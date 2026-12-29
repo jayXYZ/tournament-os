@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { loadavg } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { api, internal } from "../../packages/backend/convex/_generated/api.js";
 import { isolated } from "../field-size/local.mjs";
@@ -122,10 +123,12 @@ async function run({ client }, size, count) {
         .length === 4
     );
   }, 50);
+  const load = [loadavg()[0]];
   await staff.mutation(fixture.release, {
     ids: fields.map((f) => f.tournamentId),
   });
   await until(() => staff.query(fixture.idle, {}), 1000);
+  load.push(loadavg()[0]);
   const report = (ownerId) => staff.query(fixture.report, { ownerId });
   const mail = await report(organizationId);
   const pushes = [];
@@ -187,12 +190,22 @@ async function run({ client }, size, count) {
     active += delta;
     peak = Math.max(active, peak);
   }
-  const batches = await staff.query(fixture.batches, {});
+  const { batches, unfinished } = await staff.query(fixture.jobs, {});
   const histogram = {};
   for (const n of batches) histogram[n] = (histogram[n] ?? 0) + 1;
   const parked = mail.deliveries.filter((d) => d.state === "parked").length;
   console.log(
-    JSON.stringify({ size, count, results, overlap, peak, histogram, parked }),
+    JSON.stringify({
+      size,
+      count,
+      load,
+      results,
+      overlap,
+      peak,
+      histogram,
+      parked,
+      unfinished,
+    }),
   );
   if (
     mail.deliveries.length !== 5 ||
@@ -244,6 +257,50 @@ async function run({ client }, size, count) {
       console.error("Unexpected capture results", { size, count, result: r });
       process.exitCode = 1;
     }
+  await replayReceipts(staff, fields);
+}
+
+// Runs after the timed report. Replays every receipt to show that neither copy
+// changes the attempt log or starts another send.
+async function replayReceipts(staff, fields) {
+  for (const { tournamentId } of fields) {
+    const report = () => staff.query(fixture.report, { ownerId: tournamentId });
+    const before = await report();
+    const sent = before.attempts.filter((a) => a.outcome === "accepted");
+    for (let replay = 0; replay < 2; replay++)
+      for (let i = 0; i < sent.length; i += 16)
+        await Promise.all(
+          sent.slice(i, i + 16).map(({ deliveryId, attempt }) =>
+            staff.mutation(internal.outbox.receipt, {
+              id: deliveryId,
+              attempt,
+              confirmation: "confirmed",
+            }),
+          ),
+        );
+    await until(() => staff.query(fixture.idle, {}), 50);
+    const after = await report();
+    const confirmed = after.deliveries.filter(
+      (d) => d.state === "accepted" && d.confirmation === "confirmed",
+    ).length;
+    const handoffs = after.attempts.filter((a) => a.handoffAt !== undefined);
+    console.log(
+      JSON.stringify({
+        receipts: confirmed,
+        attempts: after.attempts.length,
+        handoffs: handoffs.length,
+      }),
+    );
+    if (
+      confirmed !== sent.length ||
+      after.attempts.length !== before.attempts.length ||
+      handoffs.length !==
+        before.attempts.filter((a) => a.handoffAt !== undefined).length
+    ) {
+      console.error("Unexpected receipt replay");
+      process.exitCode = 1;
+    }
+  }
 }
 
 console.log("Node", process.version);
