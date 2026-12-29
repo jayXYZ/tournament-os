@@ -344,7 +344,7 @@ Then run the [local rehearsal](../scripts/outbox/rehearse.mjs). It plays
 the same event on a disposable loopback backend with the ordinary
 scheduler, signed test accounts and live Chromium pages, and captures all
 mail and push. A second event covers a lost response, an operator retry
-and cancelling a later held round. It takes under a minute. It needs
+and cancelling a later held round. It takes under a minute. It needs Node 24,
 Playwright Chromium, Poppler `pdftotext`, two free consecutive ports and
 a local Convex binary.
 
