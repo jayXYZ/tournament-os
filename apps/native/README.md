@@ -132,6 +132,7 @@ src/
     life-history.ts      # Group taps and reconstruct both scores
     life-totals.ts       # Shared on-device game and archived games
     convex.ts            # ConvexReactClient singleton
+    dev-session.ts       # Clerk half of the development session links
     palette.ts           # Native dark theme with a black background
     typography.ts        # Scoreboard numeral face (Geist), loaded without gating start
 ```
@@ -182,8 +183,18 @@ cannot drive. Development builds accept two session links instead
 
 - `paperpairings://dev/sign-in?ticket=<ticket>` ends any current session,
   redeems a Clerk sign-in ticket (`signIn.create({ strategy: "ticket" })`,
-  then `setActive`), and returns to the screen it opened over, or home.
-- `paperpairings://dev/sign-out` ends the session the same way.
+  then `setActive`), waits until Convex answers for the new session, and
+  returns to the screen it opened over, or home. If the server can't confirm
+  the session, the link's screen stays up and says so.
+- `paperpairings://dev/sign-out` ends the session the same way, without the
+  wait.
+
+Links run one at a time. After a sign-in, `src/lib/dev-session.ts` restores
+the session if a late client response from Clerk drops it and the server still
+has it. Signing out ends that.
+[The sign-in record](../../docs/delivery-status.md#session-link-sign-in-race-2026-12-29)
+explains why. After upgrading `@clerk/expo`, run
+`tests/session-link-clerk.test.tsx`. It loads Clerk's own sync code by path.
 
 Mint a ticket with the Clerk Backend API and `CLERK_SECRET_KEY` from
 `apps/web/.env.local` (development instance only), as the web `verify` skill

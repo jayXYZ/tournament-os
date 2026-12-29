@@ -2508,6 +2508,72 @@ This run covers typed input on a simulator. Android, release builds, real
 QR capture, camera shutdown and re-arm, torch, haptics and payment return
 remain outside this check. See [the roadmap](../TODO.md) section 8.
 
+## Session link sign-in race, 2026-12-29
+
+This follows up the intermittent test sign-in failures in the
+[2026-11-04](#native-qr-scanner-on-the-ios-simulator-2026-11-04),
+[2026-11-08](#native-maestro-suite-after-the-third-review-round-2026-11-08)
+and [2026-12-18](#sign-in-investigation) records. Everything here ran in
+Node against an in-memory Clerk API and native SDK. No device, Clerk
+instance or Convex deployment was used.
+
+### Reproduced
+
+Clerk's native SDK keeps its own client and has JS fetch the client again
+when it changes. Holding one of those responses until after the link's
+`setActive` gave these results every time:
+
+- **`@clerk/expo` 3.4.6 with `clerk-js` 6.18.0**, the versions behind the
+  recorded failures. A fetch that began before the sign-out logged
+  "[ClerkProvider] Failed to sync native client state: No session was found
+  with id …", naming the ended session. React's `useAuth` still reported the
+  new session, but Clerk had no active session and `getToken` returned null.
+  Convex can't verify a viewer without a token, which is home's "We couldn't
+  verify your account". This used a throwaway script.
+- **`@clerk/expo` 4.18.11 with `clerk-js` 6.50.6**, the current versions. The
+  2026-11 path is closed: Clerk now discards a fetch that began before the
+  sign-out. A fetch that begins after the sign-out and is answered before the
+  ticket is redeemed still gets through. JS drops to signed out and stays
+  there while the server keeps the new session, because Clerk sees no change
+  to pass on to the native SDK.
+- **Overlapping links**, on current versions. A sign-out that reached Clerk
+  after a second link had signed in ended the new session too.
+
+### Inferred
+
+The first result matches the toast and the unverified home in the records.
+No trace from those runs shows the order of requests, so this is the likely
+cause, not a confirmed one. The signed-out home under the same toast was not
+reproduced on 3.4.6. How often the current race happens on a device is
+unknown. The Maestro wait that could match the previous session's home was
+closed in #125 and is a separate problem.
+
+### Change
+
+- Session links run one at a time.
+- After a sign-in, the link watches for its session being dropped. It asks
+  the server for the client and reactivates the session only if the server
+  still lists it. A sign-out or another session ends the watch.
+- The sign-in screen closes when the server confirms the new session, so home
+  is not shown early. If the server can't confirm it, the screen says so and
+  offers "Try again" and "Sign out".
+
+Release builds still redirect both links home before any of this runs.
+AuthView sign-in, token selection and the Convex handshake are unchanged.
+AuthView doesn't sign out first, so it was not tested for this race.
+
+`apps/native/tests/session-link-clerk.test.tsx` runs the link against the
+installed Clerk packages. Its stale-response and overlapping-link tests fail
+with the matching part of the change removed.
+`apps/native/tests/session-link.test.tsx` covers the screen and the release
+redirect.
+
+### Not covered
+
+The Maestro suite was not run. It creates Clerk users and seeds a shared
+development deployment. [The roadmap](../TODO.md) section 8 keeps the device
+runs open.
+
 ## F20b shared halls and table changes, isolated checks (2026-12-18)
 
 On `feat/pilot-manual-table-controls` at `f6774f1a510b160a4ef5ca3aa80f867a0371f852`,

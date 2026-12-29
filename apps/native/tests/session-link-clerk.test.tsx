@@ -1,0 +1,305 @@
+// @vitest-environment node
+import Module, { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { runSessionLink } from "@/lib/dev-session";
+
+// Runs the session link against the installed clerk-js and @clerk/expo native
+// sync, with an in-memory Clerk API and native SDK. Every request is answered
+// at once unless a test holds its response, so nothing here depends on timing.
+
+const require = createRequire(import.meta.url);
+const expoDist = dirname(require.resolve("@clerk/expo"));
+const clerkDist = dirname(
+  createRequire(join(expoDist, "index.js")).resolve("@clerk/clerk-js"),
+);
+
+const encode = (value: object) =>
+  Buffer.from(JSON.stringify(value)).toString("base64url");
+const jwt = (payload: object) => `${encode({})}.${encode(payload)}.signature`;
+
+let sessions: string[] = [];
+let made = 0;
+let requests: string[] = [];
+let delayed: { path: string; until: Promise<void> } | null;
+let held: { path: string; reached: () => void; until: Promise<void> } | null;
+
+const user = {
+  object: "user",
+  id: "user_1",
+  email_addresses: [],
+  phone_numbers: [],
+  web3_wallets: [],
+  external_accounts: [],
+  organization_memberships: [],
+  created_at: 1,
+  updated_at: 1,
+};
+const session = (id: string) => ({
+  object: "session",
+  id,
+  status: "active",
+  user,
+  last_active_organization_id: null,
+  last_active_token: { object: "token", jwt: sessionToken(id) },
+  created_at: 1,
+  updated_at: 1,
+});
+function sessionToken(sid: string) {
+  const iat = Math.floor(Date.now() / 1000);
+  return jwt({ sid, sub: user.id, iat, exp: iat + 60 });
+}
+const client = () => ({
+  object: "client",
+  id: "client_1",
+  sessions: sessions.map(session),
+  last_active_session_id: sessions[0] ?? null,
+  created_at: 1,
+  updated_at: 1,
+});
+
+function answer(request: string): { status: number; body: object } {
+  if (request === "GET /environment") {
+    return {
+      status: 200,
+      body: {
+        auth_config: { single_session_mode: true },
+        display_config: {},
+        user_settings: {},
+        organization_settings: {
+          enabled: false,
+          domains: {},
+          slug: {},
+          organization_creation_defaults: {},
+        },
+        commerce_settings: { billing: { user: {}, organization: {} } },
+      },
+    };
+  }
+  if (request === "GET /client") {
+    return { status: 200, body: { response: client() } };
+  }
+  if (request === "DELETE /client/sessions") {
+    sessions = [];
+    return { status: 200, body: { response: client() } };
+  }
+  if (request === "POST /client/sign_ins") {
+    const id = `session_${++made}`;
+    sessions = [id];
+    return {
+      status: 200,
+      body: {
+        response: {
+          object: "sign_in",
+          id: `sign_in_${made}`,
+          status: "complete",
+          created_session_id: id,
+        },
+        client: client(),
+      },
+    };
+  }
+  const [, id, verb] =
+    /^POST \/client\/sessions\/([^/]+)\/(touch|tokens)/.exec(request) ?? [];
+  if (!id) throw new Error(`Unexpected Clerk request: ${request}`);
+  if (!sessions.includes(id)) {
+    return { status: 404, body: { errors: [{ code: "resource_not_found" }] } };
+  }
+  return verb === "touch"
+    ? { status: 200, body: { response: session(id), client: client() } }
+    : { status: 200, body: { object: "token", jwt: sessionToken(id) } };
+}
+
+async function clerkApi(input: URL | string, init: RequestInit) {
+  const url = new URL(input);
+  const method = url.searchParams.get("_method") ?? init.method;
+  const request = `${method} ${url.pathname.replace(/^\/v1/, "")}`;
+  requests.push(request);
+  if (delayed?.path === request) {
+    const { until } = delayed;
+    delayed = null;
+    await until;
+  }
+  // The answer is fixed here. A held response is delivered later but still
+  // describes this moment.
+  const { status, body } = answer(request);
+  if (held?.path === request) {
+    const { reached, until } = held;
+    held = null;
+    reached();
+    await until;
+  }
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "content-type": "application/json",
+      authorization: jwt({ id: "client_1" }),
+    },
+  });
+}
+
+// Holds the next response to `path`, from after the server has built it.
+function hold(path: string) {
+  const reached = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  held = { path, reached: reached.resolve, until: released.promise };
+  return { reached: reached.promise, release: released.resolve };
+}
+
+// The native SDK: tells JS its client changed when a refresh finds it did.
+let deviceToken: string | null = jwt({ id: "client_1" });
+let nativeSessions = "";
+let clientChanged = () => {};
+const native = {
+  configure: async () => {},
+  getDeviceToken: async () => deviceToken,
+  setDeviceToken: async (token: string | null, expected: string | null) => {
+    if (expected !== deviceToken) return false;
+    deviceToken = token;
+    return true;
+  },
+  refreshClient: async () => {
+    if (nativeSessions === sessions.join()) return;
+    nativeSessions = sessions.join();
+    clientChanged();
+  },
+  addListener: (_event: string, listener: () => void) => {
+    clientChanged = listener;
+    return { remove() {} };
+  },
+};
+
+type Clerk = Parameters<typeof runSessionLink>[0];
+let clerk: Clerk;
+const loader = Module as unknown as {
+  _load: (request: string, ...rest: unknown[]) => unknown;
+};
+const load = loader._load;
+
+beforeAll(async () => {
+  vi.stubGlobal("__DEV__", false);
+  vi.stubGlobal("fetch", clerkApi);
+  // These packages are CommonJS outside Vite's reach, so vi.mock can't
+  // replace their react-native import.
+  loader._load = function (request, ...rest) {
+    if (request === "react-native") {
+      return {
+        Platform: { OS: "ios" },
+        AppState: {
+          currentState: "active",
+          addEventListener: () => ({ remove() {} }),
+        },
+      };
+    }
+    return load.call(this, request, ...rest);
+  };
+  const { Clerk } = require(join(clerkDist, "clerk.native.js"));
+  const { createClerkInstance } = require(
+    join(expoDist, "provider/singleton/createClerkInstance.js"),
+  );
+  const { createNativeClientSync } = require(
+    join(expoDist, "provider/nativeClientSync.js"),
+  );
+  const publishableKey = `pk_test_${btoa("test.clerk.accounts.dev$")}`;
+  const sync = createNativeClientSync(
+    native,
+    publishableKey,
+    null,
+    () => undefined,
+  );
+  const instance = createClerkInstance(Clerk)({
+    publishableKey,
+    tokenCache: sync.tokenCache,
+  });
+  sync.attach(instance);
+  await instance.load({ standardBrowser: false, telemetry: false });
+  clerk = instance;
+});
+afterAll(() => {
+  loader._load = load;
+  vi.unstubAllGlobals();
+});
+beforeEach(async () => {
+  held = null;
+  delayed = null;
+  await runSessionLink(clerk, "ticket", () => {});
+  await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
+  requests = [];
+});
+
+test("a client fetched before the ticket was redeemed can't sign the new session out", async () => {
+  const previous = sessions[0];
+  const stale = hold("GET /client");
+  // Clerk answers the background fetch that follows the sign-out before it
+  // redeems the ticket, but that answer is delivered last.
+  delayed = { path: "POST /client/sign_ins", until: stale.reached };
+  const created = await runSessionLink(clerk, "ticket", () => {});
+  expect(created).not.toBe(previous);
+  expect(clerk.session?.id).toBe(created);
+
+  const seen: unknown[] = [];
+  const unsubscribe = clerk.addListener(({ session }) =>
+    seen.push(session?.id ?? session),
+  );
+  stale.release();
+  // The stale client does drop the session, and the link restores it.
+  await vi.waitFor(() => expect(seen).toContain(null));
+  await vi.waitFor(() => expect(clerk.session?.id).toBe(created));
+  expect(await clerk.session!.getToken()).toBeTruthy();
+  unsubscribe();
+});
+
+test("signing out after a link stays signed out", async () => {
+  const onEnd = vi.fn();
+  await runSessionLink(clerk, "ticket", onEnd);
+  await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
+  requests = [];
+  await clerk.signOut();
+  await vi.waitFor(() => expect(nativeSessions).toBe(""));
+  expect(clerk.session).toBeNull();
+  expect(sessions).toEqual([]);
+  expect(onEnd).toHaveBeenCalledOnce();
+  expect(requests.filter((request) => request.includes("touch"))).toEqual([]);
+});
+
+test("a sign-out link during a restore ends the session on the server too", async () => {
+  const restoring = hold("GET /client");
+  // What a stale client response does.
+  clerk.client!.sessions = [];
+  (
+    clerk as unknown as { updateClient: (client: unknown) => void }
+  ).updateClient(clerk.client);
+  await restoring.reached;
+  const signedOut = runSessionLink(clerk, null, () => {});
+  restoring.release();
+  expect(await signedOut).toBeNull();
+  expect(sessions).toEqual([]);
+  expect(clerk.session).toBeNull();
+});
+
+test("a session the server ended isn't restored", async () => {
+  const onEnd = vi.fn();
+  await runSessionLink(clerk, "ticket", onEnd);
+  await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
+  sessions = [];
+  clientChanged();
+  await vi.waitFor(() => expect(onEnd).toHaveBeenCalledOnce());
+  expect(clerk.session).toBeNull();
+});
+
+test("a sign-in link waits for the sign-out link before it", async () => {
+  // The sign-out reaches Clerk late. If the sign-in went first, it would end
+  // the new session too.
+  const arrival = Promise.withResolvers<void>();
+  delayed = { path: "DELETE /client/sessions", until: arrival.promise };
+  const signedOut = runSessionLink(clerk, null, () => {});
+  const signedIn = runSessionLink(clerk, "ticket", () => {});
+  // Every other request is answered from memory, so an unqueued sign-in would
+  // finish well within these turns.
+  for (let turn = 0; turn < 100; turn++) await new Promise(setImmediate);
+  arrival.resolve();
+  expect(await signedOut).toBeNull();
+  const created = await signedIn;
+  expect(sessions).toEqual([created]);
+  expect(clerk.session?.id).toBe(created);
+});
