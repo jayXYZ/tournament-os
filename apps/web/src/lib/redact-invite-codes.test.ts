@@ -37,6 +37,7 @@ test('no error, breadcrumb or trace payload carries an invite code', async () =>
   for (const search of [
     `?invite=%20${CODE}`,
     `?invite=ABCDE%20FGHJK`,
+    `?invite='${CODE}`,
     `?%69nvite=${CODE}`,
     `?tab=1&inv%69te%3D${CODE}`,
   ]) {
@@ -76,4 +77,13 @@ test('no error, breadcrumb or trace payload carries an invite code', async () =>
   expect(payload).not.toContain(CODE)
   expect(payload).not.toContain(NUMERIC)
   expect(payload).not.toMatch(/ABCDE|FGHJK/)
+})
+
+test('an event holding a frozen object still sends', () => {
+  const extra = Object.freeze({ step: 'checkout' })
+  const event = { extra, message: `/conventions/7K3M9Q?invite=${CODE}` }
+  expect(inviteCodeRedaction.beforeSend(event)).toEqual({
+    extra: { step: 'checkout' },
+    message: '/conventions/7K3M9Q?invite=[redacted]',
+  })
 })

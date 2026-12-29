@@ -10,7 +10,7 @@
 const encodable = (char: string) =>
   `(?:${char}|%(?:25)*${char.charCodeAt(0).toString(16)})`
 const inviteParam = new RegExp(
-  `(${[...'invite='].map(encodable).join('')})"?[^&#\\s"']+`,
+  `(${[...'invite='].map(encodable).join('')})["']*[^&#\\s"']+`,
   'gi',
 )
 
@@ -26,7 +26,9 @@ function redact(value: unknown, seen: WeakSet<object>): unknown {
   for (const key of Object.keys(fields)) {
     // Sentry's own live scopes and clients, which are never sent.
     if (key !== 'sdkProcessingMetadata') {
-      fields[key] = redact(fields[key], seen)
+      const next = redact(fields[key], seen)
+      // An unchanged field may sit on a frozen object, which rejects writes.
+      if (next !== fields[key]) fields[key] = next
     }
   }
   return value

@@ -9,10 +9,7 @@ import {
   CopyLinkButton,
   LinkField,
 } from '@/components/organizer-workspace/paid-event/share-link'
-import {
-  conventionInviteUrl,
-  missingJoinOrigin,
-} from '@/components/organizer-workspace/tournament-manager/join-link'
+import { conventionInviteUrl } from '@/components/organizer-workspace/tournament-manager/join-link'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -60,6 +57,12 @@ export function InviteLinkCard({
     return null
   }
   const over = isConventionLocked(convention)
+  // The URL is the convention page's own, so on a convention that is not
+  // private it still opens like any other visit.
+  const whoKeepsAccess =
+    convention.visibility === 'private'
+      ? 'Anyone who already started a badge registration keeps access.'
+      : 'The convention page stays open to everyone until you switch to private.'
   const url = invite && conventionInviteUrl(convention.publicCode, invite.code)
 
   return (
@@ -78,7 +81,8 @@ export function InviteLinkCard({
               </>
             ) : (
               <p className="text-sm text-muted-foreground">
-                {missingJoinOrigin}
+                Sharing is unavailable. Ask the site administrator to configure
+                the public join address.
               </p>
             )}
             <ConfirmActionDialog
@@ -90,7 +94,7 @@ export function InviteLinkCard({
               }
               icon={<RefreshCw />}
               title="Regenerate the invite link?"
-              description="The current link stops working, along with every copy you've shared. Anyone who already started a badge registration keeps access."
+              description={`The current link stops working as an invite, along with every copy you've shared. ${whoKeepsAccess}`}
               actionLabel="Regenerate"
               failureMessage="Could not create an invite link."
               onConfirm={async () => {
@@ -112,7 +116,7 @@ export function InviteLinkCard({
               icon={<Link2Off />}
               destructive
               title="Disable the invite link?"
-              description="The link stops working, along with every copy you've shared. Anyone who already started a badge registration keeps access."
+              description={`The link stops working as an invite, along with every copy you've shared. ${whoKeepsAccess}`}
               actionLabel="Disable link"
               failureMessage="Could not disable the invite link."
               onConfirm={async () => {
