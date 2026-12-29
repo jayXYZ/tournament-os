@@ -109,7 +109,7 @@ export const settleAtStripe = internalAction({
 // Releases a card held through a session its order no longer owns. No row
 // tracks it, and the bank drops an abandoned hold within days, so a few
 // attempts are enough.
-const STRAY_ATTEMPTS = 5;
+const STRAY_ATTEMPTS = 8;
 export const releaseStray = internalAction({
   args: { paymentIntentId: v.string(), attempt: v.number() },
   returns: v.null(),

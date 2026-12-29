@@ -319,8 +319,8 @@ life of a hold. Conventions and events with a start time charge at Checkout.
 - **Taking one.** Each checkout attempt reads whether the event is waiting. If
   so, the order stores `hold: "requested"` and its Checkout Session uses manual
   capture. Changing the event's day, or switching it to or from on demand,
-  expires the sessions already open, and `holdDay` ties each checkout to its
-  day. The
+  expires the sessions already open, and each session's `holdDay` metadata ties it
+  to its day. The
   completion webhook reads the PaymentIntent. If the card is authorized, the
   order becomes `authorized` and `hold: "held"`, and the player takes the
   seat. A hold that can't take a seat, or that completes once the event no

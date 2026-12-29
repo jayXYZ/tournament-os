@@ -911,10 +911,17 @@ export async function startOnDemand(
   const tournament = await ctx.db.get(tournamentId);
   if (
     !tournament ||
-    !onDemandFieldComplete(tournament) ||
     // Test players can fill an event before its day, and one held past its
     // day is the organizer's to start.
-    onDemandRegistration(tournament, Date.now()) !== "open" ||
+    onDemandRegistration(tournament, Date.now()) !== "open"
+  )
+    return;
+  await startIfFull(ctx, tournament);
+}
+
+async function startIfFull(ctx: MutationCtx, tournament: Doc<"tournaments">) {
+  if (
+    !onDemandFieldComplete(tournament) ||
     (await ctx.db.get(tournament.organizationId))?.status !== "active"
   )
     return;
@@ -938,20 +945,28 @@ export async function closeOnDemandDay(
     tournament.lifecycle !== "registration" ||
     tournament.pendingCleanup !== undefined ||
     // The day may have moved since this was scheduled.
-    day.closesAt >= Date.now() ||
-    onDemandFieldComplete(tournament)
+    day.closesAt >= Date.now()
   )
     return;
+  // The last seat can go in the day's last moment, too late to start itself.
+  if (onDemandFieldComplete(tournament)) {
+    await startIfFull(ctx, tournament);
+    return;
+  }
   await cancelTournament(ctx, { tournament, user: null });
 }
 
 // Every path into play checks this. The board can't: it is a query, so it has
-// no clock.
-function requireDayStarted(tournament: Doc<"tournaments">) {
-  if (onDemandRegistration(tournament, Date.now()) === "early")
+// no clock. A full event can still start once its day is over, but one that
+// has since lost a seat is about to end (requestOnDemandClose).
+function requireDayAllowsStart(tournament: Doc<"tournaments">) {
+  const day = onDemandRegistration(tournament, Date.now());
+  if (day === "early")
     throw userError(
       "This event can't start before its day. Change its day to start sooner.",
     );
+  if (day === "over" && !onDemandFieldComplete(tournament))
+    throw userError("This event's day ended before it filled.");
 }
 
 // `user` is null when an on-demand event starts itself.
@@ -963,7 +978,7 @@ async function executeStartTournament(
   }: { tournament: Doc<"tournaments">; user: Doc<"users"> | null },
   step: ProgressionActions["startTournament"],
 ) {
-  requireDayStarted(tournament);
+  requireDayAllowsStart(tournament);
   requireAllowed(step);
   const { phase, registrations } = step;
 
@@ -1867,7 +1882,7 @@ export async function startPlayerMeeting(
     if (tournament.lifecycle !== "registration") {
       throw userError("Tournament must be published before the meeting starts");
     }
-    requireDayStarted(tournament);
+    requireDayAllowsStart(tournament);
     registrations = await activeRegistrations(ctx, tournament._id);
   } else {
     if (tournament.lifecycle !== "in_progress") {

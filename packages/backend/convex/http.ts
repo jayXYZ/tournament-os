@@ -49,7 +49,8 @@ http.route({
       case "checkout.session.completed":
       case "checkout.session.async_payment_succeeded": {
         const session = event.data.object;
-        const holds = session.metadata?.hold === "true";
+        const holdDay = Number(session.metadata?.holdDay ?? NaN);
+        const holds = Number.isFinite(holdDay);
         // Delayed-notification methods complete the session while unpaid;
         // the async_payment_succeeded/failed event that follows settles it.
         // A card hold is unpaid too, and its PaymentIntent tells them apart.
@@ -87,7 +88,7 @@ http.route({
                 ...completed,
                 stripePaymentIntentId,
                 stripeChargeId: chargeId,
-                held: state === "held",
+                held: state === "held" ? { day: holdDay } : undefined,
               },
             );
           break;

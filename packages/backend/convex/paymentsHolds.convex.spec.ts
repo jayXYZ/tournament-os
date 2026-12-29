@@ -20,7 +20,7 @@ import { createConvexTest } from "./specHelpers.runtime";
 
 type Hold = "held" | "captured" | "released";
 const stripe = vi.hoisted(() => ({
-  sessions: [] as Array<{ orderId: string; hold: boolean }>,
+  sessions: [] as Array<{ orderId: string; holdDay?: number }>,
   intents: {} as Record<string, "held" | "captured" | "released">,
   refunds: [] as string[],
   expired: [] as string[],
@@ -56,7 +56,7 @@ vi.mock("./stripe/client", () => {
     getStripeGateway: () => ({
       createCheckoutSession: async (args: {
         orderId: string;
-        hold: boolean;
+        holdDay?: number;
       }) => {
         const during = stripe.duringCheckout;
         stripe.duringCheckout = undefined;
@@ -174,7 +174,8 @@ async function setup(options: { onDemand?: boolean } = {}) {
       .withIdentity(playerIdentity(n))
       .action(api.payments.checkout.createEntryCheckout, event);
     const session = stripe.sessions.length;
-    const { orderId, hold } = stripe.sessions[session - 1];
+    const { orderId, holdDay } = stripe.sessions[session - 1];
+    const hold = holdDay !== undefined;
     const paymentIntent = `pi_${session}`;
     const complete = async (state: Hold = "held") => {
       if (hold) stripe.intents[paymentIntent] = state;
@@ -182,7 +183,7 @@ async function setup(options: { onDemand?: boolean } = {}) {
         id: `cs_${session}`,
         payment_status: hold ? "unpaid" : "paid",
         payment_intent: paymentIntent,
-        metadata: { orderId, ...(hold && { hold: "true" }) },
+        metadata: { orderId, ...(hold && { holdDay: String(holdDay) }) },
       });
     };
     return { orderId: orderId as Id<"paymentOrders">, paymentIntent, complete };
@@ -249,7 +250,7 @@ test("signing up holds the card, and the event starting charges it", async () =>
 test("an event with a start time still charges at signup", async () => {
   const { checkout, order } = await setup({ onDemand: false });
   const { orderId } = await checkout(1);
-  expect(stripe.sessions[0].hold).toBe(false);
+  expect(stripe.sessions[0].holdDay).toBeUndefined();
   expect((await order(orderId)).hold).toBeUndefined();
 });
 
@@ -505,7 +506,7 @@ test("switching to on demand holds the card of a player who had yet to pay", asy
     onDemand: false,
   });
   const before = await checkout(1);
-  expect(stripe.sessions[0].hold).toBe(false);
+  expect(stripe.sessions[0].holdDay).toBeUndefined();
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
     onDemand: true,
@@ -516,7 +517,7 @@ test("switching to on demand holds the card of a player who had yet to pay", asy
   expect(stripe.expired).toEqual(["cs_1"]);
   const { orderId, complete } = await checkout(1);
   expect(orderId).toBe(before.orderId);
-  expect(stripe.sessions[1].hold).toBe(true);
+  expect(stripe.sessions[1].holdDay).toBe(dayEnd - 1);
   await complete();
   expect(await order(orderId)).toMatchObject({
     status: "authorized",
@@ -535,8 +536,7 @@ test("a hold finishing after the event took a set start is released", async () =
   await complete();
   await settle();
   expect(await order(orderId)).toMatchObject({
-    status: "canceled",
-    hold: "settled",
+    status: "failed",
     entryStatus: "cancelled",
   });
   expect(stripe.intents[paymentIntent]).toBe("released");
@@ -627,8 +627,7 @@ test("a checkout belongs to the day it was opened for", async () => {
   await open.complete();
   await settle();
   expect(await order(open.orderId)).toMatchObject({
-    status: "canceled",
-    hold: "settled",
+    status: "failed",
     entryStatus: "cancelled",
   });
   expect(stripe.intents[open.paymentIntent]).toBe("released");
@@ -683,9 +682,91 @@ test("a replaced hold takes no seat once the event has a set start", async () =>
   await expect(checkout(1)).rejects.toThrow("try again");
   await settle();
   expect(await order(orderId)).toMatchObject({
-    status: "canceled",
-    hold: "settled",
+    status: "failed",
     entryStatus: "cancelled",
   });
   expect(stripe.intents[paymentIntent]).toBe("released");
+});
+
+test("a retry on the event's new day can't be paid with the old day's hold", async () => {
+  const { owner, event, checkout, order, pay, read, settle } = await setup();
+  const old = await checkout(1);
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    startDate: dayEnd + 1,
+  });
+  vi.setSystemTime(dayEnd + 60_000);
+  // The order now names the new day, but this hold was for the old one.
+  stripe.duringCheckout = old.complete;
+  await expect(checkout(1)).rejects.toThrow("try again");
+  await settle();
+  expect(await order(old.orderId)).toMatchObject({
+    status: "failed",
+    entryStatus: "cancelled",
+  });
+  expect(stripe.intents[old.paymentIntent]).toBe("released");
+  expect((await read()).confirmedRegistrationCount).toBe(0);
+  const { orderId } = await pay(1);
+  expect(await order(orderId)).toMatchObject({
+    status: "authorized",
+    entryStatus: "confirmed",
+  });
+});
+
+test("a moved event closes the session a failed retry left behind", async () => {
+  const { owner, event, checkout, order, settle } = await setup();
+  const { orderId } = await checkout(1);
+  stripe.duringCheckout = () => Promise.reject(new Error("Stripe is down"));
+  await expect(checkout(1)).rejects.toThrow();
+  expect(await order(orderId)).toMatchObject({
+    status: "requires_payment",
+    supersededSessionId: "cs_1",
+  });
+  stripe.expired = [];
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    startDate: dayEnd + 1,
+  });
+  await settle();
+  expect(stripe.expired).toEqual(["cs_1"]);
+});
+
+test("an approved player keeps their approval when a moved event drops their hold", async () => {
+  const { t, owner, event, checkout, order, settle } = await setup();
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    registrationRequiresApproval: true,
+  });
+  const registrationId = await t
+    .withIdentity(playerIdentity(1))
+    .mutation(registrations.registerSelf, event);
+  await owner.mutation(registrations.approveRegistration, { registrationId });
+  const { orderId, paymentIntent, complete } = await checkout(1);
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    startDate: dayEnd + 1,
+  });
+  await complete();
+  await settle();
+  const after = await order(orderId);
+  expect(after).toMatchObject({
+    purpose: "post_approval",
+    status: "requires_payment",
+  });
+  expect(after.entryStatus).not.toBe("cancelled");
+  expect(stripe.intents[paymentIntent]).toBe("released");
+});
+
+test("a seat offer lapses with the event's day", async () => {
+  const { t, owner, event, settle } = await setup();
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    automaticWaitlist: true,
+  });
+  await t
+    .withIdentity(playerIdentity(1))
+    .mutation(registrations.registerSelf, event);
+  await settle();
+  const [offer] = await t.run((ctx) => ctx.db.query("paymentOrders").take(2));
+  expect(offer.offerExpiresAt).toBe(dayEnd - 1);
 });

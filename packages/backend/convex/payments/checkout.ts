@@ -330,7 +330,7 @@ export const beginEntryCheckout = internalMutation({
       transferGroup: orderTransferGroup(order._id),
       totalCents: order.amountBreakdown.totalCents,
       productName: `${tournament.name} — entry`,
-      hold: holdDay !== undefined,
+      holdDay,
       tournamentPublicCode: tournament.publicCode,
       // A previous session to expire before minting the replacement, so two
       // live sessions can never both pay for one order.
@@ -554,30 +554,38 @@ export const expireAbandonedSession = internalAction({
 export const expireStaleCheckouts = internalMutation({
   args: {
     tournamentId: v.id("tournaments"),
+    // A retry that failed leaves its last session open on an unpaid order.
+    parked: v.optional(v.boolean()),
     cursor: v.optional(v.union(v.string(), v.null())),
   },
   returns: v.null(),
-  handler: async (ctx, { tournamentId, cursor }) => {
+  handler: async (ctx, { tournamentId, parked = false, cursor }) => {
     const tournament = await ctx.db.get(tournamentId);
     if (!tournament) return null;
     const day = onDemandDay(tournament)?.closesAt;
     const { page, isDone, continueCursor } = await ownerOrdersQuery(
       ctx,
       { kind: "tournament", tournamentId },
-      "awaiting_payment",
+      parked ? "requires_payment" : "awaiting_payment",
     ).paginate({ numItems: 64, cursor: cursor ?? null });
-    for (const { holdDay, stripeCheckoutSessionId: sessionId } of page)
-      if (sessionId && holdDay !== day)
+    for (const order of page) {
+      const sessionId = parked
+        ? order.supersededSessionId
+        : order.stripeCheckoutSessionId;
+      if (sessionId && order.holdDay !== day)
         await ctx.scheduler.runAfter(
           0,
           internal.payments.checkout.expireAbandonedSession,
           { sessionId },
         );
-    if (!isDone)
+    }
+    if (!isDone || !parked)
       await ctx.scheduler.runAfter(
         0,
         internal.payments.checkout.expireStaleCheckouts,
-        { tournamentId, cursor: continueCursor },
+        isDone
+          ? { tournamentId, parked: true }
+          : { tournamentId, parked, cursor: continueCursor },
       );
     return null;
   },
@@ -589,8 +597,8 @@ type CheckoutBegin = {
   transferGroup: string;
   totalCents: number;
   productName: string;
-  // Hold the card and charge it when the event starts.
-  hold?: boolean;
+  // Hold the card and charge it when the event starts, on this day.
+  holdDay?: number;
   existingSessionId: string | null;
 };
 
@@ -634,7 +642,7 @@ async function mintAndAttachSession(
     orderId: begin.orderId,
     productName: begin.productName,
     totalCents: begin.totalCents,
-    hold: begin.hold ?? false,
+    holdDay: begin.holdDay,
     transferGroup: begin.transferGroup,
     successUrl: appReturnId
       ? `${eventUrl}/payment?returnTo=app&attempt=${appReturnId}`

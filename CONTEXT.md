@@ -704,8 +704,9 @@ that hasn't filled when the day ends is cancelled. A full one that something
 still holds back stays for the organizer to start or cancel.
 
 An event starts itself only on its day, and an organizer can't start one
-before then. A full event left past its day ends if it loses a seat. An
-automatic waitlist promotes players only on the day.
+before then. A full event left past its day ends if it loses a seat, and can't
+be started short. An automatic waitlist promotes players only on the day, and
+its payment offers lapse when the day ends.
 
 The start obeys the ordinary rules. Unfinished check-in, or an entry Awaiting
 Player Details, holds a full event until the last one is resolved. An event

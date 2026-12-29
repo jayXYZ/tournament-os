@@ -602,13 +602,13 @@ describe("the day an on-demand event runs", () => {
 
   test("a full event held by check-in outlives its day for the organizer", async () => {
     const { t, owner, event, tournamentId, join, read, settle } = await setup({
-      playerCapacity: 2,
+      playerCapacity: 3,
     });
     await owner.mutation(registrations.setCheckInEnabled, {
       ...event,
       enabled: true,
     });
-    await join(1, 2);
+    await join(1, 2, 3);
     vi.setSystemTime(today.closesAt + 1);
     await t.mutation(internal.tournaments.lifecycle.closeOnDemandDay, {
       tournamentId,
@@ -632,8 +632,36 @@ describe("the day an on-demand event runs", () => {
       t.withIdentity(playerIdentity(1)),
       tournamentId,
     );
+    // Nobody can start it short in the meantime.
+    const board = await owner.query(rounds.getPairingsBoard, event);
+    await expect(owner.mutation(rounds.startTournament, event)).rejects.toThrow(
+      "ended before it filled",
+    );
+    await expect(
+      owner.mutation(rounds.advance, {
+        ...event,
+        expectedTarget: board!.advanceTarget,
+      }),
+    ).rejects.toThrow("ended before it filled");
     await settle();
     expect((await read()).lifecycle).toBe("cancelled");
+  });
+
+  test("a seat taken in the day's last moment still starts the event", async () => {
+    const { t, event, tournamentId, join, read, settle } = await setup({
+      playerCapacity: 2,
+    });
+    await join(1);
+    vi.setSystemTime(today.closesAt);
+    await t
+      .withIdentity(playerIdentity(2))
+      .mutation(registrations.registerSelf, event);
+    vi.setSystemTime(today.closesAt + 1);
+    await t.mutation(internal.tournaments.lifecycle.closeOnDemandDay, {
+      tournamentId,
+    });
+    await settle();
+    expect((await read()).lifecycle).toBe("in_progress");
   });
 
   test("a queue moves only on the day, and nobody starts the event sooner", async () => {

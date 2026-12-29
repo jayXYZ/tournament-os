@@ -1,3 +1,4 @@
+import { onDemandDay } from "@paper-pairings/shared/event-start";
 import { internal } from "../_generated/api";
 import { ConvexError, v, type Infer } from "convex/values";
 import { recordFact } from "./outbox";
@@ -859,7 +860,13 @@ export async function createEntryOrder(
     args.owner.kind === "tournament" && args.owner.event.automaticWaitlist
       ? args.owner.event
       : null;
-  const offerExpiresAt = waitlist ? now + 24 * 60 * 60 * 1000 : undefined;
+  // An on-demand event takes payment only until its day ends.
+  const offerExpiresAt = waitlist
+    ? Math.min(
+        now + 24 * 60 * 60 * 1000,
+        onDemandDay(waitlist)?.closesAt ?? Infinity,
+      )
+    : undefined;
   const orderId = await ctx.db.insert("paymentOrders", {
     offerExpiresAt,
     offerGeneration: waitlist ? (waitlist.offerGeneration ?? 0) : undefined,

@@ -143,6 +143,7 @@ test('the start waits for an on-demand event’s day', () => {
       ...base.tournament,
       lifecycle: 'registration' as const,
       timeZone: 'America/New_York',
+      confirmedRegistrationCount: 4,
       onDemand: { opensAt, closesAt: opensAt + 86_400_000 - 1 },
     },
   }
@@ -152,4 +153,14 @@ test('the start waits for an on-demand event’s day', () => {
   })
   expect(untilOnDemandDay(waiting, opensAt)).toBe(waiting)
   expect(untilOnDemandDay(base, 0)).toBe(base)
+  const after = opensAt + 86_400_000
+  expect(untilOnDemandDay(waiting, after).nextStep).toMatchObject({
+    ready: false,
+    reason: 'The day ended before this event filled',
+  })
+  const full = {
+    ...waiting,
+    tournament: { ...waiting.tournament, confirmedRegistrationCount: 8 },
+  }
+  expect(untilOnDemandDay(full, after)).toBe(full)
 })

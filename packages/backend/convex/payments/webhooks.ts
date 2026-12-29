@@ -141,6 +141,17 @@ async function releaseStrayHold(
   });
 }
 
+async function waitsOnDay(
+  ctx: MutationCtx,
+  order: Doc<"paymentOrders">,
+  day: number,
+) {
+  const owner = await paidEventForOrder(ctx, order);
+  return (
+    owner?.kind === "tournament" && onDemandDay(owner.event)?.closesAt === day
+  );
+}
+
 export const handleCheckoutCompleted = internalMutation({
   args: {
     stripeEventId: v.string(),
@@ -148,18 +159,11 @@ export const handleCheckoutCompleted = internalMutation({
     sessionId: v.string(),
     stripePaymentIntentId: v.union(v.string(), v.null()),
     stripeChargeId: v.union(v.string(), v.null()),
-    // The card was authorized and is not yet charged (payments/holds.ts).
-    held: v.optional(v.boolean()),
+    // The card was authorized for an event on this day, given by its end, and is
+    // not yet charged (payments/holds.ts).
+    held: v.optional(v.object({ day: v.number() })),
   },
   handler: async (ctx, args) => {
-    if (
-      args.held &&
-      args.stripePaymentIntentId &&
-      (await delivered(ctx, args.stripePaymentIntentId))
-    ) {
-      await closeLostHold(ctx, args);
-      return null;
-    }
     if (
       !(await recordFirstDelivery(
         ctx,
@@ -177,6 +181,24 @@ export const handleCheckoutCompleted = internalMutation({
       // order: its own payment lives on a different session).
       if (args.held) await releaseStrayHold(ctx, args);
       else await refundStrayCharge(ctx, args);
+      return null;
+    }
+    // The card is already free, or it was held for an event that has since moved
+    // to another day or no longer waits to start. The player agreed to be
+    // charged only if the event filled that day, so the checkout closes unpaid.
+    if (
+      args.held &&
+      isOpenOrderStatus(order.status) &&
+      ((args.stripePaymentIntentId &&
+        (await delivered(ctx, args.stripePaymentIntentId))) ||
+        !(await waitsOnDay(ctx, order, args.held.day)))
+    ) {
+      if (args.stripePaymentIntentId)
+        await ctx.scheduler.runAfter(0, internal.payments.holds.releaseStray, {
+          paymentIntentId: args.stripePaymentIntentId,
+          attempt: 0,
+        });
+      await closeUnpaidOrder(ctx, order, args.sessionId, LOST_HOLD);
       return null;
     }
     // A payment can land on an order we already closed (the player cancelled
@@ -239,15 +261,8 @@ export const handleCheckoutCompleted = internalMutation({
     // check is not a hold, so two payers can race past it and the loser is
     // made whole here instead of overfilling the field (a badge's ticket
     // type selling out counts the same as the whole convention).
-    //
-    // A card held for an event that has since moved to another day, or no longer
-    // waits to start, takes no seat: the player agreed to be charged only if it
-    // filled that day.
-    const day = owner.kind === "tournament" ? onDemandDay(owner.event) : null;
-    const heldForNow = day !== null && day.closesAt === order.holdDay;
     if (
       !lateSuccess &&
-      (!args.held || heldForNow) &&
       (order.offerExpiresAt === undefined ||
         (order.offerExpiresAt > now &&
           owner.kind === "tournament" &&
@@ -316,23 +331,10 @@ export const handlePaymentIntentCanceled = internalMutation({
 
 // The session completed, but the card it held is already free. No other event
 // will close it.
-async function closeLostHold(
-  ctx: MutationCtx,
-  {
-    stripeEventId,
-    orderId,
-    sessionId,
-  }: { stripeEventId: string; orderId: string; sessionId: string },
-) {
-  await closeUnpaidSession(ctx, {
-    stripeEventId,
-    orderId,
-    sessionId,
-    eventType: "checkout.session.completed",
-    closedStatus: "failed",
-    auditType: "payment_failed",
-  });
-}
+const LOST_HOLD = {
+  closedStatus: "failed",
+  auditType: "payment_failed",
+} as const;
 
 export const handleCheckoutHoldLost = internalMutation({
   args: {
@@ -341,7 +343,11 @@ export const handleCheckoutHoldLost = internalMutation({
     sessionId: v.string(),
   },
   handler: async (ctx, args) => {
-    await closeLostHold(ctx, args);
+    await closeUnpaidSession(ctx, {
+      ...args,
+      eventType: "checkout.session.completed",
+      ...LOST_HOLD,
+    });
     return null;
   },
 });
@@ -364,17 +370,28 @@ async function closeUnpaidSession(
     return;
   }
   const order = await orderForSessionEvent(ctx, args.orderId, args.sessionId);
-  if (!order) return;
+  if (order) await closeUnpaidOrder(ctx, order, args.sessionId, args);
+}
+
+async function closeUnpaidOrder(
+  ctx: MutationCtx,
+  order: Doc<"paymentOrders">,
+  sessionId: string,
+  outcome: {
+    closedStatus: Extract<Doc<"paymentOrders">["status"], "expired" | "failed">;
+    auditType: "payment_expired" | "payment_failed";
+  },
+) {
   // Expiry of a detached session is expected during replacement. Only a
   // matching async failure settles a completed session parked by a retry.
   const attached =
     order.status === "awaiting_payment" &&
-    order.stripeCheckoutSessionId === args.sessionId;
+    order.stripeCheckoutSessionId === sessionId;
   const detachedFailure =
-    args.closedStatus === "failed" &&
+    outcome.closedStatus === "failed" &&
     order.status === "requires_payment" &&
     order.stripeCheckoutSessionId === undefined &&
-    order.supersededSessionId === args.sessionId;
+    order.supersededSessionId === sessionId;
   if (!attached && !detachedFailure) return;
 
   const now = Date.now();
@@ -388,9 +405,9 @@ async function closeUnpaidSession(
     });
   } else {
     await patchOrder(ctx, order, {
-      status: args.closedStatus,
+      status: outcome.closedStatus,
       // Keep the failed session on the closed order for late-success refunds.
-      stripeCheckoutSessionId: args.sessionId,
+      stripeCheckoutSessionId: sessionId,
       supersededSessionId: undefined,
       updatedAt: now,
     });
@@ -404,7 +421,7 @@ async function closeUnpaidSession(
       owner: order,
       registration: entry.registration,
       actorRole: "system",
-      event: { type: args.auditType },
+      event: { type: outcome.auditType },
     });
   }
 }

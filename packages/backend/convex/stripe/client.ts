@@ -109,8 +109,9 @@ export interface StripeGateway {
     orderId: string;
     productName: string;
     totalCents: number;
-    // Authorize the card and charge it later (captureHold).
-    hold: boolean;
+    // Authorize the card and charge it later (captureHold). The value is the
+    // end of the on-demand day the session is for, and stays with it.
+    holdDay?: number;
     transferGroup: string;
     successUrl: string;
     cancelUrl: string;
@@ -329,13 +330,17 @@ export function getStripeGateway(secretKey: string): StripeGateway {
           ],
           payment_intent_data: {
             transfer_group: args.transferGroup,
-            ...(args.hold && { capture_method: "manual" as const }),
+            ...(args.holdDay !== undefined && {
+              capture_method: "manual" as const,
+            }),
           },
           success_url: args.successUrl,
           cancel_url: args.cancelUrl,
           metadata: {
             orderId: args.orderId,
-            ...(args.hold && { hold: "true" }),
+            ...(args.holdDay !== undefined && {
+              holdDay: String(args.holdDay),
+            }),
           },
           client_reference_id: args.orderId,
           integration_identifier: "paper_pairings_entry_kqzvwhtd",

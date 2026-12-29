@@ -234,17 +234,21 @@ export function describeCurrentRound(board: PairingsBoard) {
   return `${phaseName}, ${position}`
 }
 
-// The board has no clock, so it can call the start ready before an on-demand
-// event's day. The server refuses it, and this says so first.
+// The board has no clock, so it can call the start ready outside an on-demand
+// event's day. The server refuses it, and this says so first. A full event can
+// still start once its day is over.
 export function untilOnDemandDay(
   board: PairingsBoard,
   now: number,
 ): PairingsBoard {
   const { nextStep, tournament } = board
   const day = onDemandDay(tournament)
+  const window = onDemandRegistration(tournament, now)
   if (
     !day ||
-    onDemandRegistration(tournament, now) !== 'early' ||
+    window === 'open' ||
+    (window === 'over' &&
+      tournament.confirmedRegistrationCount >= tournament.playerCapacity) ||
     (nextStep.kind !== 'startTournament' &&
       nextStep.kind !== 'startPlayerMeeting')
   )
@@ -254,7 +258,10 @@ export function untilOnDemandDay(
     nextStep: {
       ...nextStep,
       ready: false,
-      reason: `Can’t start before ${formatOnDemandDay(day, tournament.timeZone, 'short')}`,
+      reason:
+        window === 'early'
+          ? `Can’t start before ${formatOnDemandDay(day, tournament.timeZone, 'short')}`
+          : 'The day ended before this event filled',
     },
   }
 }
