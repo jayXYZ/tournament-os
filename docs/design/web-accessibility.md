@@ -431,7 +431,7 @@ with Node 24.24.0, at 390 × 844 and 1440 × 900 in both themes. Before
 values use the product code on `main` at `24227329` (#175) with the new
 checks and fixtures. After values use the same checks with the fixes in
 `e98360b3`, `b4ae20a3`, `6dea2527`,
-`f4ce2dda`, `c12ce2bf` and `6a3fb56b`. Every sample passed after the fixes.
+`f4ce2dda`, `c12ce2bf`, `6a3fb56b` and `f53353f9`. Every sample passed after the fixes.
 
 The [pixel sampler](../../apps/web/e2e-layout/paint.mjs) captures the
 surface with the text hidden, then with the text color painted over it. It
@@ -494,13 +494,14 @@ dialog open.
 | Section tabs                                  | clipped              | 4.30 / 5.41         |
 | Sort button in the first table column         | clipped              | 4.26 / 5.75         |
 | Standings rows in the review dialog           | 1px at the sides     | 5.52 / 7.38         |
+| Empty status in the Browse ranks dialog       | 1px on every side    | 6.07 / 8.36         |
 | Rows and link in the Decklists dialog         | clipped              | 6.07 / 8.36         |
 | Review buttons in the missing decklist list   | 1px on some edges    | 6.07 / 8.36         |
 | Dates in and beside a two-day range           | 2.18 / 1.13          | 6.07 / 8.36         |
 | Tab panel, public page                        | no outline           | 6.07 / 8.98         |
 
 The gallery ratios are lower than on a plain page because some outlines
-touch a dot. Each run measures 686 outlines, 16 item highlights and 536
+touch a dot. Each run measures 690 outlines, 16 item highlights and 536
 text or icon samples across the matrix, including 22 disabled samples. The gallery runs only at
 1440 × 900. The existing 120 page scans, 100 popup cycles, 96 tab captures,
 96 field samples and 344 incomplete axe observations were unchanged.
@@ -522,8 +523,8 @@ The fixes and what they affect:
   moves through each with Tab and Shift+Tab and measures every stop where
   it lands.
 - Rows that fill a scrolling dialog now draw the outline inside their edge
-  with `focus-ring-inset`. The standings preview, the Decklists dialog and
-  the staff decklist lists also leave 4px at their edges for the outlines of
+  with `focus-ring-inset`. The standings preview, the Browse ranks and
+  Decklists dialogs and the staff decklist lists also leave 4px at their edges for the outlines of
   links, headings and buttons, including after Tab scrolls to one. The
   check tabs through all 24 Review buttons and measures each where it lands.
 - Hold to reset turns the same red as its outline while held, so the outline
