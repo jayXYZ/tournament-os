@@ -390,7 +390,8 @@ ranking fix. Physical printing and the broader device checks remain open.
 
 **All four features have merged.** Local `pnpm check` passed at `9c1e7ec5`
 on 2026-12-14 (1,859 tests). The [browser checks](docs/delivery-status.md#f10-conduct-local-integration-checks-2026-12-13)
-used simulated responses. The merged build still needs rehearsal.
+used simulated responses. The [local rehearsal on `main`](docs/delivery-status.md#milestone-2-on-merged-main-through-175-2026-12-29)
+passed at `24227329` on 2026-12-29. Hosted and device checks remain open.
 
 - [x] F8 · Admit late entrants and score missed rounds (#74, §§1, 3)
 - [x] F9 · Adjudicate forfeits, no-shows, double losses and DQs (#75, §5)
@@ -399,10 +400,13 @@ used simulated responses. The merged build still needs rehearsal.
 
 **Before using these tools at an event**
 
-- [ ] [Rehearse on the merged web build](docs/rehearsals.md#milestone-2-rehearsal)
+- [x] [Rehearse on the merged web build](docs/rehearsals.md#milestone-2-rehearsal)
       with Owner, Admin, two Staff accounts and separate players. Test live
       access revocation, compare held printouts and final standings, and
-      record the build and outcome in [delivery status](docs/delivery-status.md).
+      record the build and outcome in [delivery status](docs/delivery-status.md#milestone-2-on-merged-main-through-175-2026-12-29).
+      This passed locally at `24227329` with synthetic accounts and PDF
+      text checks. The hosted repeat and physical printing stay open under
+      [Before the pilot](#before-the-pilot).
 - [ ] Run the authenticated adjudication scenarios (§0) and check the new
       player results on iOS and Android (§8).
 - [ ] Confirm who can see [private conduct history](docs/audit-policy.md#private-conduct-history)
