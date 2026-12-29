@@ -2,7 +2,8 @@
 
 The current Chromium audit runs **120 page scans and 100 popup focus cycles**
 across four theme and viewport combinations. It also samples
-[alert, timer and field contrast](#alert-timer-and-field-contrast).
+[alert, timer and field contrast](#alert-timer-and-field-contrast) and
+[focus outlines, danger text and interactive states](#focus-outlines-danger-text-and-interactive-states).
 The [popup and tab follow-up](web-popup-tab-audit.md) records the earlier
 68 scans, 60 popup cycles and 124 incomplete axe observations at `d64adacc`.
 Start with [the commands](#repeat-locally) and the
@@ -34,6 +35,13 @@ With workspace dependencies installed, run these commands from the root.
 pnpm --filter @paper-pairings/web exec playwright install chromium webkit
 pnpm --filter @paper-pairings/web test:accessibility
 pnpm --filter @paper-pairings/web test:layout
+```
+
+The audit runs in one browser. To split it into parallel runs, use
+`--only=pages` or `--only=states`, `--theme=light` or `--theme=dark`:
+
+```sh
+pnpm --filter @paper-pairings/web test:accessibility --only=states --theme=dark
 ```
 
 The [audit](../../apps/web/e2e-layout/accessibility.mjs) shares the
@@ -415,17 +423,118 @@ reproduced all 96 logged ratios and background layers, the 120 page scans,
 Chromium and WebKit passed all 1,848 layout combinations, 24 focus cases
 and 24 motion cases. The web performance budgets passed again.
 
+### Focus outlines, danger text and interactive states
+
+On 2026-12-29, Chromium 151.0.7922.34 ran the
+[state checks](../../apps/web/e2e-layout/state-contrast.mjs) on macOS 27.2
+with Node 24.24.0, at 390 × 844 and 1440 × 900 in both themes. Before
+values use the product code on `main` at `24227329` (#175) with the new
+checks and fixtures. After values use the same checks with the fixes in
+`e98360b3`. Every sample passed after the fixes.
+
+The [pixel sampler](../../apps/web/e2e-layout/paint.mjs) captures the
+surface with the text hidden, then with the text color painted over it. It
+reports the lowest contrast at any pixel, so gradients, the dotted gallery
+background, opacity and hover filters are included. Text needs 4.5:1, or
+3:1 when it is at least 24px. Icons need 3:1. Disabled text is logged
+without a threshold.
+
+For focus, it captures the control with and without its outline. The
+difference gives the painted area and the pixels on both sides of each
+straight edge. The outline must cover at least 95% of the expected
+perimeter, including corners, and reach 3:1 against both neighbors.
+Exceptions are noted below.
+
+| Text or icon                                            | Before, light / dark | After, light / dark |
+| ------------------------------------------------------- | -------------------- | ------------------- |
+| Overview overtime and paused overtime timer, 30px       | 3.91 / 4.49          | unchanged           |
+| Timer page paused overtime, large                       | 3.91 / 4.82          | unchanged           |
+| Paused overtime pills on public, player and Timer pages | 5.21 / 8.96          | unchanged           |
+| Overview overtime results note                          | 3.72 / 8.61          | 5.64 / 8.61         |
+| Tournament Danger zone heading                          | 3.91 / 4.82          | 5.21 / 8.96         |
+| Convention Danger zone heading                          | 3.91 / 4.49          | 5.21 / 8.34         |
+| Tournament and convention payout errors, Stripe return  | 3.91 / 4.82          | 5.21 / 8.96         |
+| Cancel and delete confirmation icons                    | 3.43 / 3.72          | unchanged           |
+| Destructive button, hovered                             | 4.14 / 6.99          | 9.81 / 10.78        |
+| Destructive button, pressed                             | 3.82 / 6.05          | 9.03 / 9.33         |
+| Destructive menu item, highlighted                      | 3.91 / 3.91          | 5.08 / 8.96         |
+| Hold to reset, while held                               | 3.91 / 3.91          | 5.08 / 8.96         |
+| Brand button, hovered                                   | 6.16 / 4.39          | 6.16 / 4.83         |
+| Brand button, pressed                                   | 5.69 / 3.85          | 5.69 / 4.57         |
+| Menu and select group labels, account email             | 3.79 / 4.39          | 5.92 / 8.67         |
+| Combobox group label                                    | 3.79 / 4.45          | 5.92 / 8.77         |
+| Unpaired players icon                                   | 3.51 / 8.58          | unchanged           |
+
+The confirmations cover Cancel event, Cancel convention and Delete
+convention. Titles, descriptions and both buttons were measured with each
+dialog open.
+
+| Lowest sampled outline contrast               | Before, light / dark | After, light / dark |
+| --------------------------------------------- | -------------------- | ------------------- |
+| Default, brand and link buttons, gallery      | 1.86 / 2.14          | 4.60 / 6.19         |
+| Secondary button, gallery                     | 1.63 / 1.73          | 4.02 / 5.01         |
+| Destructive button, gallery                   | 1.58 / 2.18          | 3.46 / 5.55         |
+| Destructive action in the three confirmations | 2.08 / 2.84          | 4.54 / 7.25         |
+| Hold to reset                                 | 1.86 / 2.74          | 4.07 / 6.99         |
+| Event details editor frame                    | 1.56 / 1.58          | 3.86 / 4.56         |
+| Chips field                                   | 2.46 / 3.11          | 6.07 / 8.98         |
+| Invalid grouped input and chips               | half drawn / 3.52    | 5.21 / 8.96         |
+| Invalid checkbox and radio                    | 2.39 / 3.52          | 5.21 / 8.96         |
+| Invalid switch                                | 2.30 / 3.42          | 4.85 / 8.42         |
+| Checkbox and radio                            | 2.46 / 3.11          | 6.07 / 8.98         |
+| Sidebar links, current page                   | 1.66 / 1.71          | 4.10 / 4.93         |
+| Breadcrumb link, native outline, outside edge | 1.53 / 1.64          | 6.07 / 9.05         |
+| Section tabs                                  | clipped              | 4.30 / 5.41         |
+| Sort button in the first table column         | clipped              | 4.26 / 5.75         |
+| Tab panel                                     | no outline           | 6.07 / 8.98         |
+
+The gallery ratios are lower than on a plain page because some outlines
+touch a dot. Each run measures 310 outlines and 324 text or icon samples
+across the matrix, including 22 disabled samples. The gallery runs only at
+1440 × 900. The existing 120 page scans, 100 popup cycles, 96 tab captures,
+96 field samples and 344 incomplete axe observations were unchanged.
+
+The fixes and what they affect:
+
+- `--ring` and the native outline color now use iris-11 instead of iris-8,
+  so controls no longer need local overrides. Invalid and destructive
+  outlines use red-11. The light invalid outline had matched the red
+  hairline, leaving a visible change of 1px.
+- The scrolling section tabs clipped their outline at the top and bottom.
+  It now sits inside the link. The first sortable column header crossed the
+  table frame, which clipped its left edge. The workspace also scrolled a
+  focused control flush against its header. It now leaves 8px.
+- Tab panels take keyboard focus but had no outline.
+- Round links draw their outline outside the filled circle and above the
+  connecting line. The line still meets the outline on each side. Escape
+  hides the tooltip, whose arrow touches the top of the outline.
+- Filled calendar days move the outline outside the fill. A day in the
+  middle of a range can touch the filled day beside it (1.13 / 2.55), so
+  only its inner edge must reach 3:1. It measures 5.41 / 6.68.
+- Ordinary red text and solid red fills use red-11. The large timers and
+  confirmation icons keep red-9. Soft destructive buttons use red-12 text
+  when hovered, pressed or expanded.
+- Small amber text uses `--round-pairings-text`. Bars and dots keep the
+  brighter signal color.
+
+Read-only and disabled inputs look the same: muted text (5.71 / 8.91 on the
+wash) and a lighter hairline. Both differ from an active input. Only the
+cursor and the exposed state separate them. The chips field shows no wash
+in either state, and the app does not use it outside the gallery. Changing
+either is a design decision and is not part of this audit.
+
 ### Remaining contrast and announcement checks
 
-- Check remaining red-9 text on the organizer Overview timer, tournament
-  and convention Danger zone headings,
-  payout errors and Stripe return errors. The Overview overtime note and
-  destructive confirmation icons also need separate contrast checks.
-- Check the full focus perimeter of other iris-8 button variants and
-  composite controls, including invalid-field outlines.
-- Inspect menu group labels, patterned surfaces, paused overtime, hover
-  states and the visual distinction between active, read-only and disabled
-  controls. The select has no read-only state in these fixtures.
+- Review the outlines by eye on real displays, including wide-gamut
+  screens, browser zoom and forced colors. The sampler uses Chromium at one
+  device pixel per CSS pixel. It does not judge glyph antialiasing.
+- Check pointer states not listed above, such as table rows, cards and
+  badges that act as links. The checks press buttons with a mouse, not
+  touch.
+- Decide whether read-only and disabled fields need a visible difference.
+  The select has no read-only state.
+- The colored progress bars and the timer line are not measured against
+  their tracks. The same information appears as text beside them.
 - With a screen reader, listen for repeated announcements on changing
   timer links, the deck refusal inside a polite region and pending scores.
   Confirm that silent score rows stay silent and that errors are announced
