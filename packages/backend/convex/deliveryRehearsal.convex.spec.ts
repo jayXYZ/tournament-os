@@ -442,6 +442,11 @@ test("a refused alert resends once by hand, and cancelling a later hold keeps on
   const held = await staff.mutation(rounds.generateNextRound, event);
   const released = await standings();
   expect(released?.roundNumber).toBe(1);
+  const link = { reference: refused.reference };
+  expect(await a.query(push.resolve, link)).toMatchObject({
+    kind: "history",
+    round: 1,
+  });
   await staff.mutation(lifecycle.cancelTournament, event);
   await expect(
     staff.mutation(rounds.publishPairings, { roundId: held }),
@@ -469,9 +474,7 @@ test("a refused alert resends once by hand, and cancelling a later hold keeps on
   await audience(held);
   expect(await standings()).toEqual(released);
   expect(await lists()).toBeNull();
-  expect(await a.query(push.resolve, { reference: refused.reference })).toBe(
-    null,
-  );
+  expect(await a.query(push.resolve, link)).toBeNull();
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await deliveries()).toHaveLength(4);
   await expectOnlyInvitation();
