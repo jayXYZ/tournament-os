@@ -356,11 +356,13 @@ test("a sign-out link during a restore ends the session on the server too", asyn
 
 test.each(
   [null, "ticket"].flatMap((ticket) =>
-    [false, true].map((updates) => ({ ticket, updates })),
+    [false, true].flatMap((updates) =>
+      [false, true].map((activating) => ({ ticket, updates, activating })),
+    ),
   ),
 )(
-  "a link also ends a sign-in made elsewhere as it starts ($ticket, updates the client: $updates)",
-  async ({ ticket, updates }) => {
+  "a link also ends a sign-in made elsewhere as it starts ($ticket, updates the client: $updates, still activating: $activating)",
+  async ({ ticket, updates, activating }) => {
     await runSessionLink(clerk, null, () => {});
     await settle();
     includesClient = updates;
@@ -368,10 +370,16 @@ test.each(
     const answer = hold("GET /client");
     const link = runSessionLink(clerk, ticket, () => {});
     await answer.reached;
+    const touch = activating
+      ? hold(`POST /client/sessions/session_${made + 1}/touch`)
+      : null;
     const elsewhere = signInElsewhere();
-    await vi.waitFor(() => expect(clerk.session?.id).toBe(elsewhere));
     await settle();
+    if (touch) await touch.reached;
+    expect(clerk.session?.id ?? null).toBe(activating ? null : elsewhere);
     answer.release();
+    await settle();
+    touch?.release();
     const created = await link;
     await settle();
     expect(created).not.toBe(elsewhere);
@@ -630,6 +638,30 @@ test.each([false, true])(
   },
 );
 
+test("a sign-in from elsewhere as a sign-in link finishes becomes the app's session", async () => {
+  await runSessionLink(clerk, null, () => {});
+  await settle();
+  const id = `session_${made + 1}`;
+  const onEnd = vi.fn();
+  // The first check after the activation.
+  const answer = hold("GET /client", `POST /client/sessions/${id}/touch`);
+  const link = runSessionLink(clerk, "ticket", onEnd);
+  await answer.reached;
+  expect(clerk.session?.id).toBe(id);
+  // The link waits for this check before it starts its own.
+  requests = [];
+  await settle();
+  expect(requests).toEqual([]);
+  const elsewhere = signInElsewhere();
+  await settle();
+  answer.release();
+  await link;
+  await settle();
+  expect(clerk.session?.id).toBe(elsewhere);
+  expect(sessions).toEqual([elsewhere]);
+  expect(onEnd).toHaveBeenCalledExactlyOnceWith(undefined);
+});
+
 test("a sign-in from elsewhere during a restore becomes the app's session", async () => {
   const onEnd = vi.fn();
   const id = await runSessionLink(clerk, "ticket", onEnd);
@@ -746,6 +778,33 @@ test("a failed ticket doesn't bring the ended session back", async () => {
   await activation;
   await settle();
   expect(clerk.session).toBeNull();
+});
+
+test("a check doesn't undo a sign-out that begins while it is asking", async () => {
+  await runSessionLink(clerk, null, () => {});
+  await settle();
+  const elsewhere = `session_${made + 1}`;
+  // The check on the new sign-in. Its answer lists that session.
+  const answer = hold(
+    "GET /client",
+    `POST /client/sessions/${elsewhere}/touch`,
+  );
+  signInElsewhere();
+  await answer.reached;
+  expect(clerk.session?.id).toBe(elsewhere);
+  const arrival = Promise.withResolvers<void>();
+  delayed = { path: "DELETE /client/sessions", until: arrival.promise };
+  const signedOut = clerk.signOut();
+  requests = [];
+  answer.release();
+  await settle();
+  expect(clerk.session).toBeFalsy();
+  expect(requests.filter((request) => request.includes("touch"))).toEqual([]);
+  arrival.resolve();
+  await signedOut;
+  await settle();
+  expect(clerk.session).toBeNull();
+  expect(sessions).toEqual([]);
 });
 
 test("signing in another way after a sign-out link is left alone", async () => {

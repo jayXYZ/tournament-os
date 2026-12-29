@@ -15,7 +15,8 @@ type Clerk = ReturnType<typeof useClerk>;
 // Links share one Clerk client, so a link waits for the one before it: a
 // sign-out still in flight would otherwise end the session a later link made.
 let queue: Promise<unknown> = Promise.resolve();
-let stopHolding = async () => {};
+// Resolves with the sessions the hold saw.
+let stopHolding = async () => new Set<string>();
 // The sessions links have ended. A request that began before the sign-out can
 // still make one active here when it finishes.
 const ended = new Set<string>();
@@ -33,7 +34,8 @@ export function runSessionLink(
   onEnd: (error?: unknown) => void,
 ): Promise<string | null> {
   const run = queue.then(async () => {
-    await stopHolding();
+    // This link ends those sessions too, and Clerk may no longer list them.
+    for (const id of await stopHolding()) ended.add(id);
     // Recorded first, because the reload can drop it.
     if (clerk.session) ended.add(clerk.session.id);
     // clerk.signOut does nothing while the client lists no sessions, which is
@@ -80,10 +82,15 @@ const currentId = (clerk: Clerk) => clerk.session && clerk.session.id;
 // Asks the server which sessions exist. Null means the session changed while
 // the answer was on its way, so it may describe the server before that.
 async function askServer(clerk: Clerk) {
-  const before = currentId(clerk);
+  // A sign-in is on Clerk's list before it is active.
+  const state = () =>
+    [currentId(clerk), ...(clerk.client?.sessions ?? []).map(({ id }) => id)]
+      .map(String)
+      .join();
+  const before = state();
   let changed = false;
   const stopWatching = clerk.addListener(() => {
-    if (currentId(clerk) !== before) changed = true;
+    if (state() !== before) changed = true;
   });
   const client = await clerk.client?.reload().finally(stopWatching);
   if (!changed) return client?.signedInSessions.map(({ id }) => id) ?? [];
@@ -180,8 +187,7 @@ function holdSession(
       // A check that is activating the session would otherwise finish after
       // the next link's sign-out.
       await checking;
-      // The next link ends these too, and Clerk may no longer list them.
-      for (const id of seen) ended.add(id);
+      return seen;
     },
   };
 }
