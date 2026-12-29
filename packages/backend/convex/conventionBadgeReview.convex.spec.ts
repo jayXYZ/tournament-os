@@ -343,8 +343,11 @@ test.each([
 test("only active members of the organization can review badges", async () => {
   const c = await setup();
   await c.apply(1);
-  const { _id, admissionRevision } = await c.badge(1);
-  const args = { registrationId: _id, expectedRevision: admissionRevision };
+  // Always the current revision, so only the missing access can refuse it.
+  const args = async () => {
+    const { _id, admissionRevision } = await c.badge(1);
+    return { registrationId: _id, expectedRevision: admissionRevision };
+  };
   const { conventionId } = c;
   const paginationOpts = { numItems: 10, cursor: null };
   const refused = async (viewer: T | ReturnType<T["withIdentity"]>) => {
@@ -353,7 +356,9 @@ test("only active members of the organization can review badges", async () => {
       "rejectBadge",
       "waitlistBadge",
     ] as const)
-      await expect(viewer.mutation(badgeReview[verb], args)).rejects.toThrow();
+      await expect(
+        viewer.mutation(badgeReview[verb], await args()),
+      ).rejects.toThrow();
     await expect(
       viewer.query(badgeReview.getPendingReviewCount, { conventionId }),
     ).rejects.toThrow();
@@ -386,7 +391,7 @@ test("only active members of the organization can review badges", async () => {
     email: playerIdentity(2).email,
   });
   await c.player(2).mutation(api.users.upsertMe, {});
-  await c.player(2).mutation(badgeReview.waitlistBadge, args);
+  await c.player(2).mutation(badgeReview.waitlistBadge, await args());
   const { membership } = await c
     .player(2)
     .query(api.organizations.getById, { organizationId: c.organizationId });

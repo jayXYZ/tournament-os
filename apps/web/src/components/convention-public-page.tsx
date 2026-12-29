@@ -226,6 +226,9 @@ function ConventionDetails({
   )
 }
 
+// A status that names the ticket is often wider than a phone.
+const wrappingBadge = 'h-auto max-w-full py-0.5 whitespace-normal wrap-anywhere'
+
 // The badge counterpart of the tournament page's RegistrationPanel, much
 // simpler: badges have no automatic waitlist or competitive states.
 // The convention sells ticket types (ADR 0004) — the panel lists each pass
@@ -361,7 +364,7 @@ function BadgePanel({
   if (badge?.entryStatus === 'confirmed') {
     return (
       <div className="flex flex-wrap items-center gap-3">
-        <Badge>
+        <Badge className={wrappingBadge}>
           {heldTicketName
             ? `You're registered — ${heldTicketName}`
             : "You're registered for the convention"}
@@ -399,7 +402,7 @@ function BadgePanel({
       : 'Badge request pending organizer approval'
     return (
       <div className="flex flex-wrap items-center gap-3">
-        <Badge variant="outline">
+        <Badge variant="outline" className={wrappingBadge}>
           {heldTicketName ? `${status} — ${heldTicketName}` : status}
         </Badge>
         {registrationOpen ? (
@@ -434,7 +437,7 @@ function BadgePanel({
     const paymentDue = orderOpen && payable
     return (
       <div className="flex flex-wrap items-center gap-3">
-        <Badge variant="outline">
+        <Badge variant="outline" className={wrappingBadge}>
           {heldTicketName
             ? `Payment required to finish registering — ${heldTicketName}`
             : 'Payment required to finish registering'}

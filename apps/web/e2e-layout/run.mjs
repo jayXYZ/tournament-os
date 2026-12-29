@@ -19,6 +19,7 @@ const cases = {
   '/dev/theme': 'Generate pairings',
   '/conventions/LOCAL': 'Local Convention',
   '/conventions/LOCAL?badges': 'Request this badge',
+  '/conventions/LOCAL?badges=pending': 'pending organizer approval',
   '/conventions/LOCAL?badges=waitlisted': 'on the badge waitlist',
   '/conventions/LOCAL/payment': 'No payment found',
   '/tournaments/LOCAL': 'Avery Player',

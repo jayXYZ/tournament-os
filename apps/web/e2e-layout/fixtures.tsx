@@ -221,7 +221,13 @@ const answers: Record<string, unknown> = {
   'conventions/registrations:getMyBadge':
     badges === 'waitlisted'
       ? { ticketTypeId: 'weekend', entryStatus: 'waitlisted' }
-      : null,
+      : badges === 'pending'
+        ? {
+            ticketTypeId: 'weekend',
+            entryStatus: 'pending',
+            awaitingReview: true,
+          }
+        : null,
   'conventions/badgeReview:getPendingReviewCount': {
     count: badges === null ? 0 : 99,
     capped: badges !== null,
@@ -274,7 +280,7 @@ const answers: Record<string, unknown> = {
       : [
           {
             ticketTypeId: 'weekend',
-            name: 'Weekend',
+            name: 'General admission',
             description: 'Admission for all convention days.',
             priceCents: 2000,
             totalWithFeesCents: 2194,
@@ -532,7 +538,7 @@ const pages: Record<string, Array<unknown>> = {
           },
         ].map((row) => ({
           ...row,
-          ticketTypeName: 'Weekend',
+          ticketTypeName: 'General admission',
           approveSoldOut: row.registration._id === 'full',
           rejectEffect:
             row.registration.entryStatus === 'confirmed' ? 'remove' : 'decline',
