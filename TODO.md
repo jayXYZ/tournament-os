@@ -43,6 +43,8 @@ open until they pass on the intended build and equipment.
 - [Milestone 3 delivery capture](docs/delivery-status.md#milestone-3-capture-and-a5-rerun-2026-12-17)
   (#95). All 8,115 synthetic alerts reached local capture once. The slowest
   concurrent handoff took 48.776 seconds. Provider and device checks remain open.
+  A [later run](docs/delivery-status.md#milestone-3-local-capture-through-175-2026-12-29)
+  on `main` through #175 used the local scheduler and live browser pages.
 - [Swiss verification](docs/delivery-status.md#swiss-rematch-avoidance-2026-12-17)
   (#96). Cross-phase history, byes and deterministic rewinds passed.
   Local runs reached 2,048 players with individual result entry. At that
