@@ -493,6 +493,7 @@ touch a dot. Each run measures 310 outlines and 324 text or icon samples
 across the matrix, including 22 disabled samples. The gallery runs only at
 1440 × 900. The existing 120 page scans, 100 popup cycles, 96 tab captures,
 96 field samples and 344 incomplete axe observations were unchanged.
+The Chromium and WebKit layout, motion and focus suites also passed.
 
 The fixes and what they affect:
 
