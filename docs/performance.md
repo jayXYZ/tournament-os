@@ -378,14 +378,15 @@ measured 196,122 bytes, 1,122 over its 195,000 limit, so the web runner
 stopped before the signed-out route checks. The
 [Linux web build](https://github.com/jayXYZ/tournament-os/actions/runs/52114219953)
 failed with the same total. Every other client budget passed, as did both
-native exports.
+native exports. Gzipped entry CSS measured 31,820 bytes, 180 under its limit.
 
 #175 added 6,791 bytes of entry CSS to the 189,331 at `ae3f389e`. About a
 third was the event list's narrow-screen layout, which every page
 downloaded from `app.css`. Commit
 `d5d482ecb1cc3e3e83f8a5feb7ea84c59e3b4955` moves those rules unchanged into
 a stylesheet imported by the event list. Entry CSS fell by 2,233 bytes. The
-finder (`/`) now counts the 2,300-byte file as its own. No limits changed.
+finder (`/`) now counts the 2,300-byte file as its own, which cut its room
+from 3,154 raw bytes to 854. No limits changed.
 
 `pnpm check:performance` passed on `d5d482ec`, the measured revision below.
 It ran on macOS 27.2.1 arm64 with Node 24.24.0 and pnpm 11.9.0 after a
@@ -437,7 +438,11 @@ On the same revision:
 - `test:layout` passed 43 states at 11 sizes in both themes in Chromium
   and WebKit. Before and after the move, the event lists on `/` and
   `/admin` had identical element geometry, display, font size, padding and
-  color at nine widths from 320 to 1,440 pixels in both engines.
+  color at nine widths from 320 to 1,440 pixels in both engines. The
+  convention page uses the same list, but its fixture has no events.
+- The layout build puts all routes in one bundle. In the production build,
+  server HTML for `/`, `/admin` and a convention page linked the new
+  stylesheet. No browser test navigated between pages of that build.
 
 These were local offline builds with synthetic fixtures. No release
 candidate was designated, and nothing was deployed or run on a device.
@@ -451,7 +456,7 @@ Repeat the check on the release candidate.
   requests even when bytes stay flat.
 - Check the [latest measurements](#main-after-175-on-2026-12-29) before
   adding dependencies or global styles. Entry CSS and the finder have the
-  least room. Import styles used by one lazy view from its component, then
+  least room. Import styles used only by lazy views from their component, then
   confirm in the build output that they left the entry stylesheet.
 - Gzip totals can vary with Node's zlib build. Compare the base and
   candidate with the same toolchain and verify the Linux CI jobs before
