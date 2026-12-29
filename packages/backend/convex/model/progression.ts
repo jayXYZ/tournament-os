@@ -1,6 +1,12 @@
 import { closeWaiting } from "./waitlist";
 import { expireStaff } from "./eventStaff";
-import { heldTablesValid } from "./fixedTables";
+import { LAST_TABLE, heldTablesValid } from "./fixedTables";
+import {
+  NO_AUTOMATIC_TABLE,
+  laterStartingTable,
+  meetingRefusal,
+  nextStartingTable,
+} from "./startingTable";
 import { startTimer } from "./timer";
 import { recordFact, recordPairing } from "./outbox";
 import { closeConductHistory } from "./conductRetention";
@@ -148,6 +154,9 @@ export type ProgressionFacts = {
   // The round's 1-based position within its phase (round numbers are global
   // across the tournament). Non-null whenever `round` is.
   roundInPhase: number | null;
+  // Where the next draw starts numbering its tables. Null before play when no
+  // automatic table is available.
+  nextStartingTable: number | null;
   // Loaded only while the current round is in progress (rewind needs them).
   previousRound: Doc<"tournamentRounds"> | null;
   matchesWithPlayers: RoundMatchWithPlayers[] | null;
@@ -205,6 +214,7 @@ export type ProgressionActions = {
   startTournament: ProgressionVerdict<{
     phase: Doc<"tournamentPhases">;
     registrations: Doc<"tournamentRegistrations">[];
+    startingTable: number;
   }>;
   completeRound: ProgressionVerdict<{
     phase: Doc<"tournamentPhases">;
@@ -374,6 +384,7 @@ export async function analyzeProgression(
     phase,
     round,
     roundInPhase,
+    nextStartingTable: await nextStartingTable(ctx, tournament, round),
     previousRound,
     matchesWithPlayers,
     unreportedMatchCount,
@@ -514,7 +525,9 @@ function startTournamentVerdict(
   if (awaitingDetails.length > 0) {
     return disallowed(playersAwaitingDetailsReason(awaitingDetails.length));
   }
-  return { allowed: true, reason: null, phase, registrations };
+  const startingTable = facts.nextStartingTable;
+  if (startingTable === null) return disallowed(NO_AUTOMATIC_TABLE);
+  return { allowed: true, reason: null, phase, registrations, startingTable };
 }
 
 function completeRoundVerdict(
@@ -731,14 +744,13 @@ export function advanceTarget({
     generate.mode === "startNextPhase"
       ? generate.nextPhase._id
       : null,
-    // Future numbering belongs to the draw review only. The shared
+    // Future numbering belongs to the draw or seating review only. The shared
     // progression revision also protects live score and judge forms.
     nextStep.kind === "startTournament" || nextStep.kind === "generateNextRound"
-      ? [
-          facts.tournament.autoPublishPairings,
-          facts.tournament.startingTable ?? 1,
-        ]
-      : null,
+      ? [facts.tournament.autoPublishPairings, facts.nextStartingTable]
+      : nextStep.kind === "startPlayerMeeting"
+        ? facts.nextStartingTable
+        : null,
     nextStep.kind === "startTimer" ? facts.tournament.roundDurationMs : null,
   ]);
 }
@@ -888,12 +900,13 @@ async function executeStartTournament(
   step: ProgressionActions["startTournament"],
 ) {
   requireAllowed(step);
-  const { phase, registrations } = step;
+  const { phase, registrations, startingTable } = step;
 
   const roundId = await pairFirstRoundOfTournament(ctx, {
     tournament,
     phase,
     registrations,
+    startingTable,
   });
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
@@ -933,9 +946,10 @@ export async function pairFirstRoundOfTournament(
     tournament: Doc<"tournaments">;
     phase: Doc<"tournamentPhases">;
     registrations: Doc<"tournamentRegistrations">[];
+    startingTable: number;
   },
 ): Promise<Id<"tournamentRounds">> {
-  const { tournament, phase, registrations } = args;
+  const { tournament, phase, registrations, startingTable } = args;
   const phaseTotalRounds = await resolvePhaseTotalRounds(
     ctx,
     phase,
@@ -949,6 +963,7 @@ export async function pairFirstRoundOfTournament(
           tournament,
           phase: playablePhase,
           roundNumber: 1,
+          startingTable,
           // No standings precede a first-phase bracket, so the tournament's
           // random seed orders the field (CONTEXT.md "Bracket"). The phase's
           // first round has every resolved round still to play, which names
@@ -962,12 +977,14 @@ export async function pairFirstRoundOfTournament(
           tournament,
           phase: playablePhase,
           roundNumber: 1,
+          startingTable,
           registrations,
         });
   await closeWaiting(ctx, tournament);
   await ctx.db.patch(tournament._id, {
     lifecycle: "in_progress",
     checkInLocked: true,
+    meetingTable: undefined,
     attendanceAtStart: tournament.checkInEnabled
       ? attendanceTotals(registrations)
       : undefined,
@@ -1216,6 +1233,7 @@ async function continuePhaseWithNextRound(
   >,
 ) {
   const { phase, round: currentRound } = step;
+  const startingTable = laterStartingTable(tournament, currentRound);
   let roundId: Id<"tournamentRounds">;
   let playerCount: number;
   if (phase.phaseType === SINGLE_ELIMINATION_FORMAT) {
@@ -1237,6 +1255,7 @@ async function continuePhaseWithNextRound(
       tournament,
       phase,
       roundNumber: currentRound.roundNumber + 1,
+      startingTable,
       roundName: singleEliminationRoundName(roundsRemaining),
       pairings,
     });
@@ -1250,6 +1269,7 @@ async function continuePhaseWithNextRound(
       tournament,
       phase,
       roundNumber: currentRound.roundNumber + 1,
+      startingTable,
       registrations,
       previousRoundId: currentRound._id,
     });
@@ -1274,6 +1294,7 @@ async function startNextPhaseFirstRound(
   },
 ) {
   const { phase, round: currentRound, nextPhase } = step;
+  const startingTable = laterStartingTable(tournament, currentRound);
   // Who enters the next phase: the finished phase's configured cutoff —
   // whatever the next phase's type (CONTEXT.md "Cut") — otherwise every
   // active player. One partition supplies both the qualifiers and the
@@ -1321,6 +1342,7 @@ async function startNextPhaseFirstRound(
           tournament,
           phase: playablePhase,
           roundNumber: currentRound.roundNumber + 1,
+          startingTable,
           // The qualifiers arrive in standings rank order, which is the
           // bracket seeding order. The phase's first round has every
           // resolved round still to play, which names its stage.
@@ -1331,6 +1353,7 @@ async function startNextPhaseFirstRound(
           tournament,
           phase: playablePhase,
           roundNumber: currentRound.roundNumber + 1,
+          startingTable,
           registrations,
           previousRoundId: currentRound._id,
         });
@@ -1724,10 +1747,11 @@ export async function rewindLatestRound(
 }
 
 // Seats the phase's player pool for its player meeting: alphabetical order,
-// two per table (players 1&2 at table 1, 3&4 at table 2, an odd player alone
-// at the last table). The pool is every active player, unless the previous
-// phase configured a cutoff — then only its qualifiers are seated, matching
-// the cut startNextPhaseFirstRound applies when round 1 is paired. That cutoff
+// two per table from the event's starting table (an odd player alone at the
+// last table), so nobody is sent to another event's seat. The pool is every
+// active player, unless the previous phase configured a cutoff — then only its
+// qualifiers are seated, matching the cut startNextPhaseFirstRound applies
+// when round 1 is paired. That cutoff
 // meeting snapshot remains authoritative through pairing, while live status
 // still removes dropped qualifiers. Attendance drops happen through the normal
 // dropRegistration flow and readers live-join registration status, so seat
@@ -1756,6 +1780,7 @@ export async function startPlayerMeeting(
     throw userError("Player meeting has already started");
   }
   let registrations: Doc<"tournamentRegistrations">[];
+  let currentRound: Doc<"tournamentRounds"> | null = null;
   if (phase.phaseOrder === 1) {
     if (tournament.lifecycle !== "registration") {
       throw userError("Tournament must be published before the meeting starts");
@@ -1773,17 +1798,18 @@ export async function startPlayerMeeting(
     if (previousPhase?.phaseStatus !== "completed") {
       throw userError("Previous phase must be completed first");
     }
+    if (!previousPhase.phaseCurrentRound) {
+      throw new Error("Previous phase's final round not found");
+    }
+    currentRound = await requireRound(ctx, previousPhase.phaseCurrentRound);
     // The cut is enforced on registrations only when round 1 is paired, but
     // the meeting freezes its entry field from the previous phase's final
     // standings — seat only the players who made it.
     if (previousPhase.phaseCutoff !== null) {
-      if (!previousPhase.phaseCurrentRound) {
-        throw new Error("Previous phase's final round not found");
-      }
       registrations = await cutoffQualifiers(
         ctx,
         tournament._id,
-        previousPhase.phaseCurrentRound,
+        currentRound._id,
         previousPhase.phaseCutoff,
       );
       if (registrations.length < 2) {
@@ -1810,6 +1836,23 @@ export async function startPlayerMeeting(
       playersAwaitingDetailsReason(registrations.length - named.length),
     );
   }
+  const startingTable = await nextStartingTable(ctx, tournament, currentRound);
+  if (startingTable === null) throw userError(NO_AUTOMATIC_TABLE);
+  const lastTable = startingTable + Math.ceil(named.length / 2) - 1;
+  if (lastTable > LAST_TABLE) {
+    throw userError(
+      "Not enough tables through 9999 to seat everyone. Lower the starting table in Settings.",
+    );
+  }
+  // A running event keeps its number, but late entries may have grown it or
+  // its neighbor since. An opening meeting's number was just chosen to fit.
+  const blocked =
+    currentRound &&
+    (await meetingRefusal(ctx, tournament, {
+      from: startingTable,
+      to: lastTable,
+    }));
+  if (blocked) throw userError(blocked);
   const players = named.map((registration) => ({
     registrationId: registration._id,
     playerName: registration.playerName,
@@ -1824,13 +1867,14 @@ export async function startPlayerMeeting(
       tournamentPhaseId: phase._id,
       registrationId: player.registrationId,
       playerName: player.playerName,
-      tableNumber: Math.floor(index / 2) + 1,
+      tableNumber: startingTable + Math.floor(index / 2),
       updatedAt: now,
     });
   }
   if (phase.phaseOrder === 1) {
     await ctx.db.patch(tournament._id, {
       checkInLocked: true,
+      meetingTable: startingTable,
       updatedAt: Date.now(),
     });
   }

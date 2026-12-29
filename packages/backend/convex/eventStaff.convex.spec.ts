@@ -982,7 +982,7 @@ test("all visiting roles see only the released move and cannot set or change tab
   await owner.mutation(lifecycle.setStartingTable, {
     ...event,
     table: 101,
-    expectedTable: 1,
+    expectedTable: null,
   });
   const roundId = await owner.mutation(rounds.startTournament, event);
   const [{ match }] = await owner.query(rounds.listRoundPairings, { roundId });
@@ -1041,7 +1041,7 @@ test("future numbering invalidates draw reviews without retiring live visiting f
   const judge = await visit("judge", 10);
   const keeper = await visit("scorekeeper", 11);
   const board = () => owner.query(rounds.getPairingsBoard, event);
-  const change = (expectedTable: number, table: number) =>
+  const change = (expectedTable: number | null, table: number) =>
     owner.mutation(lifecycle.setStartingTable, {
       ...event,
       expectedTable,
@@ -1050,7 +1050,7 @@ test("future numbering invalidates draw reviews without retiring live visiting f
   const advance = (expectedTarget: string) =>
     owner.mutation(rounds.advance, { ...event, expectedTarget });
   const before = await board();
-  await change(1, 101);
+  await change(null, 101);
   await expect(advance(before.advanceTarget)).rejects.toThrow(
     "Review the next step",
   );

@@ -326,11 +326,13 @@ export type TournamentPhaseWriteInput = TournamentPhaseInput & {
 // re-stamp one.
 async function clearPlayerMeetingSnapshot(
   ctx: MutationCtx,
-  phaseId: Id<"tournamentPhases">,
+  phase: Doc<"tournamentPhases">,
 ) {
-  for (const seat of await meetingSeats(ctx, phaseId)) {
+  for (const seat of await meetingSeats(ctx, phase._id)) {
     await ctx.db.delete(seat._id);
   }
+  // Phases are only reshaped before play, so this was the opening meeting.
+  await ctx.db.patch(phase.tournamentId, { meetingTable: undefined });
 }
 
 // The one writer of the tournamentPhases document shape. Reconciles the
@@ -374,7 +376,7 @@ export async function writePhases(
       continue;
     }
     if (existing.playerMeetingStatus !== undefined) {
-      await clearPlayerMeetingSnapshot(ctx, existing._id);
+      await clearPlayerMeetingSnapshot(ctx, existing);
     }
     await ctx.db.delete(existing._id);
   }
@@ -394,7 +396,7 @@ export async function writePhases(
         phase.phaseType === SINGLE_ELIMINATION_FORMAT ||
         phase.playerMeeting !== true);
     if (existing && resetMeeting) {
-      await clearPlayerMeetingSnapshot(ctx, existing._id);
+      await clearPlayerMeetingSnapshot(ctx, existing);
     }
 
     const phaseFields = {
