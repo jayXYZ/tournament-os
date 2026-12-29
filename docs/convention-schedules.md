@@ -38,8 +38,9 @@ is still suitable if the convention has already begun.
 
 Convention events share one set of table numbers. An event takes the
 first free run of tables that fits its field, around the tables other
-running events are using. The number is chosen when play starts and then
-stays the same. The start review shows it. If another event starts
+running events are using. The number is chosen when the Player Meeting is
+seated, or when play starts if there is no meeting. Round one and later
+rounds keep it. The review before each of those steps shows it. If another event starts
 first, review the new number and confirm again.
 
 To choose the number yourself, open the event's **Settings**, then
@@ -51,9 +52,12 @@ Each event leaves room for one late entry at most. After several late
 entries or reinstatements, check its next pairings against the event that
 follows it. Turn off automatic publication to move matches before release.
 
-Set numbers by hand when events use separate rooms with their own numbering,
-or when a Player Meeting is seated before play. Meeting seats always start at
-table 1 and are not counted as in use. See
+Meeting seats stay where they are once given out. If you change the starting
+table during a meeting, only round one moves. Round one also moves if enough
+players join during the meeting to reach the next event's tables.
+
+Set numbers by hand when events use separate rooms with their own numbering.
+See
 [table numbering](../CONTEXT.md#structure) for the exact rules.
 
 ## Check your own schedule

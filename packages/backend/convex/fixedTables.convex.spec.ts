@@ -856,7 +856,7 @@ test("staff access, occupied destinations, stale revisions, number limits and ca
   ).rejects.toThrow(/ended/);
 });
 
-test("meeting seats stay separate and automatic release uses the configured match numbers", async () => {
+test("meeting seats and automatically released matches use the configured numbers", async () => {
   const t = createConvexTest(true);
   const staff = t.withIdentity(organizerIdentity);
   const { tournamentId } = await seedTournamentWithPlayers(t, {
@@ -879,7 +879,7 @@ test("meeting seats stay separate and automatic release uses the configured matc
   const meeting = api.tournaments.playerMeeting;
   await staff.mutation(meeting.startPlayerMeeting, phase);
   const { seats } = await staff.query(meeting.listPlayerMeetingSeats, phase);
-  expect(seats.map((seat) => seat.tableNumber)).toEqual([1, 1, 2, 2]);
+  expect(seats.map((seat) => seat.tableNumber)).toEqual([101, 101, 102, 102]);
   const roundId = await staff.mutation(rounds.startTournament, event);
   const results = await t.query(publicResults.getPublicMatches, {
     publicCode: tournament.publicCode,

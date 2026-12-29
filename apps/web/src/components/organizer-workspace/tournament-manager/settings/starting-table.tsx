@@ -54,11 +54,11 @@ export function StartingTable({
       <Field>
         <FieldLabel htmlFor="starting-table">Starting table</FieldLabel>
         <FieldDescription>
-          New Swiss and bracket rounds count up from here, skipping fixed
+          New rounds and player meetings count up from here. Rounds skip fixed
           tables. Existing rounds and meeting seats stay the same. Turn off
           automatic publication to move matches before release.
           {automatic &&
-            ' Leave blank to use the first free run of tables that fits this event, around other running events at this convention. The number is set when play starts.'}
+            ' Leave blank to use the first free run of tables that fits this event, around other running events at this convention. The number is set when the player meeting or first round starts.'}
         </FieldDescription>
         <div className="flex flex-wrap gap-2">
           <Input

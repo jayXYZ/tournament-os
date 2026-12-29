@@ -134,7 +134,7 @@ registration. A contested match uses that table after Swiss opponents or bracket
 are decided. Both opponents may request the same table. Different tables
 for one match or the same table for separate matches block the draw or
 edit until staff resolve the requests. A Bye, Walkover or missed round
-uses no table. Player Meeting seats are separate.
+uses no table. Player Meeting seats ignore these requests.
 
 Requests survive pairing edits, cuts and Rewind. A change can move held
 matches and invalidate printed sheets. Organization members may erase a
@@ -147,20 +147,26 @@ Each Swiss or bracket draw starts numbering at the event's starting table.
 Unless staff set one, that is 1 for a standalone event. A convention event
 starts at the lowest run of numbers that fits its field around the tables
 other running events at the convention are using. It takes that number when
-play starts and keeps it as other events start and finish. Rewinding round
-one releases it. A running event uses enough consecutive tables for its
+its opening Player Meeting is seated, or when play starts if it has none, and
+keeps it as other events start and finish. Rewinding round one releases it. A running event uses enough consecutive tables for its
 active field, counting a table for the bye, plus any other table in its
-current round. It uses none once its final round is complete. If no run
-fits, or more than 200 events are running, staff must enter a number before
-the event can start.
+current round. It uses none once its final round is complete. An event whose
+Player Meeting is open counts as running and also uses the meeting's tables.
+If no run fits, or more than 200 events are running, staff must enter a number
+before the event can seat its meeting or start.
+
+A Player Meeting seats two players per table from the event's starting table.
+Round one then starts at the same number, unless staff change it in between
+or the field has grown into another event's tables. In that case it takes the
+next run that fits.
+Seats already given out never move. Meetings ignore fixed requests.
 
 New manual pairings in a round numbered automatically also skip tables other
 events are using, even if staff have since set a number for later rounds.
 They are refused while more than 200 events are running. Later draws do not
 skip tables. A field that grows by more than
 the bye's table, through late entries or reinstatements, can reach the next
-event's tables. Neither fixed requests nor Player Meeting seats avoid other
-events' tables.
+event's tables. Fixed requests do not avoid other events' tables.
 
 Numbers are whole numbers from 1 to 9999. Reserve fixed tables
 at their absolute numbers first, then count up past occupied numbers.
@@ -251,7 +257,8 @@ default.
 **Player Meeting**:
 An optional seated gathering an organizer holds before pairing a phase's
 first round: the phase's player pool is seated in alphabetical display-name
-order, and players see their seat only while the meeting is live. Pairing the
+order from the event's starting table (see "Table numbering and moves"), and
+players see their seat only while the meeting is live. Pairing the
 first round completes the meeting; rewinding that round supersedes the seat
 snapshot (the cut boundary is re-drawn rather than read from the seats).
 

@@ -6,13 +6,14 @@ import {
   organizerDrop,
   organizerIdentity,
   playOutCurrentRound,
+  playerIdentity,
   rawSeed,
   registerPlayers,
   seedOrganizer,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
-const { rounds, lifecycle, registrations } = api.tournaments;
+const { rounds, lifecycle, registrations, playerMeeting } = api.tournaments;
 
 const swiss = (phaseTotalRounds: number) => ({
   phaseOrder: 1,
@@ -95,7 +96,22 @@ async function hall() {
       }),
     );
   };
-  return { t, staff, event, board, tables, start, nextRound };
+  // Seats the phase's player meeting and returns every seat's table.
+  const seat = async (
+    target: { tournamentId: Id<"tournaments"> },
+    phaseIndex = 0,
+  ) => {
+    const { phase } = (await board(target)).phases[phaseIndex];
+    const args = { phaseId: phase._id };
+    if (phase.playerMeetingStatus === undefined)
+      await staff.mutation(playerMeeting.startPlayerMeeting, args);
+    const { seats } = await staff.query(
+      playerMeeting.listPlayerMeetingSeats,
+      args,
+    );
+    return seats.map(({ tableNumber }) => tableNumber);
+  };
+  return { t, staff, event, board, tables, start, nextRound, seat };
 }
 
 test("convention events start after tables in use, then keep their numbers", async () => {
@@ -386,4 +402,145 @@ test("too many running events refuse an automatic start instead of guessing", as
     },
   );
   await expect(start(waiting)).rejects.toThrow(/Mark finished/);
+});
+
+const withMeeting = [{ ...swiss(3), playerMeeting: true }];
+
+test("a player meeting sits at the event's tables and round one stays there", async () => {
+  const { t, staff, event, board, start, nextRound, seat } = await hall();
+  const running = await event(4);
+  expect(await start(running)).toEqual([1, 2]);
+  const meeting = await event(5, { phases: withMeeting });
+  const other = await event(4);
+  const reviewed = await board(meeting);
+  expect(reviewed).toMatchObject({
+    nextStartingTable: 3,
+    nextStep: { kind: "startPlayerMeeting", ready: true },
+  });
+  // Another event takes table 3 after staff reviewed the seating.
+  expect(await start(other)).toEqual([3, 4]);
+  await expect(
+    staff.mutation(rounds.advance, {
+      tournamentId: meeting.tournamentId,
+      expectedTarget: reviewed.advanceTarget,
+    }),
+  ).rejects.toThrow(/Review the next step/);
+  await staff.mutation(rounds.advance, {
+    tournamentId: meeting.tournamentId,
+    expectedTarget: (await board(meeting)).advanceTarget,
+  });
+  expect(await seat(meeting)).toEqual([5, 5, 6, 6, 7]);
+  expect(
+    await t
+      .withIdentity(playerIdentity(1))
+      .query(api.tournaments.player.getMyCurrentMatch, {
+        tournamentId: meeting.tournamentId,
+      }),
+  ).toMatchObject({ kind: "player_meeting", meeting: { tableNumber: 5 } });
+
+  // The meeting is using its tables though play has not started.
+  const waiting = await event(4);
+  expect((await board(waiting)).nextStartingTable).toBe(8);
+  // Its seats stay taken when players drop.
+  for (const id of meeting.ids.slice(0, 3)) await organizerDrop(staff, id);
+  expect((await board(waiting)).nextStartingTable).toBe(8);
+
+  // Tables freed meanwhile do not move the event away from its meeting.
+  for (const { tournamentId } of [running, other])
+    await staff.mutation(lifecycle.cancelTournament, { tournamentId });
+  expect((await board(meeting)).nextStartingTable).toBe(5);
+  expect(await start(meeting)).toEqual([5]);
+  expect(await nextRound(meeting)).toEqual([5]);
+});
+
+test("round one leaves the meeting's tables only when the field outgrows them", async () => {
+  const { t, staff, event, board, start, seat } = await hall();
+  const meeting = await event(4, { phases: withMeeting });
+  expect(await seat(meeting)).toEqual([1, 1, 2, 2]);
+  expect(await start(await event(4))).toEqual([3, 4]);
+  await t.withIdentity(playerIdentity(5)).mutation(registrations.registerSelf, {
+    tournamentId: meeting.tournamentId,
+  });
+  expect((await board(meeting)).nextStartingTable).toBe(5);
+  expect(await start(meeting)).toEqual([5, 6]);
+  // Round one ended the meeting. A rewind releases its tables too.
+  await staff.mutation(rounds.rewindLatestRound, {
+    tournamentId: meeting.tournamentId,
+  });
+  expect((await board(await event(4))).nextStartingTable).toBe(1);
+});
+
+test("removing an open meeting releases its tables", async () => {
+  const { staff, event, board, seat } = await hall();
+  const meeting = await event(4, { phases: withMeeting });
+  const waiting = await event(4);
+  await seat(meeting);
+  expect((await board(waiting)).nextStartingTable).toBe(3);
+  const [{ phase }] = (await board(meeting)).phases;
+  await staff.mutation(lifecycle.updateTournamentPhases, {
+    tournamentId: meeting.tournamentId,
+    phases: [{ ...swiss(3), phaseId: phase._id, phaseType: "swiss" }],
+  });
+  expect((await board(waiting)).nextStartingTable).toBe(1);
+});
+
+test("a meeting between phases uses the event's tables and holds its seats", async () => {
+  const { t, staff, event, board, start, seat } = await hall();
+  expect(await start(await event(4))).toEqual([1, 2]);
+  const main = await event(4, {
+    phases: [swiss(1), { ...swiss(1), phaseOrder: 2, playerMeeting: true }],
+  });
+  const waiting = await event(4);
+  expect(await start(main)).toEqual([3, 4]);
+  await playOutCurrentRound(t, main.tournamentId);
+  expect(await seat(main, 1)).toEqual([3, 3, 4, 4]);
+  // The next round moves, but players are still sitting at 3 and 4.
+  await staff.mutation(lifecycle.setStartingTable, {
+    tournamentId: main.tournamentId,
+    table: 7,
+    expectedTable: null,
+  });
+  expect((await board(waiting)).nextStartingTable).toBe(5);
+  await staff.mutation(rounds.generateNextRound, {
+    tournamentId: main.tournamentId,
+  });
+  expect((await board(waiting)).nextStartingTable).toBe(3);
+});
+
+test("a meeting follows the number staff entered and needs room for every seat", async () => {
+  const { staff, event, board, start, seat } = await hall();
+  const solo = await event(4, { standalone: true, phases: withMeeting });
+  const set = (table: number, expectedTable: number | null) =>
+    staff.mutation(lifecycle.setStartingTable, {
+      tournamentId: solo.tournamentId,
+      table,
+      expectedTable,
+    });
+  await set(9999, null);
+  await expect(seat(solo)).rejects.toThrow(/Lower the starting table/);
+  await set(101, 9999);
+  expect(await seat(solo)).toEqual([101, 101, 102, 102]);
+  expect((await board(solo)).nextStartingTable).toBe(101);
+  expect(await start(solo)).toEqual([101, 102]);
+});
+
+test("a full hall refuses to seat an automatic meeting", async () => {
+  const { t, staff, event, board, start, seat } = await hall();
+  const running = await event(4);
+  const waiting = await event(4, { phases: withMeeting });
+  await staff.mutation(lifecycle.setStartingTable, {
+    tournamentId: running.tournamentId,
+    table: 2,
+    expectedTable: null,
+  });
+  await start(running);
+  await rawSeed(t, "a field no real event reaches", (ctx) =>
+    ctx.db.patch(running.tournamentId, { confirmedRegistrationCount: 19_994 }),
+  );
+  expect((await board(waiting)).nextStep).toMatchObject({
+    kind: "startPlayerMeeting",
+    ready: false,
+    reason: expect.stringMatching(/enter a starting table/),
+  });
+  await expect(seat(waiting)).rejects.toThrow(/enter a starting table/);
 });

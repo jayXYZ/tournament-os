@@ -268,7 +268,9 @@ function AdvanceStepButton({
           board.tournament.name,
           context,
           board.nextStartingTable !== null &&
-          (step.kind === 'startTournament' || step.kind === 'generateNextRound')
+          (step.kind === 'startPlayerMeeting' ||
+            step.kind === 'startTournament' ||
+            step.kind === 'generateNextRound')
             ? `Starting table ${board.nextStartingTable}`
             : null,
           description.hint,

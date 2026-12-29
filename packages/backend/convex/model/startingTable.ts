@@ -7,7 +7,7 @@ import { MAX_TOURNAMENT_PLAYERS } from "./registrations";
 
 type Tables = { from: number; to: number };
 
-// Each running event costs a handful of small reads.
+// Each running event or open meeting costs a handful of small reads.
 const MAX_RUNNING_EVENTS = 200;
 
 export const NO_AUTOMATIC_TABLE =
@@ -33,16 +33,18 @@ export function numbersAutomatically(tournament: Doc<"tournaments">) {
   );
 }
 
-// A running event keeps its part of the hall as others start and finish.
+// An event keeps its part of the hall as others start and finish, from its
+// opening player meeting on. `round` is null during that meeting.
 export function laterStartingTable(
   tournament: Doc<"tournaments">,
-  round: Doc<"tournamentRounds">,
+  round: Doc<"tournamentRounds"> | null,
 ) {
-  if (numbersAutomatically(tournament)) return round.startingTable ?? 1;
+  if (numbersAutomatically(tournament))
+    return round?.startingTable ?? tournament.meetingTable ?? 1;
   return tournament.startingTable ?? 1;
 }
 
-// The first ordinary table of the event's next draw (CONTEXT.md "Table
+// The first table of the event's next draw or player meeting (CONTEXT.md "Table
 // numbering and moves"). `round` is its current round, null before play. Null
 // means no automatic table is available and staff must enter one.
 export async function nextStartingTable(
@@ -50,14 +52,23 @@ export async function nextStartingTable(
   tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds"> | null,
 ): Promise<number | null> {
-  if (round) return laterStartingTable(tournament, round);
-  if (!numbersAutomatically(tournament)) return tournament.startingTable ?? 1;
+  if (round || !numbersAutomatically(tournament))
+    return laterStartingTable(tournament, round);
   // Cancelled before play: nothing will be drawn.
   if (tournament.lifecycle === "cancelled") return null;
 
   const taken = await tablesInUseByOthers(ctx, tournament);
   if (!taken) return null;
   const needed = Math.max(1, tablesNeeded(tournament));
+  // Round one stays where the player meeting sat, unless the field has since
+  // grown into another event's tables.
+  const met = tournament.meetingTable;
+  if (
+    met !== undefined &&
+    met + needed - 1 <= LAST_TABLE &&
+    taken.every(({ from, to }) => to < met || from >= met + needed)
+  )
+    return met;
   taken.sort((a, b) => a.from - b.from);
   let start = 1;
   for (const { from, to } of taken) {
@@ -67,20 +78,32 @@ export async function nextStartingTable(
   return start + needed - 1 <= LAST_TABLE ? start : null;
 }
 
-// Tables the convention's other running events are using. Null when there are
-// too many events to check.
+// Tables the convention's other events are using, for play or for an opening
+// player meeting. Null when there are too many events to check.
 export async function tablesInUseByOthers(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
 ): Promise<Tables[] | null> {
   const { conventionId } = tournament;
   if (!conventionId) return [];
-  const running = await ctx.db
-    .query("tournaments")
-    .withIndex("by_conventionId_and_lifecycle", (q) =>
-      q.eq("conventionId", conventionId).eq("lifecycle", "in_progress"),
-    )
-    .take(MAX_RUNNING_EVENTS + 1);
+  const [playing, meeting] = await Promise.all([
+    ctx.db
+      .query("tournaments")
+      .withIndex("by_conventionId_and_lifecycle_and_meetingTable", (q) =>
+        q.eq("conventionId", conventionId).eq("lifecycle", "in_progress"),
+      )
+      .take(MAX_RUNNING_EVENTS + 1),
+    ctx.db
+      .query("tournaments")
+      .withIndex("by_conventionId_and_lifecycle_and_meetingTable", (q) =>
+        q
+          .eq("conventionId", conventionId)
+          .eq("lifecycle", "registration")
+          .gt("meetingTable", 0),
+      )
+      .take(MAX_RUNNING_EVENTS + 1),
+  ]);
+  const running = [...playing, ...meeting];
   if (running.length > MAX_RUNNING_EVENTS) return null;
   const tables = await Promise.all(
     running
@@ -90,10 +113,10 @@ export async function tablesInUseByOthers(
   return tables.flat();
 }
 
-// The block the event's next round will count through, plus every table its
-// current round holds outside that block (fixed, moved or since-dropped). Only
-// those outside matches are read, so results at the rest never make another
-// event's start retry.
+// The block the event's next round will count through, every table its current
+// round holds outside that block (fixed, moved or since-dropped), and the seats
+// of a live player meeting. Only those outside matches are read, so results at
+// the rest never make another event's start retry.
 async function eventTables(
   ctx: QueryCtx,
   event: Doc<"tournaments">,
@@ -108,11 +131,15 @@ async function eventTables(
   )
     return [];
   const roundId = selectCurrentPhase(phases)?.phaseCurrentRound;
-  const round = roundId && (await ctx.db.get("tournamentRounds", roundId));
-  if (!round) return [];
+  const round = roundId ? await ctx.db.get("tournamentRounds", roundId) : null;
+  const seats = await meetingTables(ctx, phases);
+  if (!round && !seats) return [];
 
   const from = laterStartingTable(event, round);
   const end = from + tablesNeeded(event);
+  const inUse = seats ? [seats] : [];
+  if (end > from) inUse.push({ from, to: end - 1 });
+  if (!round) return inUse;
   const [below, above] = await Promise.all([
     ctx.db
       .query("tournamentMatches")
@@ -131,9 +158,30 @@ async function eventTables(
       )
       .take(MAX_TOURNAMENT_PLAYERS),
   ]);
-  const outside = [...below, ...above].map(({ tableNumber }) => ({
-    from: tableNumber!,
-    to: tableNumber!,
-  }));
-  return end > from ? [{ from, to: end - 1 }, ...outside] : outside;
+  for (const { tableNumber } of [...below, ...above])
+    inUse.push({ from: tableNumber!, to: tableNumber! });
+  return inUse;
+}
+
+// Meeting seats fill consecutive tables and never move, so the first and last
+// give the whole run.
+async function meetingTables(
+  ctx: QueryCtx,
+  phases: Doc<"tournamentPhases">[],
+): Promise<Tables | null> {
+  const live = phases.find(
+    ({ playerMeetingStatus }) => playerMeetingStatus === "in_progress",
+  );
+  if (!live) return null;
+  const seats = () =>
+    ctx.db
+      .query("playerMeetingSeats")
+      .withIndex("by_tournamentPhaseId_and_tableNumber", (q) =>
+        q.eq("tournamentPhaseId", live._id),
+      );
+  const [first, last] = await Promise.all([
+    seats().first(),
+    seats().order("desc").first(),
+  ]);
+  return first && last && { from: first.tableNumber, to: last.tableNumber };
 }

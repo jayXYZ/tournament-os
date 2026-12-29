@@ -1,6 +1,6 @@
 import { closeWaiting } from "./waitlist";
 import { expireStaff } from "./eventStaff";
-import { heldTablesValid } from "./fixedTables";
+import { LAST_TABLE, heldTablesValid } from "./fixedTables";
 import {
   NO_AUTOMATIC_TABLE,
   laterStartingTable,
@@ -743,11 +743,13 @@ export function advanceTarget({
     generate.mode === "startNextPhase"
       ? generate.nextPhase._id
       : null,
-    // Future numbering belongs to the draw review only. The shared
+    // Future numbering belongs to the draw or seating review only. The shared
     // progression revision also protects live score and judge forms.
     nextStep.kind === "startTournament" || nextStep.kind === "generateNextRound"
       ? [facts.tournament.autoPublishPairings, facts.nextStartingTable]
-      : null,
+      : nextStep.kind === "startPlayerMeeting"
+        ? facts.nextStartingTable
+        : null,
     nextStep.kind === "startTimer" ? facts.tournament.roundDurationMs : null,
   ]);
 }
@@ -981,6 +983,7 @@ export async function pairFirstRoundOfTournament(
   await ctx.db.patch(tournament._id, {
     lifecycle: "in_progress",
     checkInLocked: true,
+    meetingTable: undefined,
     attendanceAtStart: tournament.checkInEnabled
       ? attendanceTotals(registrations)
       : undefined,
@@ -1743,10 +1746,11 @@ export async function rewindLatestRound(
 }
 
 // Seats the phase's player pool for its player meeting: alphabetical order,
-// two per table (players 1&2 at table 1, 3&4 at table 2, an odd player alone
-// at the last table). The pool is every active player, unless the previous
-// phase configured a cutoff — then only its qualifiers are seated, matching
-// the cut startNextPhaseFirstRound applies when round 1 is paired. That cutoff
+// two per table from the event's starting table (an odd player alone at the
+// last table), so nobody is sent to another event's seat. The pool is every
+// active player, unless the previous phase configured a cutoff — then only its
+// qualifiers are seated, matching the cut startNextPhaseFirstRound applies
+// when round 1 is paired. That cutoff
 // meeting snapshot remains authoritative through pairing, while live status
 // still removes dropped qualifiers. Attendance drops happen through the normal
 // dropRegistration flow and readers live-join registration status, so seat
@@ -1775,6 +1779,7 @@ export async function startPlayerMeeting(
     throw userError("Player meeting has already started");
   }
   let registrations: Doc<"tournamentRegistrations">[];
+  let currentRound: Doc<"tournamentRounds"> | null = null;
   if (phase.phaseOrder === 1) {
     if (tournament.lifecycle !== "registration") {
       throw userError("Tournament must be published before the meeting starts");
@@ -1792,17 +1797,18 @@ export async function startPlayerMeeting(
     if (previousPhase?.phaseStatus !== "completed") {
       throw userError("Previous phase must be completed first");
     }
+    if (!previousPhase.phaseCurrentRound) {
+      throw new Error("Previous phase's final round not found");
+    }
+    currentRound = await requireRound(ctx, previousPhase.phaseCurrentRound);
     // The cut is enforced on registrations only when round 1 is paired, but
     // the meeting freezes its entry field from the previous phase's final
     // standings — seat only the players who made it.
     if (previousPhase.phaseCutoff !== null) {
-      if (!previousPhase.phaseCurrentRound) {
-        throw new Error("Previous phase's final round not found");
-      }
       registrations = await cutoffQualifiers(
         ctx,
         tournament._id,
-        previousPhase.phaseCurrentRound,
+        currentRound._id,
         previousPhase.phaseCutoff,
       );
       if (registrations.length < 2) {
@@ -1829,6 +1835,13 @@ export async function startPlayerMeeting(
       playersAwaitingDetailsReason(registrations.length - named.length),
     );
   }
+  const startingTable = await nextStartingTable(ctx, tournament, currentRound);
+  if (startingTable === null) throw userError(NO_AUTOMATIC_TABLE);
+  if (startingTable + Math.ceil(named.length / 2) - 1 > LAST_TABLE) {
+    throw userError(
+      "Not enough tables through 9999 to seat everyone. Lower the starting table in Settings.",
+    );
+  }
   const players = named.map((registration) => ({
     registrationId: registration._id,
     playerName: registration.playerName,
@@ -1843,13 +1856,14 @@ export async function startPlayerMeeting(
       tournamentPhaseId: phase._id,
       registrationId: player.registrationId,
       playerName: player.playerName,
-      tableNumber: Math.floor(index / 2) + 1,
+      tableNumber: startingTable + Math.floor(index / 2),
       updatedAt: now,
     });
   }
   if (phase.phaseOrder === 1) {
     await ctx.db.patch(tournament._id, {
       checkInLocked: true,
+      meetingTable: startingTable,
       updatedAt: Date.now(),
     });
   }

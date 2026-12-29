@@ -305,3 +305,43 @@ test('a refused draw stays visible when staff switch to Registrations', async ()
     vi.unstubAllGlobals()
   }
 })
+
+test('the player meeting review names the table seating starts from', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  const tournamentId = 'event' as Id<'tournaments'>
+  state.board = {
+    tournament: {
+      _id: tournamentId,
+      name: 'Open',
+      lifecycle: 'registration',
+    },
+    nextStartingTable: 101,
+    field: { active: 4 },
+    phases: [],
+    nextStep: {
+      kind: 'startPlayerMeeting',
+      ready: true,
+      reason: null,
+      phaseId: 'phase' as Id<'tournamentPhases'>,
+    },
+    advanceTarget: 'meeting',
+  }
+  try {
+    await act(() =>
+      root.render(
+        <TournamentProgressBar tournamentId={tournamentId} publicCode="T" />,
+      ),
+    )
+    await act(() => host.querySelector('button')!.click())
+    expect(document.querySelector('[role=alertdialog]')?.textContent).toContain(
+      'Starting table 101',
+    )
+  } finally {
+    await unmountDialogRoot(root)
+    host.remove()
+    vi.unstubAllGlobals()
+  }
+})
