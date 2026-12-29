@@ -19,6 +19,85 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Milestone 2 on merged main through #175, 2026-12-29
+
+**Passed locally on the first run.** Web, backend and the unchanged
+[runner](../scripts/pilot/run.mjs) were all at
+`242273298f741f18e0bcd9500a0981e80a8ef4f7`, the tip of `main` after #174
+and #175. The run covers the
+[Milestone 2 scenario](rehearsals.md#milestone-2-rehearsal). It is local
+evidence only and does not cover the hosted build or pilot equipment.
+
+I followed the [local procedure](rehearsals.md#combined-local-rehearsal)
+on macOS 27.2.1 arm64 with Node 24.24.0, pnpm 11.9.0, Playwright 1.62.1,
+headless Chromium 151.0.7922.34, Python 3.15.2 and Poppler 26.11.0.
+Convex `precompiled-2026-12-17-eff3605` used loopback ports 49721 and 49722. Playwright served the web bundle in memory on origin 49723. Owner,
+Admin, Staff A, Staff B, sibling-only staff and two players had separate
+synthetic identities. The other entrants were guests. Staff B also played.
+No hosted data, provider or live deployment was involved.
+
+### Standard event `V4WH89`
+
+- **Held and released data.** Player View, match history, the public
+  results query and the refused staff board exposed no held seats before
+  or after the table swap and late admission. Both held table PDFs matched
+  the draw. On release, acknowledgment took 37.1 ms, the live assignment
+  82.0 ms and the visible title 87.2 ms. One local reading does not
+  settle #124.
+- **Staff tools.** The five-minute extension reached Overview and Player
+  View without a score or conduct entry. The warning left scores open.
+  Completion waited for the flagged table's missing score. Correcting the
+  no-show to 1–2 kept entry 16 dropped.
+- **Revocation.** The fixture deleted Staff B's membership while private
+  history and a DQ confirmation were open. Both windows cleared without
+  a reload. Direct links, history reads and three stale submissions failed.
+  Scores, roster and conduct counts did not change. Staff B kept their
+  player seat and their role in the second organization. Staff from that
+  organization alone could not read the case.
+- **Rewinds and correction.** Two rewinds restored round one exactly and
+  left no stale table flags. The first allowed the table 1 correction from
+  0–2 to 2–0. After the second, a reinstated entry 15 and late entry 17
+  both played. The first played result in round two then blocked rewind and
+  the earlier edit. The disconnected spectator page caught up on reconnect.
+- **Adjudication.** Both players in the Swiss double loss stayed active.
+  The quarterfinal DQ removed entry 9 and advanced entry 1. The journal
+  held the decision and loss without the private ruling.
+- **Standings and print.** The Python calculation matched all 128 post-DQ
+  rows across eight rounds. Seven PDFs matched by text extraction. Final
+  Letter and A4 sheets and the public table agreed on all 16 ranks.
+  Every draw, retained score and final rank matched the
+  [18 December ledger](#draw-review-and-recovery). No Swiss pair repeated.
+
+### Four-player events, replay and cleanup
+
+The interrupted holds (`G6D3R5`) and reviews (`3ATQY2`) sent no stale
+commands with the round controls from #175. The forfeit and corrected
+no-show (`DFACVP`) and the cancelled then confirmed DQ (`BMS9QQ`) matched
+the journal, roster and placements.
+
+After teardown, a fresh instance (`1AKESK`) reproduced all 47 retained
+matches, including three byes, and all eight standings tables. The runner
+exited zero with both cleanup messages. Afterward I found no backend
+process, listener on the three ports, temporary project or scratch directory.
+
+No failure appeared, so no application or runner code changed.
+On the same revision, every stage of `pnpm check` passed with
+`VITEST_MAX_WORKERS=2` (2,901 workspace tests and 15 Node tests). I ran the
+static checks, backend tests and remaining tests as three parallel groups
+instead of one serial command. The backend and web suites listed in the
+[earlier record](#combined-local-rehearsal-through-148-2026-12-19) were included.
+
+**Still open.** API clients handled setup, scoring and progression in the
+main event, so this run did not exercise the creation and settings forms
+from #175. Sign-in used local adapters. Standings released automatically.
+SSR, the Nitro build, crons, the live catalog, manual standings approval
+and CSV export were outside the run. The replay rebuilt competition
+results and did not restore a backup. The
+[release candidate rehearsal](../TODO.md#before-the-pilot) still needs
+hosted sign-in, deployed services, phones, venue connectivity, physical
+printing and a human rules call. The authenticated adjudication scenarios
+and native player results also stay open.
+
 ## Milestone 3 and A5 through #152, 2026-12-19
 
 The [Milestone 3 scenario](rehearsals.md#milestone-3-rehearsal) ran on
