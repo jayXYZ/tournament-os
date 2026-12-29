@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
  * follows Themes step for step:
  *
  *   default     → solid, high contrast (gray-12 on gray-1)
- *   brand       → solid, accent (iris-9, hover iris-10)
+ *   brand       → solid, accent (iris-9, hover --brand-hover)
  *   outline     → surface, gray (translucent panel, inset a7 ring, hover a8)
  *   secondary   → soft, gray (a3 rest, a4 hover, a5 active)
  *   ghost       → ghost, gray (transparent, a3 hover, a4 active)

@@ -152,17 +152,19 @@ async function compareInk(shots) {
 export async function ring(
   page,
   target,
-  { surface = target, pseudo, tooltip, held, hide: decor } = {},
+  { surface = target, pseudo, tooltip, focused, hide: decor } = {},
 ) {
-  await ready(target)
-  // Programmatic focus stays visible after keyboard input. Moving focus
-  // would release a held key's action.
-  if (!held) {
+  // Programmatic focus stays visible after keyboard input. Leave a control
+  // that the keyboard already reached or holds where it is.
+  if (!focused) {
+    await ready(target)
     await page.keyboard.press('Tab')
     await target.focus()
   }
   assert(
-    await target.evaluate((el) => el.matches(':focus-visible')),
+    await target.evaluate(
+      (el) => el === document.activeElement && el.matches(':focus-visible'),
+    ),
     'Missing keyboard focus',
   )
   // The arrow of an open tooltip touches the outline. Escape dismisses it.

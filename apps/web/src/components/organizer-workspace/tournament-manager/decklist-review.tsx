@@ -73,7 +73,7 @@ export function MissingDecklists({
         Active players without a list or an exception. Guests need an account to
         submit online. Missing lists never block play.
       </p>
-      <ul className="-mx-1 max-h-64 divide-y overflow-y-auto px-1">
+      <ul className="-mx-1 max-h-64 scroll-py-1 divide-y overflow-y-auto px-1">
         {missing?.map((row) => (
           <li
             key={row.registrationId}
@@ -287,7 +287,7 @@ export function FlaggedDecklists({
         Current format checks include staff corrections. Previously accepted
         lists stay on file.
       </p>
-      <ul className="-mx-1 max-h-64 divide-y overflow-y-auto px-1">
+      <ul className="-mx-1 max-h-64 scroll-py-1 divide-y overflow-y-auto px-1">
         {[...results]
           .sort(
             (a, b) =>

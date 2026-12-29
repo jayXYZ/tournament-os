@@ -115,7 +115,7 @@ function Reader(props: DecklistReaderProps & DecklistSelection) {
       </DialogHeader>
       <div
         key={code ?? 'directory'}
-        className="-m-1 min-w-0 space-y-4 overflow-y-auto overscroll-contain p-1"
+        className="-m-1 min-w-0 scroll-py-1 space-y-4 overflow-y-auto overscroll-contain p-1"
       >
         {players?.map((player) => (
           <button

@@ -214,7 +214,7 @@ export async function checkStates(page, open, theme, width) {
       await reset.focus()
       await page.keyboard.down('Space')
       await holding.waitFor()
-      await perimeter('Reset timer holding', reset, { held: true })
+      await perimeter('Reset timer holding', reset, { focused: true })
       await reset.blur()
       await page.keyboard.up('Space')
     },
@@ -258,9 +258,12 @@ export async function checkStates(page, open, theme, width) {
         ['Last', ranks.last()],
       ])
         await perimeter(label + ' standings row', row)
+      await ranks.first().focus()
+      await page.keyboard.press('Tab')
       await perimeter(
         'Unranked heading',
         preview.getByRole('heading', { name: 'Unranked profile records' }),
+        { focused: true },
       )
       await open(player + '?decklists', 'Decklists')
       await button('Decklists').click()
@@ -280,12 +283,15 @@ export async function checkStates(page, open, theme, width) {
       )
       await open(admin + '/registrations?decklists', 'Missing decklists')
       await page.getByText('Missing decklists').click()
+      // Tab scrolls each button just into view. Measure it where it lands.
       const missing = page.locator('details').getByRole('button')
-      for (const [label, control] of [
-        ['First', missing.first()],
-        ['Last', missing.last()],
-      ])
-        await perimeter(label + ' missing decklist button', control)
+      await page.locator('summary').focus()
+      for (let n = 0; n < (await missing.count()); n++) {
+        await page.keyboard.press('Tab')
+        await perimeter(`Missing decklist button ${n + 1}`, missing.nth(n), {
+          focused: true,
+        })
+      }
     },
     async 'Tournament settings'() {
       await open(admin + '/settings?contrast', 'Phase settings')

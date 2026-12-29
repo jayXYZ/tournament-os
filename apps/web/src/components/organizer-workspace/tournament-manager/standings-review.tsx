@@ -115,7 +115,7 @@ export function StandingsReview({
               role="region"
               aria-label="Standings preview"
               tabIndex={0}
-              className="-m-1 overflow-y-auto rounded-md p-1 focus-visible:focus-ring"
+              className="-m-1 scroll-py-1 overflow-y-auto rounded-md p-1 focus-visible:focus-ring"
             >
               <StandingsRows rows={review.rows} />
               {review.unranked.length > 0 && (
