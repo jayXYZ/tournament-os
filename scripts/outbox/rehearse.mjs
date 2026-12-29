@@ -170,17 +170,33 @@ function recipients(log, ids, notice, roundId) {
 }
 
 // Assert what each audience can read for a round the server is holding.
-async function checkHeld(ctx, roundId) {
+// Before the first release nothing is listed. Later the last release stays.
+async function checkHeld(ctx, roundId, released, lifecycle = "in_progress") {
   const { players, spectator, outsider, page, event } = ctx;
+  const board = released
+    ? (await ctx.tables(released)).map((t) => t.match._id)
+    : [];
   for (const p of players) {
     const view = await p.query(player.getMyCurrentMatch, event);
     assert.equal(view.kind, "pairings_pending");
+    assert.equal(view.tournament.lifecycle, lifecycle);
     assert.equal(view.match ?? view.opponent, undefined);
-    const matches = await p.query(publicResults.getPublicMatches, {
-      ...page,
-      roundId,
-    });
-    assert(matches.round?.roundId !== roundId);
+    const { phases, round, matches } = await p.query(
+      publicResults.getPublicMatches,
+      { ...page, roundId },
+    );
+    const shown = released ? [released] : [];
+    assert.deepEqual(
+      phases.flatMap((phase) => phase.rounds.map((r) => r.roundId)),
+      shown,
+    );
+    assert.equal(round?.roundId, released);
+    assert.deepEqual(matches.map((m) => m.matchId).sort(), board.toSorted());
+    const history = await p.query(player.getMyMatchHistory, event);
+    assert.deepEqual(
+      history.map((row) => row.roundNumber),
+      released ? [1] : [],
+    );
     await assert.rejects(
       p.query(rounds.getPairingsBoard, event),
       /Unauthorized/,
@@ -205,6 +221,33 @@ async function checkRestricted({ spectator, outsider, page }, roundId) {
 }
 const ranks = async (viewer, page) =>
   (await viewer.query(publicResults.getPublicStandings, page))?.standings;
+
+// The spectator and all four players see the same round-one records.
+async function checkRoundOne({ spectator, players, page, ids }, winners) {
+  const standings = await ranks(spectator, page);
+  assert.equal(standings.roundNumber, 1);
+  assert.deepEqual(
+    Object.fromEntries(
+      standings.rows.map((r) => [r.name, [r.matchPoints, r.matchWins]]),
+    ),
+    Object.fromEntries(
+      names.map((n, i) => [n, winners.includes(ids[i]) ? [3, 1] : [0, 0]]),
+    ),
+  );
+  for (const p of players) assert.deepEqual(await ranks(p, page), standings);
+}
+
+// Each alert must name its own recipient's match and table.
+function checkAssigned(ctx, rows, tables, preferred) {
+  assert.deepEqual(
+    rows.map((d) => [d.registrationId, d.matchId]),
+    ctx.ids.slice(0, 2).map((id) => [id, seatOf(tables, id).match._id]),
+  );
+  for (const d of rows)
+    for (const a of d.attempts.filter((a) => a.handoffAt !== undefined))
+      assert.equal(a.table, seatOf(tables, d.registrationId).match.tableNumber);
+  assert.equal(rows[0].attempts[0].installationId, preferred);
+}
 
 async function score(ctx, table, wins, note) {
   await ctx.staff.mutation(rounds.recordMatchResult, {
@@ -317,16 +360,47 @@ async function publication(ctx, open) {
   const slip = board.find((t) => t !== own);
   assert.equal(opponentOf(own, ids, ids[0]), "Bravo");
   await checkHeld(ctx, first);
+  for (const p of players)
+    assert.equal(
+      (await p.query(publicResults.getPublicStandings, page)).standings,
+      null,
+    );
   const pending = ui.a.getByText(/Round 1 pairings pending/);
   await expect(pending).toBeVisible();
-  for (const p of [ui.a, ui.c, ui.d, ui.spectator])
-    assert.doesNotMatch(await p.locator("body").innerText(), /Table [12]/);
+  for (const [p, own] of [
+    [ui.a, "Alpha"],
+    [ui.c, "Charlie"],
+    [ui.d, "Delta"],
+    [ui.spectator],
+  ])
+    assert.doesNotMatch(
+      await p.locator("body").innerText(),
+      new RegExp(["Table \\d", ...names.filter((n) => n !== own)].join("|")),
+    );
   const manager = await open(
     "Staff",
     "/admin/tournaments/" + page.publicCode + "/pairings",
   );
   const sheet = await print(manager, "By table");
-  for (const name of names) assert.match(sheet, new RegExp(name));
+  const slips = await print(manager, "Result slips");
+  for (const { match, players: seats } of board) {
+    const [one, two] = seats.map((p) => names[ids.indexOf(p.playerId)]);
+    assert.match(
+      sheet,
+      new RegExp("^ *" + match.tableNumber + " +" + one + " .*" + two, "m"),
+    );
+    assert.match(
+      slips,
+      new RegExp(
+        "Table " +
+          match.tableNumber +
+          " [^\\n]*\\s+" +
+          one +
+          "[^\\n]*\\s+" +
+          two,
+      ),
+    );
+  }
   await manager.close();
   await assert.rejects(
     a.mutation(decklists.submitMyDecklist, {
@@ -348,7 +422,16 @@ async function publication(ctx, open) {
     "Bravo",
   ]);
   assert.equal(state.pushes.length, 2);
-  assert(state.pushes.every((d) => outcomes(d).join() === "accepted"));
+  for (const d of state.pushes) {
+    assert.deepEqual(outcomes(d), ["accepted"]);
+    assert.equal(d.attempts[0].table, null);
+    const target = await players[ids.indexOf(d.registrationId)].query(
+      push.resolve,
+      { reference: d.reference },
+    );
+    assert.equal(target.kind, "tournament");
+    assert.equal(target.matchId, undefined);
+  }
   await expect(pending).toBeVisible();
   console.log("1 hold: two start notices, no assignment visible");
 
@@ -374,11 +457,18 @@ async function publication(ctx, open) {
   await ctx.route(1, "accepted");
   // Drop A's socket away from the Match tab, where a replay would show.
   await button(ui.a, "Standings").click();
-  await ui.a.context().setOffline(true);
-  await ui.a.evaluate(() => window.disconnect());
-  await ui.a.waitForFunction(() => !window.connected());
-  await ui.a.context().setOffline(false);
-  await ui.a.waitForFunction(() => window.connected());
+  // Count connections. Polling for the gap itself can miss it or stall on a
+  // slow close handshake.
+  const connections = await ui.a.evaluate(() => {
+    const count = window.connections();
+    window.disconnect();
+    return count;
+  });
+  await ui.a.waitForFunction(
+    (count) => window.connected() && window.connections() > count,
+    connections,
+    { timeout: 20000 },
+  );
   await expect(toast(ui.c)).toHaveCount(0, { timeout: 8000 });
   await button(ui.c, "Match").click();
   await expect(title(ui.c, slip.match.tableNumber, "Delta")).toBeVisible();
@@ -391,12 +481,17 @@ async function publication(ctx, open) {
       "automatic retry",
       20000,
     );
-  const [firstA, firstB] = rowsFor(state, ids, "pairing", first);
+  const firstB = rowsFor(state, ids, "pairing", first)[1];
   const retried = await accepted(firstB);
   assert.deepEqual(outcomes(retried), ["temporary", "accepted"]);
   const wait = retried.attempts[1].handoffAt - retried.attempts[0].finishedAt;
   assert(wait >= 10000, "Early retry");
-  assert.equal(firstA.attempts[0].installationId, preferred);
+  checkAssigned(
+    ctx,
+    rowsFor(await log(), ids, "pairing", first),
+    board,
+    preferred,
+  );
   await expect(toast(ui.a)).toHaveCount(0);
   assert.deepEqual(await announced(ui.a), [
     "Tournament started. Waiting for pairings.",
@@ -466,11 +561,8 @@ async function publication(ctx, open) {
   // 4. Advance with round two held.
   await staff.mutation(rounds.completeRound, { roundId: first });
   const second = await staff.mutation(rounds.generateNextRound, event);
-  const original = await ranks(spectator, page);
-  assert.equal(original.roundNumber, 1);
-  assert.deepEqual(await ranks(a, page), original);
-  assert.equal((await a.query(player.getMyMatchHistory, event)).length, 1);
-  await checkHeld(ctx, second);
+  await checkRoundOne(ctx, [ids[0], slip.players[0].playerId]);
+  await checkHeld(ctx, second, first);
   await expect(ui.a.getByText(/Round 2 pairings pending/)).toBeVisible();
   await expect(ui.spectator.getByText("After Round 1")).toBeVisible();
   assert.equal((await settled()).pushes.length, 6);
@@ -497,21 +589,32 @@ async function publication(ctx, open) {
   assert.equal(target.matchId, oldA.matchId);
   assert.equal(await b.query(push.resolve, link), null);
   const old = await ctx.tables(second);
+  checkAssigned(ctx, [oldA, oldB], old, preferred);
   await button(ui.a, "Report result").click();
   await button(dialog, "More game wins for You").click();
-  await staff.mutation(timer.startTimer, { ...event, durationMs: minute });
-  await staff.mutation(timer.adjustTimer, {
-    ...event,
-    deltaMs: 5000 - 3 * minute,
-  });
   await staff.mutation(rounds.setTableEmpty, {
     roundId: second,
     matchId: oldA.matchId,
     empty: true,
     expectedRevision: 0,
   });
+  await staff.mutation(timer.startTimer, { ...event, durationMs: minute });
+  await staff.mutation(timer.adjustTimer, {
+    ...event,
+    deltaMs: 1000 - 3 * minute,
+  });
+  // Both tables come due together. Bravo's is open, and Alpha's is flagged.
+  await until(
+    async () => rowsFor(await log(), ids, "reminder", second).length,
+    "reminder at the open table",
+  );
+  state = await settled();
+  assert.deepEqual(recipients(state, ids, "reminder", second), ["Bravo"]);
+  assert.equal((await read(a)).alerts.reminder, false);
+  const ghost = seatOf(await ctx.tables(second), ids[0]).match;
+  assert(ghost.tableEmpty && ghost.matchStatus === "upcoming");
 
-  // 6. Rewind before the retry and the reminder come due.
+  // 6. Rewind before the retry comes due.
   await staff.mutation(rounds.rewindLatestRound, event);
   assert(Date.now() < refusedAt + 10000, "Rewind overran the retry");
   await expect(dialog).toBeHidden();
@@ -540,9 +643,11 @@ async function publication(ctx, open) {
   assert(Date.now() >= refusedAt + 10000);
   for (const { match } of old)
     await system.mutation(outbox.checkDeadline, { matchId: match._id });
+  for (const id of (await log()).pages)
+    await system.mutation(outbox.fanOut, { id });
   await system.mutation(outbox.sweep, {});
   assert.equal(await system.mutation(outbox.retry, { id: oldB.id }), false);
-  assert.equal((await settled()).pushes.length, 8);
+  assert.equal((await settled()).pushes.length, 9);
   console.log(
     "5-6 interrupt and rewind: retry suppressed, link and form closed",
   );
@@ -552,16 +657,14 @@ async function publication(ctx, open) {
   await staff.mutation(rounds.completeRound, { roundId: first });
   const replacement = await staff.mutation(rounds.generateNextRound, event);
   assert.notEqual(replacement, second);
-  const corrected = await ranks(spectator, page);
-  assert.notDeepEqual(corrected, original);
-  assert.deepEqual(await ranks(a, page), corrected);
-  await checkHeld(ctx, replacement);
+  await checkRoundOne(ctx, [ids[0], slip.players[1].playerId]);
+  await checkHeld(ctx, replacement, first);
   const fresh = await ctx.tables(replacement);
   for (const { match } of fresh) {
     assert(!old.some((t) => t.match._id === match._id));
     assert(!match.tableEmpty);
   }
-  assert.equal((await settled()).pushes.length, 8);
+  assert.equal((await settled()).pushes.length, 9);
   await ctx.publish(replacement);
   const seat = seatOf(fresh, ids[0]);
   await expect(
@@ -572,10 +675,9 @@ async function publication(ctx, open) {
     "replacement alerts",
   );
   state = await settled();
-  assert.deepEqual(
-    rowsFor(state, ids, "pairing", replacement).map((d) => outcomes(d).join()),
-    ["accepted", "accepted"],
-  );
+  const replaced = rowsFor(state, ids, "pairing", replacement);
+  checkAssigned(ctx, replaced, fresh, preferred);
+  for (const d of replaced) assert.deepEqual(outcomes(d), ["accepted"]);
   assert.equal(await a.query(push.resolve, link), null);
   await button(ui.a, "Report result").click();
   // A carried-over win would enable this control.
@@ -615,7 +717,7 @@ async function publication(ctx, open) {
   await system.mutation(outbox.sweep, {});
   state = await settled();
   assert.deepEqual(state.failedJobs, []);
-  assert.equal(state.pushes.length, 10);
+  assert.equal(state.pushes.length, 11);
   for (const d of state.pushes)
     assert.equal(
       outcomes(d).filter((o) => o === "accepted").length,
@@ -624,7 +726,7 @@ async function publication(ctx, open) {
   const handoffs = state.pushes
     .flatMap((d) => d.attempts)
     .filter((x) => x.handoffAt !== undefined).length;
-  assert.equal(handoffs, 11);
+  assert.equal(handoffs, 12);
   assert.deepEqual(state.mail, [{ state: "accepted", handoffs: 1 }]);
   // One table each for the discarded and replacement draws.
   const again = (tables, id) =>
@@ -706,20 +808,7 @@ async function failures(ctx) {
       .lifecycle,
     "cancelled",
   );
-  for (const p of players) {
-    const { round, matches } = await p.query(publicResults.getPublicMatches, {
-      ...page,
-      roundId: held,
-    });
-    assert.equal(round.roundId, first);
-    assert.equal(matches.length, 2);
-    assert.equal((await p.query(player.getMyMatchHistory, event)).length, 1);
-  }
-  await checkRestricted(ctx, held);
-  assert.equal(
-    await spectator.query(publicResults.listPublicDecklists, page),
-    null,
-  );
+  await checkHeld(ctx, held, first, "cancelled");
   await system.mutation(outbox.sweep, {});
   state = await settled();
   assert.equal(state.pushes.length, 4);
@@ -729,6 +818,8 @@ async function failures(ctx) {
     "Failures: lost response, operator retry and cancelled hold passed",
   );
 }
+
+const mailed = (mail) => mail.map((d) => d.handoffs);
 
 async function rehearse(open, env) {
   const started = performance.now();
@@ -746,8 +837,17 @@ async function rehearse(open, env) {
       email: email(name),
       role,
     });
-    await env.actor(name).mutation(api.users.upsertMe, {});
   }
+  // Let both captures finish. Joining first could retire either one unsent.
+  const joined = await until(async () => {
+    const { mail } = await env.system.query(fixture.log, {
+      ownerId: organizationId,
+    });
+    return mail.every((d) => d.state === "accepted") && mail;
+  }, "staff invitations");
+  assert.deepEqual(mailed(joined), [1, 1]);
+  for (const name of ["Admin", "Staff"])
+    await env.actor(name).mutation(api.users.upsertMe, {});
   await publication(
     await setup(env, organizationId, "Publication", true),
     open,
@@ -756,9 +856,7 @@ async function rehearse(open, env) {
   const { mail } = await env.system.query(fixture.log, {
     ownerId: organizationId,
   });
-  // Joining by sign-in can retire the two staff invitations before capture.
-  assert.equal(mail.length, 2);
-  console.log("Staff mail", mail.map((d) => d.state).join(", "));
+  assert.deepEqual(mailed(mail), [1, 1]);
   console.log(
     "Passed in",
     Math.round((performance.now() - started) / 1000),

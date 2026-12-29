@@ -52,6 +52,7 @@ export const log = internalQuery({
     // Fan-out pages or deliveries due now, plus any claimed work.
     busy: v.boolean(),
     failedJobs: v.array(v.string()),
+    pages: v.array(v.id("outboxConsumers")),
     mail: v.array(v.object({ state: v.string(), handoffs: v.number() })),
     pushes: v.array(
       v.object({
@@ -67,8 +68,6 @@ export const log = internalQuery({
         handoffs: v.number(),
         attempts: v.array(
           v.object({
-            attempt: v.number(),
-            startedAt: v.number(),
             handoffAt: v.optional(v.number()),
             finishedAt: v.optional(v.number()),
             outcome: v.optional(v.string()),
@@ -116,8 +115,6 @@ export const log = internalQuery({
         confirmation: d.confirmation,
         handoffs: d.handoffs,
         attempts: attempts.map((a) => ({
-          attempt: a.attempt,
-          startedAt: a.startedAt,
           handoffAt: a.handoffAt,
           finishedAt: a.finishedAt,
           outcome: a.outcome,
@@ -138,6 +135,7 @@ export const log = internalQuery({
       failedJobs: jobs
         .filter((j) => j.state.kind === "failed")
         .map((j) => j.name),
+      pages: pages.filter((p) => p.ownerId === ownerId).map((p) => p._id),
       mail,
       pushes,
     };

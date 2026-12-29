@@ -452,10 +452,19 @@ test("a refused alert resends once by hand, and cancelling a later hold keeps on
       roundId: held,
     });
     expect(result?.round?.roundId).toBe(first);
-    expect(await p.query(player.getMyMatchHistory, event)).toHaveLength(1);
     expect(
-      JSON.stringify(await p.query(player.getMyCurrentMatch, event)),
-    ).not.toContain(held);
+      result?.phases.flatMap((phase) => phase.rounds.map((r) => r.roundId)),
+    ).toEqual([first]);
+    expect(await p.query(player.getMyMatchHistory, event)).toMatchObject([
+      { roundNumber: 1 },
+    ]);
+    const pending = await p.query(player.getMyCurrentMatch, event);
+    expect(pending).toMatchObject({
+      kind: "pairings_pending",
+      tournament: { lifecycle: "cancelled" },
+    });
+    expect(pending).not.toHaveProperty("match");
+    expect(pending).not.toHaveProperty("opponent");
   }
   await audience(held);
   expect(await standings()).toEqual(released);
