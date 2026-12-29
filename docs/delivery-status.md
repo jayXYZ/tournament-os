@@ -2550,6 +2550,123 @@ This run covers typed input on a simulator. Android, release builds, real
 QR capture, camera shutdown and re-arm, torch, haptics and payment return
 remain outside this check. See [the roadmap](../TODO.md) section 8.
 
+## Session link sign-in race, 2026-12-29
+
+This follows up the intermittent test sign-in failures in the
+[2026-11-04](#native-qr-scanner-on-the-ios-simulator-2026-11-04),
+[2026-11-08](#native-maestro-suite-after-the-third-review-round-2026-11-08)
+and [2026-12-18](#sign-in-investigation) records. Everything here ran in
+Node 24.24.0 on `24227329` with this change, against an in-memory Clerk API
+and native SDK. No device, Clerk instance or Convex deployment was used.
+
+### Reproduced
+
+Clerk's native SDK keeps its own client and has JS fetch the client again
+when it changes. Holding one of those responses until after the link's
+`setActive` gave these results every time:
+
+- **`@clerk/expo` 3.4.6 with `clerk-js` 6.18.0**, the versions behind the
+  recorded failures. A fetch that began before the sign-out logged
+  "[ClerkProvider] Failed to sync native client state: No session was found
+  with id …", naming the ended session. React's `useAuth` still reported the
+  new session, but Clerk had no active session and `getToken` returned null.
+  Convex can't verify a viewer without a token, which is home's "We couldn't
+  verify your account". This used a throwaway script.
+- **`@clerk/expo` 4.18.11 with `clerk-js` 6.50.6**, the current versions. The
+  2026-11 path is closed: Clerk now discards a fetch that began before the
+  sign-out. A fetch that begins after the sign-out and is answered before the
+  ticket is redeemed still gets through. JS drops to signed out and stays
+  there while the server keeps the new session, because Clerk sees no change
+  to pass on to the native SDK. When someone is signed in, Maestro opens a
+  separate sign-out link first. That avoids the race only if JS begins the
+  resulting fetch before the sign-in link's own sign-out. When the native SDK
+  reports the change later than that, the old link code loses the session in
+  this order too.
+- **Overlapping links**, on current versions. A sign-out that reached Clerk
+  after a second link had signed in ended the new session too.
+
+### Inferred
+
+The first result matches the toast and the unverified home in the records.
+No trace from those runs shows the order of requests, so this is the likely
+cause, not a confirmed one. The signed-out home under the same toast was not
+reproduced on 3.4.6. How often the current race happens on a device is
+unknown. The Maestro wait that could match the previous session's home was
+closed in #125 and is a separate problem.
+
+### Change
+
+- Session links run one at a time. Each fetches the client and signs out until
+  the server says no session is left, because `clerk.signOut` does nothing
+  while a stale response has left the client with no sessions. A session the
+  server has already ended is dropped locally.
+- Clerk writes the responses to its own requests into the client the link
+  reads, so an older one can replace the link's answer before it is read. An
+  answer therefore only counts when that client shows the same sessions after
+  two requests in a row. If the server ends the session between those requests
+  and an older response replaces the second answer, the app keeps the ended
+  session until Clerk's next native update.
+- After a link finishes, it keeps the app on what the link asked for: its
+  session, or none after a sign-out. If a late response activates a session a
+  link ended, or drops the link's own, the link corrects it. It restores its
+  own session only if the server still lists it, then checks again in case the
+  session ended meanwhile. A sign-in also checks before it finishes. If the
+  ticket fails, the app stays signed out.
+- Any other session counts as a sign-in from elsewhere only if the server lists
+  it. Each link also remembers the sessions it saw, so a late response can't
+  pass one off as new after it has ended.
+- A sign-out, a sign-in from elsewhere or a failed check ends the watch. A
+  failed check drops the link's session and any session the check activated.
+- A check that is running when someone signs in elsewhere asks Clerk again and
+  follows that session. Its older answer also empties Clerk's list of
+  sessions, and the app's own "Sign out" does nothing for a session that isn't
+  listed. So the check puts the active session back on the list.
+- The sign-in screen closes when the server confirms the new session, so home
+  is not shown early. If Convex refuses the active session, the screen says so
+  and offers "Try again" and "Sign out". If Clerk drops the session during that
+  wait and the check fails, it shows the error. If the server has ended the
+  session, the screen closes to a signed-out home. While offline it keeps
+  checking.
+
+Clerk's own `signOut` and `setActive` can still overlap outside these links.
+That is how the SDK behaves in any build, and this doesn't change it.
+
+Clerk's reload asks for the client with `_include_client`. Whether the server
+then sends it twice was not checked. If it does, two cases that also need a
+sign-in elsewhere and a failed request still end wrong: the app can end signed
+out while that sign-in is valid, or on that session after it has ended.
+
+A session that no link has seen, such as one restored at launch, is kept if a
+late response activates it and the check on it then fails. Without the server's
+answer it can't be told from a new sign-in.
+
+If someone signs in elsewhere after the ticket is redeemed but before Clerk
+activates its session, the link fails and the app can stay signed out while the
+new session is valid. The old link code does the same.
+
+If Clerk has loaded a sign-in made elsewhere but not announced it when a link's
+last request before signing out is answered, the link misses it. A sign-out
+link then leaves that session on the server, and a sign-in link fails. Maestro
+never signs in from two places at once.
+
+Release builds still redirect both links home before any of this runs.
+AuthView sign-in, token selection and the Convex handshake are unchanged.
+AuthView doesn't sign out first, so it was not tested for this race.
+
+`apps/native/tests/session-link-clerk.test.tsx` runs the link against the
+installed Clerk packages. At least one test fails when any of these is removed:
+the queue, the fetch before sign-out, its confirmation, the watch after a
+sign-in or a sign-out, its first or repeated check, the wait for a running
+check or the report of a failed one.
+`apps/native/tests/session-link.test.tsx` covers the screen and the release
+redirect.
+
+### Not covered
+
+The Maestro suite was not run. It creates Clerk users and seeds a shared
+development deployment. [The roadmap](../TODO.md) section 8 keeps the device
+runs open.
+
 ## F20b shared halls and table changes, isolated checks (2026-12-18)
 
 On `feat/pilot-manual-table-controls` at `f6774f1a510b160a4ef5ca3aa80f867a0371f852`,

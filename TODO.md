@@ -1480,27 +1480,14 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
     - [ ] Check a release build on Android hardware before the pilot. The
           race was not specific to debug builds, but only the emulator's
           debug client has been tested.
-    - [ ] Diagnose the intermittent sign-in failure: after the dev-only
-          ticket link, home sometimes stays on the auth gate's unverified
-          state ("We couldn't verify your account"), or signed out under a
-          "[ClerkProvider] Failed to sync native client state: No session
-          was found" toast naming the session the link just ended, through
-          the flow's 60-second wait. Seen 3 times in about 100 flow runs
-          across the 2026-11-04 records and 4 times in 31 on 2026-11-08
-          (three in the full run and its reruns, one in the fourth round's
-          scanner reruns), hitting `21-scan-typed` once on 11-04 and twice
-          on 11-08 and otherwise a different flow each time, and each passed
-          on rerun
-          ([record](docs/delivery-status.md)). The Clerk provider's native
-          state sync racing the link's sign-out and ticket sign-in, or a
-          token race between Clerk's `setActive` and Convex validating the
-          new session's token; the link is handled in
-          `apps/native/src/app/dev/[action].tsx`. A third suspect is the
-          flows' own wait: `subflows/signed-in.yaml` waits for "Your
-          tournaments", which the previous session's home may already show
-          before the link screen is pushed, so a flow can run on during the
-          session switch; a marker the dev route leaves on home would close
-          that
+    - [ ] Confirm the session link fix on devices. Test sign-in
+          intermittently ended on "We couldn't verify your account" or
+          signed out. A late Clerk client response could overwrite the new
+          session, and the link now restores it. The
+          [record](docs/delivery-status.md#session-link-sign-in-race-2026-12-29)
+          separates what was reproduced from what is inferred. Run the
+          full Maestro suite repeatedly on iOS and Android with no sign-in
+          retries before closing this.
     - [x] Exercise permissions, typed codes, foreign links and back navigation
           in the [iOS simulator](docs/delivery-status.md#native-qr-scanner-on-the-ios-simulator-2026-11-04).
           The [scanner reruns](docs/delivery-status.md#scanner-flows-after-the-fourth-round-39be9c9)
