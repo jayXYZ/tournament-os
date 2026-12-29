@@ -13,5 +13,7 @@ if (dsn) {
     environment: import.meta.env.MODE,
     tracesSampleRate: 1.0,
     dataCollection,
+    // Sentry 10's default. Messages carry no stack.
+    attachStacktrace: false,
   })
 }

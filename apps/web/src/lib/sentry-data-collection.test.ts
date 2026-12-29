@@ -39,7 +39,10 @@ test('server reports omit addresses, bodies, cookies and queries', async () => {
     request.on('data', (chunk) => (body += chunk))
     await once(request, 'end')
     if (request.url?.startsWith('/api/1/envelope/')) sent.push(body)
-    else Sentry.captureException(new Error('refused'))
+    else {
+      Sentry.captureException(new Error('refused'))
+      Sentry.captureMessage('plain message')
+    }
     response.end('{}')
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
@@ -61,6 +64,11 @@ test('server reports omit addresses, bodies, cookies and queries', async () => {
     expect(reports).toContain(text)
   expect(reports.match(/text\/x-ordinary/g)?.length).toBeGreaterThan(1)
   expect(reports.match(privateValues)).toBeNull()
+  const message = reports
+    .split('\n')
+    .find((line) => line.includes('"message":"plain message"'))
+  expect(message).toBeDefined()
+  expect(message).not.toContain('"stacktrace"')
 })
 
 test('the browser uses the same collection settings', async () => {
@@ -71,5 +79,8 @@ test('the browser uses the same collection settings', async () => {
   await import('../instrument.client')
   const { dataCollection } = await import('./sentry-data-collection')
   expect(init).toHaveBeenCalledOnce()
-  expect(init.mock.calls[0][0].dataCollection).toEqual(dataCollection)
+  expect(init.mock.calls[0][0]).toMatchObject({
+    dataCollection,
+    attachStacktrace: false,
+  })
 })

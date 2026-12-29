@@ -15,6 +15,8 @@ if (dsn) {
     environment: import.meta.env.MODE,
     tracesSampleRate: 1.0,
     dataCollection,
+    // Sentry 10's default. A stack for a thrown string can hold full URLs.
+    attachStacktrace: false,
     beforeBreadcrumb: clientBreadcrumb,
   })
 }

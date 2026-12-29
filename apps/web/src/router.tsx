@@ -70,7 +70,10 @@ export function getRouter() {
 
   if (!router.isServer) {
     Sentry.addIntegration(
-      Sentry.tanstackRouterBrowserTracingIntegration(router),
+      // One set of web vitals per page load. Each set can name a control.
+      Sentry.tanstackRouterBrowserTracingIntegration(router, {
+        webVitals: { softNavigations: false, bfcacheNavigations: false },
+      }),
     )
   }
 

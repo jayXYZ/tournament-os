@@ -66,8 +66,10 @@ for performance traces.
 
 Sentry sends spans in small batches rather than one transaction per page or
 request, so `beforeSendTransaction` has no effect. Filter with `beforeSendSpan`
-or `ignoreSpans`. When upgrading Sentry, compare its `dataCollection` options
-with the shared settings. An option left out uses Sentry's default.
+or `ignoreSpans`. As in Sentry 10, messages have no stack, nor do strings
+thrown in the browser, and web vitals are reported once per page load. When an
+upgrade adds a collection category, typecheck fails until the shared settings
+decide it.
 
 ## Native (`apps/native`) — `@sentry/react-native`
 

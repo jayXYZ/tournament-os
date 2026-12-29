@@ -450,24 +450,24 @@ Repeat the check on the release candidate.
 
 ## Sentry 11 web upgrade on 2026-12-29
 
-`pnpm check:performance` passed with `@sentry/tanstackstart-react` 11.29.0 on top of
-`main` at `5ca5667a`. Both builds ran on macOS arm64 with Node 26.13.1 and
-pnpm 11.9.0. No limits changed.
+`pnpm check:performance` passed with `@sentry/tanstackstart-react` 11.29.0
+on top of `main` at `fda4339f`. The Sentry 10 column is `5ca5667a`. Both ran
+on macOS arm64 with Node 26.13.1 and pnpm 11.9.0. No limits changed.
 
 | Asset            | Sentry 10.69.0 | Sentry 11.29.0 / limit (remaining) |
 | ---------------- | -------------: | ---------------------------------: |
-| Entry JS, raw    |      1,180,725 |      1,198,496 / 1,200,000 (1,504) |
-| Entry JS, gzip   |        355,801 |         361,993 / 375,000 (13,007) |
-| All client, raw  |      2,638,308 |     2,656,079 / 2,700,000 (43,921) |
-| All client, gzip |        804,136 |         810,450 / 830,000 (19,550) |
-| iOS Hermes       |      9,018,693 |   9,219,850 / 10,000,000 (780,150) |
-| Android Hermes   |      9,105,682 |   9,323,445 / 10,200,000 (876,555) |
+| Entry JS, raw    |      1,180,725 |      1,198,551 / 1,200,000 (1,449) |
+| Entry JS, gzip   |        355,801 |         362,039 / 375,000 (12,961) |
+| All client, raw  |      2,638,308 |     2,656,680 / 2,700,000 (43,320) |
+| All client, gzip |        804,136 |         810,624 / 830,000 (19,376) |
+| iOS Hermes       |      9,018,693 |   9,219,851 / 10,000,000 (780,149) |
+| Android Hermes   |      9,105,682 |   9,323,443 / 10,200,000 (876,557) |
 
 Entry JS had 19,275 raw bytes left before. It now joins the finder (854) and
-entry CSS (1,111) as the tightest limits. Entry CSS and every route's raw
-size stayed the same. These builds leave out `Sentry.init`, as
+entry CSS (1,157) as the tightest limits. The upgrade added nothing to entry
+CSS or to any route's raw size. These builds leave out `Sentry.init`, as
 production does. [Keeping it](error-monitoring.md#web-appsweb--sentrytanstackstart-react)
-puts entry JS at 1,262,361 bytes, or 1,241,084 with Sentry 10.69.0. Both
+puts entry JS at 1,262,506 bytes, or 1,241,084 with Sentry 10.69.0. Both
 exceed the limit.
 
 Native still uses `@sentry/react-native` 8.28.1 on Sentry 10. Its bundles grew
