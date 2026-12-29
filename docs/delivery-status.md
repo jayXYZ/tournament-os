@@ -5169,11 +5169,12 @@ Every run used Node 24.24.0, pnpm 11.9.0 and the existing
 
 The first three runs read the same lockfile (Git blob `3ae2efa5`), which
 #175 did not change. The registry's answers changed. All seven `node-forge`
-notices were published on 28 December, four of them after that day's run.
-New notices can take time to reach the audit. GitHub reviewed the `parse5`
+notices entered GitHub's database on 28 December, four of them after that
+day's run. New notices can take time to reach the audit. GitHub reviewed the `parse5`
 notice 22 minutes before the 21 December run, which did not report it.
-The fixed lockfile is blob `1a7ccf73`. No hosted
-run had finished on it when this was written.
+The fixed lockfile is blob `1a7ccf73`. A
+[manual hosted run](https://github.com/jayXYZ/tournament-os/actions/runs/52455448123)
+on it was still queued when this was written.
 
 ### Findings and fix
 
@@ -5187,9 +5188,17 @@ run had finished on it when this was written.
   in base64 and PEM decoding. Two moderate and three low notices cover the
   same release. The only paths are Expo CLI and its code-signing package,
   which run on developer and build machines. Neither calls `forge.http`.
-  Both read PEM certificates, so the decoding notice could matter when
-  reading an untrusted certificate. Updated to 1.5.0, which fixes all
-  seven. Release 1.6.0 was under pnpm's one-day minimum age.
+  The decoding flaw lets an altered certificate keep a valid signature.
+  Neither calls `verifyCertificateChain()`, the main path in the notice.
+  The code-signing package does call `certificate.verify()` on
+  certificates that can come from PEM, so avoid untrusted ones on
+  1.4.5. Updated to 1.5.0, which fixes all seven.
+- **Follow-up for `node-forge` 1.6.0.** The maintainers list three moderate
+  notices that still affect 1.5.0, in [RSA-KEM](https://github.com/digitalbazaar/forge/security/advisories/GHSA-pfg3-2pqj-6j84),
+  [Ed25519](https://github.com/digitalbazaar/forge/security/advisories/GHSA-v3vf-h8hh-9hjq)
+  and [TLS sessions](https://github.com/digitalbazaar/forge/security/advisories/GHSA-77vm-jqgc-x9wh).
+  The audit did not report them yet. Neither Expo package calls those APIs.
+  Release 1.6.0 fixes them but was under pnpm's one-day minimum age.
 
 The parents already accept these versions, so no manifest, override or
 fingerprint changed. The lockfile diff touches only these three packages.
@@ -5197,10 +5206,10 @@ fingerprint changed. The lockfile diff touches only these three packages.
 entries with the registry's integrity hashes. `pnpm install --lockfile-only`
 left the result unchanged and a frozen install passed.
 
-### Local checks at `464e524d`
+### Local checks on the fixed lockfile
 
-- The five steps of `pnpm check` passed. I ran them as parallel processes
-  with `VITEST_MAX_WORKERS=2`. They included 2,901 Vitest tests and 15 Node tests.
+- `VITEST_MAX_WORKERS=2 pnpm check` passed at `57e13355`, which only adds
+  documentation. It ran 2,901 Vitest tests and 15 Node tests.
 - A local fixture generated an Expo signing certificate, reloaded it from
   PEM, signed a buffer and verified it with Node's crypto. It also issued
   a certificate from a CSR and refused a mismatched key. The same fixture

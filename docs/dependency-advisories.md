@@ -5,8 +5,9 @@ weekly result, follows up on failed or missing runs and reviews exceptions.
 Check the `dependency-advisories` job in Actions each Monday. It is
 [scheduled](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 for 10:23 UTC on the default branch, but the first two runs started at
-19:52 and 20:57 UTC. To audit another branch, dispatch the workflow with
-`gh workflow run dependency-advisories.yml --ref <branch>` or run it locally.
+19:52 and 20:57 UTC. To audit another branch, run the check locally. If
+the branch contains the workflow, you can also dispatch it with
+`gh workflow run dependency-advisories.yml --ref <branch>`.
 The workflow only reads the checkout and reports in job logs. Registry state
 does not gate pull requests. An unchanged lockfile can pass one day and fail
 the next, so date every result.
