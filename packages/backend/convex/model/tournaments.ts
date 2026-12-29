@@ -338,7 +338,9 @@ async function candidateSeats(
 ) {
   const rows = await ctx.db
     .query("tournamentMatchPlayers")
-    .withIndex("by_playerId", (q) => q.eq("playerId", playerId))
+    .withIndex("by_playerId_and_tournamentRoundId", (q) =>
+      q.eq("playerId", playerId),
+    )
     .take(MAX_MATCHES_PER_PLAYER + 1);
   if (rows.length <= MAX_MATCHES_PER_PLAYER) return rows;
   const live: typeof rows = [];

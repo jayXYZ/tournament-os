@@ -1590,10 +1590,7 @@ export default defineSchema({
     .index("by_playerId_and_tournamentRoundId", [
       "playerId",
       "tournamentRoundId",
-    ])
-    // Kept: a player's history is read in the order the rounds were played.
-    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
-    .index("by_playerId", ["playerId"]),
+    ]),
 
   roundStandings: defineTable({
     // Competition values at staff approval. Names still follow the account.

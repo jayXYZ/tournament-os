@@ -247,7 +247,8 @@ async function payAsPlayer(
         q.eq("tournamentId", tournamentId).eq("status", "awaiting_payment"),
       )
       .take(16);
-    return orders.at(-1)!;
+    orders.sort((a, b) => b._creationTime - a._creationTime);
+    return orders[0]!;
   });
   await t.mutation(internal.payments.webhooks.handleCheckoutCompleted, {
     stripeEventId: `evt_p${n}`,

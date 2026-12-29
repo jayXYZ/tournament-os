@@ -304,7 +304,9 @@ test("dropped players keep feeding their opponents' tiebreakers", async () => {
       const rows = (
         await ctx.db
           .query("tournamentMatchPlayers")
-          .withIndex("by_playerId", (q) => q.eq("playerId", playerId))
+          .withIndex("by_playerId_and_tournamentRoundId", (q) =>
+            q.eq("playerId", playerId),
+          )
           .collect()
       ).filter((row) => row.matchPointsEarned !== undefined);
       const points = rows.reduce(

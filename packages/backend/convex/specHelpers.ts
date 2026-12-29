@@ -321,7 +321,9 @@ export async function matchForPlayer(
   return await t.run(async (ctx) => {
     const playerRows = await ctx.db
       .query("tournamentMatchPlayers")
-      .withIndex("by_playerId", (q) => q.eq("playerId", registrationId))
+      .withIndex("by_playerId_and_tournamentRoundId", (q) =>
+        q.eq("playerId", registrationId),
+      )
       .take(16);
     for (const playerRow of playerRows) {
       const match = await ctx.db.get(

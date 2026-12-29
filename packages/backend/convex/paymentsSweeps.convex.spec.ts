@@ -175,7 +175,8 @@ async function beginCheckout(
         q.eq("tournamentId", tournamentId).eq("status", "awaiting_payment"),
       )
       .take(32);
-    return orders.at(-1)!;
+    orders.sort((a, b) => b._creationTime - a._creationTime);
+    return orders[0]!;
   });
 }
 
