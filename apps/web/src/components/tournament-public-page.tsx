@@ -373,7 +373,7 @@ function TournamentDetails({
               badgeGate === 'missing' ? (
                 'This event requires a confirmed convention badge.'
               ) : (
-                "Your convention badge does not cover this event's date."
+                "Your convention badge does not cover this event's date. Contact the organizer for help."
               )
             ) : badgeGate === 'missing' ? (
               <>
@@ -390,15 +390,15 @@ function TournamentDetails({
             ) : (
               <>
                 Your {convention.name} badge does not cover this event&apos;s
-                date —{' '}
+                date.{' '}
                 <Link
                   to="/conventions/$conventionId"
                   params={{ conventionId: convention.publicCode }}
                   className="underline underline-offset-4"
                 >
-                  upgrade your badge
+                  Review the convention
                 </Link>{' '}
-                first.
+                or contact the organizer.
               </>
             )}
           </p>
