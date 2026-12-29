@@ -430,25 +430,29 @@ On 2026-12-29, Chromium 151.0.7922.34 ran the
 with Node 24.24.0, at 390 × 844 and 1440 × 900 in both themes. Before
 values use the product code on `main` at `24227329` (#175) with the new
 checks and fixtures. After values use the same checks with the fixes in
-`e98360b3`. Every sample passed after the fixes.
+`e98360b3` and `b4ae20a3`. Every sample passed after the fixes.
 
 The [pixel sampler](../../apps/web/e2e-layout/paint.mjs) captures the
 surface with the text hidden, then with the text color painted over it. It
-reports the lowest contrast at any pixel, so gradients, the dotted gallery
-background, opacity and hover filters are included. Text needs 4.5:1, or
+reports the lowest contrast at any pixel, so gradients, opacity and hover
+filters are included. Text needs 4.5:1, or
 3:1 when it is at least 24px. Icons need 3:1. Disabled text is logged
 without a threshold.
 
 For focus, it captures the control with and without its outline. The
 difference gives the painted area and the pixels on both sides of each
-straight edge. The outline must cover at least 95% of the expected
-perimeter, including corners, and reach 3:1 against both neighbors.
-Exceptions are noted below.
+straight edge. The outline must be at least 2px wide, cover at least 95%
+of the expected perimeter, including corners, and reach 3:1 against both
+neighbors. Menu and select items use a fill instead. It must reach 3:1
+against the resting menu, and measures at least 5.21 / 3.28. Exceptions
+are noted below.
 
 | Text or icon                                            | Before, light / dark | After, light / dark |
 | ------------------------------------------------------- | -------------------- | ------------------- |
 | Overview overtime and paused overtime timer, 30px       | 3.91 / 4.49          | unchanged           |
 | Timer page paused overtime, large                       | 3.91 / 4.82          | unchanged           |
+| Timer page before the timer starts, large               | 2.12 / 3.10          | 5.92 / 9.11         |
+| Overtime timer link in the section bar, hovered         | 4.18 / 6.60          | 4.57 / 7.55         |
 | Paused overtime pills on public, player and Timer pages | 5.21 / 8.96          | unchanged           |
 | Overview overtime results note                          | 3.72 / 8.61          | 5.64 / 8.61         |
 | Tournament Danger zone heading                          | 3.91 / 4.82          | 5.21 / 8.96         |
@@ -486,11 +490,13 @@ dialog open.
 | Breadcrumb link, native outline, outside edge | 1.53 / 1.64          | 6.07 / 9.05         |
 | Section tabs                                  | clipped              | 4.30 / 5.41         |
 | Sort button in the first table column         | clipped              | 4.26 / 5.75         |
+| Standings rows in the review dialog           | 1px at the sides     | 5.52 / 7.38         |
+| Rows in the Decklists dialog                  | clipped              | 6.07 / 8.36         |
 | Tab panel                                     | no outline           | 6.07 / 8.98         |
 
 The gallery ratios are lower than on a plain page because some outlines
-touch a dot. Each run measures 310 outlines and 324 text or icon samples
-across the matrix, including 22 disabled samples. The gallery runs only at
+touch a dot. Each run measures 380 outlines, 16 item highlights and 524
+text or icon samples across the matrix, including 22 disabled samples. The gallery runs only at
 1440 × 900. The existing 120 page scans, 100 popup cycles, 96 tab captures,
 96 field samples and 344 incomplete axe observations were unchanged.
 The Chromium and WebKit layout, motion and focus suites also passed.
@@ -505,6 +511,16 @@ The fixes and what they affect:
   It now sits inside the link. The first sortable column header crossed the
   table frame, which clipped its left edge. The workspace also scrolled a
   focused control flush against its header. It now leaves 8px.
+- Rows that fill a scrolling dialog now draw the outline inside their edge
+  with `focus-ring-inset`. The standings preview also leaves 4px around
+  its rows, so that its own outline does not touch them.
+- While a timer runs, its 2px line touches the bottom of a focused section
+  tab (1.37 in light). The check hides that line. The other three edges and
+  the inner side still separate the outline.
+- The page background is plain everywhere except the development gallery.
+  Button labels are measured on the plain background at all four sizes. A
+  gray gallery dot behind a soft destructive label lowers single pixels to
+  about 3.7 in light. No app page has that pattern.
 - Tab panels take keyboard focus but had no outline.
 - Round links draw their outline outside the filled circle and above the
   connecting line. The line still meets the outline on each side. Escape
