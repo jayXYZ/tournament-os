@@ -162,8 +162,9 @@ conduct details out of the pilot until access and retention are agreed.
   wallets, cancellations, partial refunds and payout reconciliation before
   accepting money.
 - **Scale and new formats.** Earlier [2,048-player checks](concurrent-drops.md)
-  used local infrastructure. Registration retries in earlier runs and
-  hosted capacity still need investigation before a large field. Defer
-  Draft, mixed formats, multiplayer, teams, advanced convention operations
+  used local infrastructure. A [December 29 follow-up](registration-bursts.md)
+  reproduces the registration retries and explains their likely cause.
+  Hosted capacity and native recovery from an exhausted retry remain open
+  before a large field. Defer Draft, mixed formats, multiplayer, teams, advanced convention operations
   and sanctioned reporting. Evaluate judge-call assignment and ownership
   transfer separately with organizers.
