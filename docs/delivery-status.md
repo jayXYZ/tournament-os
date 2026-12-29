@@ -2560,11 +2560,12 @@ closed in #125 and is a separate problem.
   own session only if the server still lists it, then checks again in case the
   session ended meanwhile. A sign-in checks once before it finishes. If the
   ticket fails, the app stays signed out.
-- A sign-out, a sign-in from elsewhere or a failed check ends the watch, and a
-  failed check drops the link's session. A check that is running when someone
-  signs in elsewhere asks Clerk again and follows that session. Its older
-  answer would otherwise leave Clerk listing no sessions, and the app's own
-  "Sign out" would then do nothing.
+- A sign-out, a sign-in from elsewhere or a failed check ends the watch. A
+  failed check drops the link's session and any session the check activated.
+- A check that is running when someone signs in elsewhere asks Clerk again and
+  follows that session. Its older answer also empties Clerk's list of
+  sessions, and the app's own "Sign out" does nothing for a session that isn't
+  listed. So the check puts the active session back on the list.
 - The sign-in screen closes when the server confirms the new session, so home
   is not shown early. If Convex refuses the active session, the screen says so
   and offers "Try again" and "Sign out". If Clerk drops the session during that
@@ -2574,6 +2575,11 @@ closed in #125 and is a separate problem.
 
 Clerk's own `signOut` and `setActive` can still overlap outside these links.
 That is how the SDK behaves in any build, and this doesn't change it.
+
+Clerk's reload asks for the client with `_include_client`. Whether the server
+then sends it twice was not checked. If it does, two cases that also need a
+sign-in elsewhere and a failed request still end wrong: the app can end signed
+out while that sign-in is valid, or on that session after it has ended.
 
 Release builds still redirect both links home before any of this runs.
 AuthView sign-in, token selection and the Convex handshake are unchanged.

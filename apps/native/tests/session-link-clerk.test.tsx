@@ -22,6 +22,9 @@ let sessions: string[] = [];
 let made = 0;
 let requests: string[] = [];
 let failing: string | null;
+// Whether a client that JS asks for by hand also comes back as an update to
+// the current one, which is what `_include_client` requests.
+let includesClient: boolean;
 let delayed: { path: string; until: Promise<void> } | null;
 let held: {
   path: string;
@@ -135,6 +138,13 @@ async function clerkApi(input: URL | string, init: RequestInit) {
     failing === request
       ? { status: 403, body: { errors: [{ code: "forbidden" }] } }
       : answer(request);
+  if (
+    includesClient &&
+    status === 200 &&
+    url.searchParams.has("_include_client")
+  ) {
+    Object.assign(body, { client: client() });
+  }
   if (
     held?.path === request &&
     (!held.after || requests.includes(held.after))
@@ -257,6 +267,7 @@ beforeEach(async () => {
   held = null;
   delayed = null;
   failing = null;
+  includesClient = false;
   tokenRead = Promise.resolve();
   await runSessionLink(clerk, "ticket", () => {});
   await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
@@ -509,25 +520,29 @@ function signInElsewhere() {
   return id;
 }
 
-test("a check that outlives its session leaves the next sign-in able to sign out", async () => {
-  sessions = [];
-  nativeSessions = "";
-  // The check's answer lists no session, and arrives after the new sign-in.
-  const answer = hold("GET /client");
-  dropSession();
-  await answer.reached;
-  const elsewhere = signInElsewhere();
-  await vi.waitFor(() => expect(clerk.session?.id).toBe(elsewhere));
-  answer.release();
-  await settle();
-  expect(clerk.session?.id).toBe(elsewhere);
-  expect(clerk.client!.signedInSessions.map(({ id }) => id)).toEqual([
-    elsewhere,
-  ]);
-  // What Settings does. Clerk ignores it when the client lists no sessions.
-  await clerk.signOut();
-  expect(sessions).toEqual([]);
-});
+test.each([false, true])(
+  "a check that outlives its session leaves the next sign-in able to sign out (updates the client: %s)",
+  async (updates) => {
+    includesClient = updates;
+    sessions = [];
+    nativeSessions = "";
+    // The check's answer lists no session, and arrives after the new sign-in.
+    const answer = hold("GET /client");
+    dropSession();
+    await answer.reached;
+    const elsewhere = signInElsewhere();
+    await vi.waitFor(() => expect(clerk.session?.id).toBe(elsewhere));
+    answer.release();
+    await settle();
+    expect(clerk.session?.id).toBe(elsewhere);
+    expect(clerk.client!.signedInSessions.map(({ id }) => id)).toEqual([
+      elsewhere,
+    ]);
+    // What Settings does. Clerk ignores it when the client lists no sessions.
+    await clerk.signOut();
+    expect(sessions).toEqual([]);
+  },
+);
 
 test("a sign-in from elsewhere during a restore becomes the app's session", async () => {
   const onEnd = vi.fn();
@@ -592,6 +607,8 @@ test("a check doesn't bring back a sign-in from elsewhere that is signing out", 
 });
 
 test("a sign-in from elsewhere is kept when the check it interrupts fails", async () => {
+  sessions = [];
+  nativeSessions = "";
   const answer = hold("GET /client");
   dropSession();
   await answer.reached;
@@ -604,6 +621,30 @@ test("a sign-in from elsewhere is kept when the check it interrupts fails", asyn
   await settle();
   expect(clerk.session?.id).toBe(elsewhere);
   expect(sessions).toEqual([elsewhere]);
+  // The first answer listed no session, but signing out still works.
+  failing = null;
+  await clerk.signOut();
+  expect(sessions).toEqual([]);
+});
+
+test("a session from elsewhere that ends as a check activates it isn't kept", async () => {
+  const id = sessions[0];
+  const restore = hold(`POST /client/sessions/${id}/touch`);
+  dropSession();
+  await restore.reached;
+  const elsewhere = signInElsewhere();
+  await settle();
+  const touch = hold(`POST /client/sessions/${elsewhere}/touch`);
+  restore.release();
+  await touch.reached;
+  sessions = [];
+  nativeSessions = "";
+  clientChanged();
+  await settle();
+  failing = "GET /client";
+  touch.release();
+  await settle();
+  expect(clerk.session).toBeNull();
 });
 
 test("a failed ticket doesn't bring the ended session back", async () => {
@@ -646,24 +687,47 @@ test("a restore gives up only after checking its last activation", async () => {
   const onEnd = vi.fn();
   const id = await runSessionLink(clerk, "ticket", onEnd);
   await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
-  // Two activations in a row are undone before they can be checked.
+  // Every activation but the last is undone before it can be checked.
   const setActive = clerk.setActive;
   let undone = 0;
   clerk.setActive = async (options) => {
-    if (undone++ < 2) return;
+    if (undone++ < 6) return;
     await setActive(options);
   };
   try {
     dropSession();
     await vi.waitFor(() => expect(clerk.session?.id).toBe(id));
     requests = [];
-    await vi.waitFor(() => expect(undone).toBe(3));
+    await vi.waitFor(() => expect(undone).toBe(7));
     await settle();
   } finally {
     clerk.setActive = setActive;
   }
   expect(clerk.session?.id).toBe(id);
   expect(onEnd).not.toHaveBeenCalled();
+});
+
+test("a restore that keeps being undone fails without an unchecked activation", async () => {
+  const onEnd = vi.fn();
+  await runSessionLink(clerk, "ticket", onEnd);
+  await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
+  const setActive = clerk.setActive;
+  const undone = vi.fn(async () => {});
+  clerk.setActive = undone;
+  requests = [];
+  try {
+    dropSession();
+    await vi.waitFor(() =>
+      expect(onEnd).toHaveBeenCalledExactlyOnceWith(expect.any(Error)),
+    );
+  } finally {
+    clerk.setActive = setActive;
+  }
+  expect(undone).toHaveBeenCalledTimes(7);
+  expect(requests.filter((request) => request === "GET /client")).toHaveLength(
+    8,
+  );
+  expect(clerk.session).toBeNull();
 });
 
 test("a link waits for a restore that is still activating the old session", async () => {
