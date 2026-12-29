@@ -94,7 +94,10 @@ export const listDraftSeats = query({
         await draftSeats(ctx, args.phaseId),
         DATABASE_IO_BATCH_SIZE,
         async ({ _id, registrationId, podNumber, seatNumber }) => {
-          const registration = await ctx.db.get(registrationId);
+          const registration = await ctx.db.get(
+            "tournamentRegistrations",
+            registrationId,
+          );
           return {
             _id,
             registrationId,

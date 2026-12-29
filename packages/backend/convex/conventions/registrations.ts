@@ -79,7 +79,11 @@ async function badgeRows(
     (
       await Promise.all(
         typeIds.map(
-          async (typeId) => [typeId, await ctx.db.get(typeId)] as const,
+          async (typeId) =>
+            [
+              typeId,
+              await ctx.db.get("conventionTicketTypes", typeId),
+            ] as const,
         ),
       )
     ).map(([typeId, ticketType]) => [typeId, ticketType?.name ?? null]),

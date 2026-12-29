@@ -41,7 +41,7 @@ test("reportMyMatchResult records the result for both players", async () => {
     });
 
   const stored = await t.run(async (ctx) => {
-    const storedMatch = await ctx.db.get(match._id);
+    const storedMatch = await ctx.db.get("tournamentMatches", match._id);
     const players = await ctx.db
       .query("tournamentMatchPlayers")
       .withIndex("by_tournamentMatchId_and_playerId", (q) =>
@@ -180,7 +180,9 @@ test("a report counts immediately and an organizer override supersedes it", asyn
       myGameWins: 2,
       opponentGameWins: 1,
     });
-  let stored = await t.run(async (ctx) => await ctx.db.get(match._id));
+  let stored = await t.run(
+    async (ctx) => await ctx.db.get("tournamentMatches", match._id),
+  );
   expect(stored?.matchStatus).toBe("completed");
   expect(stored?.reportedByRegistrationId).toBe(registrationIds[0]);
 
@@ -196,7 +198,9 @@ test("a report counts immediately and an organizer override supersedes it", asyn
       playerOneGameWins: 0,
       playerTwoGameWins: 2,
     });
-  stored = await t.run(async (ctx) => await ctx.db.get(match._id));
+  stored = await t.run(
+    async (ctx) => await ctx.db.get("tournamentMatches", match._id),
+  );
   expect(stored?.matchStatus).toBe("completed");
   expect(stored?.reportedByRegistrationId).toBeUndefined();
 });
@@ -623,7 +627,9 @@ test("pairings stay private until published and auto-publish applies to future r
     api.tournaments.rounds.generateNextRound,
     { tournamentId },
   );
-  const roundTwo = await t.run(async (ctx) => await ctx.db.get(roundTwoId));
+  const roundTwo = await t.run(
+    async (ctx) => await ctx.db.get("tournamentRounds", roundTwoId),
+  );
   expect(roundTwo?.pairingsPublishedAt).toEqual(expect.any(Number));
   expect(
     await playerOne.query(api.tournaments.player.getMyCurrentMatch, {
@@ -683,7 +689,7 @@ test("completing unpublished pairings preserves the round in match history", asy
   });
 
   const completedRound = await t.run(
-    async (ctx) => await ctx.db.get(roundOne._id),
+    async (ctx) => await ctx.db.get("tournamentRounds", roundOne._id),
   );
   expect(completedRound?.pairingsPublishedAt).toEqual(expect.any(Number));
   expect(
@@ -1119,13 +1125,16 @@ test("a cut's elimination batch reaches standings through one index range", asyn
   expect(eliminatedIds).toHaveLength(6);
 
   const tally = await t.run(async (ctx) => {
-    const tournament = await ctx.db.get(tournamentId);
+    const tournament = await ctx.db.get("tournaments", tournamentId);
     if (!tournament) {
       throw new Error("Tournament missing in test setup");
     }
     const qualifiers = [];
     for (const qualifierId of qualifierIds) {
-      const registration = await ctx.db.get(qualifierId);
+      const registration = await ctx.db.get(
+        "tournamentRegistrations",
+        qualifierId,
+      );
       if (!registration) {
         throw new Error("Qualifier missing in test setup");
       }
@@ -1155,7 +1164,7 @@ test("a cut's elimination batch reaches standings through one index range", asyn
           if (property === "query" && args[0] === "roundStandings") {
             counts.standingsRanges += 1;
           }
-          if (property === "patch" && standingIds.has(args[0] as string)) {
+          if (property === "patch" && standingIds.has(args[1] as string)) {
             counts.standingsPatches += 1;
           }
           return (value as (...inner: unknown[]) => unknown).apply(
@@ -1273,7 +1282,9 @@ test("getLatestStandings reports the status stored on the row, not the registrat
     if (!standing) {
       throw new Error("Standings row not found in test setup");
     }
-    await ctx.db.patch(standing._id, { participationStatus: "active" });
+    await ctx.db.patch("roundStandings", standing._id, {
+      participationStatus: "active",
+    });
   });
 
   const standings = await viewer.query(
@@ -1468,7 +1479,9 @@ test("simultaneous reports commit once and a stale editor cannot override the wi
     reports.filter((result) => result.status === "fulfilled"),
   ).toHaveLength(1);
   await expect(report(1)).rejects.toThrow("Match already has a result");
-  const current = await t.run((ctx) => ctx.db.get(match._id));
+  const current = await t.run((ctx) =>
+    ctx.db.get("tournamentMatches", match._id),
+  );
   expect(current?.currentResultRevisionId).toBeDefined();
   const correction = {
     matchId: match._id,
@@ -1506,7 +1519,7 @@ test("only organization members can enter or correct another table's result", as
   const t = createConvexTest();
   const { tournamentId, registrationIds } = await seedStartedTournament(t, 2);
   const { organizationId } = await t.run(async (ctx) => {
-    const event = await ctx.db.get(tournamentId);
+    const event = await ctx.db.get("tournaments", tournamentId);
     if (!event) throw new Error("Missing tournament");
     return event;
   });
@@ -1537,7 +1550,9 @@ test("only organization members can enter or correct another table's result", as
       email: identity.email,
     });
     await member.mutation(api.users.upsertMe, {});
-    const saved = await t.run((ctx) => ctx.db.get(match._id));
+    const saved = await t.run((ctx) =>
+      ctx.db.get("tournamentMatches", match._id),
+    );
     expect(
       await member.mutation(api.tournaments.rounds.recordMatchResult, {
         ...args,

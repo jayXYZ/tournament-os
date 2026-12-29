@@ -182,6 +182,7 @@ describe("one pod of eight", () => {
       })),
     );
 
+    vi.advanceTimersByTime(40 * MINUTE);
     await advance();
     current = await board();
     expect(current.tournament.roundTimer).toEqual({
@@ -351,7 +352,7 @@ describe("what a seated draft closes", () => {
       const seated = await seats();
       const status = async (id: Id<"tournamentRegistrations">) =>
         await t.run(async (ctx) => {
-          const row = await ctx.db.get(id);
+          const row = await ctx.db.get("tournamentRegistrations", id);
           return [row?.entryStatus, row?.participationStatus];
         });
 
@@ -427,7 +428,7 @@ describe("what a seated draft closes", () => {
   test("test players and the open events list", async () => {
     const { t, owner, args, advance } = await draftEvent(8);
     await t.run((ctx) =>
-      ctx.db.patch(args.tournamentId, { isTestEvent: true }),
+      ctx.db.patch("tournaments", args.tournamentId, { isTestEvent: true }),
     );
     const listed = async (view: "open" | "upcoming") =>
       (
@@ -503,7 +504,9 @@ describe("what a seated draft closes", () => {
 
       // However someone without a seat got in, pairing never skips them.
       await t.run((ctx) =>
-        ctx.db.patch(ids[0], { participationStatus: "active" }),
+        ctx.db.patch("tournamentRegistrations", ids[0], {
+          participationStatus: "active",
+        }),
       );
       expect((await board()).nextStep).toMatchObject({
         ready: false,
@@ -581,6 +584,7 @@ test("the deck building clock takes its set length and every timer control", asy
   await expect(owner.mutation(timer.startTimer, args)).rejects.toThrow(
     "Start deck building",
   );
+  vi.advanceTimersByTime(40 * MINUTE);
   await advance();
   const clock = async () => (await board()).tournament.roundTimer;
   expect(await clock()).toMatchObject({ durationMs: 30 * MINUTE });
@@ -592,6 +596,7 @@ test("the deck building clock takes its set length and every timer control", asy
     remainingMs: 20 * MINUTE,
   });
   await owner.mutation(timer.adjustTimer, { ...args, deltaMs: 5 * MINUTE });
+  vi.advanceTimersByTime(MINUTE);
   await owner.mutation(timer.resumeTimer, args);
   expect(await clock()).toMatchObject({
     kind: "running",
@@ -648,7 +653,7 @@ test("changing the format to draft ends a player meeting already seated", async 
   expect((await view()).kind).toBe("not_started");
   expect(
     await t.run(async (ctx) => [
-      (await ctx.db.get(tournamentId))?.meetingTable ?? null,
+      (await ctx.db.get("tournaments", tournamentId))?.meetingTable ?? null,
       (await ctx.db.query("playerMeetingSeats").collect()).length,
     ]),
   ).toEqual([null, 0]);

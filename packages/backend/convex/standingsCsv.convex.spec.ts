@@ -104,6 +104,8 @@ async function field(
       })),
     );
     // The optional browser rehearsal replays only these synthetic projections.
+    // A flag for the Node test process, not a deployment variable.
+    // eslint-disable-next-line @convex-dev/no-process-env
     const dir = process.env.F2_REHEARSAL_DIR;
     if (dir)
       writeFileSync(
@@ -333,7 +335,9 @@ test("access is checked again on download, including cross-event round ids and r
     "Revoke the fixture owner's only membership after preview",
     async (ctx) => {
       const member = await ctx.db.query("organizationMemberships").unique();
-      await ctx.db.patch(member!._id, { status: "inactive" });
+      await ctx.db.patch("organizationMemberships", member!._id, {
+        status: "inactive",
+      });
     },
   );
   await expect(f.owner.query(rounds.getStandingsCsv, request)).rejects.toThrow(

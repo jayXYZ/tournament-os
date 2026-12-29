@@ -205,7 +205,7 @@ export const receipt = internalMutation({
   args: { ...lease, confirmation, invalid: v.optional(v.boolean()) },
   returns: v.null(),
   handler: async (ctx, args) => {
-    if ((await ctx.db.get(args.id))?.channel !== "push") return;
+    if ((await ctx.db.get("deliveries", args.id))?.channel !== "push") return;
     await delivery.reconcile(ctx, args.id, args.attempt, args.confirmation, {
       invalid: args.invalid,
     });
@@ -215,7 +215,7 @@ export const pendingReceipt = internalQuery({
   args: lease,
   returns: v.union(v.null(), v.string()),
   handler: async (ctx, { id, attempt }) => {
-    const d = await ctx.db.get(id);
+    const d = await ctx.db.get("deliveries", id);
     if (
       d?.channel !== "push" ||
       d.simulated ||
@@ -224,7 +224,7 @@ export const pendingReceipt = internalQuery({
       d.attempt !== attempt
     )
       return null;
-    const owner = await ctx.db.get(d.ownerId);
+    const owner = await ctx.db.get("tournaments", d.ownerId);
     if (!owner || owner.pendingCleanup) return null;
     return (await delivery.currentAttempt(ctx, d))?.providerRef ?? null;
   },

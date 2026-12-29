@@ -105,7 +105,7 @@ export async function deleteDraftSeats(
   phaseId: Id<"tournamentPhases">,
 ) {
   for (const seat of await draftSeats(ctx, phaseId)) {
-    await ctx.db.delete(seat._id);
+    await ctx.db.delete("draftSeats", seat._id);
   }
 }
 

@@ -96,7 +96,7 @@ export async function readRoundPrint(
   roundId: Id<"tournamentRounds">,
   kind: "pairings" | "standings",
 ): Promise<Infer<typeof roundPrint>> {
-  const round = await ctx.db.get(roundId);
+  const round = await ctx.db.get("tournamentRounds", roundId);
   if (
     !round ||
     round.tournamentId !== tournament._id ||

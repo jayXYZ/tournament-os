@@ -242,12 +242,12 @@
 }
 
 /* Focus rings. Fields and anything else that sits flush (menu buttons,
-   cards, items) wear the Radix Themes inset ring: 2px of the accent's step 8
+   cards, items) wear the Radix Themes inset ring: 2px of the accent's step 11
    drawn 1px inside the edge so it covers the hairline. Small round controls
    (checkbox, radio, switch) float it 2px outside instead. Tie either to a
    variant: `focus-visible:focus-ring`, `focus-within:focus-ring`,
    `has-[...:focus-visible]:focus-ring`. The invalid states keep overriding
-   the color with `outline-red-8` on their own, more specific, variants. */
+   the color with `outline-red-11` on their own, more specific, variants. */
 @utility focus-ring {
   outline: 2px solid var(--ring);
   outline-offset: -1px;
@@ -255,6 +255,11 @@
 @utility focus-ring-outset {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
+}
+/* For controls that fill a scrolling or clipping container. */
+@utility focus-ring-inset {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
 /* The disabled and read-only field wash: a flat gray-a2 layer painted as a
    background image so it stacks over the translucent --surface fill instead
@@ -334,8 +339,10 @@
      and the organizer's consequential action. Never decoration. */
   --accent-brand: var(--iris-9);
   --accent-brand-foreground: #ffffff;
-  /* Radix focuses with step 8 of the accent. */
-  --ring: var(--iris-8);
+  --brand-hover: var(--iris-10);
+  /* Radix focuses with step 8 of the accent. Step 11 clears 3:1 against
+     every surface and tinted fill in both themes. */
+  --ring: var(--iris-11);
   --chart-1: var(--gray-7);
   --chart-2: var(--gray-8);
   --chart-3: var(--gray-9);
@@ -345,6 +352,8 @@
      green means live, and the accent means in play. Timer-armed is grey: set
      but idle. */
   --round-pairings: oklch(0.62 0.15 70);
+  /* The amber signal is too light for small text on white. */
+  --round-pairings-text: oklch(0.52 0.12 70);
   --round-timer: var(--gray-10);
   --round-live: oklch(0.55 0.15 155);
   --round-ready: var(--accent-brand);
@@ -356,7 +365,7 @@
   --sidebar-accent: var(--gray-a3);
   --sidebar-accent-foreground: var(--gray-12);
   --sidebar-border: var(--gray-a6);
-  --sidebar-ring: var(--iris-8);
+  --sidebar-ring: var(--iris-11);
 }
 
 .dark {
@@ -414,13 +423,16 @@
   --input: var(--gray-a7);
   --accent-brand: var(--iris-9);
   --accent-brand-foreground: #ffffff;
-  --ring: var(--iris-8);
+  /* Halfway to step 10, where white text drops to 4.39:1. */
+  --brand-hover: #6563da;
+  --ring: var(--iris-11);
   --chart-1: var(--gray-7);
   --chart-2: var(--gray-8);
   --chart-3: var(--gray-9);
   --chart-4: var(--gray-10);
   --chart-5: var(--gray-11);
   --round-pairings: oklch(0.78 0.14 75);
+  --round-pairings-text: var(--round-pairings);
   --round-timer: var(--gray-10);
   --round-live: oklch(0.74 0.13 155);
   --round-ready: var(--accent-brand);
@@ -432,12 +444,12 @@
   --sidebar-accent: var(--gray-a3);
   --sidebar-accent-foreground: var(--gray-12);
   --sidebar-border: var(--gray-a6);
-  --sidebar-ring: var(--iris-8);
+  --sidebar-ring: var(--iris-11);
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   body {
     @apply bg-background text-foreground;

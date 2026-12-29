@@ -35,6 +35,7 @@ import {
   MissingDecklists,
 } from './decklist-review'
 import { InviteByEmail } from './invite-by-email'
+import { isRegistrationFilter, statusFilterLabel } from './registration-filter'
 import {
   AddGuestDialog,
   ContinueAsGuestDialog,
@@ -42,13 +43,13 @@ import {
   EnrollPlayerDialog,
 } from './enrollment-dialogs'
 import type { Mode } from './conduct/conduct-dialog'
-import type { ColumnDef } from '@tanstack/react-table'
 import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { RegistrationFilter } from '@paper-pairings/backend/convex/validators'
 import type { StatusTone } from '@/components/shared/status-dot'
+import type { DataTableColumnDef } from '@/components/ui/data-table'
 import type {
   DataTableFilterDef,
   DataTableFilterOption,
@@ -159,30 +160,6 @@ const statusTone: Record<RegistrationStatus, StatusTone> = {
   [MALFORMED_REGISTRATION_STATUS]: 'warning',
 }
 
-// The status chip's value: one server-side filter (RegistrationFilter), or
-// none for the whole history. Filtering is server-side (both roster queries
-// take it, as an index prefix), so it sees every row, not just the pages
-// loaded so far. That is also why it is single-select: one prefix per walk.
-// The chip offers every entry status, every participation status a confirmed
-// row can show, and the review queue in place of "pending": "Pending review"
-// is awaiting_review, the applications the organizer has yet to decide, so a
-// pending entry that is only waiting on its payment never shows as review
-// work. The malformed marker is diagnostic and has no chip. Pending review
-// leads: a busy event's applications awaiting review are what an organizer
-// comes here to find.
-const statusFilterLabel: Record<RegistrationFilter, string> = {
-  awaiting_review: 'Pending review',
-  awaiting_check_in: 'Awaiting check-in',
-  waitlisted: 'Waitlisted',
-  confirmed: 'Confirmed',
-  active: 'Active',
-  eliminated: 'Eliminated',
-  dropped: 'Dropped',
-  disqualified: 'Disqualified',
-  cancelled: 'Cancelled',
-  rejected: 'Rejected',
-}
-
 // The dot each chip option carries: the review queue reads as the pending
 // rows it lists; every other filter is the status its rows show.
 function statusFilterTone(filter: RegistrationFilter): StatusTone {
@@ -204,12 +181,6 @@ const statusFilterOptions: Array<DataTableFilterOption> = (
   label: statusFilterLabel[filter],
   dotClassName: statusDotToneClassName[statusFilterTone(filter)],
 }))
-
-export function isRegistrationFilter(
-  value: string | undefined,
-): value is RegistrationFilter {
-  return value !== undefined && Object.hasOwn(statusFilterLabel, value)
-}
 
 // What an empty filtered list means, per filter — "no registrations yet"
 // would be wrong for a full roster with nothing pending.
@@ -651,31 +622,32 @@ function getRegistrationColumns({
   actionsDisabled: boolean
   returnFocus?: React.RefObject<HTMLButtonElement | null>
   showPaymentColumn: boolean
-}): Array<ColumnDef<RegistrationRow>> {
-  const paymentColumn: Array<ColumnDef<RegistrationRow>> = showPaymentColumn
-    ? [
-        {
-          id: 'payment',
-          // The label, not the raw status, so sorting groups the rows the way
-          // the column reads ("Unpaid" together, whichever way the order
-          // lapsed). Filtering is the server's (see RegistrationsView).
-          accessorFn: (row) =>
-            row.paymentStatus ? paymentLabel(row.paymentStatus) : '',
-          header: ({ column }) => (
-            <DataTableColumnHeader column={column} title="Payment" />
-          ),
-          meta: { className: 'w-36' },
-          cell: ({ row }) => {
-            const paymentStatus = row.original.paymentStatus
-            if (!paymentStatus) {
-              return <span className="text-muted-foreground">—</span>
-            }
-            const { label, tone } = paymentStatusPresentation[paymentStatus]
-            return <StatusDot tone={tone}>{label}</StatusDot>
+}): Array<DataTableColumnDef<RegistrationRow>> {
+  const paymentColumn: Array<DataTableColumnDef<RegistrationRow>> =
+    showPaymentColumn
+      ? [
+          {
+            id: 'payment',
+            // The label, not the raw status, so sorting groups the rows the way
+            // the column reads ("Unpaid" together, whichever way the order
+            // lapsed). Filtering is the server's (see RegistrationsView).
+            accessorFn: (row) =>
+              row.paymentStatus ? paymentLabel(row.paymentStatus) : '',
+            header: ({ column }) => (
+              <DataTableColumnHeader column={column} title="Payment" />
+            ),
+            meta: { className: 'w-36' },
+            cell: ({ row }) => {
+              const paymentStatus = row.original.paymentStatus
+              if (!paymentStatus) {
+                return <span className="text-muted-foreground">—</span>
+              }
+              const { label, tone } = paymentStatusPresentation[paymentStatus]
+              return <StatusDot tone={tone}>{label}</StatusDot>
+            },
           },
-        },
-      ]
-    : []
+        ]
+      : []
   return [
     {
       id: 'player',

@@ -127,13 +127,13 @@ export const expire = internalMutation({
   args: revision,
   returns: v.null(),
   handler: async (ctx, { id, version }) => {
-    const row = await ctx.db.get(id);
+    const row = await ctx.db.get("personalInvitations", id);
     if (
       row?.version === version &&
       row.status === "pending" &&
       row.expiresAt <= Date.now()
     )
-      await ctx.db.patch(id, { status: "expired" });
+      await ctx.db.patch("personalInvitations", id, { status: "expired" });
   },
 });
 

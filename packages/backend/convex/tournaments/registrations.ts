@@ -606,7 +606,10 @@ export const getDropCancellationReview = query({
     v.object({ dropToken: v.string(), refundCount: v.number() }),
   ),
   handler: async (ctx, args) => {
-    const registration = await ctx.db.get(args.registrationId);
+    const registration = await ctx.db.get(
+      "tournamentRegistrations",
+      args.registrationId,
+    );
     if (!registration) return null;
     const { tournament } = await requireOrganizerAccess(
       ctx,

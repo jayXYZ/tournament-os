@@ -41,10 +41,10 @@ export async function paidEventForOrder(
 ): Promise<PaidEventRef | null> {
   const owner = parseMoneyRowOwner(order);
   if (owner.kind === "convention") {
-    const convention = await ctx.db.get(owner.conventionId);
+    const convention = await ctx.db.get("conventions", owner.conventionId);
     return convention ? { kind: "convention", event: convention } : null;
   }
-  const tournament = await ctx.db.get(owner.tournamentId);
+  const tournament = await ctx.db.get("tournaments", owner.tournamentId);
   return tournament ? { kind: "tournament", event: tournament } : null;
 }
 
@@ -58,10 +58,16 @@ export async function registrationForOrder(
 ): Promise<PaidEntryRef | null> {
   const entry = parseMoneyRowEntry(order);
   if (entry.kind === "convention") {
-    const registration = await ctx.db.get(entry.registrationId);
+    const registration = await ctx.db.get(
+      "conventionRegistrations",
+      entry.registrationId,
+    );
     return registration ? { kind: "convention", registration } : null;
   }
-  const registration = await ctx.db.get(entry.registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    entry.registrationId,
+  );
   return registration ? { kind: "tournament", registration } : null;
 }
 
@@ -88,7 +94,10 @@ export async function isEntrySeatable(
     return false;
   }
   if (entry.kind === "convention") {
-    const ticketType = await ctx.db.get(entry.registration.ticketTypeId);
+    const ticketType = await ctx.db.get(
+      "conventionTicketTypes",
+      entry.registration.ticketTypeId,
+    );
     if (!ticketType || !hasTicketTypeCapacity(ticketType)) {
       return false;
     }
@@ -140,7 +149,10 @@ export async function confirmPaidEntry(
     await adjustConfirmedRegistrationCount(ctx, args.owner.event, 1, args.now);
     // The type's counter moves with the convention's — the isEntrySeatable
     // check just proved the type still had room.
-    const ticketType = await ctx.db.get(args.entry.registration.ticketTypeId);
+    const ticketType = await ctx.db.get(
+      "conventionTicketTypes",
+      args.entry.registration.ticketTypeId,
+    );
     if (ticketType) {
       await adjustTicketTypeConfirmedCount(ctx, ticketType, 1, args.now);
     }

@@ -258,7 +258,8 @@ async function meetingCutoffPartition(
   const seated = await mapAsyncInBatches(
     seats,
     DATABASE_IO_BATCH_SIZE,
-    async (seat) => await ctx.db.get(seat.registrationId),
+    async (seat) =>
+      await ctx.db.get("tournamentRegistrations", seat.registrationId),
   );
   const qualifiers = seated.filter(
     (registration): registration is Doc<"tournamentRegistrations"> =>

@@ -920,7 +920,7 @@ export async function closeRegistration(
       );
   }
   await closeWaiting(ctx, tournament);
-  await ctx.db.patch(tournament._id, {
+  await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "completed",
     updatedAt: Date.now(),
   });
@@ -945,7 +945,7 @@ export async function publishTournament(
   requireSetupEditable(tournament);
   if (tournament.format !== "registration only")
     await requireCurrentPhase(ctx, tournament._id);
-  await ctx.db.patch(tournament._id, {
+  await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "registration",
     updatedAt: Date.now(),
   });
@@ -1108,7 +1108,7 @@ export async function pairFirstRoundOfTournament(
           registrations,
         });
   await closeWaiting(ctx, tournament);
-  await ctx.db.patch(tournament._id, {
+  await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "in_progress",
     checkInLocked: true,
     meetingTable: undefined,
@@ -1165,7 +1165,7 @@ export async function publishPairings(
   )
     throw userError(ALL_PLAYERS_MUST_BE_PAIRED);
   const now = Date.now();
-  await ctx.db.patch(round._id, {
+  await ctx.db.patch("tournamentRounds", round._id, {
     pairingsPublishedAt: now,
     updatedAt: now,
   });
@@ -1261,7 +1261,7 @@ async function executeCompleteRound(
     await eliminatePlayers(ctx, { ...departures, byRoundId: round._id });
   }
   const now = Date.now();
-  await ctx.db.patch(round._id, {
+  await ctx.db.patch("tournamentRounds", round._id, {
     roundStatus: "completed",
     alertsRetired: true,
     // A completed round is part of the public tournament record. Publishing
@@ -1283,7 +1283,7 @@ async function executeCompleteRound(
   // The round is over, so its timer is too (patching undefined removes it).
   if (tournament.roundTimer?.roundId === round._id) {
     await recordTimerClear(ctx, tournament);
-    await ctx.db.patch(tournament._id, {
+    await ctx.db.patch("tournaments", tournament._id, {
       roundTimer: undefined,
       updatedAt: now,
     });
@@ -1328,7 +1328,7 @@ async function executeGenerateNextRound(
   // fires if a stale timer somehow survived; the new round starts without one.
   if (tournament.roundTimer) {
     await recordTimerClear(ctx, tournament);
-    await ctx.db.patch(tournament._id, {
+    await ctx.db.patch("tournaments", tournament._id, {
       roundTimer: undefined,
       updatedAt: Date.now(),
     });
@@ -1540,7 +1540,7 @@ async function executeCompleteTournament(
     await cancelPhase(ctx, upcomingPhase._id);
   }
   await completePhase(ctx, step.phase._id);
-  await ctx.db.patch(tournament._id, {
+  await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "completed",
     // A field that fell apart during a later phase's deck building.
     roundTimer: undefined,
@@ -1614,7 +1614,7 @@ export async function cancelTournament(
   await recordTimerClear(ctx, tournament);
   await recordFact(ctx, tournament._id, { kind: "tournament_cancelled" });
   await closeWaiting(ctx, tournament);
-  await ctx.db.patch(tournament._id, {
+  await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "cancelled",
     roundTimer: undefined,
     updatedAt: Date.now(),
@@ -1735,10 +1735,11 @@ export async function cleanupRewoundRows(
     standings: Id<"roundStandings">[];
   },
 ) {
-  for (const id of args.standings) await ctx.db.delete(id);
-  for (const id of args.seats) await ctx.db.delete(id);
+  for (const id of args.standings) await ctx.db.delete("roundStandings", id);
+  for (const id of args.seats)
+    await ctx.db.delete("tournamentMatchPlayers", id);
   for (const id of args.automatic) await deleteResultRevisionsForMatch(ctx, id);
-  for (const id of args.byes) await ctx.db.delete(id);
+  for (const id of args.byes) await ctx.db.delete("tournamentMatches", id);
 }
 
 export async function rewindLatestRound(
@@ -1772,7 +1773,7 @@ export async function rewindLatestRound(
     for (const registration of field) {
       const late = registration.lateEntry;
       if (late?.roundIds.at(-1) !== round._id) continue;
-      await ctx.db.patch(registration._id, {
+      await ctx.db.patch("tournamentRegistrations", registration._id, {
         lateEntry: previousRound
           ? { ...late, roundIds: late.roundIds.slice(0, -1) }
           : undefined,
@@ -1802,7 +1803,7 @@ export async function rewindLatestRound(
   const byes: Id<"tournamentMatches">[] = [];
   for (const { match } of matchesWithPlayers) {
     if (deferByes && match.currentResultKind === "bye") byes.push(match._id);
-    else await ctx.db.delete(match._id);
+    else await ctx.db.delete("tournamentMatches", match._id);
   }
   const seats = matchesWithPlayers.flatMap(({ players }) =>
     players.map((p) => p._id),
@@ -1842,14 +1843,14 @@ export async function rewindLatestRound(
     roundId: round._id,
     reopenedRoundId: previousRound?._id,
   });
-  await ctx.db.delete(round._id);
+  await ctx.db.delete("tournamentRounds", round._id);
 
   if (previousRound) {
     const previousPhase = await requirePhase(
       ctx,
       previousRound.tournamentPhaseId,
     );
-    await ctx.db.patch(previousRound._id, {
+    await ctx.db.patch("tournamentRounds", previousRound._id, {
       roundStatus: "in_progress",
       standingsRelease: undefined,
       cutEliminations: undefined,
@@ -1866,7 +1867,7 @@ export async function rewindLatestRound(
     // the tournament reopens registration.
     await unwindPhaseStart(ctx, phase);
   }
-  await ctx.db.patch(tournament._id, {
+  await ctx.db.patch("tournaments", tournament._id, {
     ...(!previousRound && {
       lifecycle: "registration" as const,
       attendanceAtStart: undefined,
@@ -2003,7 +2004,7 @@ export async function startDraft(
     await closeWaiting(ctx, tournament);
     await lapseOpenCheckouts(ctx, tournament);
   }
-  await ctx.db.patch(tournament._id, {
+  await ctx.db.patch("tournaments", tournament._id, {
     ...(phase.phaseOrder === 1 && {
       checkInLocked: true as const,
       draftStarted: true as const,
@@ -2107,7 +2108,7 @@ export async function undoDraft(
       event: { type: "draft_undone", phaseOrder: undone.phaseOrder },
     });
   }
-  await ctx.db.patch(tournament._id, {
+  await ctx.db.patch("tournaments", tournament._id, {
     ...(phase.phaseOrder === 1 && { draftStarted: undefined }),
     ...(draftIsLive(phase) && { roundTimer: undefined }),
     progressionRevision: (tournament.progressionRevision ?? 0) + 1,
@@ -2178,7 +2179,7 @@ export async function startPlayerMeeting(
     });
   }
   if (phase.phaseOrder === 1) {
-    await ctx.db.patch(tournament._id, {
+    await ctx.db.patch("tournaments", tournament._id, {
       checkInLocked: true,
       meetingTable: startingTable,
       updatedAt: Date.now(),

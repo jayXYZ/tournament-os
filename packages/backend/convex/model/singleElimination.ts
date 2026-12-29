@@ -47,7 +47,10 @@ export async function singleEliminationSeatWinners(
       if (playerId === null) {
         return null;
       }
-      const registration = await ctx.db.get(playerId);
+      const registration = await ctx.db.get(
+        "tournamentRegistrations",
+        playerId,
+      );
       if (!registration) {
         throw new Error("Seat winner's registration not found");
       }

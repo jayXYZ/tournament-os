@@ -51,7 +51,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { cn } from '@/lib/utils'
+import { cn, revealFocused } from '@/lib/utils'
 
 // The overview owns the full timeline. Elsewhere only the clock and
 // advance action travel with the section tabs.
@@ -143,7 +143,10 @@ export function TournamentProgressBar({
     ),
   )
   const timeline = (
-    <div className="-m-1 flex min-w-16 items-end gap-6 overflow-x-auto p-1">
+    <div
+      onFocus={revealFocused}
+      className="-m-1 flex min-w-16 scroll-px-1 items-end gap-6 overflow-x-auto p-1"
+    >
       {board.phases.map((phaseBoard, phaseIndex) => (
         <PhaseSection
           key={phaseBoard.phase._id}
@@ -472,7 +475,7 @@ function OpeningNode({
           className={cn(
             nodeClassName,
             nodeEntranceClassName,
-            'px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'px-2 focus-visible:z-10 focus-visible:focus-ring-outset',
             state === 'done'
               ? completedNodeClassName
               : 'border-accent-brand bg-accent-brand/10 text-iris-11 hover:text-iris-12 ring-2 ring-accent-brand/20 hover:bg-accent-brand/20',
@@ -586,7 +589,7 @@ function RoundNode({
           className={cn(
             nodeClassName,
             nodeEntranceClassName,
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'focus-visible:z-10 focus-visible:focus-ring-outset',
             completed
               ? completedNodeClassName
               : (progress?.className ??

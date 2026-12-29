@@ -124,9 +124,11 @@ async function field() {
     t,
     "Pin the Swiss shuffle and tiebreaks to seat A with B. Use the offline card fixture.",
     async (ctx) => {
-      await ctx.db.patch(tournamentId, { seed: 1 });
+      await ctx.db.patch("tournaments", tournamentId, { seed: 1 });
       for (const [i, id] of ids.entries())
-        await ctx.db.patch(id, { tiebreakRandom: i + 1 });
+        await ctx.db.patch("tournamentRegistrations", id, {
+          tiebreakRandom: i + 1,
+        });
       await ctx.db.insert("cardReleases", {
         version: fixtureRelease.version,
         source: "fixture",
@@ -336,7 +338,9 @@ test("a lost response reconciles once, an invalid phone retires, and cancellatio
   const phones = await a.query(push.devices, {});
   expect(phones.find((p) => p.id === preferred)?.available).toBe(false);
   expect(phones.find((p) => p.id !== preferred)?.available).toBe(true);
-  expect(await t.run((ctx) => ctx.db.get(lost._id))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("deliveries", lost._id)),
+  ).toMatchObject({
     state: "parked",
   });
   for (let i = 0; i < 2; i++)
@@ -345,7 +349,9 @@ test("a lost response reconciles once, an invalid phone retires, and cancellatio
       attempt: 1,
       confirmation: "confirmed",
     });
-  expect(await t.run((ctx) => ctx.db.get(lost._id))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("deliveries", lost._id)),
+  ).toMatchObject({
     state: "accepted",
     confirmation: "confirmed",
     handoffs: 1,
@@ -356,7 +362,9 @@ test("a lost response reconciles once, an invalid phone retires, and cancellatio
     (await t.query(lifecycle.getPublicTournament, page))?.tournament.lifecycle,
   ).toBe("cancelled");
   expect(await prepare()).toEqual([]);
-  expect(await t.run((ctx) => ctx.db.get(invalid._id))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("deliveries", invalid._id)),
+  ).toMatchObject({
     state: "suppressed",
     suppression: "access",
   });
@@ -370,6 +378,114 @@ test("a lost response reconciles once, an invalid phone retires, and cancellatio
       ?.matches,
   ).toEqual([]);
   expect(await a.query(player.getMyMatchHistory, event)).toEqual([]);
+});
+
+test("a refused alert resends once by hand, and cancelling a later hold keeps only released results", async () => {
+  const {
+    t,
+    staff,
+    event,
+    page,
+    players,
+    a,
+    ids,
+    deliveries,
+    attempts,
+    prepare,
+    send,
+    lists,
+    standings,
+    audience,
+    first,
+    expectOnlyInvitation,
+  } = await field();
+  await send("tournament");
+  const route = (response: "permanent" | "accepted") =>
+    t.mutation(jobs.configureCapture, {
+      registrationId: ids[0],
+      enabled: true,
+      response,
+    });
+  await route("permanent");
+  await staff.mutation(rounds.publishPairings, { roundId: first });
+  const finish = async () => {
+    const ready = await prepare();
+    await t.mutation(jobs.finishPush, {
+      results: ready.map(({ key, attempt, response }) => ({
+        id: key,
+        attempt,
+        response,
+      })),
+    });
+    return ready.length;
+  };
+  expect(await finish()).toBe(2);
+  const refused = (await deliveries()).find(
+    (d) => d.registrationId === ids[0] && d.notice === "pairing",
+  )!;
+  expect(refused).toMatchObject({ state: "failed", handoffs: 1 });
+  expect(await finish()).toBe(0);
+  await route("accepted");
+  expect(await t.mutation(jobs.retry, { id: refused._id })).toBe(true);
+  expect(await finish()).toBe(1);
+  expect(await t.mutation(jobs.retry, { id: refused._id })).toBe(false);
+  expect(
+    (await attempts())
+      .filter((row) => row.deliveryId === refused._id)
+      .map((row) => row.outcome),
+  ).toEqual(["permanent", "accepted"]);
+
+  for (const { match, players: seats } of await staff.query(
+    rounds.listRoundPairings,
+    { roundId: first },
+  ))
+    await staff.mutation(rounds.recordMatchResult, {
+      matchId: match._id,
+      playerOneRegistrationId: seats[0].playerId,
+      playerTwoRegistrationId: seats[1].playerId,
+      playerOneGameWins: 2,
+      playerTwoGameWins: 0,
+    });
+  await staff.mutation(rounds.completeRound, { roundId: first });
+  const held = await staff.mutation(rounds.generateNextRound, event);
+  const released = await standings();
+  expect(released?.roundNumber).toBe(1);
+  const link = { reference: refused.reference };
+  expect(await a.query(push.resolve, link)).toMatchObject({
+    kind: "history",
+    round: 1,
+  });
+  await staff.mutation(lifecycle.cancelTournament, event);
+  await expect(
+    staff.mutation(rounds.publishPairings, { roundId: held }),
+  ).rejects.toThrow(/not in progress/);
+  for (const p of players) {
+    const result = await p.query(publicResults.getPublicMatches, {
+      ...page,
+      roundId: held,
+    });
+    expect(result?.round?.roundId).toBe(first);
+    expect(
+      result?.phases.flatMap((phase) => phase.rounds.map((r) => r.roundId)),
+    ).toEqual([first]);
+    expect(await p.query(player.getMyMatchHistory, event)).toMatchObject([
+      { roundNumber: 1 },
+    ]);
+    const pending = await p.query(player.getMyCurrentMatch, event);
+    expect(pending).toMatchObject({
+      kind: "pairings_pending",
+      tournament: { lifecycle: "cancelled" },
+    });
+    expect(pending).not.toHaveProperty("match");
+    expect(pending).not.toHaveProperty("opponent");
+  }
+  await audience(held);
+  expect(await standings()).toEqual(released);
+  expect(await lists()).toBeNull();
+  expect(await a.query(push.resolve, link)).toBeNull();
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await deliveries()).toHaveLength(4);
+  await expectOnlyInvitation();
 });
 
 test("held publication through a corrected finish isolates retries, links and lists by release", async () => {
@@ -565,7 +681,14 @@ test("held publication through a corrected finish isolates retries, links and li
   const old = (await deliveries()).filter((d) => d.roundId === second);
   const accepted = old.find((d) => d.registrationId === ids[0])!;
   const retry = old.find((d) => d.registrationId === ids[1])!;
-  expect(retry).toMatchObject({ state: "ready", dueAt: Date.now() + 10000 });
+  // Ten seconds from the refusal itself, which followed the rest of the send.
+  const refused = (await attempts()).find(
+    (row) => row.deliveryId === retry._id,
+  );
+  expect(retry).toMatchObject({
+    state: "ready",
+    dueAt: refused!.finishedAt! + 10000,
+  });
   const link = {
     reference: captured.find((item) => item.key === accepted._id)!.preview!
       .reference,
@@ -587,9 +710,11 @@ test("held publication through a corrected finish isolates retries, links and li
       ?.match,
   ).toMatchObject({ tableEmpty: true, matchStatus: "upcoming" });
   await staff.mutation(rounds.rewindLatestRound, event);
-  vi.setSystemTime(Date.now() + 10000);
+  vi.setSystemTime(retry.dueAt!);
   expect(await prepare()).toEqual([]);
-  expect(await t.run((ctx) => ctx.db.get(retry._id))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("deliveries", retry._id)),
+  ).toMatchObject({
     state: "suppressed",
     suppression: "assignment",
     handoffs: 1,
@@ -639,7 +764,8 @@ test("held publication through a corrected finish isolates retries, links and li
   await staff.mutation(rounds.completeRound, { roundId: replacement });
   expect(await lists()).toBeNull();
   const codeBeforeFinish = await t.run(
-    async (ctx) => (await ctx.db.get(ids[0]))!.decklistCode!,
+    async (ctx) =>
+      (await ctx.db.get("tournamentRegistrations", ids[0]))!.decklistCode!,
   );
   expect(
     await t.query(publicResults.getPublicDecklist, {

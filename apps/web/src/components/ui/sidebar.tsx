@@ -8,6 +8,7 @@ import { PanelLeftIcon } from 'lucide-react'
 import type { VariantProps } from 'class-variance-authority'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { restoreDialogFocus } from '@/lib/restore-dialog-focus'
+import { SIDEBAR_COOKIE_NAME } from '@/lib/sidebar-cookie'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -39,23 +40,11 @@ import {
  * accent. Collapsed, the panel is a 56px rail of 36px tiles whose group
  * labels turn into short rules. Disabled is gray-a8 text, never opacity.
  */
-// `setOpen` records the last toggle in this cookie. The provider never reads
-// it: the first render must match on the server and the client, so the route
-// that mounts the sidebar reads the cookie in a server function (see
-// `readSidebarCookie`) and passes the answer as `defaultOpen`.
-const SIDEBAR_COOKIE_NAME = 'sidebar_state'
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
 const SIDEBAR_WIDTH = '14rem'
 const SIDEBAR_WIDTH_MOBILE = '18rem'
 const SIDEBAR_WIDTH_ICON = '3.5rem'
 const SIDEBAR_KEYBOARD_SHORTCUT = 'b'
-
-// The last toggled state, as `setOpen` wrote it, from a raw cookie header
-// value. Undefined when no toggle has happened yet, so `defaultOpen` still
-// decides the first paint.
-function readSidebarCookie(value: string | undefined): boolean | undefined {
-  return value === 'true' ? true : value === 'false' ? false : undefined
-}
 
 type SidebarContextProps = {
   state: 'expanded' | 'collapsed'
@@ -761,7 +750,5 @@ export {
   SidebarRail,
   SidebarSeparator,
   SidebarTrigger,
-  SIDEBAR_COOKIE_NAME,
-  readSidebarCookie,
   useSidebar,
 }

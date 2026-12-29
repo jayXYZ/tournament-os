@@ -65,7 +65,10 @@ export const listPlayerMeetingSeats = query({
         seats,
         DATABASE_IO_BATCH_SIZE,
         async (seat) => {
-          const registration = await ctx.db.get(seat.registrationId);
+          const registration = await ctx.db.get(
+            "tournamentRegistrations",
+            seat.registrationId,
+          );
           return {
             ...project(managedSeat, seat),
             // A deleted registration is a different situation from a

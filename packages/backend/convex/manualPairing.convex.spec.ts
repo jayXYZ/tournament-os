@@ -191,7 +191,9 @@ test("breaking a bye deletes its awarded result with the match", async () => {
   });
 
   await t.run(async (ctx) => {
-    expect(await ctx.db.get(byePairing!.match._id)).toBeNull();
+    expect(
+      await ctx.db.get("tournamentMatches", byePairing!.match._id),
+    ).toBeNull();
     const revisions = await ctx.db
       .query("matchResultRevisions")
       .withIndex("by_tournamentMatchId", (q) =>

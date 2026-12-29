@@ -261,7 +261,9 @@ export const closeOpenOrdersSweep = internalMutation({
     // this runs. Then only orders from before it closed lapse, not a checkout
     // opened since.
     const tournament =
-      owner.kind === "tournament" ? await ctx.db.get(owner.tournamentId) : null;
+      owner.kind === "tournament"
+        ? await ctx.db.get("tournaments", owner.tournamentId)
+        : null;
     const closedAt =
       tournament && admissionOpen(tournament) ? args.closedAt : undefined;
     let sawFullPage = false;
@@ -374,13 +376,13 @@ export const cancelEventPaymentsSweep = internalMutation({
       if (remainingCents <= 0) {
         continue;
       }
-      const registration = await ctx.db.get(order.registrationId);
-      if (!registration) {
+      const entry = await registrationForOrder(ctx, order);
+      if (!entry) {
         continue;
       }
       await queueRefund(ctx, {
         order,
-        registration,
+        registration: entry.registration,
         kind: "full",
         reason: cancelReason,
         absorbedFeeCents: 0,
@@ -459,7 +461,7 @@ async function parkRefund(
   refund: Doc<"paymentRefunds">,
   lastError: string,
 ) {
-  await ctx.db.patch(refund._id, {
+  await ctx.db.patch("paymentRefunds", refund._id, {
     status: "needs_attention",
     lastError,
     updatedAt: Date.now(),
@@ -477,7 +479,7 @@ async function parkRefund(
 export const beginRefundExecution = internalMutation({
   args: { refundId: v.id("paymentRefunds") },
   handler: async (ctx, args) => {
-    const refund = await ctx.db.get(args.refundId);
+    const refund = await ctx.db.get("paymentRefunds", args.refundId);
     // Once Stripe holds a refund for the row (stripeRefundId), only that
     // refund's status matters: a create replayed past the key's life would
     // be a second refund, so a pending row with an id waits for the webhook
@@ -497,7 +499,7 @@ export const beginRefundExecution = internalMutation({
       );
       return null;
     }
-    const order = await ctx.db.get(refund.orderId);
+    const order = await ctx.db.get("paymentOrders", refund.orderId);
     const chargeId = refund.stripeChargeId ?? order?.stripeChargeId;
     if (!chargeId) {
       // A paid order always carries its charge id (the webhook records it
@@ -585,11 +587,11 @@ async function logRefundAudit(
   refund: Doc<"paymentRefunds">,
   event: PaidEntryAuditEvent,
 ) {
-  const registration = await ctx.db.get(refund.registrationId);
-  if (registration) {
+  const entry = await registrationForOrder(ctx, refund);
+  if (entry) {
     await logEntryPaymentAudit(ctx, {
       owner: refund,
-      registration,
+      registration: entry.registration,
       actorRole: "system",
       event,
     });
@@ -630,7 +632,7 @@ export const recordRefundAttemptFailure = internalMutation({
     definitive: v.boolean(),
   },
   handler: async (ctx, args) => {
-    const refund = await ctx.db.get(args.refundId);
+    const refund = await ctx.db.get("paymentRefunds", args.refundId);
     if (
       !refund ||
       refund.status !== "pending" ||
@@ -639,7 +641,7 @@ export const recordRefundAttemptFailure = internalMutation({
       return null;
     }
     const attemptCount = refund.attemptCount + 1;
-    await ctx.db.patch(refund._id, {
+    await ctx.db.patch("paymentRefunds", refund._id, {
       attemptCount,
       lastError: args.errorMessage,
       updatedAt: Date.now(),
@@ -685,7 +687,7 @@ export const guardRefundExecution = internalMutation({
     attemptCount: v.number(),
   },
   handler: async (ctx, args) => {
-    const refund = await ctx.db.get(args.refundId);
+    const refund = await ctx.db.get("paymentRefunds", args.refundId);
     if (
       !refund ||
       refund.status !== "pending" ||
@@ -753,7 +755,7 @@ async function recordRefundInFlight(
   if (refund.status !== "pending" && refund.status !== "needs_attention") {
     return;
   }
-  await ctx.db.patch(refund._id, {
+  await ctx.db.patch("paymentRefunds", refund._id, {
     status: "pending",
     stripeRefundId,
     lastError: undefined,
@@ -790,7 +792,7 @@ async function applyRefundOutcome(
     return;
   }
   const now = Date.now();
-  await ctx.db.patch(refund._id, {
+  await ctx.db.patch("paymentRefunds", refund._id, {
     status: outcome,
     outstandingSeatRefundFor:
       outcome === "succeeded" ? undefined : refund.outstandingSeatRefundFor,
@@ -810,7 +812,7 @@ async function applyRefundOutcome(
     if (refund.stripeChargeId !== undefined) {
       return;
     }
-    const order = await ctx.db.get(refund.orderId);
+    const order = await ctx.db.get("paymentOrders", refund.orderId);
     // A successful refund records the money returned. Only dispute
     // resolution can clear a dispute that arrived while it was in flight.
     if (order && order.status !== "disputed") {
@@ -838,7 +840,7 @@ async function applyRefundOutcome(
             row.outstandingSeatRefundFor &&
             row.stripeChargeId === undefined
           ) {
-            await ctx.db.patch(row._id, {
+            await ctx.db.patch("paymentRefunds", row._id, {
               outstandingSeatRefundFor: undefined,
             });
           }
@@ -900,7 +902,7 @@ export const markRefundResult = internalMutation({
     v.null(),
   ),
   handler: async (ctx, args): Promise<RefundResultWrite | null> => {
-    const refund = await ctx.db.get(args.refundId);
+    const refund = await ctx.db.get("paymentRefunds", args.refundId);
     if (!refund) {
       return null;
     }
@@ -924,7 +926,7 @@ export const markRefundResult = internalMutation({
         lastError: args.outcome === "failed" ? args.errorMessage : undefined,
       });
     }
-    const written = await ctx.db.get(args.refundId);
+    const written = await ctx.db.get("paymentRefunds", args.refundId);
     return written ? { result: "written", status: written.status } : null;
   },
 });
@@ -1001,7 +1003,7 @@ export const handleRefundEvent = internalMutation({
       .unique();
     if (!refund && args.refundRowId) {
       const rowId = ctx.db.normalizeId("paymentRefunds", args.refundRowId);
-      refund = rowId ? await ctx.db.get(rowId) : null;
+      refund = rowId ? await ctx.db.get("paymentRefunds", rowId) : null;
     }
     if (!refund) {
       return null;
@@ -1015,7 +1017,7 @@ export const handleRefundEvent = internalMutation({
     }
     const expectedChargeId =
       refund.stripeChargeId ??
-      (await ctx.db.get(refund.orderId))?.stripeChargeId;
+      (await ctx.db.get("paymentOrders", refund.orderId))?.stripeChargeId;
     if (!expectedChargeId || args.stripeChargeId !== expectedChargeId) {
       console.error(
         `Ignoring refund ${args.stripeRefundId}: charge ${args.stripeChargeId} is not row ${refund._id}'s (${expectedChargeId})`,
@@ -1064,12 +1066,12 @@ async function readRefundForStatusCheck(
   ctx: QueryCtx,
   refundId: Id<"paymentRefunds">,
 ) {
-  const refund = await ctx.db.get(refundId);
+  const refund = await ctx.db.get("paymentRefunds", refundId);
   if (!refund) {
     throw new Error("Refund not found");
   }
   await requireEventPaymentsPermission(ctx, parseMoneyRowOwner(refund));
-  const order = await ctx.db.get(refund.orderId);
+  const order = await ctx.db.get("paymentOrders", refund.orderId);
   return {
     status: refund.status,
     stripeChargeId: refund.stripeChargeId ?? order?.stripeChargeId ?? null,

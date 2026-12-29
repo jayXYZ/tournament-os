@@ -62,17 +62,17 @@ export function RoundTimerChip({
       to="/admin/tournaments/$tournamentId/timer"
       params={{ tournamentId: publicCode }}
       aria-label={`${draft ? 'Deck building' : 'Round'} timer: open timer controls, ${label}`}
-      className="inline-flex shrink-0 whitespace-nowrap rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-11"
+      className="inline-flex shrink-0 whitespace-nowrap rounded-md focus-visible:focus-ring"
     >
       {/* Sized on the button metrics (h-7, px-2.5) so the chip sits flush
           with the advance button beside it in the subnav. */}
       {timer.phase !== 'idle' ? (
         <RoundTimerPill
           snapshot={timer}
-          className="h-7 bg-background px-2.5 transition-colors hover:bg-input/50 max-[24rem]:px-1.5 max-[24rem]:[&>svg]:hidden"
+          className="h-7 bg-background px-2.5 transition-colors hover:bg-muted max-[24rem]:px-1.5 max-[24rem]:[&>svg]:hidden"
         />
       ) : (
-        <span className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium tabular-nums text-muted-foreground transition-colors hover:bg-input/50 max-[24rem]:px-1.5 max-[24rem]:[&>svg]:hidden">
+        <span className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium tabular-nums text-muted-foreground transition-colors hover:bg-muted max-[24rem]:px-1.5 max-[24rem]:[&>svg]:hidden">
           <Timer className="size-3.5 shrink-0" aria-hidden="true" />
           <span className="font-normal">Not started</span> {duration}
         </span>

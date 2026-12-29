@@ -318,7 +318,9 @@ export async function createRoundWithPairings(
   const beforeDraftId = phases.find(
     ({ phaseOrder }) => drafted && phaseOrder === drafted.phaseOrder - 1,
   )?.phaseCurrentRound;
-  const beforeDraft = beforeDraftId ? await ctx.db.get(beforeDraftId) : null;
+  const beforeDraft = beforeDraftId
+    ? await ctx.db.get("tournamentRounds", beforeDraftId)
+    : null;
   const ranked = await rankedRegistrationsForPairing(ctx, {
     registrations: args.registrations,
     previousRoundId: args.previousRoundId,

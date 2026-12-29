@@ -275,6 +275,7 @@ test("held edits still skip other events after staff number later rounds", async
     });
   const extra = await rawSeed(t, "199 more running events", async (ctx) => {
     const { _id, _creationTime, ...copy } = (await ctx.db.get(
+      "tournaments",
       other.tournamentId,
     ))!;
     const ids = [];
@@ -284,7 +285,8 @@ test("held edits still skip other events after staff number later rounds", async
   });
   await expect(repair()).rejects.toThrow(/Mark finished/);
   await rawSeed(t, "the extra events finish", async (ctx) => {
-    for (const id of extra) await ctx.db.patch(id, { lifecycle: "completed" });
+    for (const id of extra)
+      await ctx.db.patch("tournaments", id, { lifecycle: "completed" });
   });
   await repair();
   expect(await tables(roundId)).toEqual([2, 5]);
@@ -369,7 +371,9 @@ test("a full hall refuses an automatic start until staff enter a table", async (
   await start(running);
   // Fill every remaining number with one running event's later block.
   await rawSeed(t, "a field no real event reaches", (ctx) =>
-    ctx.db.patch(running.tournamentId, { confirmedRegistrationCount: 19_994 }),
+    ctx.db.patch("tournaments", running.tournamentId, {
+      confirmedRegistrationCount: 19_994,
+    }),
   );
   expect(await board(waiting)).toMatchObject({
     nextStartingTable: null,
@@ -396,6 +400,7 @@ test("too many running events refuse an automatic start instead of guessing", as
     "200 more events that finished but were never marked complete",
     async (ctx) => {
       const { _id, _creationTime, ...copy } = (await ctx.db.get(
+        "tournaments",
         over.tournamentId,
       ))!;
       for (let i = 0; i < 200; i++) await ctx.db.insert("tournaments", copy);
@@ -535,7 +540,9 @@ test("a full hall refuses to seat an automatic meeting", async () => {
   });
   await start(running);
   await rawSeed(t, "a field no real event reaches", (ctx) =>
-    ctx.db.patch(running.tournamentId, { confirmedRegistrationCount: 19_994 }),
+    ctx.db.patch("tournaments", running.tournamentId, {
+      confirmedRegistrationCount: 19_994,
+    }),
   );
   expect((await board(waiting)).nextStep).toMatchObject({
     kind: "startPlayerMeeting",

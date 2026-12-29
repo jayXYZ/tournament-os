@@ -38,7 +38,6 @@ export function FavoriteButton({
       type="button"
       variant="ghost"
       size="icon"
-      className="focus-visible:outline-iris-11"
       disabled={disabled}
       aria-disabled={busy}
       aria-pressed={row.favorite}
@@ -96,7 +95,6 @@ export function FavoritesFilter({
       type="button"
       ref={buttonRef}
       variant={active ? 'default' : 'outline'}
-      className="focus-visible:outline-iris-11"
       aria-pressed={active}
       title={
         active

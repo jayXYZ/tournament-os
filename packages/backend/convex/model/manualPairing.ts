@@ -89,7 +89,7 @@ async function markPairingsEdited(
   ctx: MutationCtx,
   round: Doc<"tournamentRounds">,
 ) {
-  await ctx.db.patch(round._id, {
+  await ctx.db.patch("tournamentRounds", round._id, {
     pairingRevision: (round.pairingRevision ?? 0) + 1,
   });
 }
@@ -117,10 +117,10 @@ export async function breakPairing(
 
   const players = await matchPlayers(ctx, match._id);
   for (const player of players) {
-    await ctx.db.delete(player._id);
+    await ctx.db.delete("tournamentMatchPlayers", player._id);
   }
   await deleteResultRevisionsForMatch(ctx, match._id);
-  await ctx.db.delete(match._id);
+  await ctx.db.delete("tournamentMatches", match._id);
 
   await markPairingsEdited(ctx, round);
   await logAuditEvent(ctx, {
@@ -296,7 +296,10 @@ async function requireUnpairedActivePlayer(
   round: Doc<"tournamentRounds">,
   registrationId: Id<"tournamentRegistrations">,
 ): Promise<Doc<"tournamentRegistrations">> {
-  const registration = await ctx.db.get(registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    registrationId,
+  );
   if (
     !registration ||
     registration.tournamentId !== tournament._id ||

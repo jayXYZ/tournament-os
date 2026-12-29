@@ -26,7 +26,7 @@ export async function setSchedule(
   )
     throw userError("Enter a nonnegative whole number of minutes.");
   if ((tournament.reminderMinutes ?? null) === minutes) return;
-  await ctx.db.patch(tournamentId, {
+  await ctx.db.patch("tournaments", tournamentId, {
     reminderMinutes: minutes ?? undefined,
     updatedAt: Date.now(),
   });

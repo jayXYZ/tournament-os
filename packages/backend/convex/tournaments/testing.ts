@@ -85,7 +85,7 @@ async function resetTestTournamentBatch(
   }
 
   // Rebuild the counters and roster together, after the last deletion pass.
-  await ctx.db.patch(tournamentId, {
+  await ctx.db.patch("tournaments", tournamentId, {
     pendingCleanup: undefined,
     checkInLocked: undefined,
     attendanceAtStart: undefined,
@@ -181,7 +181,7 @@ export const createTestTournament = mutation({
           registrations,
         );
         await setDraftStatus(ctx, phaseId, "building");
-        await ctx.db.patch(tournamentId, { draftStarted: true });
+        await ctx.db.patch("tournaments", tournamentId, { draftStarted: true });
       }
       await pairFirstRoundOfTournament(ctx, {
         tournament,
@@ -304,7 +304,7 @@ export const resetTestTournament = mutation({
       return args.tournamentId;
     }
     const config = await requireTestConfig(ctx, args.tournamentId);
-    await ctx.db.patch(args.tournamentId, {
+    await ctx.db.patch("tournaments", args.tournamentId, {
       lifecycle: "setup",
       // This clock belongs to the run whose rounds and facts are being
       // purged. It must not generate timer events against a deleted round.
@@ -334,7 +334,7 @@ export const continueResetTestTournament = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const tournament = await ctx.db.get(args.tournamentId);
+    const tournament = await ctx.db.get("tournaments", args.tournamentId);
     const pending = tournament?.pendingCleanup;
     if (
       !pending ||

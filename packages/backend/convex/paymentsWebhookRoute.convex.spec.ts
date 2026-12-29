@@ -6,6 +6,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import {
   cancelRegistrationAsPlayer,
   organizerIdentity,
+  registrationOf,
   seedOrganizer,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
@@ -194,7 +195,7 @@ async function latestOrder(
     ] as const) {
       const page = await ctx.db
         .query("paymentOrders")
-        .withIndex("by_tournamentId_and_status", (q) =>
+        .withIndex("by_tournamentId_and_status_and_offerGeneration", (q) =>
           q.eq("tournamentId", tournamentId).eq("status", status),
         )
         .take(16);
@@ -262,7 +263,9 @@ async function refundRow(
   t: TestConvex<typeof schema>,
   refundId: Id<"paymentRefunds">,
 ) {
-  return (await t.run(async (ctx) => await ctx.db.get(refundId)))!;
+  return (await t.run(
+    async (ctx) => await ctx.db.get("paymentRefunds", refundId),
+  ))!;
 }
 
 // The processed-event record's type for an event id, or null when the
@@ -384,7 +387,8 @@ test.each(["failure", "success", "withdrawal", "failure before retry"])(
     await start();
     const original = await latestOrder(t, tournamentId);
     gatewayState.completedSession = original.stripeCheckoutSessionId!;
-    const read = () => t.run((ctx) => ctx.db.get(original._id));
+    const read = () =>
+      t.run((ctx) => ctx.db.get("paymentOrders", original._id));
     const send = async (
       type: string,
       id: string,
@@ -440,10 +444,7 @@ test.each(["failure", "success", "withdrawal", "failure before retry"])(
       await send("async_payment_failed", "evt_repeat");
       await send("completed", "evt_unpaid_late");
       expect(await latestOrder(t, tournamentId)).toEqual(replacement);
-      expect(
-        (await t.run((ctx) => ctx.db.get(original.registrationId)))
-          ?.entryStatus,
-      ).toBe("pending");
+      expect((await registrationOf(t, original)).entryStatus).toBe("pending");
       return;
     }
     if (outcome === "withdrawal") {
@@ -454,11 +455,9 @@ test.each(["failure", "success", "withdrawal", "failure before retry"])(
     await send("async_payment_succeeded", "evt_paid");
     await send("async_payment_failed", "evt_after_success");
     await send("completed", "evt_unpaid_late");
-    const registration = await t.run((ctx) =>
-      ctx.db.get(original.registrationId),
-    );
+    const registration = await registrationOf(t, original);
     if (outcome === "withdrawal") {
-      expect(registration?.entryStatus).toBe("cancelled");
+      expect(registration.entryStatus).toBe("cancelled");
       expect(
         await t.run((ctx) => ctx.db.query("paymentRefunds").unique()),
       ).toMatchObject({
@@ -466,7 +465,7 @@ test.each(["failure", "success", "withdrawal", "failure before retry"])(
         amountCents: FULL_REFUND_CENTS,
       });
     } else {
-      expect(registration?.entryStatus).toBe("confirmed");
+      expect(registration.entryStatus).toBe("confirmed");
       expect(await read()).toMatchObject({
         status: "paid",
         stripeChargeId: "ch_delayed",
@@ -690,7 +689,9 @@ test("a redelivered refund.created is recorded once and re-evaluates nothing", a
   // (recordRefundInFlight clears lastError): the redelivery is a no-op by
   // event id, not merely harmless by status.
   await t.run(async (ctx) => {
-    await ctx.db.patch(refund._id, { lastError: "left by the test" });
+    await ctx.db.patch("paymentRefunds", refund._id, {
+      lastError: "left by the test",
+    });
   });
   expect((await deliver(t, created)).status).toBe(200);
   expect(await refundRow(t, refund._id)).toMatchObject({
@@ -739,7 +740,7 @@ test("refund.created is held to the handler's charge, amount and identity guards
     // A partial refund, so that a second refund for the row's amount fits
     // under the charge and Stripe would accept it.
     await t.run(async (ctx) => {
-      await ctx.db.patch(refund._id, { amountCents: 1000 });
+      await ctx.db.patch("paymentRefunds", refund._id, { amountCents: 1000 });
     });
     const created = (
       id: string,

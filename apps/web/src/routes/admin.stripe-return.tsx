@@ -162,7 +162,7 @@ function StripeReturn({
               information before this organization can receive payouts.
             </p>
           ) : (
-            <p className="text-sm text-destructive">{sync.message}</p>
+            <p className="text-sm text-red-11">{sync.message}</p>
           )}
 
           <div className="flex flex-wrap gap-2">

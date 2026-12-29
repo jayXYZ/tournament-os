@@ -79,7 +79,7 @@ export async function requireConvention(
   ctx: QueryCtx,
   conventionId: Id<"conventions">,
 ) {
-  const convention = await ctx.db.get(conventionId);
+  const convention = await ctx.db.get("conventions", conventionId);
   if (!convention) {
     throw new Error("Convention not found");
   }
@@ -281,7 +281,7 @@ export async function requireBadge(
   ctx: QueryCtx,
   badgeId: Id<"conventionRegistrations">,
 ) {
-  const badge = await ctx.db.get(badgeId);
+  const badge = await ctx.db.get("conventionRegistrations", badgeId);
   if (!badge) {
     throw new Error("Badge registration not found");
   }
@@ -305,9 +305,12 @@ export async function setBadgeEntryStatus(
   },
   cancellationFact: "removed" | "withdrawn" | "checkout_closed" = "withdrawn",
 ) {
-  const badge = await ctx.db.get(badgeId);
+  const badge = await ctx.db.get("conventionRegistrations", badgeId);
   if (!badge) throw new Error("Badge registration not found");
-  await ctx.db.patch(badgeId, { ...patch, seatOrderId: patch.seatOrderId });
+  await ctx.db.patch("conventionRegistrations", badgeId, {
+    ...patch,
+    seatOrderId: patch.seatOrderId,
+  });
   if (
     badge.entryStatus !== patch.entryStatus &&
     (patch.entryStatus === "confirmed" || patch.entryStatus === "cancelled")
@@ -375,7 +378,7 @@ export async function upsertBadgeRow(
       ...registrationNameStamp(args.user),
       updatedAt: now,
     });
-    return (await ctx.db.get(existing._id))!;
+    return (await ctx.db.get("conventionRegistrations", existing._id))!;
   }
   const badgeId = await ctx.db.insert("conventionRegistrations", {
     conventionId: args.convention._id,
@@ -391,7 +394,7 @@ export async function upsertBadgeRow(
       kind: "confirmed",
       registrationId: badgeId,
     });
-  return (await ctx.db.get(badgeId))!;
+  return (await ctx.db.get("conventionRegistrations", badgeId))!;
 }
 
 // The free-registration verb: takes the badge directly (no approval flow
@@ -460,7 +463,10 @@ async function exitBadge(
   if (heldSeat) {
     await adjustConfirmedRegistrationCount(ctx, args.convention, -1, now);
     // A confirmed badge held a seat in its type's capacity too.
-    const ticketType = await ctx.db.get(args.badge.ticketTypeId);
+    const ticketType = await ctx.db.get(
+      "conventionTicketTypes",
+      args.badge.ticketTypeId,
+    );
     if (ticketType) {
       await adjustTicketTypeConfirmedCount(ctx, ticketType, -1, now);
     }
@@ -590,7 +596,7 @@ export async function resolveChildEventAdmission(
   if (tournament.conventionId === undefined) {
     return { compedByBadge: false };
   }
-  const convention = await ctx.db.get(tournament.conventionId);
+  const convention = await ctx.db.get("conventions", tournament.conventionId);
   if (!convention) {
     return { compedByBadge: false };
   }
@@ -615,9 +621,13 @@ export async function resolveChildEventAdmission(
           : `This event requires a ${name} badge — register for the convention first`,
       );
     }
-    // "wrong_day" is only ever reported against a pass in hand.
+    // "wrong_day" is only ever reported against a pass in hand. A pass name
+    // can identify its convention, so a hidden parent's stays out too. There
+    // is no badge upgrade to point at (ADR 0004).
     throw userError(
-      `Your ${admission.ticketType!.name} does not cover this event's date — upgrade your ${name ?? "convention"} badge first`,
+      name === null
+        ? "Your convention badge does not cover this event's date. Contact the organizer for help."
+        : `Your ${name} badge (${admission.ticketType!.name}) does not cover this event's date. Review the convention or contact the organizer.`,
     );
   }
   return { compedByBadge: admission.compsThisEvent };
@@ -663,7 +673,10 @@ export async function badgeChildEventAdmission(
   if (badge?.entryStatus !== "confirmed") {
     return { compsThisEvent: false, coversThisEvent: false, ticketType: null };
   }
-  const ticketType = await ctx.db.get(badge.ticketTypeId);
+  const ticketType = await ctx.db.get(
+    "conventionTicketTypes",
+    badge.ticketTypeId,
+  );
   return {
     compsThisEvent: ticketTypeCompsChildEvent(tournament, ticketType),
     // A confirmed badge whose ticket-type row is gone is not refused for its
@@ -798,7 +811,8 @@ export async function eventConventionDetails(
   if (tournament.format === "registration only")
     return { convention: null, badgeGate: null };
   const parent =
-    tournament.conventionId && (await ctx.db.get(tournament.conventionId));
+    tournament.conventionId &&
+    (await ctx.db.get("conventions", tournament.conventionId));
   if (!parent) return { convention: null, badgeGate: null };
   const user = viewer ?? (await currentUserOrNull(ctx));
   const participant = user && (await participantForUser(ctx, user._id));
@@ -882,7 +896,7 @@ export async function attachTournamentToConvention(
   ) {
     throw userError("Only events that have not started can join a convention");
   }
-  await ctx.db.patch(args.tournament._id, {
+  await ctx.db.patch("tournaments", args.tournament._id, {
     conventionId: args.convention._id,
     updatedAt: Date.now(),
   });
@@ -915,7 +929,7 @@ export async function detachTournamentFromConvention(
   ) {
     throw userError("Events that have started keep their convention history");
   }
-  await ctx.db.patch(args.tournament._id, {
+  await ctx.db.patch("tournaments", args.tournament._id, {
     conventionId: undefined,
     updatedAt: Date.now(),
   });

@@ -182,9 +182,9 @@ export async function releaseStandings(
     );
   const { round, rows, final } = review;
   await mapAsyncInBatches(rows, DATABASE_IO_BATCH_SIZE, ({ id, values }) =>
-    ctx.db.patch(id, { released: values }),
+    ctx.db.patch("roundStandings", id, { released: values }),
   );
-  await ctx.db.patch(roundId, {
+  await ctx.db.patch("tournamentRounds", roundId, {
     standingsRelease: {
       revision: (round.standingsRelease?.revision ?? 0) + 1,
       final,
@@ -490,7 +490,7 @@ export async function publishedDecklist(
 ) {
   const player = decklistPlayer(row);
   if (!player || !row.decklistId) return null;
-  const list = await ctx.db.get(row.decklistId);
+  const list = await ctx.db.get("tournamentDecklists", row.decklistId);
   if (
     !list ||
     list.tournamentId !== row.tournamentId ||

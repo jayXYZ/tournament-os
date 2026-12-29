@@ -830,6 +830,9 @@ confirmed badge whose admission window covers the Child Event's start is
 the admission gate for self-serve registration. The gate holds even when the
 viewer may not see the convention (private or unpublished): the Child Event's
 page and the refusal say a badge is required without naming the convention.
+A badge for other dates has no in-app upgrade (ADR 0004). The page and the
+refusal say it doesn't cover the event's date and point to the organizer, and
+also to the convention page when the viewer may open it.
 Cancelling a badge never revokes event registrations already made, and
 organizer actions bypass the gate.
 _Avoid_: convention registration (in UI copy), ticket
