@@ -143,7 +143,7 @@ test("organizer view code fails the check in any entry chunk, or when its marker
     writeFileSync(join(dir, "shared.js"), "x");
     run();
     writeFileSync(join(dir, name + ".js"), "x");
-    assert.throws(run, new RegExp(`Missing "${text}" in the`));
+    assert.throws(run, new RegExp(`Missing "${RegExp.escape(text)}" in the`));
     writeFileSync(join(dir, name + ".js"), text);
   }
 });

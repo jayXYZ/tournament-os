@@ -496,6 +496,8 @@ fell.
 | Asset                                   |        Raw before → after / limit | Gzip before → after / limit | Files before → after / limit |
 | --------------------------------------- | --------------------------------: | --------------------------: | ---------------------------: |
 | Entry JS                                |     1,176,339 → 807,550 / 940,000 | 357,990 → 250,867 / 292,000 |                   2 → 2 / 44 |
+| Entry CSS                               |       193,247 → 193,247 / 195,000 |    31,508 → 31,508 / 32,000 |                    1 → 1 / 3 |
+| Other entry assets                      |       146,868 → 146,868 / 170,000 |                           — |                            — |
 | All client JS + CSS                     | 2,633,603 → 2,659,389 / 2,780,000 | 806,902 → 836,755 / 875,000 |              117 → 179 / 195 |
 | `/`                                     |        34,136 → 283,643 / 306,000 |   13,116 → 97,769 / 106,000 |                 14 → 48 / 54 |
 | `/tournaments/demo`                     |       206,289 → 312,003 / 337,000 |  65,658 → 106,428 / 115,000 |                 26 → 54 / 60 |
@@ -508,16 +510,31 @@ fell.
 | Markdown editor                         |       623,747 → 682,114 / 730,000 | 192,203 → 214,617 / 230,000 |                  3 → 10 / 13 |
 
 - **Entry JS** dropped from 1,200,000 to 940,000 raw and 375,000 to 292,000
-  gzip. A trial merge of #177, #205 and #206 onto `964c5969` measured
-  1,210,788 bytes without this change and 886,307 raw, 273,935 gzip with it.
-  The limits allow about 6% over that.
-- **Route, editor and client total** limits allow 4–10% over the new
-  measurements. The trial merge fits all of them.
-- **Organizer registrations** had no row, because its view was counted in the
-  entry. It now has one.
-- **HTML** grew by 2.7–6 KB per page from the added preload links. Pairings
-  measured 21,941 bytes and registrations 22,007, so their limits are 25,000.
-  The other HTML limits did not change.
+  gzip. A trial merge of #177 (`79338d45`), #205 (`cd7ba797`) and #206
+  (`7588851a`) onto `964c5969` measured 1,210,788 raw bytes without this
+  change and 886,307 raw, 273,935 gzip with it. The limits allow about 6%
+  over that. Most of the current 132,450 bytes of room is for those three
+  PRs, which add 78,757 bytes to the smaller entry. Lower the limit if they
+  don't merge.
+- **Route, editor and client total** limits allow 4–10% more bytes than the
+  new measurements and 6–16 more files, or 3 for the editor. The trial merge
+  fits all of them.
+- **Organizer registrations** had no row, and most of its view was hidden in
+  the entry. It now has one.
+- **HTML** grew by 2.7–6 KB per page from the added preload links. The
+  pairings limit rose from 23,000 to 25,000, and the new registrations row
+  uses the same value. The other HTML limits did not change.
+
+| Path                                    | HTML before | HTML after / limit |
+| --------------------------------------- | ----------: | -----------------: |
+| `/`                                     |      36,781 |    40,705 / 45,000 |
+| `/tournaments/demo`                     |      15,532 |    18,826 / 23,000 |
+| `/tournaments/demo/play`                |      16,999 |    20,217 / 24,000 |
+| `/tournaments/demo/decklist`            |      16,226 |    18,908 / 24,000 |
+| `/admin/tournaments/demo`               |      15,924 |    20,708 / 23,000 |
+| `/admin/tournaments/demo/pairings`      |      15,983 |    21,941 / 25,000 |
+| `/admin/tournaments/demo/registrations` |           — |    22,007 / 25,000 |
+| `/admin/tournaments/demo/settings`      |      16,409 |    21,277 / 24,000 |
 
 The web check now also fails if text from the registrations view or the
 sidebar appears in an entry chunk, or is missing from its own route. The
