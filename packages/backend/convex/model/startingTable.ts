@@ -1,63 +1,82 @@
-import type { Doc, Id } from "../_generated/dataModel";
+import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { LAST_TABLE } from "./fixedTables";
 import { ZERO_PARTICIPATION_COUNTS } from "./participation";
 import { phasesInOrder, selectCurrentPhase } from "./phases";
+import { MAX_TOURNAMENT_PLAYERS } from "./registrations";
 
 type Tables = { from: number; to: number };
 
-// Each running event costs a handful of small reads. No hall seats this many
-// events at once.
+// Each running event costs a handful of small reads.
 const MAX_RUNNING_EVENTS = 200;
 
-// Tables one round of the event needs at most. The field only shrinks after
-// the start, apart from late entries and reinstatements.
+export const NO_AUTOMATIC_TABLE =
+  "No free run of tables fits this event. Mark finished convention events complete, or enter a starting table in Settings.";
+
+// Tables one round of the event needs at most, with the bye's table to spare
+// so that one late entry never spills into the next event.
 function tablesNeeded(tournament: Doc<"tournaments">) {
   const { dropped, eliminated, disqualified } =
     tournament.participationCounts ?? ZERO_PARTICIPATION_COUNTS;
-  return Math.floor(
+  return Math.ceil(
     (tournament.confirmedRegistrationCount -
       (dropped + eliminated + disqualified)) /
       2,
   );
 }
 
+// A running event keeps its part of the hall as others start and finish.
+export function laterStartingTable(
+  tournament: Doc<"tournaments">,
+  round: Doc<"tournamentRounds">,
+) {
+  return tournament.startingTable ?? round.startingTable ?? 1;
+}
+
 // The first ordinary table of the event's next draw (CONTEXT.md "Table
-// numbering and moves"). `round` is its current round, null before play.
+// numbering and moves"). `round` is its current round, null before play. Null
+// means no automatic table is available and staff must enter one.
 export async function nextStartingTable(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds"> | null,
-): Promise<number> {
+): Promise<number | null> {
+  if (round) return laterStartingTable(tournament, round);
   if (tournament.startingTable !== undefined) return tournament.startingTable;
-  // An event keeps its part of the hall as others start and finish.
-  if (round) return round.startingTable ?? 1;
   if (!tournament.conventionId) return 1;
+  // Cancelled before play: nothing will be drawn.
+  if (tournament.lifecycle === "cancelled") return null;
 
+  const taken = await tablesInUseByOthers(ctx, tournament);
+  if (!taken) return null;
   const needed = Math.max(1, tablesNeeded(tournament));
-  const taken = await tablesInUse(ctx, tournament.conventionId, tournament._id);
   taken.sort((a, b) => a.from - b.from);
   let start = 1;
   for (const { from, to } of taken) {
     if (from - start >= needed) break;
     start = Math.max(start, to + 1);
   }
-  return start;
+  return start + needed - 1 <= LAST_TABLE ? start : null;
 }
 
-async function tablesInUse(
+// Tables that an automatically numbered event must leave to the convention's
+// other running events. Null when there are too many events to check.
+export async function tablesInUseByOthers(
   ctx: QueryCtx,
-  conventionId: Id<"conventions">,
-  exceptId: Id<"tournaments">,
-): Promise<Tables[]> {
+  tournament: Doc<"tournaments">,
+): Promise<Tables[] | null> {
+  const { conventionId } = tournament;
+  if (!conventionId || tournament.startingTable !== undefined) return [];
   const running = await ctx.db
     .query("tournaments")
     .withIndex("by_conventionId_and_lifecycle", (q) =>
       q.eq("conventionId", conventionId).eq("lifecycle", "in_progress"),
     )
-    .take(MAX_RUNNING_EVENTS);
+    .take(MAX_RUNNING_EVENTS + 1);
+  if (running.length > MAX_RUNNING_EVENTS) return null;
   const tables = await Promise.all(
     running
-      .filter((event) => event._id !== exceptId && !event.pendingCleanup)
+      .filter((event) => event._id !== tournament._id && !event.pendingCleanup)
       .map((event) => eventTables(ctx, event)),
   );
   return tables.flat();
@@ -84,7 +103,7 @@ async function eventTables(
   const round = roundId && (await ctx.db.get("tournamentRounds", roundId));
   if (!round) return [];
 
-  const from = await nextStartingTable(ctx, event, round);
+  const from = laterStartingTable(event, round);
   const end = from + tablesNeeded(event);
   const [below, above] = await Promise.all([
     ctx.db
@@ -96,13 +115,13 @@ async function eventTables(
           .gt("tableNumber", 0)
           .lt("tableNumber", from),
       )
-      .collect(),
+      .take(MAX_TOURNAMENT_PLAYERS),
     ctx.db
       .query("tournamentMatches")
       .withIndex("by_tournamentRoundId_and_tableNumber", (q) =>
         q.eq("tournamentRoundId", round._id).gte("tableNumber", end),
       )
-      .collect(),
+      .take(MAX_TOURNAMENT_PLAYERS),
   ]);
   const outside = [...below, ...above].map(({ tableNumber }) => ({
     from: tableNumber!,

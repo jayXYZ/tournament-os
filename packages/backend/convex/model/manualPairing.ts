@@ -15,6 +15,7 @@ import {
 import { insertPairedMatch } from "./pairing";
 import { SWISS_FORMAT, requirePhase } from "./phases";
 import { activeRegistrations } from "./registrations";
+import { tablesInUseByOthers } from "./startingTable";
 import {
   isPairingsVisibleToPlayers,
   matchHasEnteredResult,
@@ -171,7 +172,8 @@ export async function pairPlayersManually(
   );
 
   const fixed = playerOne.fixedTable ?? playerTwo.fixedTable;
-  const tableNumber = fixed ?? (await nextFreeTableNumber(ctx, round));
+  const tableNumber =
+    fixed ?? (await nextFreeTableNumber(ctx, tournament, round));
   const matchId = await insertPairedMatch(ctx, {
     tournament,
     phase,
@@ -313,13 +315,17 @@ async function requireUnpairedActivePlayer(
 }
 
 // Start after the ordinary Swiss draw, skipping occupied numbers. A high
-// fixed table must not push unrelated manual pairings out of the hall.
+// fixed table must not push unrelated manual pairings out of the hall. The
+// number after the draw is often another convention event's first table.
 async function nextFreeTableNumber(
   ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,
 ): Promise<number> {
   const matches = await roundMatches(ctx, round._id);
   const used = new Set(matches.map((match) => match.tableNumber));
+  for (const { from, to } of (await tablesInUseByOthers(ctx, tournament)) ?? [])
+    for (let table = from; table <= to; table++) used.add(table);
   const start = round.startingTable ?? 1;
   let next = round.nextManualTable ?? start;
   while (used.has(next)) next++;

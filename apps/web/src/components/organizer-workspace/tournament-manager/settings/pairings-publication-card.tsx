@@ -68,7 +68,7 @@ export function PairingsPublicationCard({
         </Field>
       </div>
       <StartingTable
-        key={`${tournament._id}-${tournament.startingTable}`}
+        key={`${tournament._id}-${tournament.conventionId}-${tournament.startingTable}`}
         tournament={tournament}
       />
     </section>

@@ -356,14 +356,14 @@ test('staff save the next starting number and cannot change it after cancellatio
 })
 
 test('a convention event shows its automatic table and can return to it', async () => {
-  const render = (startingTable?: number) =>
+  const render = (startingTable?: number, conventionId = 'convention') =>
     act(() =>
       root.render(
         <PairingsPublicationCard
           tournament={
             {
               _id: 'event',
-              conventionId: 'convention',
+              conventionId: conventionId || undefined,
               lifecycle: 'registration',
               startingTable,
               autoPublishPairings: false,
@@ -375,6 +375,9 @@ test('a convention event shows its automatic table and can return to it', async 
   const number = () =>
     container.querySelector<HTMLInputElement>('#starting-table')!
   db.board = { nextStartingTable: 51 }
+  // Attaching while Settings is open must not leave the standalone default.
+  await render(undefined, '')
+  expect(number().value).toBe('1')
   await render()
   expect(number().value).toBe('')
   expect(number().placeholder).toBe('Auto (51)')
@@ -393,6 +396,14 @@ test('a convention event shows its automatic table and can return to it', async 
     tournamentId: 'event',
     table: null,
     expectedTable: 1,
+  })
+  await render(5, '')
+  await input(number(), '1')
+  await act(() => button('Save starting table').click())
+  expect(db.save).toHaveBeenLastCalledWith({
+    tournamentId: 'event',
+    table: null,
+    expectedTable: 5,
   })
 })
 

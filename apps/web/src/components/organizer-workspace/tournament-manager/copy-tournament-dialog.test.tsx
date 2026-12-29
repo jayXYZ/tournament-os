@@ -239,3 +239,17 @@ test('copies a registration-only event without competition or payment controls',
     refundDeadline: null,
   })
 })
+
+test('a convention copy names an automatic starting table', async () => {
+  expect(document.body.textContent).toContain('Starting table 101.')
+  query.mockReturnValue({
+    ...preview,
+    startingTable: undefined,
+    conventionId: 'convention',
+  })
+  // An open form keeps the settings it was reviewed with.
+  await act(() => root.render(null))
+  await render()
+  await act(() => container.querySelector('button')!.click())
+  expect(document.body.textContent).toContain('Starting table automatic.')
+})

@@ -39,7 +39,9 @@ export function StartingTable({
           await save({
             tournamentId: tournament._id,
             expectedTable: saved,
-            table,
+            // A standalone event back at 1 stays automatic if it later
+            // joins a convention.
+            table: !automatic && table === 1 ? null : table,
           })
           toast.success(
             table === null
@@ -69,7 +71,11 @@ export function StartingTable({
             min={1}
             max={9999}
             required={!automatic}
-            placeholder={board ? `Auto (${board.nextStartingTable})` : 'Auto'}
+            placeholder={
+              board?.nextStartingTable
+                ? `Auto (${board.nextStartingTable})`
+                : 'Auto'
+            }
             disabled={disabled}
             value={value}
             onChange={(event) => setValue(event.target.value)}

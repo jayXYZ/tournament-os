@@ -149,9 +149,16 @@ starts at the lowest run of numbers that fits its field around the tables
 other running events at the convention are using. It takes that number when
 play starts and keeps it as other events start and finish. Rewinding round
 one releases it. A running event uses enough consecutive tables for its
-active field, plus any other table in its current round. It uses none once
-its final round is complete. Fixed requests and Player Meeting seats do not
-avoid other events' tables.
+active field, counting a table for the bye, plus any other table in its
+current round. It uses none once its final round is complete. If no run
+fits, or more than 200 events are running, staff must enter a number before
+the event can start.
+
+New manual pairings in an automatically numbered event also skip tables
+other events are using. Later draws do not. A field that grows by more than
+the bye's table, through late entries or reinstatements, can reach the next
+event's tables. Neither fixed requests nor Player Meeting seats avoid other
+events' tables.
 
 Numbers are whole numbers from 1 to 9999. Reserve fixed tables
 at their absolute numbers first, then count up past occupied numbers.
@@ -189,8 +196,8 @@ tournament is final.
 **Advancing play**:
 Staff can hold the progress button or activate it once to review the action
 and target, then confirm or cancel. A change of event, phase, round or action
-cancels a hold or closes an open review. Changing the starting table,
-including when another convention event takes an automatic one, or
+cancels a hold or closes an open review. A change to the starting table,
+including to an automatic number as other convention events change, or to
 automatic publication also invalidates a draw review. Moving a held table
 invalidates the release review. If another organizer advances play
 before the command arrives, review the new step and confirm again. Rewinding a

@@ -44,6 +44,13 @@ and confirm again.
 
 To choose the number yourself, open the event's **Settings**, then
 **Rounds**, and enter a **Starting table**. Clear it to return to automatic.
+If the review says no free run of tables fits, mark finished events
+complete or enter a number.
+
+Each event leaves room for one late entry at most. After several late
+entries or reinstatements, check its next pairings against the event that
+follows it. Turn off automatic publication to move matches before release.
+
 Set numbers by hand when events use separate rooms with their own numbering,
 or when a Player Meeting is seated before play. Meeting seats always start at
 table 1 and are not counted as in use. See

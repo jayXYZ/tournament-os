@@ -1,7 +1,11 @@
 import { closeWaiting } from "./waitlist";
 import { expireStaff } from "./eventStaff";
 import { heldTablesValid } from "./fixedTables";
-import { nextStartingTable } from "./startingTable";
+import {
+  NO_AUTOMATIC_TABLE,
+  laterStartingTable,
+  nextStartingTable,
+} from "./startingTable";
 import { startTimer } from "./timer";
 import { recordFact, recordPairing } from "./outbox";
 import { closeConductHistory } from "./conductRetention";
@@ -149,8 +153,9 @@ export type ProgressionFacts = {
   // The round's 1-based position within its phase (round numbers are global
   // across the tournament). Non-null whenever `round` is.
   roundInPhase: number | null;
-  // Where the next draw starts numbering its tables.
-  nextStartingTable: number;
+  // Where the next draw starts numbering its tables. Null before play when no
+  // automatic table is available.
+  nextStartingTable: number | null;
   // Loaded only while the current round is in progress (rewind needs them).
   previousRound: Doc<"tournamentRounds"> | null;
   matchesWithPlayers: RoundMatchWithPlayers[] | null;
@@ -208,6 +213,7 @@ export type ProgressionActions = {
   startTournament: ProgressionVerdict<{
     phase: Doc<"tournamentPhases">;
     registrations: Doc<"tournamentRegistrations">[];
+    startingTable: number;
   }>;
   completeRound: ProgressionVerdict<{
     phase: Doc<"tournamentPhases">;
@@ -518,7 +524,9 @@ function startTournamentVerdict(
   if (awaitingDetails.length > 0) {
     return disallowed(playersAwaitingDetailsReason(awaitingDetails.length));
   }
-  return { allowed: true, reason: null, phase, registrations };
+  const startingTable = facts.nextStartingTable;
+  if (startingTable === null) return disallowed(NO_AUTOMATIC_TABLE);
+  return { allowed: true, reason: null, phase, registrations, startingTable };
 }
 
 function completeRoundVerdict(
@@ -889,12 +897,13 @@ async function executeStartTournament(
   step: ProgressionActions["startTournament"],
 ) {
   requireAllowed(step);
-  const { phase, registrations } = step;
+  const { phase, registrations, startingTable } = step;
 
   const roundId = await pairFirstRoundOfTournament(ctx, {
     tournament,
     phase,
     registrations,
+    startingTable,
   });
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
@@ -934,16 +943,16 @@ export async function pairFirstRoundOfTournament(
     tournament: Doc<"tournaments">;
     phase: Doc<"tournamentPhases">;
     registrations: Doc<"tournamentRegistrations">[];
+    startingTable: number;
   },
 ): Promise<Id<"tournamentRounds">> {
-  const { tournament, phase, registrations } = args;
+  const { tournament, phase, registrations, startingTable } = args;
   const phaseTotalRounds = await resolvePhaseTotalRounds(
     ctx,
     phase,
     registrations.length,
   );
   const playablePhase = { ...phase, phaseTotalRounds };
-  const startingTable = await nextStartingTable(ctx, tournament, null);
 
   const roundId =
     phase.phaseType === SINGLE_ELIMINATION_FORMAT
@@ -1220,7 +1229,7 @@ async function continuePhaseWithNextRound(
   >,
 ) {
   const { phase, round: currentRound } = step;
-  const startingTable = await nextStartingTable(ctx, tournament, currentRound);
+  const startingTable = laterStartingTable(tournament, currentRound);
   let roundId: Id<"tournamentRounds">;
   let playerCount: number;
   if (phase.phaseType === SINGLE_ELIMINATION_FORMAT) {
@@ -1281,7 +1290,7 @@ async function startNextPhaseFirstRound(
   },
 ) {
   const { phase, round: currentRound, nextPhase } = step;
-  const startingTable = await nextStartingTable(ctx, tournament, currentRound);
+  const startingTable = laterStartingTable(tournament, currentRound);
   // Who enters the next phase: the finished phase's configured cutoff —
   // whatever the next phase's type (CONTEXT.md "Cut") — otherwise every
   // active player. One partition supplies both the qualifiers and the
