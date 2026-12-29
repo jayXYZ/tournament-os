@@ -272,7 +272,7 @@ Each run:
 2. seeds a fresh organization and its events on the dev deployment named by
    `packages/backend/.env.local` (it refuses anything but a `dev:`
    deployment, pins the CLI to it by clearing deploy keys and Vercel OIDC
-   exchange inputs, and requires a Clerk development issuer), through
+   exchange inputs other than CI's matching `E2E_CONVEX_DEPLOY_KEY`, and requires a Clerk development issuer), through
    the public mutations called with
    `convex run --identity`, plus `devSeed:markOrganizationPayoutsReady`, a
    stand-in Stripe account that paid events need and that refuses to run
@@ -334,6 +334,10 @@ Prerequisites:
 - `apps/web/.env.local` with the development `CLERK_SECRET_KEY`, and a
   logged-in Convex CLI for the dev deployment, with this branch's functions
   pushed (`pnpm --filter @paper-pairings/backend exec convex dev --once`).
+
+Maintainers can also run the iOS suite on GitHub with the opt-in
+[native-e2e workflow](../../docs/native-e2e-ci.md). It publishes only flow
+names and results, so debug a failure with a local run.
 
 Runs accumulate organizations named `E2E Native Join <run id>` in the dev
 deployment; `pnpm db:wipe` clears them. Seeded paid events use a stand-in
