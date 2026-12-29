@@ -5151,3 +5151,37 @@ Local fixtures checked file inclusion and exclusion with both installed
 Sentry bundler plugins, Tailwind selector parsing and Terser output without
 embedded source text. The previous Sentry Router warning remained. No
 source maps were uploaded. Native binaries were not rebuilt in this pass.
+
+## Clerk TanStack Start 1.8 on web, 2026-12-29
+
+Branch `t3/upgrade-clerk-web-1x` at `6847093d`, Node 26.13.1 and pnpm
+11.9.0 on macOS. The web app moved from `@clerk/tanstack-react-start`
+0.29.13 to 1.8.1 and its theme from `@clerk/themes` to `@clerk/ui` 1.48.0.
+The lockfile now resolves one Clerk generation. The live advisory check
+listed the same findings as `main`.
+
+Headless Chromium ran a local production build and Vite dev against the
+Convex development deployment and the Clerk development instance, signed in
+with a test ticket. The browser loaded clerk-js 6.50.6. The same probe on
+`5ca5667a` in Vite dev, with clerk-js 5.128.3, supplied the comparison.
+
+| Scenario                                    | Before                                        | After                                      |
+| ------------------------------------------- | --------------------------------------------- | ------------------------------------------ |
+| Sign-in, reload and sign-out on `/settings` | Passed                                        | Passed                                     |
+| Server response for `/settings`             | Carried the user until sign-out               | Same                                       |
+| Forced `getToken` while offline             | `null` at once                                | `ClerkOfflineError` after about 15 seconds |
+| Ten seconds offline across a token refresh  | Not run                                       | Stayed signed in                           |
+| About 85 to 100 seconds offline             | Page read as signed out, even after reconnect | Same                                       |
+
+The last row is an existing gap on web. Convex drops the viewer when a
+refresh returns no token, and nothing restarts the handshake when the
+connection returns. Settings then offers sign-in although the Clerk session
+is live. A page load recovers. Native has its own
+[recovery](native-reconnect.md).
+
+`organizer-happy-path` and `invite-links` stopped in `createTestTournament`
+because the "Name" label now matches two controls. `organizer-happy-path`
+failed the same way on `5ca5667a`. The Clerk ticket setup before them passed.
+
+Not checked: Google OAuth, a hosted deployment, production Clerk keys,
+session tokens with the `convex` audience and sign-in on a native build.
