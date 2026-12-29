@@ -853,9 +853,9 @@ test("staff codes are metered, expire after 15 minutes and cannot assign an acti
     await visitor.mutation(api.users.upsertMe, {});
     const assign = (code: string) =>
       owner.mutation(staff.assign, { ...event, role: "judge", code });
-    let code = "";
-    for (let i = 0; i < 10; i++)
-      code = await visitor.mutation(staff.issueCode, {});
+    for (let i = 0; i < 9; i++) await visitor.mutation(staff.issueCode, {});
+    vi.setSystemTime(Date.now() + 1000);
+    const code = await visitor.mutation(staff.issueCode, {});
     await expect(visitor.mutation(staff.issueCode, {})).rejects.toMatchObject({
       data: { kind: "RateLimited", name: "eventStaffCode" },
     });
