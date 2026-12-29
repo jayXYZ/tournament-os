@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { describeNextStep } from './next-step'
+import { fieldIsSet } from './pairings-board'
 import type { PairingsBoard } from './pairings-board'
 
 // Only the slice of the board describeNextStep reads: the step, the
@@ -182,4 +183,13 @@ test('a draft event walks through seating, drafting and deck building', () => {
   expect(
     drafting({ kind: 'startTournament', ...ready }, undefined, true),
   ).toMatchObject({ headline: 'Ready to pair round 1', body: 'draft' })
+})
+
+test('the field counts who is still in from the first draft, not round one', () => {
+  expect(fieldIsSet({ lifecycle: 'registration' })).toBe(false)
+  expect(fieldIsSet({ lifecycle: 'registration', draftStarted: true })).toBe(
+    true,
+  )
+  expect(fieldIsSet({ lifecycle: 'in_progress' })).toBe(true)
+  expect(fieldIsSet({ lifecycle: 'cancelled', draftStarted: true })).toBe(false)
 })

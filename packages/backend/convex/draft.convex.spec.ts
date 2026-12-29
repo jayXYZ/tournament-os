@@ -732,6 +732,23 @@ test("an undo confirmed for one draft cannot remove the next", async () => {
   expect((await board()).tournament.roundTimer).toBeDefined();
 });
 
+test("a drop reviewed for one draft cannot leave the next", async () => {
+  const { t, args, advance, undo, view } = await draftEvent(8);
+  const drop = (dropToken?: string) =>
+    t.withIdentity(playerIdentity(1)).mutation(player.dropSelf, {
+      ...args,
+      expectedDropToken: dropToken!,
+    });
+  await advance();
+  const { dropToken: late } = await view(1);
+  await undo();
+  await advance();
+  await expect(drop(late)).rejects.toThrow("Your event changed");
+  expect((await view(1)).kind).toBe("draft");
+  await drop((await view(1)).dropToken);
+  expect((await view(1)).kind).toBe("not_started");
+});
+
 test("undoing the first draft also clears a later one left by rewinding", async () => {
   const { owner, args, board, advance, draftAndPair, pairs, seats, undo } =
     await draftEvent(4, [swiss(1), swiss(1, 2)]);

@@ -7,7 +7,7 @@ import {
 } from '@paper-pairings/shared/timer-utils'
 
 import { describeNextStep, roundPosition } from './next-step'
-import { inProgressRound, liveDraft } from './pairings-board'
+import { fieldIsSet, inProgressRound, liveDraft } from './pairings-board'
 import { activeRoundTimer } from './round-timer-chip'
 import type { ReactNode } from 'react'
 import type { PairingsBoard } from './pairings-board'
@@ -175,22 +175,15 @@ export function LiveStatusBand({
       </BandCell>,
     )
   } else {
+    const playing = fieldIsSet(tournament)
     cells.push(
       <BandCell key="players" label="Players">
         <BandFigure
-          value={String(
-            tournament.lifecycle === 'in_progress'
-              ? field.active
-              : field.confirmed,
-          )}
-          unit={
-            tournament.lifecycle === 'in_progress'
-              ? 'playing'
-              : `of ${tournament.playerCapacity}`
-          }
+          value={String(playing ? field.active : field.confirmed)}
+          unit={playing ? 'playing' : `of ${tournament.playerCapacity}`}
         />
         <BandNote>
-          {tournament.lifecycle === 'in_progress'
+          {playing
             ? describeDepartures(field)
             : `${field.confirmed} ${field.confirmed === 1 ? 'player' : 'players'} registered`}
         </BandNote>

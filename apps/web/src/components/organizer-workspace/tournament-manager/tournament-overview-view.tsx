@@ -20,7 +20,7 @@ import { TableClock } from './pairings/table-details'
 import { OverviewLedger } from './overview-ledger'
 import { RecentActivityCard } from './overview-activity'
 import { JoinQrDialog, JoinQrTrigger } from './join-qr-dialog'
-import { inProgressRound, liveDraft } from './pairings-board'
+import { fieldIsSet, inProgressRound, liveDraft } from './pairings-board'
 import { phaseLabel } from './phase-label'
 import { useManagedTournament } from './tournament-manager-context'
 import { TournamentProgressBar } from './tournament-progress-bar'
@@ -271,7 +271,7 @@ function StateCard({
       text =
         stage === 'drafting'
           ? 'Each player can see their pod, their seat and a diagram of their table. Start deck building when every pod is done.'
-          : 'First pairings follow the draft seats. Pair the round when time is up, or sooner if every deck is ready.'
+          : 'Pair the first round when time is up, or sooner if every deck is ready.'
       action = (
         <Button asChild type="button" variant="outline">
           <Link
@@ -372,7 +372,7 @@ function describeShape(board: PairingsBoard) {
 // event; registration against capacity before it.
 function describeField(board: PairingsBoard) {
   const { field, tournament } = board
-  if (tournament.lifecycle !== 'in_progress') {
+  if (!fieldIsSet(tournament)) {
     return `${field.confirmed} of ${tournament.playerCapacity} registered`
   }
   const departures = field.dropped + field.eliminated + field.disqualified

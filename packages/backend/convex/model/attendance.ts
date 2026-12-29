@@ -47,7 +47,9 @@ export async function configureCheckIn(
   confirmed: boolean,
 ) {
   if (!canConfigureCheckIn(tournament)) {
-    throw userError("Change check-in before the first meeting or pairing.");
+    throw userError(
+      "Change check-in before the first meeting, draft or pairing.",
+    );
   }
   if (!!tournament.checkInEnabled === enabled) return;
   if (!enabled && !confirmed) {

@@ -31,9 +31,10 @@ Three rules matter most:
 3. Lists never decide who advances. Standings and the
    [Cut](../../../CONTEXT.md#structure) do.
 
-This proposal leaves out draft seating, build seats, pod sheets, draft
-timers and pod-constrained pairing. Those belong to the separate Draft
-evaluation in Milestone 5.
+This proposal leaves out draft seating, deck building time and pairing inside
+pods, which [draft events](../../../CONTEXT.md#structure) already have. Build
+seats, pod sheets and pick timers belong to the separate Draft evaluation in
+Milestone 5.
 
 ## What happens today
 
@@ -142,12 +143,9 @@ allows more, but a second draft needs a deadline staff can set during play.
   deadline is later.
 - The Draft slot keeps today's behavior. Players draft and build while the
   event is still in registration, then submit. Pairing round one closes it.
-- That leaves an existing gap. Until round one is paired, players can still
-  join, withdraw or come off the waitlist while the pod drafts. Tournaments
-  have no control that closes registration early. For the pilot, set up the
-  event without the automatic waitlist, which cannot change once anyone has
-  registered. Turn on approval before the draft and check the roster against
-  the pod before pairing. A real field lock belongs to the Draft evaluation.
+- Seating the first draft closes registration and fixes the field, so nobody
+  joins or comes off the waitlist while the pods draft. A player who leaves
+  is dropped and keeps their seat.
 - Deadlines are absolute and never move on rewind. If the Standard deadline
   has not passed, rewinding its first round reopens submissions. That
   matches the round-one rule and has the same weakness, because players may

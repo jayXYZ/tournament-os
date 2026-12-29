@@ -17,6 +17,18 @@ export function liveDraft(board: PairingsBoard) {
   )?.phase
 }
 
+// Whether the players are fixed, so counts say who is still in rather than
+// who registered. Seating the first draft fixes them before round one does.
+export function fieldIsSet({
+  lifecycle,
+  draftStarted,
+}: Pick<PairingsBoard['tournament'], 'lifecycle' | 'draftStarted'>) {
+  return (
+    lifecycle === 'in_progress' ||
+    (lifecycle === 'registration' && draftStarted === true)
+  )
+}
+
 // The round currently being played, across all phases. At most one round is
 // ever in progress at a time.
 export function inProgressRound(board: PairingsBoard) {

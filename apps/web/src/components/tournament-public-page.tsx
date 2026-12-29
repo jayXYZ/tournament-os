@@ -368,6 +368,7 @@ function TournamentDetails({
         {badgeGate !== null &&
         !joinAccess.canClaim &&
         tournament.lifecycle === 'registration' &&
+        !tournament.draftStarted &&
         (viewer === 'ready' || viewer === 'signedOut') ? (
           <p className="rounded-md border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
             {convention === null ? (

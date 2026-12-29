@@ -97,7 +97,7 @@ export function AttendanceSummary({
         title={`Player check-in · ${checkInEnabled ? 'On' : 'Off'}`}
         description={
           canConfigure
-            ? 'When enabled, staff must check in or explicitly include each active player before the first meeting or pairing.'
+            ? 'When enabled, staff must check in or explicitly include each active player before the first meeting, draft or pairing.'
             : summary.canRecord
               ? 'Review new arrivals before pairing. Meeting seats stay as drawn.'
               : summary.frozenAtStart

@@ -237,7 +237,11 @@ function SettingsForm({
               competition={
                 format === 'registration only'
                   ? undefined
-                  : { format, onChange: setFormat }
+                  : {
+                      format,
+                      disabled: tournament.draftStarted,
+                      onChange: setFormat,
+                    }
               }
               value={basics}
               onChange={editBasics}

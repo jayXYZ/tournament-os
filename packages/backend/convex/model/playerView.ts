@@ -278,7 +278,9 @@ export async function currentMatchForPlayer(
     return {
       kind: "draft" as const,
       ...base,
-      ...(await dropReview(draftPhase._id)),
+      // The seat, not the phase: undoing the draft and seating it again keeps
+      // the phase, but the player reviewed a draft that no longer exists.
+      ...(await dropReview(mySeat._id)),
       draft: {
         stage: draftPhase.draftStatus === "building" ? "building" : "drafting",
         phaseName: draftPhase.phaseName ?? `Phase ${draftPhase.phaseOrder}`,
