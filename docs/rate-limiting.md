@@ -32,7 +32,8 @@ treated as a scarcity gate because any account can mint its own organization.
 | `createTournament`                    | `createTournament`, `createTournamentWithPhases`, `createTestTournament` |
 | `createConvention`                    | `conventions.lifecycle.createConvention`                                 |
 | `seedTestPlayers`                     | guest participant/registration row growth                                |
-| `enrollPlayer`                        | `enrollPlayer`, `addGuest`, `addGuestBadge`, `admitLatePlayer`, CSV      |
+| `enrollPlayer`                        | `enrollPlayer`, `addGuest`, `admitLatePlayer`, `entrantImport.confirm`   |
+| `enrollPlayer` (same budget)          | `conventions.registrations.addGuestBadge`                                |
 | `exportRoster`                        | Standalone roster downloads (20 burst, 60/hour)                          |
 | `stripeOnboarding`                    | Stripe Connect onboarding-link minting (strict: 8 burst, 24/day)         |
 | `refreshStripeStatus`                 | manual Stripe account-status refresh                                     |

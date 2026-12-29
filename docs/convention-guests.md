@@ -16,8 +16,9 @@ unlisted or private convention.
 5. Select **Add guest**. The badge takes a place in both the ticket's and
    the convention's capacity right away.
 
-If the ticket's price changes while the form is open, the form shows the new
-price. A submission with the old price is refused.
+If the ticket's price changes or it goes off sale while the form is open, the
+form asks you to choose a ticket again. A submission with an old price is
+refused.
 
 ## Fees
 

@@ -38,7 +38,12 @@ export function AddGuestBadgeDialog({
   const addGuestBadge = useMutation(api.conventions.registrations.addGuestBadge)
   const [open, setOpen] = useState(false)
   const [displayName, setDisplayName] = useState('')
-  const [chosenId, setChosenId] = useState('')
+  // The ticket as the organizer chose it, price included. If it goes
+  // unavailable or its price changes, it has to be chosen again, so nobody is
+  // added on a ticket or fee that changed while a name was being typed.
+  const [chosen, setChosen] = useState<
+    { id: string; priceCents: number } | 'none' | null
+  >(null)
   const { busy, run } = useBusyAction()
   // Every submission adds another person, so a second submit that lands
   // before the busy state renders must not go out.
@@ -57,9 +62,26 @@ export function AddGuestBadgeDialog({
         : null,
   }))
   const available = ticketTypes?.filter((type) => type.unavailable === null)
+  // Null until the tickets first load, when a sole ticket is chosen for them.
+  if (available && chosen === null) {
+    setChosen(
+      available.length === 1
+        ? { id: available[0]._id, priceCents: available[0].priceCents }
+        : 'none',
+    )
+  }
   const selected =
-    available?.find((type) => type._id === chosenId) ??
-    (available?.length === 1 && chosenId === '' ? available[0] : undefined)
+    chosen === null || chosen === 'none'
+      ? undefined
+      : available?.find(
+          (type) =>
+            type._id === chosen.id && type.priceCents === chosen.priceCents,
+        )
+
+  function choose(id: string) {
+    const type = available?.find((candidate) => candidate._id === id)
+    if (type) setChosen({ id, priceCents: type.priceCents })
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -76,7 +98,7 @@ export function AddGuestBadgeDialog({
       })
       toast.success(`${displayName.trim()} has been added as a guest.`)
       setDisplayName('')
-      setChosenId('')
+      setChosen(null)
       setOpen(false)
     }, 'Could not add guest.')
     submitting.current = false
@@ -85,7 +107,10 @@ export function AddGuestBadgeDialog({
   return (
     <EnrollmentDialog
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        setChosen(null)
+        setOpen(next)
+      }}
       trigger={
         <Button
           type="button"
@@ -128,7 +153,7 @@ export function AddGuestBadgeDialog({
               <RadioGroup
                 aria-label="Ticket"
                 value={selected?._id ?? ''}
-                onValueChange={setChosenId}
+                onValueChange={choose}
                 disabled={busy}
                 aria-required
               >
@@ -162,6 +187,12 @@ export function AddGuestBadgeDialog({
                 No ticket is on sale with room left. Check sale dates and
                 capacity in Settings.
               </FieldDescription>
+            ) : null}
+            {available?.length && chosen !== 'none' && !selected ? (
+              <p role="status" className="text-sm">
+                That ticket changed or is no longer available. Choose a ticket
+                again.
+              </p>
             ) : null}
             {selected && selected.priceCents > 0 ? (
               <p role="status" className="text-sm">

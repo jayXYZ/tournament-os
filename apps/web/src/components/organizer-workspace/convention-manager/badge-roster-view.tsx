@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { AddGuestBadgeDialog } from './add-guest-badge-dialog'
 import { useManagedConvention } from './convention-manager-context'
+import { isConventionLocked } from './settings/is-convention-locked'
 import type {
   Doc,
   Id,
@@ -194,6 +195,9 @@ export function BadgeRosterView({
                       row={row}
                       showPaymentColumn={showPaymentColumn}
                       actionsDisabled={searchPending}
+                      over={
+                        managed ? isConventionLocked(managed.convention) : false
+                      }
                     />
                   ))}
                 </TableBody>
@@ -219,6 +223,7 @@ function BadgeRosterRow({
   row,
   showPaymentColumn,
   actionsDisabled,
+  over,
 }: {
   row: BadgeRow
   showPaymentColumn: boolean
@@ -228,14 +233,22 @@ function BadgeRosterRow({
   // the one the organizer thinks they're looking at, so the destructive
   // action is held off until the current term's results arrive.
   actionsDisabled: boolean
+  // A completed or cancelled convention keeps its roster as it stands.
+  over: boolean
 }) {
   const removeBadge = useMutation(api.conventions.registrations.removeBadge)
   const { run } = useBusyAction()
   const { registration } = row
   const settledFeeCents = registration.organizerSettledFeeCents
   const removable =
-    registration.entryStatus === 'confirmed' ||
-    registration.entryStatus === 'pending'
+    !over &&
+    (registration.entryStatus === 'confirmed' ||
+      registration.entryStatus === 'pending')
+  const refundNote = !row.isGuest
+    ? ' Any badge payment is refunded in full, with the organization absorbing the payment processing fee.'
+    : settledFeeCents !== undefined
+      ? ` The app holds no payment for it, so settle any refund of the ${formatCents(settledFeeCents)} fee with them yourself.`
+      : ''
 
   return (
     <TableRow>
@@ -286,11 +299,7 @@ function BadgeRosterRow({
             icon={<UserRoundX />}
             destructive
             title={`Remove ${row.isGuest ? 'guest ' : ''}${row.playerName ?? 'this attendee'}?`}
-            description={
-              settledFeeCents === undefined
-                ? 'Their badge is cancelled and any badge payment is refunded in full, with the organization absorbing the payment processing fee. Their registrations for individual events are not affected.'
-                : `Their badge is cancelled. The app holds no payment for it, so settle any refund of the ${formatCents(settledFeeCents)} fee with them yourself. Their registrations for individual events are not affected.`
-            }
+            description={`Their badge is cancelled.${refundNote} Their registrations for individual events are not affected.`}
             actionLabel="Remove badge"
             failureMessage="Could not remove the badge."
             onConfirm={() =>
