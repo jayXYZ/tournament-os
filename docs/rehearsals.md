@@ -501,7 +501,7 @@ pnpm exec node scripts/field-size/registration.mjs 2048 --accounts --socket
 - It checks the seat count, roster and confirmation events before retrying
   anything. It then retries failures one at a time, matches each account to
   its seat and races eight requests for one freed seat.
-- An exhausted conflict or another dropped connection always exits 1, even
+- An exhausted conflict or any other socket reconnect always exits 1, even
   when the client or the serial retry recovers. A failed roster check also
   exits 1 and prints an error.
 - Compare with the [December 29 results](registration-bursts.md).

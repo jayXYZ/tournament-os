@@ -83,6 +83,13 @@ the host throughout, so compare timings between rows with care.
 - **Host load.** Exhaustion did not follow load closely enough in these few
   runs to separate its effect. Results varied between identical runs.
 
+**Socket repeat.** `b16761860a10996471f379fba8bbcda7950339a3` counts every
+socket each client opens, including reconnects the client does not report.
+Its two socket runs exhausted 1 of 2,048 requests with eight together
+(109,678 ms, load 9.0 to 10.5) and 10 of 512 with sixteen (36,082 ms, load
+10.5 to 8.8). The client resent all 11 successfully. There was no other
+reconnect, every seat check passed and both runs exited 1.
+
 **Earlier set.** The same commands ran first at
 `f28b591f0aa43a26c4c1235357c74ea243c21ee6`, whose probe compared events and
 log lines only by count. At 2,048 the five grouped runs exhausted 1, 2, 1,
@@ -107,7 +114,7 @@ pnpm exec node scripts/field-size/registration.mjs 512 --width 16 --socket
 
 See the [registration probe](rehearsals.md#registration-bursts) for its
 options and checks. It uses the same isolation and 1 GiB disk guard as the
-other field runs. The largest instance used 56,728 KiB. Afterward no
+other field runs. The largest instance used 56,888 KiB. Afterward no
 instance, listener or temporary directory remained.
 
 ## Limits
