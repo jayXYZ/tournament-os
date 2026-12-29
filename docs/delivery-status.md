@@ -24,24 +24,29 @@ and say what is unknown rather than treating it as a release check.
 **Passed locally on the first run.** Web, backend and the unchanged
 [runner](../scripts/pilot/run.mjs) were all at
 `242273298f741f18e0bcd9500a0981e80a8ef4f7`, the tip of `main` after #174
-and #175. The run covers the
+and #175. The run covers the software steps of the
 [Milestone 2 scenario](rehearsals.md#milestone-2-rehearsal). It is local
 evidence only and does not cover the hosted build or pilot equipment.
 
 I followed the [local procedure](rehearsals.md#combined-local-rehearsal)
 on macOS 27.2.1 arm64 with Node 24.24.0, pnpm 11.9.0, Playwright 1.62.1,
 headless Chromium 151.0.7922.34, Python 3.15.2 and Poppler 26.11.0.
-Convex `precompiled-2026-12-17-eff3605` used loopback ports 49721 and 49722. Playwright served the web bundle in memory on origin 49723. Owner,
-Admin, Staff A, Staff B, sibling-only staff and two players had separate
-synthetic identities. The other entrants were guests. Staff B also played.
-No hosted data, provider or live deployment was involved.
+The machine defaults to Node 26, so I put pnpm's cached Node 24 first on
+`PATH` for the rehearsal and checks. Both `node -v` and `pnpm exec node -v`
+reported `v24.24.0`. Convex `precompiled-2026-12-17-eff3605` listened on
+loopback ports 49721 and 49722. Playwright served the web bundle in memory
+on origin 49723. Owner, Admin, Staff A, Staff B, sibling-only staff and
+two players had separate synthetic identities. The other entrants were
+guests. Staff B also played. No hosted data, provider or live deployment
+was involved.
 
 ### Standard event `V4WH89`
 
 - **Held and released data.** Player View, match history, the public
   results query and the refused staff board exposed no held seats before
   or after the table swap and late admission. Both held table PDFs matched
-  the draw. On release, acknowledgment took 37.1 ms, the live assignment
+  the draw. Late entry 17 took a 0–2 loss for the missed round and no
+  match points. On release, acknowledgment took 37.1 ms, the live assignment
   82.0 ms and the visible title 87.2 ms. One local reading does not
   settle #124.
 - **Staff tools.** The five-minute extension reached Overview and Player
@@ -57,8 +62,9 @@ No hosted data, provider or live deployment was involved.
 - **Rewinds and correction.** Two rewinds restored round one exactly and
   left no stale table flags. The first allowed the table 1 correction from
   0–2 to 2–0. After the second, a reinstated entry 15 and late entry 17
-  both played. The first played result in round two then blocked rewind and
-  the earlier edit. The disconnected spectator page caught up on reconnect.
+  both played. Generating round two blocked the round-one edit. Its first
+  played result then blocked rewind. The disconnected spectator page
+  caught up on reconnect.
 - **Adjudication.** Both players in the Swiss double loss stayed active.
   The quarterfinal DQ removed entry 9 and advanced entry 1. The journal
   held the decision and loss without the private ruling.
