@@ -167,8 +167,10 @@ At `75ba1117` both platforms showed the blocking warning in the release
 minute. The [route tests](../apps/native/tests/player.test.tsx) cover
 publication and nine-day expiry between ticks. Expiry used a simulated
 clock. Neither the deadline nor the server's acceptance rules changed.
-The web player and staff views still use a minute clock. Check them
-separately for the same lag when a release arrives or expires between ticks.
+The web player and staff views had the same lag. A
+[separate local check](delivery-status.md#web-deck-warnings-between-minute-ticks-2026-12-29)
+on December 29 reproduced and fixed it. Both apps now share `useDeckClock`
+from core. The device runs above predate that move and were not repeated.
 
 ### Repeat the deck rehearsal
 

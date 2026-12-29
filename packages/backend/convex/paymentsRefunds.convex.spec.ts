@@ -1591,6 +1591,7 @@ test("the executor sends nothing once the row's create window has closed", async
     const asPlayer = t.withIdentity(playerOne);
 
     const orderId = await payForEntry(t, tournamentId, "one");
+    vi.setSystemTime(Date.now() + 1000);
     await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     const [refund] = await refundsFor(t, orderId);
 

@@ -180,6 +180,7 @@ test("private lists: drafts and opens confer nothing, explicit acceptance surviv
   expect(
     (await owner.query(invites.list, list)).page[0].acceptedAt,
   ).toBeUndefined();
+  vi.setSystemTime(Date.now() + 1000);
   const results = await Promise.allSettled(
     [1, 2].map(() =>
       player(1).mutation(registrations.registerSelf, {
@@ -389,6 +390,7 @@ test("paid invite-only admission enforces verified access even through direct ch
     player(2).mutation(begin, { ...event, personalInvitation: link.reference }),
   ).rejects.toThrow("unavailable");
   expect(await order(1)).toBeNull();
+  vi.setSystemTime(Date.now() + 1000);
   const attempt = await player(1).mutation(begin, {
     ...event,
     personalInvitation: link.reference,
@@ -556,6 +558,7 @@ test("approval-mode payment offers lapse too, and a stale waitlist decision cann
     sessionId: "local-approval",
     orderId: first.orderId,
   });
+  vi.setSystemTime(Date.now() + 1000);
   await advance();
   await expect(
     owner.mutation(registrations.waitlistRegistration, stale),
@@ -991,6 +994,7 @@ test.each([false, true])(
     expect(
       (await t.run((ctx) => ctx.db.get(link._id)))?.acceptedAt,
     ).toBeUndefined();
+    vi.setSystemTime(Date.now() + 1000);
     await enter(link.reference);
     expect((await t.run((ctx) => ctx.db.get(link._id)))?.acceptedAt).toBe(
       Date.now(),

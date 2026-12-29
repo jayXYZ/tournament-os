@@ -536,7 +536,7 @@ const boards = {
 
 test("the last accepted update is before the cutoff, even after a rewind", async () => {
   const deadline = Date.UTC(2027, 0, 1, 12);
-  vi.useFakeTimers({ now: deadline - 1, toFake: ["Date"] });
+  vi.useFakeTimers({ now: deadline - 60_000, toFake: ["Date"] });
   try {
     const t = createConvexTest();
     const { tournamentId } = await seedOpenTournament(t, 2);
@@ -559,6 +559,7 @@ test("the last accepted update is before the cutoff, even after a rewind", async
     expect((await detail())?.tournament.decklistDeadline).toBe(deadline);
     const read = () =>
       player.query(lists.getMyDecklist, { tournamentId, now: Date.now() });
+    vi.setSystemTime(deadline - 1);
     expect((await read())?.submissionOpen).toBe(true);
     await player.mutation(lists.submitMyDecklist, { tournamentId, ...boards });
     vi.setSystemTime(deadline);
