@@ -2535,10 +2535,11 @@ when it changes. Holding one of those responses until after the link's
   sign-out. A fetch that begins after the sign-out and is answered before the
   ticket is redeemed still gets through. JS drops to signed out and stays
   there while the server keeps the new session, because Clerk sees no change
-  to pass on to the native SDK. Maestro opens a separate sign-out link first.
-  That avoids the race only if JS begins the resulting fetch before the
-  sign-in link's own sign-out. When the native SDK reports the change later
-  than that, the old link code loses the session in this order too.
+  to pass on to the native SDK. When someone is signed in, Maestro opens a
+  separate sign-out link first. That avoids the race only if JS begins the
+  resulting fetch before the sign-in link's own sign-out. When the native SDK
+  reports the change later than that, the old link code loses the session in
+  this order too.
 - **Overlapping links**, on current versions. A sign-out that reached Clerk
   after a second link had signed in ended the new session too.
 
@@ -2590,6 +2591,11 @@ out while that sign-in is valid, or on that session after it has ended.
 A session that no link has seen, such as one restored at launch, is kept if a
 late response activates it and the check on it then fails. Without the server's
 answer it can't be told from a new sign-in.
+
+A link can still miss a sign-in made elsewhere while its first request runs, if
+Clerk has loaded the new session but not announced it. A sign-out link then
+leaves that session on the server, and a sign-in link fails. Maestro never signs
+in from two places at once.
 
 Release builds still redirect both links home before any of this runs.
 AuthView sign-in, token selection and the Convex handshake are unchanged.

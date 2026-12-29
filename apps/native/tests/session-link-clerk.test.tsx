@@ -679,6 +679,48 @@ test("a sign-in from elsewhere during a restore becomes the app's session", asyn
   expect(onEnd).toHaveBeenCalledExactlyOnceWith(undefined);
 });
 
+test.each([false, true])(
+  "a restore refused because its session just ended isn't an error (sign-in elsewhere: %s)",
+  async (signsIn) => {
+    const onEnd = vi.fn();
+    const id = await runSessionLink(clerk, "ticket", onEnd);
+    await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
+    const arrival = Promise.withResolvers<void>();
+    delayed = {
+      path: `POST /client/sessions/${id}/touch`,
+      until: arrival.promise,
+    };
+    dropSession();
+    await settle();
+    // The server hasn't answered yet when the session ends.
+    let elsewhere: string | null = null;
+    if (signsIn) elsewhere = signInElsewhere();
+    else {
+      sessions = [];
+      nativeSessions = "";
+      clientChanged();
+    }
+    await settle();
+    arrival.resolve();
+    await settle();
+    expect(clerk.session?.id ?? null).toBe(elsewhere);
+    expect(onEnd).toHaveBeenCalledExactlyOnceWith(undefined);
+  },
+);
+
+test("a restore that is always refused reports why", async () => {
+  const onEnd = vi.fn();
+  const id = await runSessionLink(clerk, "ticket", onEnd);
+  await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
+  failing = `POST /client/sessions/${id}/touch`;
+  dropSession();
+  await settle();
+  expect(onEnd).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ status: 403 }),
+  );
+  expect(clerk.session).toBeNull();
+});
+
 test("signing out during a restore isn't undone", async () => {
   const id = sessions[0];
   const touch = hold(`POST /client/sessions/${id}/touch`);

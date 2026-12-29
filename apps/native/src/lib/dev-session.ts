@@ -137,6 +137,7 @@ function holdSession(
   // Makes the app agree with the server. Activating a session is a request
   // too, and the session can end during it, so the server is asked again after.
   const reconcile = async () => {
+    let refusal: unknown;
     for (let round = 0; round < MAX_ROUNDS; round++) {
       // A sign-out is running, and it settles the session itself.
       if (currentId(clerk) === undefined) return end();
@@ -153,9 +154,13 @@ function holdSession(
       // There would be no round left to check this activation.
       if (round === MAX_ROUNDS - 1) break;
       unconfirmed = target;
-      await clerk.setActive({ session: target });
+      // A refusal can mean the session just ended, so ask again then too.
+      refusal = undefined;
+      await clerk.setActive({ session: target }).catch((error: unknown) => {
+        refusal = error;
+      });
     }
-    throw new Error("Clerk kept changing the session.");
+    throw refusal ?? new Error("Clerk kept changing the session.");
   };
   // Without the server's answer, neither the link's session nor one the check
   // activated can be trusted.
