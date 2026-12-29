@@ -103,7 +103,7 @@ function Calendar({
           defaultClassNames.week_number,
         ),
         day: cn(
-          'group/day relative aspect-square h-full w-full rounded-(--cell-radius) p-0 text-center select-none [&:last-child[data-selected=true]_button]:rounded-r-(--cell-radius)',
+          'group/day relative aspect-square h-full w-full rounded-(--cell-radius) p-0 text-center select-none has-focus-visible:z-20 [&:last-child[data-selected=true]_button]:rounded-r-(--cell-radius)',
           props.showWeekNumber
             ? '[&:nth-child(2)[data-selected=true]_button]:rounded-l-(--cell-radius)'
             : '[&:first-child[data-selected=true]_button]:rounded-l-(--cell-radius)',
@@ -123,7 +123,7 @@ function Calendar({
           defaultClassNames.today,
         ),
         outside: cn(
-          'text-gray-a8 aria-selected:text-gray-a8',
+          'text-gray-a11 aria-selected:text-gray-a11',
           defaultClassNames.outside,
         ),
         disabled: cn('text-gray-a8', defaultClassNames.disabled),
@@ -224,7 +224,11 @@ function CalendarDayButton({
       className={cn(
         // The ghost button sets its own text color, so outside and disabled
         // days dim here rather than inheriting from the cell.
-        'relative isolate z-10 flex aspect-square size-auto w-full min-w-(--cell-size) flex-col gap-1 border-0 leading-none font-normal data-[disabled=true]:text-gray-a8 data-[outside=true]:text-gray-a8 group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10 group-data-[focused=true]/day:focus-ring data-[range-end=true]:rounded-(--cell-radius) data-[range-end=true]:rounded-r-(--cell-radius) data-[range-end=true]:bg-accent-brand data-[range-end=true]:text-accent-brand-foreground data-[range-middle=true]:rounded-none data-[range-middle=true]:bg-iris-a3 data-[range-middle=true]:text-foreground data-[range-start=true]:rounded-(--cell-radius) data-[range-start=true]:rounded-l-(--cell-radius) data-[range-start=true]:bg-accent-brand data-[range-start=true]:text-accent-brand-foreground data-[selected-single=true]:bg-accent-brand data-[selected-single=true]:text-accent-brand-foreground dark:hover:text-foreground [&>span]:text-xs [&>span]:opacity-70',
+        'relative isolate z-10 flex aspect-square size-auto w-full min-w-(--cell-size) flex-col gap-1 border-0 leading-none font-normal data-[disabled=true]:text-gray-a8 group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10 data-[range-end=true]:rounded-(--cell-radius) data-[range-end=true]:rounded-r-(--cell-radius) data-[range-end=true]:bg-accent-brand data-[range-end=true]:text-accent-brand-foreground data-[range-middle=true]:rounded-none data-[range-middle=true]:bg-iris-a3 data-[range-middle=true]:text-foreground data-[range-start=true]:rounded-(--cell-radius) data-[range-start=true]:rounded-l-(--cell-radius) data-[range-start=true]:bg-accent-brand data-[range-start=true]:text-accent-brand-foreground data-[selected-single=true]:bg-accent-brand data-[selected-single=true]:text-accent-brand-foreground dark:hover:text-foreground [&>span]:text-xs [&>span]:opacity-70',
+        modifiers.outside && !modifiers.selected && 'text-gray-a11',
+        // A filled day, or a filled neighbor, hides an inset outline. Move it
+        // outside the day, over a plain backdrop.
+        'focus-visible:shadow-[0_0_0_5px_var(--popover)] focus-visible:outline-offset-2',
         defaultClassNames.day,
         className,
       )}

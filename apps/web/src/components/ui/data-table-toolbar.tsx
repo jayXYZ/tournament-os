@@ -361,7 +361,7 @@ function FilterChip({
               trigger.current?.focus()
               onClear()
             }}
-            className="absolute top-1/2 left-0 size-7 -translate-y-1/2 rounded-(--radius-2) outline-none transition-colors duration-(--motion-panel) hover:bg-gray-a4 focus-visible:bg-gray-a4 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-iris-11"
+            className="absolute top-1/2 left-0 size-7 -translate-y-1/2 rounded-(--radius-2) outline-none transition-colors duration-(--motion-panel) hover:bg-gray-a4 focus-visible:bg-gray-a4 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
           />
         ) : null}
       </div>
@@ -429,7 +429,6 @@ export function DataTableFilter({
               >
                 <Checkbox
                   id={id}
-                  className="focus-visible:[--ring:var(--iris-11)]"
                   checked={checked}
                   onCheckedChange={(next) =>
                     toggle(option.value, next === true)

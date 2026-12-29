@@ -273,7 +273,7 @@ function ToolbarButton({
       title={label}
       aria-pressed={active}
       disabled={disabled}
-      className={cn(active && 'bg-gray-a4')}
+      className={active ? 'bg-gray-a4' : undefined}
       // Keep the editor selection instead of moving focus to the button.
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
@@ -330,10 +330,7 @@ function LinkPopoverButton({
           title="Link"
           aria-pressed={active}
           disabled={disabled}
-          className={cn(
-            'focus-visible:outline-iris-11',
-            active && 'bg-gray-a4',
-          )}
+          className={active ? 'bg-gray-a4' : undefined}
         >
           <LinkIcon />
         </Button>
