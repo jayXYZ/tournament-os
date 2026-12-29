@@ -59,6 +59,43 @@ export function tally(entries, identifier) {
   };
 }
 
+// Whether the log has every final answer the clients received. An exhausted
+// request that a client resent is not final until its next attempt appears.
+export function settled(result, calls, failed) {
+  return (
+    result.requests === calls &&
+    result.retrying === 0 &&
+    result.committed === calls - failed &&
+    result.unanswered === failed
+  );
+}
+
+export function isConflict(error) {
+  return String(error).includes("OptimisticConcurrencyControlFailure");
+}
+
+// Client options that count reconnects. The client stays silent when a
+// socket closes without a reason or never opens, then recovers. Count every
+// socket it creates and explain each extra one by a reported conflict.
+export function watchSocket(Socket = WebSocket) {
+  let created = 0,
+    resent = 0;
+  return {
+    options: {
+      webSocketConstructor: class extends Socket {
+        constructor(...args) {
+          super(...args);
+          created++;
+        }
+      },
+      onServerDisconnectError: (message) => {
+        if (isConflict(message)) resent++;
+      },
+    },
+    counts: () => ({ resent, dropped: Math.max(created - 1, 0) - resent }),
+  };
+}
+
 // The same IDs the same number of times. A bare count or a set would miss a
 // duplicate that hides a missing ID.
 export function sameIds(actual, expected) {

@@ -3,7 +3,14 @@ import { loadavg } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { api } from "../../packages/backend/convex/_generated/api.js";
-import { follow, sameIds, tally } from "./attempts.mjs";
+import {
+  follow,
+  isConflict,
+  sameIds,
+  settled,
+  tally,
+  watchSocket,
+} from "./attempts.mjs";
 import { isolated } from "./local.mjs";
 
 // Registration alone, so a burst can repeat without a whole tournament.
@@ -35,8 +42,6 @@ assert(Number.isInteger(stagger) && stagger >= 0 && stagger <= 1000);
 const { registrations, lifecycle, rounds } = api.tournaments;
 const identifier = "tournaments/registrations:registerSelf";
 const ms = (start) => Math.round(performance.now() - start);
-const isConflict = (error) =>
-  String(error).includes("OptimisticConcurrencyControlFailure");
 const load = () => loadavg()[0].toFixed(1);
 
 async function rehearse({ client, socket, functionLogs, roster, data }, size) {
@@ -77,12 +82,8 @@ async function rehearse({ client, socket, functionLogs, roster, data }, size) {
   let resent = 0,
     dropped = 0;
   async function registerOnSocket(name) {
-    const live = socket(name, {
-      onServerDisconnectError: (message) => {
-        if (isConflict(message)) resent++;
-        else dropped++;
-      },
-    });
+    const watch = watchSocket();
+    const live = socket(name, watch.options);
     const expired = new AbortController();
     try {
       return await Promise.race([
@@ -93,6 +94,9 @@ async function rehearse({ client, socket, functionLogs, roster, data }, size) {
       ]);
     } finally {
       expired.abort();
+      const counts = watch.counts();
+      resent += counts.resent;
+      dropped += counts.dropped;
       await live.close();
     }
   }
@@ -124,10 +128,9 @@ async function rehearse({ client, socket, functionLogs, roster, data }, size) {
   const total = ms(start);
   const after = load();
   const attempts = tally(
-    await tail.finish((entries) => {
-      const { requests, retrying } = tally(entries, identifier);
-      return requests >= size && !retrying;
-    }),
+    await tail.finish((entries) =>
+      settled(tally(entries, identifier), size, failed.length),
+    ),
     identifier,
   );
   durations.sort((a, b) => a - b);

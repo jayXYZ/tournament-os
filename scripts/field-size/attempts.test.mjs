@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { follow, sameIds, tally } from "./attempts.mjs";
+import { ConvexClient } from "convex/browser";
+import { follow, sameIds, settled, tally, watchSocket } from "./attempts.mjs";
 
 const name = "tournaments/registrations:registerSelf";
 let executions = 0;
@@ -118,6 +119,68 @@ test("following skips earlier entries and stops once every request is settled", 
     [
       ["a", true],
       ["a", false],
+    ],
+  );
+});
+
+test("following waits for the commit after a resend", async () => {
+  const pages = log([[], [conflict("a", 0, false)], [run("a")]]);
+  const tail = await follow(async (cursor, signal) => {
+    if (cursor === 2) await new Promise((resolve) => setTimeout(resolve, 60));
+    return pages(cursor, signal);
+  });
+  const entries = await tail.finish((seen) => settled(tally(seen, name), 1, 0));
+  assert.equal(tally(entries, name).committed, 1);
+});
+
+test("an exhausted request settles only as a client failure", () => {
+  const lost = tally([conflict("a", 0, false)], name);
+  assert.equal(settled(lost, 1, 1), true);
+  assert.equal(settled(lost, 1, 0), false);
+  assert.equal(settled(tally([conflict("a", 0)], name), 1, 1), false);
+});
+
+test("every reconnect counts, with or without a reported conflict", async () => {
+  // The real client over a socket that closes once, then stays open.
+  async function reconnect(opens, code, reason) {
+    let sockets = 0;
+    const watch = watchSocket(
+      class {
+        constructor() {
+          const first = ++sockets === 1;
+          setTimeout(() => {
+            if (!first || opens) this.onopen?.({});
+            if (first) this.onclose?.({ code, reason });
+          }, 0);
+        }
+        send() {}
+        close() {
+          this.onclose?.({ code: 1000, reason: "" });
+        }
+      },
+    );
+    const client = new ConvexClient("http://127.0.0.1:1", {
+      ...watch.options,
+      logger: false,
+    });
+    const deadline = Date.now() + 10000;
+    while (sockets < 2 && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    const counts = watch.counts();
+    await client.close();
+    return counts;
+  }
+  const conflict = "OptimisticConcurrencyControlFailure";
+  assert.deepEqual(
+    await Promise.all([
+      reconnect(true, 1006, ""),
+      reconnect(false, 1006, ""),
+      reconnect(true, 1013, conflict),
+    ]),
+    [
+      { resent: 0, dropped: 1 },
+      { resent: 0, dropped: 1 },
+      { resent: 1, dropped: 0 },
     ],
   );
 });
