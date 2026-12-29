@@ -201,7 +201,7 @@ transfer or payout. It does not establish settlement or clear exceptions.
 
 Each check makes at most one SDK [charge lookup](https://docs.stripe.com/api/charges/retrieve)
 with `balance_transaction` expanded, using the existing platform key
-without a connected-account header. Stripe SDK 23.0.0 can retry a closed
+without a connected-account header. Stripe SDK 23.4.0 can retry a closed
 connection (`ECONNRESET` or `EPIPE`) once even with `maxNetworkRetries: 0`.
 Allow up to two GET attempts per check. The lookup covers the
 recorded charge on paid, refunded, partially refunded and disputed orders.

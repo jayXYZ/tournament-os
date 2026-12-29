@@ -448,13 +448,36 @@ These were local offline builds with synthetic fixtures. No release
 candidate was designated, and nothing was deployed or run on a device.
 Repeat the check on the release candidate.
 
+## Dependency refresh on 2026-12-29
+
+`pnpm check:performance` passed on `ae0e15334bcaac8c47c2a1501ad57db7f0151810`,
+which refreshes the dependencies and holds `radix-ui` at 1.4.3. It ran on
+macOS arm64 with Node 26.13.1 and pnpm 11.9.0. These assets have the least
+room, in raw bytes.
+
+| Asset                              |      Measured / limit | Remaining |
+| ---------------------------------- | --------------------: | --------: |
+| `/`                                |       34,752 / 35,000 |       248 |
+| Entry CSS                          |     193,843 / 195,000 |     1,157 |
+| `/admin/tournaments/demo/pairings` |     109,807 / 112,000 |     2,193 |
+| `/tournaments/demo`                |     217,784 / 220,000 |     2,216 |
+| Entry JS                           | 1,181,686 / 1,200,000 |    18,314 |
+| All client JS + CSS                | 2,655,875 / 2,700,000 |    44,125 |
+
+Before the rebase onto `fda4339f`, `radix-ui` 1.10.1 failed three limits.
+Entry JS reached 1,233,225 bytes, all client JS and CSS 2,709,857, and `/`
+35,096. Releases 1.6.7, 1.7.0 and 1.8.0 failed on `/` alone. The `~1.4.3`
+range in `apps/web/package.json` allows 1.4 patches but stops `pnpm update`
+from taking a newer minor. To take one, first free room on `/` or agree new
+limits. No limits changed.
+
 ## Maintaining the checks
 
 - Relative to the December 17 baseline, the ceilings allowed about 6%
   growth in entry JS and total client code, 12–19% in HTML, 3.5% in Hermes
   per platform and 6–7% in native assets. File ceilings catch extra
   requests even when bytes stay flat.
-- Check the [latest measurements](#main-after-175-on-2026-12-29) before
+- Check the [latest measurements](#dependency-refresh-on-2026-12-29) before
   adding dependencies or global styles. Entry CSS and the finder have the
   least room. Import styles used only by lazy views from their component, then
   confirm in the build output that they left the entry stylesheet.
