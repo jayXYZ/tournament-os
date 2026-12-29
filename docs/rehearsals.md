@@ -494,6 +494,36 @@ with earlier [facts](outbox.md) lack the new version counter.
   for controlled updates and player navigation. Repeat with assistive
   technology and real devices before relying on this workflow at an event.
 
+### Registration bursts
+
+Use the same loopback setup to measure registration without a tournament.
+Run one command at a time.
+
+```sh
+pnpm exec node scripts/field-size/registration.mjs 17 128 512 2048
+pnpm exec node scripts/field-size/registration.mjs 2048 --width 1
+pnpm exec node scripts/field-size/registration.mjs 2048 --accounts --stagger 50
+pnpm exec node scripts/field-size/registration.mjs 2048 --accounts --socket
+```
+
+- `--width` sets how many players submit together (1 to 16, default 8).
+  `--stagger` spaces them by up to 1,000 ms within each group.
+  `--accounts` creates every account first, as signing in does.
+  `--socket` gives each player a WebSocket client like the web app's. The
+  default sends one HTTP request each, as native registration does.
+- The [probe](../scripts/field-size/registration.mjs) reads the instance's
+  function log, so it also counts conflicts that Convex retried without
+  telling the client. A repeated line, a gap in a request's attempts or a
+  mismatch with the errors and disconnects clients saw fails the run.
+  Absorbed conflicts missing directly before a success would go unnoticed.
+- It checks the seat count, roster and confirmation events before retrying
+  anything. It then retries failures one at a time, matches each account to
+  its seat and races eight requests for one freed seat.
+- An exhausted conflict or any other socket reconnect always exits 1, even
+  when the client or the serial retry recovers. A failed roster check also
+  exits 1 and prints an error.
+- Compare with the [December 29 results](registration-bursts.md).
+
 ### Swiss recovery under roster changes
 
 Use one recovery flag per run. Only the bracket probe continues into

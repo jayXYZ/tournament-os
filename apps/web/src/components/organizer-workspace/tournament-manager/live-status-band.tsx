@@ -73,7 +73,7 @@ export function LiveStatusBand({
         <Link
           to="/admin/tournaments/$tournamentId/timer"
           params={{ tournamentId: publicCode }}
-          className="group -m-1 block rounded-md p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="group -m-1 block rounded-md p-1 focus-visible:focus-ring"
         >
           <span className="sr-only">Round timer: open timer controls. </span>
           {timer.phase === 'idle' ? (
@@ -158,7 +158,7 @@ export function LiveStatusBand({
             }}
           />
         </div>
-        <BandNote className={cn(attention && 'text-round-pairings')}>
+        <BandNote className={cn(attention && 'text-(--round-pairings-text)')}>
           {complete
             ? 'All tables reported.'
             : attention

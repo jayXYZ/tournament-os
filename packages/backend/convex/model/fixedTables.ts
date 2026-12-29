@@ -33,7 +33,7 @@ export function requireTableNumber(table: number) {
 export async function setStartingTable(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,
-  args: { table: number; expectedTable: number },
+  args: { table: number | null; expectedTable: number | null },
 ) {
   requireCompetition(tournament);
   if (
@@ -41,14 +41,14 @@ export async function setStartingTable(
     tournament.lifecycle === "cancelled"
   )
     throw userError("The event has ended. Table settings are locked.");
-  if ((tournament.startingTable ?? 1) !== args.expectedTable)
+  if ((tournament.startingTable ?? null) !== args.expectedTable)
     throw userError(
       "The starting table changed. Review the current number and try again.",
     );
-  requireTableNumber(args.table);
+  if (args.table !== null) requireTableNumber(args.table);
   if (args.table === args.expectedTable) return;
   await ctx.db.patch("tournaments", tournament._id, {
-    startingTable: args.table,
+    startingTable: args.table ?? undefined,
     updatedAt: Date.now(),
   });
 }

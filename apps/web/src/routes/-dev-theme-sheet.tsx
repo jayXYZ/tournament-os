@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import { useEffect } from 'react'
 import type { ComponentProps } from 'react'
-import type { ColumnDef } from '@tanstack/react-table'
+import type { DataTableColumnDef } from '@/components/ui/data-table'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -297,7 +297,7 @@ const statusBadge: Record<
   completed: 'outline',
 }
 
-const eventColumns: Array<ColumnDef<EventRow>> = [
+const eventColumns: Array<DataTableColumnDef<EventRow>> = [
   {
     accessorKey: 'name',
     header: ({ column }) => (

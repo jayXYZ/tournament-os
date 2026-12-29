@@ -100,6 +100,140 @@ remain unverified. A5 was not repeated.
 directory. The ports were free afterward and no `.field-` directory
 remained. Sampled disk use peaked at 19,868 KiB per run.
 
+## Milestone 2 on merged main through #175, 2026-12-29
+
+**Passed locally on the first run.** Web, backend and the unchanged
+[runner](../scripts/pilot/run.mjs) were all at
+`242273298f741f18e0bcd9500a0981e80a8ef4f7`, the tip of `main` after #174
+and #175. The run covers the software steps of the
+[Milestone 2 scenario](rehearsals.md#milestone-2-rehearsal). It is local
+evidence only and does not cover the hosted build or pilot equipment.
+
+I followed the [local procedure](rehearsals.md#combined-local-rehearsal)
+on macOS 27.2.1 arm64 with Node 24.24.0, pnpm 11.9.0, Playwright 1.62.1,
+headless Chromium 151.0.7922.34, Python 3.15.2 and Poppler 26.11.0.
+The machine defaults to Node 26, so I put pnpm's cached Node 24 first on
+`PATH` for the rehearsal and checks. Both `node -v` and `pnpm exec node -v`
+reported `v24.24.0`. Convex `precompiled-2026-12-17-eff3605` listened on
+loopback ports 49721 and 49722. Playwright served the web bundle in memory
+on origin 49723. Owner, Admin, Staff A, Staff B, sibling-only staff and
+two players had separate synthetic identities. The other entrants were
+guests. Staff B also played. No hosted data, provider or live deployment
+was involved.
+
+### Standard event `V4WH89`
+
+- **Held and released data.** Player View, match history, the public
+  results query and the refused staff board exposed no held seats before
+  or after the table swap and late admission. Both held table PDFs matched
+  the draw. Late entry 17 took a 0–2 loss for the missed round and no
+  match points. On release, acknowledgment took 37.1 ms, the live assignment
+  82.0 ms and the visible title 87.2 ms. One local reading does not
+  settle #124.
+- **Staff tools.** The five-minute extension reached Overview and Player
+  View without a score or conduct entry. The warning left scores open.
+  Completion waited for the flagged table's missing score. Correcting the
+  no-show to 1–2 kept entry 16 dropped.
+- **Revocation.** The fixture deleted Staff B's membership while private
+  history and a DQ confirmation were open. Both windows cleared without
+  a reload. Direct links, history reads and three stale submissions failed.
+  Scores, roster and conduct counts did not change. Staff B kept their
+  player seat and their role in the second organization. Staff from that
+  organization alone could not read the case.
+- **Rewinds and correction.** Two rewinds restored round one exactly and
+  left no stale table flags. The first allowed the table 1 correction from
+  0–2 to 2–0. During the odd draw discarded by the second, the disconnected
+  spectator page caught up on reconnect. A reinstated entry 15 and late
+  entry 17 then both played. With round two generated, editing the completed
+  first round failed. Round two's first played result then blocked rewind.
+- **Adjudication.** Both players in the Swiss double loss stayed active.
+  The quarterfinal DQ removed entry 9 and advanced entry 1. The journal
+  held the decision and loss without the private ruling.
+- **Standings and print.** The Python calculation matched all 128 post-DQ
+  rows across eight rounds. Seven PDFs matched by text extraction. Final
+  Letter and A4 sheets and the public table agreed on all 16 ranks.
+  Every draw, retained score and final rank matched the
+  [18 December ledger](#draw-review-and-recovery). No Swiss pair repeated.
+
+### Four-player events, replay and cleanup
+
+The interrupted holds (`G6D3R5`) and reviews (`3ATQY2`) sent no stale
+commands with the round controls from #175. The forfeit and corrected
+no-show (`DFACVP`) and the cancelled then confirmed DQ (`BMS9QQ`) matched
+the journal, roster and placements.
+
+After teardown, a fresh instance (`1AKESK`) reproduced all 47 retained
+matches, including three byes, and all eight standings tables. The runner
+exited zero with both cleanup messages. Afterward I found no backend
+process, listener on the three ports, temporary project or scratch directory.
+
+No failure appeared, so no application or runner code changed.
+On the same revision, every stage of `pnpm check` passed with
+`VITEST_MAX_WORKERS=2` (2,901 workspace tests and 15 Node tests). I ran the
+static checks, backend tests and remaining tests as three parallel groups
+instead of one serial command. The backend and web suites listed in the
+[earlier record](#combined-local-rehearsal-through-148-2026-12-19) were included.
+
+**Still open.** API clients handled setup, scoring, progression and most
+other organizer actions in the main event, including the quarterfinal DQ.
+This run did not exercise the creation and settings forms from #175.
+Sign-in used local adapters. Standings released automatically. SSR, the
+Nitro build, crons, the live catalog, manual standings approval and CSV
+export were outside the run. The replay rebuilt competition results and
+did not restore a backup. The [release candidate rehearsal](../TODO.md#before-the-pilot)
+still needs hosted sign-in, deployed services, phones, assistive technology,
+venue connectivity, physical printing and a human rules call. The
+authenticated adjudication scenarios and native player results also stay open.
+
+## A5 on merged main, 2026-12-29
+
+The [timed outbox capture](outbox-capture-2026-12-29.md) passed on loopback at
+`023fccc85018536c479b078b0a0f760e8d83a23f` with backend code identical to `main`
+through #175. Synthetic data and capture only. No deployment or external
+delivery. The release deployment run is still open.
+
+## Web deck warnings between minute ticks, 2026-12-29
+
+This covers the web follow-up to #170 at `e7c084ac502d26f999fd611f4892cba3077c8c16`,
+on macOS arm64 with Node 24.24.0 and pnpm 11.9.0. All data was synthetic.
+
+The [clock tests](../apps/web/src/components/player-controller/decklist/catalog-timing.test.tsx)
+cover six screens. With those screens put back on the minute clock, 16 of
+the 17 tests fail, each on an outdated warning. The player editor, staff
+correction, review queue, free paste preview and table Companion check keep
+the old warning until the next minute tick when a release is exported and
+published within one minute, or reaches nine days. A release published long
+after its export never lagged, so expect this with a live feed only at nine
+days. The legality setting lags at nine days only. Before the fix, the
+editor's draft warning was also outdated with a paste open.
+
+All 17 pass at this commit. They use the fixture catalog, a simulated clock
+and a stand-in for the queries that runs the shared checker with the client's
+`now`. Warnings are unchanged 1 ms before nine days and updated 1 ms after.
+Player and staff drafts and an open paste survived with no write. Player
+submission stayed open until its own deadline. Five separate minute ticks
+added no query key. Each editor used three in all, for no release, the
+release and its expiry. [Core tests](../packages/tournament-core/src/deck-clock.test.ts)
+cover a browser clock behind the release, backward clock corrections on
+either side of a boundary, a short sleep and minutes with no timer.
+
+The parts of `pnpm check` ran in parallel with `VITEST_MAX_WORKERS=2` and
+passed 2,928 workspace tests (175 shared, 1,299 backend, 538 core, 244 native
+and 672 web) and 15 Node tests. `pnpm perf:web` stayed within every limit
+except entry CSS, at 196,122 of 195,000 bytes. That matches `main` at
+`24227329` and #181 covers it.
+
+A one-off script, not kept in the repository, drove Chromium 151.0.7922.34
+against local Convex `precompiled-2026-12-17-eff3605` on the real clock. It
+ran on the source committed as `7496a1e8`, before the clock correction
+and Companion loading fixes. The player draft, staff review and signed-out preview changed 15, 40 and 28 ms
+after expiry. They changed 58, 57 and 36 ms after a publish that began 10
+seconds into a minute. The server then refused the banned draft, the editor
+kept it and the saved list stayed at revision 1.
+
+No deployment, live card feed or physical device was involved. Repeat on
+the hosted build and on [physical phones](pilot-device-checks.md#player-workflow).
+
 ## Milestone 3 and A5 through #152, 2026-12-19
 
 The [Milestone 3 scenario](rehearsals.md#milestone-3-rehearsal) ran on
@@ -2589,6 +2723,123 @@ This run covers typed input on a simulator. Android, release builds, real
 QR capture, camera shutdown and re-arm, torch, haptics and payment return
 remain outside this check. See [the roadmap](../TODO.md) section 8.
 
+## Session link sign-in race, 2026-12-29
+
+This follows up the intermittent test sign-in failures in the
+[2026-11-04](#native-qr-scanner-on-the-ios-simulator-2026-11-04),
+[2026-11-08](#native-maestro-suite-after-the-third-review-round-2026-11-08)
+and [2026-12-18](#sign-in-investigation) records. Everything here ran in
+Node 24.24.0 on `24227329` with this change, against an in-memory Clerk API
+and native SDK. No device, Clerk instance or Convex deployment was used.
+
+### Reproduced
+
+Clerk's native SDK keeps its own client and has JS fetch the client again
+when it changes. Holding one of those responses until after the link's
+`setActive` gave these results every time:
+
+- **`@clerk/expo` 3.4.6 with `clerk-js` 6.18.0**, the versions behind the
+  recorded failures. A fetch that began before the sign-out logged
+  "[ClerkProvider] Failed to sync native client state: No session was found
+  with id …", naming the ended session. React's `useAuth` still reported the
+  new session, but Clerk had no active session and `getToken` returned null.
+  Convex can't verify a viewer without a token, which is home's "We couldn't
+  verify your account". This used a throwaway script.
+- **`@clerk/expo` 4.18.11 with `clerk-js` 6.50.6**, the current versions. The
+  2026-11 path is closed: Clerk now discards a fetch that began before the
+  sign-out. A fetch that begins after the sign-out and is answered before the
+  ticket is redeemed still gets through. JS drops to signed out and stays
+  there while the server keeps the new session, because Clerk sees no change
+  to pass on to the native SDK. When someone is signed in, Maestro opens a
+  separate sign-out link first. That avoids the race only if JS begins the
+  resulting fetch before the sign-in link's own sign-out. When the native SDK
+  reports the change later than that, the old link code loses the session in
+  this order too.
+- **Overlapping links**, on current versions. A sign-out that reached Clerk
+  after a second link had signed in ended the new session too.
+
+### Inferred
+
+The first result matches the toast and the unverified home in the records.
+No trace from those runs shows the order of requests, so this is the likely
+cause, not a confirmed one. The signed-out home under the same toast was not
+reproduced on 3.4.6. How often the current race happens on a device is
+unknown. The Maestro wait that could match the previous session's home was
+closed in #125 and is a separate problem.
+
+### Change
+
+- Session links run one at a time. Each fetches the client and signs out until
+  the server says no session is left, because `clerk.signOut` does nothing
+  while a stale response has left the client with no sessions. A session the
+  server has already ended is dropped locally.
+- Clerk writes the responses to its own requests into the client the link
+  reads, so an older one can replace the link's answer before it is read. An
+  answer therefore only counts when that client shows the same sessions after
+  two requests in a row. If the server ends the session between those requests
+  and an older response replaces the second answer, the app keeps the ended
+  session until Clerk's next native update.
+- After a link finishes, it keeps the app on what the link asked for: its
+  session, or none after a sign-out. If a late response activates a session a
+  link ended, or drops the link's own, the link corrects it. It restores its
+  own session only if the server still lists it, then checks again in case the
+  session ended meanwhile. A sign-in also checks before it finishes. If the
+  ticket fails, the app stays signed out.
+- Any other session counts as a sign-in from elsewhere only if the server lists
+  it. Each link also remembers the sessions it saw, so a late response can't
+  pass one off as new after it has ended.
+- A sign-out, a sign-in from elsewhere or a failed check ends the watch. A
+  failed check drops the link's session and any session the check activated.
+- A check that is running when someone signs in elsewhere asks Clerk again and
+  follows that session. Its older answer also empties Clerk's list of
+  sessions, and the app's own "Sign out" does nothing for a session that isn't
+  listed. So the check puts the active session back on the list.
+- The sign-in screen closes when the server confirms the new session, so home
+  is not shown early. If Convex refuses the active session, the screen says so
+  and offers "Try again" and "Sign out". If Clerk drops the session during that
+  wait and the check fails, it shows the error. If the server has ended the
+  session, the screen closes to a signed-out home. While offline it keeps
+  checking.
+
+Clerk's own `signOut` and `setActive` can still overlap outside these links.
+That is how the SDK behaves in any build, and this doesn't change it.
+
+Clerk's reload asks for the client with `_include_client`. Whether the server
+then sends it twice was not checked. If it does, two cases that also need a
+sign-in elsewhere and a failed request still end wrong: the app can end signed
+out while that sign-in is valid, or on that session after it has ended.
+
+A session that no link has seen, such as one restored at launch, is kept if a
+late response activates it and the check on it then fails. Without the server's
+answer it can't be told from a new sign-in.
+
+If someone signs in elsewhere after the ticket is redeemed but before Clerk
+activates its session, the link fails and the app can stay signed out while the
+new session is valid. The old link code does the same.
+
+If Clerk has loaded a sign-in made elsewhere but not announced it when a link's
+last request before signing out is answered, the link misses it. A sign-out
+link then leaves that session on the server, and a sign-in link fails. Maestro
+never signs in from two places at once.
+
+Release builds still redirect both links home before any of this runs.
+AuthView sign-in, token selection and the Convex handshake are unchanged.
+AuthView doesn't sign out first, so it was not tested for this race.
+
+`apps/native/tests/session-link-clerk.test.tsx` runs the link against the
+installed Clerk packages. At least one test fails when any of these is removed:
+the queue, the fetch before sign-out, its confirmation, the watch after a
+sign-in or a sign-out, its first or repeated check, the wait for a running
+check or the report of a failed one.
+`apps/native/tests/session-link.test.tsx` covers the screen and the release
+redirect.
+
+### Not covered
+
+The Maestro suite was not run. It creates Clerk users and seeds a shared
+development deployment. [The roadmap](../TODO.md) section 8 keeps the device
+runs open.
+
 ## F20b shared halls and table changes, isolated checks (2026-12-18)
 
 On `feat/pilot-manual-table-controls` at `f6774f1a510b160a4ef5ca3aa80f867a0371f852`,
@@ -3439,7 +3690,7 @@ Reopening the development link worked. Both traces showed
 The matching arm64 React Native library (build ID prefix `156a9f47`)
 mapped the call to `MountingCoordinator.cpp:103`, where Fabric asks a
 delegate whether to override the transaction. The cause and impact on a
-release build remain unknown.
+release build were unknown at the time.
 
 Maestro and the agent-device snapshot helper both need Android's UI
 automation service. Release the helper before starting Maestro. The
@@ -3470,12 +3721,14 @@ The final Android rerun (`88bee2cc`) passed `20-scan-permission` and
 available after relaunch. The runner confirmed two legal Standard
 revisions with enforcement on. All 23 Android flows passed across runs.
 Local `pnpm check` passed all 1,719 tests. The intermittent startup crash
-remains open.
+was open at the end of this run. Its [cause and fix](#android-startup-crash-root-cause-and-cold-starts-on-expo-58-2026-12-27)
+are recorded separately.
 
 ## Android fresh installs and scanner relaunches, 2026-12-18
 
 The earlier `mqt_v_js` SIGSEGV did not recur in three fresh installs and
-six cold relaunches after denial. **The crash remains open.** Metro
+six cold relaunches after denial. This run did not find the cause, which is
+[recorded separately](#android-startup-crash-root-cause-and-cold-starts-on-expo-58-2026-12-27). Metro
 served a copy of the app source through a fixture entry point with
 Clerk stubbed as signed out and Convex pointed at an unused local port.
 The scanner opened by deep link. This left the normal app entry point,
@@ -5232,3 +5485,147 @@ Local fixtures checked file inclusion and exclusion with both installed
 Sentry bundler plugins, Tailwind selector parsing and Terser output without
 embedded source text. The previous Sentry Router warning remained. No
 source maps were uploaded. Native binaries were not rebuilt in this pass.
+
+## Android startup crash, root cause and cold starts on Expo 58, 2026-12-27
+
+react-native-screens 4.26.2 caused the intermittent `mqt_v_js` SIGSEGV in
+the [Maestro record](#android-font-changes-and-maestro). `main` picked up
+the upstream fix when Expo 58 (#173, merged to `main` in #174) moved it to
+4.31.0, so no patch is carried here.
+
+### Cause, traced 2026-12-13 on Expo 56
+
+This investigation ran on the branch of #77, which was closed unmerged
+at `0a9b7c82`. It used the Pixel 8 emulator (Android 16, API 36, arm64).
+
+`ScreensModule.initialize()` runs on the JS thread, adds a lifecycle
+listener and calls `setupFabric()`. If the React context is already
+resumed, React Native also posts `onHostResume()` to the UI thread,
+which calls `setupFabric()` too. Both threads then reached
+`NativeProxy::nativeAddMutationsListener`, which checked and assigned
+`screenRemovalListener_` without a lock. One assignment could free the
+listener that the other thread was copying into Fabric's delegate list.
+The next mount called through the freed object in
+`MountingCoordinator::pullTransaction`.
+
+- Both tombstones from the original run showed a live control block for
+  `RNSScreenRemovalListener` paired with a pointer to a different, freed
+  allocation. Four crashes reproduced without instrumentation matched.
+- A build instrumented to hold both callers until they met logged calls
+  from the main thread and `mqt_v_js` on all 6 starts. One start
+  registered a mismatched pointer and crashed at the same frame.
+- Opening Metro from the development launcher with the camera denied
+  crashed 2 of 20 starts. Reinstalling before each launcher start crashed
+  0 of 12. Opening the Metro link at launch crashed 0 of 25.
+- The #77 flow caught the unpatched build in one of two runs.
+
+[Upstream #4413](https://github.com/software-mansion/react-native-screens/pull/4413)
+fixed this in 4.28.0 with an install lock and one process-lifetime
+listener. A backport of it to 4.26.2 passed 40 launcher starts and 12
+forced meetings without a crash.
+
+#77 also returned early if a resume arrived after the proxy was
+invalidated. Upstream has no such check in native code. A crash there was
+only reproduced in a standalone C++ simulation. In React Native 0.88.2,
+reload clears the instance and stops the JS thread before invalidating
+modules, and `setupFabric()` returns early once the instance is gone. A
+late install would have to stall between that check and the native call,
+so I judged it too unlikely to justify a patch.
+
+### Cold starts on 4.31.0
+
+I built an arm64 debug client from `24227329` with Expo 58.1.4, React
+Native 0.88.2 and JDK 17 (APK SHA-256 prefix `148c53a3f04ebd0a`). It ran
+signed out on the Android 16 emulator (`BE2A.250530.026.D1`) with Metro
+on port 8081. I ran Maestro directly, so nothing was seeded.
+
+The #77 version of the flow failed on its second start. Expo 58's launcher
+reopened the last bundle by itself and never showed the server list.
+`26-android-cold-start` now clears the app's data before each start.
+It then passed all ten starts in 2m 43s. Maestro recorded ten launcher
+checks, ten Metro links and twenty home checks. Android logged a new
+process for each start, and its crash buffer was empty.
+
+**Remaining risk.** At the old rate of about 1 crash in 10 starts, ten
+clean starts would happen by chance about 35% of the time. That rate came
+from the camera-denied loop, and the reinstall loop never crashed. The
+rate with cleared data is unknown, so this flow may be less sensitive.
+The upstream source is the stronger evidence. Release builds and physical
+hardware remain untested. The flow was not run against 4.26.2 after this
+change.
+
+## Dependency re-audit after #174 and #175, 2026-12-29
+
+This covers main at `242273298f741f18e0bcd9500a0981e80a8ef4f7` and the
+lockfile fix `464e524d63bc679a7b8908f892cdc06e4aab2be9` on
+`t3/re-audit-production-and-tooling`. No exceptions were applied.
+Every run used Node 24.24.0, pnpm 11.9.0 and the existing
+[checker](dependency-advisories.md). Each covered 1,610 locked versions.
+
+| Run (UTC)          | Where                                                                                 | Revision   | Critical | High | Moderate | Low | Exit |
+| ------------------ | ------------------------------------------------------------------------------------- | ---------- | -------: | ---: | -------: | --: | ---: |
+| 21 December, 19:52 | Hosted, [scheduled](https://github.com/jayXYZ/tournament-os/actions/runs/50885204080) | `ae3f389e` |        0 |    0 |        0 |   0 |    0 |
+| 28 December, 20:57 | Hosted, [scheduled](https://github.com/jayXYZ/tournament-os/actions/runs/52384008389) | `24227329` |        0 |    1 |        0 |   2 |    1 |
+| 29 December, 05:08 | Local                                                                                 | `24227329` |        0 |    3 |        2 |   3 |    1 |
+| 29 December, 05:09 | Local, fixed lockfile                                                                 | `464e524d` |        0 |    0 |        0 |   0 |    0 |
+
+The first three runs read the same lockfile (Git blob `3ae2efa5`), which
+#175 did not change. The registry's answers changed. All seven `node-forge`
+notices entered GitHub's database on 28 December, four of them after that
+day's run. New notices can take time to reach the audit. GitHub reviewed the `parse5`
+notice 22 minutes before the 21 December run, which did not report it.
+The fixed lockfile is blob `1a7ccf73`. A
+[manual hosted run](https://github.com/jayXYZ/tournament-os/actions/runs/52455448123)
+on it was still queued when this was written.
+
+### Findings and fix
+
+- **`parse5` 8.0.1, dev-only.** [GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84)
+  lets two consecutive low surrogates crash the parser. It arrives through
+  `jsdom`, which only the test suites use. Updated to 8.1.1, which
+  requires `entities` 9.0.0 (previously 8.1.0).
+- **`node-forge` 1.4.5, labelled production.** The highs are
+  [GHSA-9qhm-wq3j-j774](https://github.com/advisories/GHSA-9qhm-wq3j-j774) in
+  `forge.http` host checks and [GHSA-q5xr-2c22-5qfr](https://github.com/advisories/GHSA-q5xr-2c22-5qfr)
+  in base64 and PEM decoding. Two moderate and three low notices cover the
+  same release. The only paths are Expo CLI and its code-signing package,
+  which run on developer and build machines. Neither calls `forge.http`.
+  The decoding flaw lets an altered certificate keep a valid signature.
+  Neither calls `verifyCertificateChain()`, the main path in the notice.
+  The code-signing package does call `certificate.verify()` on
+  certificates that can come from PEM, so avoid untrusted ones on
+  1.4.5. Updated to 1.5.0, which fixes all seven.
+- **Follow-up for `node-forge` 1.6.0.** The maintainers list three moderate
+  notices that still affect 1.5.0, in [RSA-KEM](https://github.com/digitalbazaar/forge/security/advisories/GHSA-pfg3-2pqj-6j84),
+  [Ed25519](https://github.com/digitalbazaar/forge/security/advisories/GHSA-v3vf-h8hh-9hjq)
+  and [TLS sessions](https://github.com/digitalbazaar/forge/security/advisories/GHSA-77vm-jqgc-x9wh).
+  The audit did not report them yet. Neither Expo package calls those APIs.
+  Release 1.6.0 fixes them but was under pnpm's one-day minimum age.
+
+The parents already accept these versions, so no manifest, override or
+fingerprint changed. The lockfile diff touches only these three packages.
+`pnpm update` also moved Babel and Node type packages, so I edited the
+entries with the registry's integrity hashes. `pnpm install --lockfile-only`
+left the result unchanged and a frozen install passed.
+
+### Local checks on the fixed lockfile
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed at `57e13355`, which only adds
+  documentation. It ran 2,901 Vitest tests and 15 Node tests.
+- A local fixture generated an Expo signing certificate, reloaded it from
+  PEM, signed a buffer and verified it with Node's crypto. It also issued
+  a certificate from a CSR and refused a mismatched key. The same fixture
+  parsed consecutive low surrogates with `parse5` and `jsdom`.
+- `pnpm perf:native` exported both platforms within budget, with Hermes
+  bundles of 9,018,693 bytes on iOS and 9,105,681 on Android.
+- `pnpm perf:web` built the app, then **failed** its entry CSS budget at
+  196,122 bytes against 195,000. The [hosted run on main](https://github.com/jayXYZ/tournament-os/actions/runs/52114219953)
+  failed at the same size after #175, before this fix. The budget is
+  unchanged here. All seven SSR routes passed in a temporary copy of the
+  script with a higher CSS limit.
+
+`expo install --check` asks for five newer Expo patches, already tracked in
+[#178](https://github.com/jayXYZ/tournament-os/issues/178). They are not
+part of this fix. No native binary, signing service or deployment was tested.
+The weekly job has not yet passed on main with the new lockfile. This audit
+is not a release approval.
