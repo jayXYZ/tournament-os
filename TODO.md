@@ -420,10 +420,14 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
 - [ ] Reset any pre-production database with older F13 delivery rows before
       deploying F16 (#81). Reseed or resubmit older decklists with the card
       catalog available so F14 can record recognized cards and list codes (#80).
-- [ ] [Rehearse a held round, release, retry and rewind](docs/rehearsals.md#milestone-3-rehearsal)
-      on one merged build. Check recipients, duplicate suppression, stale links
-      and when results and lists appear. Record capture and provider outcomes
-      separately in [delivery status](docs/delivery-status.md).
+- [x] [Rehearse a held round, release, retry and rewind](docs/rehearsals.md#milestone-3-rehearsal)
+      with local capture on one merged build. Check recipients, duplicate
+      suppression, stale links and when results and lists appear.
+      [Passed locally](docs/delivery-status.md#milestone-3-local-capture-through-175-2026-12-29)
+      on `main` through #175.
+- [ ] Repeat that rehearsal on the hosted build with controlled inboxes and
+      physical devices. Record provider outcomes separately from capture in
+      [delivery status](docs/delivery-status.md).
 - [ ] Verify [invitation email](docs/invitation-email.md#rehearsal) with both
       Clerk token paths, account switching, a controlled inbox, signed receipts
       and bounce suppression. Check [native push](docs/environment.md#native-push-f16)

@@ -340,6 +340,24 @@ It uses synthetic accounts, an offline catalog and a fake clock. It
 steps through the outbox by hand. Check screens, actual scheduler
 timing and provider delivery separately.
 
+Then run the [local rehearsal](../scripts/outbox/rehearse.mjs). It plays
+the same event on a disposable loopback backend with the ordinary
+scheduler, signed test accounts and live Chromium pages, and captures all
+mail and push. A second event covers a lost response, an operator retry
+and cancelling a later held round. It takes under a minute. It needs
+Playwright Chromium, Poppler `pdftotext`, two free consecutive ports and
+a local Convex binary.
+
+```sh
+git rev-parse HEAD
+export FIELD_BACKEND="$HOME/.cache/convex/binaries/precompiled-2026-12-17-eff3605/convex-local-backend"
+FIELD_PORT=49871 pnpm exec node scripts/outbox/rehearse.mjs
+```
+
+Require a zero exit status and the cleanup message. See the
+[latest record](delivery-status.md#milestone-3-local-capture-through-175-2026-12-29)
+for the expected output and what it leaves unverified.
+
 ### Set up one identified build
 
 - Record the revision, deployment, web build, iOS and Android builds, time
