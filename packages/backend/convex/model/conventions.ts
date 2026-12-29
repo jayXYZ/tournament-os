@@ -614,9 +614,13 @@ export async function resolveChildEventAdmission(
           : `This event requires a ${name} badge — register for the convention first`,
       );
     }
-    // "wrong_day" is only ever reported against a pass in hand.
+    // "wrong_day" is only ever reported against a pass in hand. A pass name
+    // can identify its convention, so a hidden parent's stays out too. There
+    // is no badge upgrade to point at (ADR 0004).
     throw userError(
-      `Your ${admission.ticketType!.name} does not cover this event's date — upgrade your ${name ?? "convention"} badge first`,
+      name === null
+        ? "Your convention badge does not cover this event's date. Contact the organizer for help."
+        : `Your ${name} badge (${admission.ticketType!.name}) does not cover this event's date. Review the convention or contact the organizer.`,
     );
   }
   return { compedByBadge: admission.compsThisEvent };

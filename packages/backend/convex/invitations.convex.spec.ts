@@ -108,6 +108,7 @@ test("a link is address-bound, independent of shared rotation, and confers no se
     read,
     deliveries,
   } = await fixture();
+  vi.setSystemTime(Date.now() + 1000);
   const { reference, revision, entry } = await send();
   await expect(send()).rejects.toThrow("Invitation pending");
   expect(await deliveries()).toHaveLength(1);
@@ -556,6 +557,7 @@ test.each(["revoke", "cancel"])(
       "View tournament: " + origin + "/invitation#" + reference,
     );
     expect(request.html).toContain("Private &lt;Cup&gt;");
+    vi.setSystemTime(Date.now() + 1000);
     await t.mutation(jobs.finish, { id, attempt: 1, response: "temporary" });
     if (action === "revoke") await owner.mutation(invites.revoke, revision);
     else await owner.mutation(lifecycle.cancelTournament, { tournamentId });
@@ -646,17 +648,20 @@ test("one pump leases a staff invitation and a pairing with independent retry sc
   expect(push).toMatchObject({ channel: "push", state: "leased" });
   const lease = { id: mail._id, attempt: 1 };
   expect(await t.mutation(jobs.begin, lease)).toMatchObject({ to: address });
+  vi.setSystemTime(Date.now() + 1000);
+  const mailRefusedAt = Date.now();
   await t.mutation(jobs.finish, {
     ...lease,
     response: "temporary",
     retryAfterMs: 5000,
   });
+  vi.setSystemTime(Date.now() + 1000);
   await t.action(jobs.dispatch, { id: push._id, attempt: 1 });
   expect(await rows()).toMatchObject([
     {
       state: "ready",
-      dueAt: Date.now() + 60000,
-      retryNotBefore: Date.now() + 5000,
+      dueAt: mailRefusedAt + 60000,
+      retryNotBefore: mailRefusedAt + 5000,
     },
     {
       state: "ready",
@@ -813,6 +818,7 @@ test("provider rate limit respects Retry-After and an ambiguous response parks",
   vi.mocked(fetch).mockResolvedValueOnce(
     new Response("", { status: 429, headers: { "retry-after": "120" } }),
   );
+  vi.setSystemTime(Date.now() + 1000);
   await t.action(jobs.dispatch, { id, attempt: 1 });
   expect(await deliveries()).toMatchObject([
     { state: "ready", dueAt: Date.now() + 120000 },

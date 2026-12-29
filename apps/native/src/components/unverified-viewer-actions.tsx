@@ -13,11 +13,15 @@ import { palette } from "@/lib/palette";
 // token the server refuses.
 export function UnverifiedViewerActions({
   style,
+  onSignOut,
 }: {
   style?: StyleProp<ViewStyle>;
+  // Replaces Clerk's own sign-out (the dev session link has its own).
+  onSignOut?: () => Promise<unknown>;
 }) {
   const { retry } = usePlayerConnection();
-  const { signOut } = useClerk();
+  const clerk = useClerk();
+  const signOut = onSignOut ?? (() => clerk.signOut());
 
   return (
     <View style={[styles.row, style]}>

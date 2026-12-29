@@ -36,7 +36,7 @@ export function ConventionDangerZoneCard({
   return (
     <Card className="border-destructive/50">
       <CardHeader>
-        <CardTitle className="text-destructive">Danger zone</CardTitle>
+        <CardTitle className="text-red-11">Danger zone</CardTitle>
         <CardDescription>
           These actions affect attendees and cannot be undone.
         </CardDescription>

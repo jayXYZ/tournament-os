@@ -1503,7 +1503,7 @@ test.each(["close", "cancel"] as const)(
       owner.mutation(lifecycle.setStartingTable, {
         ...event,
         table: 101,
-        expectedTable: 1,
+        expectedTable: null,
       });
     await expect(setTable()).rejects.toThrow("registration only");
     await owner.mutation(lifecycle.publishTournament, event);
