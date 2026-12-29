@@ -516,7 +516,9 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
       for options and the decisions an organizer still needs to make.
       The [team proposal](docs/plans/features/team-competition.md) recommends
       three-player Team Sealed first and awaits organizer decisions.
-- [ ] Scope advanced convention operations independently (§4).
+- [ ] Scope advanced convention operations independently (§4). The
+      [advanced pass proposal](docs/plans/advanced-convention-passes.md)
+      covers multiple passes, upgrades and per-type refund deadlines only.
 
 Keep the [current correction and rewind rules](#1-result-and-adjudication-foundation)
 across formats unless a separate decision reopens them.
@@ -1140,6 +1142,7 @@ registration, the organizer convention workspace, and the public landing page.
   - [ ] Guest badge enrollment
   - [ ] Multiple passes per participant, pass upgrades, and per-type refund
         deadlines, if needed; the current model allows one badge per participant
+        ([proposal](docs/plans/advanced-convention-passes.md))
 - [x] A8 · Preserve non-test conventions with any badge or order, including
       cancelled badges. Cover free and settled paid badges, a detached child
       and organizer journal access (#91).
