@@ -16,7 +16,6 @@ import {
   rowPaginationFeature,
   rowSortingFeature,
   sortFn_alphanumeric,
-  sortFn_text,
   tableFeatures,
   useTable,
 } from '@tanstack/react-table'
@@ -79,9 +78,10 @@ type ExpandingFeatures = { rowExpandingFeature: typeof rowExpandingFeature }
 // What every DataTable can do. TanStack only bundles, types and runs the
 // features listed here, and a column that names no filter or sort function
 // resolves one from its values, but only among those registered: text search,
-// its fallback for a table with no rows, and the two text sorts. Numbers use
-// the built-in basic sort. Register another before adding a column that needs
-// it (dates, say), or it is silently left unfiltered or sorted as basic.
+// its fallback for a table with no rows, and the text sort. Numbers use the
+// built-in basic sort. Register another before adding a column that needs it
+// (dates, say), or it is left unfiltered or sorted as basic, with a warning
+// only in development.
 const dataTableFeatures = tableFeatures({
   columnFilteringFeature,
   rowSortingFeature,
@@ -95,7 +95,11 @@ const dataTableFeatures = tableFeatures({
     includesString: filterFn_includesString,
     weakEquals: filterFn_weakEquals,
   },
-  sortFns: { alphanumeric: sortFn_alphanumeric, text: sortFn_text },
+  // TanStack picks `text` or `alphanumeric` by looking for digits in the first
+  // ten rows alone. Both names sort numbers naturally here (Player 2 before
+  // Player 10), so the order never depends on who is listed first. Text
+  // without digits sorts the same either way.
+  sortFns: { alphanumeric: sortFn_alphanumeric, text: sortFn_alphanumeric },
 })
 
 // TanStack's types for a DataTable, with its features filled in.

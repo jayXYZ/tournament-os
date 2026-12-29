@@ -346,7 +346,17 @@ test('live updates keep collapsed parents, row elements and one render per row',
     // The same elements moved, so focus, open menus and half-typed results
     // inside a row survive.
     const [grandPrixRow, modernRow, legacyRow, openRow] = before
-    expect(table.rows()).toEqual([openRow, grandPrixRow, modernRow, legacyRow])
+    const after = table.rows()
+    expect(after).toHaveLength(4)
+    // toBe, since toEqual accepts a new element with the same markup.
+    for (const [index, row] of [
+      openRow,
+      grandPrixRow,
+      modernRow,
+      legacyRow,
+    ].entries()) {
+      expect(after[index]).toBe(row)
+    }
     expect(nameRenders).toEqual([
       'open',
       'grand-prix',
@@ -435,6 +445,14 @@ test('a column that names no filter or sort matches and orders text naturally', 
     expect(names()).toHaveLength(5)
     await act(() => button('Clear').click())
     expect(names()).toHaveLength(13)
+
+    // The first ten rows hold no digits, and the numbers still sort naturally.
+    await render([
+      ...Array.from('abcdefghij', (letter) => ({ id: letter, name: letter })),
+      { id: 'p10', name: 'Player 10' },
+      { id: 'p2', name: 'Player 2' },
+    ])
+    expect(names().slice(0, 3)).toEqual(['Player 10', 'Player 2', 'j'])
   } finally {
     await act(() => root.unmount())
     container.remove()
