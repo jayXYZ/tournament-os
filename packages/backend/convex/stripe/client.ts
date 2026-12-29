@@ -28,11 +28,7 @@ export const STRIPE_API_VERSION =
 // Mirrors Stripe's recipient `stripe_transfers` capability status enum
 // (validators.ts stripeTransfersCapabilityStatusValidator stores it).
 export type TransfersCapabilityStatus =
-  | "pending"
-  | "active"
-  | "restricted"
-  | "rejected"
-  | "unsupported";
+  "pending" | "active" | "restricted" | "rejected" | "unsupported";
 
 export type StripeWebhookEvent = Stripe.Event;
 
@@ -40,11 +36,7 @@ export type StripeWebhookEvent = Stripe.Event;
 // the field as string | null; anything unrecognized reads as "pending" —
 // the safe reading, since the refund.updated webhook settles pending rows.
 export type StripeRefundStatus =
-  | "pending"
-  | "requires_action"
-  | "succeeded"
-  | "failed"
-  | "canceled";
+  "pending" | "requires_action" | "succeeded" | "failed" | "canceled";
 
 function refundStatusFromStripe(status: string | null): StripeRefundStatus {
   return status === "succeeded" ||

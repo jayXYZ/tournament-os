@@ -22,9 +22,7 @@ export type TournamentFormat = (typeof tournamentFormats)[number];
 export type TournamentCreationPhaseRoundMode = "dynamic" | "fixed";
 export type TournamentCreationPhaseType = "swiss" | "single_elimination";
 export type TournamentCreationPhaseCutoffKind =
-  | "none"
-  | "top_X_players"
-  | "X_points_or_more";
+  "none" | "top_X_players" | "X_points_or_more";
 
 export type TournamentCreationPhaseForm = {
   id: string;

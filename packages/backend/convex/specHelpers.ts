@@ -541,8 +541,7 @@ export async function cancelBadgeAsPlayer(
 }
 
 type PaymentEvent =
-  | { tournamentId: Id<"tournaments"> }
-  | { conventionId: Id<"conventions"> };
+  { tournamentId: Id<"tournaments"> } | { conventionId: Id<"conventions"> };
 
 // Read the return page as the payer, including the public event lookup.
 // A stored order alone doesn't prove that the page can display it.

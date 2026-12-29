@@ -83,27 +83,25 @@ export const listPublicTicketTypes = query({
     const now = args.now;
     const feeConfig = feeConfigFromEnv();
     const ticketTypes = await listTicketTypes(ctx, args.conventionId);
-    return ticketTypes.map(
-      (ticketType): Infer<typeof publicTicketType> => ({
-        ticketTypeId: ticketType._id,
-        name: ticketType.name,
-        description: ticketType.description ?? null,
-        priceCents: ticketType.priceCents,
-        // What the buyer pays with fees, from the same shared math the order
-        // writer snapshots — one listing subscription instead of a fee-preview
-        // query per row.
-        totalWithFeesCents: isPaidTicketType(ticketType)
-          ? computeOrderBreakdown(ticketType.priceCents, feeConfig).totalCents
-          : null,
-        sortOrder: ticketType.sortOrder,
-        admissionStartDate: ticketType.admissionStartDate ?? null,
-        admissionEndDate: ticketType.admissionEndDate ?? null,
-        saleStartDate: ticketType.saleStartDate ?? null,
-        saleEndDate: effectiveSaleEnd(ticketType, convention),
-        onSale: isTicketTypeOnSale(convention, ticketType, now),
-        soldOut: !hasTicketTypeCapacity(ticketType),
-      }),
-    );
+    return ticketTypes.map((ticketType): Infer<typeof publicTicketType> => ({
+      ticketTypeId: ticketType._id,
+      name: ticketType.name,
+      description: ticketType.description ?? null,
+      priceCents: ticketType.priceCents,
+      // What the buyer pays with fees, from the same shared math the order
+      // writer snapshots — one listing subscription instead of a fee-preview
+      // query per row.
+      totalWithFeesCents: isPaidTicketType(ticketType)
+        ? computeOrderBreakdown(ticketType.priceCents, feeConfig).totalCents
+        : null,
+      sortOrder: ticketType.sortOrder,
+      admissionStartDate: ticketType.admissionStartDate ?? null,
+      admissionEndDate: ticketType.admissionEndDate ?? null,
+      saleStartDate: ticketType.saleStartDate ?? null,
+      saleEndDate: effectiveSaleEnd(ticketType, convention),
+      onSale: isTicketTypeOnSale(convention, ticketType, now),
+      soldOut: !hasTicketTypeCapacity(ticketType),
+    }));
   },
 });
 

@@ -51,12 +51,10 @@ export type PaidEventRef =
 
 // Either kind of entry row an order can pay for.
 export type AnyEntryRegistration =
-  | Doc<"tournamentRegistrations">
-  | Doc<"conventionRegistrations">;
+  Doc<"tournamentRegistrations"> | Doc<"conventionRegistrations">;
 
 export type AnyEntryRegistrationId =
-  | Id<"tournamentRegistrations">
-  | Id<"conventionRegistrations">;
+  Id<"tournamentRegistrations"> | Id<"conventionRegistrations">;
 
 // The PaidEventRef collapsed to its id-only owner shape, for the money-row
 // stamps and the owner-indexed query adapters (model/paidEventOwner.ts).

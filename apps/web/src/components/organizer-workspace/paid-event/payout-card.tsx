@@ -211,8 +211,7 @@ function RefundList({
 // Direct event links can belong to a different organization from the
 // sidebar selection. Subscribe to recovery data only for that event's managers.
 type PaymentEvent =
-  | { tournamentId: Id<'tournaments'> }
-  | { conventionId: Id<'conventions'> }
+  { tournamentId: Id<'tournaments'> } | { conventionId: Id<'conventions'> }
 
 export function EventPayout({
   organizationId,

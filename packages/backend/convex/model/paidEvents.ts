@@ -51,8 +51,7 @@ export async function registrationForOrder(
   ctx: QueryCtx,
   order: OwnedMoneyRow & {
     registrationId:
-      | Id<"tournamentRegistrations">
-      | Id<"conventionRegistrations">;
+      Id<"tournamentRegistrations"> | Id<"conventionRegistrations">;
   },
 ): Promise<PaidEntryRef | null> {
   const entry = parseMoneyRowEntry(order);

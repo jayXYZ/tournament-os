@@ -12,8 +12,7 @@ import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 export async function openSandbox() {
   const account = process.env.STRIPE_E2E_ACCOUNT_ID
   const organizationId = process.env.STRIPE_E2E_ORGANIZATION_ID as
-    | Id<'organizations'>
-    | undefined
+    Id<'organizations'> | undefined
   if (
     !account ||
     !/^acct_[a-zA-Z0-9]+$/.test(account) ||

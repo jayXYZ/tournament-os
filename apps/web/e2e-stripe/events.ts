@@ -109,8 +109,7 @@ export function state({ query }: Sandbox, event: EventFixture) {
     count: number
     order: Doc<'paymentOrders'>
     registration:
-      | Doc<'tournamentRegistrations'>
-      | Doc<'conventionRegistrations'>
+      Doc<'tournamentRegistrations'> | Doc<'conventionRegistrations'>
   }>(`
     const id = "${event.id}";
     const order = await ctx.db.query("paymentOrders")

@@ -16,10 +16,7 @@ export type AdvanceStep = Exclude<
   { kind: 'tournamentCompleted' } | { kind: 'tournamentCancelled' }
 >
 export type ActiveRoundStep =
-  | 'pairingsReady'
-  | 'timerReady'
-  | 'playing'
-  | 'readyToComplete'
+  'pairingsReady' | 'timerReady' | 'playing' | 'readyToComplete'
 
 export type ActiveRoundProgress = {
   roundId: Id<'tournamentRounds'>

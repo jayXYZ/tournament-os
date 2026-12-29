@@ -213,25 +213,23 @@ const standingColumns: Array<ColumnDef<StandingRow>> = [
       { id: 'gw', title: 'GW%', key: 'gameWinPct' },
       { id: 'ogw', title: 'OGW%', key: 'opponentGameWinPct' },
     ] as const
-  ).map(
-    ({ id, title, key }): ColumnDef<StandingRow> => ({
-      id,
-      accessorFn: (row) => row.standing[key],
-      header: ({ column }) => (
-        <DataTableColumnHeader
-          column={column}
-          title={title}
-          className="ml-auto"
-        />
-      ),
-      meta: { className: 'text-right' },
-      cell: ({ row }) => (
-        <span className="tabular-nums text-muted-foreground">
-          {formatPercent(row.original.standing[key])}
-        </span>
-      ),
-    }),
-  ),
+  ).map(({ id, title, key }): ColumnDef<StandingRow> => ({
+    id,
+    accessorFn: (row) => row.standing[key],
+    header: ({ column }) => (
+      <DataTableColumnHeader
+        column={column}
+        title={title}
+        className="ml-auto"
+      />
+    ),
+    meta: { className: 'text-right' },
+    cell: ({ row }) => (
+      <span className="tabular-nums text-muted-foreground">
+        {formatPercent(row.original.standing[key])}
+      </span>
+    ),
+  })),
 ]
 
 // TanStack's filtered model keeps the original rank order before sorting

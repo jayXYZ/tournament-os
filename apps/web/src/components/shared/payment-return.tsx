@@ -93,8 +93,7 @@ export function cancelOutcomeNote(
 
 type CancellationProps = {
   order:
-    | FunctionReturnType<typeof api.payments.queries.getMyEntryOrder>
-    | undefined
+    FunctionReturnType<typeof api.payments.queries.getMyEntryOrder> | undefined
   pending: boolean
   onCancel: (
     expectedCancellation: FunctionArgs<

@@ -22,12 +22,7 @@ type Connection = {
   scope: string | null;
   subject: string | null;
   status:
-    | "connecting"
-    | "offline"
-    | "checking"
-    | "unverified"
-    | "failed"
-    | "live";
+    "connecting" | "offline" | "checking" | "unverified" | "failed" | "live";
   retry: () => void;
 };
 const PlayerConnection = createContext<Connection | null>(null);

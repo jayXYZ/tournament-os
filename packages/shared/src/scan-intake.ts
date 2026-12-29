@@ -38,9 +38,7 @@ export const initialScanState: ScanState = { locked: false, recentReads: [] };
 export type ScanInput = { source: "camera" | "typed"; text: string };
 
 export type ScanOutcome =
-  | { kind: "open"; link: AppLink }
-  | { kind: "notOurs" }
-  | { kind: "ignored" };
+  { kind: "open"; link: AppLink } | { kind: "notOurs" } | { kind: "ignored" };
 
 export function scanIntake(
   state: ScanState,
