@@ -61,10 +61,10 @@ was involved.
   organization alone could not read the case.
 - **Rewinds and correction.** Two rewinds restored round one exactly and
   left no stale table flags. The first allowed the table 1 correction from
-  0–2 to 2–0. After the second, a reinstated entry 15 and late entry 17
-  both played. Generating round two blocked the round-one edit. Its first
-  played result then blocked rewind. The disconnected spectator page
-  caught up on reconnect.
+  0–2 to 2–0. During the odd draw discarded by the second, the disconnected
+  spectator page caught up on reconnect. A reinstated entry 15 and late
+  entry 17 then both played. With round two generated, editing the completed
+  first round failed. Round two's first played result then blocked rewind.
 - **Adjudication.** Both players in the Swiss double loss stayed active.
   The quarterfinal DQ removed entry 9 and advanced entry 1. The journal
   held the decision and loss without the private ruling.
