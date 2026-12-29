@@ -93,15 +93,15 @@ static checks, backend tests and remaining tests as three parallel groups
 instead of one serial command. The backend and web suites listed in the
 [earlier record](#combined-local-rehearsal-through-148-2026-12-19) were included.
 
-**Still open.** API clients handled setup, scoring and progression in the
-main event, so this run did not exercise the creation and settings forms
-from #175. Sign-in used local adapters. Standings released automatically.
+**Still open.** API clients handled setup, scoring, progression and most
+other organizer actions in the main event, including the quarterfinal DQ.
+This run did not exercise the creation and settings forms from #175. Sign-in used local adapters. Standings released automatically.
 SSR, the Nitro build, crons, the live catalog, manual standings approval
 and CSV export were outside the run. The replay rebuilt competition
 results and did not restore a backup. The
 [release candidate rehearsal](../TODO.md#before-the-pilot) still needs
-hosted sign-in, deployed services, phones, venue connectivity, physical
-printing and a human rules call. The authenticated adjudication scenarios
+hosted sign-in, deployed services, phones, assistive technology, venue
+connectivity, physical printing and a human rules call. The authenticated adjudication scenarios
 and native player results also stay open.
 
 ## Milestone 3 and A5 through #152, 2026-12-19

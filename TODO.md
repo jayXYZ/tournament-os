@@ -399,8 +399,9 @@ passed at `24227329` on 2026-12-29. Hosted and device checks remain open.
       with Owner, Admin, two Staff accounts and separate players. Test live
       access revocation, compare held printouts and final standings, and
       record the build and outcome in [delivery status](docs/delivery-status.md#milestone-2-on-merged-main-through-175-2026-12-29).
-      This passed locally at `24227329` with synthetic accounts. The hosted
-      repeat stays open under [Before the pilot](#before-the-pilot).
+      This passed locally at `24227329` with synthetic accounts and PDF
+      text checks. The hosted repeat and physical printing stay open under
+      [Before the pilot](#before-the-pilot).
 - [ ] Run the authenticated adjudication scenarios (§0) and check the new
       player results on iOS and Android (§8).
 - [ ] Confirm who can see [private conduct history](docs/audit-policy.md#private-conduct-history)
