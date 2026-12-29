@@ -6,9 +6,18 @@ import type { ExhaustiveDataCollection } from '@sentry/tanstackstart-react'
 export const dataCollection = {
   userInfo: false,
   cookies: false,
-  // Sentry's v10 filter for client addresses, plus the previous page's URL.
+  // Sentry's v10 filter for client addresses, plus Vercel's x-vercel-proxied-for
+  // and the previous page's URL.
   httpHeaders: {
-    deny: ['forwarded', '-ip', 'remote-', 'via', '-user', 'referer'],
+    deny: [
+      'forwarded',
+      '-ip',
+      'remote-',
+      'via',
+      '-user',
+      'proxied-for',
+      'referer',
+    ],
   },
   httpBodies: [],
   // False also drops URL fragments.

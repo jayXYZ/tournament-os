@@ -16,6 +16,7 @@ const privateRequest = {
       referer: 'http://localhost/staff/referer-value',
       'x-forwarded-for': '203.0.113.7',
       'x-real-ip': '203.0.113.8',
+      'x-vercel-proxied-for': '203.0.113.9',
     },
   },
 }
