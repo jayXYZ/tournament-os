@@ -292,6 +292,7 @@ test("a batch wakes once for suppressions and once per distinct retry time", asy
     id: d._id,
     attempt: d.attempt,
   }));
+  vi.setSystemTime(Date.now() + 1000);
   await t.action(jobs.dispatchPush, { leases });
   const now = Date.now();
   // One immediate wake for the two suppressions, one for the four finishes.
@@ -514,6 +515,7 @@ test("capture records one adjusted deadline, never a reminder after a report or 
   const matches = await organizer.query(rounds.listRoundPairings, { roundId });
   const matchId = matches[0].match._id;
   const other = matches[1];
+  vi.setSystemTime(Date.now() + 1000);
   await organizer.mutation(timer.startTimer, {
     tournamentId,
     durationMs: 60_000,
@@ -523,12 +525,14 @@ test("capture records one adjusted deadline, never a reminder after a report or 
     minutes: 5,
     reason: "private",
   });
+  vi.setSystemTime(Date.now() + 1000);
   await organizer.mutation(timer.pauseTimer, { tournamentId });
   vi.setSystemTime(Date.now() + 60_000);
   await t.mutation(jobs.checkDeadline, { matchId });
   expect((await events()).some((e) => e.fact.kind === "reminder_due")).toBe(
     false,
   );
+  vi.setSystemTime(Date.now() + 1000);
   await organizer.mutation(timer.resumeTimer, { tournamentId });
   await organizer.mutation(rounds.recordMatchResult, {
     matchId: other.match._id,
@@ -537,7 +541,9 @@ test("capture records one adjusted deadline, never a reminder after a report or 
     playerOneGameWins: 2,
     playerTwoGameWins: 0,
   });
-  const deadline = Date.now() + 360_000;
+  // The minute and the five-minute grant, less the second that ran before
+  // the pause.
+  const deadline = Date.now() + 360_000 - 1000;
   vi.setSystemTime(deadline - 1);
   await t.mutation(jobs.checkDeadline, { matchId });
   expect((await events()).some((e) => e.fact.kind === "reminder_due")).toBe(

@@ -168,6 +168,7 @@ export const createTestTournament = mutation({
         tournament,
         phase,
         registrations: await activeRegistrations(ctx, tournamentId),
+        startingTable: 1,
       });
     }
 

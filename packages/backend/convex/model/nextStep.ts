@@ -5,6 +5,7 @@ import { attendanceRefusal } from "./attendance";
 import { playerMeetingPending } from "./phases";
 import { playersAwaitingDetailsReason } from "./registrations";
 import { allSeatWinnersDeparted } from "./singleElimination";
+import { NO_AUTOMATIC_TABLE } from "./startingTable";
 import { isPairingsVisibleToPlayers } from "./tournaments";
 import type { ProgressionActions, ProgressionFacts } from "./progression";
 
@@ -93,6 +94,7 @@ export function pairingsNextStep(
         phase._id,
         registrationCount,
         facts.playersAwaitingDetails?.length ?? 0,
+        facts.nextStartingTable,
       );
     }
     return {
@@ -190,6 +192,7 @@ export function pairingsNextStep(
         nextPhase._id,
         facts.activeRegistrations?.length ?? 0,
         facts.playersAwaitingDetails?.length ?? 0,
+        facts.nextStartingTable,
       );
     }
     return {
@@ -202,11 +205,13 @@ export function pairingsNextStep(
 }
 
 // Same gates startPlayerMeeting (model/progression.ts) enforces: a pool of
-// at least two, none of them still awaiting player details.
+// at least two, none of them still awaiting player details, and tables free to
+// seat them.
 function startPlayerMeetingStep(
   phaseId: Id<"tournamentPhases">,
   registrationCount: number,
   awaitingDetailsCount: number,
+  startingTable: number | null,
 ): PairingsNextStep {
   if (registrationCount < 2) {
     return {
@@ -221,6 +226,14 @@ function startPlayerMeetingStep(
       kind: "startPlayerMeeting",
       ready: false,
       reason: playersAwaitingDetailsReason(awaitingDetailsCount),
+      phaseId,
+    };
+  }
+  if (startingTable === null) {
+    return {
+      kind: "startPlayerMeeting",
+      ready: false,
+      reason: NO_AUTOMATIC_TABLE,
       phaseId,
     };
   }

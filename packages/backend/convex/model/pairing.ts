@@ -10,6 +10,7 @@ import {
   hasCumulativeTotals,
   standingsInRankOrder,
 } from "./standings";
+import { numbersAutomatically } from "./startingTable";
 
 export type PairingOptions = {
   // Stored tournament seed driving the within-bracket shuffle.
@@ -127,6 +128,7 @@ export async function createSingleEliminationRoundWithPairings(
     phase: Doc<"tournamentPhases">;
     roundNumber: number;
     roundName: string;
+    startingTable: number;
     pairings: Pairing[];
   },
 ) {
@@ -139,13 +141,14 @@ export async function createSingleEliminationRoundWithPairings(
     tournamentPhaseId: args.phase._id,
     roundNumber: args.roundNumber,
     roundName: args.roundName,
-    startingTable: args.tournament.startingTable,
+    startingTable: args.startingTable,
+    automaticTables: numbersAutomatically(args.tournament),
     roundStatus: "in_progress",
     pairingsPublishedAt: args.tournament.autoPublishPairings ? now : undefined,
     updatedAt: now,
   });
 
-  const tables = planTables(args.pairings, args.tournament.startingTable);
+  const tables = planTables(args.pairings, args.startingTable);
   for (const [seatIndex, pairing] of args.pairings.entries()) {
     if (pairing.isBye || !pairing.playerTwo) {
       await materializeAwardedByeMatch(ctx, {
@@ -229,6 +232,7 @@ export async function createRoundWithPairings(
     // Global across the tournament (Magic-style): a later phase continues
     // the numbering.
     roundNumber: number;
+    startingTable: number;
     registrations: Doc<"tournamentRegistrations">[];
     previousRoundId?: Id<"tournamentRounds">;
   },
@@ -251,9 +255,9 @@ export async function createRoundWithPairings(
     roundNumber: args.roundNumber,
     roundName: `Round ${args.roundNumber}`,
     nextManualTable:
-      Math.floor(args.registrations.length / 2) +
-      (args.tournament.startingTable ?? 1),
-    startingTable: args.tournament.startingTable,
+      Math.floor(args.registrations.length / 2) + args.startingTable,
+    startingTable: args.startingTable,
+    automaticTables: numbersAutomatically(args.tournament),
     roundStatus: "in_progress",
     pairingsPublishedAt: args.tournament.autoPublishPairings ? now : undefined,
     updatedAt: now,
@@ -269,7 +273,7 @@ export async function createRoundWithPairings(
     powerPairFinalRound: args.phase.powerPairFinalRound ?? true,
   });
 
-  const tables = planTables(pairings, args.tournament.startingTable);
+  const tables = planTables(pairings, args.startingTable);
   for (const [seatIndex, pairing] of pairings.entries()) {
     if (pairing.isBye) {
       await materializeAwardedByeMatch(ctx, {

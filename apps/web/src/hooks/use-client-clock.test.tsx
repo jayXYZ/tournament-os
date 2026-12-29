@@ -3,8 +3,15 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { useClientClock } from './use-client-clock'
+import { useClientClock, useDeckClock } from './use-client-clock'
+import type * as Convex from 'convex/react'
 import type { Root } from 'react-dom/client'
+
+const query = vi.hoisted(() => vi.fn())
+vi.mock('convex/react', async (original) => ({
+  ...(await original<typeof Convex>()),
+  useQuery: query,
+}))
 
 // The rounding and boundary scheduling are pinned in @paper-pairings/core
 // (client-clock.test.ts); this covers only the browser wake source.
@@ -82,3 +89,22 @@ test('ignores a visibility change that hides the tab', () => {
   })
   expect(latest).toBe(BOUNDARY)
 })
+
+test.each(['focus', 'visibilitychange'])(
+  'the deck clock catches a release passed during a short sleep on %s',
+  (event) => {
+    const release = T0 + 10_000
+    query.mockReturnValue({ updatedAt: release })
+    function DeckProbe() {
+      latest = useDeckClock()
+      return null
+    }
+    act(() => root.render(<DeckProbe />))
+    stallFor(15_000)
+    expect(latest).toBe(BOUNDARY)
+    act(() => {
+      ;(event === 'focus' ? window : document).dispatchEvent(new Event(event))
+    })
+    expect(latest).toBe(release)
+  },
+)
