@@ -203,12 +203,16 @@ convention journal in the same mutation as the status change.
 
 Convention lifecycle (`publishConvention`, `completeConvention`,
 `cancelConvention`), the badge roster (`registerSelfForConvention`,
-`cancelMyBadge`, `removeBadge`), and child attachment (`attachTournament`,
+`cancelMyBadge`, `addGuestBadge`, `removeBadge`), and child attachment (`attachTournament`,
 `detachTournament`, `createTournamentForConvention`) log their
 `conventionAuditEvents`: the roster and attachment verbs from
 model/conventions, the lifecycle transitions still from their handlers in
 `conventions/lifecycle.ts` (the one remaining handler-level write-and-log
 site, left for a convention-side pass).
+`addGuestBadge` writes `badge_enrolled` with the organizer, the guest's
+name and the ticket name. For a paid ticket it adds
+`organizerSettledFeeCents`, the price the organizer settles outside the app.
+It never means the fee was collected.
 Convention setup, details, visibility, and ticket types are silent
 configuration; `deleteConvention` / `continueDeleteConvention` purge their
 journal and detach children, subject to the convention-specific deletion

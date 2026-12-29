@@ -1,0 +1,217 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { getFunctionName } from 'convex/server'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { AddGuestBadgeDialog } from './add-guest-badge-dialog'
+import { BadgeRosterView } from './badge-roster-view'
+import type { FunctionReference } from 'convex/server'
+import type {
+  Doc,
+  Id,
+} from '@paper-pairings/backend/convex/_generated/dataModel'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
+
+const { mutate, error, tickets, roster } = vi.hoisted(() => ({
+  mutate: vi.fn(),
+  error: vi.fn(),
+  tickets: vi.fn(),
+  roster: vi.fn(),
+}))
+vi.mock('convex/react', () => ({
+  useMutation: (mutation: FunctionReference<'mutation'>) => (args: unknown) =>
+    mutate(getFunctionName(mutation), args),
+  useQuery: (query: FunctionReference<'query'>, args: unknown) =>
+    args === 'skip'
+      ? undefined
+      : getFunctionName(query) ===
+          'conventions/ticketTypes:listTicketTypesForOrganizer'
+        ? tickets()
+        : { convention },
+  usePaginatedQuery: () => ({
+    results: roster(),
+    status: 'Exhausted',
+    loadMore: vi.fn(),
+  }),
+}))
+vi.mock('./convention-manager-context', () => ({
+  useManagedConvention: () => ({ conventionId: 'con', publicCode: 'ABC123' }),
+}))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error } }))
+
+const convention = {
+  _id: 'con',
+  lifecycle: 'registration',
+  confirmedRegistrationCount: 3,
+  playerCapacity: 8,
+} as Doc<'conventions'>
+const free = {
+  _id: 'free',
+  name: 'Day pass',
+  priceCents: 0,
+  onSale: true,
+  confirmedCount: 0,
+}
+const paid = { ...free, _id: 'paid', name: 'Weekend', priceCents: 2000 }
+
+let container: HTMLDivElement
+let root: ReturnType<typeof createRoot>
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+  vi.clearAllMocks()
+  mutate.mockResolvedValue('badge')
+  tickets.mockReturnValue([free, paid])
+  roster.mockReturnValue([])
+  container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+})
+afterEach(async () => {
+  await unmountDialogRoot(root)
+  container.remove()
+  vi.unstubAllGlobals()
+})
+
+const button = (label: string, scope: ParentNode = container) =>
+  Array.from(scope.querySelectorAll('button')).find(
+    (candidate) => candidate.textContent.trim() === label,
+  )!
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!
+const radio = (id: string) =>
+  dialog().querySelector<HTMLButtonElement>(`#guest-ticket-${id}`)!
+
+async function open(event = convention) {
+  await act(() => root.render(<AddGuestBadgeDialog convention={event} />))
+  await act(() => button('Add guest').click())
+}
+async function typeName(value: string) {
+  const input = dialog().querySelector<HTMLInputElement>(
+    '#add-guest-badge-name',
+  )!
+  await act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+const submit = () =>
+  dialog()
+    .querySelector('form')!
+    .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+
+test('a paid ticket states the organizer-settled fee and submits the price shown once', async () => {
+  let finish!: () => void
+  mutate.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      finish = resolve
+    }),
+  )
+  await open()
+  await typeName('Jordan Lee')
+  // No ticket is assumed when there is a choice.
+  await act(() => submit())
+  expect(mutate).not.toHaveBeenCalled()
+  expect(button('Add guest', dialog()).disabled).toBe(true)
+  expect(dialog().textContent).not.toContain('yours to settle')
+
+  await act(() => radio('paid').click())
+  expect(button('Add guest', dialog()).disabled).toBe(false)
+  expect(dialog().textContent).toContain('$20.00 is yours to settle')
+  expect(dialog().textContent).toContain("won't charge them")
+  // Two submits before React can render the busy state.
+  await act(() => {
+    submit()
+    submit()
+  })
+  await act(() => submit())
+  expect(mutate.mock.calls).toEqual([
+    [
+      'conventions/registrations:addGuestBadge',
+      {
+        conventionId: 'con',
+        ticketTypeId: 'paid',
+        displayName: 'Jordan Lee',
+        expectedFeeCents: 2000,
+      },
+    ],
+  ])
+  await act(() => finish())
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+})
+
+test('unavailable tickets cannot be chosen, and the only available one is', async () => {
+  tickets.mockReturnValue([
+    { ...paid, _id: 'early', onSale: false },
+    { ...paid, _id: 'full', capacity: 2, confirmedCount: 2 },
+    free,
+  ])
+  await open()
+  expect(radio('early').disabled).toBe(true)
+  expect(radio('full').disabled).toBe(true)
+  expect(dialog().textContent).toContain('Not on sale')
+  expect(dialog().textContent).toContain('Sold out')
+  expect(radio('free').getAttribute('aria-checked')).toBe('true')
+  expect(dialog().textContent).not.toContain('yours to settle')
+})
+
+test('a refusal keeps the form for another try', async () => {
+  tickets.mockReturnValue([free])
+  mutate.mockRejectedValueOnce(new Error('sold out'))
+  await open()
+  await typeName('Jordan Lee')
+  await act(() => submit())
+  expect(error).toHaveBeenCalledOnce()
+  expect(dialog()).not.toBeNull()
+  await act(() => submit())
+  expect(mutate).toHaveBeenCalledTimes(2)
+})
+
+test.each([
+  { lifecycle: 'setup' as const },
+  { lifecycle: 'completed' as const },
+  { confirmedRegistrationCount: 8 },
+])('no guest is offered for %o', async (change) => {
+  await act(() =>
+    root.render(
+      <AddGuestBadgeDialog convention={{ ...convention, ...change }} />,
+    ),
+  )
+  expect(button('Add guest').disabled).toBe(true)
+})
+
+test("the roster names a guest's fee and removal promises no refund", async () => {
+  roster.mockReturnValue([
+    {
+      registration: {
+        _id: 'badge',
+        entryStatus: 'confirmed',
+        organizerSettledFeeCents: 2000,
+      },
+      playerName: 'Jordan Lee',
+      ticketTypeName: 'Weekend',
+      paymentStatus: null,
+    },
+  ])
+  await act(() =>
+    root.render(<BadgeRosterView conventionId={'con' as Id<'conventions'>} />),
+  )
+  expect(container.textContent).toContain('$20.00 outside the app')
+  await act(() => button('Remove').click())
+  const confirm = document.querySelector('[role="alertdialog"]')!
+  expect(confirm.textContent).toContain('The app holds no payment')
+  expect(confirm.textContent).not.toContain('refunded in full')
+  await act(() => button('Remove badge', confirm).click())
+  expect(mutate).toHaveBeenCalledWith('conventions/registrations:removeBadge', {
+    registrationId: 'badge',
+  })
+})

@@ -833,6 +833,10 @@ export default defineSchema({
     // and a checkout begun for a different type re-stamps the revived row.
     ticketTypeId: v.id("conventionTicketTypes"),
     entryStatus: tournamentEntryStatusValidator,
+    // The ticket price when an organizer added this Guest, for a paid
+    // ticket only. The app never collects it and creates no order, so this
+    // records what was theirs to settle, not that they were paid.
+    organizerSettledFeeCents: v.optional(v.number()),
     // Denormalized like tournamentRegistrations.playerName and
     // organizerLabel so the badge roster renders without per-row user joins
     // (see registrationNameStamp in model/registrations.ts).
@@ -856,8 +860,8 @@ export default defineSchema({
     .index("by_conventionId_and_entryStatus", ["conventionId", "entryStatus"])
     .index("by_participantId_and_entryStatus", ["participantId", "entryStatus"])
     // Over the organizer label — the stamp shared with tournament
-    // registrations (model/nameStamps.ts); for a badge, which only an
-    // account can hold, it is the account's name.
+    // registrations (model/nameStamps.ts): the account's name, or the name
+    // an organizer typed for a Guest.
     .searchIndex("search_organizerLabel", {
       searchField: "organizerLabel",
       filterFields: ["conventionId"],

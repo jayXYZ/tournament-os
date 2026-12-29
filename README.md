@@ -68,6 +68,7 @@ deployment readiness.
 
 - [Native player connectivity and offline limits](docs/native-reconnect.md)
 - [Schedule convention events](docs/convention-schedules.md)
+- [Add guests to a convention](docs/convention-guests.md)
 - [Private organizer favorites](docs/organizer-favorites.md)
 - [Import entrants from CSV](docs/entrant-import.md)
 - [Export standings for prizes](docs/rehearsals.md#standings-csv)

@@ -9,6 +9,7 @@ import { mutation, query, type QueryCtx } from "../_generated/server";
 import { currentUserOrNull } from "../model/access";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "../model/batching";
 import {
+  addGuestBadge as addGuestBadgeVerb,
   badgeForUser,
   cancelBadge,
   isConventionRegistrationOpen,
@@ -44,6 +45,7 @@ const managedBadge = storedDoc("conventionRegistrations").pick(
   "entryStatus",
   "playerName",
   "organizerLabel",
+  "organizerSettledFeeCents",
   "createdAt",
   "updatedAt",
 );
@@ -65,7 +67,7 @@ const badgeRow = v.object({
 // The badge registration surface, mirroring tournaments/registrations.ts in
 // miniature: badges have no approval flow, waitlist, or competitive state,
 // so the roster machinery reduces to register / cancel / remove plus the
-// organizer's paginated roster reads.
+// organizer's name-only Guest enrollment and paginated roster reads.
 
 async function badgeRows(
   ctx: QueryCtx,
@@ -95,6 +97,8 @@ async function badgeRows(
         playerName: registrationOrganizerLabel(badge),
         ticketTypeName: typeNames.get(badge.ticketTypeId) ?? null,
         // A free badge simply has no orders; no per-event paid flag needed.
+        // Nor has a Guest's: a paid ticket's fee is on the row instead
+        // (organizerSettledFeeCents).
         paymentStatus:
           (await latestOrderForRegistration(ctx, badge._id))?.status ?? null,
       };
@@ -223,6 +227,40 @@ export const searchBadges = query({
       .take(ORGANIZER_LIST_PAGE_SIZE);
 
     return await badgeRows(ctx, matches);
+  },
+});
+
+// "Add guest": the organizer admits a person to the convention by name alone,
+// on a named ticket type (model/conventions.ts addGuestBadge). Shares the
+// enrollment budget with the tournament's addGuest: each call mints a guest.
+export const addGuestBadge = mutation({
+  args: {
+    conventionId: v.id("conventions"),
+    ticketTypeId: v.id("conventionTicketTypes"),
+    displayName: v.string(),
+    // The ticket price the organizer reviewed, theirs to settle with the
+    // guest. 0 for a free ticket.
+    expectedFeeCents: v.number(),
+  },
+  returns: v.id("conventionRegistrations"),
+  handler: async (ctx, args) => {
+    await enforceRateLimit(ctx, "enrollPlayer");
+    const { convention, user } = await requireConventionOrganizerAccess(
+      ctx,
+      args.conventionId,
+    );
+    const badge = await addGuestBadgeVerb(ctx, {
+      convention,
+      ticketType: await requireTicketTypeForConvention(
+        ctx,
+        convention,
+        args.ticketTypeId,
+      ),
+      actor: user,
+      displayName: args.displayName,
+      expectedFeeCents: args.expectedFeeCents,
+    });
+    return badge._id;
   },
 });
 

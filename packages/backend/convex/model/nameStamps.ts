@@ -2,6 +2,7 @@ import { latestStandingsRowFor } from "./latestStanding";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { presentText } from "../validators";
+import { userError } from "./errors";
 
 // The registration name-stamp module: the two denormalized name fields every
 // registration row (tournament entry or convention badge) carries, the
@@ -55,6 +56,26 @@ export function registrationNameStamp(identity: {
     playerName,
     organizerLabel: playerName ?? presentText(identity.email),
   };
+}
+
+// Longest organizer-typed player name: the stamp is copied onto every
+// standings row, match player, and seat the entry appears in.
+export const MAX_ENROLLMENT_NAME_LENGTH = 80;
+
+// The name an organizer types for an entry ("Add guest", "Continue as
+// guest") or a Guest's badge: trimmed, present, and within the stamp's
+// length — it is the player-safe stamp every player-facing row will carry.
+export function requireEnrollmentName(raw: string): string {
+  const displayName = presentText(raw);
+  if (displayName === undefined) {
+    throw userError("Enter the player's name");
+  }
+  if (displayName.length > MAX_ENROLLMENT_NAME_LENGTH) {
+    throw userError(
+      `Player name must be ${MAX_ENROLLMENT_NAME_LENGTH} characters or fewer`,
+    );
+  }
+  return displayName;
 }
 
 // The organizer label of a registration or badge row already in hand: no

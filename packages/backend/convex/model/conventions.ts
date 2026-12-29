@@ -11,7 +11,15 @@ import {
 import type { AuditActorRole } from "./auditLog";
 import { conventionAuditPlayerRef, logConventionAuditEvent } from "./auditLog";
 import { userError } from "./errors";
-import { ensureParticipantForUser, participantForUser } from "./participants";
+import {
+  type RegistrationNameStamp,
+  requireEnrollmentName,
+} from "./nameStamps";
+import {
+  createGuestParticipant,
+  ensureParticipantForUser,
+  participantForUser,
+} from "./participants";
 import { latestOrderForRegistration } from "./payments";
 import { mintUniquePublicCode } from "./publicCodes";
 import {
@@ -376,14 +384,39 @@ export async function upsertBadgeRow(
     });
     return (await ctx.db.get(existing._id))!;
   }
+  return await insertBadgeRow(ctx, {
+    convention: args.convention,
+    ticketType: args.ticketType,
+    participantId: participant._id,
+    entryStatus: args.entryStatus,
+    nameStamp: registrationNameStamp(args.user),
+    now,
+  });
+}
+
+// A participant's first badge row. The caller has established that the
+// participant holds none here.
+async function insertBadgeRow(
+  ctx: MutationCtx,
+  args: {
+    convention: Doc<"conventions">;
+    ticketType: Doc<"conventionTicketTypes">;
+    participantId: Id<"participants">;
+    entryStatus: "pending" | "confirmed";
+    nameStamp: RegistrationNameStamp;
+    organizerSettledFeeCents?: number;
+    now: number;
+  },
+) {
   const badgeId = await ctx.db.insert("conventionRegistrations", {
     conventionId: args.convention._id,
-    participantId: participant._id,
+    participantId: args.participantId,
     ticketTypeId: args.ticketType._id,
     entryStatus: args.entryStatus,
-    ...registrationNameStamp(args.user),
-    createdAt: now,
-    updatedAt: now,
+    organizerSettledFeeCents: args.organizerSettledFeeCents,
+    ...args.nameStamp,
+    createdAt: args.now,
+    updatedAt: args.now,
   });
   if (args.entryStatus === "confirmed")
     await recordFact(ctx, args.convention._id, {
@@ -425,6 +458,66 @@ export async function registerBadge(
     event: {
       type: "badge_registered",
       player: conventionAuditPlayerRef(badge),
+    },
+  });
+  return badge;
+}
+
+// "Add guest" for a badge (CONTEXT.md "Enrollment"): the organizer admits a
+// person by name alone. A fresh Guest every time, as for a tournament entry:
+// a name identifies nobody, so there is nothing to deduplicate on or claim.
+// The convention's visibility does not apply to an organizer verb, but the
+// ticket's sale window and both capacities do. A Guest has no account to
+// bill, so a paid ticket creates no order; its price is recorded as the
+// organizer's to settle. `expectedFeeCents` is the price the organizer was
+// shown, so a concurrent price edit cannot change the fee they agreed to.
+export async function addGuestBadge(
+  ctx: MutationCtx,
+  args: {
+    convention: Doc<"conventions">;
+    ticketType: Doc<"conventionTicketTypes">;
+    actor: Doc<"users">;
+    displayName: string;
+    expectedFeeCents: number;
+  },
+) {
+  const { convention, ticketType, actor } = args;
+  const displayName = requireEnrollmentName(args.displayName);
+  const now = Date.now();
+  if (!isConventionRegistrationOpen(convention)) {
+    throw userError("Convention registration is not open");
+  }
+  requireTicketTypeOnSale(convention, ticketType, now);
+  requireBadgeCapacityAvailable(convention);
+  requireTicketTypeCapacityAvailable(ticketType);
+  if (args.expectedFeeCents !== ticketType.priceCents) {
+    throw userError(
+      `The price of ${ticketType.name} changed. Review the fee and try again.`,
+    );
+  }
+  const organizerSettledFeeCents = isPaidTicketType(ticketType)
+    ? ticketType.priceCents
+    : undefined;
+  const badge = await insertBadgeRow(ctx, {
+    convention,
+    ticketType,
+    participantId: await createGuestParticipant(ctx, { displayName }),
+    entryStatus: "confirmed",
+    nameStamp: registrationNameStamp({ name: displayName }),
+    organizerSettledFeeCents,
+    now,
+  });
+  await adjustConfirmedRegistrationCount(ctx, convention, 1, now);
+  await adjustTicketTypeConfirmedCount(ctx, ticketType, 1, now);
+  await logConventionAuditEvent(ctx, {
+    conventionId: convention._id,
+    actor,
+    actorRole: "organizer",
+    event: {
+      type: "badge_enrolled",
+      player: conventionAuditPlayerRef(badge),
+      ticketTypeName: ticketType.name,
+      organizerSettledFeeCents,
     },
   });
   return badge;

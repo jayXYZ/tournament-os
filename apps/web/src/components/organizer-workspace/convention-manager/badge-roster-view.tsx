@@ -4,6 +4,8 @@ import { Ticket, UserRoundX } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { AddGuestBadgeDialog } from './add-guest-badge-dialog'
+import { useManagedConvention } from './convention-manager-context'
 import type {
   Doc,
   Id,
@@ -22,6 +24,7 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -37,6 +40,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useBusyAction } from '@/hooks/use-busy-action'
+import { formatCents } from '@/lib/money'
 import { cn } from '@/lib/utils'
 
 const BADGE_PAGE_SIZE = 25
@@ -53,6 +57,10 @@ export function BadgeRosterView({
 }: {
   conventionId: Id<'conventions'>
 }) {
+  const { publicCode } = useManagedConvention()
+  const managed = useQuery(api.conventions.lifecycle.getManagedConvention, {
+    publicCode,
+  })
   const { results, status, loadMore } = usePaginatedQuery(
     api.conventions.registrations.listBadgePage,
     { conventionId },
@@ -110,7 +118,11 @@ export function BadgeRosterView({
       : results
 
   const showPaymentColumn =
-    rows?.some((row) => row.paymentStatus !== null) ?? false
+    rows?.some(
+      (row) =>
+        row.paymentStatus !== null ||
+        row.registration.organizerSettledFeeCents !== undefined,
+    ) ?? false
 
   return (
     <section className="flex flex-col gap-4">
@@ -121,6 +133,9 @@ export function BadgeRosterView({
             Everyone registered for the convention itself. Event rosters live on
             each tournament.
           </CardDescription>
+          <CardAction>
+            <AddGuestBadgeDialog convention={managed?.convention} />
+          </CardAction>
         </CardHeader>
         <CardContent>
           <div className="mb-4 max-w-xs">
@@ -150,7 +165,7 @@ export function BadgeRosterView({
                   ? 'Matches appear as soon as the search completes.'
                   : searching
                     ? 'No badge holder matches that name.'
-                    : 'Badges appear here as people register for the convention.'
+                    : 'Badges appear here as people register or you add guests.'
               }
             />
           ) : (
@@ -216,6 +231,7 @@ function BadgeRosterRow({
   const removeBadge = useMutation(api.conventions.registrations.removeBadge)
   const { run } = useBusyAction()
   const { registration } = row
+  const settledFeeCents = registration.organizerSettledFeeCents
   const removable =
     registration.entryStatus === 'confirmed' ||
     registration.entryStatus === 'pending'
@@ -239,6 +255,11 @@ function BadgeRosterRow({
             <StatusDot tone={paymentStatusPresentation[row.paymentStatus].tone}>
               {paymentStatusPresentation[row.paymentStatus].label}
             </StatusDot>
+          ) : settledFeeCents !== undefined ? (
+            // The app never learns whether it was collected, so no status.
+            <span className="text-muted-foreground">
+              {formatCents(settledFeeCents)} outside the app
+            </span>
           ) : (
             <span className="text-muted-foreground">—</span>
           )}
@@ -261,7 +282,11 @@ function BadgeRosterRow({
             icon={<UserRoundX />}
             destructive
             title={`Remove ${row.playerName ?? 'this attendee'}?`}
-            description="Their badge is cancelled and any badge payment is refunded in full, with the organization absorbing the payment processing fee. Their registrations for individual events are not affected."
+            description={
+              settledFeeCents === undefined
+                ? 'Their badge is cancelled and any badge payment is refunded in full, with the organization absorbing the payment processing fee. Their registrations for individual events are not affected.'
+                : `Their badge is cancelled. The app holds no payment for it, so settle any refund of the ${formatCents(settledFeeCents)} fee with them yourself. Their registrations for individual events are not affected.`
+            }
             actionLabel="Remove badge"
             failureMessage="Could not remove the badge."
             onConfirm={() =>

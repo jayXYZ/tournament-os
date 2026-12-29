@@ -1,0 +1,51 @@
+# Guest badges at a convention
+
+Use this to admit someone who has no account. Any Owner, Admin or Staff
+member of the convention's organization can do it on the web, for a public,
+unlisted or private convention.
+
+1. Open the convention, choose **Registrations**, then **Add guest**.
+2. Enter the name for the badge. No email is asked for and no account is
+   created. The guest cannot sign in to see or cancel this badge.
+3. Choose a ticket. Tickets that are off sale or sold out cannot be chosen.
+   Change a ticket's sale dates or capacity in **Settings** first if you mean
+   to admit someone on it.
+4. For a paid ticket, read the fee under the ticket list. **The app will not
+   charge the guest.** Agree and collect it yourself. The badge is confirmed
+   whether or not you have been paid.
+5. Select **Add guest**. The badge takes a place in both the ticket's and
+   the convention's capacity right away.
+
+If the ticket's price changes while the form is open, the form shows the new
+price. A submission with the old price is refused.
+
+## Fees
+
+The roster shows a guest's fee as, for example, **$20.00 outside the app**.
+This is the ticket price when they were added. It does not say whether they
+paid, and later price changes do not alter it. The fee never appears in
+payment records, refunds or the convention payout.
+
+## One person, one badge
+
+Each submission adds a new person, even with a name already on the roster.
+Search the roster first if you are unsure. Remove an extra badge if you add
+someone twice. A guest is never matched to an account by name, so if they
+later register themselves they hold a second badge. Remove one.
+
+A Guest badge does not enter anyone in an event. Add the guest to each
+tournament from that tournament's **Registrations**. Organizer enrollment is
+not subject to the convention's badge requirement. The tournament entry is a
+separate Guest, and included events do not carry over to it.
+
+## Removing a guest
+
+Open their row and choose **Remove**. This frees the place and keeps the
+cancelled row and the journal entry. There is no payment for the app to
+refund, so return any fee yourself. Tournament entries stay as they are. To
+admit them again, use **Add guest**, which makes a new badge at the current
+price.
+
+Adding and removing guests stops when the convention is completed or
+cancelled. A convention that ever had a Guest badge cannot be deleted unless
+it is a test convention.
