@@ -52,6 +52,7 @@ import {
   tournamentPhaseRoundModeValidator,
   tournamentPhaseCutoffValidator,
   playerMeetingStatusValidator,
+  draftStatusValidator,
   decklistCardEntryValidator,
   decklistVerdict,
   decklistExceptionValidator,
@@ -997,7 +998,8 @@ export default defineSchema({
     // registration's tiebreakRandom, so pairings are reproducible and
     // auditable.
     seed: v.number(),
-    // Live timer for the current round; absent = no timer running. Lives here
+    // Live timer for the current round, or for deck building before one (no
+    // roundId then); absent = no timer running. Lives here
     // rather than on the round because only one timer can be live per
     // tournament and every surface already subscribes to this doc. Cleared
     // when its round completes.
@@ -1007,6 +1009,11 @@ export default defineSchema({
     reminderMinutes: v.optional(v.number()),
     reminderClock: v.optional(v.id("domainEvents")),
     roundDurationMs: v.optional(v.number()),
+    // Deck building length after a draft. Absent means the app default.
+    buildDurationMs: v.optional(v.number()),
+    // Set while the first phase's draft is seated. The event is still in its
+    // "registration" lifecycle then, but nobody can join a draft underway.
+    draftStarted: v.optional(v.literal(true)),
     updatedAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
@@ -1405,6 +1412,10 @@ export default defineSchema({
     // offered — playerMeetingStatus alone says whether a meeting is live.
     playerMeeting: v.optional(v.boolean()),
     playerMeetingStatus: v.optional(playerMeetingStatusValidator),
+    // In a draft event a later phase drafts again unless this is set (shared
+    // phaseDrafts). Ignored for other formats and for the first phase.
+    keepDecks: v.optional(v.literal(true)),
+    draftStatus: v.optional(draftStatusValidator),
     updatedAt: v.number(),
   })
     .index("by_tournamentId", ["tournamentId"])
@@ -1426,6 +1437,27 @@ export default defineSchema({
     .index("by_tournamentPhaseId_and_tableNumber", [
       "tournamentPhaseId",
       "tableNumber",
+    ])
+    .index("by_tournamentPhaseId_and_registrationId", [
+      "tournamentPhaseId",
+      "registrationId",
+    ]),
+
+  // One row per player seated for a phase's draft. Rows never change:
+  // readers live-join the registration for its name and status. Undoing the
+  // draft deletes them.
+  draftSeats: defineTable({
+    tournamentId: v.id("tournaments"),
+    tournamentPhaseId: v.id("tournamentPhases"),
+    registrationId: v.id("tournamentRegistrations"),
+    podNumber: v.number(),
+    // 1-based and clockwise around the table, so packs pass left to seat + 1.
+    seatNumber: v.number(),
+  })
+    .index("by_tournamentPhaseId_and_podNumber_and_seatNumber", [
+      "tournamentPhaseId",
+      "podNumber",
+      "seatNumber",
     ])
     .index("by_tournamentPhaseId_and_registrationId", [
       "tournamentPhaseId",

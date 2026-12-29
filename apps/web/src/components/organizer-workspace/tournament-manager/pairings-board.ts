@@ -5,6 +5,14 @@ export type PairingsBoard = FunctionReturnType<
   typeof api.tournaments.rounds.getPairingsBoard
 >
 
+// The phase whose players are drafting or building their decks right now.
+export function liveDraft(board: PairingsBoard) {
+  return board.phases.find(
+    ({ phase }) =>
+      phase.draftStatus === 'drafting' || phase.draftStatus === 'building',
+  )?.phase
+}
+
 // The round currently being played, across all phases. At most one round is
 // ever in progress at a time.
 export function inProgressRound(board: PairingsBoard) {

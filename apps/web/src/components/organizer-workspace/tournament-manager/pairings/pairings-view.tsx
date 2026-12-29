@@ -5,6 +5,7 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { DEFAULT_BEST_OF } from '@paper-pairings/shared/match-structure'
 import { RoundPrintDialog } from '../printing/round-print-dialog'
 import { RoundPicker } from '../round-picker'
+import { DraftSeatingCard } from '../draft-seating-card'
 import { PlayerMeetingCard } from '../player-meeting-card'
 import { PairingsSettingsMenu } from './pairings-settings-menu'
 import { ReminderOffset, TableClock } from './table-details'
@@ -65,7 +66,7 @@ export function PairingsView({
             onSelect={onRoundSelectionChange}
           />
         )}
-        {!navigation.isPlayerMeetingSelected && (
+        {!navigation.openingSelected && (
           <div className="flex items-center gap-2">
             <RoundPrintDialog
               tournamentId={tournamentId}
@@ -80,7 +81,15 @@ export function PairingsView({
           </div>
         )}
       </div>
-      {navigation.isPlayerMeetingSelected &&
+      {navigation.openingSelected === 'draft' &&
+      activePhase?.draftStatus !== undefined ? (
+        <DraftSeatingCard
+          key={activePhase._id}
+          phase={activePhase}
+          reopensRegistration={activePhase.phaseOrder === 1}
+        />
+      ) : null}
+      {navigation.openingSelected === 'meeting' &&
       activePhase?.playerMeetingStatus !== undefined ? (
         <PlayerMeetingCard
           phaseId={activePhase._id}
@@ -88,7 +97,7 @@ export function PairingsView({
         />
       ) : null}
 
-      {!navigation.isPlayerMeetingSelected ? (
+      {!navigation.openingSelected ? (
         <div className="flex flex-col gap-4">
           {board === undefined ? (
             <TableLoadingSkeleton />

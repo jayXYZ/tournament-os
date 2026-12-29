@@ -78,6 +78,8 @@ import {
   hasCapacityAvailable,
   requireCapacityAvailable,
   restampRegistrationRow,
+  admissionOpen,
+  requireNoDraft,
 } from "./registrations";
 import { tiebreakRandom } from "./random";
 import {
@@ -88,6 +90,7 @@ import {
 } from "./users";
 import { currentUserOrNull } from "./access";
 import { requireTournament } from "./tournaments";
+import { hasPlaceInDraft } from "./draft";
 import { normalizeEmail, presentText } from "../validators";
 
 // The roster workflow module: the named verbs that change who is in the
@@ -294,6 +297,14 @@ export async function reinstatePlayer(
     tournament.lifecycle === "in_progress"
       ? registration.eliminatedByRoundId
       : undefined;
+  if (
+    eliminatedByRoundId === undefined &&
+    !(await hasPlaceInDraft(ctx, tournament, registration._id))
+  ) {
+    throw userError(
+      "This player has no draft seat. They can return if you undo the draft and seat it again.",
+    );
+  }
   await setRegistrationState(
     ctx,
     registration._id,
@@ -451,6 +462,7 @@ export async function restoreEntry(
   ) {
     throw userError("Registration cannot be reinstated in its current state");
   }
+  requireNoDraft(tournament, "restoring a player");
   requireCapacityAvailable(tournament);
   if (
     tournament.registrationFields &&
@@ -562,6 +574,7 @@ export async function approveEntry(
   if (approveEffect === null) {
     throw userError("Registration cannot be approved in its current state");
   }
+  requireNoDraft(tournament, "approving a player");
   if (
     tournament.automaticWaitlist &&
     (registration.entryStatus === "waitlisted" ||
@@ -1027,7 +1040,7 @@ export async function registerEntry(
   // for a private event. A cancelled entry still grants re-entry. The
   // ordinary entry decisions, badge and payment rules apply to all three.
   if (
-    tournament.lifecycle !== "registration" ||
+    !admissionOpen(tournament) ||
     (tournament.visibility === "private" &&
       existing === null &&
       personalInvitation === undefined &&
@@ -1346,6 +1359,7 @@ async function requireEnrollmentOpen(
   if (tournament.lifecycle !== "registration") {
     throw userError("Tournament is not open for registration");
   }
+  requireNoDraft(tournament, "adding a player");
   requireCapacityAvailable(tournament);
   if (tournament.automaticWaitlist && (await nextWaiting(ctx, tournament)))
     throw userError("Players are waiting. Allow the queue to advance first.");
@@ -1488,7 +1502,7 @@ export async function canReenrollByEmail(
 ) {
   if (
     !requiresEmailReview(tournament) ||
-    tournament.lifecycle !== "registration" ||
+    !admissionOpen(tournament) ||
     registration.entryStatus !== "cancelled" ||
     queueBlocked ||
     !hasCapacityAvailable(tournament)

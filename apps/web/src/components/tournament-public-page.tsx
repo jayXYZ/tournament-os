@@ -259,7 +259,10 @@ function TournamentDetails({
           <h1 className="text-2xl font-semibold tracking-tight">
             {tournament.name}
           </h1>
-          <TournamentLifecycleBadge lifecycle={tournament.lifecycle} />
+          <TournamentLifecycleBadge
+            lifecycle={tournament.lifecycle}
+            draftStarted={tournament.draftStarted}
+          />
           {viewer !== 'pending' && (
             <RoundTimerIndicator timer={tournament.roundTimer} />
           )}

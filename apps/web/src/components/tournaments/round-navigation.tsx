@@ -9,6 +9,7 @@ export type RoundNavigationMode = 'all' | 'completed'
 export type RoundSelection = {
   phase?: number
   round?: number
+  // The seating before a phase's first round: its player meeting or draft.
   meeting?: true
 }
 
@@ -44,6 +45,7 @@ export type TournamentRoundNavigationPhase = {
     | 'phaseTotalRounds'
     | 'phaseType'
     | 'playerMeetingStatus'
+    | 'draftStatus'
   >
   rounds: Array<
     Pick<
@@ -56,6 +58,15 @@ export type TournamentRoundNavigationPhase = {
       | 'roundStatus'
     >
   >
+}
+
+// Whether players are seated at the phase's meeting or draft right now.
+function openingIsLive({ phase }: TournamentRoundNavigationPhase) {
+  return (
+    phase.draftStatus === 'drafting' ||
+    phase.draftStatus === 'building' ||
+    phase.playerMeetingStatus === 'in_progress'
+  )
 }
 
 // Selection state is owned by the caller (in practice, the route's search
@@ -76,12 +87,10 @@ export function useTournamentRoundNavigation(
   // in-progress phase without them (e.g. standings right after a new phase's
   // first round is paired) or a fully completed tournament should land on the
   // last phase that has content, not an empty phase or phase 1. In 'all' mode
-  // a live player meeting wins: its phase has no rounds yet, but its meeting
+  // a live player meeting or draft wins: its phase has no rounds yet, but its
   // seating is the content the organizer needs.
   const defaultPhase =
-    (mode === 'all'
-      ? phases.find(({ phase }) => phase.playerMeetingStatus === 'in_progress')
-      : undefined) ??
+    (mode === 'all' ? phases.find(openingIsLive) : undefined) ??
     [...phases]
       .reverse()
       .find(({ rounds }) => roundsForMode(rounds).length > 0) ??
@@ -92,13 +101,19 @@ export function useTournamentRoundNavigation(
     defaultPhase
   const allRounds = activePhase?.rounds ?? []
   const availableRounds = roundsForMode(allRounds)
-  const isPlayerMeetingSelected =
+  // A draft replaces the phase's meeting, so its seating wins.
+  const openingSelected =
     mode === 'all' &&
-    activePhase?.phase.playerMeetingStatus !== undefined &&
+    activePhase !== undefined &&
     (selection.meeting === true ||
-      (selection.round === undefined &&
-        activePhase.phase.playerMeetingStatus === 'in_progress'))
-  const selectedRound = isPlayerMeetingSelected
+      (selection.round === undefined && openingIsLive(activePhase)))
+      ? activePhase.phase.draftStatus !== undefined
+        ? 'draft'
+        : activePhase.phase.playerMeetingStatus !== undefined
+          ? 'meeting'
+          : null
+      : null
+  const selectedRound = openingSelected
     ? undefined
     : (availableRounds.find((round) => round.roundNumber === selection.round) ??
       availableRounds.at(-1))
@@ -107,7 +122,7 @@ export function useTournamentRoundNavigation(
     mode,
     activePhase,
     availableRounds,
-    isPlayerMeetingSelected,
+    openingSelected,
     selectedRound,
   }
 }

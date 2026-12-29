@@ -1,3 +1,4 @@
+import { admissionOpen } from "./model/registrations";
 import {
   paginationOptsValidator,
   paginationResultValidator,
@@ -37,7 +38,7 @@ export const canSend = query({
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     return (
       mailMode() !== "off" &&
-      tournament.lifecycle === "registration" &&
+      admissionOpen(tournament) &&
       !tournament.pendingCleanup
     );
   },
@@ -73,8 +74,7 @@ export const list = query({
         const item = project(view, row);
         if (
           item.status === "pending" &&
-          (row.lastStart !== boundary ||
-            tournament.lifecycle !== "registration")
+          (row.lastStart !== boundary || !admissionOpen(tournament))
         )
           item.status = "expired";
         return { ...item, delivery: await deliveryStatus(ctx, row.deliveryId) };

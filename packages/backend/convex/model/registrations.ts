@@ -922,6 +922,23 @@ export function hasCapacityAvailable(event: {
   return event.confirmedRegistrationCount < event.playerCapacity;
 }
 
+// Whether players can still join. The first draft closes the field while the
+// event is still in its "registration" lifecycle (CONTEXT.md "Draft"), and
+// its pods stay set until an organizer undoes it. Structural over tournaments
+// and conventions, which never draft.
+export function admissionOpen(event: {
+  lifecycle: Doc<"tournaments">["lifecycle"] | Doc<"conventions">["lifecycle"];
+  draftStarted?: true;
+}) {
+  return event.lifecycle === "registration" && !event.draftStarted;
+}
+
+export function requireNoDraft(tournament: Doc<"tournaments">, before: string) {
+  if (tournament.draftStarted) {
+    throw userError(`The draft has started. Undo it before ${before}.`);
+  }
+}
+
 export function requireCapacityAvailable(tournament: Doc<"tournaments">) {
   if (!hasCapacityAvailable(tournament)) {
     throw userError("Tournament is at capacity");

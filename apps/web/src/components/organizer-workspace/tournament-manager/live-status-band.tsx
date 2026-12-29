@@ -1,12 +1,13 @@
 import { Link } from '@tanstack/react-router'
 import { useRoundTimer } from '@paper-pairings/core'
+import { DEFAULT_BUILD_DURATION_MS } from '@paper-pairings/shared/draft'
 import {
   DEFAULT_ROUND_DURATION_MS,
   formatTimer,
 } from '@paper-pairings/shared/timer-utils'
 
 import { describeNextStep, roundPosition } from './next-step'
-import { inProgressRound } from './pairings-board'
+import { inProgressRound, liveDraft } from './pairings-board'
 import { activeRoundTimer } from './round-timer-chip'
 import type { ReactNode } from 'react'
 import type { PairingsBoard } from './pairings-board'
@@ -33,6 +34,7 @@ export function LiveStatusBand({
   const description = describeNextStep(board)
   const { tournament, field, liveRound } = board
   const round = inProgressRound(board)
+  const building = liveDraft(board)?.draftStatus === 'building'
   const timer = useRoundTimer(activeRoundTimer(board))
   const overtime = timer.phase !== 'idle' && timer.remainingMs < 0
 
@@ -67,7 +69,7 @@ export function LiveStatusBand({
     )
   }
 
-  if (roundInPlay && tournament.lifecycle === 'in_progress') {
+  if (building || (roundInPlay && tournament.lifecycle === 'in_progress')) {
     cells.push(
       <BandCell key="time" label="Time left">
         <Link
@@ -75,7 +77,10 @@ export function LiveStatusBand({
           params={{ tournamentId: publicCode }}
           className="group -m-1 block rounded-md p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="sr-only">Round timer: open timer controls. </span>
+          <span className="sr-only">
+            {building ? 'Deck building' : 'Round'} timer: open timer
+            controls.{' '}
+          </span>
           {timer.phase === 'idle' ? (
             <BandFigure value="Not started" small />
           ) : (
@@ -86,7 +91,9 @@ export function LiveStatusBand({
           )}
           <BandNote className="group-hover:text-foreground">
             {timer.phase === 'idle'
-              ? `${formatTimer(tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS)} round. Start it in Timer.`
+              ? building
+                ? `${formatTimer(tournament.buildDurationMs ?? DEFAULT_BUILD_DURATION_MS)} to build. Start it in Timer.`
+                : `${formatTimer(tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS)} round. Start it in Timer.`
               : timer.phase === 'paused'
                 ? 'Paused. Resume or extend in Timer.'
                 : overtime

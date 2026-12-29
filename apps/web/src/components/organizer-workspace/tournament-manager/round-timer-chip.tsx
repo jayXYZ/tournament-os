@@ -2,23 +2,27 @@ import { Link } from '@tanstack/react-router'
 import { useRoundTimer } from '@paper-pairings/core'
 import { Timer } from 'lucide-react'
 
+import { DEFAULT_BUILD_DURATION_MS } from '@paper-pairings/shared/draft'
 import {
   DEFAULT_ROUND_DURATION_MS,
   formatTimer,
 } from '@paper-pairings/shared/timer-utils'
 
-import { inProgressRound } from './pairings-board'
+import { inProgressRound, liveDraft } from './pairings-board'
 import type { PairingsBoard } from './pairings-board'
 import { RoundTimerPill } from '@/components/shared/round-timer-indicator'
 import { isTournamentEnded } from '@/components/tournaments'
 
 // The tournament's timer, but only while it belongs to the round actually in
-// progress. completeRound clears the timer server-side, so a mismatch is a
+// progress, or to deck building, which has no round yet. completeRound clears the timer server-side, so a mismatch is a
 // transient/stale state that displays should treat as "no timer".
 export function activeRoundTimer(board: PairingsBoard) {
   const timer = board.tournament.roundTimer
   if (!timer) {
     return null
+  }
+  if (!timer.roundId) {
+    return liveDraft(board)?.draftStatus === 'building' ? timer : null
   }
   const currentRound = inProgressRound(board)
   return currentRound && timer.roundId === currentRound._id ? timer : null
@@ -35,12 +39,17 @@ export function RoundTimerChip({
   board: PairingsBoard
   publicCode: string
 }) {
-  const { lifecycle, roundDurationMs } = board.tournament
+  const { lifecycle, roundDurationMs, buildDurationMs } = board.tournament
+  const draft = liveDraft(board)
   const timer = useRoundTimer(activeRoundTimer(board))
   if (isTournamentEnded(lifecycle)) {
     return null
   }
-  const duration = formatTimer(roundDurationMs ?? DEFAULT_ROUND_DURATION_MS)
+  const duration = formatTimer(
+    draft
+      ? (buildDurationMs ?? DEFAULT_BUILD_DURATION_MS)
+      : (roundDurationMs ?? DEFAULT_ROUND_DURATION_MS),
+  )
   const label =
     timer.phase === 'idle'
       ? `Not started ${duration}`
@@ -52,7 +61,7 @@ export function RoundTimerChip({
     <Link
       to="/admin/tournaments/$tournamentId/timer"
       params={{ tournamentId: publicCode }}
-      aria-label={`Round timer: open timer controls, ${label}`}
+      aria-label={`${draft ? 'Deck building' : 'Round'} timer: open timer controls, ${label}`}
       className="inline-flex shrink-0 whitespace-nowrap rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-11"
     >
       {/* Sized on the button metrics (h-7, px-2.5) so the chip sits flush

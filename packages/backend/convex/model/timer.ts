@@ -1,4 +1,6 @@
 import type { Infer } from "convex/values";
+import { DEFAULT_BUILD_DURATION_MS } from "@paper-pairings/shared/draft";
+import { liveDraftPhase } from "./draft";
 import { checkDeckPairing, type expectedDeckCheck } from "./deckChecks";
 import { recordFact } from "./outbox";
 import {
@@ -60,13 +62,15 @@ async function writeTimer(
     progressionRevision: (tournament.progressionRevision ?? 0) + 1,
     updatedAt: now,
   });
+  // Player reminders follow a round's clock. Deck building has none.
   const roundId = (roundTimer ?? tournament.roundTimer)!.roundId;
-  await recordFact(ctx, tournament._id, {
-    kind: "timer_changed",
-    roundId,
-    operation,
-    timer: roundTimer ?? null,
-  });
+  if (roundId)
+    await recordFact(ctx, tournament._id, {
+      kind: "timer_changed",
+      roundId,
+      operation,
+      timer: roundTimer ?? null,
+    });
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,
@@ -118,7 +122,68 @@ export async function setRoundDuration(
   return tournament._id;
 }
 
-type ReviewedTimer = { roundId: Id<"tournamentRounds">; revision: number };
+// How long players get to build after a draft. A running clock keeps the
+// length it started with: adjust that one from the timer itself.
+export async function setBuildDuration(
+  ctx: MutationCtx,
+  { tournament, user }: TournamentAccess,
+  args: { durationMs: number },
+) {
+  if (tournament.format !== "draft") {
+    throw userError("Only draft events have a deck building period");
+  }
+  if (tournament.lifecycle === "cancelled") {
+    throw userError("Tournament has been cancelled");
+  }
+  const durationMs = validDurationMs(args.durationMs);
+  if (durationMs === tournament.buildDurationMs) {
+    return tournament._id;
+  }
+  await ctx.db.patch(tournament._id, {
+    buildDurationMs: durationMs,
+    progressionRevision: (tournament.progressionRevision ?? 0) + 1,
+    updatedAt: Date.now(),
+  });
+  await logAuditEvent(ctx, {
+    tournamentId: tournament._id,
+    actor: user,
+    actorRole: "organizer",
+    event: {
+      type: "build_duration_changed",
+      previousDurationMs: tournament.buildDurationMs ?? null,
+      durationMs,
+    },
+  });
+  return tournament._id;
+}
+
+function runningClock(durationMs: number, now: number) {
+  return {
+    kind: "running" as const,
+    startedAt: now,
+    durationMs,
+    endsAt: now + durationMs,
+  };
+}
+
+// Starts the deck building clock as part of ending the draft
+// (model/progression.ts startDeckBuilding), which logs both as one event.
+export async function startBuildClock(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+) {
+  const now = Date.now();
+  const durationMs = tournament.buildDurationMs ?? DEFAULT_BUILD_DURATION_MS;
+  await ctx.db.patch(tournament._id, {
+    roundTimer: runningClock(durationMs, now),
+    progressionRevision: (tournament.progressionRevision ?? 0) + 1,
+    updatedAt: now,
+  });
+  return durationMs;
+}
+
+// A deck building clock has no round to name.
+type ReviewedTimer = { roundId?: Id<"tournamentRounds">; revision: number };
 
 // Starting overwrites any existing timer (restart semantics); the UI gates
 // restarting a live timer behind a hold-to-confirm control.
@@ -128,6 +193,35 @@ export async function startTimer(
   args: { durationMs?: number; expectedTimer?: ReviewedTimer },
 ) {
   const { tournament } = access;
+  // Between a draft and its first round the only clock is deck building's.
+  const drafted = await liveDraftPhase(ctx, tournament._id);
+  if (drafted) {
+    if (drafted.draftStatus !== "building") {
+      throw userError("Start deck building when the draft is over");
+    }
+    if (
+      args.expectedTimer &&
+      (args.expectedTimer.roundId ||
+        tournament.roundTimer ||
+        args.expectedTimer.revision !== (tournament.progressionRevision ?? 0))
+    ) {
+      throw userError("The timer changed. Review it before starting it.");
+    }
+    const now = Date.now();
+    const durationMs = validDurationMs(
+      args.durationMs ??
+        tournament.buildDurationMs ??
+        DEFAULT_BUILD_DURATION_MS,
+    );
+    await writeTimer(
+      ctx,
+      access,
+      "started",
+      runningClock(durationMs, now),
+      now,
+    );
+    return tournament._id;
+  }
   const round = await requirePublishedCurrentRound(ctx, tournament);
   if (
     args.expectedTimer &&
@@ -147,13 +241,7 @@ export async function startTimer(
     ctx,
     access,
     "started",
-    {
-      kind: "running",
-      roundId: round._id,
-      startedAt: now,
-      durationMs,
-      endsAt: now + durationMs,
-    },
+    { ...runningClock(durationMs, now), roundId: round._id },
     now,
   );
   if (!round.clockStarted) {

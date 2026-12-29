@@ -248,6 +248,15 @@ export async function deleteTournamentOperationalDataBatch(
     if (!(await drainPage(ctx, pass, seats, 512))) {
       return false;
     }
+    const drafted = await ctx.db
+      .query("draftSeats")
+      .withIndex("by_tournamentPhaseId_and_podNumber_and_seatNumber", (q) =>
+        q.eq("tournamentPhaseId", phase._id),
+      )
+      .take(512);
+    if (!(await drainPage(ctx, pass, drafted, 512))) {
+      return false;
+    }
     if (pass.budget < 1) {
       return false;
     }

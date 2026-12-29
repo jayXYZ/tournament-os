@@ -60,7 +60,8 @@ the number of fresh opponents before considering score proximity. It tries
 opponents in bracket order and repairs pairings from the lower tables first.
 It then brings opponents closer in that order where a two-table swap
 preserves the minimum and keeps both pairings free of repeats.
-Pod-play phases (draft pods, not Swiss) are exempt.
+In a drafted phase only opponents met since that phase's Draft count: a new pod
+may repeat a pairing from an earlier one.
 (Our rule — the MTR is silent on rematches.)
 
 **Reported Result**:
@@ -88,7 +89,7 @@ in best-of-3); a double loss records zero wins for both players.
 
 **Phase**:
 One stage of a tournament with its own pairing structure (Swiss or single
-elimination today; pod play later). A tournament is a short ordered list of
+elimination). In a draft event a phase can start with a **Draft**. A tournament is a short ordered list of
 phases; a single-elimination phase is always the last, because it ends with
 one player.
 
@@ -134,7 +135,8 @@ registration. A contested match uses that table after Swiss opponents or bracket
 are decided. Both opponents may request the same table. Different tables
 for one match or the same table for separate matches block the draw or
 edit until staff resolve the requests. A Bye, Walkover or missed round
-uses no table. Player Meeting seats ignore these requests.
+uses no table. Player Meeting seats ignore these requests, and Draft seats
+are numbered within their pod.
 
 Requests survive pairing edits, cuts and Rewind. A change can move held
 matches and invalidate printed sheets. Organization members may erase a
@@ -223,7 +225,8 @@ A shared informational clock for a round. Staff can generate pairings,
 publish them so players can find their tables, then start the round by
 starting the clock. Resuming or restarting it does not start a new round.
 Rounds can run without a timer. Expiry never changes a result or blocks
-reporting.
+reporting. During Deck Building the same clock counts down to its end, with
+the same controls, and belongs to no round.
 
 **Outstanding Result Reminder**:
 An optional prompt to report a still-unresolved match. Staff set a whole
@@ -267,6 +270,40 @@ order from the event's starting table (see "Table numbering and moves"), and
 players see their seat only while the meeting is live. Pairing the
 first round completes the meeting; rewinding that round supersedes the seat
 snapshot (the cut boundary is re-drawn rather than read from the seats).
+A phase that starts with a Draft has no Player Meeting.
+
+**Draft**:
+How a phase of a draft event starts. The organizer seats the field in **pods**,
+starts Deck Building when every pod has finished, then pairs the first round.
+The first phase always drafts. A later phase, playoff included, drafts again
+unless it is set to keep decks. Sources and gaps are in
+[the draft research](docs/research/mtr-draft-seating.md).
+
+- **Pods and seats.** Pods aim for eight players and range from six to ten where
+  the field allows, with at most one odd pod. Seats are random from the
+  tournament's seed and run clockwise. A later draft first groups pods by
+  standing. (Pod sizes and grouping are our rules.)
+- **Swiss.** Automatic pairings stay inside the pod (MTR 7.6). Round one pairs
+  across the table: seat 1 plays 5 in a pod of eight. Round two brings the 1/5
+  winner to the 3/7 winner. Later rounds pair normally on the points earned
+  since this draft. The largest pod sets a dynamic phase's round count. Staff
+  can still pair across pods by hand.
+- **Playoff.** One pod that fills a bracket exactly plays it by seat (MTR 10.4).
+  Any other field uses the seeded Bracket.
+- **Field.** The seats fix who is in the phase. The first draft closes
+  registration, the waitlist and unpaid checkouts, and rules out Late Entry.
+  A player who leaves keeps an empty seat. Nobody without a seat can be
+  reinstated into the phase.
+- **Undo.** Before the first round is paired, undoing a draft removes its seats.
+  Undoing the first one reopens registration. Rewinding the first round keeps
+  the seats.
+
+_Avoid_: draft for an unpublished event or an unsent decklist
+
+**Deck Building**:
+The timed period between a Draft and its first round, 25 minutes by default
+(MTR Appendix B). Staff can change the length. Like the Round Timer it is
+informational: pairing the first round ends it, early or late.
 
 ### Participation
 
@@ -562,7 +599,8 @@ An organizer admits a named entrant after round one is paired and before
 the final round of the first Swiss phase is paired. The window includes
 held pairings and the interval between rounds. A bracket or a later phase
 has no such window. The planned round count stays fixed. Self-registration
-stays closed.
+stays closed. A draft event has no such window either, because its field is
+fixed when the first Draft is seated.
 
 The entrant takes a confirmed, active seat under Enrollment's capacity and
 fee rules. Email is optional for a later Claim. Staff supply the event name
@@ -610,8 +648,10 @@ _Avoid_: ban
 
 **Player View**:
 What a player faces in a tournament right now, always exactly one state: the
-tournament not yet started, their meeting seat, a wait for pairings or the
-next round, no match this round, or their live match.
+tournament not yet started, their meeting seat, their draft seat, a wait for
+pairings or the next round, no match this round, or their live match. A draft
+seat shows a diagram of the pod's table with the player's own seat nearest,
+through the Draft and Deck Building.
 During a hold, entrants can see their own eligibility in their registration
 and Player View, including whether dropping would concede. They can see
 that a round is pending, but its opponents and tables stay hidden. Their

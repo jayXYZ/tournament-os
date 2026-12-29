@@ -16,7 +16,10 @@ import {
   isOpenOrderStatus,
   patchOrder,
 } from "./payments";
-import { adjustConfirmedRegistrationCount } from "./registrations";
+import {
+  adjustConfirmedRegistrationCount,
+  admissionOpen,
+} from "./registrations";
 
 type Tournament = Doc<"tournaments">;
 type Registration = Doc<"tournamentRegistrations">;
@@ -143,7 +146,7 @@ export async function advanceWaitlist(
     await expireWaiting(ctx, row);
   } else {
     if (
-      t.lifecycle !== "registration" ||
+      !admissionOpen(t) ||
       !roomForOffer(t) ||
       (await ctx.db.get(t.organizationId))?.status !== "active"
     )

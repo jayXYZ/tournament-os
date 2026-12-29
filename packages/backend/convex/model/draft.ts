@@ -1,0 +1,153 @@
+import { phaseDrafts, podSizes } from "@paper-pairings/shared/draft";
+
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { phasesInOrder, selectCurrentPhase } from "./phases";
+import { createSeededRandom, pairingSeed, seededShuffle } from "./random";
+import { MAX_TOURNAMENT_PLAYERS } from "./registrations";
+
+// Draft pods and seats (CONTEXT.md "Draft"). Seating is the draft's whole
+// competitive footprint: the pairing engine (model/pairing.ts) reads these
+// rows to keep play inside each pod and to pair the first round by seat.
+
+export type DraftSeat = Pick<
+  Doc<"draftSeats">,
+  "registrationId" | "podNumber" | "seatNumber"
+>;
+
+// Pods and seats are random (MTR 7.6), drawn from the tournament's seed so an
+// identical field always gets identical seats and the draw can be audited. A
+// first draft shuffles the whole field. A later one arrives in standings
+// order and is cut into pods first, so players with similar records draft
+// together: play stays inside the pod, and only this keeps it close.
+export function seatPods(
+  field: Doc<"tournamentRegistrations">[],
+  { seed, phaseOrder }: { seed: number; phaseOrder: number },
+): DraftSeat[] {
+  const random = createSeededRandom(pairingSeed(seed, phaseOrder, 7));
+  const players = [...field];
+  if (phaseOrder === 1) seededShuffle(players, random);
+  let start = 0;
+  return podSizes(players.length).flatMap((size, index) => {
+    const pod = players.slice(start, start + size);
+    start += size;
+    if (phaseOrder > 1) seededShuffle(pod, random);
+    return pod.map((registration, seat) => ({
+      registrationId: registration._id,
+      podNumber: index + 1,
+      seatNumber: seat + 1,
+    }));
+  });
+}
+
+// Every seat of a phase's draft, pod by pod in seat order. Empty when the
+// phase has not drafted.
+export async function draftSeats(
+  ctx: QueryCtx,
+  phaseId: Id<"tournamentPhases">,
+) {
+  return await ctx.db
+    .query("draftSeats")
+    .withIndex("by_tournamentPhaseId_and_podNumber_and_seatNumber", (q) =>
+      q.eq("tournamentPhaseId", phaseId),
+    )
+    .take(MAX_TOURNAMENT_PLAYERS);
+}
+
+export async function draftSeatFor(
+  ctx: QueryCtx,
+  phaseId: Id<"tournamentPhases">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  return await ctx.db
+    .query("draftSeats")
+    .withIndex("by_tournamentPhaseId_and_registrationId", (q) =>
+      q.eq("tournamentPhaseId", phaseId).eq("registrationId", registrationId),
+    )
+    .unique();
+}
+
+export async function podSeats(
+  ctx: QueryCtx,
+  phaseId: Id<"tournamentPhases">,
+  podNumber: number,
+) {
+  return await ctx.db
+    .query("draftSeats")
+    .withIndex("by_tournamentPhaseId_and_podNumber_and_seatNumber", (q) =>
+      q.eq("tournamentPhaseId", phaseId).eq("podNumber", podNumber),
+    )
+    .take(16);
+}
+
+export async function writeDraftSeats(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+  phase: Doc<"tournamentPhases">,
+  field: Doc<"tournamentRegistrations">[],
+) {
+  const seats = seatPods(field, {
+    seed: tournament.seed,
+    phaseOrder: phase.phaseOrder,
+  });
+  for (const seat of seats) {
+    await ctx.db.insert("draftSeats", {
+      tournamentId: tournament._id,
+      tournamentPhaseId: phase._id,
+      ...seat,
+    });
+  }
+  return { podCount: seats.at(-1)?.podNumber ?? 0 };
+}
+
+export async function deleteDraftSeats(
+  ctx: MutationCtx,
+  phaseId: Id<"tournamentPhases">,
+) {
+  for (const seat of await draftSeats(ctx, phaseId)) {
+    await ctx.db.delete(seat._id);
+  }
+}
+
+// Players are at the draft tables or building their decks right now.
+export function draftIsLive(
+  phase: Pick<Doc<"tournamentPhases">, "draftStatus">,
+) {
+  return phase.draftStatus === "drafting" || phase.draftStatus === "building";
+}
+
+export async function liveDraftPhase(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  return (await phasesInOrder(ctx, tournamentId)).find(draftIsLive) ?? null;
+}
+
+// Whether a player can return to active play. A drafted phase has no place
+// for someone who was not in the draft: no pod to be paired in and no deck.
+export async function hasPlaceInDraft(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  if (tournament.format !== "draft") return true;
+  const phases = await phasesInOrder(ctx, tournament._id);
+  const phase = phases.find(draftIsLive) ?? selectCurrentPhase(phases);
+  if (!phase?.draftStatus || phase.phaseStatus === "completed") return true;
+  return (await draftSeatFor(ctx, phase._id, registrationId)) !== null;
+}
+
+// Why a phase's first round cannot be paired yet, or null. `field` is who
+// would enter it now. They can outnumber the seats only after a rewind:
+// corrected results may let in a player who never drafted.
+export function draftRefusal(
+  tournament: Doc<"tournaments">,
+  phase: Doc<"tournamentPhases">,
+  unseatedCount: number,
+): string | null {
+  if (!phaseDrafts(tournament, phase)) return null;
+  if (phase.draftStatus === undefined) return "Seat the draft first";
+  if (phase.draftStatus === "drafting") return "Start deck building first";
+  if (unseatedCount === 0) return null;
+  return `${unseatedCount} ${unseatedCount === 1 ? "player has" : "players have"} no draft seat. Undo the draft and seat it again, or drop them.`;
+}

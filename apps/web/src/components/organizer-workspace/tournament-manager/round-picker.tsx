@@ -1,6 +1,6 @@
 import { Check, ChevronDown } from 'lucide-react'
 import { phaseLabel } from './phase-label'
-import { phaseSlots } from './progression-timeline'
+import { phaseOpening, phaseSlots } from './progression-timeline'
 import type { PairingsBoard } from './pairings-board'
 import type {
   RoundSelection,
@@ -28,14 +28,16 @@ export function RoundPicker({
   navigation: ReturnType<typeof useTournamentRoundNavigation>
   onSelect: (selection: RoundSelection) => void
 }) {
-  const { mode, selectedRound, activePhase, isPlayerMeetingSelected } =
-    navigation
+  const { mode, selectedRound, activePhase, openingSelected } = navigation
   const multiplePhases = board.phases.length > 1
-  const meetingLabel = (order: number) =>
-    multiplePhases ? `Player meeting · Phase ${order}` : 'Player meeting'
+  const openingLabel = (name: string, order: number) =>
+    multiplePhases ? `${name} · Phase ${order}` : name
   const label =
-    isPlayerMeetingSelected && activePhase
-      ? meetingLabel(activePhase.phase.phaseOrder)
+    openingSelected && activePhase
+      ? openingLabel(
+          openingSelected === 'draft' ? 'Draft' : 'Player meeting',
+          activePhase.phase.phaseOrder,
+        )
       : (selectedRound?.roundName ?? 'Round schedule')
   const live =
     selectedRound?.roundStatus === 'in_progress' &&
@@ -60,21 +62,22 @@ export function RoundPicker({
             const order = phase.phaseOrder
             const name = phaseLabel(phase, board.phases[index - 1]?.phase)
             const heading = multiplePhases ? `Phase ${order} · ${name}` : name
-            const meetingSelected =
-              isPlayerMeetingSelected && activePhase?.phase._id === phase._id
+            const opening = mode === 'all' ? phaseOpening(board, phase) : null
+            const seatingSelected =
+              openingSelected !== null && activePhase?.phase._id === phase._id
             return (
               <DropdownMenuGroup key={phase._id} aria-label={heading}>
                 <DropdownMenuLabel className="wrap-anywhere text-gray-a11">
                   {heading}
                 </DropdownMenuLabel>
-                {mode === 'all' && phase.playerMeeting && (
+                {opening && (
                   <DropdownMenuItem
-                    disabled={!phase.playerMeetingStatus}
-                    aria-current={meetingSelected || undefined}
+                    disabled={opening.state === 'pending'}
+                    aria-current={seatingSelected || undefined}
                     onSelect={() => onSelect({ phase: order, meeting: true })}
                   >
-                    {meetingLabel(order)}
-                    {meetingSelected && <Check className="ml-auto" />}
+                    {openingLabel(opening.name, order)}
+                    {seatingSelected && <Check className="ml-auto" />}
                   </DropdownMenuItem>
                 )}
                 {phaseSlots(phaseBoard).map((slot, i) => {

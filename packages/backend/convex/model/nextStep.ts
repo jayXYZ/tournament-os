@@ -1,7 +1,8 @@
 import { v, type Infer } from "convex/values";
 
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { attendanceRefusal } from "./attendance";
+import { phaseDrafts } from "@paper-pairings/shared/draft";
 import { playerMeetingPending } from "./phases";
 import { playersAwaitingDetailsReason } from "./registrations";
 import { allSeatWinnersDeparted } from "./singleElimination";
@@ -18,6 +19,14 @@ export const pairingsNextStepValidator = v.union(
   step.extend({ kind: v.literal("publishTournament") }),
   step.extend({
     kind: v.literal("startPlayerMeeting"),
+    phaseId: v.id("tournamentPhases"),
+  }),
+  step.extend({
+    kind: v.literal("startDraft"),
+    phaseId: v.id("tournamentPhases"),
+  }),
+  step.extend({
+    kind: v.literal("startDeckBuilding"),
     phaseId: v.id("tournamentPhases"),
   }),
   step.extend({ kind: v.literal("startTournament") }),
@@ -78,19 +87,16 @@ export function pairingsNextStep(
     // The meeting is offered exactly once: after it starts (or completes) the
     // flag no longer matters and play falls through to startTournament, which
     // closes an in-progress meeting itself.
-    if (playerMeetingPending(phase)) {
+    const opening = openingStepKind(tournament, phase);
+    if (opening) {
       const reason = attendanceRefusal(
         tournament,
         facts.activeRegistrations ?? [],
       );
       if (reason)
-        return {
-          kind: "startPlayerMeeting",
-          ready: false,
-          reason,
-          phaseId: phase._id,
-        };
-      return startPlayerMeetingStep(
+        return { kind: opening, ready: false, reason, phaseId: phase._id };
+      return openingStep(
+        opening,
         phase._id,
         registrationCount,
         facts.playersAwaitingDetails?.length ?? 0,
@@ -184,11 +190,13 @@ export function pairingsNextStep(
     if (facts.nextPhaseEntryShortfall) {
       return { kind: "completeTournament", ready: true, reason: null };
     }
-    // A later phase can hold its own meeting (e.g. a day-2 seating) before its
-    // first round is paired. Same player-count gate as the pre-start branch:
-    // startPlayerMeeting rejects a pool of fewer than two players.
-    if (playerMeetingPending(nextPhase)) {
-      return startPlayerMeetingStep(
+    // A later phase can hold its own meeting (e.g. a day-2 seating) or draft
+    // before its first round is paired. Same player-count gate as the
+    // pre-start branch: seating rejects a pool of fewer than two players.
+    const opening = openingStepKind(tournament, nextPhase);
+    if (opening) {
+      return openingStep(
+        opening,
         nextPhase._id,
         facts.activeRegistrations?.length ?? 0,
         facts.playersAwaitingDetails?.length ?? 0,
@@ -204,10 +212,27 @@ export function pairingsNextStep(
   return { kind: "completeTournament", ready: true, reason: null };
 }
 
-// Same gates startPlayerMeeting (model/progression.ts) enforces: a pool of
-// at least two, none of them still awaiting player details, and tables free to
-// seat them.
-function startPlayerMeetingStep(
+type OpeningStepKind =
+  | "startPlayerMeeting"
+  | "startDraft"
+  | "startDeckBuilding";
+
+// What a phase still has to hold before its first round can be paired.
+function openingStepKind(
+  tournament: Doc<"tournaments">,
+  phase: Doc<"tournamentPhases">,
+): OpeningStepKind | null {
+  if (playerMeetingPending(tournament, phase)) return "startPlayerMeeting";
+  if (!phaseDrafts(tournament, phase)) return null;
+  if (phase.draftStatus === undefined) return "startDraft";
+  return phase.draftStatus === "drafting" ? "startDeckBuilding" : null;
+}
+
+// Same gates openingField (model/progression.ts) enforces: a pool of at
+// least two, none of them still awaiting player details. A meeting also needs
+// tables free to seat it. Draft seats are numbered within a pod, so they don't.
+function openingStep(
+  kind: OpeningStepKind,
   phaseId: Id<"tournamentPhases">,
   registrationCount: number,
   awaitingDetailsCount: number,
@@ -215,7 +240,7 @@ function startPlayerMeetingStep(
 ): PairingsNextStep {
   if (registrationCount < 2) {
     return {
-      kind: "startPlayerMeeting",
+      kind,
       ready: false,
       reason: "At least two active players are required",
       phaseId,
@@ -223,19 +248,14 @@ function startPlayerMeetingStep(
   }
   if (awaitingDetailsCount > 0) {
     return {
-      kind: "startPlayerMeeting",
+      kind,
       ready: false,
       reason: playersAwaitingDetailsReason(awaitingDetailsCount),
       phaseId,
     };
   }
-  if (startingTable === null) {
-    return {
-      kind: "startPlayerMeeting",
-      ready: false,
-      reason: NO_AUTOMATIC_TABLE,
-      phaseId,
-    };
+  if (kind === "startPlayerMeeting" && startingTable === null) {
+    return { kind, ready: false, reason: NO_AUTOMATIC_TABLE, phaseId };
   }
-  return { kind: "startPlayerMeeting", ready: true, reason: null, phaseId };
+  return { kind, ready: true, reason: null, phaseId };
 }

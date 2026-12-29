@@ -58,6 +58,7 @@ export function schedule(
     match.currentResultRevisionId ||
     match.tableNumber === undefined ||
     timer?.kind !== "running" ||
+    !timer.roundId ||
     timer.roundId !== match.tournamentRoundId
   )
     return null;

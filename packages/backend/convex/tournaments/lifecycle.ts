@@ -55,7 +55,10 @@ import {
   requireTournamentFee,
   requireRefundDeadline,
 } from "../model/payments";
-import { syncRegistrationStartDatesBatch } from "../model/registrations";
+import {
+  syncRegistrationStartDatesBatch,
+  requireNoDraft,
+} from "../model/registrations";
 import {
   closeRegistration as closeRegistrationTransition,
   cancelTournament as cancelTournamentTransition,
@@ -456,6 +459,8 @@ export const updateTournamentSetup = mutation({
         await requestPromotion(ctx, tournament);
     }
     if (args.format !== undefined) {
+      if (args.format !== tournament.format)
+        requireNoDraft(tournament, "changing the format");
       patch.format = args.format;
     }
     Object.assign(
@@ -671,6 +676,7 @@ export const updateTournamentPhases = mutation({
         bestOf: v.optional(tournamentPhaseBestOfValidator),
         phaseCutoff: v.optional(tournamentPhaseCutoffValidator),
         playerMeeting: v.optional(v.boolean()),
+        keepDecks: v.optional(v.boolean()),
       }),
     ),
   },
@@ -681,6 +687,7 @@ export const updateTournamentPhases = mutation({
 
     const now = Date.now();
     requireCompetition(tournament);
+    requireNoDraft(tournament, "changing the phases");
     const orderedPhaseIds = await writePhases(
       ctx,
       args.tournamentId,

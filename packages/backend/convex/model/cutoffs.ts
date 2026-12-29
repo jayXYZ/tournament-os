@@ -1,6 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
+import { draftSeats } from "./draft";
 import { meetingSeats } from "./phases";
 import { activeRegistrations, droppedRegistrations } from "./registrations";
 import { standingsInRankOrder } from "./standings";
@@ -216,6 +217,18 @@ export async function cutoffQualifiers(
   return (await cutoffPartition(ctx, tournamentId, roundId, cutoff)).qualifiers;
 }
 
+// A draft freezes the entering field exactly as a player meeting does: the
+// seated players are who drafted, so everything below that speaks of a
+// meeting's seats holds for a draft's.
+async function entrySeats(
+  ctx: QueryCtx,
+  phase: Doc<"tournamentPhases">,
+): Promise<{ registrationId: Id<"tournamentRegistrations"> }[]> {
+  return phase.draftStatus !== undefined
+    ? await draftSeats(ctx, phase._id)
+    : await meetingSeats(ctx, phase._id);
+}
+
 // While a cutoff phase's player meeting is live its seats are the authoritative
 // entry snapshot for the next phase, and they draw the cut boundary for both
 // sides of the partition — no standings boundary is computed at all. Seated
@@ -241,7 +254,7 @@ async function meetingCutoffPartition(
   ctx: QueryCtx,
   phase: Doc<"tournamentPhases">,
 ): Promise<CutoffPartition> {
-  const seats = await meetingSeats(ctx, phase._id);
+  const seats = await entrySeats(ctx, phase);
   const seated = await mapAsyncInBatches(
     seats,
     DATABASE_IO_BATCH_SIZE,
@@ -292,7 +305,7 @@ async function supersededMeetingCutoffPartition(
   cutoff: TournamentPhaseCutoff,
   phase: Doc<"tournamentPhases">,
 ): Promise<CutoffPartition> {
-  const seats = await meetingSeats(ctx, phase._id);
+  const seats = await entrySeats(ctx, phase);
   const grantedEntryIds = new Set(seats.map((seat) => seat.registrationId));
   return await standingsCutoffPartition(
     ctx,
@@ -329,7 +342,7 @@ export async function cutoffPartitionForNextPhase(
   cutoff: TournamentPhaseCutoff,
   nextPhase: Doc<"tournamentPhases">,
 ): Promise<CutoffPartition> {
-  switch (nextPhase.playerMeetingStatus) {
+  switch (nextPhase.draftStatus ?? nextPhase.playerMeetingStatus) {
     case undefined:
       return await cutoffPartition(
         ctx,
@@ -338,6 +351,8 @@ export async function cutoffPartitionForNextPhase(
         cutoff,
       );
     case "in_progress":
+    case "drafting":
+    case "building":
       return await meetingCutoffPartition(ctx, nextPhase);
     case "superseded":
       return await supersededMeetingCutoffPartition(

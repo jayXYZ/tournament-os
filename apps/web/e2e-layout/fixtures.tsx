@@ -90,6 +90,8 @@ const params = new URLSearchParams(location.search)
 const contrast = params.has('contrast')
 const roster = location.search.includes('roster')
 const timerState = params.get('timer')
+// Players at their draft tables, or building decks from ?draft=building.
+const draftStage = params.get('draft')
 const clock = {
   roundId: 'r2',
   durationMs: 3000000,
@@ -102,21 +104,25 @@ const tournament = {
   ...convention,
   _id: 'cup',
   name: 'Friday Night Championship',
-  format: roster ? 'registration only' : 'modern',
+  format: roster ? 'registration only' : draftStage ? 'draft' : 'modern',
+  draftStarted: draftStage ? true : undefined,
   decklistRequired: !roster,
   lifecycle:
-    roster || (contrast && location.pathname.endsWith('/settings'))
+    roster ||
+    draftStage ||
+    (contrast && location.pathname.endsWith('/settings'))
       ? 'registration'
       : 'in_progress',
   roundTimer:
-    timerState === 'idle'
+    timerState === 'idle' || draftStage === 'drafting'
       ? undefined
       : timerState === 'paused'
         ? { ...clock, kind: 'paused', remainingMs: 754000 }
         : {
             ...clock,
+            ...(draftStage && { roundId: undefined, durationMs: 1500000 }),
             kind: 'running',
-            endsAt: clock.startedAt + clock.durationMs,
+            endsAt: clock.startedAt + (draftStage ? 1500000 : clock.durationMs),
           },
 }
 const registration = {
@@ -151,6 +157,8 @@ const phase = {
   phaseCutoff: null,
   phaseRoundMode: 'fixed',
   phaseTotalRounds: plannedRounds,
+  phaseStatus: draftStage ? 'upcoming' : 'in_progress',
+  draftStatus: draftStage ?? undefined,
   roundCount: plannedRounds,
   bestOf: 3,
   ...(meetings && { playerMeeting: true, playerMeetingStatus: 'completed' }),
@@ -164,6 +172,15 @@ const round = {
   roundStatus: 'in_progress',
   pairingsPublishedAt: manualPairing ? undefined : 1,
 }
+const draftSeats = Array.from({ length: 18 }, (_, i) => ({
+  _id: 'seat' + i,
+  registrationId: 'reg' + i,
+  podNumber: i < 10 ? 1 : 2,
+  seatNumber: i < 10 ? i + 1 : i - 9,
+  playerName:
+    i === 5 ? 'Maximiliana Featherstonehaugh-Montgomery' : 'Player ' + (i + 1),
+  registrationStatus: i === 7 ? 'dropped' : 'active',
+}))
 const rows = Array.from({ length: 24 }, (_, i) => ({
   rank: i + 1,
   playerId: 'reg' + i,
@@ -313,8 +330,25 @@ const answers: Record<string, unknown> = {
     checkInEnabled: false,
     canConfigure: false,
   },
+  'tournaments/draft:listDraftSeats': {
+    draftStatus: draftStage,
+    seats: draftSeats,
+  },
   'tournaments/player:getMyCurrentMatch': {
-    kind: 'match',
+    kind: draftStage ? 'draft' : 'match',
+    draft: {
+      stage: draftStage,
+      phaseName: 'Phase 1',
+      podNumber: 1,
+      seatNumber: 3,
+      seats: draftSeats
+        .filter((seat) => seat.podNumber === 1)
+        .map((seat) => ({
+          seatNumber: seat.seatNumber,
+          name: seat.playerName,
+          left: seat.registrationStatus !== 'active',
+        })),
+    },
     myRegistrationId: 'reg',
     myRegistrationStatus: 'active',
     tournament,
@@ -337,6 +371,7 @@ const answers: Record<string, unknown> = {
     tournament,
     advanceTarget: 'local-round-2',
     nextStartingTable: 1,
+    playersAwaitingDetails: [],
     rewind: { eligible: false },
     field: {
       active: 24,
@@ -345,13 +380,15 @@ const answers: Record<string, unknown> = {
       eliminated: 0,
       disqualified: 0,
     },
-    liveRound: {
-      tableCount: 12,
-      resultsIn: location.search.includes('ready') ? 12 : 11,
-      activeTableCount: 1,
-      byeCount: 0,
-      playerReportedCount: 0,
-    },
+    liveRound: draftStage
+      ? null
+      : {
+          tableCount: 12,
+          resultsIn: location.search.includes('ready') ? 12 : 11,
+          activeTableCount: 1,
+          byeCount: 0,
+          playerReportedCount: 0,
+        },
     phases: [
       {
         phase,
@@ -359,16 +396,18 @@ const answers: Record<string, unknown> = {
           startRoundNumber: 1,
           plannedRoundCount: meetings ? null : plannedRounds,
         },
-        rounds: [
-          {
-            ...round,
-            _id: 'r1',
-            roundNumber: 1,
-            roundName: 'Round 1',
-            roundStatus: 'completed',
-          },
-          round,
-        ],
+        rounds: draftStage
+          ? []
+          : [
+              {
+                ...round,
+                _id: 'r1',
+                roundNumber: 1,
+                roundName: 'Round 1',
+                roundStatus: 'completed',
+              },
+              round,
+            ],
       },
       ...(meetings
         ? [
@@ -388,12 +427,20 @@ const answers: Record<string, unknown> = {
           ]
         : []),
     ],
-    nextStep: {
-      roundId: round._id,
-      kind: manualPairing ? 'publishPairings' : 'completeRound',
-      ready: location.search.includes('ready'),
-      reason: manualPairing ? '2 unpaired players' : 'Matches pending',
-    },
+    nextStep: draftStage
+      ? {
+          kind:
+            draftStage === 'drafting' ? 'startDeckBuilding' : 'startTournament',
+          phaseId: 'phase',
+          ready: true,
+          reason: null,
+        }
+      : {
+          roundId: round._id,
+          kind: manualPairing ? 'publishPairings' : 'completeRound',
+          ready: location.search.includes('ready'),
+          reason: manualPairing ? '2 unpaired players' : 'Matches pending',
+        },
   },
   'tournaments/rounds:listRoundPairings': [{ match, players }],
   'tournaments/publicResults:getPublicStandings': {

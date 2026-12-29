@@ -11,6 +11,7 @@ import {
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { phaseDrafts } from "@paper-pairings/shared/draft";
 import { userError } from "./errors";
 import { MAX_TOURNAMENT_PLAYERS } from "./registrations";
 
@@ -47,6 +48,7 @@ export type TournamentPhaseInput = {
   bestOf?: number;
   phaseCutoff?: TournamentPhaseCutoffInput | null;
   playerMeeting?: boolean;
+  keepDecks?: boolean;
 };
 
 export function defaultSwissRoundCount(playerCount: number) {
@@ -411,6 +413,7 @@ export async function writePhases(
       phaseCutoff: phase.phaseCutoff,
       powerPairFinalRound: phase.phaseType === SWISS_FORMAT ? true : undefined,
       playerMeeting: phase.playerMeeting,
+      keepDecks: phase.keepDecks,
       ...(resetMeeting ? { playerMeetingStatus: undefined } : {}),
       updatedAt: now,
     };
@@ -449,6 +452,12 @@ export async function writePhases(
 //                     cut boundary must be re-drawn); any ─writePhases
 //                     reshape→ undefined, seats deleted.
 //
+//   draftStatus       undefined ─setDraftStatus→ "drafting" → "building";
+//                     from there the same "completed" and "superseded"
+//                     stamps as a meeting. Undoing the draft returns it to
+//                     undefined and deletes the seats. Phases cannot be
+//                     reshaped while a first draft stands.
+//
 // Every phase status stamp in the app is one of these transitions;
 // progression orchestrates around them but never patches a phase document
 // directly.
@@ -469,6 +478,9 @@ export async function startPhase(
     phaseCurrentRound: roundId,
     ...(phase.playerMeetingStatus !== undefined
       ? { playerMeetingStatus: "completed" as const }
+      : {}),
+    ...(phase.draftStatus !== undefined
+      ? { draftStatus: "completed" as const }
       : {}),
     updatedAt: Date.now(),
   });
@@ -547,6 +559,9 @@ export async function unwindPhaseStart(
     ...(phase.playerMeetingStatus === "completed"
       ? { playerMeetingStatus: "superseded" as const }
       : {}),
+    ...(phase.draftStatus === "completed"
+      ? { draftStatus: "superseded" as const }
+      : {}),
     updatedAt: Date.now(),
   });
 }
@@ -562,6 +577,14 @@ export async function openPlayerMeeting(
     playerMeetingStatus: "in_progress",
     updatedAt: Date.now(),
   });
+}
+
+export async function setDraftStatus(
+  ctx: MutationCtx,
+  phaseId: Id<"tournamentPhases">,
+  draftStatus: "drafting" | "building" | undefined,
+) {
+  await ctx.db.patch(phaseId, { draftStatus, updatedAt: Date.now() });
 }
 
 export async function resolvePhaseTotalRounds(
@@ -646,17 +669,17 @@ export function phaseAllowsMatchDraws(
 
 // A configured player meeting is a backend lifecycle prerequisite, not only a
 // UI step. Once the meeting is in progress, pairing the phase's first round is
-// what completes it.
-export function playerMeetingPending(phase: Doc<"tournamentPhases">) {
+// what completes it. A drafting phase never holds one: the draft seats
+// everyone already.
+export function playerMeetingPending(
+  tournament: Doc<"tournaments">,
+  phase: Doc<"tournamentPhases">,
+) {
   return (
-    phase.playerMeeting === true && phase.playerMeetingStatus === undefined
+    phase.playerMeeting === true &&
+    phase.playerMeetingStatus === undefined &&
+    !phaseDrafts(tournament, phase)
   );
-}
-
-export function requirePlayerMeetingStarted(phase: Doc<"tournamentPhases">) {
-  if (playerMeetingPending(phase)) {
-    throw userError("Player meeting must be started first");
-  }
 }
 
 export function validBestOf(value: number | undefined): BestOf {
@@ -722,6 +745,11 @@ export function validPhaseInputs(phases: TournamentPhaseInput[]) {
     }
     // Absent-default convention: store true or leave the field off entirely.
     const playerMeeting = phase.playerMeeting === true ? true : undefined;
+    // The first phase of a draft event always drafts, so it has no choice.
+    const keepDecks =
+      phase.keepDecks === true && expectedOrder > 1
+        ? (true as const)
+        : undefined;
     // A cutoff cuts the field when its phase completes, so it needs a
     // following phase to cut into — of any type (CONTEXT.md "Cut"). Null
     // means no cut: every active player advances. Omitting the field takes
@@ -768,6 +796,7 @@ export function validPhaseInputs(phases: TournamentPhaseInput[]) {
         bestOf,
         phaseCutoff: null,
         playerMeeting: undefined,
+        keepDecks,
       };
     }
     if (phase.phaseRoundMode === "dynamic") {
@@ -779,6 +808,7 @@ export function validPhaseInputs(phases: TournamentPhaseInput[]) {
         bestOf,
         phaseCutoff,
         playerMeeting,
+        keepDecks,
       };
     }
 
@@ -790,6 +820,7 @@ export function validPhaseInputs(phases: TournamentPhaseInput[]) {
       bestOf,
       phaseCutoff,
       playerMeeting,
+      keepDecks,
     };
   });
 }

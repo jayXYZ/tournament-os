@@ -1,3 +1,4 @@
+import { phaseDrafts } from '@paper-pairings/shared/draft'
 import { phaseLabel } from './phase-label'
 import { describeCurrentRound, describeNextStep } from './next-step'
 import { inProgressRound } from './pairings-board'
@@ -15,6 +16,45 @@ export type AdvanceStep = Exclude<
   PairingsBoard['nextStep'],
   { kind: 'tournamentCompleted' } | { kind: 'tournamentCancelled' }
 >
+
+// What a phase holds before its first round is paired: a player meeting, or
+// the draft that replaces it.
+export type PhaseOpening = {
+  label: 'Meeting' | 'Draft'
+  name: 'Player meeting' | 'Draft'
+  state: 'pending' | 'live' | 'done'
+  // The live or finished state in words.
+  status: string
+}
+
+export function phaseOpening(
+  board: PairingsBoard,
+  phase: PhaseBoard['phase'],
+): PhaseOpening | null {
+  if (phase.draftStatus || phaseDrafts(board.tournament, phase)) {
+    const names = { label: 'Draft', name: 'Draft' } as const
+    switch (phase.draftStatus) {
+      case undefined:
+        return { ...names, state: 'pending', status: 'Not started' }
+      case 'drafting':
+        return { ...names, state: 'live', status: 'In progress' }
+      case 'building':
+        return { ...names, state: 'live', status: 'Deck building' }
+      default:
+        return { ...names, state: 'done', status: 'Completed' }
+    }
+  }
+  if (!phase.playerMeeting) return null
+  const names = { label: 'Meeting', name: 'Player meeting' } as const
+  // "superseded" (the phase's first round was rewound after the meeting)
+  // reads as completed: the meeting itself did finish.
+  return phase.playerMeetingStatus === undefined
+    ? { ...names, state: 'pending', status: 'Not started' }
+    : phase.playerMeetingStatus === 'in_progress'
+      ? { ...names, state: 'live', status: 'In progress' }
+      : { ...names, state: 'done', status: 'Completed' }
+}
+
 export type ActiveRoundStep =
   | 'pairingsReady'
   | 'timerReady'
@@ -178,11 +218,14 @@ export function betweenRoundTarget(
 export function describeAdvanceTarget(board: PairingsBoard, step: AdvanceStep) {
   if (step.kind === 'publishTournament' || step.kind === 'completeTournament')
     return null
-  if (step.kind !== 'generateNextRound' && step.kind !== 'startPlayerMeeting')
+  const opens =
+    step.kind === 'startPlayerMeeting' ||
+    step.kind === 'startDraft' ||
+    step.kind === 'startDeckBuilding'
+  if (step.kind !== 'generateNextRound' && !opens)
     return describeCurrentRound(board)
 
-  const target =
-    step.kind === 'startPlayerMeeting' ? step : betweenRoundTarget(board)
+  const target = opens ? step : betweenRoundTarget(board)
   if (!target) return null
   const index = board.phases.findIndex(
     ({ phase }) => phase._id === target.phaseId,

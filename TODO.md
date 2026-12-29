@@ -490,11 +490,11 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
 
 ### Milestone 5 — Additional formats
 
-- [ ] Evaluate Draft first with a pilot organizer. Define scoring, pod
-      generation, draft seats, build seats, draft timer, printed pod sheets,
-      advancement, pairing and recovery together. Decide whether opponents
-      must stay within a pod for each stage. Rehearse a seating change and
-      rewind.
+- [ ] Rehearse Draft with a pilot organizer, including a seating change and a
+      rewind. Seated pods, pairings by seat, the player's table diagram and
+      timed deck building are built (CONTEXT.md "Draft"). Decide from the
+      rehearsal whether to add a pick timer, build seats, printed pod sheets,
+      and an alert when seats are ready.
 - [ ] F30 · Evaluate mixed-format events with a Draft-to-Standard transition.
       Define format, list, deadline, legality and publication per phase
       before changing the one-list model (§2).

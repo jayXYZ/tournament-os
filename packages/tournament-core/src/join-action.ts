@@ -97,7 +97,7 @@ export type SeatAction =
   // (getMyEntryOrder); null on a free event, while the order loads, or when
   // there is nothing to refund.
   | { kind: "cancel"; cancelOutcome: CancelOutcome }
-  // The event is running. The player controller admits every confirmed
+  // The event is running, or its first draft is. The player controller admits every confirmed
   // seat, whatever its participation, so it stays the way to live
   // standings and match history.
   | { kind: "openPlayerView" }
@@ -182,6 +182,7 @@ export type RegistrationActionInput = {
     | "inviteOnly"
     | "automaticWaitlist"
     | "queueBusy"
+    | "draftStarted"
   >;
   viewer: ViewerAuthGate;
   personalInvitation?: string;
@@ -295,7 +296,9 @@ function deriveForViewer(
   }: Omit<RegistrationActionInput, "viewer">,
   signedIn: boolean,
 ): Exclude<RegistrationAction, { kind: "unverified" }> {
-  const open = tournament.lifecycle === "registration";
+  // A first draft closes registration before play starts: the pods are set.
+  const open =
+    tournament.lifecycle === "registration" && !tournament.draftStarted;
   const standalone = tournament.format === "registration only";
   const isPaid = (tournament.entryFeeCents ?? 0) > 0;
 
@@ -325,7 +328,7 @@ function deriveForViewer(
         kind: "registered",
         participation,
         next:
-          tournament.lifecycle === "in_progress"
+          tournament.lifecycle === "in_progress" || tournament.draftStarted
             ? { kind: "openPlayerView" }
             : open &&
                 (participation === "active" || participation === "dropped")

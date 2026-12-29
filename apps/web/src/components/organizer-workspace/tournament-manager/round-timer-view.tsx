@@ -4,6 +4,7 @@ import { Minus, Pause, Play, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { DEFAULT_BUILD_DURATION_MS } from '@paper-pairings/shared/draft'
 import {
   DEFAULT_ROUND_DURATION_MS,
   MAX_ROUND_DURATION_MS,
@@ -15,7 +16,7 @@ import {
 import { mutationErrorMessage, useRoundTimer } from '@paper-pairings/core'
 
 import { describeCurrentRound } from './next-step'
-import { inProgressRound } from './pairings-board'
+import { inProgressRound, liveDraft } from './pairings-board'
 import { activeRoundTimer } from './round-timer-chip'
 import type { FormEvent } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -56,6 +57,12 @@ export function RoundTimerView({
             key={`${board.tournament._id}-length`}
             tournament={board.tournament}
           />
+          {board.tournament.format === 'draft' ? (
+            <BuildLengthCard
+              key={`${board.tournament._id}-build-length`}
+              tournament={board.tournament}
+            />
+          ) : null}
         </SectionStack>
       )}
     </section>
@@ -73,6 +80,8 @@ function TimerCard({ board }: { board: PairingsBoard }) {
   const tournamentId = board.tournament._id
   const currentRound = inProgressRound(board) ?? null
   const pairingsPublished = currentRound?.pairingsPublishedAt !== undefined
+  const draft = liveDraft(board)
+  const building = draft?.draftStatus === 'building'
   const timer = activeRoundTimer(board)
   const revision = board.tournament.progressionRevision ?? 0
   const { phase, remainingMs, formatted } = useRoundTimer(timer)
@@ -80,11 +89,14 @@ function TimerCard({ board }: { board: PairingsBoard }) {
 
   const savedMinutes = String(
     durationMsToMinutes(
-      board.tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS,
+      draft
+        ? (board.tournament.buildDurationMs ?? DEFAULT_BUILD_DURATION_MS)
+        : (board.tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS),
     ),
   )
   const [draftMinutes, setDraftMinutes] = useState(savedMinutes)
-  // Re-sync the draft when the saved default changes (e.g. via RoundLengthCard).
+  // Re-sync the draft when the saved default changes (via a length card, or
+  // when deck building gives way to a round).
   const [prevSavedMinutes, setPrevSavedMinutes] = useState(savedMinutes)
   if (savedMinutes !== prevSavedMinutes) {
     setPrevSavedMinutes(savedMinutes)
@@ -111,12 +123,21 @@ function TimerCard({ board }: { board: PairingsBoard }) {
     }
   }
 
-  const disabled = currentRound === null || !pairingsPublished || busy
+  const available = building || (currentRound !== null && pairingsPublished)
+  const disabled = !available || busy
 
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader
-        title={currentRound ? currentRound.roundName : 'No round in progress'}
+        title={
+          building
+            ? 'Deck building'
+            : draft
+              ? 'Draft in progress'
+              : currentRound
+                ? currentRound.roundName
+                : 'No round in progress'
+        }
         description="Everyone viewing the event page or player controller sees this timer live."
       />
       <div className="flex flex-col items-center gap-6 py-6">
@@ -141,19 +162,23 @@ function TimerCard({ board }: { board: PairingsBoard }) {
             className="text-sm text-muted-foreground"
           >
             {phase === 'idle'
-              ? currentRound
-                ? pairingsPublished
-                  ? 'Timer not started'
-                  : 'Publish pairings to make the timer available.'
-                : 'The timer becomes available while a round is in progress.'
+              ? available
+                ? 'Timer not started'
+                : draft
+                  ? 'The timer starts with deck building, when the draft is over.'
+                  : currentRound
+                    ? 'Publish pairings to make the timer available.'
+                    : 'The timer becomes available while a round is in progress.'
               : phase === 'paused'
                 ? overtime
                   ? 'Paused in overtime'
                   : 'Paused'
                 : overtime
-                  ? 'Time in round'
+                  ? building
+                    ? 'Over time'
+                    : 'Time in round'
                   : timer
-                    ? `of a ${formatTimer(timer.durationMs)} round`
+                    ? `of ${building ? '' : 'a '}${formatTimer(timer.durationMs)}${building ? ' to build' : ' round'}`
                     : ''}
           </p>
         </div>
@@ -181,7 +206,10 @@ function TimerCard({ board }: { board: PairingsBoard }) {
                   () =>
                     startTimer({
                       tournamentId,
-                      expectedTimer: { roundId: currentRound!._id, revision },
+                      expectedTimer: {
+                        roundId: building ? undefined : currentRound?._id,
+                        revision,
+                      },
                       durationMs: minutesToDurationMs(parsedMinutes),
                     }),
                   'Could not start the timer.',
@@ -239,7 +267,7 @@ function TimerCard({ board }: { board: PairingsBoard }) {
             <HoldButton
               fallbackFocusRef={timerStatus}
               actionLabel="Reset timer"
-              targetLabel={`${board.tournament.name} · ${describeCurrentRound(board)}`}
+              targetLabel={`${board.tournament.name} · ${building ? 'Deck building' : describeCurrentRound(board)}`}
               holdTarget={JSON.stringify([timer?.roundId, revision])}
               variant="destructive"
               disabled={disabled}
@@ -283,12 +311,53 @@ function RoundLengthCard({
   tournament: PairingsBoard['tournament']
 }) {
   const setRoundDuration = useMutation(api.tournaments.timer.setRoundDuration)
+  return (
+    <LengthCard
+      id="round-length-minutes"
+      title="Round length"
+      description="Pre-fills the timer when you start a round."
+      durationMs={tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS}
+      onSave={(durationMs) =>
+        setRoundDuration({ tournamentId: tournament._id, durationMs })
+      }
+    />
+  )
+}
+
+function BuildLengthCard({
+  tournament,
+}: {
+  tournament: PairingsBoard['tournament']
+}) {
+  const setBuildDuration = useMutation(api.tournaments.timer.setBuildDuration)
+  return (
+    <LengthCard
+      id="build-length-minutes"
+      title="Deck building length"
+      description="Sets the clock that starts when a draft ends. Change a running clock with the controls above."
+      durationMs={tournament.buildDurationMs ?? DEFAULT_BUILD_DURATION_MS}
+      onSave={(durationMs) =>
+        setBuildDuration({ tournamentId: tournament._id, durationMs })
+      }
+    />
+  )
+}
+
+function LengthCard({
+  id,
+  title,
+  description,
+  durationMs,
+  onSave,
+}: {
+  id: string
+  title: string
+  description: string
+  durationMs: number
+  onSave: (durationMs: number) => Promise<unknown>
+}) {
   const [minutes, setMinutes] = useState(
-    String(
-      durationMsToMinutes(
-        tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS,
-      ),
-    ),
+    String(durationMsToMinutes(durationMs)),
   )
   const { busy, run } = useBusyAction()
   const parsed = Number.parseInt(minutes, 10)
@@ -298,26 +367,20 @@ function RoundLengthCard({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     await run(async () => {
-      await setRoundDuration({
-        tournamentId: tournament._id,
-        durationMs: minutesToDurationMs(parsed),
-      })
-      toast.success('Round length saved.')
-    }, 'Could not save round length.')
+      await onSave(minutesToDurationMs(parsed))
+      toast.success(`${title} saved.`)
+    }, `Could not save ${title.toLowerCase()}.`)
   }
 
   return (
     <section className="flex flex-col gap-4">
-      <SectionHeader
-        title="Round length"
-        description="Pre-fills the timer when you start a round."
-      />
+      <SectionHeader title={title} description={description} />
       <div>
         <form onSubmit={handleSubmit} className="flex items-end gap-2">
           <Field className="w-24">
-            <FieldLabel htmlFor="round-length-minutes">Minutes</FieldLabel>
+            <FieldLabel htmlFor={id}>Minutes</FieldLabel>
             <Input
-              id="round-length-minutes"
+              id={id}
               type="number"
               inputMode="numeric"
               min={MIN_MINUTES}
