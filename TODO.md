@@ -499,7 +499,8 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
 - [ ] Keep multiplayer Commander and team competition as separate proposals.
       A Commander proposal needs pod sizes, byes, seat-sensitive scoring,
       multiplayer reporting, advancement and finals before implementation.
-- [ ] Scope advanced convention operations independently (§4).
+- [ ] Scope advanced convention operations independently (§4). See the
+      [advanced pass proposal](docs/plans/advanced-convention-passes.md).
 
 Keep the [current correction and rewind rules](#1-result-and-adjudication-foundation)
 across formats unless a separate decision reopens them.
@@ -1118,6 +1119,7 @@ registration, the organizer convention workspace, and the public landing page.
   - [ ] Guest badge enrollment
   - [ ] Multiple passes per participant, pass upgrades, and per-type refund
         deadlines, if needed; the current model allows one badge per participant
+        ([proposal](docs/plans/advanced-convention-passes.md))
 - [x] A8 · Preserve non-test conventions with any badge or order, including
       cancelled badges. Cover free and settled paid badges, a detached child
       and organizer journal access (#91).
