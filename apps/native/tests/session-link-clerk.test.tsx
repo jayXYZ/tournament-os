@@ -381,6 +381,77 @@ test.each(
   },
 );
 
+test.each([1, 2, 3, 4])(
+  "Clerk's own late activation can't undo a link when it lands with request %i of its checks",
+  async (nth) => {
+    const wrong: string[] = [];
+    for (let gap = -12; gap <= 12; gap++) {
+      const old = sessions[0];
+      // Answered before the sign-out, so it lists the old session.
+      const touch = hold(`POST /client/sessions/${old}/touch`);
+      const activation = clerk.setActive({ session: old });
+      await touch.reached;
+      requests = [];
+      let answer = hold(
+        "GET /client",
+        `POST /client/sessions/session_${made + 1}/touch`,
+      );
+      const link = runSessionLink(clerk, "ticket", () => {});
+      for (let request = 1; request < nth; request++) {
+        await Promise.race([answer.reached, link]);
+        const { release } = answer;
+        answer = hold("GET /client");
+        release();
+      }
+      await Promise.race([answer.reached, link]);
+      if (gap < 0) touch.release();
+      else answer.release();
+      await ticks(Math.abs(gap));
+      touch.release();
+      answer.release();
+      const created = await link;
+      await activation;
+      await settle();
+      held = null;
+      if (clerk.session?.id !== created) {
+        wrong.push(`${gap}: ${clerk.session?.id}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  },
+);
+
+test("a session that ends during a restore isn't kept when an older client lands with the check", async () => {
+  const wrong: string[] = [];
+  for (let gap = -12; gap <= 12; gap++) {
+    const onEnd = vi.fn();
+    const id = await runSessionLink(clerk, "ticket", onEnd);
+    await settle();
+    const touch = hold(`POST /client/sessions/${id}/touch`);
+    dropSession();
+    await touch.reached;
+    // Fetched while the session was still valid.
+    const stale = hold("sync GET /client");
+    clientChanged();
+    await stale.reached;
+    sessions = [];
+    nativeSessions = "";
+    const answer = hold("link GET /client");
+    touch.release();
+    await answer.reached;
+    if (gap < 0) stale.release();
+    else answer.release();
+    await ticks(Math.abs(gap));
+    stale.release();
+    answer.release();
+    await settle();
+    if (clerk.session || onEnd.mock.calls.length !== 1) {
+      wrong.push(`${gap}: ${clerk.session?.id}, ${onEnd.mock.calls.length}`);
+    }
+  }
+  expect(wrong).toEqual([]);
+});
+
 test("a session dropped as a check finishes is still restored", async () => {
   const wrong: number[] = [];
   for (let gap = 0; gap <= 60; gap++) {
@@ -1053,8 +1124,9 @@ test("a restore that keeps being undone fails without an unchecked activation", 
     clerk.setActive = setActive;
   }
   expect(undone).toHaveBeenCalledTimes(7);
+  // Two for each check, and one more check than activations.
   expect(requests.filter((request) => request === "GET /client")).toHaveLength(
-    8,
+    16,
   );
   expect(clerk.session).toBeNull();
 });

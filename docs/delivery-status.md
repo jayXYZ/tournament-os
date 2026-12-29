@@ -2558,9 +2558,9 @@ closed in #125 and is a separate problem.
   the server says no session is left, because `clerk.signOut` does nothing
   while a stale response has left the client with no sessions. A session the
   server has already ended is dropped locally.
-- Clerk's native sync writes its responses into the client the link reads, so
-  an older one can replace the link's answer before it is read. An answer
-  without sessions therefore only counts when a second request confirms it.
+- Clerk writes the responses to its own requests into the client the link
+  reads, so an older one can replace the link's answer before it is read. An
+  answer therefore only counts when two requests in a row agree.
 - After a link finishes, it keeps the app on what the link asked for: its
   session, or none after a sign-out. If a late response activates a session a
   link ended, or drops the link's own, the link corrects it. It restores its
@@ -2598,6 +2598,11 @@ answer it can't be told from a new sign-in.
 If someone signs in elsewhere after the ticket is redeemed but before Clerk
 activates its session, the link fails and the app can stay signed out while the
 new session is valid. The old link code does the same.
+
+If Clerk has loaded a sign-in made elsewhere but not announced it when a link's
+last request before signing out is answered, the link misses it. A sign-out
+link then leaves that session on the server, and a sign-in link fails. Maestro
+never signs in from two places at once.
 
 Release builds still redirect both links home before any of this runs.
 AuthView sign-in, token selection and the Convex handshake are unchanged.

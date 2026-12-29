@@ -46,6 +46,7 @@ export function runSessionLink(
       // Recorded first, because the reload can drop it.
       if (clerk.session) ended.add(clerk.session.id);
       const listed = await askServer(clerk);
+      for (const id of listed ?? []) ended.add(id);
       for (const { id } of clerk.client?.sessions ?? []) ended.add(id);
       await clerk.signOut();
       left = listed?.length !== 0;
@@ -81,16 +82,17 @@ export function runSessionLink(
 // client that arrives without the session sets it to null.
 const currentId = (clerk: Clerk) => clerk.session && clerk.session.id;
 
-// Asks the server which sessions exist. Null means the session changed while
-// the answer was on its way, so it may describe the server before that.
+// Asks the server which sessions exist. Null means there is no answer to trust
+// yet. Clerk writes the answers to its own requests into the same client, so an
+// older one can replace ours before it is read here. Two in a row have to agree.
 async function askServer(clerk: Clerk) {
-  const answer = await readServer(clerk);
-  // Clerk's native sync writes its answers into the same client. An older one
-  // can replace ours before it is read here, so finding none has to be
-  // confirmed.
-  return answer?.length === 0 ? readServer(clerk) : answer;
+  const first = await readServer(clerk);
+  const second = first && (await readServer(clerk));
+  return first?.join() === second?.join() ? second : null;
 }
 
+// Null means the session changed while the answer was on its way, so it may
+// describe the server before that.
 async function readServer(clerk: Clerk) {
   const { client } = clerk;
   if (!client) return [];
