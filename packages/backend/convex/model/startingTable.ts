@@ -78,18 +78,19 @@ export async function nextStartingTable(
   return start + needed - 1 <= LAST_TABLE ? start : null;
 }
 
-// Whether seats at these tables would sit on top of another event. A number
-// staff entered is theirs to check.
-export async function meetingBlocked(
+// Why seats at these tables could sit on top of another event, if they could.
+// A number staff entered is theirs to check.
+export async function meetingRefusal(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   seats: Tables,
 ) {
-  if (!numbersAutomatically(tournament)) return false;
+  if (!numbersAutomatically(tournament)) return null;
   const taken = await tablesInUseByOthers(ctx, tournament);
-  return (
-    !taken || taken.some(({ from, to }) => to >= seats.from && from <= seats.to)
-  );
+  if (!taken) return NO_AUTOMATIC_TABLE;
+  return taken.some(({ from, to }) => to >= seats.from && from <= seats.to)
+    ? `Another event may need some of tables ${seats.from} to ${seats.to}. Check the hall, then enter a starting table with enough free tables in Settings.`
+    : null;
 }
 
 // Tables the convention's other events are using, for play or for an opening

@@ -581,7 +581,9 @@ test("a later meeting refuses tables another event is using", async () => {
   });
   await playOutCurrentRound(t, main.tournamentId);
   // Five players now need table 3 as well.
-  await expect(seat(main, 1)).rejects.toThrow(/Tables 1 to 3 are not all free/);
+  await expect(seat(main, 1)).rejects.toThrow(
+    /Another event may need some of tables 1 to 3/,
+  );
   await staff.mutation(lifecycle.setStartingTable, {
     tournamentId: main.tournamentId,
     table: 5,

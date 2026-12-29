@@ -59,8 +59,8 @@ before the next event. One extra player can be enough. The start review
 shows the new number.
 
 A meeting before a later phase may be refused because late entries grew
-the field into another event's tables. Enter a free starting table, then
-start the meeting.
+this event or the one next to it. Check the hall, then enter a starting
+table. You can enter the event's current number if its tables are free.
 
 Set numbers by hand when events use separate rooms with their own
 numbering. Do not attach or detach an event while its meeting is open,

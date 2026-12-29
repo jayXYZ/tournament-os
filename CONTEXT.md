@@ -165,7 +165,7 @@ requests. Round one starts at the same number unless staff change it or
 the field, counting a table for the bye, no longer fits there around other
 events. It then takes the next run that fits. A meeting before a later
 phase uses the event's current number. If another event is using any of
-those tables, staff must enter a number first.
+those tables, counting its table for a bye, staff must enter a number first.
 
 New manual pairings in a round numbered automatically also skip tables other
 events are using, even if staff have since set a number for later rounds.
