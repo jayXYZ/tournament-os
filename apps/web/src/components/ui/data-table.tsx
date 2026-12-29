@@ -2,16 +2,22 @@
 
 import * as React from 'react'
 import {
+  columnFilteringFeature,
+  createFilteredRowModel,
+  createPaginatedRowModel,
+  createSortedRowModel,
   expandRows,
+  filterFn_includesString,
+  filterFn_weakEquals,
   flexRender,
   functionalUpdate,
-  getCoreRowModel,
-  getFilteredRowModel,
-  getMemoOptions,
-  getPaginationRowModel,
-  getSortedRowModel,
   memo,
-  useReactTable,
+  rowExpandingFeature,
+  rowPaginationFeature,
+  rowSortingFeature,
+  sortFn_alphanumeric,
+  tableFeatures,
+  useTable,
 } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react'
 import type {
@@ -22,7 +28,9 @@ import type {
   FilterFn,
   OnChangeFn,
   PaginationState,
+  ReactTable,
   Row,
+  RowData,
   RowModel,
   SortingState,
   Table as TanstackTable,
@@ -48,10 +56,74 @@ import { cn } from '@/lib/utils'
 
 const DEFAULT_PAGE_SIZE_OPTIONS = [10, 25, 50, 100]
 
+// Expanded row model for a table whose `expanded` state holds the *collapsed*
+// row ids (see DataTable). TanStack's own `createExpandedRowModel()` hands
+// back the tree unexpanded whenever that record is empty, which here means
+// nothing is collapsed, so this one always walks it and lets
+// `getIsRowExpanded` decide parent by parent.
+function createOpenRowModel<TData extends RowData>() {
+  return (
+    table: TanstackTable<ExpandingFeatures, TData>,
+  ): (() => RowModel<ExpandingFeatures, TData>) =>
+    memo({
+      memoDeps: () => [
+        table.getPreExpandedRowModel(),
+        table.atoms.expanded.get(),
+      ],
+      fn: (rowModel) => expandRows(rowModel),
+    })
+}
+type ExpandingFeatures = { rowExpandingFeature: typeof rowExpandingFeature }
+
+// What every DataTable can do. TanStack only bundles, types and runs the
+// features listed here, and a column that names no filter or sort function
+// resolves one from its values, but only among those registered: text search,
+// its fallback for a table with no rows, and the text sort. Numbers use the
+// built-in basic sort. Register another before adding a column that needs it
+// (dates, say), or it is left unfiltered or sorted as basic, with a warning
+// only in development.
+const dataTableFeatures = tableFeatures({
+  columnFilteringFeature,
+  rowSortingFeature,
+  rowExpandingFeature,
+  rowPaginationFeature,
+  filteredRowModel: createFilteredRowModel(),
+  sortedRowModel: createSortedRowModel(),
+  expandedRowModel: createOpenRowModel(),
+  paginatedRowModel: createPaginatedRowModel(),
+  filterFns: {
+    includesString: filterFn_includesString,
+    weakEquals: filterFn_weakEquals,
+  },
+  // TanStack picks `text` or `alphanumeric` by looking for digits in the first
+  // ten rows alone. Both names sort numbers naturally here (Player 2 before
+  // Player 10), so the order never depends on who is listed first. Text
+  // without digits sorts the same either way.
+  sortFns: { alphanumeric: sortFn_alphanumeric, text: sortFn_alphanumeric },
+})
+
+// TanStack's types for a DataTable, with its features filled in.
+type DataTableFeatures = typeof dataTableFeatures
+export type DataTableColumnDef<TData extends RowData> = ColumnDef<
+  DataTableFeatures,
+  TData
+>
+export type DataTableColumn<TData extends RowData, TValue = unknown> = Column<
+  DataTableFeatures,
+  TData,
+  TValue
+>
+export type DataTableRow<TData extends RowData> = Row<DataTableFeatures, TData>
+export type DataTableInstance<TData extends RowData> = ReactTable<
+  DataTableFeatures,
+  TData
+>
+type DataTableFilterFn = FilterFn<DataTableFeatures, any>
+
 // Column filter for a DataTableFilter chip: the filter value is the set of
 // option values the organizer picked, and a row passes when its cell value
 // is one of them. An empty or missing set passes every row.
-export const oneOfFilter: FilterFn<any> = (row, columnId, filterValue) => {
+export const oneOfFilter: DataTableFilterFn = (row, columnId, filterValue) => {
   if (!Array.isArray(filterValue) || filterValue.length === 0) {
     return true
   }
@@ -65,7 +137,11 @@ export type DateRangeFilterValue = { from?: number; to?: number }
 
 // Column filter for a date range chip: the cell value is an epoch-ms
 // timestamp, and a row passes when it falls inside the picked range.
-export const dateRangeFilter: FilterFn<any> = (row, columnId, filterValue) => {
+export const dateRangeFilter: DataTableFilterFn = (
+  row,
+  columnId,
+  filterValue,
+) => {
   const range = filterValue as DateRangeFilterValue | undefined
   if (!range || (range.from === undefined && range.to === undefined)) {
     return true
@@ -88,24 +164,8 @@ function columnClassName(meta: unknown): string | undefined {
   return (meta as DataTableColumnMeta | undefined)?.className
 }
 
-// Expanded row model for a table whose `expanded` state holds the *collapsed*
-// row ids (see DataTable). TanStack's own `getExpandedRowModel()` hands back
-// the tree unexpanded whenever that record is empty, which here means nothing
-// is collapsed, so this one always walks it and lets `getIsRowExpanded`
-// decide parent by parent.
-function getOpenRowModel<TData>(): (
-  table: TanstackTable<TData>,
-) => () => RowModel<TData> {
-  return (table) =>
-    memo(
-      () => [table.getPreExpandedRowModel(), table.getState().expanded],
-      (rowModel) => expandRows(rowModel),
-      getMemoOptions(table.options, 'debugTable', 'getExpandedRowModel'),
-    )
-}
-
-interface DataTableProps<TData, TValue> {
-  columns: Array<ColumnDef<TData, TValue>>
+interface DataTableProps<TData extends RowData> {
+  columns: Array<DataTableColumnDef<TData>>
   data: Array<TData>
   className?: string
   size?: React.ComponentProps<typeof Table>['size']
@@ -115,7 +175,7 @@ interface DataTableProps<TData, TValue> {
   pageSizeOptions?: Array<number>
   noResultsLabel?: React.ReactNode
   onRowClick?: (row: TData) => void
-  toolbar?: (table: TanstackTable<TData>) => React.ReactNode
+  toolbar?: (table: DataTableInstance<TData>) => React.ReactNode
   // Column filters applied on first render (e.g. a Status chip preset to
   // active states). The table owns the state afterwards.
   initialColumnFilters?: ColumnFiltersState
@@ -130,10 +190,10 @@ interface DataTableProps<TData, TValue> {
   // collapsed with `row.getToggleExpandedHandler()`. Every parent starts
   // expanded, and a search that matches a child keeps its parent visible.
   getSubRows?: (row: TData) => Array<TData> | undefined
-  rowClassName?: (row: Row<TData>) => string | undefined
+  rowClassName?: (row: DataTableRow<TData>) => string | undefined
 }
 
-export function DataTable<TData, TValue>({
+export function DataTable<TData extends RowData>({
   columns,
   data,
   className,
@@ -150,7 +210,7 @@ export function DataTable<TData, TValue>({
   getRowId,
   getSubRows,
   rowClassName,
-}: DataTableProps<TData, TValue>) {
+}: DataTableProps<TData>) {
   const [sorting, setSorting] = React.useState<SortingState>([])
   const [internalColumnFilters, setInternalColumnFilters] =
     React.useState<ColumnFiltersState>(initialColumnFilters)
@@ -178,7 +238,8 @@ export function DataTable<TData, TValue>({
   })
   const [pagedUnder, setPagedUnder] = React.useState({ columnFilters, sorting })
 
-  const table = useReactTable({
+  const table = useTable({
+    features: dataTableFeatures,
     data,
     columns,
     getRowId,
@@ -186,11 +247,9 @@ export function DataTable<TData, TValue>({
     filterFromLeafRows: true,
     manualPagination,
     autoResetPageIndex: false,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    getExpandedRowModel: getOpenRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
+    // TanStack would also empty this record on every new `data` array, which
+    // here reopens whatever the user collapsed.
+    autoResetExpanded: false,
     getIsRowExpanded: (row) => !collapsed[row.id],
     onSortingChange: setSorting,
     onColumnFiltersChange: setColumnFilters,
@@ -224,7 +283,7 @@ export function DataTable<TData, TValue>({
 
   const rows = table.getRowModel().rows
   const pageCount = table.getPageCount()
-  const currentPageSize = table.getState().pagination.pageSize
+  const currentPageSize = table.state.pagination.pageSize
   // Only surface pagination controls once there are more rows than the smallest
   // page size — small tables shouldn't carry an empty footer. Count nested rows
   // too: pagination slices the flattened expanded rows, so a handful of parents
@@ -280,7 +339,7 @@ export function DataTable<TData, TValue>({
                   onRowClick ? () => onRowClick(row.original) : undefined
                 }
               >
-                {row.getVisibleCells().map((cell) => (
+                {row.getAllCells().map((cell) => (
                   <TableCell
                     key={cell.id}
                     data-column={cell.column.id}
@@ -322,7 +381,7 @@ export function DataTable<TData, TValue>({
           {pageCount > 1 ? (
             <div className="flex items-center gap-2">
               <p className="text-sm text-gray-a11 tabular-nums">
-                Page {table.getState().pagination.pageIndex + 1} of {pageCount}
+                Page {table.state.pagination.pageIndex + 1} of {pageCount}
               </p>
               <Button
                 type="button"
@@ -350,12 +409,12 @@ export function DataTable<TData, TValue>({
   )
 }
 
-export function DataTableColumnHeader<TData, TValue>({
+export function DataTableColumnHeader<TData extends RowData, TValue>({
   column,
   title,
   className,
 }: {
-  column: Column<TData, TValue>
+  column: DataTableColumn<TData, TValue>
   title: string
   className?: string
 }) {

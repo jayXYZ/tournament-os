@@ -2,10 +2,12 @@
 
 import * as React from 'react'
 import { CalendarDays, Plus, Search, SlidersHorizontal, X } from 'lucide-react'
-import type { Column } from '@tanstack/react-table'
 import type { LucideIcon } from 'lucide-react'
 import type { DateRange } from 'react-day-picker'
-import type { DateRangeFilterValue } from '@/components/ui/data-table'
+import type {
+  DataTableColumn,
+  DateRangeFilterValue,
+} from '@/components/ui/data-table'
 
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
@@ -41,6 +43,13 @@ export type DataTableFilterOption = {
   dotClassName?: string
 }
 
+// The part of a TanStack column a filter reads and writes. TanStack types a
+// column by its row, and a filter works with any.
+type FilterColumn = Pick<
+  DataTableColumn<any>,
+  'getFilterValue' | 'setFilterValue'
+>
+
 type DataTableFilterBase = {
   id: string
   label: string
@@ -48,7 +57,7 @@ type DataTableFilterBase = {
   // Secondary filters live under "More filters" until picked or non-empty.
   secondary?: boolean
   // Bind to a TanStack column, or control the value directly.
-  column?: Column<any, unknown>
+  column?: FilterColumn
 }
 
 // A checkbox list; the column's filter value is the selected option values
@@ -78,7 +87,7 @@ export type DataTableFilterDef =
 // Toolbar `search` bound to a TanStack column's string filter, for tables
 // whose search narrows the rows already on the client.
 export function columnSearch(
-  column: Column<any, unknown> | undefined,
+  column: FilterColumn | undefined,
   placeholder: string,
 ) {
   return {
