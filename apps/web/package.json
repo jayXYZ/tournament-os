@@ -50,7 +50,7 @@
     "date-fns": "^4.4.0",
     "lucide-react": "^1.96.0",
     "qrcode.react": "4.2.0",
-    "radix-ui": "^1.10.1",
+    "radix-ui": "~1.4.3",
     "react": "catalog:",
     "react-day-picker": "^10.0.3",
     "react-dom": "catalog:",
