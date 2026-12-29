@@ -155,7 +155,7 @@ test("a second ticket clears the first one's failure", async () => {
   expect(text()).toBe("Working…");
 });
 
-test("a dropped session offers no sign-out, which would do nothing", async () => {
+test("a dropped session offers no recovery while it is being restored", async () => {
   mocks.sessionId = null;
   mocks.subject = null;
   mocks.connection = { live: false, status: "failed" };

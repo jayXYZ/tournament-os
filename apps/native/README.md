@@ -184,15 +184,16 @@ cannot drive. Development builds accept two session links instead
 - `paperpairings://dev/sign-in?ticket=<ticket>` ends any current session,
   redeems a Clerk sign-in ticket (`signIn.create({ strategy: "ticket" })`,
   then `setActive`), waits until Convex answers for the new session, and
-  returns to the screen it opened over, or home. If the server refuses the
-  session, or Clerk drops it during the wait and it can't be restored, the
-  link's screen stays up and says so.
+  returns to the screen it opened over, or home. The link's screen stays up
+  and says why if the ticket fails, Convex refuses the session, or Clerk drops
+  it during the wait and can't be asked about it.
 - `paperpairings://dev/sign-out` ends the session the same way, without the
   wait.
 
-Links run one at a time. After a sign-in, `src/lib/dev-session.ts` restores
-the session if a late client response from Clerk drops it and the server still
-has it. Signing out, or a restore that fails, ends that.
+Links run one at a time. Afterwards `src/lib/dev-session.ts` keeps the app on
+the link's session, or signed out, if a late response from Clerk changes it.
+It follows what Clerk's server lists. A sign-out or sign-in from anywhere else
+ends that.
 [The sign-in record](../../docs/delivery-status.md#session-link-sign-in-race-2026-12-29)
 explains why. After upgrading `@clerk/expo`, run
 `tests/session-link-clerk.test.tsx`. It loads Clerk's own sync code by path.

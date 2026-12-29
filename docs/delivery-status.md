@@ -2554,15 +2554,18 @@ closed in #125 and is a separate problem.
   out, because `clerk.signOut` does nothing while a stale response has left
   the client with no sessions. A session the server has already ended is
   dropped locally.
-- After a sign-in, the link watches for its session being dropped. It asks
-  the server for the client and reactivates the session only if the server
-  still lists it, then checks again in case the session ended meanwhile. A
-  sign-out, another session or a failed restore ends the watch. After a
-  failure the app is left signed out.
+- After a link finishes, it keeps the app on what the link asked for: its
+  session, or none after a sign-out. If that changes, it asks the server for
+  the client. It reactivates its session only if the server still lists it,
+  then checks again in case the session ended meanwhile. A sign-in checks once
+  before it finishes. A sign-out, a later sign-in or a failed check ends the
+  watch, and a failed check after a sign-in leaves the app signed out.
 - The sign-in screen closes when the server confirms the new session, so home
-  is not shown early. If the server refuses the active session, the screen
-  says so and offers "Try again" and "Sign out". If a session dropped during that
-  wait can't be restored, it shows the error. While offline it keeps checking.
+  is not shown early. If Convex refuses the active session, the screen says so
+  and offers "Try again" and "Sign out". If Clerk drops the session during that
+  wait and the check fails, it shows the error. If the server has ended the
+  session, the screen closes to a signed-out home. While offline it keeps
+  checking.
 
 Release builds still redirect both links home before any of this runs.
 AuthView sign-in, token selection and the Convex handshake are unchanged.
@@ -2570,8 +2573,9 @@ AuthView doesn't sign out first, so it was not tested for this race.
 
 `apps/native/tests/session-link-clerk.test.tsx` runs the link against the
 installed Clerk packages. At least one test fails when any of these is removed:
-the queue, the fetch before sign-out, the watch, its second check, the wait
-for a running restore or the report of a failed one.
+the queue, the fetch before sign-out, the watch after a sign-in or a sign-out,
+its first or repeated check, the wait for a running check or the report of a
+failed one.
 `apps/native/tests/session-link.test.tsx` covers the screen and the release
 redirect.
 

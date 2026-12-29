@@ -366,6 +366,67 @@ test("a session whose restore can't be confirmed is dropped", async () => {
   await vi.waitFor(() => expect(clerk.session).toBeNull());
 });
 
+test("a session that ends while the link activates it isn't kept", async () => {
+  await runSessionLink(clerk, null, () => {});
+  await vi.waitFor(() => expect(nativeSessions).toBe(""));
+  const onEnd = vi.fn();
+  const touch = hold(`POST /client/sessions/session_${made + 1}/touch`);
+  const link = runSessionLink(clerk, "ticket", onEnd);
+  await touch.reached;
+  sessions = [];
+  clientChanged();
+  await vi.waitFor(() => expect(clerk.client!.sessions).toEqual([]));
+  touch.release();
+  await link;
+  expect(onEnd).toHaveBeenCalledExactlyOnceWith(undefined);
+  expect(clerk.session).toBeNull();
+});
+
+test("Clerk's own late activation can't undo a sign-out link", async () => {
+  // Clerk starts activating the session itself, and its request outlives the
+  // link's sign-out.
+  const id = sessions[0];
+  const touch = hold(`POST /client/sessions/${id}/touch`);
+  const activation = clerk.setActive({ session: id });
+  await touch.reached;
+  await runSessionLink(clerk, null, () => {});
+  expect(sessions).toEqual([]);
+  // The native SDK has reported the sign-out, so nothing else corrects this.
+  await vi.waitFor(() => expect(nativeSessions).toBe(""));
+  for (let turn = 0; turn < 100; turn++) await new Promise(setImmediate);
+  touch.release();
+  await activation;
+  await vi.waitFor(() => expect(clerk.session).toBeNull());
+  for (let turn = 0; turn < 100; turn++) await new Promise(setImmediate);
+  expect(clerk.session).toBeNull();
+});
+
+test("Clerk's own late activation can't replace the link's session", async () => {
+  const id = sessions[0];
+  const touch = hold(`POST /client/sessions/${id}/touch`);
+  const activation = clerk.setActive({ session: id });
+  await touch.reached;
+  const onEnd = vi.fn();
+  const created = await runSessionLink(clerk, "ticket", onEnd);
+  touch.release();
+  await activation;
+  await vi.waitFor(() => expect(clerk.session?.id).toBe(created));
+  expect(sessions).toEqual([created]);
+  expect(onEnd).not.toHaveBeenCalled();
+});
+
+test("signing in another way after a sign-out link is left alone", async () => {
+  await runSessionLink(clerk, null, () => {});
+  const attempt = await clerk.client!.signIn.create({
+    strategy: "ticket",
+    ticket: "ticket",
+  });
+  await clerk.setActive({ session: attempt.createdSessionId });
+  for (let turn = 0; turn < 100; turn++) await new Promise(setImmediate);
+  expect(clerk.session?.id).toBe(attempt.createdSessionId);
+  expect(sessions).toEqual([attempt.createdSessionId]);
+});
+
 test("a sign-out link drops a session the server already ended", async () => {
   // Nothing has told JS yet.
   sessions = [];
