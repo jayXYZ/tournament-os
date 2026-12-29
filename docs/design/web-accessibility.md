@@ -535,6 +535,9 @@ The fixes and what they affect:
   Button labels are measured on the plain background at all four sizes. A
   gray gallery dot behind a soft destructive label lowers single pixels to
   about 3.7 in light. No app page has that pattern.
+- The breadcrumb link keeps the browser's own two-tone outline. Its computed
+  width is 1px although more is painted, so the 2px rule does not apply and
+  the coverage check can miss slight clipping.
 - Tab panels take keyboard focus but had no outline.
 - Round links draw their outline outside the filled circle and above the
   connecting line. The line still meets the outline on each side. Escape
