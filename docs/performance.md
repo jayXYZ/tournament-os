@@ -470,7 +470,7 @@ bytes to all client code and removed 46 from entry CSS.
 
 These builds leave out `Sentry.init`, as production does.
 [Keeping it](error-monitoring.md#web-appsweb--sentrytanstackstart-react) puts
-entry JS at 1,262,519 bytes, or 1,241,084 with Sentry 10.69.0. Both exceed the
+entry JS at 1,262,581 bytes, or 1,241,084 with Sentry 10.69.0. Both exceed the
 limit.
 
 Native still uses `@sentry/react-native` 8.28.1 on Sentry 10. Its bundles grew

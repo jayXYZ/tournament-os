@@ -18,8 +18,9 @@ the verification steps below establish whether capture works.
 
 ## Web (`apps/web`) — `@sentry/tanstackstart-react`
 
-Enabled by `VITE_SENTRY_DSN` (build-time, same handling as
-`VITE_CONVEX_URL`). Without it every piece below is a no-op.
+Configured by `VITE_SENTRY_DSN` (build-time, same handling as
+`VITE_CONVEX_URL`). Without it every piece below is a no-op. Production builds
+do not start reporting yet, even with it set, as explained below.
 
 - `src/instrument.client.ts` / `src/instrument.server.ts` — `Sentry.init`
   for the browser and the SSR server. Loaded first by the custom entries
@@ -66,8 +67,9 @@ Reports still contain error text, console output, other headers and URL paths.
 Join codes and staff invitation links are part of the path. Mark private
 controls with `data-sentry-block` for breadcrumbs and `data-sentry-element`
 for performance traces. Sentry reports the slowest interaction separately,
-with the page URL and the control's `aria-label` or `title`.
-`data-sentry-block` does not hide those.
+with the control's `aria-label` or `title`, and `data-sentry-block` does not
+hide those. The browser's `beforeSendSpan` changes nothing itself, but without
+it these reports would also carry the page URL.
 
 Both runtimes set `traceLifecycle: 'static'` to keep Sentry 10's tracing. Each
 page load, navigation or server request sends one transaction. Redirects and

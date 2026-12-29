@@ -20,6 +20,9 @@ if (dsn) {
     // Streaming also reports requests and layout shifts after page load. Those
     // can carry session IDs and player names.
     traceLifecycle: 'static',
+    // With any static callback, Sentry leaves the page URL off interaction
+    // reports. Those can also name a control.
+    beforeSendSpan: Sentry.withStaticSpan((span) => span),
     beforeBreadcrumb: clientBreadcrumb,
   })
 }

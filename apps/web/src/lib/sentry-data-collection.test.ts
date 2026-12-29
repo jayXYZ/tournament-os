@@ -99,7 +99,10 @@ test('server reports omit addresses, bodies, cookies and queries', async () => {
 
 test('the browser uses the same collection settings', async () => {
   const init = vi.fn()
-  vi.doMock('@sentry/tanstackstart-react', () => ({ init }))
+  vi.doMock('@sentry/tanstackstart-react', () => ({
+    init,
+    withStaticSpan: (callback: unknown) => ({ staticCallback: callback }),
+  }))
   vi.stubEnv('VITE_SENTRY_DSN', 'http://public@127.0.0.1/1')
   vi.stubGlobal('window', { location: { pathname: '/', hash: '' } })
   await import('../instrument.client')
@@ -109,5 +112,6 @@ test('the browser uses the same collection settings', async () => {
     dataCollection,
     attachStacktrace: false,
     traceLifecycle: 'static',
+    beforeSendSpan: { staticCallback: expect.any(Function) },
   })
 })
