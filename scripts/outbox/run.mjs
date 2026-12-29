@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
+import { isDeepStrictEqual } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 import { api, internal } from "../../packages/backend/convex/_generated/api.js";
 import { isolated } from "../field-size/local.mjs";
@@ -133,11 +134,13 @@ async function run({ client }, size, count) {
   const mail = await report(organizationId);
   const pushes = [];
   const results = [];
+  let releasedAt = Infinity;
   for (const { tournamentId, ids } of fields) {
     const { events, attempts, deliveries } = await report(tournamentId);
     assert.equal(events.length, 1);
     const [event] = events;
     assert.equal(event.fact.release, "automatic");
+    releasedAt = Math.min(releasedAt, event.occurredAt);
     const expected = new Set(ids);
     const recipients = new Map();
     for (const d of deliveries) {
@@ -172,12 +175,11 @@ async function run({ client }, size, count) {
       receipts: deliveries.filter((d) => d.confirmation).length,
     });
   }
+  const mailStalled = (at) =>
+    mail.attempts.filter((m) => m.handoffAt <= at && at < m.finishedAt)
+      .length === 4;
   const overlap = pushes.filter(
-    (a) =>
-      a.handoffAt !== undefined &&
-      mail.attempts.filter(
-        (m) => m.handoffAt <= a.handoffAt && a.handoffAt < m.finishedAt,
-      ).length === 4,
+    (a) => a.handoffAt !== undefined && mailStalled(a.handoffAt),
   ).length;
   assert(pushes.every((a) => a.finishedAt >= a.startedAt));
   const intervals = pushes.flatMap((a) => [
@@ -185,12 +187,22 @@ async function run({ client }, size, count) {
     [a.finishedAt, -1],
   ]);
   let active = 0,
-    peak = 0;
-  for (const [, delta] of intervals.sort(([a, x], [b, y]) => a - b || x - y)) {
+    peak = 0,
+    stalledPeak = 0;
+  for (const [at, delta] of intervals.sort(
+    ([a, x], [b, y]) => a - b || x - y,
+  )) {
     active += delta;
     peak = Math.max(active, peak);
+    if (mailStalled(at)) stalledPeak = Math.max(active, stalledPeak);
   }
-  const { batches, unfinished } = await staff.query(fixture.jobs, {});
+  // The last wake-ups can still be running when the queue empties.
+  let jobs;
+  await until(async () => {
+    jobs = await staff.query(fixture.jobs, {});
+    return !jobs.unfinished.some((j) => /^(pending|inProgress) /.test(j));
+  }, 250);
+  const { batches, unfinished } = jobs;
   const histogram = {};
   for (const n of batches) histogram[n] = (histogram[n] ?? 0) + 1;
   const parked = mail.deliveries.filter((d) => d.state === "parked").length;
@@ -199,9 +211,11 @@ async function run({ client }, size, count) {
       size,
       count,
       load,
+      releasedAt: new Date(releasedAt).toISOString(),
       results,
       overlap,
       peak,
+      stalledPeak,
       histogram,
       parked,
       unfinished,
@@ -241,6 +255,10 @@ async function run({ client }, size, count) {
     });
     process.exitCode = 1;
   }
+  if (unfinished.length) {
+    console.error("Unexpected scheduled jobs", { size, count, unfinished });
+    process.exitCode = 1;
+  }
   for (const r of results)
     if (
       r.missing ||
@@ -260,14 +278,15 @@ async function run({ client }, size, count) {
   await replayReceipts(staff, fields);
 }
 
-// Runs after the timed report. Replays every receipt to show that neither copy
-// changes the attempt log or starts another send.
+// Runs after the timed report. The first copy records a confirmation on each
+// accepted attempt. The second must leave every row as it was. Neither may
+// add an attempt or handoff.
 async function replayReceipts(staff, fields) {
   for (const { tournamentId } of fields) {
     const report = () => staff.query(fixture.report, { ownerId: tournamentId });
     const before = await report();
     const sent = before.attempts.filter((a) => a.outcome === "accepted");
-    for (let replay = 0; replay < 2; replay++)
+    async function confirmAll() {
       for (let i = 0; i < sent.length; i += 16)
         await Promise.all(
           sent.slice(i, i + 16).map(({ deliveryId, attempt }) =>
@@ -278,26 +297,29 @@ async function replayReceipts(staff, fields) {
             }),
           ),
         );
-    await until(() => staff.query(fixture.idle, {}), 50);
-    const after = await report();
-    const confirmed = after.deliveries.filter(
-      (d) => d.state === "accepted" && d.confirmation === "confirmed",
-    ).length;
-    const handoffs = after.attempts.filter((a) => a.handoffAt !== undefined);
-    console.log(
-      JSON.stringify({
-        receipts: confirmed,
-        attempts: after.attempts.length,
-        handoffs: handoffs.length,
-      }),
-    );
+      await until(() => staff.query(fixture.idle, {}), 50);
+      return report();
+    }
+    const first = await confirmAll();
+    const second = await confirmAll();
+    const handoffs = ({ attempts }) =>
+      attempts.filter((a) => a.handoffAt !== undefined).length;
+    const result = {
+      confirmed: first.deliveries.filter(
+        (d) => d.state === "accepted" && d.confirmation === "confirmed",
+      ).length,
+      addedAttempts: second.attempts.length - before.attempts.length,
+      addedHandoffs: handoffs(second) - handoffs(before),
+      repeatUnchanged: isDeepStrictEqual(first, second),
+    };
+    console.log(JSON.stringify({ receiptReplay: result }));
     if (
-      confirmed !== sent.length ||
-      after.attempts.length !== before.attempts.length ||
-      handoffs.length !==
-        before.attempts.filter((a) => a.handoffAt !== undefined).length
+      result.confirmed !== sent.length ||
+      result.addedAttempts ||
+      result.addedHandoffs ||
+      !result.repeatUnchanged
     ) {
-      console.error("Unexpected receipt replay");
+      console.error("Unexpected receipt replay", result);
       process.exitCode = 1;
     }
   }
