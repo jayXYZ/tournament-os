@@ -9,7 +9,7 @@ team above it for pairing, scoring and advancement.
 
 Nothing here is built. The current rules in [CONTEXT.md](../../../CONTEXT.md)
 stand until organizers settle the [open decisions](#decisions-for-organizers).
-Multiplayer Commander and Draft have separate proposals, and this one depends
+Multiplayer Commander and Draft are separate proposals, and this one depends
 on neither. The app does not sanction events or report them to Wizards. Use
 the Wizards workflow for a sanctioned event.
 
@@ -31,6 +31,8 @@ The [Magic Tournament Rules](https://media.wizards.com/ContentResources/WPN/MTG_
 | Round and cut guidance | Count each team as one player.                                                                                                  | Appendix E |
 | Constructed decks      | When all members play the same format, no two decks on a team may share a card except basics. Mixed formats skip this check.    | 8.4        |
 | Sealed pools           | Every card goes to one player's deck or sideboard and stays there. Regular events without decklists allow swaps between rounds. | 8.6        |
+| Communication          | Teammates may talk, except one who may have learned hidden information while a teammate is still playing.                       | 4.6, 8.3   |
+| Sanctioning minimum    | Four teams and two rounds.                                                                                                      | 10.1, 10.2 |
 
 Wizards' [Team Sealed page](https://magic.wizards.com/en/formats/team-sealed-deck)
 adds that a team wins once two of its players win their individual matches.
@@ -49,10 +51,10 @@ are proposed app rules.
 | Two-Headed Giant                     | Two players a side share one game, one result and one life total | A match with four players and one score. Result entry requires exactly two today     | Separate follow-up          |
 | Team draft or a drafted playoff      | A draft before each match or stage                               | Draft seating, timing and recovery                                                   | Wait for the Draft decision |
 
-Team Sealed has current demand at the top level. Wizards ran it as
+Wizards runs three-player Limited at its large events. It scheduled
 [Team Limited in 2026](https://magic.gg/news/assemble-for-magic-spotlight-marvel-super-heroes-in-las-vegas-and-brussels)
 and has [three such events planned for 2027](https://magic.wizards.com/en/news/announcements/everything-new-for-competitive-play-in-2027).
-That says nothing about demand at a pilot store, so ask before building. If
+That does not show demand at a pilot store, so ask before building. If
 the store wants Two-Headed Giant instead, revisit this order. Its scoring is
 simpler, but the two-player rule runs through reporting, corrections, printing
 and Player View.
@@ -67,8 +69,9 @@ registers for everyone.
 ### Try the demand first
 
 A store can rehearse this today with a test event. Add each team as one guest,
-use best of three, and enter position wins as game wins. A 2–1 team result
-becomes 2–1. This has three known gaps:
+use best of three, and enter position wins as game wins and drawn positions as
+drawn games. Enter a 3–0 sweep as 2–0, because best of three stops at two wins.
+This has three known gaps:
 
 - Tied teams can be separated by position wins, because the app ranks on
   game-win percentage after opponents' match-win percentage. The MTR does not
@@ -86,8 +89,8 @@ not use it where tiebreakers award prizes.
 - Free Team Sealed events with exactly three players per team and best-of-three
   position matches.
 - Staff build teams from confirmed individual entries and assign A, B and C.
-- Swiss rounds, then an optional top-N cut to single elimination with the
-  same decks.
+- Swiss rounds with an optional top-N cut to single elimination, or straight
+  single elimination. Players keep the same decks throughout.
 - Player and staff reporting, corrections, team byes, drops, disqualification,
   reinstatement and rewind.
 - Team standings, pairings by team and by player, and printed sheets.
@@ -99,7 +102,12 @@ not use it where tiebreakers award prizes.
 - Substitutes after round one is paired.
 - Player Meetings, because they seat two players per table alphabetically.
 - Manual re-pairing of individual positions. Staff break and re-pair whole
-  teams while the round is held.
+  teams in a held Swiss round with no entered result. Bracket opponents stay
+  fixed, as today.
+- Moving or swapping single tables, which would split a team match. A fixed
+  table request still moves the whole match while the round is held.
+- A pool-building clock. Staff time it outside the app. MTR Appendix B gives
+  Team Sealed 20 minutes for registration and 60 for construction.
 - The CSV export, whose agreed columns describe one player.
 - Collected decklists. Limited lists already need staff review against the
   pool, and the app has no shared pool to compare three lists with.
@@ -133,6 +141,13 @@ Add an optional team match ID and position to `tournamentMatches`. Each
 position match is then an ordinary match with two player rows, its own table,
 clock extension and result history. Individual events leave all these fields
 empty.
+
+A position match also needs a **closed** state that records why it closed:
+the round completed, or a team award settled it. A closed match has no winner
+or score. Reminders, history and print must say so, and the rewind check must
+not read it as an entered result. An undecided team match has no current
+result revision. If a correction makes it undecided again, clear that pointer
+and keep the history.
 
 An event chooses individual or team competition before publication and cannot
 change it after the first entry. Existing data needs no migration. Reset the
@@ -178,8 +193,9 @@ for an organization's staff, so screens should say "organizer team" there.
 3. The event cannot start while an active entrant has no team, a team is short,
    a position is empty or a name is missing. With check-in on, a team is ready
    only when all three players are.
-4. Pairing round one locks names, members and positions. Rewinding round one
-   returns to registration and unlocks them.
+4. Pairing round one locks team names, members and positions. Rewinding round
+   one returns to registration and unlocks active teams. A dropped team stays
+   intact until it is reinstated. A disqualified team stays locked.
 
 ### Pairing and tables
 
@@ -188,15 +204,16 @@ are avoided across all Swiss rounds, and the lowest-ranked team without a bye
 gets the odd bye. The MTR is [silent on both](../../research/mtr-pairing-bye-dq-walkover.md).
 A bye awards three team points and creates no position matches.
 
-A team match takes three adjacent tables in A, B, C order. A fixed table request
-from player B at table 20 puts the match at 19, 20 and 21. If two requests
-conflict, or the block would pass table 1 or 9999, refuse the draw and name the
-players for staff, as today.
+A team match takes three adjacent tables in A, B, C order. A fixed table
+request from player B at table 20 puts the match at 19, 20 and 21. If two
+requests conflict, or the block would pass table 1 or 9999, refuse the draw and
+identify the entries for staff, as today.
 
 ### Scoring
 
 A position match is won, lost or drawn under the phase's best-of rule. Compare
-position wins to get the team result.
+position wins to get the team result. A position Double Loss gives neither team
+a win. Equal wins make a draw unless all three positions are Double Losses.
 
 | Position results for Team One | Team result | Team points |
 | ----------------------------- | ----------- | ----------- |
@@ -204,13 +221,20 @@ position wins to get the team result.
 | 1 win, 2 draws                | Win         | 3–0         |
 | 1 win, 1 loss, 1 draw         | Draw        | 1–1         |
 | 3 draws                       | Draw        | 1–1         |
+| 1 win, 1 loss, 1 Double Loss  | Draw        | 1–1         |
+| 3 Double Losses               | Double Loss | 0–0         |
 
-A team match is **decided** when the lead in position wins is larger than the
-number of unresolved positions. At 2–0 the third match cannot change the winner.
+A team match is **decided** when any of these is true:
+
+- All three positions have a result.
+- The lead in position wins is larger than the number of unresolved positions.
+- A [team award](#team-awards) settles it.
+
+At 2–0 the third match cannot change the winner.
 At 1–0 with one draw it still can. The round needs every team match decided.
 Players may finish and report a third match until the round completes, but
-result reminders for it stop. Any
-match still open is then marked **not needed**, with no winner or score.
+result reminders for it stop. Completing the
+round closes any match still open.
 
 In single elimination no position match may be drawn, so three played positions
 always produce a winner. Refuse a position-level Double Loss there, because it
@@ -221,13 +245,13 @@ fixed random value. Skip both game-win percentages.
 
 ### Reporting and disputes
 
-- Either player in a position match reports it. Teammates cannot report for each
-  other. The result counts at once, as it does today.
+- Either player in a position match reports it. Teammates cannot report for
+  each other. The result counts at once, as it does today.
 - Each save recalculates the team result in the same transaction. Two positions
   reported together must both survive.
 - The app has no separate dispute state. Players call staff, and an organizer
-  corrects the position while the round is open. The correction pins the position
-  and team revisions on screen and is refused if either changed.
+  corrects the position while the round is open. The correction pins the
+  position and team revisions on screen and is refused if either changed.
 - An assigned scorekeeper may enter a missing position score. Corrections and
   team awards stay with organizers.
 - A forfeit can apply to one position or the whole team. The form names the
@@ -235,22 +259,31 @@ fixed random value. Skip both game-win percentages.
 
 ### Team awards
 
-Position scores alone cannot express a team concession. Suppose the leaving team
-has one win and one draw with C unfinished. Giving C to the opponent would make
-it 1–1–1, a draw, although one team has quit.
+Position scores alone cannot express a team concession. Suppose the leaving
+team has one win and one draw with C unfinished. Giving C to the opponent would
+make it 1–1–1, a draw, although one team has quit.
 
-Store the award on the team match. It overrides the position count, keeps every
-reported position and closes the rest as not needed. Only an organizer correction
-with a reason can replace it. Team awards are bye, concession, forfeit, no-show,
-Double Loss and disqualification.
+Store the award on the team match. It overrides the position count,
+keeps every reported position and closes the rest. The closed positions stay
+closed through a rewind.
+
+Only an organizer can replace an award, with a reason. They either record a
+different award or return to the position count. Returning reopens the
+positions the award closed, and staff resolve them. Team awards are bye,
+concession, forfeit, no-show, Double Loss and disqualification.
+
+A drop, No-Show or disqualification never overrides a decided team match. If A
+and B have won and C never appears, the team keeps its 2–0 win. C takes a
+position loss, and the team drops unless staff keep it in.
 
 ### Drops, absences and disqualification
 
 - **Drop.** Any player can drop, and the review must say that all three players
-  leave. An undecided team match becomes a team concession. A decided one stands.
+  leave. An undecided team match becomes a team concession. A decided one
+  stands.
 - **Absent player.** Staff choose between a position loss with the team staying
-  in, and a No-Show that drops the team. The MTR default is the drop, matching
-  the current No-Show form.
+  in, and a No-Show that drops the team. The drop is the default in MTR 2.10
+  and in the current No-Show form.
 - **Disqualification.** All three players leave the standings and lower teams
   move up. An undecided current team match is lost. The private ruling names
   only the player responsible. Teammates get no conduct entry.
@@ -260,9 +293,16 @@ Double Loss and disqualification.
 ### Advancement
 
 A top-N cut counts teams. Seeds come from final Swiss team standings, and all
-three members advance or miss the cut together. An empty bracket slot gives its
-scheduled opponent a Walkover, as [ADR 0001](../../adr/0001-bracket-walkover-to-scheduled-opponent.md)
-decided for individuals. No eliminated team returns.
+three members advance or miss the cut together.
+
+Leaving works as it does for individuals:
+
+- Before the first bracket round is paired, the next eligible team moves up.
+- After that, the bracket is fixed. The scheduled opponent gets a Walkover, as
+  [ADR 0001](../../adr/0001-bracket-walkover-to-scheduled-opponent.md) decided.
+  No eliminated team returns.
+
+Straight single elimination seeds teams by their fixed random value.
 
 The app's automatic round count is the base-two logarithm of the field, rounded
 up. MTR Appendix E suggests more in some ranges. For 9 to 16 teams it lists five
@@ -274,15 +314,17 @@ should set a fixed count when they follow that table.
 The current rule carries over. Correct results in the open round, or rewind once
 to reopen the round before it.
 
-- Any played result, forfeit or No-Show at a position or team blocks rewind. Byes,
-  drop concessions and disqualification losses do not.
+- Any played result, forfeit or No-Show at a position or team blocks rewind.
+  Byes, drop concessions and disqualification losses do not.
 - Rewind deletes the current team matches, their position matches and automatic
-  results together. It reopens the previous round with every position result and
-  revision intact, and "not needed" matches become open again.
+  results together. It reopens the previous round with every position result,
+  team award and revision intact.
+- Positions closed because that round completed become open again. Positions
+  closed by a team award stay closed.
 - It restores teams eliminated by the removed or reopened round. Drops and
   disqualifications survive.
-- If a correction leaves a team match undecided, the round cannot complete until
-  staff resolve the open position.
+- If a correction leaves a team match undecided, the round cannot complete
+  until staff resolve the open position.
 
 At 64 teams a draw writes 32 team matches, 96 position matches and 192 player
 rows. That is 32 more rows than the same 192 players in an individual event.
@@ -291,18 +333,18 @@ Measure rewind and concurrent reporting before raising the limit.
 ## Worked example
 
 Five teams play three Swiss rounds and cut to a top 2. The field is small so
-every number fits on the page. Scores show position wins,
-then draws.
+every number fits on the page. It is not a recommended structure. Scores show
+position wins, then draws.
 
 | Round | Result                                    | Team points        |
 | ----- | ----------------------------------------- | ------------------ |
 | 1     | Ash 2–1 Birch                             | Ash 3, Birch 0     |
-| 1     | Cedar 2–0 Dogwood, with C not needed      | Cedar 3, Dogwood 0 |
+| 1     | Cedar 2–0 Dogwood, with C unfinished      | Cedar 3, Dogwood 0 |
 | 1     | Elm bye                                   | Elm 3              |
 | 2     | Ash 1–1–1 Cedar                           | One each           |
 | 2     | Elm 2–1 Birch                             | Elm 3, Birch 0     |
 | 2     | Dogwood bye                               | Dogwood 3          |
-| 3     | Ash 2–0 Dogwood, with C not needed        | Ash 3, Dogwood 0   |
+| 3     | Ash 2–0 Dogwood, with C unfinished        | Ash 3, Dogwood 0   |
 | 3     | Birch bye                                 | Birch 3            |
 | 3     | Elm against Cedar, **entered as** Elm 2–1 | Elm 3, Cedar 0     |
 
@@ -319,16 +361,16 @@ Dogwood. Elm against Cedar was entered as A to Elm, B to Cedar and C to Elm.
 | 4    | Birch   | 1–2–0  | 3      | 88.89                  |
 | 5    | Dogwood | 1–2–0  | 3      | 61.11                  |
 
-Staff complete round 3 and pair the final, Elm against Ash. Cedar then shows that
-C was entered backwards. Cedar's player won it.
+Staff complete round 3 and pair the final, Elm against Ash. Cedar then shows
+that C was entered backwards. Cedar's player won it.
 
 ### Recovery
 
-1. No final result has been entered, so staff rewind. The final is deleted, round
-   3 reopens, and Cedar, Birch and Dogwood return to active play.
-2. An organizer corrects C to Cedar with a reason. The original revision stays in
-   the history. Position wins become 1–2, so the team result changes to a Cedar
-   win in the same save.
+1. No final result has been entered, so staff rewind. The final is deleted,
+   round 3 reopens, and Cedar, Birch and Dogwood return to active play.
+2. An organizer corrects C to Cedar with a reason. The original revision stays
+   in the history. Position wins become 1–2, so the team result changes to a
+   Cedar win in the same save.
 3. Staff complete round 3 again. The app rebuilds the standings.
 
 | Rank | Team    | Record | Points | Opponents' match-win % |
@@ -352,29 +394,31 @@ Ash. Elm misses the cut.
 If anyone had reported a position in the final, rewind would be refused and the
 round 3 mistake would stand, as it does today.
 
-**A harder case.** Suppose B had been closed as not needed at Elm 2–0. Correcting
+**A harder case.** Suppose B had been unfinished at Elm 2–0 when the round
+completed. Rewind reopens it, and correcting
 C leaves the teams 1–1 with B unplayed. The team match is undecided and round 3
 cannot complete. Staff must have B played or award it.
 
-I ran these results through the current pairing and tiebreaker functions, with one
-synthetic entry per team and no game scores. The byes, round 3 pairings and both
-percentage columns matched. That checks the arithmetic and none of the proposed
-team code.
+I ran these results through the current pairing and tiebreaker functions, with
+one synthetic entry per team and no game scores. The byes, round 3 pairings and
+both percentage columns matched. That checks the arithmetic and none of the
+proposed team code.
 
 ## Acceptance scenarios
 
-Seed these through `specHelpers.ts` in Convex specs, then rehearse them on web and
-native with synthetic players.
+Seed these through `specHelpers.ts` in Convex specs, then rehearse them on web
+and native with synthetic players.
 
 **Teams**
 
-- [ ] Refuse to start with a two-player team, an empty position, a player without
-      a team or a missing name. Name what staff must fix.
-- [ ] Refuse a second team for one entry. A Guest Claim keeps the team and position.
-- [ ] Lock members and positions when round one is paired. Rewind round one, swap
-      A and B, and pair again with the new positions.
-- [ ] Refuse every excluded action through the API, including late entry and a
-      paid fee.
+- [ ] Refuse to start with a two-player team, an empty position, a player
+      without a team or a missing name. Name what staff must fix.
+- [ ] Refuse a second team for one entry. A Guest Claim keeps the team and
+      position.
+- [ ] Lock members and positions when round one is paired. Rewind round one,
+      swap A and B, and pair again with the new positions.
+- [ ] Refuse every excluded action through the API, including late entry, a
+      paid fee and a single-table move.
 
 **Pairing and tables**
 
@@ -386,22 +430,26 @@ native with synthetic players.
 
 **Scoring and reporting**
 
-- [ ] Produce every row of the scoring table in every position order.
-- [ ] Complete a round at 2–0 with C open. Refuse it at 1–0 with one draw and one
-      position open.
+- [ ] Produce every row of the scoring table in every position order. Complete
+      a round containing each result, including 1–1–1 and three draws.
+- [ ] Complete a round at 2–0 with C open. Refuse it at 1–0 with one draw and
+      one position open.
 - [ ] Report A and B at the same time. Both results persist and the team result
       uses both.
-- [ ] Refuse a report from a teammate, an unrelated player or a stale correction.
+- [ ] Refuse a report from a teammate, an unrelated player or a stale
+      correction.
 - [ ] Refuse draws and a position Double Loss in single elimination.
 - [ ] Rank two teams with equal points and equal opponents' percentages but
       different game wins by the fixed random value alone.
 
 **Leaving the event**
 
-- [ ] Drop a player whose team has one win and one draw with C open. The opponent
-      wins the team match, both reported results remain and all three players are
-      dropped.
+- [ ] Drop a player whose team has one win and one draw with C open. The
+      opponent wins the team match, both reported results remain and all three
+      players are dropped.
 - [ ] Drop a player after the team match is decided. The team result stands.
+- [ ] Win A and B, then record C as a No-Show. The team keeps the win, C has a
+      position loss and the team drops. Repeat with the team staying in.
 - [ ] Disqualify B. Three players leave the standings, lower teams move up, and
       only B has a conduct entry.
 - [ ] Reinstate the team before a cut. All four status records agree.
@@ -411,26 +459,36 @@ native with synthetic players.
 - [ ] Replay the [worked example](#worked-example) and match both standings
       tables, both finals and the revision history.
 - [ ] Replay the harder case. Block completion until B has a result.
-- [ ] Refuse to rewind a final with one reported position. Allow it when the only
-      result is a drop concession, and keep the drop.
-- [ ] Drop a finalist before the final is paired. The opponent receives a Walkover.
+- [ ] Refuse to rewind a final with one reported position. Allow it when the
+      only result is a drop concession, and keep the drop.
+- [ ] Rewind into a round with a team concession and another team match closed
+      at 2–0. Only the second one's open position reopens. Replace the
+      concession with the position count, and its positions reopen too.
+- [ ] Rewind a round whose only results are byes, a concession and a
+      disqualification with closed positions.
+- [ ] Drop a top-2 team before the bracket is paired. The third team moves up.
+      Drop a semifinal winner before the final. The opponent gets a Walkover.
+- [ ] Run straight single elimination with 5 teams through byes to a champion.
 - [ ] With staff standings review on, revoke the round 3 release on rewind and
       require a new one.
 - [ ] Run every existing individual-event spec unchanged.
 
 **On the floor**
 
-- [ ] Players find their opponent, table and team score on web, native and paper.
+- [ ] Players find their opponent, table and team score on web, native and
+      paper.
 - [ ] Read team and position labels with a screen reader and at narrow widths.
-- [ ] Staff complete the worked recovery with replaced pairing sheets and slips.
+- [ ] Staff complete the worked recovery with replaced pairing sheets and
+      slips.
 
 ## Delivery order
 
 1. **Ask and rehearse.** Settle the decisions below and run the single-guest
    rehearsal.
-2. **Teams and Swiss.** Add teams, pairing, reporting, corrections, drops, standings
-   and single-round rewind behind test events.
-3. **Cut and playoffs.** Add team advancement, Walkovers and rewind across the cut.
+2. **Teams and Swiss.** Add teams, pairing, reporting, corrections, drops,
+   standings and single-round rewind behind test events.
+3. **Cut and playoffs.** Add team advancement, Walkovers and rewind across the
+   cut.
 4. **Event outputs.** Add print, alerts, public results and native views, then
    rehearse at 64 teams. Open the format to real events only after this passes.
 
@@ -441,19 +499,19 @@ teams, paid entry and unified Constructed checks each need their own scope.
 
 The recommendation applies only if you agree.
 
-| Decision                                                                | Recommendation                                                                              |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Which team event would you run first, and for how many teams?           | Team Sealed for up to 64 teams. Change the plan if the answer is Two-Headed Giant           |
-| Is one win with two draws a team win?                                   | Yes. More position wins takes the round                                                     |
-| Must the third match finish at 2–0?                                     | No. Let players finish by choice                                                            |
-| If a correction reopens a match that was not needed, what happens?      | Staff have it played if both players are present. Otherwise the head judge awards it        |
-| Does an absent player cost the position or drop the team?               | Default to the drop, with an explicit choice to stay                                        |
-| Can a team continue with two players after someone leaves?              | No. The MTR drops the team. A different casual rule would need its own setting              |
-| Can a teammate or captain report for another position?                  | No. Staff can enter a missing score                                                         |
-| How large is the cut?                                                   | Top 4 for 9 or more teams. For 8 or fewer, choose Swiss only or straight single elimination |
-| Do playoffs reuse the Sealed decks?                                     | Yes. A drafted playoff waits for the Draft decision                                         |
-| Who builds teams?                                                       | Staff at first. Add captain invitations if assembling them takes too long                   |
-| What does a player's profile show?                                      | The team's placement and the player's own position matches, with no combined win rate       |
-| Who pays, and what happens to the fee if a teammate withdraws?          | Decide before offering paid team entry                                                      |
-| Does the venue number three tables per match or one table with A, B, C? | Three adjacent numbers. It keeps each table unique in the current tools                     |
-| One result slip per team match or one per position?                     | One per position, so each pair can report and leave                                         |
+| Decision                                                                | Recommendation                                                                                                     |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Which team event would you run first, and for how many teams?           | Team Sealed for up to 64 teams. Change the plan if the answer is Two-Headed Giant                                  |
+| Is one win with two draws a team win?                                   | Yes. More position wins takes the round                                                                            |
+| Must the third match finish at 2–0?                                     | No. Let players finish by choice                                                                                   |
+| If a correction makes an unfinished match matter, what happens?         | Staff have it played if both players are present. Otherwise the head judge awards it                               |
+| Does an absent player cost the position or drop the team?               | Default to the drop, with an explicit choice to stay                                                               |
+| Can a team continue with two players after someone leaves?              | No. The MTR drops the team. A different casual rule would need its own setting                                     |
+| Can a teammate or captain report for another position?                  | No. Staff can enter a missing score                                                                                |
+| How large is the cut?                                                   | Follow MTR Appendix E. Top 4 for 9 to 16 teams, top 8 for 17 to 64, and straight single elimination for 8 or fewer |
+| Do playoffs reuse the Sealed decks?                                     | Yes. A drafted playoff waits for the Draft decision                                                                |
+| Who builds teams?                                                       | Staff at first. Add captain invitations if assembling them takes too long                                          |
+| What does a player's profile show?                                      | The team's placement and the player's own position matches, with no combined win rate                              |
+| Who pays, and what happens to the fee if a teammate withdraws?          | Decide before offering paid team entry                                                                             |
+| Does the venue number three tables per match or one table with A, B, C? | Three adjacent numbers. It keeps each table unique in the current tools                                            |
+| One result slip per team match or one per position?                     | One per position, so each pair can report and leave                                                                |
