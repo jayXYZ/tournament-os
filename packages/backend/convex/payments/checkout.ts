@@ -25,6 +25,7 @@ import {
   upsertBadgeRow,
 } from "../model/conventions";
 import { userError } from "../model/errors";
+import { requireOnDemandOpen } from "../model/onDemand";
 import { inviteCodeGrantsAccess } from "../model/invites";
 import { ensureParticipantForUser } from "../model/participants";
 import { setRegistrationState } from "../model/participation";
@@ -149,6 +150,7 @@ export const beginEntryCheckout = internalMutation({
     ) {
       throw userError("Tournament is not open for registration");
     }
+    requireOnDemandOpen(tournament);
     // A badge-gated child event admits paid self-registration only with a
     // confirmed convention badge, same as registerSelf.
     const admission = await resolveChildEventAdmission(
@@ -322,6 +324,7 @@ export const beginEntryCheckout = internalMutation({
       transferGroup: orderTransferGroup(order._id),
       totalCents: order.amountBreakdown.totalCents,
       productName: `${tournament.name} — entry`,
+      hold: order.hold === "requested",
       tournamentPublicCode: tournament.publicCode,
       // A previous session to expire before minting the replacement, so two
       // live sessions can never both pay for one order.
@@ -538,6 +541,8 @@ type CheckoutBegin = {
   transferGroup: string;
   totalCents: number;
   productName: string;
+  // Hold the card and charge it when the event starts.
+  hold?: boolean;
   existingSessionId: string | null;
 };
 
@@ -581,6 +586,7 @@ async function mintAndAttachSession(
     orderId: begin.orderId,
     productName: begin.productName,
     totalCents: begin.totalCents,
+    hold: begin.hold ?? false,
     transferGroup: begin.transferGroup,
     successUrl: appReturnId
       ? `${eventUrl}/payment?returnTo=app&attempt=${appReturnId}`

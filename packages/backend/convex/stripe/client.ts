@@ -62,6 +62,25 @@ export type StripeAccountEventNotification = {
   stripeAccountId: string | null;
 };
 
+// What Stripe holds for a card hold's PaymentIntent.
+export type StripeHold = {
+  state: "held" | "captured" | "released";
+  chargeId: string | null;
+};
+
+function holdFromIntent(intent: Stripe.PaymentIntent): StripeHold {
+  const charge = intent.latest_charge;
+  return {
+    state:
+      intent.status === "succeeded"
+        ? "captured"
+        : intent.status === "requires_capture" || intent.status === "processing"
+          ? "held"
+          : "released",
+    chargeId: typeof charge === "string" ? charge : (charge?.id ?? null),
+  };
+}
+
 export interface StripeGateway {
   createRecipientAccount(args: {
     organizationId: string;
@@ -89,6 +108,8 @@ export interface StripeGateway {
     orderId: string;
     productName: string;
     totalCents: number;
+    // Authorize the card and charge it later (captureHold).
+    hold: boolean;
     transferGroup: string;
     successUrl: string;
     cancelUrl: string;
@@ -101,6 +122,11 @@ export interface StripeGateway {
   retrievePaymentIntentCharge(args: {
     paymentIntentId: string;
   }): Promise<{ chargeId: string | null }>;
+  retrieveHold(args: { paymentIntentId: string }): Promise<StripeHold>;
+  // Both report the state the PaymentIntent ends in, whether this call or an
+  // earlier one put it there, so a caller may simply ask again.
+  captureHold(args: { paymentIntentId: string }): Promise<StripeHold>;
+  releaseHold(args: { paymentIntentId: string }): Promise<StripeHold>;
   retrieveChargeFee(args: ChargeFeeRequest): Promise<ChargeFeeResult>;
   createRefund(args: {
     chargeId: string;
@@ -177,6 +203,30 @@ export function getStripeGateway(secretKey: string): StripeGateway {
     apiVersion: STRIPE_API_VERSION,
     httpClient: Stripe.createFetchHttpClient(),
   });
+
+  async function retrieveHold(paymentIntentId: string) {
+    return holdFromIntent(
+      await stripe.paymentIntents.retrieve(paymentIntentId),
+    );
+  }
+
+  // Stripe refuses to capture or cancel an intent that already left the held
+  // state, which is an answer rather than a failure: read which state it is.
+  async function settleHold(
+    paymentIntentId: string,
+    settle: () => Promise<Stripe.PaymentIntent>,
+  ) {
+    try {
+      return holdFromIntent(await settle());
+    } catch (error) {
+      if (
+        error instanceof Stripe.errors.StripeInvalidRequestError &&
+        error.code === "payment_intent_unexpected_state"
+      )
+        return await retrieveHold(paymentIntentId);
+      throw error;
+    }
+  }
 
   return {
     async createRecipientAccount(args) {
@@ -275,10 +325,16 @@ export function getStripeGateway(secretKey: string): StripeGateway {
               },
             },
           ],
-          payment_intent_data: { transfer_group: args.transferGroup },
+          payment_intent_data: {
+            transfer_group: args.transferGroup,
+            ...(args.hold && { capture_method: "manual" as const }),
+          },
           success_url: args.successUrl,
           cancel_url: args.cancelUrl,
-          metadata: { orderId: args.orderId },
+          metadata: {
+            orderId: args.orderId,
+            ...(args.hold && { hold: "true" }),
+          },
           client_reference_id: args.orderId,
           integration_identifier: "paper_pairings_entry_kqzvwhtd",
         },
@@ -309,6 +365,22 @@ export function getStripeGateway(secretKey: string): StripeGateway {
       return {
         chargeId: typeof charge === "string" ? charge : (charge?.id ?? null),
       };
+    },
+
+    async retrieveHold(args) {
+      return await retrieveHold(args.paymentIntentId);
+    },
+
+    async captureHold(args) {
+      return await settleHold(args.paymentIntentId, () =>
+        stripe.paymentIntents.capture(args.paymentIntentId),
+      );
+    },
+
+    async releaseHold(args) {
+      return await settleHold(args.paymentIntentId, () =>
+        stripe.paymentIntents.cancel(args.paymentIntentId),
+      );
     },
 
     async retrieveChargeFee(args) {

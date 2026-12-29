@@ -42,6 +42,14 @@ import {
 } from "../model/publication";
 import { decklistSettingsPatch } from "../model/decklists";
 import {
+  onDemandStart,
+  onDemandStartInZone,
+  requestOnDemandStart,
+  requireRepeatable,
+  scheduleOnDemandDay,
+} from "../model/onDemand";
+import { onDemandSuccessor, openNext } from "../model/onDemandSeries";
+import {
   deleteTournamentOperationalDataBatch,
   eraseRosterEmails,
 } from "../model/deletion";
@@ -50,6 +58,7 @@ import { userError } from "../model/errors";
 import { phasesInOrder, writePhases } from "../model/phases";
 import {
   requireEntryFeeEditable,
+  requireNoCardHolds,
   eventPaymentHold,
   requireEventPaymentsSettled,
   requireTournamentFee,
@@ -61,6 +70,8 @@ import {
   cancelTournament as cancelTournamentTransition,
   completeTournament as completeTournamentTransition,
   publishTournament as publishTournamentTransition,
+  closeOnDemandDay as closeOnDemandDayTransition,
+  startOnDemand as startOnDemandTransition,
 } from "../model/progression";
 import { enforceRateLimit } from "../rateLimits";
 import {
@@ -137,6 +148,15 @@ const tournamentPageView = v.object({
     cancelledGuestFiling: v.optional(v.string()),
   }),
   badgeGate: v.union(v.null(), v.literal("missing"), v.literal("wrong_day")),
+  // Where a repeating on-demand event sends players once it takes no more.
+  nextEvent: v.optional(
+    v.object({
+      name: v.string(),
+      publicCode: v.string(),
+      registeredCount: v.number(),
+      playerCapacity: v.number(),
+    }),
+  ),
 });
 
 export const getPublicTournament = query({
@@ -144,7 +164,23 @@ export const getPublicTournament = query({
   returns: v.union(v.null(), tournamentPageView),
   handler: async (ctx, args) => {
     const access = await eventPublication(ctx, args);
-    return access ? tournamentDetails(ctx, access) : null;
+    if (!access) return null;
+    const next = await onDemandSuccessor(
+      ctx,
+      access.tournament,
+      args.inviteCode,
+    );
+    return {
+      ...(await tournamentDetails(ctx, access)),
+      ...(next && {
+        nextEvent: {
+          name: next.name,
+          publicCode: next.publicCode,
+          registeredCount: next.confirmedRegistrationCount,
+          playerCapacity: next.playerCapacity,
+        },
+      }),
+    };
   },
 });
 
@@ -339,6 +375,8 @@ export const createTournamentWithPhases = mutation({
       organizationId: args.organizationId,
       name: args.name,
       startDate: args.startDate,
+      onDemand: args.onDemand,
+      onDemandRepeat: args.onDemandRepeat,
       timeZone: args.timeZone,
       venue: args.venue,
       playerCapacity: args.playerCapacity,
@@ -357,6 +395,10 @@ export const updateTournamentSetup = mutation({
     tournamentId: v.id("tournaments"),
     name: v.optional(v.string()),
     startDate: v.optional(v.number()),
+    // True makes the event on demand, on startDate's day. False needs a
+    // startDate to schedule it again.
+    onDemand: v.optional(v.boolean()),
+    onDemandRepeat: v.optional(v.boolean()),
     timeZone: v.optional(v.string()),
     venue: v.optional(venueChoice),
     playerCapacity: v.optional(v.number()),
@@ -414,11 +456,20 @@ export const updateTournamentSetup = mutation({
       patch.name = cleanListingName(args.name, "Tournament name");
     }
 
-    if (args.startDate !== undefined) {
-      // Validated before the unchanged-date comparison below: NaN !== NaN, so
-      // an unvalidated non-finite value would always look "changed" and reach
-      // both the tournament document and the registration fan-out.
-      const startDate = validStartDate(args.startDate);
+    const start = editedStart(tournament, args, patch.timeZone);
+    if (start) {
+      const { onDemand, startDate } = start;
+      if (
+        onDemand?.opensAt !== tournament.onDemand?.opensAt ||
+        onDemand?.closesAt !== tournament.onDemand?.closesAt
+      ) {
+        if (onDemand) requireCompetition(tournament);
+        await requireNoCardHolds(ctx, tournament._id);
+        patch.onDemand = onDemand;
+        if (!onDemand) patch.onDemandRepeat = undefined;
+        if (onDemand && tournament.lifecycle === "registration")
+          await scheduleOnDemandDay(ctx, tournament._id, onDemand);
+      }
       if (startDate !== tournament.startDate) {
         patch.startDate = startDate;
         // Every registration carries a denormalized copy of the start date (it
@@ -444,6 +495,9 @@ export const updateTournamentSetup = mutation({
         }
       }
     }
+    if (args.onDemandRepeat !== undefined)
+      patch.onDemandRepeat = args.onDemandRepeat || undefined;
+    requireRepeatable({ ...tournament, ...patch });
     if (args.playerCapacity !== undefined) {
       const playerCapacity = validCapacity(args.playerCapacity);
       if (playerCapacity < tournament.confirmedRegistrationCount) {
@@ -556,12 +610,70 @@ export const updateTournamentSetup = mutation({
         ? patch.refundDeadline
         : tournament.refundDeadline;
     if (effectiveRefundDeadline !== undefined) {
-      const effectiveStartDate = patch.startDate ?? tournament.startDate;
-      requireRefundDeadline(effectiveRefundDeadline, effectiveStartDate);
+      requireRefundDeadline(effectiveRefundDeadline, {
+        ...tournament,
+        ...patch,
+      });
     }
 
     await ctx.db.patch(args.tournamentId, patch);
+    // Lowering the count or switching a full event to on demand completes
+    // its field.
+    await requestOnDemandStart(ctx, { ...tournament, ...patch });
     return args.tournamentId;
+  },
+});
+
+// The start fields this edit leaves the event with, or null when it touches
+// none of them.
+function editedStart(
+  tournament: Doc<"tournaments">,
+  args: { startDate?: number; onDemand?: boolean },
+  timeZone = tournament.timeZone,
+): Pick<Doc<"tournaments">, "startDate" | "onDemand"> | null {
+  // Validated here, before any unchanged-date comparison: NaN !== NaN, so a
+  // non-finite value would always look "changed" and reach both the
+  // tournament document and the registration fan-out.
+  const startDate =
+    args.startDate === undefined ? undefined : validStartDate(args.startDate);
+  const waiting = tournament.onDemand;
+  if (args.onDemand ?? waiting !== undefined) {
+    if (startDate !== undefined || !waiting)
+      return onDemandStart(startDate ?? tournament.startDate, timeZone);
+    return timeZone === tournament.timeZone
+      ? null
+      : onDemandStartInZone(waiting, tournament.timeZone, timeZone);
+  }
+  if (startDate !== undefined) return { startDate };
+  if (waiting) throw userError("Choose a start date and time.");
+  return null;
+}
+
+// Cancels an on-demand event its day ended without filling.
+export const closeOnDemandDay = internalMutation({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.null(),
+  handler: async (ctx, { tournamentId }) => {
+    await closeOnDemandDayTransition(ctx, tournamentId);
+    return null;
+  },
+});
+
+export const startOnDemand = internalMutation({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.null(),
+  handler: async (ctx, { tournamentId }) => {
+    await startOnDemandTransition(ctx, tournamentId);
+    return null;
+  },
+});
+
+export const openNextOnDemand = internalMutation({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.null(),
+  handler: async (ctx, { tournamentId }) => {
+    await openNext(ctx, tournamentId);
+    return null;
   },
 });
 
@@ -691,6 +803,8 @@ export const updateTournamentPhases = mutation({
       progressionRevision: (tournament.progressionRevision ?? 0) + 1,
       updatedAt: now,
     });
+    // Removing the Player Meeting can release a full on-demand event.
+    await requestOnDemandStart(ctx, tournament);
     return orderedPhaseIds;
   },
 });

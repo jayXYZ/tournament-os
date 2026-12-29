@@ -53,6 +53,7 @@ import {
   ensurePostApprovalOrder,
   isPaidEvent,
   openOrderForRegistration,
+  heldOrderForRegistration,
   refundableOrdersOnExit,
   restorablePaidOrder,
 } from "./payments";
@@ -79,6 +80,7 @@ import {
   requireCapacityAvailable,
   restampRegistrationRow,
 } from "./registrations";
+import { requireOnDemandOpen } from "./onDemand";
 import { tiebreakRandom } from "./random";
 import {
   claimEmail,
@@ -139,13 +141,20 @@ export async function organizerCancellationReview(
   if (registrationDropEffect(tournament.lifecycle, registration) !== "cancel")
     return null;
   const orders = await refundableOrdersOnExit(ctx, registration, "organizer");
+  const held = await heldOrderForRegistration(ctx, registration._id);
   const dropToken = await organizerDropToken(
     tournament,
     registration,
     undefined,
-    orders.map((order) => order._id),
+    [...(held ? [held] : []), ...orders].map((order) => order._id),
   );
-  return dropToken ? { dropToken, refundCount: orders.length } : null;
+  return dropToken
+    ? {
+        dropToken,
+        refundCount: orders.length,
+        ...(held && { cardHeld: true as const }),
+      }
+    : null;
 }
 
 // The roster and the unnamed-entry shortcut both require a fresh review.
@@ -451,6 +460,7 @@ export async function restoreEntry(
   ) {
     throw userError("Registration cannot be reinstated in its current state");
   }
+  requireOnDemandOpen(tournament);
   requireCapacityAvailable(tournament);
   if (
     tournament.registrationFields &&
@@ -570,6 +580,7 @@ export async function approveEntry(
     throw userError(
       "Automatic waitlist priority applies. Use the waitlist for reviewed applications.",
     );
+  requireOnDemandOpen(tournament);
   requireCapacityAvailable(tournament);
   if (approveEffect === "rejected") {
     // A pending approval never sends an intake object. Reversing rejection
@@ -1035,6 +1046,7 @@ export async function registerEntry(
   ) {
     throw userError("Tournament is not open for registration");
   }
+  requireOnDemandOpen(tournament);
   // A badge-gated child event admits self-registration only with a
   // confirmed convention badge (model/conventions.ts). Organizer verbs
   // (approve, guest enroll) bypass the gate by never routing here.
@@ -1346,6 +1358,7 @@ async function requireEnrollmentOpen(
   if (tournament.lifecycle !== "registration") {
     throw userError("Tournament is not open for registration");
   }
+  requireOnDemandOpen(tournament);
   requireCapacityAvailable(tournament);
   if (tournament.automaticWaitlist && (await nextWaiting(ctx, tournament)))
     throw userError("Players are waiting. Allow the queue to advance first.");

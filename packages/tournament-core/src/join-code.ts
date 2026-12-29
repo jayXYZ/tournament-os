@@ -33,7 +33,9 @@ export type JoinCodeResolution =
 // `unverified` rather than a wrong code. For a signed-out viewer it reads as
 // `signInToView`, since signing in may open it. A code that resolves does so for
 // anyone: it waits only for the provider to finish loading, never on
-// Convex's verdict.
+// Convex's verdict. The exception is a full or started on-demand event that
+// sends newcomers to the next one (`movedOn`): only a verified viewer can be
+// recognized as seated in the original, so that answer waits on the gate.
 export function useJoinCode(
   code: string,
   appAuth: AppAuthSnapshot,
@@ -45,7 +47,7 @@ export function useJoinCode(
   if (
     appAuth.loading ||
     resolved === undefined ||
-    (resolved === null && gate === "pending")
+    ((resolved === null || resolved.movedOn) && gate === "pending")
   ) {
     return { state: "loading" };
   }
@@ -59,5 +61,6 @@ export function useJoinCode(
         return { state: "notFound" };
     }
   }
-  return { state: "resolved", ...resolved };
+  const { publicCode, inviteCode } = resolved;
+  return { state: "resolved", publicCode, inviteCode };
 }

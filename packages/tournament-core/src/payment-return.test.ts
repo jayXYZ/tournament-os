@@ -7,6 +7,8 @@ test("no entry verdict before both server reads settle", () => {
   expect(paymentReturnState(null, true)).toBe("missing");
   expect(paymentReturnState({ status: "paid" }, false)).toBe("unconfirmed");
   expect(paymentReturnState({ status: "paid" }, true)).toBe("confirmed");
+  expect(paymentReturnState({ status: "authorized" }, false)).toBe("loading");
+  expect(paymentReturnState({ status: "authorized" }, true)).toBe("held");
 });
 
 test.each([

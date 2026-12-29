@@ -2,6 +2,7 @@ import { latestStandingsRowFor } from "./latestStanding";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { presentText } from "../validators";
+import { requestOnDemandStart } from "./onDemand";
 
 // The registration name-stamp module: the two denormalized name fields every
 // registration row (tournament entry or convention badge) carries, the
@@ -128,6 +129,11 @@ export async function restampRegistrationRow(
   }
   if (registration.entryStatus !== "confirmed") {
     return;
+  }
+  // The last missing name can be all a full on-demand event was waiting for.
+  if (registration.playerName === undefined && stamp.playerName !== undefined) {
+    const tournament = await ctx.db.get(registration.tournamentId);
+    if (tournament) await requestOnDemandStart(ctx, tournament);
   }
   const standingsRow = await latestStandingsRowFor(ctx, registration._id);
   if (standingsRow && standingsRow.playerName !== stamp.playerName) {

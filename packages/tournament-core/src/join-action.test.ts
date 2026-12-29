@@ -61,6 +61,7 @@ function derive(setup: Setup, scenario: Scenario = {}): JoinAction {
     badgeGate: null,
     joinAccess: { invited: false, canClaim: false },
     badgeCompsThisEvent: false,
+    now: 0,
     spotsLeft: 10,
     ...rest,
   });
@@ -74,6 +75,7 @@ describe("viewer-specific admission", () => {
     order: null,
     badgeGate: null,
     badgeCompsThisEvent: false,
+    now: 0,
     spotsLeft: 1,
   };
   function both(
@@ -90,6 +92,51 @@ describe("viewer-specific admission", () => {
     both(base, "inviteRequired");
     both({ ...base, joinAccess: { invited: true, canClaim: false } }, "pay");
     both({ ...base, registration: row("cancelled") }, "pay");
+  });
+  it("takes on-demand entries only on the event's day", () => {
+    const onDemand = { opensAt: 1000, closesAt: 1999 };
+    const event = {
+      ...base,
+      tournament: { ...tournaments.paid, onDemand },
+    };
+    const owing = {
+      ...event,
+      registration: row("pending"),
+      order: {
+        purpose: "registration" as const,
+        status: "requires_payment" as const,
+      },
+    };
+    both({ ...event, now: 999 }, "opensLater");
+    both({ ...event, now: 1000 }, "pay");
+    both({ ...event, now: 2000 }, "closed");
+    both({ ...owing, now: 1000 }, "completePayment");
+    expect(deriveJoinAction({ ...owing, now: 999, signedIn: true })).toEqual({
+      kind: "opensLater",
+      opensAt: 1000,
+      canWithdraw: true,
+    });
+    expect(deriveJoinAction({ ...owing, now: 2000, signedIn: true }).kind).toBe(
+      "closed",
+    );
+    for (const [now, kind] of [
+      [999, "opensLater"],
+      [1000, "signIn"],
+      [2000, "closed"],
+    ] as const)
+      expect(deriveJoinAction({ ...event, now, signedIn: false }).kind).toBe(
+        kind,
+      );
+    // A seat is held whatever the hour, and a finished event is just closed.
+    both({ ...event, now: 2000, registration: row("confirmed") }, "registered");
+    both(
+      {
+        ...event,
+        now: 999,
+        tournament: { ...event.tournament, lifecycle: "cancelled" },
+      },
+      "closed",
+    );
   });
   it("ends outstanding reviews on cancelled standalone rosters only", () => {
     const tournament = {
@@ -545,6 +592,7 @@ describe("deriveRegistrationAction", () => {
       badgeGate: null,
       joinAccess: { invited: false, canClaim: false },
       badgeCompsThisEvent: false,
+      now: 0,
       spotsLeft: 10,
       ...rest,
     });
@@ -1125,6 +1173,7 @@ it("web and native agree on shared-link restrictions, review, badge gates and au
     order: null,
     badgeGate: null,
     badgeCompsThisEvent: false,
+    now: 0,
     spotsLeft: 0,
   };
   const privateEvent = {

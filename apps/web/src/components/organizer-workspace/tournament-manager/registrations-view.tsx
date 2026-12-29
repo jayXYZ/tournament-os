@@ -1452,7 +1452,10 @@ function ManagePlayerMenu({
           description={
             row.rejectEffect === 'remove' && row.paymentStatus === 'paid'
               ? `${rejectDescription.remove} A full refund will be requested for their payment.`
-              : rejectDescription[row.rejectEffect]
+              : row.rejectEffect === 'remove' &&
+                  row.paymentStatus === 'authorized'
+                ? `${rejectDescription.remove} The hold on their card will be released, so they won’t be charged.`
+                : rejectDescription[row.rejectEffect]
           }
           actionLabel="Reject registration"
           failureMessage="Could not reject registration."

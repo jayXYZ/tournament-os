@@ -82,7 +82,7 @@ the purchase.
 
 - While either query loads, the page waits. An `awaiting_payment` order
   still needs confirmation. A `paid` order with a confirmed entry shows
-  registration success.
+  registration success. An `authorized` order says the card is on hold.
 - An order can show `requires_payment` before payment or while a completed
   Checkout awaits confirmation. Players who just paid should wait for the
   page to update and contact the organizer if unsure. Players who haven't
@@ -310,6 +310,38 @@ transfer records before loading this schema. Both tables now require the
 organization ID copied from the order or payout. The queue rechecks the
 owning event and related records before returning references.
 
+## Card holds for on-demand events
+
+A paid [On-demand Event](../CONTEXT.md#containers) authorizes the card at
+signup and captures it when play starts. `payments/holds.ts` owns the whole
+life of a hold. Conventions and events with a start time charge at Checkout.
+
+- **Taking one.** An order created while the event waits stores
+  `hold: "requested"`, and its Checkout Session uses manual capture. The
+  completion webhook reads the PaymentIntent. If the card is authorized, the
+  order becomes `authorized` and `hold: "held"`, and the player takes the
+  seat. A hold that can't take a seat is released, never refunded.
+- **Settling one.** Each hold is settled from current state: captured when
+  the event has started, released when the order no longer stands, and left
+  alone while the event waits. A failed Stripe call retries after a minute,
+  doubling to six hours, until Stripe reports the card captured or released.
+  Then the order reads `hold: "settled"`.
+- **Charging.** Capture makes the order `paid`. If the event was cancelled or
+  the seat lost while the capture was on its way, the charge is refunded in
+  full with no fee deducted from the organizer.
+- **A hold that lapses.** Banks usually keep a hold for seven days, and
+  registration opens only on the event's day, so this should be rare. Before
+  play the order reads `expired` and the seat is freed. After the start the
+  order reads `failed` and the player keeps the seat. The roster shows
+  **Failed**, and the organizer collects the entry or removes the player.
+- **Other rules.** The event's day can't change while a card is on hold.
+  Payout and deletion wait until every hold settles.
+
+The specs use a mocked Stripe gateway (`paymentsHolds.convex.spec.ts`). Before
+release, confirm in a Stripe sandbox that a manual-capture session completes,
+that capture and release both work with the restricted key, and that
+`payment_intent.canceled` arrives when a hold lapses.
+
 ## Architecture
 
 - **Connected accounts** — each organization onboards a Stripe **Accounts v2**
@@ -484,6 +516,8 @@ owning event and related records before returning references.
     the processed-event table plus status guards. Handled events:
     `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
     `checkout.session.async_payment_failed`, `checkout.session.expired`,
+    `payment_intent.canceled` (a [card hold](#card-holds-for-on-demand-events)
+    that lapsed; charges without manual capture are ignored),
     `refund.created`, `refund.updated`, `refund.failed` (executor
     reconciliation; the endpoint must subscribe to all three, because a
     refund that succeeds on creation gets only `refund.created`), and
@@ -626,7 +660,8 @@ One-time Stripe dashboard steps (human-only):
      (v2 account create/retrieve and v2 account links)
    - Connect → **Login Links: Write**, **Transfers: Write**
    - Checkout → **Checkout Sessions: Write**
-   - Core → **PaymentIntents: Read**, **Charges and Refunds: Write**
+   - Core → **PaymentIntents: Write** (capturing and
+     releasing card holds), **Charges and Refunds: Write**
      Give it an [access policy](https://docs.stripe.com/keys#access-policies)
      if the deployment's egress is predictable.
 3. Register the snapshot webhook endpoint

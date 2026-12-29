@@ -16,7 +16,11 @@ vi.mock("./auth-readiness", () => ({
   useViewerAuthGate: mocks.useViewerAuthGate,
 }));
 
-type Resolved = { publicCode: string; inviteCode?: string } | null;
+type Resolved = {
+  publicCode: string;
+  inviteCode?: string;
+  movedOn?: true;
+} | null;
 
 // The gate is mocked, so the snapshot only carries what the hook reads
 // directly: whether the provider is still loading.
@@ -93,6 +97,18 @@ describe("useJoinCode", () => {
     expect(
       run({ gate: "unverified", resolved: { publicCode: "7KQ2MX" } }),
     ).toEqual({ state: "resolved", publicCode: "7KQ2MX" });
+  });
+
+  it("waits on auth before sending a player to the next on-demand event", () => {
+    // Until Convex verifies them, a player seated in the original event looks
+    // like a newcomer.
+    const resolved = { publicCode: "NEXT22", movedOn: true } as const;
+    expect(run({ gate: "pending", resolved })).toEqual({ state: "loading" });
+    for (const gate of ["ready", "signedOut", "unverified"] as const)
+      expect(run({ gate, resolved })).toEqual({
+        state: "resolved",
+        publicCode: "NEXT22",
+      });
   });
 
   it("carries the invite code through", () => {

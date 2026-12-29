@@ -60,6 +60,7 @@ import {
   tournamentRoundTimerValidator,
   tournamentMatchStatusValidator,
   matchTimeExtensionValidator,
+  onDemandDayValidator,
   userProfileVisibilityValidator,
 } from "./validators";
 
@@ -467,6 +468,11 @@ export default defineSchema({
     // over twice. Cleared when a replacement session attaches.
     supersededSessionId: v.optional(v.string()),
     stripePaymentIntentId: v.optional(v.string()),
+    // Set when Checkout holds the card instead of charging it (an on-demand
+    // event). Follows what Stripe holds (payments/holds.ts).
+    hold: v.optional(
+      v.union(v.literal("requested"), v.literal("held"), v.literal("settled")),
+    ),
     // source_transaction for the payout transfer (phase E).
     stripeChargeId: v.optional(v.string()),
     // Reporting only. Settlement always uses the original amountBreakdown.
@@ -499,6 +505,9 @@ export default defineSchema({
     .index("by_conventionId_and_status", ["conventionId", "status"])
     // The per-type price freeze and delete guard read this.
     .index("by_ticketTypeId", ["ticketTypeId"])
+    .index("by_tournamentId_and_hold", ["tournamentId", "hold"])
+    // A lapsed card hold is reported by its PaymentIntent.
+    .index("by_stripePaymentIntentId", ["stripePaymentIntentId"])
     // Dispute webhooks arrive keyed by charge, not by order metadata.
     .index("by_stripeChargeId", ["stripeChargeId"]),
 
@@ -911,7 +920,21 @@ export default defineSchema({
     // independent axes; see validators.ts for the semantics of each value.
     visibility: tournamentVisibilityValidator,
     lifecycle: tournamentLifecycleValidator,
+    // While an on-demand event waits for players this is the end of its day
+    // (shared/event-start), and the actual start once play begins.
     startDate: v.number(),
+    // Play begins once confirmed entries fill playerCapacity (CONTEXT.md
+    // "On-demand Event"). Kept after the start so a copy waits for players
+    // too. Rewinding round one clears it: the organizer then runs the start.
+    // Holds the one day it takes players and can start, in its time zone.
+    onDemand: v.optional(onDemandDayValidator),
+    // Open another on-demand event with these settings once this one fills or
+    // starts (model/onDemandSeries.ts).
+    onDemandRepeat: v.optional(v.boolean()),
+    // The first event of a repeating run, set on every event in it (the first
+    // included) once a second one opens. The run shares that first event's
+    // invite link.
+    onDemandSeries: v.optional(v.id("tournaments")),
     ...eventVenue,
     playerCapacity: v.number(),
     format: tournamentFormatValidator,
@@ -1043,7 +1066,9 @@ export default defineSchema({
     ])
     // A convention's child events, schedule-ordered. Rows without a
     // conventionId never appear when querying a concrete convention.
-    .index("by_conventionId_and_startDate", ["conventionId", "startDate"]),
+    .index("by_conventionId_and_startDate", ["conventionId", "startDate"])
+    // Newest first is the run's order: each event opens after the last.
+    .index("by_onDemandSeries", ["onDemandSeries"]),
 
   appCounters: defineTable({
     key: v.string(),

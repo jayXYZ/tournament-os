@@ -55,6 +55,7 @@ export function PaidEventFeeCard({
   locked,
   idPrefix,
   copy,
+  noRefundDeadline,
   onSave,
 }: {
   paidEvent: {
@@ -66,6 +67,8 @@ export function PaidEventFeeCard({
   locked: boolean
   idPrefix: string
   copy: PaidEventFeeCopy
+  // Why this event cannot set a refund deadline, shown in place of its help.
+  noRefundDeadline?: string
   onSave: (args: {
     entryFeeCents: number
     refundDeadline: number | null
@@ -159,10 +162,15 @@ export function PaidEventFeeCard({
                   type="datetime-local"
                   value={refundDeadline}
                   onChange={(event) => setRefundDeadline(event.target.value)}
-                  disabled={disabled || !feeEditable || draftCents === 0}
+                  disabled={
+                    disabled ||
+                    !feeEditable ||
+                    draftCents === 0 ||
+                    noRefundDeadline !== undefined
+                  }
                 />
                 <FieldDescription>
-                  {copy.refundDeadlineDescription}
+                  {noRefundDeadline ?? copy.refundDeadlineDescription}
                 </FieldDescription>
               </Field>
             </div>

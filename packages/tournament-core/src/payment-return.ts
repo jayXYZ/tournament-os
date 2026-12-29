@@ -11,6 +11,10 @@ export function paymentReturnState(
   switch (order.status) {
     case "paid":
       return confirmed ? "confirmed" : "unconfirmed";
+    // A held card always has its seat: whatever takes the seat away also
+    // closes the order in the same write.
+    case "authorized":
+      return confirmed ? "held" : "loading";
     case "awaiting_payment":
       return "awaiting";
     case "requires_payment":

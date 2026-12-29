@@ -41,7 +41,7 @@ export function OrganizerDropDialog({
 
   const expectedDropToken = cancels ? reviewedToken : dropToken
   const description = cancels
-    ? cancellationDescription(review?.refundCount, remove)
+    ? cancellationDescription(review ?? undefined, remove)
     : action === 'concede'
       ? 'This player will be removed from future pairings, and their unfinished match this round will be conceded to their opponent.'
       : 'This player will be removed from future pairings. An elimination already on record is kept.'
@@ -76,15 +76,21 @@ export function OrganizerDropDialog({
 }
 
 function cancellationDescription(
-  refundCount: number | undefined,
+  review: { refundCount: number; cardHeld?: true } | undefined,
   remove: boolean,
 ) {
-  if (refundCount === undefined) return 'Checking payments and refunds…'
+  if (!review) return 'Checking payments and refunds…'
+  const { refundCount } = review
+  const released = review.cardHeld
+    ? ' The hold on their card will be released, so they won’t be charged.'
+    : ''
   if (refundCount > 0) {
     const payments =
       refundCount === 1 ? 'one payment' : `${refundCount} payments`
-    return `Their entry will be cancelled and their seat freed. A full refund will be requested for ${payments}.`
+    return `Their entry will be cancelled and their seat freed. A full refund will be requested for ${payments}.${released}`
   }
+  if (released)
+    return `Their entry will be cancelled and their seat freed.${released}`
   return remove
     ? 'Their entry will be cancelled and their seat freed. They can be enrolled again later.'
     : 'Their entry will be cancelled and their seat freed, so it does not count as tournament participation.'

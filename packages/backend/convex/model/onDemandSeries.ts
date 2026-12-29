@@ -1,0 +1,182 @@
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { logAuditEvent, logConventionAuditEvent } from "./auditLog";
+import {
+  basics,
+  copiedPhases,
+  policies,
+  restorePhaseOverrides,
+} from "./cloneTournament";
+import { onDemandFieldComplete, scheduleOnDemandDay } from "./onDemand";
+import { writePhases } from "./phases";
+import { mintUniquePublicCode } from "./publicCodes";
+import {
+  MAX_INCLUDED_TOURNAMENTS_PER_TICKET_TYPE,
+  MAX_TICKET_TYPES_PER_CONVENTION,
+} from "./ticketTypes";
+import { canViewTournament, MAX_LISTING_NAME_LENGTH } from "./tournaments";
+import { project, storedDoc } from "./views";
+
+// A repeating run of on-demand events (CONTEXT.md "On-demand Event"): when one
+// fills or starts, the next opens for registration with the same settings.
+
+type Tournament = Doc<"tournaments">;
+
+const venueFields = storedDoc("tournaments").pick(
+  "venueId",
+  "venue",
+  "cityKey",
+);
+
+// Only the newest events of a run can still be open. More than one is rare: a
+// cancellation reopened a seat while check-in held a full event.
+const RECENT_EVENTS = 10;
+
+function takesPlayers(event: Tournament) {
+  return (
+    event.lifecycle === "registration" &&
+    event.pendingCleanup === undefined &&
+    event.confirmedRegistrationCount < event.playerCapacity
+  );
+}
+
+// The run's event a player should join now that this one takes no more, or
+// null when this one still does or the caller may not open the other.
+export async function onDemandSuccessor(
+  ctx: QueryCtx,
+  event: Tournament,
+  inviteCode: string | undefined,
+): Promise<Tournament | null> {
+  if (!event.onDemandSeries || takesPlayers(event)) return null;
+  const recent = await ctx.db
+    .query("tournaments")
+    .withIndex("by_onDemandSeries", (q) =>
+      q.eq("onDemandSeries", event.onDemandSeries),
+    )
+    .order("desc")
+    .take(RECENT_EVENTS);
+  // The oldest open event fills first.
+  const next = recent
+    .reverse()
+    .find((other) => other.onDemand !== undefined && takesPlayers(other));
+  return next && (await canViewTournament(ctx, next, inviteCode)) ? next : null;
+}
+
+// Opens the event after this one. Requests can repeat, so it opens nothing
+// once a later event exists, even a cancelled one: cancelling the open event
+// is how an organizer ends a run early.
+export async function openNext(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+): Promise<void> {
+  const source = await ctx.db.get("tournaments", tournamentId);
+  if (
+    !source?.onDemandRepeat ||
+    !source.onDemand ||
+    // The run is for one day. Nothing opens once it is over.
+    source.onDemand.closesAt < Date.now() ||
+    source.pendingCleanup !== undefined ||
+    !(
+      onDemandFieldComplete(source) ||
+      source.lifecycle === "in_progress" ||
+      source.lifecycle === "completed"
+    )
+  )
+    return;
+  const organization = await ctx.db.get("organizations", source.organizationId);
+  if (organization?.status !== "active") return;
+  const convention =
+    source.conventionId &&
+    (await ctx.db.get("conventions", source.conventionId));
+  if (
+    convention?.lifecycle === "completed" ||
+    convention?.lifecycle === "cancelled"
+  )
+    return;
+
+  const series = source.onDemandSeries ?? source._id;
+  const later = await ctx.db
+    .query("tournaments")
+    .withIndex("by_onDemandSeries", (q) =>
+      q.eq("onDemandSeries", series).gt("_creationTime", source._creationTime),
+    )
+    .first();
+  if (later) return;
+  if (!source.onDemandSeries)
+    await ctx.db.patch("tournaments", source._id, { onDemandSeries: series });
+
+  const now = Date.now();
+  const name = nextName(source.name);
+  const nextId = await ctx.db.insert("tournaments", {
+    ...project(basics, source),
+    ...project(policies, source),
+    ...project(venueFields, source),
+    name,
+    publicCode: await mintUniquePublicCode(ctx, "tournaments"),
+    createdBy: source.createdBy,
+    conventionId: source.conventionId,
+    lifecycle: "registration",
+    startDate: source.onDemand.closesAt,
+    onDemand: source.onDemand,
+    onDemandSeries: series,
+    confirmedRegistrationCount: 0,
+    seed: Math.floor(Math.random() * 0x7fffffff),
+    updatedAt: now,
+  });
+  await scheduleOnDemandDay(ctx, nextId, source.onDemand);
+  const phases = await copiedPhases(ctx, source._id);
+  await restorePhaseOverrides(
+    ctx,
+    phases,
+    await writePhases(ctx, nextId, phases, now),
+  );
+
+  const system = { tournamentId: nextId, actorRole: "system" as const };
+  if (!source.enforceDecklistLegality)
+    await logAuditEvent(ctx, {
+      ...system,
+      event: {
+        type: "decklist_policy_changed",
+        enforced: false,
+        format: source.format,
+      },
+    });
+  await logAuditEvent(ctx, {
+    ...system,
+    event: { type: "tournament_published" },
+  });
+  if (!source.conventionId) return;
+  await logConventionAuditEvent(ctx, {
+    conventionId: source.conventionId,
+    actorRole: "system",
+    event: {
+      type: "tournament_attached",
+      tournamentId: nextId,
+      tournamentName: name,
+    },
+  });
+  // A pass sold as including this event keeps covering the run.
+  const passes = await ctx.db
+    .query("conventionTicketTypes")
+    .withIndex("by_conventionId_and_sortOrder", (q) =>
+      q.eq("conventionId", source.conventionId!),
+    )
+    .take(MAX_TICKET_TYPES_PER_CONVENTION);
+  for (const pass of passes)
+    if (
+      pass.includedTournamentIds.includes(source._id) &&
+      pass.includedTournamentIds.length <
+        MAX_INCLUDED_TOURNAMENTS_PER_TICKET_TYPE
+    )
+      await ctx.db.patch("conventionTicketTypes", pass._id, {
+        includedTournamentIds: [...pass.includedTournamentIds, nextId],
+      });
+}
+
+// "Friday draft" is followed by "Friday draft #2", then "Friday draft #3".
+function nextName(name: string) {
+  const match = /^(.*?) #(\d{1,6})$/.exec(name);
+  const suffix = ` #${match ? Number(match[2]) + 1 : 2}`;
+  const base = match ? match[1] : name;
+  return base.slice(0, MAX_LISTING_NAME_LENGTH - suffix.length) + suffix;
+}

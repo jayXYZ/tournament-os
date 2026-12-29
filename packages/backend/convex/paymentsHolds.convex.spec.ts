@@ -1,0 +1,478 @@
+/// <reference types="vite/client" />
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import {
+  cancelRegistrationAsPlayer,
+  organizerDrop,
+  organizerIdentity,
+  playerIdentity,
+  rawSeed,
+  seedOrganizer,
+} from "./specHelpers";
+import { createConvexTest } from "./specHelpers.runtime";
+
+// Card holds for on-demand events (payments/holds.ts), driven through the
+// signed webhook route. The mocked gateway keeps each PaymentIntent's state,
+// so a test asserts what Stripe would be left holding as well as our rows.
+
+type Hold = "held" | "captured" | "released";
+const stripe = vi.hoisted(() => ({
+  sessions: [] as Array<{ orderId: string; hold: boolean }>,
+  intents: {} as Record<string, "held" | "captured" | "released">,
+  refunds: [] as string[],
+  // Calls to fail before Stripe answers again.
+  outage: 0,
+}));
+
+vi.mock("./stripe/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./stripe/config")>()),
+  requireStripeSecretKey: () => "rk_test_fake",
+  requireStripeWebhookSecret: () => "whsec_test",
+  requireWebAppOrigin: () => "https://app.test",
+  isStripeConfigured: () => true,
+}));
+
+vi.mock("./stripe/client", () => {
+  const settle = (to: Hold) => (args: { paymentIntentId: string }) => {
+    const id = args.paymentIntentId;
+    if (stripe.outage > 0) {
+      stripe.outage -= 1;
+      throw new Error("Stripe is unreachable");
+    }
+    if (stripe.intents[id] === "held") stripe.intents[id] = to;
+    return Promise.resolve({
+      state: stripe.intents[id],
+      chargeId: `ch_${id}`,
+    });
+  };
+  return {
+    getStripeGateway: () => ({
+      createCheckoutSession: (args: { orderId: string; hold: boolean }) => {
+        stripe.sessions.push(args);
+        const sessionId = `cs_${stripe.sessions.length}`;
+        return Promise.resolve({ sessionId, url: `https://pay/${sessionId}` });
+      },
+      expireCheckoutSession: () => Promise.resolve(),
+      retrieveHold: ({ paymentIntentId }: { paymentIntentId: string }) =>
+        Promise.resolve({
+          state: stripe.intents[paymentIntentId],
+          chargeId: `ch_${paymentIntentId}`,
+        }),
+      captureHold: async (args: { paymentIntentId: string }) =>
+        await settle("captured")(args),
+      releaseHold: async (args: { paymentIntentId: string }) =>
+        await settle("released")(args),
+      createRefund: ({ chargeId }: { chargeId: string }) => {
+        stripe.refunds.push(chargeId);
+        return Promise.resolve({
+          stripeRefundId: `re_${chargeId}`,
+          status: "succeeded",
+        });
+      },
+      constructWebhookEvent: ({ payload }: { payload: string }) =>
+        Promise.resolve(JSON.parse(payload)),
+    }),
+  };
+});
+
+const dayEnd = Date.parse("2027-03-08T00:00Z");
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse("2027-03-07T15:30Z"));
+  stripe.sessions = [];
+  stripe.intents = {};
+  stripe.refunds = [];
+  stripe.outage = 0;
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const { lifecycle, registrations, rounds } = api.tournaments;
+
+async function setup(options: { onDemand?: boolean } = {}) {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const owner = t.withIdentity(organizerIdentity);
+  await rawSeed(t, "a fee needs a connected account", async (ctx) => {
+    const member = (await ctx.db.query("organizationMemberships").first())!;
+    await ctx.db.insert("organizationStripeAccounts", {
+      organizationId,
+      stripeAccountId: "acct_test",
+      country: "us",
+      transfersCapabilityStatus: "active",
+      payoutsReady: true,
+      lastSyncedAt: Date.now(),
+      createdBy: member.userId,
+      updatedAt: Date.now(),
+    });
+  });
+  const tournamentId = await owner.mutation(
+    lifecycle.createTournamentWithPhases,
+    {
+      organizationId,
+      name: "Draft",
+      startDate: Date.now(),
+      onDemand: options.onDemand ?? true,
+      playerCapacity: 2,
+      format: "standard",
+      phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
+    },
+  );
+  const event = { tournamentId };
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    entryFeeCents: 2000,
+  });
+  await owner.mutation(lifecycle.publishTournament, event);
+
+  // Runs the work due now, then again after each requested wait.
+  const settle = async (waitMs = 0) => {
+    vi.advanceTimersByTime(waitMs);
+    for (let i = 0; i < 30; i++) {
+      await t.finishInProgressScheduledFunctions();
+      vi.advanceTimersByTime(1);
+    }
+    await t.finishInProgressScheduledFunctions();
+  };
+  let events = 0;
+  const deliver = async (type: string, object: Record<string, unknown>) => {
+    const response = await t.fetch("/stripe/events", {
+      method: "POST",
+      headers: { "stripe-signature": "valid" },
+      body: JSON.stringify({ id: `evt_${++events}`, type, data: { object } }),
+    });
+    expect(response.status).toBe(200);
+  };
+  const checkout = async (n: number) => {
+    await t
+      .withIdentity(playerIdentity(n))
+      .action(api.payments.checkout.createEntryCheckout, event);
+    const session = stripe.sessions.length;
+    const { orderId, hold } = stripe.sessions[session - 1];
+    const paymentIntent = `pi_${session}`;
+    const complete = async () => {
+      if (hold) stripe.intents[paymentIntent] = "held";
+      await deliver("checkout.session.completed", {
+        id: `cs_${session}`,
+        payment_status: hold ? "unpaid" : "paid",
+        payment_intent: paymentIntent,
+        metadata: { orderId, ...(hold && { hold: "true" }) },
+      });
+    };
+    return { orderId: orderId as Id<"paymentOrders">, paymentIntent, complete };
+  };
+  const pay = async (n: number) => {
+    const session = await checkout(n);
+    await session.complete();
+    return session;
+  };
+  const order = async (orderId: Id<"paymentOrders">) => {
+    const row = (await t.run((ctx) => ctx.db.get(orderId)))!;
+    const entry = (await t.run((ctx) => ctx.db.get(row.registrationId)))!;
+    return { ...row, entryStatus: entry.entryStatus };
+  };
+  const read = async () => (await t.run((ctx) => ctx.db.get(tournamentId)))!;
+  const auditTypes = async () =>
+    (await t.run((ctx) => ctx.db.query("tournamentAuditEvents").take(50))).map(
+      (row) => row.event.type,
+    );
+  return {
+    t,
+    owner,
+    event,
+    settle,
+    deliver,
+    checkout,
+    pay,
+    order,
+    read,
+    auditTypes,
+  };
+}
+
+test("signing up holds the card, and the event starting charges it", async () => {
+  const { pay, order, read, settle, auditTypes } = await setup();
+  const first = await pay(1);
+  await settle();
+  const waiting = await order(first.orderId);
+  expect(waiting).toMatchObject({
+    status: "authorized",
+    hold: "held",
+    entryStatus: "confirmed",
+  });
+  expect(waiting.paidAt).toBeUndefined();
+  expect(waiting.stripeChargeId).toBeUndefined();
+  expect(stripe.intents).toEqual({ pi_1: "held" });
+
+  const second = await pay(2);
+  await settle();
+  expect((await read()).lifecycle).toBe("in_progress");
+  expect(stripe.intents).toEqual({ pi_1: "captured", pi_2: "captured" });
+  for (const { orderId, paymentIntent } of [first, second])
+    expect(await order(orderId)).toMatchObject({
+      status: "paid",
+      hold: "settled",
+      stripeChargeId: `ch_${paymentIntent}`,
+      paidAt: expect.any(Number),
+    });
+  const types = await auditTypes();
+  expect(types.filter((type) => type === "payment_authorized")).toHaveLength(2);
+  expect(types.filter((type) => type === "payment_completed")).toHaveLength(2);
+});
+
+test("an event with a start time still charges at signup", async () => {
+  const { checkout, order } = await setup({ onDemand: false });
+  const { orderId } = await checkout(1);
+  expect(stripe.sessions[0].hold).toBe(false);
+  expect((await order(orderId)).hold).toBeUndefined();
+});
+
+test("a player who leaves before the start is never charged, however often", async () => {
+  const { t, event, pay, order, read, settle } = await setup();
+  const player = t.withIdentity(playerIdentity(1));
+  for (const attempt of [1, 2]) {
+    const { orderId, paymentIntent } = await pay(1);
+    const quote = await player.query(api.payments.queries.getMyEntryOrder, {
+      ...event,
+      now: Date.now(),
+    });
+    expect(quote).toMatchObject({
+      status: "authorized",
+      cancelOutcome: "hold_released",
+    });
+    await cancelRegistrationAsPlayer(player, event.tournamentId);
+    await settle();
+    expect(await order(orderId)).toMatchObject({
+      status: "canceled",
+      hold: "settled",
+      entryStatus: "cancelled",
+    });
+    expect(stripe.intents[paymentIntent]).toBe("released");
+    expect(stripe.sessions).toHaveLength(attempt);
+  }
+  expect(stripe.refunds).toEqual([]);
+  expect((await read()).confirmedRegistrationCount).toBe(0);
+  expect(
+    await player.query(api.payments.queries.getMyRefundFlag, event),
+  ).toEqual({ repeatDropFeesKept: false });
+});
+
+test("an organizer's removal releases the hold the review described", async () => {
+  const { owner, event, pay, order, settle } = await setup();
+  const { orderId, paymentIntent } = await pay(1);
+  const { registrationId } = await order(orderId);
+  const id = registrationId as Id<"tournamentRegistrations">;
+  const roster = await owner.query(registrations.listRegistrationPage, {
+    ...event,
+    paginationOpts: { cursor: null, numItems: 10 },
+  });
+  expect(
+    await owner.query(registrations.getDropCancellationReview, {
+      registrationId: id,
+      expectedDropToken: roster.page[0].dropToken!,
+    }),
+  ).toMatchObject({ cardHeld: true });
+  await organizerDrop(owner, id);
+  await settle();
+  expect(await order(orderId)).toMatchObject({
+    status: "canceled",
+    entryStatus: "cancelled",
+  });
+  expect(stripe.intents[paymentIntent]).toBe("released");
+  expect(stripe.refunds).toEqual([]);
+});
+
+test("a day that ends unfilled releases every card, and settles the event", async () => {
+  const { t, pay, order, read, settle } = await setup();
+  const { orderId, paymentIntent } = await pay(1);
+  stripe.outage = 1;
+  await settle(dayEnd - Date.now() + 1);
+  expect((await read()).lifecycle).toBe("cancelled");
+  // Stripe did not answer, so the card still counts as held.
+  expect(await order(orderId)).toMatchObject({
+    status: "canceled",
+    hold: "held",
+  });
+  const holds = () =>
+    t.run((ctx) => ctx.db.query("organizationPaymentHolds").take(5));
+  expect(await holds()).toHaveLength(1);
+  await settle(60_000);
+  expect(stripe.intents[paymentIntent]).toBe("released");
+  expect((await order(orderId)).hold).toBe("settled");
+  expect(await holds()).toEqual([]);
+});
+
+test("a hold that cannot take a seat is released", async () => {
+  const { checkout, order, read, settle } = await setup();
+  const sessions = [await checkout(1), await checkout(2), await checkout(3)];
+  for (const session of sessions) await session.complete();
+  await settle();
+  expect((await read()).lifecycle).toBe("in_progress");
+  expect(await order(sessions[2].orderId)).toMatchObject({
+    status: "canceled",
+    hold: "settled",
+    entryStatus: "cancelled",
+  });
+  expect(stripe.intents).toEqual({
+    pi_1: "captured",
+    pi_2: "captured",
+    pi_3: "released",
+  });
+  expect(stripe.refunds).toEqual([]);
+});
+
+test("a checkout finishing after its order closed or was replaced frees the card", async () => {
+  const { t, event, checkout, order, settle } = await setup();
+  const player = t.withIdentity(playerIdentity(1));
+  const withdrawn = await checkout(1);
+  await cancelRegistrationAsPlayer(player, event.tournamentId);
+  await withdrawn.complete();
+  await settle();
+  expect(await order(withdrawn.orderId)).toMatchObject({
+    status: "canceled",
+    hold: "settled",
+    entryStatus: "cancelled",
+  });
+  expect(stripe.intents[withdrawn.paymentIntent]).toBe("released");
+
+  const replaced = await checkout(1);
+  const current = await checkout(1);
+  expect(current.orderId).toBe(replaced.orderId);
+  await current.complete();
+  await replaced.complete();
+  await settle();
+  expect(stripe.intents[replaced.paymentIntent]).toBe("released");
+  expect(stripe.intents[current.paymentIntent]).toBe("held");
+  expect(await order(current.orderId)).toMatchObject({
+    status: "authorized",
+    entryStatus: "confirmed",
+  });
+});
+
+test("a capture is retried until Stripe answers, and a payout waits for it", async () => {
+  const { t, event, pay, order, settle } = await setup();
+  const { orderId } = await pay(1);
+  await pay(2);
+  stripe.outage = 2;
+  await settle();
+  expect(await order(orderId)).toMatchObject({
+    status: "authorized",
+    hold: "held",
+  });
+  const payouts = () => t.run((ctx) => ctx.db.query("eventPayouts").take(5));
+  await rawSeed(t, "finish the event before the retry", async (ctx) => {
+    await ctx.db.patch(event.tournamentId, { lifecycle: "completed" });
+  });
+  await t.mutation(internal.payments.payouts.startPayoutSweep, event);
+  expect(await payouts()).toEqual([]);
+  await settle(60_000);
+  expect((await order(orderId)).status).toBe("paid");
+  await settle(5 * 60_000);
+  expect(await payouts()).toMatchObject([{ totalEntryCents: 4000 }]);
+});
+
+test("a hold that lapses before play gives up its seat", async () => {
+  const { deliver, pay, order, read, settle } = await setup();
+  const { orderId, paymentIntent } = await pay(1);
+  stripe.intents[paymentIntent] = "released";
+  await deliver("payment_intent.canceled", {
+    id: paymentIntent,
+    capture_method: "manual",
+  });
+  await settle();
+  expect(await order(orderId)).toMatchObject({
+    status: "expired",
+    hold: "settled",
+    entryStatus: "cancelled",
+  });
+  expect((await read()).confirmedRegistrationCount).toBe(0);
+});
+
+test("a card that can't be charged at the start keeps its seat and reads failed", async () => {
+  const { pay, order, read, settle, auditTypes } = await setup();
+  const { orderId, paymentIntent } = await pay(1);
+  stripe.intents[paymentIntent] = "released";
+  const second = await pay(2);
+  await settle();
+  expect((await read()).lifecycle).toBe("in_progress");
+  expect(await order(orderId)).toMatchObject({
+    status: "failed",
+    entryStatus: "confirmed",
+  });
+  expect((await order(second.orderId)).status).toBe("paid");
+  expect(await auditTypes()).toContain("payment_failed");
+});
+
+test("cancelling just after the start refunds a charge already on its way", async () => {
+  const { t, owner, event, pay, order, settle } = await setup();
+  const { orderId, paymentIntent } = await pay(1);
+  await pay(2);
+  stripe.outage = 2;
+  await settle();
+  await owner.mutation(lifecycle.cancelTournament, event);
+  // The first capture reached Stripe although its answer was lost.
+  stripe.intents[paymentIntent] = "captured";
+  await settle();
+  await settle(60_000);
+  expect(await order(orderId)).toMatchObject({
+    status: "refunded",
+    hold: "settled",
+  });
+  expect(stripe.refunds).toEqual([`ch_${paymentIntent}`]);
+  expect(stripe.intents.pi_2).toBe("released");
+  expect(
+    await t.run((ctx) => ctx.db.query("organizationPaymentHolds").take(5)),
+  ).toEqual([]);
+});
+
+test("undoing the start keeps the charge, and leaving then refunds it", async () => {
+  const { t, owner, event, pay, order, settle } = await setup();
+  const { orderId } = await pay(1);
+  await pay(2);
+  stripe.outage = 2;
+  await settle();
+  // Rewound before the retry: the event ran, so the charge still goes through.
+  await owner.mutation(rounds.rewindLatestRound, event);
+  await settle(60_000);
+  expect((await order(orderId)).status).toBe("paid");
+  await cancelRegistrationAsPlayer(
+    t.withIdentity(playerIdentity(1)),
+    event.tournamentId,
+  );
+  await settle();
+  expect((await order(orderId)).status).toBe("refunded");
+});
+
+test("held cards pin the event to its day", async () => {
+  const { t, owner, event, pay, settle } = await setup();
+  await pay(1);
+  for (const change of [
+    { startDate: dayEnd + 1 },
+    { onDemand: false, startDate: dayEnd + 1 },
+    { timeZone: "Asia/Tokyo" },
+  ])
+    await expect(
+      owner.mutation(lifecycle.updateTournamentSetup, { ...event, ...change }),
+    ).rejects.toThrow("cards are on hold");
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    name: "Evening draft",
+  });
+  await cancelRegistrationAsPlayer(
+    t.withIdentity(playerIdentity(1)),
+    event.tournamentId,
+  );
+  await settle();
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    startDate: dayEnd + 1,
+  });
+  await expect(
+    t
+      .withIdentity(playerIdentity(1))
+      .action(api.payments.checkout.createEntryCheckout, event),
+  ).rejects.toThrow("Registration opens on Monday, March 8.");
+});

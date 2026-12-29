@@ -10,6 +10,7 @@ import {
   Ticket,
   UserRound,
 } from 'lucide-react'
+import { onDemandStartLabel } from '@paper-pairings/shared/event-start'
 import { tournamentFormats } from '@paper-pairings/shared/tournament-creation-utils'
 import {
   TournamentLifecycleBadge,
@@ -63,6 +64,7 @@ export type TournamentTableTournament = Pick<
   | 'format'
   | 'lifecycle'
   | 'startDate'
+  | 'onDemand'
   | 'timeZone'
   | 'venue'
   | 'playerCapacity'
@@ -677,6 +679,8 @@ function TournamentStartCell({
   tournament: TournamentTableTournament
 }) {
   const { startDate, timeZone } = tournament
+  const onDemand = onDemandStartLabel(tournament, 'short')
+  if (onDemand) return onDemand
   const venue = formatTournamentDateShort(startDate, timeZone)
   const local = formatTournamentDateShort(startDate)
   if (venue === local) return venue

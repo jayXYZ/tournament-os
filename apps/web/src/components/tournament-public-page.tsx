@@ -1,4 +1,8 @@
-import { formatVenue } from '@paper-pairings/shared'
+import {
+  awaitsOnDemandStart,
+  formatOnDemandDay,
+  formatVenue,
+} from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import {
@@ -50,9 +54,11 @@ import { TournamentPublicResults } from '@/components/tournament-public-results'
 import {
   TournamentLifecycleBadge,
   formatTournamentDateLong,
+  formatTournamentStartLong,
 } from '@/components/tournaments'
 import { ScheduleWarning } from '@/components/tournaments/schedule-warning'
 import { useBusyAction } from '@/hooks/use-busy-action'
+import { useClientClock } from '@/hooks/use-client-clock'
 import { useLiveConvention } from '@/hooks/use-live-convention'
 import { useMyEntryOrder } from '@/hooks/use-my-order'
 import { useAppAuth } from '@/lib/use-app-auth'
@@ -173,6 +179,7 @@ export function TournamentPublicPageContent({
       convention={event.convention}
       badgeGate={event.badgeGate}
       joinAccess={event.joinAccess}
+      nextEvent={event.nextEvent}
       inviteCode={inviteCode}
       personalInvitation={invitation?.reference}
       decklist={decklist}
@@ -222,6 +229,7 @@ function TournamentDetails({
   convention: summary,
   badgeGate,
   joinAccess,
+  nextEvent,
   inviteCode,
   personalInvitation,
   decklist,
@@ -241,6 +249,7 @@ function TournamentDetails({
   // except when the viewer can claim an already admitted seat.
   badgeGate: BadgeGate
   joinAccess: PlayerTournamentEvent['joinAccess']
+  nextEvent: PlayerTournamentEvent['nextEvent']
   inviteCode?: string
   personalInvitation?: string
   // The viewer auth gate the notice waits on (below) and the panel reads.
@@ -298,10 +307,7 @@ function TournamentDetails({
           <DetailLine
             icon={CalendarDays}
             label="Starts"
-            value={formatTournamentDateLong(
-              tournament.startDate,
-              tournament.timeZone,
-            )}
+            value={formatTournamentStartLong(tournament)}
           />
           {tournament.venue && (
             <DetailLine
@@ -430,6 +436,23 @@ function TournamentDetails({
           joinAccess={joinAccess}
           viewer={viewer}
         />
+        {nextEvent && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/50 px-4 py-3 text-sm">
+            <p>
+              {nextEvent.name} is open: {nextEvent.registeredCount} of{' '}
+              {nextEvent.playerCapacity} registered.
+            </p>
+            <Button asChild variant="outline">
+              <Link
+                to="/tournaments/$tournamentId"
+                params={{ tournamentId: nextEvent.publicCode }}
+                search={{ invite: inviteCode }}
+              >
+                Go to next event
+              </Link>
+            </Button>
+          </div>
+        )}
         {tournament.detailsMarkdown ? (
           <>
             <Separator />
@@ -579,12 +602,17 @@ function RegistrationPanel({
   const [checkoutPending, setCheckoutPending] = useState(false)
   const pending = busy || checkoutPending
 
+  // Registration for an on-demand event opens and closes with its day.
+  const waiting = awaitsOnDemandStart(tournament)
+  const now = useClientClock({ enabled: waiting })
+
   // The one decision of what to offer, shared with the native join screen
   // (@paper-pairings/core deriveRegistrationAction). This component only
   // renders it.
   const action = deriveRegistrationAction({
     personalInvitation,
     tournament,
+    now,
     viewer,
     registration,
     order: myOrder,
@@ -702,6 +730,13 @@ function RegistrationPanel({
       setCheckoutPending(false)
     }
   }
+
+  const cardHoldNote = waiting ? (
+    <p className="w-full text-sm text-muted-foreground">
+      Your card is held now and charged when play starts. Cancel before then and
+      you won’t be charged.
+    </p>
+  ) : null
 
   const totalPrice = feePreview ? formatCents(feePreview.totalCents) : null
 
@@ -850,6 +885,7 @@ function RegistrationPanel({
             badgeGateButton(action.blocked)
           )}
           {action.blocked === 'closed' ? closedNote : withdrawButton}
+          {action.blocked === null ? cardHoldNote : null}
           {action.blocked === null && refundFlag?.repeatDropFeesKept ? (
             <RepeatCancellationNote cost="entry" />
           ) : null}
@@ -916,6 +952,17 @@ function RegistrationPanel({
     case 'closed':
       return closedNote
 
+    case 'opensLater':
+      return (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-muted-foreground">
+            Registration opens on{' '}
+            {formatOnDemandDay(action, tournament.timeZone, 'long')}.
+          </p>
+          {action.canWithdraw ? withdrawButton : null}
+        </div>
+      )
+
     case 'personalInvitationRequired':
       return (
         <p>
@@ -965,6 +1012,7 @@ function RegistrationPanel({
                 )} fees`
               : null}
           </p>
+          {cardHoldNote}
           {action.repeatDropFeesKept ? (
             <RepeatCancellationNote cost="entry" />
           ) : null}

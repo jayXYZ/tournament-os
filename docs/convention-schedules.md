@@ -22,6 +22,14 @@ is still suitable if the convention has already begun.
   that time with your selected venue and zone even if the convention moves.
   To supply a different zone without a saved venue through the API, send
   `venue: null` along with `timeZone`. Saved children keep their schedules.
+- Choose **On demand** for an event that starts when it fills. Pick its day,
+  which defaults to the convention's first. Players register on that day only.
+  A badge admits when its admission window overlaps the day, and the event
+  never causes a same-start warning. With **Keep running** on, each one that
+  fills opens the next for the rest of the day, and passes that include it
+  include the next one too. Through the API, send `onDemand: true`,
+  `onDemandRepeat: true` and any `startDate` on that day. See
+  [On-demand Event](../CONTEXT.md#containers).
 - Check badge admission windows against the child's actual start. A child
   may fall outside the convention dates. The convention end does not give
   the tournament an end time.

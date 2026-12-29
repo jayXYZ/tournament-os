@@ -1,6 +1,7 @@
 import { useMutation } from 'convex/react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { awaitsOnDemandStart } from '@paper-pairings/shared/event-start'
 import { isPreStartLocked } from './is-pre-start-locked'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { PaidEventFeeCopy } from '@/components/organizer-workspace/paid-event/fee-card'
@@ -41,6 +42,11 @@ export function EntryFeeCard({
       locked={isPreStartLocked(tournament)}
       idPrefix="settings"
       copy={copy}
+      noRefundDeadline={
+        awaitsOnDemandStart(tournament)
+          ? 'Players’ cards are held at signup and charged when play starts. Cancelling before then costs them nothing.'
+          : undefined
+      }
       onSave={async ({ entryFeeCents, refundDeadline }) => {
         await updateTournamentSetup({
           tournamentId: tournament._id,

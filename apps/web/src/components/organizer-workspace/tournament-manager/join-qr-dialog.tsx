@@ -15,7 +15,7 @@ import {
 } from './join-link'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { ReactNode } from 'react'
-import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
+import { formatTournamentStartLong } from '@/components/tournaments/tournament-display'
 import { QR_CODE_OPTIONS, QrCode } from '@/components/shared/qr-code'
 import { Button } from '@/components/ui/button'
 import {
@@ -221,10 +221,7 @@ function JoinQrSheet({
       <JoinQrPrintSheet
         venue={tournament.venue && formatVenue(tournament.venue)}
         name={tournament.name}
-        start={formatTournamentDateLong(
-          tournament.startDate,
-          tournament.timeZone,
-        )}
+        start={formatTournamentStartLong(tournament)}
         url={url}
         caption={caption}
         displayCode={displayCode}

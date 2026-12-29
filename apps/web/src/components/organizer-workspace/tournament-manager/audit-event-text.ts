@@ -197,6 +197,10 @@ export function describeAuditEvent(row: AuditEventRow): string {
       return 'Completed the tournament'
     case 'tournament_cancelled':
       return 'Cancelled the tournament'
+    case 'payment_authorized':
+      return `${displayPlayerName(event.player.playerName)}'s card is on hold for ${formatCents(event.totalCents)} until play starts`
+    case 'hold_released':
+      return `Released the hold on ${displayPlayerName(event.player.playerName)}'s card without charging it`
     case 'payment_completed':
       return `${displayPlayerName(event.player.playerName)}'s entry payment of ${formatCents(event.totalCents)} completed`
     case 'payment_failed':

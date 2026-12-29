@@ -17,6 +17,7 @@ import {
   seatLatePlayer,
 } from "./lateEntry";
 import { recipient } from "./invitationMail";
+import { requireOnDemandOpen } from "./onDemand";
 import { publicPlayerName } from "./publicResults";
 import { requireRegistration } from "./registrations";
 import {
@@ -111,6 +112,7 @@ export async function reviewImport(
     tournament.lifecycle !== "in_progress"
   )
     throw userError("CSV import is closed for this tournament.");
+  requireOnDemandOpen(tournament);
   const { records, columns } = parseEntrants(
     csv,
     tournament.registrationFields,

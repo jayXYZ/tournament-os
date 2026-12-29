@@ -82,8 +82,11 @@ async function resetTestTournamentBatch(
   }
 
   // Rebuild the counters and roster together, after the last deletion pass.
+  const tournament = await ctx.db.get(tournamentId);
   await ctx.db.patch(tournamentId, {
     pendingCleanup: undefined,
+    // The purged run gave an on-demand event a real start. Wait again.
+    ...(tournament?.onDemand && { startDate: tournament.onDemand.closesAt }),
     checkInLocked: undefined,
     attendanceAtStart: undefined,
     confirmedRegistrationCount: 0,

@@ -4,6 +4,7 @@ import { useMutation } from 'convex/react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { onDemandDay } from '@paper-pairings/shared/event-start'
 import { DecklistPolicyField } from '../../decklist-policy'
 import { isPreStartLocked } from './is-pre-start-locked'
 import { PublicationFields } from './publication-fields'
@@ -37,7 +38,13 @@ import {
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
-import { editedTimestamp, venueInput, venueTimestamp } from '@/lib/venue-time'
+import {
+  editedTimestamp,
+  venueDay,
+  venueDayTimestamp,
+  venueInput,
+  venueTimestamp,
+} from '@/lib/venue-time'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 export function TournamentSettingsCard({
@@ -71,10 +78,19 @@ function SettingsForm({
   // A wall time and its zone are one edit. Untouched fields follow the
   // subscription and never overwrite another organizer's changes on save.
   const [draft, setDraft] = useState<Partial<TournamentBasicsValue>>({})
+  const waiting = onDemandDay(tournament)
   const saved = {
     name: tournament.name,
     playerCapacity: String(tournament.playerCapacity),
-    startDateTime: venueInput(tournament.startDate, tournament.timeZone),
+    startDateTime: waiting
+      ? ''
+      : venueInput(tournament.startDate, tournament.timeZone),
+    onDemand: waiting !== null,
+    day: waiting ? venueDay(waiting.opensAt, tournament.timeZone) : '',
+    // Switching to on demand keeps running unless admission rules out others.
+    onDemandRepeat: waiting
+      ? !!tournament.onDemandRepeat
+      : !tournament.inviteOnly && !tournament.automaticWaitlist,
     timeZone: tournament.timeZone,
     venue: tournament.venueId ?? null,
   }
@@ -93,6 +109,11 @@ function SettingsForm({
         next.startDateTime !== saved.startDateTime) && {
         timeZone: next.timeZone,
         startDateTime: next.startDateTime,
+      }),
+      ...(next.onDemand !== saved.onDemand && { onDemand: next.onDemand }),
+      ...(next.day !== saved.day && { day: next.day }),
+      ...(next.onDemandRepeat !== saved.onDemandRepeat && {
+        onDemandRepeat: next.onDemandRepeat,
       }),
     })
   }
@@ -142,13 +163,28 @@ function SettingsForm({
         ...(draft.timeZone !== undefined && {
           venue: draft.venue,
           timeZone: basics.timeZone,
-          startDate: editedTimestamp(
-            basics.startDateTime,
-            basics.timeZone,
-            tournament.startDate,
-            tournament.timeZone,
-          ),
         }),
+        // An on-demand event keeps its calendar day when only the zone moves,
+        // so just the switch and the day itself are edits.
+        ...(basics.onDemand
+          ? {
+              ...((draft.onDemand || draft.day !== undefined) && {
+                onDemand: true,
+                startDate: venueDayTimestamp(basics.day, basics.timeZone),
+              }),
+              ...((draft.onDemand || draft.onDemandRepeat !== undefined) && {
+                onDemandRepeat: basics.onDemandRepeat,
+              }),
+            }
+          : (draft.timeZone !== undefined || draft.onDemand !== undefined) && {
+              ...(waiting && { onDemand: false }),
+              startDate: editedTimestamp(
+                basics.startDateTime,
+                basics.timeZone,
+                waiting ? undefined : tournament.startDate,
+                tournament.timeZone,
+              ),
+            }),
         playerCapacity:
           draft.playerCapacity === undefined
             ? undefined
@@ -231,6 +267,7 @@ function SettingsForm({
           <FieldGroup>
             <TournamentBasicsFields
               organizationId={tournament.organizationId}
+              allowOnDemand={!registrationOnly && (!!waiting || !locked)}
               current={tournament.venue}
               disabled={disabled}
               idPrefix="settings"
@@ -244,13 +281,14 @@ function SettingsForm({
             />
             {!registrationOnly && (
               <>
-                {basics.timeZone !== tournament.timeZone && (
-                  <FieldDescription role="status">
-                    The start stays at the time shown in the new zone. Saved
-                    decklist and refund deadlines keep their original instants
-                    unless you edit them.
-                  </FieldDescription>
-                )}
+                {basics.timeZone !== tournament.timeZone &&
+                  !basics.onDemand && (
+                    <FieldDescription role="status">
+                      The start stays at the time shown in the new zone. Saved
+                      decklist and refund deadlines keep their original instants
+                      unless you edit them.
+                    </FieldDescription>
+                  )}
 
                 <Field orientation="horizontal" data-disabled={disabled}>
                   <FieldContent>

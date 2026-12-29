@@ -28,7 +28,7 @@ import type { MyCurrentMatch, RoundTimer } from '@paper-pairings/core'
 import type { MatchTimeExtension } from '@paper-pairings/shared/timer-utils'
 import type { PlayerTournamentEvent } from './use-player-tournament-access'
 import { ScheduleWarning } from '@/components/tournaments/schedule-warning'
-import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
+import { formatTournamentStartLong } from '@/components/tournaments/tournament-display'
 import { PublicDecklists } from '@/components/public-decklists'
 import { RoundTimerPill } from '@/components/shared/round-timer-indicator'
 import { SectionStack } from '@/components/shared/section-stack'
@@ -345,11 +345,7 @@ function ControllerReady({
                 {event.tournament.lifecycle === 'registration' && (
                   <div className="text-sm text-muted-foreground">
                     <p>
-                      Starts ·{' '}
-                      {formatTournamentDateLong(
-                        event.tournament.startDate,
-                        event.tournament.timeZone,
-                      )}
+                      Starts · {formatTournamentStartLong(event.tournament)}
                     </p>
                     {event.tournament.venue && (
                       <p>{formatVenue(event.tournament.venue)}</p>

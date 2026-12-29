@@ -3,7 +3,11 @@ import { usePlayerConnection } from "@/lib/player-connection";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import { RegistrationInputs, RegistrationPrivacy } from "./registration-fields";
 import type { Doc } from "@paper-pairings/backend/convex/_generated/dataModel";
-import { formatVenue } from "@paper-pairings/shared";
+import {
+  awaitsOnDemandStart,
+  formatOnDemandDay,
+  formatVenue,
+} from "@paper-pairings/shared";
 import {
   decklistSharingLabel,
   scheduleWarningText,
@@ -19,6 +23,7 @@ import type {
   PlayerRegistration,
   PlayerTournamentEvent,
 } from "@paper-pairings/core";
+import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -42,6 +47,7 @@ import { useClientClock } from "@/lib/client-clock";
 import {
   formatCents,
   formatEventDate,
+  formatEventStart,
   repeatCancellationWarning,
 } from "@/lib/format";
 import { palette } from "@/lib/palette";
@@ -147,8 +153,11 @@ function ConnectedJoin(props: DraftProps) {
   const wantsOrder = isPaid && signedIn;
   const now = useClientClock({ round: "up", enabled: wantsOrder });
   const order = useMyEntryOrder(wantsOrder ? tournament._id : null, now);
+  // Registration for an on-demand event opens and closes with its day.
+  const today = useClientClock({ enabled: awaitsOnDemandStart(tournament) });
   const action = deriveJoinAction({
     tournament,
+    now: today,
     signedIn,
     joinAccess: event.joinAccess,
     registration,
@@ -210,6 +219,37 @@ function SandboxJoin(props: ActionProps) {
       offerExpired={offerExpired}
       refundFlag={refundFlag}
     />
+  );
+}
+
+// A repeating on-demand event that filled or started points at the open one.
+function NextEvent({
+  next,
+  inviteCode,
+}: {
+  next: NonNullable<PlayerTournamentEvent["nextEvent"]>;
+  inviteCode?: string;
+}) {
+  const router = useRouter();
+  return (
+    <View style={styles.card}>
+      <Text style={styles.detailValue}>
+        {next.name} is open: {next.registeredCount} of {next.playerCapacity}{" "}
+        registered.
+      </Text>
+      <Button
+        label="Go to next event"
+        onPress={() =>
+          router.push({
+            pathname: "/tournaments/[code]",
+            params: {
+              code: next.publicCode,
+              ...(inviteCode && { invite: inviteCode }),
+            },
+          })
+        }
+      />
+    </View>
   );
 }
 
@@ -381,10 +421,7 @@ function LiveJoin({
             </Text>
           ) : null}
           <Text style={styles.title}>{tournament.name}</Text>
-          <Detail
-            label="Starts"
-            value={formatEventDate(tournament.startDate, tournament.timeZone)}
-          />
+          <Detail label="Starts" value={formatEventStart(tournament)} />
           {tournament.venue && (
             <Detail label="Venue" value={formatVenue(tournament.venue)} />
           )}
@@ -438,6 +475,9 @@ function LiveJoin({
           ) : null}
         </View>
 
+        {event.nextEvent && (
+          <NextEvent next={event.nextEvent} inviteCode={inviteCode} />
+        )}
         {!registrationOnly &&
           registration !== undefined &&
           (event.publication.decklists?.canView || decklist) && (
@@ -520,8 +560,16 @@ function LiveJoin({
             (action.kind === "joinQueue" && action.payable)) && (
             <Text style={styles.muted}>{repeatCancellationWarning}</Text>
           )}
+        {awaitsOnDemandStart(tournament) &&
+          (action.kind === "pay" || action.kind === "completePayment") && (
+            <Text style={styles.muted}>
+              Your card is held now and charged when play starts. Cancel before
+              then and you won’t be charged.
+            </Text>
+          )}
         <ActionSection
           registrationOnly={registrationOnly}
+          timeZone={tournament.timeZone}
           action={action}
           busy={busy || !!checkout?.busy}
           offerExpired={offerExpired}
@@ -623,6 +671,7 @@ function CancelRegistration({
 
 function ActionSection({
   registrationOnly,
+  timeZone,
   action,
   appCheckout,
   offerExpired,
@@ -639,6 +688,7 @@ function ActionSection({
   onOpenWeb,
 }: {
   registrationOnly: boolean;
+  timeZone: string;
   action: JoinAction;
   offerExpired?: boolean;
   appCheckout: React.ReactNode;
@@ -860,6 +910,15 @@ function ActionSection({
       );
     case "closed":
       return <View style={styles.section}>{closedNote}</View>;
+    case "opensLater":
+      return (
+        <View style={styles.section}>
+          <Text style={styles.muted}>
+            Registration opens on {formatOnDemandDay(action, timeZone, "long")}.
+          </Text>
+          {action.canWithdraw ? withdrawButton : null}
+        </View>
+      );
     // A parent the viewer may not open (conventionName null) is neither
     // named nor linked.
     case "badgeBlocked":

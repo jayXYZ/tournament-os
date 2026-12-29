@@ -1,3 +1,4 @@
+import { requestOnDemandStart } from "./onDemand";
 import type {
   IndexRangeBuilder,
   OrderedQuery,
@@ -939,11 +940,14 @@ export async function adjustConfirmedRegistrationCount(
   if (delta === 0) {
     return;
   }
+  const confirmedRegistrationCount = Math.max(
+    0,
+    event.confirmedRegistrationCount + delta,
+  );
   await ctx.db.patch(event._id, {
-    confirmedRegistrationCount: Math.max(
-      0,
-      event.confirmedRegistrationCount + delta,
-    ),
+    confirmedRegistrationCount,
     updatedAt: now,
   });
+  if (delta > 0 && "onDemand" in event)
+    await requestOnDemandStart(ctx, { ...event, confirmedRegistrationCount });
 }

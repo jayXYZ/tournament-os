@@ -1,11 +1,16 @@
 import { v } from "convex/values";
 
-import { mutation, query } from "../_generated/server";
+import type { Doc } from "../_generated/dataModel";
+import { mutation, query, type QueryCtx } from "../_generated/server";
 import {
   inviteForTournament,
+  inviteOwner,
   mintUniqueInviteCode,
   normalizeInviteCode,
 } from "../model/invites";
+import { currentUserOrNull } from "../model/access";
+import { onDemandSuccessor } from "../model/onDemandSeries";
+import { registrationForUser } from "../model/registrations";
 import {
   canViewTournament,
   requireOrganizerAccess,
@@ -20,8 +25,8 @@ export const getInviteLink = query({
   args: { tournamentId: v.id("tournaments") },
   returns: v.union(v.null(), v.object({ code: v.string() })),
   handler: async (ctx, args) => {
-    await requireOrganizerAccess(ctx, args.tournamentId);
-    const invite = await inviteForTournament(ctx, args.tournamentId);
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    const invite = await inviteForTournament(ctx, tournament);
     return invite ? { code: invite.code } : null;
   },
 });
@@ -40,6 +45,11 @@ export const getInviteLink = query({
 //   carries the canonical form instead of whatever lookalike spelling
 //   arrived.
 //
+// A repeating on-demand event that can take no one else (CONTEXT.md "On-demand
+// Event") opens the one now registering instead, so a poster printed for the
+// first event keeps working. A player seated in the original stays with it.
+// `movedOn` marks that answer: it can change once the viewer is verified.
+//
 // Returns only the routing identifiers, not event details: the event page
 // query is the one place a visitor reads the event from. Unknown, malformed,
 // revoked, hidden, and pre-publication codes of either kind all resolve to
@@ -49,12 +59,20 @@ export const resolveJoinCode = query({
   args: { code: v.string() },
   returns: v.union(
     v.null(),
-    v.object({ publicCode: v.string(), inviteCode: v.optional(v.string()) }),
+    v.object({
+      publicCode: v.string(),
+      inviteCode: v.optional(v.string()),
+      movedOn: v.optional(v.literal(true)),
+    }),
   ),
   handler: async (
     ctx,
     args,
-  ): Promise<{ publicCode: string; inviteCode?: string } | null> => {
+  ): Promise<{
+    publicCode: string;
+    inviteCode?: string;
+    movedOn?: true;
+  } | null> => {
     const byPublicCode = await tournamentByPublicCode(ctx, args.code);
     if (byPublicCode !== null) {
       if (
@@ -63,7 +81,7 @@ export const resolveJoinCode = query({
       ) {
         return null;
       }
-      return { publicCode: byPublicCode.publicCode };
+      return await joinTarget(ctx, byPublicCode);
     }
 
     // Not an event's public code (a different length, or no event holds
@@ -87,9 +105,28 @@ export const resolveJoinCode = query({
     ) {
       return null;
     }
-    return { publicCode: tournament.publicCode, inviteCode };
+    return {
+      ...(await joinTarget(ctx, tournament, inviteCode)),
+      inviteCode,
+    };
   },
 });
+
+async function joinTarget(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  inviteCode?: string,
+): Promise<{ publicCode: string; movedOn?: true }> {
+  const stay = { publicCode: tournament.publicCode };
+  const next = await onDemandSuccessor(ctx, tournament, inviteCode);
+  if (!next) return stay;
+  const viewer = await currentUserOrNull(ctx);
+  const entry =
+    viewer && (await registrationForUser(ctx, tournament._id, viewer._id));
+  return entry?.entryStatus === "confirmed"
+    ? stay
+    : { publicCode: next.publicCode, movedOn: true };
+}
 
 // Creates the tournament's invite link, or rotates it: minting and replacing
 // are the same act, because issuing a fresh code always invalidates every
@@ -103,13 +140,13 @@ export const regenerateInviteLink = mutation({
   handler: async (ctx, args): Promise<string> => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     const code = await mintUniqueInviteCode(ctx);
-    const existing = await inviteForTournament(ctx, tournament._id);
+    const existing = await inviteForTournament(ctx, tournament);
     const now = Date.now();
     if (existing) {
       await ctx.db.patch(existing._id, { code, updatedAt: now });
     } else {
       await ctx.db.insert("tournamentInvites", {
-        tournamentId: tournament._id,
+        tournamentId: inviteOwner(tournament),
         code,
         updatedAt: now,
       });
@@ -130,13 +167,13 @@ export const createInviteLink = mutation({
   returns: v.string(),
   handler: async (ctx, args): Promise<string> => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
-    const existing = await inviteForTournament(ctx, tournament._id);
+    const existing = await inviteForTournament(ctx, tournament);
     if (existing) {
       return existing.code;
     }
     const code = await mintUniqueInviteCode(ctx);
     await ctx.db.insert("tournamentInvites", {
-      tournamentId: tournament._id,
+      tournamentId: inviteOwner(tournament),
       code,
       updatedAt: Date.now(),
     });
@@ -152,7 +189,7 @@ export const disableInviteLink = mutation({
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
-    const existing = await inviteForTournament(ctx, tournament._id);
+    const existing = await inviteForTournament(ctx, tournament);
     if (existing) {
       await ctx.db.delete(existing._id);
     }

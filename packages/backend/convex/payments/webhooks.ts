@@ -11,6 +11,9 @@ import {
   withdrawPendingEntry,
 } from "../model/paidEvents";
 import { isOpenOrderStatus, patchOrder } from "../model/payments";
+import { internal } from "../_generated/api";
+import { onDemandDay } from "@paper-pairings/shared/event-start";
+import { recordRelease, releaseHold, scheduleSettlement } from "./holds";
 import { excludeOrderFromPayout } from "./payouts";
 import { queueRefund } from "./refunds";
 
@@ -110,6 +113,31 @@ async function refundStrayCharge(
   });
 }
 
+// The held twin of refundStrayCharge: a card held through a session its order
+// moved past pays for nothing, so it is let go.
+async function releaseStrayHold(
+  ctx: MutationCtx,
+  args: {
+    orderId: string;
+    sessionId: string;
+    stripePaymentIntentId: string | null;
+  },
+) {
+  const orderId = ctx.db.normalizeId("paymentOrders", args.orderId);
+  const order = orderId ? await ctx.db.get(orderId) : null;
+  if (
+    !order ||
+    !args.stripePaymentIntentId ||
+    order.stripeCheckoutSessionId === args.sessionId ||
+    order.stripePaymentIntentId === args.stripePaymentIntentId
+  )
+    return;
+  await ctx.scheduler.runAfter(0, internal.payments.holds.releaseStray, {
+    paymentIntentId: args.stripePaymentIntentId,
+    attempt: 0,
+  });
+}
+
 export const handleCheckoutCompleted = internalMutation({
   args: {
     stripeEventId: v.string(),
@@ -117,6 +145,8 @@ export const handleCheckoutCompleted = internalMutation({
     sessionId: v.string(),
     stripePaymentIntentId: v.union(v.string(), v.null()),
     stripeChargeId: v.union(v.string(), v.null()),
+    // The card was authorized and is not yet charged (payments/holds.ts).
+    held: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     if (
@@ -134,7 +164,8 @@ export const handleCheckoutCompleted = internalMutation({
       // impossible — but a successful charge is never silently discarded on
       // that argument. If the money is real, refund it (without touching the
       // order: its own payment lives on a different session).
-      await refundStrayCharge(ctx, args);
+      if (args.held) await releaseStrayHold(ctx, args);
+      else await refundStrayCharge(ctx, args);
       return null;
     }
     // A payment can land on an order we already closed (the player cancelled
@@ -150,13 +181,29 @@ export const handleCheckoutCompleted = internalMutation({
     }
 
     const now = Date.now();
+    if (args.held && lateSuccess) {
+      // Nothing was charged, so the order stays closed and the card goes free.
+      if (order.hold !== "requested") return null;
+      await patchOrder(ctx, order, {
+        hold: "held",
+        stripePaymentIntentId: args.stripePaymentIntentId ?? undefined,
+        updatedAt: now,
+      });
+      await scheduleSettlement(ctx, order._id);
+      return null;
+    }
     await patchOrder(ctx, order, {
-      status: "paid",
       stripeCheckoutSessionId: args.sessionId,
       supersededSessionId: undefined,
       stripePaymentIntentId: args.stripePaymentIntentId ?? undefined,
-      stripeChargeId: args.stripeChargeId ?? undefined,
-      paidAt: now,
+      ...(args.held
+        ? { status: "authorized" as const, hold: "held" as const }
+        : {
+            status: "paid" as const,
+            hold: order.hold && ("settled" as const),
+            stripeChargeId: args.stripeChargeId ?? undefined,
+            paidAt: now,
+          }),
       updatedAt: now,
     });
     const paidOrder = (await ctx.db.get(order._id))!;
@@ -172,7 +219,7 @@ export const handleCheckoutCompleted = internalMutation({
       registration: entry.registration,
       actorRole: "system",
       event: {
-        type: "payment_completed",
+        type: args.held ? "payment_authorized" : "payment_completed",
         totalCents: order.amountBreakdown.totalCents,
       },
     });
@@ -197,6 +244,13 @@ export const handleCheckoutCompleted = internalMutation({
         now,
         orderId: order._id,
       });
+      // The event stopped being on demand while the player was checking out,
+      // so no start will charge the card later.
+      if (
+        args.held &&
+        !(owner.kind === "tournament" && onDemandDay(owner.event))
+      )
+        await scheduleSettlement(ctx, order._id);
       return null;
     }
 
@@ -207,6 +261,10 @@ export const handleCheckoutCompleted = internalMutation({
     if (!lateSuccess) {
       await withdrawPendingEntry(ctx, entry, now);
     }
+    if (args.held) {
+      await releaseHold(ctx, paidOrder, entry.registration);
+      return null;
+    }
     await queueRefund(ctx, {
       order: paidOrder,
       registration: entry.registration,
@@ -214,6 +272,31 @@ export const handleCheckoutCompleted = internalMutation({
       reason: "seat_unavailable",
       absorbedFeeCents: 0,
     });
+    return null;
+  },
+});
+
+// A held card came free without this app asking: the hold lapsed, or someone
+// cancelled it in Stripe. Also confirms the app's own releases.
+export const handlePaymentIntentCanceled = internalMutation({
+  args: { stripeEventId: v.string(), stripePaymentIntentId: v.string() },
+  handler: async (ctx, args) => {
+    if (
+      !(await recordFirstDelivery(
+        ctx,
+        args.stripeEventId,
+        "payment_intent.canceled",
+      ))
+    ) {
+      return null;
+    }
+    const order = await ctx.db
+      .query("paymentOrders")
+      .withIndex("by_stripePaymentIntentId", (q) =>
+        q.eq("stripePaymentIntentId", args.stripePaymentIntentId),
+      )
+      .unique();
+    if (order?.hold === "held") await recordRelease(ctx, order);
     return null;
   },
 });

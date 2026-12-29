@@ -1,6 +1,10 @@
 import type { FunctionReturnType } from "convex/server";
 
 import type { api } from "@paper-pairings/backend/convex/_generated/api";
+import {
+  onDemandDay,
+  onDemandRegistration,
+} from "@paper-pairings/shared/event-start";
 
 import type { ViewerAuthGate } from "./auth-readiness";
 import type {
@@ -66,13 +70,17 @@ export type RegistrationAction =
   | { kind: "rejected" }
   | { kind: "full" }
   | { kind: "closed" }
+  // An on-demand event takes players only on its day (model/onDemand.ts
+  // requireOnDemandOpen). `canWithdraw` when the viewer already holds a
+  // pending entry that owes payment, after a move to a later day.
+  | { kind: "opensLater"; opensAt: number; canWithdraw: boolean }
   // A badge-gated convention child event the viewer's badge doesn't admit.
   | { kind: "badgeBlocked"; reason: Exclude<BadgeGate, null> };
 
 // Why a pending entry's payable order can't be paid now, or null when it
 // can. One reason is reported, in this order:
-// - "closed": registration closed before they paid, so nothing is left to
-//   do, withdrawal included.
+// - "closed": registration closed, or an on-demand event's day ended, before
+//   they paid, so nothing is left to do, withdrawal included.
 // - "full": the event filled before they paid. Checkout refuses a payment
 //   at capacity in either mode (payments/checkout.ts): the approval's own
 //   check counted the seats as they stood then, and a payment that still
@@ -145,6 +153,10 @@ export type JoinAction =
   // event now stops them from paying for (PaymentBlock "full").
   | { kind: "full"; canWithdraw: boolean }
   | { kind: "closed" }
+  // An on-demand event takes players only on its day (model/onDemand.ts
+  // requireOnDemandOpen). `canWithdraw` when the viewer already holds a
+  // pending entry that owes payment, after a move to a later day.
+  | { kind: "opensLater"; opensAt: number; canWithdraw: boolean }
   // A badge-gated convention child event the viewer's badge doesn't admit.
   // `canWithdraw` when the viewer already holds a pending entry (an approved
   // application or unfinished checkout) that the gate now stops them from
@@ -182,7 +194,11 @@ export type RegistrationActionInput = {
     | "inviteOnly"
     | "automaticWaitlist"
     | "queueBusy"
+    | "onDemand"
   >;
+  // The client's clock, rounded down so an on-demand event never offers
+  // registration before the server takes it.
+  now: number;
   viewer: ViewerAuthGate;
   personalInvitation?: string;
   // The server checks for an existing Guest seat and a private-event
@@ -284,6 +300,7 @@ export function deriveJoinAction({
 function deriveForViewer(
   {
     tournament,
+    now,
     joinAccess,
     registration,
     order,
@@ -296,6 +313,8 @@ function deriveForViewer(
   signedIn: boolean,
 ): Exclude<RegistrationAction, { kind: "unverified" }> {
   const open = tournament.lifecycle === "registration";
+  const day = onDemandDay(tournament);
+  const window = onDemandRegistration(tournament, now);
   const standalone = tournament.format === "registration only";
   const isPaid = (tournament.entryFeeCents ?? 0) > 0;
 
@@ -303,7 +322,10 @@ function deriveForViewer(
     // A closed roster still allows a participant to check or Claim a seat.
     if (standalone && tournament.lifecycle === "completed")
       return { kind: "signInToCheck" };
-    return open ? { kind: "signIn" } : { kind: "closed" };
+    if (!open || window === "over") return { kind: "closed" };
+    return day && window === "early"
+      ? { kind: "opensLater", opensAt: day.opensAt, canWithdraw: false }
+      : { kind: "signIn" };
   }
   if (registration === undefined) {
     return { kind: "loading" };
@@ -353,13 +375,21 @@ function deriveForViewer(
         // seats the entry free and closes the order (model/roster.ts
         // registerEntry), checking capacity like any seat it takes.
         const comped = badgeCompsThisEvent;
+        if (open && day && window === "early") {
+          return {
+            kind: "opensLater",
+            opensAt: day.opensAt,
+            canWithdraw: true,
+          };
+        }
         // A full event seats no one (PaymentBlock): Checkout and
         // registerSelf both refuse at capacity, whatever the mode.
-        const blocked: PaymentBlock = !open
-          ? "closed"
-          : spotsLeft === 0
-            ? "full"
-            : badgeGate;
+        const blocked: PaymentBlock =
+          !open || window === "over"
+            ? "closed"
+            : spotsLeft === 0
+              ? "full"
+              : badgeGate;
         if (comped && blocked === null) {
           return { kind: "register", comped: true, canWithdraw: true };
         }
@@ -394,8 +424,11 @@ function deriveForViewer(
   // A Claim links a seat the organizer already admitted. No account
   // row may be overwritten, even a cancelled one.
   if (registration === null && joinAccess.canClaim) return { kind: "claim" };
-  if (!open) {
+  if (!open || window === "over") {
     return { kind: "closed" };
+  }
+  if (day && window === "early") {
+    return { kind: "opensLater", opensAt: day.opensAt, canWithdraw: false };
   }
   if (tournament.inviteOnly && !personalInvitation)
     return { kind: "personalInvitationRequired" };

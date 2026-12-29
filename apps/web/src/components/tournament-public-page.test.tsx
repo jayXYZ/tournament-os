@@ -184,7 +184,12 @@ type Order = {
   orderId: string
   status: string
   purpose: 'registration' | 'post_approval'
-  cancelOutcome: 'full_refund' | 'entry_only_refund' | 'no_refund' | null
+  cancelOutcome:
+    | 'hold_released'
+    | 'full_refund'
+    | 'entry_only_refund'
+    | 'no_refund'
+    | null
 }
 type Convention = {
   name: string
@@ -212,6 +217,8 @@ type Scenario = {
   feePreview?: 'loaded' | 'loading'
   convention?: Convention | null
   badgeGate?: BadgeGate
+  nextEvent?: Core.PlayerTournamentEvent['nextEvent']
+  onDemand?: Doc<'tournaments'>['onDemand']
 }
 
 function tournament(scenario: Scenario): Doc<'tournaments'> {
@@ -226,6 +233,7 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
     lifecycle: scenario.lifecycle ?? 'registration',
     startDate: 0,
     timeZone: 'America/New_York',
+    onDemand: scenario.onDemand,
     playerCapacity: capacity,
     format: scenario.registrationOnly ? 'registration only' : 'standard',
     isTestEvent: false,
@@ -255,6 +263,7 @@ function setScenario(scenario: Scenario) {
     convention: scenario.convention ?? null,
     badgeGate: scenario.badgeGate ?? null,
     joinAccess: scenario.joinAccess ?? { invited: false, canClaim: false },
+    nextEvent: scenario.nextEvent,
   }
   state.answers.viewer = scenario.viewer ?? 'ready'
   state.answers.registration =
@@ -1354,6 +1363,54 @@ describe('RegistrationPanel actions', () => {
       expect(state.createEntryCheckout).not.toHaveBeenCalled()
     },
   )
+
+  test('an on-demand event takes players on its day and says when the card is charged', () => {
+    const day = 24 * 60 * 60_000
+    render({ paid: true, onDemand: { opensAt: 0, closesAt: 1 } })
+    expect(panel()).toEqual(['note: Registration is closed for this event.'])
+    render({
+      paid: true,
+      onDemand: {
+        opensAt: Date.parse('2099-03-06T05:00Z'),
+        closesAt: Date.parse('2099-03-07T04:59Z'),
+      },
+    })
+    expect(panel()).toEqual([
+      'note: Registration opens on Friday, March 6, 2099.',
+    ])
+    const today = { opensAt: Date.now() - day, closesAt: Date.now() + day }
+    render({ paid: true, onDemand: today })
+    expect(panel()).toContain(
+      'note: Your card is held now and charged when play starts. Cancel before then and you won’t be charged.',
+    )
+    render({
+      paid: true,
+      onDemand: today,
+      registration: confirmed('active'),
+      order: order('authorized', 'registration', 'hold_released'),
+    })
+    expect(panel()).toContain(
+      'note: Your card is on hold until play starts. Cancelling releases it, and you won’t be charged.',
+    )
+  })
+
+  test('a started on-demand event links to the one that is open', () => {
+    render({
+      lifecycle: 'in_progress',
+      nextEvent: {
+        name: 'Friday draft #2',
+        publicCode: 'NEXT22',
+        registeredCount: 1,
+        playerCapacity: 8,
+      },
+    })
+    expect(panel()).toEqual(
+      expect.arrayContaining([
+        'note: Friday draft #2 is open: 1 of 8 registered.',
+        'link(/tournaments/NEXT22): Go to next event',
+      ]),
+    )
+  })
 
   test('a private page and a supplied code do not establish an invitation', () => {
     render({ visibility: 'private' })

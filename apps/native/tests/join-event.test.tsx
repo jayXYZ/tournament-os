@@ -2,7 +2,11 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 vi.mock("@/lib/player-connection", () => ({
   usePlayerConnection: () => ({ live: true, scope: "fixture", subject: "a" }),
 }));
-vi.mock("expo-router", () => ({ useIsFocused: () => true }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock("expo-router", () => ({
+  useIsFocused: () => true,
+  useRouter: () => ({ push }),
+}));
 vi.mock("@/components/unverified-viewer-actions", () => ({
   UnverifiedViewerActions: () => null,
 }));
@@ -96,6 +100,48 @@ test("staff viewing a private event need a live invite to register", () => {
     render({ ...event, joinAccess: { invited: true, canClaim: false } })
       ?.textContent,
   ).toBe("Register for this event");
+});
+
+test("an on-demand event waits for its day, then takes entries", () => {
+  const opened = {
+    ...event,
+    joinAccess: { invited: true, canClaim: false },
+  };
+  const on = (opensAt: number, closesAt: number) =>
+    render({
+      ...opened,
+      tournament: { ...event.tournament, onDemand: { opensAt, closesAt } },
+    });
+  expect(on(Date.UTC(2099, 2, 6), Date.UTC(2099, 2, 7) - 1)).toBeNull();
+  expect(document.body.textContent).toContain(
+    "Registration opens on Friday, March 6, 2099.",
+  );
+  expect(on(0, Date.UTC(2099, 0, 1))?.textContent).toBe(
+    "Register for this event",
+  );
+});
+
+test("a full on-demand event opens the next one with the same invite", () => {
+  const button = render({
+    ...event,
+    registeredCount: 8,
+    joinAccess: { invited: true, canClaim: false },
+    nextEvent: {
+      name: "Friday Modern #2",
+      publicCode: "NEXT22",
+      registeredCount: 1,
+      playerCapacity: 8,
+    },
+  });
+  expect(document.body.textContent).toContain(
+    "Friday Modern #2 is open: 1 of 8 registered.",
+  );
+  expect(button?.textContent).toBe("Go to next event");
+  act(() => button?.click());
+  expect(push).toHaveBeenCalledWith({
+    pathname: "/tournaments/[code]",
+    params: { code: "NEXT22", invite: "ABCDEFGHJK" },
+  });
 });
 
 test.each(["closed", "full", "badge"])(

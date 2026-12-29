@@ -54,7 +54,7 @@ function auditUserLabel(user: Doc<"users">): string {
 }
 
 // The actor half of an audit append, shared by both logs.
-type AuditActorArgs =
+export type AuditActorArgs =
   | { actor: Doc<"users">; actorRole: Exclude<AuditActorRole, "system"> }
   | { actorRole: "system" };
 
@@ -179,6 +179,9 @@ export function auditMatchPlayerRef(
 // player ref this router fills in.
 export type PaidEntryAuditEvent =
   | { type: "payment_completed"; totalCents: number }
+  // Tournaments only: badges are never held (payments/holds.ts).
+  | { type: "payment_authorized"; totalCents: number }
+  | { type: "hold_released" }
   | { type: "payment_failed" }
   | { type: "payment_expired" }
   | {
@@ -218,21 +221,27 @@ export async function logEntryPaymentAudit(
   });
   // One construction for both logs; generic over the per-table
   // registrationId each log's player ref demands.
-  const eventWithPlayer = <RegistrationId>(registrationId: RegistrationId) => ({
-    ...args.event,
+  const eventWithPlayer = <Event, RegistrationId>(
+    event: Event,
+    registrationId: RegistrationId,
+  ) => ({
+    ...event,
     player: auditPlayerRefOf(registrationId, args.registration),
   });
   if (entry.kind === "convention") {
+    const { event } = args;
+    if (event.type === "payment_authorized" || event.type === "hold_released")
+      throw new Error("Convention badges are charged, never held");
     await logConventionAuditEvent(ctx, {
       conventionId: entry.conventionId,
-      event: eventWithPlayer(entry.registrationId),
+      event: eventWithPlayer(event, entry.registrationId),
       ...actorArgs,
     });
     return;
   }
   await logAuditEvent(ctx, {
     tournamentId: entry.tournamentId,
-    event: eventWithPlayer(entry.registrationId),
+    event: eventWithPlayer(args.event, entry.registrationId),
     ...actorArgs,
   });
 }

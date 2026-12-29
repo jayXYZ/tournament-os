@@ -22,6 +22,7 @@ import {
 } from "../model/paidEventOwner";
 import {
   firstUnsettledRefundStatus,
+  hasOpenCardHold,
   orderTransferGroup,
   syncOrganizationPaymentHold,
 } from "../model/payments";
@@ -58,6 +59,7 @@ const payoutSummaryValidator = v.union(
 // is sure to remember it, and after that only looked up, never re-created.
 
 const ENUMERATION_BATCH = 64;
+const CARD_HOLD_RECHECK_MS = 5 * 60_000;
 // Rows one send action handles: one capability lookup plus at most this many
 // Stripe calls, well inside an action's time limit.
 const SEND_BATCH = 16;
@@ -266,6 +268,17 @@ export const startPayoutSweep = internalMutation({
         error: "The organization has no connected Stripe account",
         updatedAt: now,
       });
+      return null;
+    }
+
+    // Captures normally finish within seconds of the start. One that is still
+    // being retried holds the payout, and resolves without the organizer.
+    if (await hasOpenCardHold(ctx, owner)) {
+      await ctx.scheduler.runAfter(
+        CARD_HOLD_RECHECK_MS,
+        internal.payments.payouts.startPayoutSweep,
+        args,
+      );
       return null;
     }
 

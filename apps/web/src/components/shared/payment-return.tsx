@@ -78,10 +78,12 @@ export function RepeatCancellationNote({ cost }: { cost: 'entry' | 'badge' }) {
 // mutation won't do. Only the partial-refund line differs per entry kind
 // (repeat drop vs repeat cancellation), so callers supply it.
 export function cancelOutcomeNote(
-  outcome: 'full_refund' | 'entry_only_refund' | 'no_refund',
+  outcome: 'hold_released' | 'full_refund' | 'entry_only_refund' | 'no_refund',
   entryOnlyNote: string,
 ) {
   switch (outcome) {
+    case 'hold_released':
+      return 'Your card is on hold until play starts. Cancelling releases it, and you won’t be charged.'
     case 'full_refund':
       return 'Cancelling refunds your payment in full.'
     case 'entry_only_refund':
@@ -131,7 +133,9 @@ function Cancellation({
   const outcome = correction ?? order?.cancelOutcome
   const quote =
     order && outcome ? { orderId: order.orderId, outcome } : undefined
-  const loading = order === undefined || (order?.status === 'paid' && !quote)
+  const loading =
+    order === undefined ||
+    ((order?.status === 'paid' || order?.status === 'authorized') && !quote)
   const note = quote && cancelOutcomeNote(quote.outcome, entryOnlyNote)
   async function cancel() {
     try {
@@ -148,7 +152,8 @@ function Cancellation({
         'kind' in data &&
         data.kind === 'CancellationChanged' &&
         'outcome' in data &&
-        (data.outcome === 'full_refund' ||
+        (data.outcome === 'hold_released' ||
+          data.outcome === 'full_refund' ||
           data.outcome === 'entry_only_refund' ||
           data.outcome === 'no_refund')
       ) {
@@ -339,6 +344,15 @@ export function PaymentReturnOutcome({
           icon={<BadgeCheck aria-hidden="true" />}
           title="You're registered!"
           description={copy.paidConfirmedDescription}
+          backLink={backLink}
+        />
+      )
+    case 'held':
+      return (
+        <PaymentOutcomeCard
+          icon={<BadgeCheck aria-hidden="true" />}
+          title="You're registered!"
+          description="Your card is on hold, not charged. You pay when play starts, and cancelling before then releases the hold."
           backLink={backLink}
         />
       )

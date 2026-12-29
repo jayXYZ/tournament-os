@@ -599,7 +599,11 @@ export const getDropCancellationReview = query({
   },
   returns: v.union(
     v.null(),
-    v.object({ dropToken: v.string(), refundCount: v.number() }),
+    v.object({
+      dropToken: v.string(),
+      refundCount: v.number(),
+      cardHeld: v.optional(v.literal(true)),
+    }),
   ),
   handler: async (ctx, args) => {
     const registration = await ctx.db.get(args.registrationId);

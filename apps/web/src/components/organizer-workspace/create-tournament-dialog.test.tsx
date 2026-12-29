@@ -290,3 +290,47 @@ test('adds a seeded playoff in one action and submits the displayed cut', async 
     }),
   )
 })
+
+test('an on-demand event trades its start for a day and the players it needs', async () => {
+  await open(convention)
+  act(() => input('on-demand').click())
+  expect(input('start')).toBeNull()
+  // The convention's day, until the organizer picks another.
+  expect(input('day').value).toBe('2027-11-07')
+  change('day', '2027-11-06')
+  expect(document.body.textContent).toContain('Players needed to start')
+  change('capacity', '8')
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      startDate: Date.parse('2027-11-06T16:00Z'),
+      onDemand: true,
+      onDemandRepeat: true,
+      playerCapacity: 8,
+    }),
+  )
+})
+
+test('an on-demand event can run just once', async () => {
+  await open()
+  expect(input('on-demand-repeat')).toBeNull()
+  act(() => input('on-demand').click())
+  act(() => input('on-demand-repeat').click())
+  change('day', '2027-11-06')
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ onDemand: true, onDemandRepeat: false }),
+  )
+})
+
+test('a registration-only roster cannot be on demand', async () => {
+  await open()
+  act(() => input('on-demand').click())
+  act(() =>
+    document.querySelector<HTMLButtonElement>('#registration-only')!.click(),
+  )
+  expect(input('on-demand')).toBeNull()
+  expect(input('start').required).toBe(true)
+  await submit()
+  expect(create).not.toHaveBeenCalled()
+})

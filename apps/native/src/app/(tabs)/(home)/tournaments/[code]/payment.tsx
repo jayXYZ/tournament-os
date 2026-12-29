@@ -46,6 +46,7 @@ const messages = {
     "Waiting for payment confirmation. If you paid, wait here for the update.",
   required: "Payment isn’t confirmed. If you just paid, wait for the update.",
   confirmed: "Payment received. Your seat is confirmed.",
+  held: "Your seat is confirmed. Your card is on hold, and you’ll be charged when play starts.",
   unconfirmed: unconfirmedEntryPayment,
   refunded: "Your payment was refunded in full.",
   partially_refunded:

@@ -1,3 +1,4 @@
+import { onDemandDay } from "@paper-pairings/shared/event-start";
 import { internal } from "../_generated/api";
 import { ConvexError, v, type Infer } from "convex/values";
 import { recordFact } from "./outbox";
@@ -99,7 +100,15 @@ export async function requireTournamentFee(
   await requirePayoutsReadyOrganization(ctx, tournament.organizationId);
 }
 
-export function requireRefundDeadline(deadline: number, startDate: number) {
+export function requireRefundDeadline(
+  deadline: number,
+  { startDate, onDemand }: Pick<Doc<"tournaments">, "startDate" | "onDemand">,
+) {
+  if (onDemand) {
+    throw userError(
+      "On-demand events charge nobody until play starts. Remove the refund deadline.",
+    );
+  }
   if (!Number.isFinite(new Date(deadline).getTime())) {
     throw userError("Enter a valid refund deadline");
   }
@@ -230,8 +239,10 @@ export async function patchOrder(
 ) {
   await ctx.db.patch(order._id, patch);
   await syncRegistrationPaymentStatus(ctx, order);
-  if (patch.status !== undefined) {
+  if (patch.status !== undefined || patch.hold !== undefined) {
     await syncOrganizationPaymentHold(ctx, parseMoneyRowOwner(order));
+  }
+  if (patch.status !== undefined) {
     if (
       order.tournamentId &&
       order.offerExpiresAt &&
@@ -431,6 +442,8 @@ export async function hasPriorPlayerCancelFullRefund(
 }
 
 export const cancellationOutcome = v.union(
+  // The card was only held, so nothing was charged and nothing is kept.
+  v.literal("hold_released"),
   v.literal("full_refund"),
   v.literal("entry_only_refund"),
   v.literal("no_refund"),
@@ -514,7 +527,10 @@ export async function paidEntryCancelOutcome(
   order: Doc<"paymentOrders">,
   participantId: Id<"participants">,
   now: number,
-): Promise<"full_refund" | "entry_only_refund" | "no_refund" | null> {
+): Promise<Infer<typeof cancellationOutcome> | null> {
+  if (order.status === "authorized") {
+    return "hold_released";
+  }
   if (order.status !== "paid") {
     return null;
   }
@@ -524,6 +540,41 @@ export async function paidEntryCancelOutcome(
   return (await hasPriorPlayerCancelFullRefund(ctx, owner, participantId))
     ? "entry_only_refund"
     : "full_refund";
+}
+
+// The registration's order holding a card for its seat, if any.
+export async function heldOrderForRegistration(
+  ctx: QueryCtx,
+  registrationId: AnyEntryRegistrationId,
+) {
+  const orders = await ordersForRegistration(ctx, registrationId);
+  return orders.find((order) => order.status === "authorized") ?? null;
+}
+
+// Whether Stripe still holds any of the event's cards, including ones whose
+// release is on the way.
+export async function hasOpenCardHold(ctx: QueryCtx, owner: MoneyRowOwner) {
+  return (
+    owner.kind === "tournament" &&
+    (await ctx.db
+      .query("paymentOrders")
+      .withIndex("by_tournamentId_and_hold", (q) =>
+        q.eq("tournamentId", owner.tournamentId).eq("hold", "held"),
+      )
+      .first()) !== null
+  );
+}
+
+// Moving an on-demand event off its day would keep cards held for longer than
+// players agreed to, or past what their banks allow.
+export async function requireNoCardHolds(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  if (await hasOpenCardHold(ctx, { kind: "tournament", tournamentId }))
+    throw userError(
+      "Players' cards are on hold for this event's day. Cancel the event to release them, then make a copy for the new date.",
+    );
 }
 
 // The refund statuses that are "not settled yet": the money's whereabouts
@@ -577,7 +628,10 @@ async function hasUnsettledPayments(
       return true;
     }
   }
-  if (await firstUnsettledRefundStatus(ctx, owner)) {
+  if (
+    (await hasOpenCardHold(ctx, owner)) ||
+    (await firstUnsettledRefundStatus(ctx, owner))
+  ) {
     return true;
   }
   const eventId =
@@ -819,6 +873,11 @@ export async function createEntryOrder(
     purpose: args.purpose,
     amountBreakdown: computeOrderBreakdown(entryFeeCents, feeConfigFromEnv()),
     status: "requires_payment",
+    // Fixed now, so the terms a player sees at checkout are the ones applied.
+    hold:
+      args.owner.kind === "tournament" && onDemandDay(args.owner.event)
+        ? "requested"
+        : undefined,
     updatedAt: now,
   });
   if (waitlist && offerExpiresAt) {

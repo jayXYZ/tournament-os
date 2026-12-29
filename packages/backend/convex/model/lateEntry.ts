@@ -118,6 +118,7 @@ export async function reviewLateEntry(
       orders.some(
         ({ status }) =>
           isOpenOrderStatus(status) ||
+          status === "authorized" ||
           status === "paid" ||
           status === "partially_refunded" ||
           status === "disputed",

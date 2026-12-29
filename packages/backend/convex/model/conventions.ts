@@ -1,3 +1,7 @@
+import {
+  awaitsOnDemandStart,
+  onDemandDay,
+} from "@paper-pairings/shared/event-start";
 import { venuePatch, type VenueSelection } from "./venues";
 import { recordFact } from "./outbox";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -562,11 +566,21 @@ function ticketTypeAdmitsChildEventDate(
   tournament: Doc<"tournaments">,
   ticketType: Doc<"conventionTicketTypes">,
 ) {
+  const { admissionStartDate, admissionEndDate } = ticketType;
+  // An on-demand event can start at any time on its day, so a pass admitting
+  // during any part of that day will do. A pass ending exactly as the day
+  // opens covers none of it.
+  const day = onDemandDay(tournament);
+  if (day)
+    return (
+      (admissionStartDate === undefined ||
+        admissionStartDate <= day.closesAt) &&
+      (admissionEndDate === undefined || admissionEndDate > day.opensAt)
+    );
   return (
-    (ticketType.admissionStartDate === undefined ||
-      tournament.startDate >= ticketType.admissionStartDate) &&
-    (ticketType.admissionEndDate === undefined ||
-      tournament.startDate <= ticketType.admissionEndDate)
+    (admissionStartDate === undefined ||
+      tournament.startDate >= admissionStartDate) &&
+    (admissionEndDate === undefined || tournament.startDate <= admissionEndDate)
   );
 }
 
@@ -777,7 +791,12 @@ async function scheduleWarning(
         other.lifecycle === "in_progress"
       )
         return "both_live";
-      if (other.startDate === target.startDate) return "same_start";
+      if (
+        other.startDate === target.startDate &&
+        !awaitsOnDemandStart(target) &&
+        !awaitsOnDemandStart(other)
+      )
+        return "same_start";
     }),
   );
   if (matches.includes("both_live")) return "both_live";

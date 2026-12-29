@@ -20,15 +20,26 @@ export function normalizeInviteCode(value: string): string | null {
   return normalizeCode(value, INVITE_CODE_LENGTH);
 }
 
-// At most one invite row exists per tournament (the management mutations
-// upsert through this index), so unique() is safe.
+// The event an invite row hangs on. A repeating on-demand run shares its first
+// event's link, so one shared link or poster keeps working, and rotating or
+// disabling it from any event in the run covers them all.
+export function inviteOwner(
+  tournament: Pick<Doc<"tournaments">, "_id" | "onDemandSeries">,
+): Id<"tournaments"> {
+  return tournament.onDemandSeries ?? tournament._id;
+}
+
+// At most one invite row exists per owner (the management mutations upsert
+// through this index), so unique() is safe.
 export async function inviteForTournament(
   ctx: QueryCtx,
-  tournamentId: Id<"tournaments">,
+  tournament: Pick<Doc<"tournaments">, "_id" | "onDemandSeries">,
 ) {
   return await ctx.db
     .query("tournamentInvites")
-    .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+    .withIndex("by_tournamentId", (q) =>
+      q.eq("tournamentId", inviteOwner(tournament)),
+    )
     .unique();
 }
 
@@ -50,7 +61,7 @@ export async function inviteCodeGrantsAccess(
   if (code === null) {
     return false;
   }
-  const invite = await inviteForTournament(ctx, tournament._id);
+  const invite = await inviteForTournament(ctx, tournament);
   return invite !== null && invite.code === code;
 }
 

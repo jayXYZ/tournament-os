@@ -366,7 +366,9 @@ mode) whatever the event's visibility, except that Invite Only requires a Person
 kills every previously shared copy but never unseats a player it admitted.
 It is purely an entry grant: it never overrides an entry decision (a
 rejected player stays rejected), capacity, or lifecycle gates, and it opens
-nothing before publication.
+nothing before publication. The events of an On-demand run share one link,
+which opens the event now registering. Rotating or disabling it from any of
+them covers them all.
 _Avoid_: invite code (as a distinct concept — the code is the link's
 URL-embedded, human-readable form)
 
@@ -433,6 +435,9 @@ requests, rounds, table moves, counters, lists, payments, results and clocks
 stay with the original. Organization roles still apply. Copies do not create
 a recurring series.
 
+A copy of an On-demand Event is also on demand. It takes a day, which can be
+the original's, and starts without a decklist deadline.
+
 A Registration-only Event copy stays free and standalone. It keeps only
 the name, local time and zone, venue, capacity, visibility, approval,
 invitation and waitlist settings and registration field rules. The organizer
@@ -447,7 +452,8 @@ printed poster uses the configured site for the event and shows the selected ven
 and start in the tournament's IANA time zone. A public or unlisted event's QR code encodes its Public Code; a private
 event's encodes its Invite Link. An event gets
 one only while registration is open: before publication its code opens
-nothing, and once registration closes there is nothing left to join.
+nothing, and once registration closes there is nothing left to join. A poster
+for an On-demand Event that keeps running still works: it opens the next one.
 Revoking one depends on which code it carries: going private revokes a
 public poster, and rotating or disabling the invite revokes a private one.
 
@@ -684,6 +690,62 @@ A tournament, a registration-only event or a convention. Tournaments and
 conventions can sell entries. The paid-event rules (fee presence, capacity, refund window, the fee freeze)
 apply to both; everything competitive belongs to tournaments alone.
 _Avoid_: event as a synonym for tournament specifically
+
+**On-demand Event**:
+A tournament with a day but no set start. It starts itself once confirmed
+entries fill its player capacity: registration closes and round one is paired
+in one step, recorded in the audit log as automatic. Applications, waitlist
+entries and unpaid orders hold no seat and never count. Only the start is
+automatic. The organizer still runs the clock, results and later rounds.
+
+Its day is one calendar date in the event's time zone. Every seat is taken on
+that day, by a player or by staff, so there is no pre-registration. An event
+that hasn't filled when the day ends is cancelled. A full one that something
+still holds back stays for the organizer to start or cancel.
+
+The start obeys the ordinary rules. Unfinished check-in, or an entry Awaiting
+Player Details, holds a full event until the last one is resolved. An event
+with a Player Meeting always leaves the start to the organizer, as does a
+fixed table conflict. The organizer can start early with two or more players.
+New on-demand events release pairings automatically unless that setting is
+turned off.
+
+The event shows “On demand” and its day in place of a start time. Starting
+gives it that moment as its start date. An organizer can switch between a
+start time and on demand before play. Switching a full event starts it if its
+day has begun. Rewinding round one makes it an ordinary dated event, so it
+never restarts by itself. A badge admits to an on-demand Child Event when the
+Ticket Type's admission window overlaps the event's day.
+
+A paid On-demand Event takes a **Card Hold** at signup and charges it when
+play starts. It has no refund deadline: anyone who leaves before the start
+pays nothing. The day cannot change while cards are on hold.
+
+An On-demand Event can **keep running**, which is the default in the create
+form. When it fills, or an organizer starts it early, the next event opens for
+registration on the same day with the same settings and a numbered name
+(“Friday draft #2”). A full event waiting on check-in has already opened its
+successor. Each event in the run has its own field, board and Public Code. The
+setting carries forward, so turn it off on the event that is open, or cancel
+that event, to end the run. The end of the day also ends it. A settings change
+also applies from the open event onward. An event that keeps running cannot
+use Invite Only or an automatic waitlist. Archiving the organization, or
+ending the convention, stops new events.
+
+Once an event in a run takes no more players, its Public Code opens the
+oldest event that still does, and its page links there. A player confirmed in
+the original keeps opening the original. A Ticket Type that includes an event
+in the run includes the events after it too, so its holders enter each one
+free. Rewinding round one stops that event repeating but keeps the next one.
+_Avoid_: queue, pickup event, side event
+
+**Card Hold**:
+The authorization a player's bank places on their card when they join a paid
+On-demand Event. It takes the seat without moving money. It ends in a charge
+when play starts, or in a release when the player leaves, is removed, or the
+event is cancelled. A release is not a refund and never counts toward the
+repeat-cancellation rule.
+_Avoid_: deposit, pending payment
 
 **Registration-only Event**:
 A free, standalone event for collecting a roster. It uses tournament
