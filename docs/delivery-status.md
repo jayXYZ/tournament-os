@@ -5179,13 +5179,14 @@ The last row is an existing gap on web, and shorter outages can hit it.
 Convex drops the viewer when a refresh returns no token, and nothing
 restarts the handshake when the connection returns. Before, any refresh
 attempted offline was enough. Now the browser must also stay offline for
-Clerk's retries, about 15 seconds. Settings then offers sign-in although the Clerk session
-is live. A page load recovers. Native has its own
+Clerk's retries, about 15 seconds. Settings then offers sign-in although
+the Clerk session is live. A page load recovers. Native has its own
 [recovery](native-reconnect.md).
 
 `organizer-happy-path` and `invite-links` stopped in `createTestTournament`
 because the "Name" label now matches two controls. `organizer-happy-path`
 failed the same way on `5ca5667a`. The Clerk ticket setup before them passed.
 
-Not checked: Google OAuth, a hosted deployment, production Clerk keys,
-session tokens with the `convex` audience and sign-in on a native build.
+Not checked: Google OAuth, `/sign-up` in dark mode, a hosted deployment,
+production Clerk keys, session tokens with the `convex` audience and
+sign-in on a native build.

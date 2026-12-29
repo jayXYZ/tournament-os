@@ -79,6 +79,7 @@ beforeEach(() => {
   verdicts = []
   vi.mocked(client.setAuth).mockClear()
   vi.mocked(client.clearAuth).mockClear()
+  getToken.mockReset().mockResolvedValue('jwt')
   mocks.redirectToSignIn.mockReset()
   mocks.signOut.mockReset()
   container = document.createElement('div')
