@@ -308,6 +308,15 @@ export async function checkStates(page, open, theme, width) {
         preview.getByRole('heading', { name: 'Unranked profile records' }),
         { focused: true },
       )
+      // Favorites filtered to nobody leave only a status message to focus.
+      await open(admin + '/standings?review', 'Review standings')
+      await button('My favorites').click()
+      await page.getByRole('searchbox').fill('No such player')
+      await button('Browse ranks').click()
+      const favorites = page.getByRole('dialog', {
+        name: 'My favorites by rank',
+      })
+      await perimeter('No matching favorites', favorites.getByRole('status'))
       await open(player + '?decklists', 'Decklists')
       await button('Decklists').click()
       const lists = page

@@ -339,7 +339,7 @@ function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
                       Ranks are from the full field and may be unpublished.
                     </DialogDescription>
                   </DialogHeader>
-                  <div className="overflow-y-auto">
+                  <div className="-m-1 scroll-py-1 overflow-y-auto p-1">
                     <FavoriteRanks
                       hasPlacements={hasPlacements}
                       rows={table.getFilteredRowModel().rows}
