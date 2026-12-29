@@ -2,7 +2,13 @@ import {
   reviewAfter,
   type Catalog,
 } from "@paper-pairings/shared/decklist-coverage";
-import { useEffect, useState, useMemo } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   useConvex,
   useMutation,
@@ -17,6 +23,10 @@ import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 
 import { useAuthedQueryArgs } from "./auth-readiness";
 import { webPreview } from "./card-preview";
+import {
+  CLIENT_CLOCK_RESOLUTION_MS,
+  type SubscribeToWake,
+} from "./client-clock";
 import { useStableQuery } from "./use-stable-query";
 
 // Each app provides its own ConvexProviderWithAuth; these hooks only assume a
@@ -176,6 +186,50 @@ export function useCardCatalog(
     const { version, delayed, updatedAt } = release;
     return { version, delayed, updatedAt, cards: index.cards };
   }, [release, index]);
+}
+
+// Deadlines fall on minute boundaries. Catalog publication and expiry can
+// land between ticks. Refine the app's minute clock to that instant and use
+// the result for both the saved read and the local preview. It never runs
+// ahead of the real time, so it cannot close a submission window early.
+// The extra timer exists only in the minute that contains a boundary.
+export function useDeckClock(
+  minute: number,
+  {
+    enabled = true,
+    subscribeToWake,
+  }: { enabled?: boolean; subscribeToWake?: SubscribeToWake } = {},
+) {
+  const release = useQuery(
+    api.cardCatalog.latest,
+    enabled ? {} : "skip",
+  )?.updatedAt;
+  const boundary =
+    release === undefined
+      ? undefined
+      : [release, release + reviewAfter].find(
+          (at) => at > minute && at < minute + CLIENT_CLOCK_RESOLUTION_MS,
+        );
+  const subscribe = useCallback(
+    (refresh: () => void) => {
+      if (boundary === undefined) return () => {};
+      const remaining = boundary - Date.now();
+      if (remaining <= 0) return () => {};
+      const timer = setTimeout(refresh, remaining + 1);
+      const unsubscribe = subscribeToWake?.(refresh);
+      return () => {
+        clearTimeout(timer);
+        unsubscribe?.();
+      };
+    },
+    [boundary, subscribeToWake],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () =>
+      boundary !== undefined && Date.now() >= boundary ? boundary : minute,
+    () => minute,
+  );
 }
 
 // The server already tracks writes to the list, policy and release. Only
