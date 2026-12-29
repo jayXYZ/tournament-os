@@ -127,7 +127,8 @@ async function setup(env, organizationId, name, invite) {
     expectedRevision: 0,
     exception: "paper",
   });
-  const read = () => system.query(fixture.log, { ownerId: tournamentId });
+  const read = () =>
+    system.query(fixture.log, { ownerId: tournamentId, now: Date.now() });
   return {
     ...env,
     event,
@@ -223,7 +224,10 @@ const ranks = async (viewer, page) =>
   (await viewer.query(publicResults.getPublicStandings, page))?.standings;
 
 // The spectator and all four players see the same round-one records.
-async function checkRoundOne({ spectator, players, page, ids }, winners) {
+async function checkRoundOne(
+  { spectator, players, page, event, ids },
+  winners,
+) {
   const standings = await ranks(spectator, page);
   assert.equal(standings.roundNumber, 1);
   assert.deepEqual(
@@ -234,7 +238,19 @@ async function checkRoundOne({ spectator, players, page, ids }, winners) {
       names.map((n, i) => [n, winners.includes(ids[i]) ? [3, 1] : [0, 0]]),
     ),
   );
-  for (const p of players) assert.deepEqual(await ranks(p, page), standings);
+  const records = (rows) =>
+    rows.map((r) => [r.rank, r.name, r.matchPoints, r.matchWins]);
+  for (const [i, p] of players.entries()) {
+    assert.deepEqual(await ranks(p, page), standings);
+    // Player View reads its own endpoint.
+    const own = await p.query(player.getLatestStandings, event);
+    assert.equal(own.roundNumber, 1);
+    assert.deepEqual(records(own.rows), records(standings.rows));
+    assert.deepEqual(
+      own.rows.filter((r) => r.isMe).map((r) => r.name),
+      [names[i]],
+    );
+  }
 }
 
 // Each alert must name its own recipient's match and table.
@@ -542,6 +558,10 @@ async function publication(ctx, open) {
   assert(reminders.every((d) => d.attempts[0].handoffAt >= due));
   await expect(toast(ui.a)).toBeVisible();
   for (const p of [a, b]) assert.equal((await read(p)).alerts.reminder, true);
+  // Replay while the result is still missing, then again after the report.
+  await system.mutation(outbox.checkDeadline, { matchId });
+  await system.mutation(outbox.sweep, {});
+  assert.equal((await settled()).pushes.length, 6);
   await button(ui.a, "Report result").click();
   const dialog = ui.a.getByRole("dialog");
   for (let i = 0; i < 2; i++)
@@ -643,8 +663,11 @@ async function publication(ctx, open) {
   assert(Date.now() >= refusedAt + 10000);
   for (const { match } of old)
     await system.mutation(outbox.checkDeadline, { matchId: match._id });
-  for (const id of (await log()).pages)
-    await system.mutation(outbox.fanOut, { id });
+  const { pages } = await log();
+  assert(
+    pages.some((p) => p.consumer === "pairing_push" && p.roundId === second),
+  );
+  for (const { id } of pages) await system.mutation(outbox.fanOut, { id });
   await system.mutation(outbox.sweep, {});
   assert.equal(await system.mutation(outbox.retry, { id: oldB.id }), false);
   assert.equal((await settled()).pushes.length, 9);
@@ -676,6 +699,7 @@ async function publication(ctx, open) {
   );
   state = await settled();
   const replaced = rowsFor(state, ids, "pairing", replacement);
+  for (const p of [a, b]) assert.equal((await read(p)).alerts.reminder, false);
   checkAssigned(ctx, replaced, fresh, preferred);
   for (const d of replaced) assert.deepEqual(outcomes(d), ["accepted"]);
   assert.equal(await a.query(push.resolve, link), null);
@@ -842,6 +866,7 @@ async function rehearse(open, env) {
   const joined = await until(async () => {
     const { mail } = await env.system.query(fixture.log, {
       ownerId: organizationId,
+      now: Date.now(),
     });
     return mail.every((d) => d.state === "accepted") && mail;
   }, "staff invitations");
@@ -855,6 +880,7 @@ async function rehearse(open, env) {
   await failures(await setup(env, organizationId, "Failures", false));
   const { mail } = await env.system.query(fixture.log, {
     ownerId: organizationId,
+    now: Date.now(),
   });
   assert.deepEqual(mailed(mail), [1, 1]);
   console.log(

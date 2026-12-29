@@ -47,12 +47,21 @@ export const invitation = internalQuery({
 });
 
 export const log = internalQuery({
-  args: { ownerId: v.union(v.id("organizations"), v.id("tournaments")) },
+  args: {
+    ownerId: v.union(v.id("organizations"), v.id("tournaments")),
+    now: v.number(),
+  },
   returns: v.object({
     // Fan-out pages or deliveries due now, plus any claimed work.
     busy: v.boolean(),
     failedJobs: v.array(v.string()),
-    pages: v.array(v.id("outboxConsumers")),
+    pages: v.array(
+      v.object({
+        id: v.id("outboxConsumers"),
+        consumer: v.string(),
+        roundId: v.optional(v.string()),
+      }),
+    ),
     mail: v.array(v.object({ state: v.string(), handoffs: v.number() })),
     pushes: v.array(
       v.object({
@@ -78,8 +87,7 @@ export const log = internalQuery({
       }),
     ),
   }),
-  handler: async (ctx, { ownerId }) => {
-    const now = Date.now();
+  handler: async (ctx, { ownerId, now }) => {
     const rows = await ctx.db
       .query("deliveries")
       .withIndex("by_ownerId", (q) => q.eq("ownerId", ownerId))
@@ -135,7 +143,18 @@ export const log = internalQuery({
       failedJobs: jobs
         .filter((j) => j.state.kind === "failed")
         .map((j) => j.name),
-      pages: pages.filter((p) => p.ownerId === ownerId).map((p) => p._id),
+      pages: await Promise.all(
+        pages
+          .filter((p) => p.ownerId === ownerId)
+          .map(async ({ _id, consumer, eventId }) => {
+            const fact = (await ctx.db.get(eventId))?.fact;
+            return {
+              id: _id,
+              consumer,
+              roundId: fact && "roundId" in fact ? fact.roundId : undefined,
+            };
+          }),
+      ),
       mail,
       pushes,
     };
