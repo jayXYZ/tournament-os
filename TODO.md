@@ -499,6 +499,8 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
 - [ ] Keep multiplayer Commander and team competition as separate proposals.
       A Commander proposal needs pod sizes, byes, seat-sensitive scoring,
       multiplayer reporting, advancement and finals before implementation.
+      The [team proposal](docs/plans/features/team-competition.md) recommends
+      three-player Team Sealed first and awaits organizer decisions.
 - [ ] Scope advanced convention operations independently (§4).
 
 Keep the [current correction and rewind rules](#1-result-and-adjudication-foundation)
