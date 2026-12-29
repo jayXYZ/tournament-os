@@ -10,9 +10,11 @@ approval** under **Badge approval**. You can change it until the convention
 is completed or cancelled.
 
 - Turning it on affects new badges only. Confirmed badges stay confirmed, and
-  a player already in Checkout can finish paying.
+  a player already in Checkout can finish paying unless you waitlist, reject
+  or remove them first.
 - Turning it off admits new players directly. Requests, waitlisted badges and
-  rejections already on file still need a decision.
+  rejections already on file still need a decision. An approved badge that is
+  not paid yet can still be paid for or removed.
 
 ## Review requests
 
@@ -29,7 +31,8 @@ organization can decide.
 
 Rejecting refunds every badge payment the player still has with the
 convention, including one kept from an earlier badge they cancelled after the
-refund deadline.
+refund deadline. A payment the player has disputed with their bank is not
+refunded here.
 
 A rejected player cannot request another badge until an organizer approves
 them. Rejecting a cancelled badge bars that player in the same way. Removing
@@ -54,7 +57,8 @@ While the convention or ticket is sold out, new requests are refused and
 **Approve badge** is unavailable. You can still waitlist or reject requests.
 
 The waitlist is manual. When a place opens, nobody is promoted until you
-approve someone. Tournaments' automatic waitlist does not apply to badges.
+approve someone. The list's order is not a queue position. Tournaments'
+automatic waitlist does not apply to badges.
 
 ## Keep ticket sales open
 
