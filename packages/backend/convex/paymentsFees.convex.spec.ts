@@ -8,6 +8,7 @@ import {
   organizerIdentity,
   playerIdentity,
   rawSeed,
+  registrationOf,
   seedOrganizer,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
@@ -247,7 +248,7 @@ test("entry and badge fees use frozen estimates, remain private and never repric
   ] as const) {
     if (item === pass) await role("admin");
     const { order } = item;
-    const registration = await t.run((ctx) => ctx.db.get(order.registrationId));
+    const registration = await registrationOf(t, order);
     const response = charge(order, delta);
     retrieve.mockResolvedValueOnce(response);
     await expect(item.check()).resolves.toBe("recorded");
@@ -269,9 +270,7 @@ test("entry and badge fees use frozen estimates, remain private and never repric
         checkedAt: expect.any(Number),
       },
     });
-    expect(await t.run((ctx) => ctx.db.get(order.registrationId))).toEqual(
-      registration,
-    );
+    expect(await registrationOf(t, order)).toEqual(registration);
     vi.advanceTimersByTime(1);
     await expect(item.check()).resolves.toBe("recorded");
     expect(await item.read()).toEqual(saved);

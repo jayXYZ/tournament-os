@@ -13,6 +13,7 @@ import {
   paymentReturnForPlayer,
   rawSeed,
   reviewOrganizerDrop,
+  registrationOf,
   seedOrganizer,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
@@ -528,9 +529,7 @@ test("capacity race: the losing payment is auto-refunded in full", async ({
   ).toBe(2);
   const loserOrder = await latestOrderFor(t, tournamentId, 3);
   expect(loserOrder.status).toBe("paid");
-  const loserRegistration = await t.run(
-    async (ctx) => (await ctx.db.get(loserOrder.registrationId))!,
-  );
+  const loserRegistration = await registrationOf(t, loserOrder);
   expect(loserRegistration.entryStatus).toBe("cancelled");
   const loser = t.withIdentity(playerIdentity(3));
   expect(await paymentReturnForPlayer(loser, { tournamentId })).toMatchObject({
@@ -628,9 +627,7 @@ test("concurrent checkouts: the newest attempt's attach wins and the stale one i
   await completePayment(t, order, "race");
   order = await latestOrderFor(t, tournamentId, 1);
   expect(order.status).toBe("paid");
-  const registration = await t.run(
-    async (ctx) => (await ctx.db.get(order.registrationId))!,
-  );
+  const registration = await registrationOf(t, order);
   expect(registration.entryStatus).toBe("confirmed");
 });
 
@@ -665,9 +662,7 @@ test("a paid session the order no longer owns is refunded, never silently discar
   order = await latestOrderFor(t, tournamentId, 1);
   expect(order.status).toBe("paid");
   expect(order.stripeChargeId).toBe("ch_kept");
-  const registration = await t.run(
-    async (ctx) => (await ctx.db.get(order.registrationId))!,
-  );
+  const registration = await registrationOf(t, order);
   expect(registration.entryStatus).toBe("confirmed");
   expect(
     (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
@@ -983,9 +978,7 @@ test("a superseded session's expiry event cannot cancel the replacement checkout
   });
   let order = await latestOrderFor(t, tournamentId, 1);
   expect(order.status).toBe("requires_payment");
-  let registration = await t.run(
-    async (ctx) => (await ctx.db.get(order.registrationId))!,
-  );
+  let registration = await registrationOf(t, order);
   expect(registration.entryStatus).toBe("pending");
 
   // The replacement attaches and its payment seats normally.
@@ -1000,9 +993,7 @@ test("a superseded session's expiry event cannot cancel the replacement checkout
   expect(attached).toBe(true);
   order = await latestOrderFor(t, tournamentId, 1);
   await completePayment(t, order, "supersede");
-  registration = await t.run(
-    async (ctx) => (await ctx.db.get(order.registrationId))!,
-  );
+  registration = await registrationOf(t, order);
   expect(registration.entryStatus).toBe("confirmed");
 });
 
@@ -1059,16 +1050,12 @@ test("a late payment on a closed order refunds without cancelling the newer regi
     amountCents: 2194,
     status: "pending",
   });
-  let registration = await t.run(
-    async (ctx) => (await ctx.db.get(newOrder.registrationId))!,
-  );
+  let registration = await registrationOf(t, newOrder);
   expect(registration.entryStatus).toBe("pending");
 
   // The retry's own payment still seats the player.
   await completePayment(t, newOrder, "retry");
-  registration = await t.run(
-    async (ctx) => (await ctx.db.get(newOrder.registrationId))!,
-  );
+  registration = await registrationOf(t, newOrder);
   expect(registration.entryStatus).toBe("confirmed");
 });
 
@@ -1111,9 +1098,7 @@ test("a private paid event admits a first-time payer through its invite code", a
   expect(url).toMatch(/^https:\/\/checkout\.stripe\.test\//);
   const order = await latestOrderFor(t, tournamentId, 1);
   await completePayment(t, order, "invited");
-  const registration = await t.run(
-    async (ctx) => (await ctx.db.get(order.registrationId))!,
-  );
+  const registration = await registrationOf(t, order);
   expect(registration.entryStatus).toBe("confirmed");
 });
 
@@ -1136,9 +1121,7 @@ test("session expiry closes a direct registration; a fresh checkout starts over"
 
   order = await latestOrderFor(t, tournamentId, 1);
   expect(order.status).toBe("expired");
-  const registration = await t.run(
-    async (ctx) => (await ctx.db.get(order.registrationId))!,
-  );
+  const registration = await registrationOf(t, order);
   expect(registration.entryStatus).toBe("cancelled");
 
   // Starting over mints a fresh order on the reused registration row.
@@ -1852,9 +1835,7 @@ test("an enrolled seat over a cancelled checkout reads as owing nothing", async 
   await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const cancelled = await latestOrderFor(t, tournamentId, 1);
   expect(cancelled.status).toBe("canceled");
-  const cancelledRow = await t.run(
-    async (ctx) => (await ctx.db.get(cancelled.registrationId))!,
-  );
+  const cancelledRow = await registrationOf(t, cancelled);
   // A cancelled entry's lapsed order is honestly "Unpaid".
   expect(cancelledRow).toMatchObject({
     entryStatus: "cancelled",

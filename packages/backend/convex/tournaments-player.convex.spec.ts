@@ -1164,7 +1164,7 @@ test("a cut's elimination batch reaches standings through one index range", asyn
           if (property === "query" && args[0] === "roundStandings") {
             counts.standingsRanges += 1;
           }
-          if (property === "patch" && standingIds.has(args[0] as string)) {
+          if (property === "patch" && standingIds.has(args[1] as string)) {
             counts.standingsPatches += 1;
           }
           return (value as (...inner: unknown[]) => unknown).apply(

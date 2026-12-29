@@ -189,7 +189,7 @@ export async function moveDisqualifiedToStandingsTail(
   for (const phase of await phasesInOrder(ctx, tournamentId)) {
     const rounds = await ctx.db
       .query("tournamentRounds")
-      .withIndex("by_tournamentPhaseId", (q) =>
+      .withIndex("by_tournamentPhaseId_and_roundNumber", (q) =>
         q.eq("tournamentPhaseId", phase._id),
       )
       .take(MAX_ROUNDS);

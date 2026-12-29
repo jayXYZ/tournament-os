@@ -228,7 +228,7 @@ async function latestOrder(
     ] as const) {
       const page = await ctx.db
         .query("paymentOrders")
-        .withIndex("by_tournamentId_and_status", (q) =>
+        .withIndex("by_tournamentId_and_status_and_offerGeneration", (q) =>
           q.eq("tournamentId", tournamentId).eq("status", status),
         )
         .take(16);

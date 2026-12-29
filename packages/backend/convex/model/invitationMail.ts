@@ -147,9 +147,15 @@ export async function invitationFor(
   eventId: Id<"domainEvents">,
 ) {
   const event = await ctx.db.get("domainEvents", eventId);
-  return event?.fact.kind === "invitation_requested"
-    ? ctx.db.get(event.fact.invitationId)
-    : null;
+  if (event?.fact.kind !== "invitation_requested") return null;
+  const { invitationId } = event.fact;
+  const personal = ctx.db.normalizeId("personalInvitations", invitationId);
+  return personal
+    ? await ctx.db.get("personalInvitations", personal)
+    : await ctx.db.get(
+        "organizationInvitations",
+        invitationId as Id<"organizationInvitations">,
+      );
 }
 
 export async function checkMail(

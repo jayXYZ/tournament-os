@@ -7,8 +7,9 @@ import type { FunctionArgs } from "convex/server";
 import { requiredGameWins } from "@paper-pairings/shared/match-structure";
 
 import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
+import { registrationForOrder } from "./model/paidEvents";
 import { nextUserPublicCode } from "./model/users";
 import { PUBLIC_CODE_LENGTH } from "./model/publicCodes";
 import type schema from "./schema";
@@ -555,6 +556,19 @@ type PaymentEvent =
   | { tournamentId: Id<"tournaments"> }
   | { conventionId: Id<"conventions"> };
 
+// The entry an order or refund pays for, from whichever table its owner names.
+export async function registrationOf(
+  t: TestConvex<typeof schema>,
+  row: Pick<
+    Doc<"paymentOrders">,
+    "tournamentId" | "conventionId" | "registrationId"
+  >,
+) {
+  const entry = await t.run((ctx) => registrationForOrder(ctx, row));
+  if (!entry) throw new Error("Registration missing for the money row");
+  return entry.registration;
+}
+
 // Read the return page as the payer, including the public event lookup.
 // A stored order alone doesn't prove that the page can display it.
 export async function paymentReturnForPlayer(
@@ -563,7 +577,10 @@ export async function paymentReturnForPlayer(
 ) {
   const id = "tournamentId" in event ? event.tournamentId : event.conventionId;
   const publicCode = await player.run(
-    async (ctx) => (await ctx.db.get(id))!.publicCode,
+    async (ctx) =>
+      ("tournamentId" in event
+        ? await ctx.db.get("tournaments", event.tournamentId)
+        : await ctx.db.get("conventions", event.conventionId))!.publicCode,
   );
   const now = Date.now();
   if ("tournamentId" in event) {

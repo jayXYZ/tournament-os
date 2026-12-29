@@ -104,6 +104,8 @@ async function field(
       })),
     );
     // The optional browser rehearsal replays only these synthetic projections.
+    // A flag for the Node test process, not a deployment variable.
+    // eslint-disable-next-line @convex-dev/no-process-env
     const dir = process.env.F2_REHEARSAL_DIR;
     if (dir)
       writeFileSync(

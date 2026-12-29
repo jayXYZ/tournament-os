@@ -9,6 +9,7 @@ import {
 } from "./conventions";
 import { userError } from "./errors";
 import { recordFact } from "./outbox";
+import { parseMoneyRowEntry } from "./paidEventOwner";
 import { setRegistrationState } from "./participation";
 import {
   createEntryOrder,
@@ -230,7 +231,11 @@ export async function expireOffer(ctx: MutationCtx, id: Id<"paymentOrders">) {
     !isOpenOrderStatus(order.status)
   )
     return;
-  const row = await ctx.db.get(order.registrationId);
+  const entry = parseMoneyRowEntry(order);
+  const row =
+    entry.kind === "tournament"
+      ? await ctx.db.get("tournamentRegistrations", entry.registrationId)
+      : null;
   await patchOrder(ctx, order, { status: "expired", updatedAt: Date.now() });
   if (order.stripeCheckoutSessionId)
     await ctx.scheduler.runAfter(
@@ -238,12 +243,7 @@ export async function expireOffer(ctx: MutationCtx, id: Id<"paymentOrders">) {
       internal.payments.checkout.expireAbandonedSession,
       { sessionId: order.stripeCheckoutSessionId },
     );
-  if (
-    row &&
-    "tournamentId" in row &&
-    row.entryStatus === "pending" &&
-    !row.awaitingReview
-  ) {
+  if (row && row.entryStatus === "pending" && !row.awaitingReview) {
     await setRegistrationState(ctx, row._id, {
       entryStatus: "cancelled",
       cancellationFact: "checkout_closed",

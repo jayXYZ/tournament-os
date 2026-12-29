@@ -20,7 +20,7 @@ export const wipeAll = internalMutation({
           break;
         }
         for (const row of rows) {
-          await ctx.db.delete(row._id);
+          await ctx.db.delete(table, row._id);
           deleted += 1;
         }
       }

@@ -261,7 +261,7 @@ async function acceptPendingInvitations(
   for (const invitation of pending) {
     const existing = await ctx.db
       .query("organizationMemberships")
-      .withIndex("by_organizationId_and_userId", (q) =>
+      .withIndex("by_organizationId_and_userId_and_status", (q) =>
         q
           .eq("organizationId", invitation.organizationId)
           .eq("userId", args.userId),

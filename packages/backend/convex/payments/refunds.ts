@@ -362,13 +362,13 @@ export const cancelEventPaymentsSweep = internalMutation({
       if (remainingCents <= 0) {
         continue;
       }
-      const registration = await ctx.db.get(order.registrationId);
-      if (!registration) {
+      const entry = await registrationForOrder(ctx, order);
+      if (!entry) {
         continue;
       }
       await queueRefund(ctx, {
         order,
-        registration,
+        registration: entry.registration,
         kind: "full",
         reason: cancelReason,
         absorbedFeeCents: 0,
@@ -573,11 +573,11 @@ async function logRefundAudit(
   refund: Doc<"paymentRefunds">,
   event: PaidEntryAuditEvent,
 ) {
-  const registration = await ctx.db.get(refund.registrationId);
-  if (registration) {
+  const entry = await registrationForOrder(ctx, refund);
+  if (entry) {
     await logEntryPaymentAudit(ctx, {
       owner: refund,
-      registration,
+      registration: entry.registration,
       actorRole: "system",
       event,
     });

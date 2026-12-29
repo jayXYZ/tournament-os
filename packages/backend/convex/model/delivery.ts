@@ -507,7 +507,10 @@ async function pumpChannel(ctx: MutationCtx, channel: Delivery["channel"]) {
       });
       continue;
     }
-    const owner = await ctx.db.get(d.ownerId);
+    const tournamentId = ctx.db.normalizeId("tournaments", d.ownerId);
+    const owner = tournamentId
+      ? await ctx.db.get("tournaments", tournamentId)
+      : await ctx.db.get("organizations", d.ownerId as Id<"organizations">);
     if (!owner || ("pendingCleanup" in owner && owner.pendingCleanup)) {
       skipped = true;
       await ctx.db.patch("deliveries", d._id, {

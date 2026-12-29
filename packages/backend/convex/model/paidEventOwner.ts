@@ -105,7 +105,7 @@ export function ownerOrdersQuery(
   return owner.kind === "tournament"
     ? ctx.db
         .query("paymentOrders")
-        .withIndex("by_tournamentId_and_status", (q) => {
+        .withIndex("by_tournamentId_and_status_and_offerGeneration", (q) => {
           const byOwner = q.eq("tournamentId", owner.tournamentId);
           return status === undefined ? byOwner : byOwner.eq("status", status);
         })

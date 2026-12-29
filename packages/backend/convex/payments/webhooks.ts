@@ -93,13 +93,13 @@ async function refundStrayCharge(
   if (existing) {
     return;
   }
-  const registration = await ctx.db.get(order.registrationId);
-  if (!registration) {
+  const entry = await registrationForOrder(ctx, order);
+  if (!entry) {
     return;
   }
   await queueRefund(ctx, {
     order,
-    registration,
+    registration: entry.registration,
     kind: "full",
     reason: "seat_unavailable",
     absorbedFeeCents: 0,

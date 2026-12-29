@@ -1672,7 +1672,9 @@ test("seedTestPlayers fills only remaining active registration seats", async () 
     return (
       await ctx.db
         .query("testTournamentPlayers")
-        .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+        .withIndex("by_tournamentId_and_playerNumber", (q) =>
+          q.eq("tournamentId", tournamentId),
+        )
         .collect()
     ).length;
   });
@@ -5712,7 +5714,9 @@ test("test tournaments seed players, generate Swiss rounds, and complete", async
   await t.run(async (ctx) => {
     const testPlayers = await ctx.db
       .query("testTournamentPlayers")
-      .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+      .withIndex("by_tournamentId_and_playerNumber", (q) =>
+        q.eq("tournamentId", tournamentId),
+      )
       .collect();
     expect(testPlayers.length).toBeGreaterThan(0);
     for (const testPlayer of testPlayers) {

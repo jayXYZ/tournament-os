@@ -112,7 +112,9 @@ export const purge = internalMutation({
       .query("notificationOverrides")
       .withIndex("by_userId_and_ownerId", (q) => q.eq("userId", userId))
       .take(128);
-    for (const row of [...devices, ...overrides]) await ctx.db.delete(row._id);
+    for (const row of devices) await ctx.db.delete("pushDevices", row._id);
+    for (const row of overrides)
+      await ctx.db.delete("notificationOverrides", row._id);
     if (overrides.length === 128)
       await ctx.scheduler.runAfter(0, internal.push.purge, { userId });
   },

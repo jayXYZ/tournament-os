@@ -6,6 +6,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import {
   cancelRegistrationAsPlayer,
   organizerIdentity,
+  registrationOf,
   seedOrganizer,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
@@ -194,7 +195,7 @@ async function latestOrder(
     ] as const) {
       const page = await ctx.db
         .query("paymentOrders")
-        .withIndex("by_tournamentId_and_status", (q) =>
+        .withIndex("by_tournamentId_and_status_and_offerGeneration", (q) =>
           q.eq("tournamentId", tournamentId).eq("status", status),
         )
         .take(16);
@@ -443,10 +444,7 @@ test.each(["failure", "success", "withdrawal", "failure before retry"])(
       await send("async_payment_failed", "evt_repeat");
       await send("completed", "evt_unpaid_late");
       expect(await latestOrder(t, tournamentId)).toEqual(replacement);
-      expect(
-        (await t.run((ctx) => ctx.db.get(original.registrationId)))
-          ?.entryStatus,
-      ).toBe("pending");
+      expect((await registrationOf(t, original)).entryStatus).toBe("pending");
       return;
     }
     if (outcome === "withdrawal") {
@@ -457,11 +455,9 @@ test.each(["failure", "success", "withdrawal", "failure before retry"])(
     await send("async_payment_succeeded", "evt_paid");
     await send("async_payment_failed", "evt_after_success");
     await send("completed", "evt_unpaid_late");
-    const registration = await t.run((ctx) =>
-      ctx.db.get(original.registrationId),
-    );
+    const registration = await registrationOf(t, original);
     if (outcome === "withdrawal") {
-      expect(registration?.entryStatus).toBe("cancelled");
+      expect(registration.entryStatus).toBe("cancelled");
       expect(
         await t.run((ctx) => ctx.db.query("paymentRefunds").unique()),
       ).toMatchObject({
@@ -469,7 +465,7 @@ test.each(["failure", "success", "withdrawal", "failure before retry"])(
         amountCents: FULL_REFUND_CENTS,
       });
     } else {
-      expect(registration?.entryStatus).toBe("confirmed");
+      expect(registration.entryStatus).toBe("confirmed");
       expect(await read()).toMatchObject({
         status: "paid",
         stripeChargeId: "ch_delayed",

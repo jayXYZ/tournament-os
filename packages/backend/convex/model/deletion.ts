@@ -36,10 +36,11 @@ function newDeletionPass(): DeletionPass {
 
 // Deletes one fetched page of rows under the pass's budget. False means the
 // budget ran out mid-page and the caller should stop the pass.
-async function drainPage(
+async function drainPage<Table extends TableNames>(
   ctx: MutationCtx,
   pass: DeletionPass,
-  rows: Array<{ _id: Id<TableNames> }>,
+  table: Table,
+  rows: Array<{ _id: Id<Table> }>,
   pageSize: number,
 ): Promise<boolean> {
   pass.sawFullPage ||= rows.length === pageSize;
@@ -47,7 +48,7 @@ async function drainPage(
     if (pass.budget < 1) {
       return false;
     }
-    await ctx.db.delete(row._id);
+    await ctx.db.delete(table, row._id);
     pass.budget -= 1;
   }
   return true;
@@ -64,11 +65,11 @@ async function drainPaidEventMoneyRows(
   owner: MoneyRowOwner,
 ): Promise<boolean> {
   const paymentOrders = await ownerOrdersQuery(ctx, owner).take(512);
-  if (!(await drainPage(ctx, pass, paymentOrders, 512))) {
+  if (!(await drainPage(ctx, pass, "paymentOrders", paymentOrders, 512))) {
     return false;
   }
   const paymentRefunds = await ownerRefundsQuery(ctx, owner).take(512);
-  if (!(await drainPage(ctx, pass, paymentRefunds, 512))) {
+  if (!(await drainPage(ctx, pass, "paymentRefunds", paymentRefunds, 512))) {
     return false;
   }
 
@@ -121,7 +122,10 @@ async function drainOutbox(
         .query(table)
         .withIndex("by_ownerId", (q) => q.eq("ownerId", tournamentId))
         .take(pass.budget);
-      if (!(await drainPage(ctx, pass, rows, pass.budget)) || !pass.budget)
+      if (
+        !(await drainPage(ctx, pass, table, rows, pass.budget)) ||
+        !pass.budget
+      )
         return false;
     }
   }
@@ -129,13 +133,25 @@ async function drainOutbox(
     .query("notificationOverrides")
     .withIndex("by_ownerId", (q) => q.eq("ownerId", ownerId))
     .take(pass.budget);
-  if (!(await drainPage(ctx, pass, overrides, pass.budget)) || !pass.budget)
+  if (
+    !(await drainPage(
+      ctx,
+      pass,
+      "notificationOverrides",
+      overrides,
+      pass.budget,
+    )) ||
+    !pass.budget
+  )
     return false;
   const events = await ctx.db
     .query("domainEvents")
     .withIndex("by_ownerId", (q) => q.eq("ownerId", ownerId))
     .take(pass.budget);
-  return (await drainPage(ctx, pass, events, pass.budget)) && pass.budget > 0;
+  return (
+    (await drainPage(ctx, pass, "domainEvents", events, pass.budget)) &&
+    pass.budget > 0
+  );
 }
 
 // No staff enrollment can succeed after cancellation or closure. Remove
@@ -172,7 +188,10 @@ export async function deleteTournamentOperationalDataBatch(
     .query("registrationAnswers")
     .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
     .take(256);
-  if (!(await drainPage(ctx, pass, answers, 256)) || answers.length === 256)
+  if (
+    !(await drainPage(ctx, pass, "registrationAnswers", answers, 256)) ||
+    answers.length === 256
+  )
     return false;
   pass.budget -= await expireStaff(ctx, tournamentId);
   const purged = await purgeConductBatch(ctx, tournamentId);
@@ -181,14 +200,16 @@ export async function deleteTournamentOperationalDataBatch(
 
   const phases = await ctx.db
     .query("tournamentPhases")
-    .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+    .withIndex("by_tournamentId_and_phaseOrder", (q) =>
+      q.eq("tournamentId", tournamentId),
+    )
     .take(MAX_TOURNAMENT_PHASES);
   pass.sawFullPage ||= phases.length === MAX_TOURNAMENT_PHASES;
 
   for (const phase of phases) {
     const rounds = await ctx.db
       .query("tournamentRounds")
-      .withIndex("by_tournamentPhaseId", (q) =>
+      .withIndex("by_tournamentPhaseId_and_roundNumber", (q) =>
         q.eq("tournamentPhaseId", phase._id),
       )
       .take(128);
@@ -231,7 +252,7 @@ export async function deleteTournamentOperationalDataBatch(
           q.eq("tournamentRoundId", round._id),
         )
         .take(512);
-      if (!(await drainPage(ctx, pass, standings, 512))) {
+      if (!(await drainPage(ctx, pass, "roundStandings", standings, 512))) {
         return false;
       }
       if (pass.budget < 1) {
@@ -246,7 +267,7 @@ export async function deleteTournamentOperationalDataBatch(
         q.eq("tournamentPhaseId", phase._id),
       )
       .take(512);
-    if (!(await drainPage(ctx, pass, seats, 512))) {
+    if (!(await drainPage(ctx, pass, "playerMeetingSeats", seats, 512))) {
       return false;
     }
     if (pass.budget < 1) {
@@ -262,7 +283,16 @@ export async function deleteTournamentOperationalDataBatch(
     .query("tournamentDecklistOriginals")
     .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
     .take(8);
-  if (!(await drainPage(ctx, pass, originals, 8)) || originals.length === 8) {
+  if (
+    !(await drainPage(
+      ctx,
+      pass,
+      "tournamentDecklistOriginals",
+      originals,
+      8,
+    )) ||
+    originals.length === 8
+  ) {
     return false;
   }
 
@@ -270,7 +300,10 @@ export async function deleteTournamentOperationalDataBatch(
     .query("tournamentDecklists")
     .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
     .take(8);
-  if (!(await drainPage(ctx, pass, decklists, 8)) || decklists.length === 8) {
+  if (
+    !(await drainPage(ctx, pass, "tournamentDecklists", decklists, 8)) ||
+    decklists.length === 8
+  ) {
     return false;
   }
 
@@ -292,13 +325,17 @@ export async function deleteTournamentOperationalDataBatch(
       q.eq("tournamentId", tournamentId),
     )
     .take(512);
-  if (!(await drainPage(ctx, pass, registrations, 512))) {
+  if (
+    !(await drainPage(ctx, pass, "tournamentRegistrations", registrations, 512))
+  ) {
     return false;
   }
 
   const testPlayers = await ctx.db
     .query("testTournamentPlayers")
-    .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+    .withIndex("by_tournamentId_and_playerNumber", (q) =>
+      q.eq("tournamentId", tournamentId),
+    )
     .take(512);
   pass.sawFullPage ||= testPlayers.length === 512;
   for (const testPlayer of testPlayers) {
@@ -316,7 +353,9 @@ export async function deleteTournamentOperationalDataBatch(
     .query("tournamentAuditEvents")
     .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
     .take(512);
-  if (!(await drainPage(ctx, pass, auditEvents, 512))) {
+  if (
+    !(await drainPage(ctx, pass, "tournamentAuditEvents", auditEvents, 512))
+  ) {
     return false;
   }
 
@@ -324,7 +363,7 @@ export async function deleteTournamentOperationalDataBatch(
     .query("tournamentTestConfigs")
     .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
     .take(16);
-  if (!(await drainPage(ctx, pass, configs, 16))) {
+  if (!(await drainPage(ctx, pass, "tournamentTestConfigs", configs, 16))) {
     return false;
   }
 
@@ -334,7 +373,7 @@ export async function deleteTournamentOperationalDataBatch(
     .query("tournamentInvites")
     .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
     .take(16);
-  if (!(await drainPage(ctx, pass, invites, 16))) {
+  if (!(await drainPage(ctx, pass, "tournamentInvites", invites, 16))) {
     return false;
   }
 
@@ -391,7 +430,7 @@ export async function deleteConventionOperationalDataBatch(
       q.eq("conventionId", conventionId),
     )
     .take(512);
-  if (!(await drainPage(ctx, pass, badges, 512))) {
+  if (!(await drainPage(ctx, pass, "conventionRegistrations", badges, 512))) {
     return false;
   }
 
@@ -404,7 +443,13 @@ export async function deleteConventionOperationalDataBatch(
     )
     .take(MAX_TICKET_TYPES_PER_CONVENTION);
   if (
-    !(await drainPage(ctx, pass, ticketTypes, MAX_TICKET_TYPES_PER_CONVENTION))
+    !(await drainPage(
+      ctx,
+      pass,
+      "conventionTicketTypes",
+      ticketTypes,
+      MAX_TICKET_TYPES_PER_CONVENTION,
+    ))
   ) {
     return false;
   }
@@ -413,7 +458,9 @@ export async function deleteConventionOperationalDataBatch(
     .query("conventionAuditEvents")
     .withIndex("by_conventionId", (q) => q.eq("conventionId", conventionId))
     .take(512);
-  if (!(await drainPage(ctx, pass, auditEvents, 512))) {
+  if (
+    !(await drainPage(ctx, pass, "conventionAuditEvents", auditEvents, 512))
+  ) {
     return false;
   }
 

@@ -11,6 +11,7 @@ import {
   playerIdentity,
   rawSeed,
   refundFeesFirst,
+  registrationOf,
   seedOrganizer,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
@@ -284,9 +285,7 @@ test.each(["failure", "success"])(
       await completePayment(t, replacement, "retry");
     }
     expect((await read()).status).toBe("paid");
-    expect(
-      (await t.run((ctx) => ctx.db.get(original.registrationId)))?.entryStatus,
-    ).toBe("confirmed");
+    expect((await registrationOf(t, original)).entryStatus).toBe("confirmed");
   },
 );
 
@@ -645,10 +644,7 @@ test("cancelling the convention makes every badge holder whole", async () => {
     (await t.run(async (ctx) => ctx.db.get("paymentOrders", openOrder._id)))
       ?.status,
   ).toBe("canceled");
-  expect(
-    (await t.run(async (ctx) => ctx.db.get(openOrder.registrationId)))
-      ?.entryStatus,
-  ).toBe("cancelled");
+  expect((await registrationOf(t, openOrder)).entryStatus).toBe("cancelled");
 
   expect(gatewayState.refunds).toHaveLength(2);
   const refunds = await t.run(async (ctx) =>
@@ -794,7 +790,7 @@ test("a child event's entry payout and the parent's badge payout settle independ
     (
       await ctx.db
         .query("paymentOrders")
-        .withIndex("by_tournamentId_and_status", (q) =>
+        .withIndex("by_tournamentId_and_status_and_offerGeneration", (q) =>
           q.eq("tournamentId", tournamentId).eq("status", "awaiting_payment"),
         )
         .take(1)

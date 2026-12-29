@@ -228,7 +228,7 @@ test("Stripe E2E refuses a creator who lost permission to manage payments", asyn
   await t.run(async (ctx) => {
     const membership = await ctx.db
       .query("organizationMemberships")
-      .withIndex("by_organizationId_and_userId", (q) =>
+      .withIndex("by_organizationId_and_userId_and_status", (q) =>
         q.eq("organizationId", organizationId).eq("userId", userId),
       )
       .unique();

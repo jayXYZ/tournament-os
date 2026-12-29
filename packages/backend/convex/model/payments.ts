@@ -613,7 +613,10 @@ export async function syncOrganizationPaymentHold(
 ) {
   const eventId =
     owner.kind === "tournament" ? owner.tournamentId : owner.conventionId;
-  const event = await ctx.db.get(eventId);
+  const event =
+    owner.kind === "tournament"
+      ? await ctx.db.get("tournaments", owner.tournamentId)
+      : await ctx.db.get("conventions", owner.conventionId);
   if (
     !event ||
     (event.lifecycle !== "completed" && event.lifecycle !== "cancelled")
@@ -676,7 +679,11 @@ export async function refundsNeedingAttentionPage(
   const { page, ...cursors } = await rows.paginate(paginationOpts);
   const refunds = [];
   for (const refund of page) {
-    const registration = await ctx.db.get(refund.registrationId);
+    const entry = parseMoneyRowEntry(refund);
+    const registration =
+      entry.kind === "tournament"
+        ? await ctx.db.get("tournamentRegistrations", entry.registrationId)
+        : await ctx.db.get("conventionRegistrations", entry.registrationId);
     refunds.push({
       refundId: refund._id,
       status,
@@ -739,7 +746,7 @@ export async function requireEntryFeeEditable(
 ) {
   const order = await ctx.db
     .query("paymentOrders")
-    .withIndex("by_tournamentId_and_status", (q) =>
+    .withIndex("by_tournamentId_and_status_and_offerGeneration", (q) =>
       q.eq("tournamentId", tournament._id),
     )
     .first();

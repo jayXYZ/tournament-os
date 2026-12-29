@@ -243,7 +243,7 @@ async function payAsPlayer(
   const order = await t.run(async (ctx) => {
     const orders = await ctx.db
       .query("paymentOrders")
-      .withIndex("by_tournamentId_and_status", (q) =>
+      .withIndex("by_tournamentId_and_status_and_offerGeneration", (q) =>
         q.eq("tournamentId", tournamentId).eq("status", "awaiting_payment"),
       )
       .take(16);
