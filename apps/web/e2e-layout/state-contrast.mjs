@@ -55,6 +55,26 @@ export async function checkStates(page, open, theme, width) {
     return result
   }
 
+  // Tab through the controls in a scroller and back. Measure each where the
+  // keyboard leaves it, because focusing it directly can scroll further.
+  async function traverse(label, items, options) {
+    const count = await items.count()
+    assert(count > 1, label)
+    await items.first().focus()
+    const back = [...Array(count - 1).keys()].reverse()
+    for (const [key, order] of [
+      ['Tab', [...Array(count).keys()].slice(1)],
+      ['Shift+Tab', back],
+    ])
+      for (const n of order) {
+        await page.keyboard.press(key)
+        await perimeter(`${label} ${n + 1} ${key}`, items.nth(n), {
+          ...options,
+          focused: true,
+        })
+      }
+  }
+
   // Pointer states change filters and translucent fills under the label.
   async function pointer(label, control, text = control, options) {
     await page.mouse.move(0, 0)
@@ -245,6 +265,29 @@ export async function checkStates(page, open, theme, width) {
         )
       }
     },
+    // These scroll sideways on narrow screens.
+    async 'Keyboard scrolling'() {
+      await open(admin + '/standings?review', 'Review standings')
+      await traverse(
+        'Section tab',
+        page
+          .getByRole('navigation', { name: 'Tournament sections' })
+          .locator('a[data-active]'),
+        { hide: '[data-slot=round-timer-rail]' },
+      )
+      await traverse(
+        'Sort header',
+        page.getByRole('columnheader').getByRole('button'),
+      )
+      await open(admin + '?late', 'QR code')
+      await traverse(
+        'Late round',
+        page
+          .getByRole('navigation', { name: 'Tournament timeline' })
+          .getByRole('link'),
+        { tooltip: true, hide: 'li > [aria-hidden]' },
+      )
+    },
     // These lists scroll inside their dialogs, which clip anything outside.
     async 'Dialog lists'() {
       await open(admin + '/standings?review', 'Review standings')
@@ -285,8 +328,9 @@ export async function checkStates(page, open, theme, width) {
       await page.getByText('Missing decklists').click()
       // Tab scrolls each button just into view. Measure it where it lands.
       const missing = page.locator('details').getByRole('button')
+      assert.equal(await missing.count(), 24)
       await page.locator('summary').focus()
-      for (let n = 0; n < (await missing.count()); n++) {
+      for (let n = 0; n < 24; n++) {
         await page.keyboard.press('Tab')
         await perimeter(`Missing decklist button ${n + 1}`, missing.nth(n), {
           focused: true,

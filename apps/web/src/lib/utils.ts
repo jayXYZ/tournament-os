@@ -1,6 +1,7 @@
 import { clsx } from 'clsx'
 import { extendTailwindMerge } from 'tailwind-merge'
 import type { ClassValue } from 'clsx'
+import type { FocusEvent } from 'react'
 
 /**
  * tailwind-merge only knows the built-in utilities, so it is told about the
@@ -31,4 +32,15 @@ const twMerge = extendTailwindMerge<'focus-ring'>({
 
 export function cn(...inputs: Array<ClassValue>) {
   return twMerge(clsx(inputs))
+}
+
+/**
+ * Browsers leave a partly visible control cut off when Tab reaches it in a
+ * horizontal scroller, along with its focus outline. Pass this to the
+ * scroller's `onFocus`. Pointer focus stays put, so a press cannot move the
+ * control before its click.
+ */
+export function revealFocused({ currentTarget, target }: FocusEvent) {
+  if (currentTarget.contains(target) && target.matches(':focus-visible'))
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }

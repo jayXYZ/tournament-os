@@ -3,7 +3,7 @@ import { Link, useLocation } from '@tanstack/react-router'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { pageColumnClasses } from '@/components/shared/page-column'
-import { cn } from '@/lib/utils'
+import { cn, revealFocused } from '@/lib/utils'
 
 export type WorkspaceSubnavItem = {
   label: string
@@ -48,7 +48,10 @@ export function WorkspaceSubnav({
         >
           {/* Wrap the controls as one unit when their natural width no longer
               fits. Only the tab list scrolls on narrower screens. */}
-          <div className="flex min-w-0 max-w-full flex-auto items-center gap-0.5 overflow-x-auto">
+          <div
+            onFocus={revealFocused}
+            className="flex min-w-0 max-w-full flex-auto items-center gap-0.5 overflow-x-auto"
+          >
             {items.map((item) => {
               const Icon = item.icon
               const isActive = pathname === item.href

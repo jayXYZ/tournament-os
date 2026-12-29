@@ -48,7 +48,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { cn } from '@/lib/utils'
+import { cn, revealFocused } from '@/lib/utils'
 
 // The overview owns the full timeline. Elsewhere only the clock and
 // advance action travel with the section tabs.
@@ -140,7 +140,10 @@ export function TournamentProgressBar({
     ),
   )
   const timeline = (
-    <div className="-m-1 flex min-w-16 items-end gap-6 overflow-x-auto p-1">
+    <div
+      onFocus={revealFocused}
+      className="-m-1 flex min-w-16 scroll-px-1 items-end gap-6 overflow-x-auto p-1"
+    >
       {board.phases.map((phaseBoard, phaseIndex) => (
         <PhaseSection
           key={phaseBoard.phase._id}
