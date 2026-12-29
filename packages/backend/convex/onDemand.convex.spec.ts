@@ -653,21 +653,53 @@ describe("the day an on-demand event runs", () => {
     expect((await read()).lifecycle).toBe("cancelled");
   });
 
-  test("a seat taken in the day's last moment still starts the event", async () => {
-    const { t, event, tournamentId, join, read, settle } = await setup({
+  test("nothing starts an event by itself after its day", async () => {
+    const { t, owner, event, tournamentId, join, read, settle } = await setup({
       playerCapacity: 2,
     });
-    await join(1);
-    vi.setSystemTime(today.closesAt);
-    await t
-      .withIdentity(playerIdentity(2))
-      .mutation(registrations.registerSelf, event);
+    const checkIn = (enabled: boolean) =>
+      owner.mutation(registrations.setCheckInEnabled, { ...event, enabled });
+    await checkIn(true);
+    await join(1, 2);
+    // The organizer clears the last hold-up just before the closing job runs.
     vi.setSystemTime(today.closesAt + 1);
+    await checkIn(false);
     await t.mutation(internal.tournaments.lifecycle.closeOnDemandDay, {
       tournamentId,
-      endOf: today.closesAt,
     });
     await settle();
+    expect((await read()).lifecycle).toBe("registration");
+    await owner.mutation(rounds.startTournament, event);
+    expect((await read()).lifecycle).toBe("in_progress");
+  });
+
+  test("a meeting under way at midnight goes on, and its event can start", async () => {
+    const { t, owner, event, tournamentId, join, read, settle } = await setup({
+      playerCapacity: 4,
+      playerMeeting: true,
+    });
+    await join(1, 2, 3);
+    const phase = await t.run((ctx) =>
+      ctx.db
+        .query("tournamentPhases")
+        .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+        .first(),
+    );
+    await owner.mutation(api.tournaments.playerMeeting.startPlayerMeeting, {
+      phaseId: phase!._id,
+    });
+    vi.advanceTimersByTime(today.closesAt + 1000 - Date.now());
+    await t.finishInProgressScheduledFunctions();
+    await settle();
+    expect((await read()).lifecycle).toBe("registration");
+    // A no-show leaves. That ends no event either.
+    await cancelRegistrationAsPlayer(
+      t.withIdentity(playerIdentity(1)),
+      tournamentId,
+    );
+    await settle();
+    expect((await read()).lifecycle).toBe("registration");
+    await owner.mutation(rounds.startTournament, event);
     expect((await read()).lifecycle).toBe("in_progress");
   });
 
@@ -787,6 +819,13 @@ describe("the day an on-demand event runs", () => {
         startDate: startOf("2027-03-09T12:00Z"),
       }),
     ).rejects.toThrow("open payment offers");
+  });
+
+  test("a start before the day says so, even with nobody to play", async () => {
+    const { owner, event } = await setup({ day: "2027-03-09T12:00Z" });
+    await expect(owner.mutation(rounds.startTournament, event)).rejects.toThrow(
+      "before its day",
+    );
   });
 
   test("a player meeting can't be seated before the day", async () => {
@@ -990,13 +1029,24 @@ describe("an event that keeps running", () => {
       ...event,
       enabled: true,
     });
-    await join(1, 2);
+    await join(1);
+    const guest = t.withIdentity(playerIdentity(2));
+    await guest.mutation(api.users.upsertMe, {});
+    await owner.mutation(registrations.enrollPlayer, {
+      ...event,
+      email: playerIdentity(2).email,
+    });
+    await settle();
     const first = await read();
     expect(first.lifecycle).toBe("registration");
     const [, second] = await run();
     const resolve = () =>
       t.query(invites.resolveJoinCode, { code: first.publicCode });
     expect((await resolve())?.publicCode).toBe(second.publicCode);
+    // A guest has yet to claim their seat, and it is in the first event.
+    expect(
+      await guest.query(invites.resolveJoinCode, { code: first.publicCode }),
+    ).toEqual({ publicCode: first.publicCode });
     await t
       .withIdentity(playerIdentity(1))
       .mutation(registrations.cancelMyRegistration, event);

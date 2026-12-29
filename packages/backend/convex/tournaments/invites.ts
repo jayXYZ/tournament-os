@@ -11,6 +11,7 @@ import {
 import { currentUserOrNull } from "../model/access";
 import { onDemandSuccessor } from "../model/onDemandSeries";
 import { registrationForUser } from "../model/registrations";
+import { guestJoinAccess } from "../model/roster";
 import {
   canViewTournament,
   requireOrganizerAccess,
@@ -123,7 +124,9 @@ async function joinTarget(
   const viewer = await currentUserOrNull(ctx);
   const entry =
     viewer && (await registrationForUser(ctx, tournament._id, viewer._id));
-  return entry?.entryStatus === "confirmed"
+  // A guest entry the sign-in Claim could not merge is theirs to take there.
+  return entry?.entryStatus === "confirmed" ||
+    (await guestJoinAccess(ctx, tournament, viewer)).canClaim
     ? stay
     : { publicCode: next.publicCode, movedOn: true };
 }

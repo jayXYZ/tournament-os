@@ -416,7 +416,7 @@ test("a hold that lapses before play gives up its seat", async () => {
 });
 
 test("a card that can't be charged at the start keeps its seat and reads failed", async () => {
-  const { pay, order, read, settle, auditTypes } = await setup();
+  const { t, pay, order, read, settle, auditTypes } = await setup();
   const { orderId, paymentIntent } = await pay(1);
   stripe.intents[paymentIntent] = "released";
   const second = await pay(2);
@@ -426,6 +426,13 @@ test("a card that can't be charged at the start keeps its seat and reads failed"
     status: "failed",
     entryStatus: "confirmed",
   });
+  const { registrationId } = await order(orderId);
+  // The roster says so too.
+  expect(
+    await t.run((ctx) =>
+      ctx.db.get(registrationId as Id<"tournamentRegistrations">),
+    ),
+  ).toMatchObject({ paymentStatus: "failed" });
   expect((await order(second.orderId)).status).toBe("paid");
   expect(await auditTypes()).toContain("payment_failed");
 });
@@ -775,7 +782,8 @@ test("a seat offer lapses with the event's day", async () => {
 });
 
 test("a moved event keeps trying to free a card it can no longer charge", async () => {
-  const { owner, event, checkout, order, settle, auditTypes } = await setup();
+  const { t, owner, event, checkout, order, settle, auditTypes } =
+    await setup();
   const { orderId, paymentIntent, complete } = await checkout(1);
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
@@ -795,6 +803,18 @@ test("a moved event keeps trying to free a card it can no longer charge", async 
   const types = await auditTypes();
   expect(types).toContain("hold_released");
   expect(types).not.toContain("payment_failed");
+  // Staff seat the player on the new day, so that order says nothing about it.
+  vi.setSystemTime(dayEnd + 60_000);
+  await owner.mutation(registrations.enrollPlayer, {
+    ...event,
+    email: playerIdentity(1).email,
+  });
+  const { registrationId } = await order(orderId);
+  const entry = await t.run((ctx) =>
+    ctx.db.get(registrationId as Id<"tournamentRegistrations">),
+  );
+  expect(entry).toMatchObject({ entryStatus: "confirmed" });
+  expect(entry?.paymentStatus).toBeUndefined();
 });
 
 test("a retry already on the new terms still leaves no old session open", async () => {

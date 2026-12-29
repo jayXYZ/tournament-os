@@ -163,4 +163,12 @@ test('the start waits for an on-demand event’s day', () => {
     tournament: { ...waiting.tournament, confirmedRegistrationCount: 8 },
   }
   expect(untilOnDemandDay(full, after)).toBe(full)
+  const meeting = {
+    ...waiting,
+    phases: base.phases.map((entry) => ({
+      ...entry,
+      phase: { ...entry.phase, playerMeetingStatus: 'in_progress' as const },
+    })),
+  }
+  expect(untilOnDemandDay(meeting, after)).toBe(meeting)
 })

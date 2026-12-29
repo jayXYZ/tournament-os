@@ -674,14 +674,10 @@ function editedStart(
 
 // Cancels an on-demand event its day ended without filling.
 export const closeOnDemandDay = internalMutation({
-  args: {
-    tournamentId: v.id("tournaments"),
-    // The day this was scheduled to end, or unset after a seat lost since.
-    endOf: v.optional(v.number()),
-  },
+  args: { tournamentId: v.id("tournaments") },
   returns: v.null(),
-  handler: async (ctx, { tournamentId, endOf }) => {
-    await closeOnDemandDayTransition(ctx, tournamentId, endOf);
+  handler: async (ctx, { tournamentId }) => {
+    await closeOnDemandDayTransition(ctx, tournamentId);
     return null;
   },
 });

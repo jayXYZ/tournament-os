@@ -911,17 +911,10 @@ export async function startOnDemand(
   const tournament = await ctx.db.get(tournamentId);
   if (
     !tournament ||
-    // Test players can fill an event before its day, and one held past its
-    // day is the organizer's to start.
-    onDemandRegistration(tournament, Date.now()) !== "open"
-  )
-    return;
-  await startIfFull(ctx, tournament);
-}
-
-async function startIfFull(ctx: MutationCtx, tournament: Doc<"tournaments">) {
-  if (
     !onDemandFieldComplete(tournament) ||
+    // Test players can fill an event before its day, and one full past its day
+    // is the organizer's to start.
+    onDemandRegistration(tournament, Date.now()) !== "open" ||
     (await ctx.db.get(tournament.organizationId))?.status !== "active"
   )
     return;
@@ -932,13 +925,13 @@ async function startIfFull(ctx: MutationCtx, tournament: Doc<"tournaments">) {
 }
 
 // Ends an on-demand event that did not fill on its day, which releases its
-// players' card holds. A full one (check-in or a Player Meeting held it) stays
-// for the organizer to start or cancel. `endOf` is the day a scheduled job was
-// meant to end. The day may have moved since, and that day has its own job.
+// players' card holds. A full one (check-in held it, or it filled in the day's
+// last moment) stays for the organizer to start or cancel, and so does one
+// whose Player Meeting is under way. This never starts an event: an organizer
+// can clear what held it just after midnight, before this runs.
 export async function closeOnDemandDay(
   ctx: MutationCtx,
   tournamentId: Id<"tournaments">,
-  endOf?: number,
 ): Promise<void> {
   const tournament = await ctx.db.get(tournamentId);
   const day = tournament && onDemandDay(tournament);
@@ -946,28 +939,35 @@ export async function closeOnDemandDay(
     !day ||
     tournament.lifecycle !== "registration" ||
     tournament.pendingCleanup !== undefined ||
-    (endOf !== undefined && endOf !== day.closesAt) ||
-    day.closesAt >= Date.now()
+    // The day may have moved since this was scheduled.
+    day.closesAt >= Date.now() ||
+    onDemandFieldComplete(tournament)
   )
     return;
-  if (onDemandFieldComplete(tournament)) {
-    // The last seat can go in the day's last moment, too late to start itself.
-    if (endOf !== undefined) await startIfFull(ctx, tournament);
-    return;
-  }
+  const phase = await swissPhaseByOrder(ctx, tournamentId, 1);
+  if (phase?.playerMeetingStatus === "in_progress") return;
   await cancelTournament(ctx, { tournament, user: null });
 }
 
 // Every path into play checks this. The board can't: it is a query, so it has
-// no clock. A full event can still start once its day is over, but one that
-// has since lost a seat is about to end (requestOnDemandClose).
-function requireDayAllowsStart(tournament: Doc<"tournaments">) {
+// no clock. A full event can still start once its day is over, and so can one
+// whose Player Meeting began in time. Any other is about to end
+// (closeOnDemandDay).
+function requireDayAllowsStart(
+  tournament: Doc<"tournaments">,
+  // Unknown when the start is refused for another reason too.
+  phase: Doc<"tournamentPhases"> | undefined,
+) {
   const day = onDemandRegistration(tournament, Date.now());
   if (day === "early")
     throw userError(
       "This event can't start before its day. Change its day to start sooner.",
     );
-  if (day === "over" && !onDemandFieldComplete(tournament))
+  if (
+    day === "over" &&
+    !onDemandFieldComplete(tournament) &&
+    phase?.playerMeetingStatus !== "in_progress"
+  )
     throw userError("This event's day ended before it filled.");
 }
 
@@ -980,7 +980,7 @@ async function executeStartTournament(
   }: { tournament: Doc<"tournaments">; user: Doc<"users"> | null },
   step: ProgressionActions["startTournament"],
 ) {
-  requireDayAllowsStart(tournament);
+  requireDayAllowsStart(tournament, step.allowed ? step.phase : undefined);
   requireAllowed(step);
   const { phase, registrations } = step;
 
@@ -1884,7 +1884,7 @@ export async function startPlayerMeeting(
     if (tournament.lifecycle !== "registration") {
       throw userError("Tournament must be published before the meeting starts");
     }
-    requireDayAllowsStart(tournament);
+    requireDayAllowsStart(tournament, phase);
     registrations = await activeRegistrations(ctx, tournament._id);
   } else {
     if (tournament.lifecycle !== "in_progress") {

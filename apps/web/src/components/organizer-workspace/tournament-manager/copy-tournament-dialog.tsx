@@ -90,13 +90,13 @@ export function CopyTournamentDialog({ tournamentId }: Props) {
               : 'Create an unpublished draft with the same settings and phases. Players, staff assignments, payments and results stay with the original.'}
           </DialogDescription>
         </DialogHeader>
-        {preview?.onDemand ? (
-          <OnDemandCopyForm preview={preview} busy={busy} onSubmit={submit} />
-        ) : preview && !asWallTime(preview.start) ? (
+        {preview && !asWallTime(preview.start) ? (
           <p role="alert">
             The source start is outside the supported date range. Choose an
             event with a start year from 0001 to 9999.
           </p>
+        ) : preview?.onDemand ? (
+          <OnDemandCopyForm preview={preview} busy={busy} onSubmit={submit} />
         ) : preview ? (
           <CopyForm preview={preview} busy={busy} onSubmit={submit} />
         ) : (

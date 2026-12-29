@@ -292,7 +292,9 @@ export async function syncRegistrationPaymentStatus(
 // (a badge that started comping the event closing the order its pending
 // entry held, an organizer enrolling or restoring a cancelled entry whose
 // checkout lapsed) — so the roster reads the row like any entry with no
-// order rather than "Unpaid", and the Payment filter agrees.
+// order rather than "Unpaid", and the Payment filter agrees. A failed order
+// says the same unless it bought the seat: a card that couldn't be charged as
+// an on-demand event started leaves the entry owing (payments/holds.ts).
 export async function syncRegistrationPaymentStatusFor(
   ctx: MutationCtx,
   registrationId: Id<"tournamentRegistrations">,
@@ -304,7 +306,9 @@ export async function syncRegistrationPaymentStatusFor(
   const latest = await latestOrderForRegistration(ctx, registrationId);
   const mirrored =
     registration.entryStatus === "confirmed" &&
-    (latest?.status === "canceled" || latest?.status === "expired")
+    (latest?.status === "canceled" ||
+      latest?.status === "expired" ||
+      (latest?.status === "failed" && registration.seatOrderId !== latest._id))
       ? undefined
       : latest?.status;
   if (registration.paymentStatus !== mirrored) {
@@ -862,10 +866,7 @@ export async function createEntryOrder(
       : null;
   // An on-demand event takes payment only until its day ends.
   const offerExpiresAt = waitlist
-    ? Math.min(
-        now + 24 * 60 * 60 * 1000,
-        onDemandDay(waitlist)?.closesAt ?? Infinity,
-      )
+    ? (onDemandDay(waitlist)?.closesAt ?? now + 24 * 60 * 60 * 1000)
     : undefined;
   const orderId = await ctx.db.insert("paymentOrders", {
     offerExpiresAt,

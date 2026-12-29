@@ -701,7 +701,8 @@ automatic. The organizer still runs the clock, results and later rounds.
 Its day is one calendar date in the event's time zone. Every seat is taken on
 that day, by a player or by staff, so there is no pre-registration. An event
 that hasn't filled when the day ends is cancelled. A full one that something
-still holds back stays for the organizer to start or cancel.
+still holds back stays for the organizer to start or cancel, and so does one
+whose Player Meeting is under way.
 
 An event starts itself only on its day, and an organizer can't start one
 before then. A full event left past its day ends if it loses a seat, and can't

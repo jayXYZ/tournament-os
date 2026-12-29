@@ -22,8 +22,9 @@ export function paymentReturnState(
     case "canceled":
     case "expired":
       return "incomplete";
-    // A card that can't be charged when an on-demand event starts keeps its
-    // seat (backend payments/holds.ts).
+    // A confirmed entry reads the order that bought its seat, and a card that
+    // can't be charged when an on-demand event starts keeps its seat
+    // (backend payments/holds.ts).
     case "failed":
       return confirmed ? "unpaid" : "incomplete";
     case "refunded":

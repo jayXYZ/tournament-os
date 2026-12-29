@@ -236,7 +236,7 @@ export function describeCurrentRound(board: PairingsBoard) {
 
 // The board has no clock, so it can call the start ready outside an on-demand
 // event's day. The server refuses it, and this says so first. A full event can
-// still start once its day is over.
+// still start once its day is over, and so can one whose player meeting began.
 export function untilOnDemandDay(
   board: PairingsBoard,
   now: number,
@@ -248,7 +248,8 @@ export function untilOnDemandDay(
     !day ||
     window === 'open' ||
     (window === 'over' &&
-      tournament.confirmedRegistrationCount >= tournament.playerCapacity) ||
+      (tournament.confirmedRegistrationCount >= tournament.playerCapacity ||
+        board.phases[0]?.phase.playerMeetingStatus === 'in_progress')) ||
     (nextStep.kind !== 'startTournament' &&
       nextStep.kind !== 'startPlayerMeeting')
   )
