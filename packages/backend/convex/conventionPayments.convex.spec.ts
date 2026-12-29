@@ -353,6 +353,8 @@ test("badge checkout files a pending badge and the webhook confirms it, owning t
 });
 
 test("an invite link admits a first-time payer to a private convention, and revoking it mid-checkout strands nobody", async () => {
+  // Before the convention, whose end is the default ticket-sale deadline.
+  vi.setSystemTime(START - 30 * 24 * 3600 * 1000);
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const args = await seedPaidConvention(t, organizationId);

@@ -53,3 +53,7 @@ can disable it. Once the convention is completed or cancelled, a live link still
 opens the page but registers nobody. You can disable it then, but not create
 or regenerate one. Cancelling a convention you never published removes its
 link.
+
+Disable any link you no longer want before you
+[archive the organization](organization-archive.md). Archiving ends access to
+convention settings but leaves live links working.
