@@ -259,9 +259,9 @@ test('a retried handshake that stays unverified gets a full grace of its own', (
 })
 
 // Clerk throws rather than answering null when the browser is offline. The
-// adapter turns that into "no token", so Convex settles on a verdict and the
-// page offers recovery instead of an unhandled rejection.
-test('an offline token fetch reads as no token, and "Try again" fetches a new one', async () => {
+// adapter must hand Convex "no token" instead of a rejection. The verdict that
+// follows is supplied here; Convex's own retry timing is not exercised.
+test('an offline token fetch reads as no token, and "Try again" starts a new handshake', async () => {
   getToken.mockRejectedValueOnce(new ClerkOfflineError('offline'))
   clerk('signedIn')
   render()
@@ -273,6 +273,7 @@ test('an offline token fetch reads as no token, and "Try again" fetches a new on
   expect(advance(TOKEN_VALIDATION_GRACE_MS)).toContain(UNVERIFIED)
 
   click('Try again')
+  expect(client.setAuth).toHaveBeenCalledTimes(2)
   await expect(fetchToken()).resolves.toBe('jwt')
   expect(verdict(true)).toBe('order outcome')
 })

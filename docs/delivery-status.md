@@ -5165,17 +5165,21 @@ Convex development deployment and the Clerk development instance, signed in
 with a test ticket. The browser loaded clerk-js 6.50.6. The same probe on
 `5ca5667a` in Vite dev, with clerk-js 5.128.3, supplied the comparison.
 
-| Scenario                                    | Before                                        | After                                      |
-| ------------------------------------------- | --------------------------------------------- | ------------------------------------------ |
-| Sign-in, reload and sign-out on `/settings` | Passed                                        | Passed                                     |
-| Server response for `/settings`             | Carried the user until sign-out               | Same                                       |
-| Forced `getToken` while offline             | `null` at once                                | `ClerkOfflineError` after about 15 seconds |
-| Ten seconds offline across a token refresh  | Not run                                       | Stayed signed in                           |
-| About 85 to 100 seconds offline             | Page read as signed out, even after reconnect | Same                                       |
+| Scenario                                    | Before                                        | After                                           |
+| ------------------------------------------- | --------------------------------------------- | ----------------------------------------------- |
+| Sign-in, reload and sign-out on `/settings` | Passed                                        | Passed                                          |
+| Server response for `/settings`             | Carried the user until sign-out               | Same                                            |
+| `/sign-in` widget in light and dark         | Themed                                        | Same apart from small spacing and badge changes |
+| `/sign-up` widget in light                  | Rendered                                      | Rendered                                        |
+| Forced `getToken` while offline             | `null` at once                                | `ClerkOfflineError` after about 15 seconds      |
+| Ten seconds offline across a token refresh  | Not run                                       | Stayed signed in                                |
+| About 85 to 100 seconds offline             | Page read as signed out, even after reconnect | Same                                            |
 
-The last row is an existing gap on web. Convex drops the viewer when a
-refresh returns no token, and nothing restarts the handshake when the
-connection returns. Settings then offers sign-in although the Clerk session
+The last row is an existing gap on web, and shorter outages can hit it.
+Convex drops the viewer when a refresh returns no token, and nothing
+restarts the handshake when the connection returns. Before, any refresh
+attempted offline was enough. Now the browser must also stay offline for
+Clerk's retries, about 15 seconds. Settings then offers sign-in although the Clerk session
 is live. A page load recovers. Native has its own
 [recovery](native-reconnect.md).
 
