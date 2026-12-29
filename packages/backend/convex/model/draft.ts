@@ -145,6 +145,16 @@ export function deckDraft(
   );
 }
 
+// Lists are collected once, before play. After a later draft they describe
+// decks nobody is playing any more.
+export function listsOutdated(
+  phases: Doc<"tournamentPhases">[],
+  phase: Doc<"tournamentPhases">,
+) {
+  const draft = deckDraft(phases, phase);
+  return draft !== null && draft.phaseOrder > 1;
+}
+
 // The draft whose pods still bound a phase's pairings. Keeping decks keeps the
 // pods, until a cut breaks them up and leaves one field to pair together.
 export function podDraft(

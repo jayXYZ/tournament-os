@@ -288,6 +288,8 @@ export async function organizerDropToken(
       registration.playerName,
       registration.organizerLabel,
       registration.participationStatus,
+      // A draft seated since the review may have given the player a new seat.
+      tournament.draftsSeated,
       effect,
       effect === "cancel" ? tournament.entryFeeCents : null,
       effect === "cancel" ? registration.paymentStatus : null,

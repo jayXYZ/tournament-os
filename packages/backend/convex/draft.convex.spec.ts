@@ -13,6 +13,7 @@ import {
   playerIdentity,
   rawSeed,
   rejection,
+  reviewOrganizerDrop,
   seedTournamentWithPlayers,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
@@ -749,6 +750,40 @@ test("a drop reviewed for one draft cannot leave the next", async () => {
   expect((await view(1)).kind).toBe("not_started");
 });
 
+test.each([1, 2])(
+  "an organizer's drop reviewed for draft %i cannot leave the next",
+  async (order) => {
+    const {
+      t,
+      owner,
+      args,
+      ids,
+      advance,
+      phaseId,
+      board,
+      draftAndPair,
+      seats,
+    } = await draftEvent(8, [swiss(1), swiss(1, 2)]);
+    if (order === 2) {
+      await draftAndPair();
+      await playOutCurrentRound(t, args.tournamentId);
+      await advance();
+    }
+    await advance();
+    const late = await reviewOrganizerDrop(owner, ids[0]);
+    await owner.mutation(draft.undoDraft, {
+      phaseId: await phaseId(order),
+      expectedRevision: (await board()).tournament.progressionRevision ?? 0,
+    });
+    await advance();
+    expect(await seats(order)).toHaveLength(8);
+    await expect(
+      owner.mutation(registrations.dropRegistration, late),
+    ).rejects.toThrow("Review the player");
+    await organizerDrop(owner, ids[0]);
+  },
+);
+
 test("undoing the first draft also clears a later one left by rewinding", async () => {
   const { owner, args, board, advance, draftAndPair, pairs, seats, undo } =
     await draftEvent(4, [swiss(1), swiss(1, 2)]);
@@ -948,13 +983,33 @@ describe("a later phase", () => {
       if (seen.kind !== "match") throw new Error("Expected a match");
       return seen.opponent?.decklist;
     };
+    const deckCheck = async () => {
+      const round = await owner.query(rounds.getCurrentRound, args);
+      const [{ match, players }] = await owner.query(rounds.listRoundPairings, {
+        roundId: round!._id,
+      });
+      const check = await owner.query(decklists.getTableDeckCheck, {
+        matchId: match._id,
+        roundId: round!._id,
+        tableNumber: match.tableNumber!,
+        registrationIds: players.map((row) => row.playerId),
+      });
+      return {
+        outdated: check!.outdated,
+        lists: check!.players.filter(({ list }) => list).length,
+      };
+    };
+    const current = { outdated: false, lists: 2 };
     expect(await link()).toBeDefined();
+    expect(await deckCheck()).toEqual(current);
     await playOutCurrentRound(t, args.tournamentId);
     await advance();
     expect(await link()).toBeDefined();
+    expect(await deckCheck()).toEqual(current);
     await playOutCurrentRound(t, args.tournamentId);
     await draftAndPair();
     expect(await link()).toBeUndefined();
+    expect(await deckCheck()).toEqual({ outdated: true, lists: 0 });
   });
 
   test("a second Swiss draft groups pods by standing and starts its own records", async () => {

@@ -118,7 +118,7 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
         hint: step.ready
           ? tournament.lifecycle === 'in_progress'
             ? 'Seats everyone who advances in new pods, grouped by their standing.'
-            : `Seats ${field.active} players at random in ${describePods(field.active)} and closes registration.${tournament.automaticWaitlist || tournament.entryFeeCents ? ' Waitlist places and unpaid checkouts end for good.' : ''}`
+            : `Seats ${field.active} players at random in ${describePods(field.active)} and closes registration.${describeEnded(tournament)}`
           : step.reason,
         body:
           tournament.lifecycle === 'in_progress'
@@ -287,4 +287,16 @@ export function describeCurrentRound(board: PairingsBoard) {
     return position.replace('round', 'Round')
   }
   return `${phaseName}, ${position}`
+}
+
+// What seating the first draft ends, which undoing it does not bring back.
+// Entries waitlisted by hand stay on file.
+function describeEnded({
+  automaticWaitlist,
+  entryFeeCents,
+}: PairingsBoard['tournament']) {
+  if (automaticWaitlist && entryFeeCents)
+    return ' Waitlist places and unpaid checkouts end for good.'
+  if (automaticWaitlist) return ' Waitlist places end for good.'
+  return entryFeeCents ? ' Unpaid checkouts end for good.' : ''
 }

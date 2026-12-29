@@ -97,7 +97,9 @@ function SettingsForm({
     })
   }
   const [nextFormat, setFormat] = useState<CompetitiveFormat>()
-  const format = nextFormat ?? tournament.format
+  // A colleague can seat the draft while this form holds an unsaved choice.
+  const formatChange = tournament.draftStarted ? undefined : nextFormat
+  const format = formatChange ?? tournament.format
   const [enforce, setEnforce] = useState<boolean>()
   // Leave untouched collection settings out of unrelated saves, so another
   // organizer's deadline change survives an open settings form.
@@ -153,7 +155,7 @@ function SettingsForm({
           draft.playerCapacity === undefined
             ? undefined
             : Number.parseInt(draft.playerCapacity, 10),
-        format: nextFormat,
+        format: formatChange,
         enforceDecklistLegality: decklistRequired ? enforce : undefined,
         decklistRequired: collect,
         pairingsAudience: publication.pairingsAudience,

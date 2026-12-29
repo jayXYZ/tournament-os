@@ -2008,8 +2008,8 @@ export async function startDraft(
     ...(phase.phaseOrder === 1 && {
       checkInLocked: true as const,
       draftStarted: true as const,
-      draftsSeated: (tournament.draftsSeated ?? 0) + 1,
     }),
+    draftsSeated: (tournament.draftsSeated ?? 0) + 1,
     progressionRevision: (tournament.progressionRevision ?? 0) + 1,
     updatedAt: Date.now(),
   });

@@ -271,7 +271,9 @@ function StateCard({
       text =
         stage === 'drafting'
           ? 'Each player can see their pod, their seat and a diagram of their table. Start deck building when every pod is done.'
-          : 'Pair the first round when time is up, or sooner if every deck is ready.'
+          : stage === 'building'
+            ? 'Pair the first round when time is up, or sooner if every deck is ready.'
+            : 'Pair the first round when everyone is ready.'
       action = (
         <Button asChild type="button" variant="outline">
           <Link

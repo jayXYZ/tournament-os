@@ -166,11 +166,9 @@ allows more, but a second draft needs a deadline staff can set during play.
   among the players who would advance.
 - The missing-list and review queues work per slot and follow active
   players. A cut player leaves the Standard queue.
-- [Late Entry](../../../CONTEXT.md#participation) keeps its window, which
-  ends within the first Swiss phase. The review names each slot without a
-  list. The entrant can submit a Standard list if its deadline has not
-  passed. Whether to admit someone who missed the draft is an organizer
-  question.
+- An event that opens with a Draft has no
+  [Late Entry](../../../CONTEXT.md#participation), so nobody who missed the
+  draft can join it.
 
 ### Legality
 
@@ -381,8 +379,7 @@ eight-player example unless noted.
 20. **Player Meeting.** Set the Standard deadline after the meeting. Seating
     the qualifiers neither closes submissions nor opens sharing. Repeat the
     rewind with a superseded meeting.
-21. **Late entry and claims.** Late review names both missing slots. A Claim
-    moves both slot entries with the registration.
+21. **Claims.** A Claim moves both slot entries with the registration.
 22. **Copy, reset and deletion.** A copy keeps slots and phase assignments
     without lists. Deletion drains lists and originals in every slot.
 23. **Full field.** Run the cut, release, directory and rewind at 2,048
@@ -427,21 +424,19 @@ more elaborate. On acceptance, update CONTEXT, the
 
 ## Questions for the pilot organizer
 
-| Question                                                                        | Suggested default                                            | What the answer changes                                                                                    |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| Does everyone play Standard, or is there a cut after Draft? Is there a playoff? | Cut after Draft, no second draft                             | Phase setup. A second draft needs a deadline set during play.                                              |
-| When are Standard lists due?                                                    | Before the draft starts                                      | A later deadline lets players react to the draft and can reopen after a rewind.                            |
-| Do you want Draft lists online, on paper or not at all?                         | Online after construction ends, with staff pool review       | Paper needs exceptions. No collection removes the digital table check.                                     |
-| When should players see each other's lists?                                     | Completion for both                                          | Sharing Standard at start gives opponents equal information, but a rewind cannot take back what they read. |
-| Who may browse the lists?                                                       | Entrants for both                                            | Audience per slot.                                                                                         |
-| Should a Standard list stay private if its owner never reached Standard?        | Yes                                                          | If no, completion sharing can include it. Sharing before then would still have to protect a held cut.      |
-| What happens to a qualifier with no Standard list?                              | Staff decide. The app pairs them.                            | An automatic drop or loss would change current rules and needs its own decision.                           |
-| Can someone who missed the draft join for the remaining Draft rounds?           | No. Staff decline by policy, with no new block in the app.   | Admitting someone directly into Standard would extend Late Entry and needs its own decision.               |
-| Will there be more than one pod? Must opponents stay in their pod?              | One pod of eight for the first rehearsal                     | More pods depend on the separate Draft evaluation.                                                         |
-| Should staff be able to correct a Draft list once Standard starts?              | No, unless a rewind reopens Draft                            | Removes the proposed lock.                                                                                 |
-| When does the field lock, and who removes players who missed the draft?         | Before the draft, with approval on and no automatic waitlist | A dedicated lock would be new work in the Draft evaluation.                                                |
-| Which format should the schedule filter use?                                    | Standard, with both formats on the card                      | Showing the event under both filters needs a different index.                                              |
-| Who tells players that lists were exposed before a rewind?                      | The organizer, using the count in the confirmation           | Whether the app should notify players.                                                                     |
+| Question                                                                        | Suggested default                                      | What the answer changes                                                                                    |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Does everyone play Standard, or is there a cut after Draft? Is there a playoff? | Cut after Draft, no second draft                       | Phase setup. A second draft needs a deadline set during play.                                              |
+| When are Standard lists due?                                                    | Before the draft starts                                | A later deadline lets players react to the draft and can reopen after a rewind.                            |
+| Do you want Draft lists online, on paper or not at all?                         | Online after construction ends, with staff pool review | Paper needs exceptions. No collection removes the digital table check.                                     |
+| When should players see each other's lists?                                     | Completion for both                                    | Sharing Standard at start gives opponents equal information, but a rewind cannot take back what they read. |
+| Who may browse the lists?                                                       | Entrants for both                                      | Audience per slot.                                                                                         |
+| Should a Standard list stay private if its owner never reached Standard?        | Yes                                                    | If no, completion sharing can include it. Sharing before then would still have to protect a held cut.      |
+| What happens to a qualifier with no Standard list?                              | Staff decide. The app pairs them.                      | An automatic drop or loss would change current rules and needs its own decision.                           |
+| Will there be more than one pod?                                                | One pod of eight for the first rehearsal               | How many pods to seat. Opponents already stay in their pod.                                                |
+| Should staff be able to correct a Draft list once Standard starts?              | No, unless a rewind reopens Draft                      | Removes the proposed lock.                                                                                 |
+| Which format should the schedule filter use?                                    | Standard, with both formats on the card                | Showing the event under both filters needs a different index.                                              |
+| Who tells players that lists were exposed before a rewind?                      | The organizer, using the count in the confirmation     | Whether the app should notify players.                                                                     |
 
 ## External rules
 

@@ -1030,8 +1030,9 @@ export default defineSchema({
     // Set while the first phase's draft is seated. The event is still in its
     // "registration" lifecycle then, but nobody can join a draft underway.
     draftStarted: v.optional(v.literal(true)),
-    // How often the first draft has been seated. Each time ends the Personal
-    // Invitations sent before it, and undoing the draft does not revive them.
+    // How often a draft has been seated, any phase's. Seating one ends the
+    // Personal Invitations sent before it, even once undone, and an
+    // organizer's drop review from before it.
     draftsSeated: v.optional(v.number()),
     updatedAt: v.number(),
   })

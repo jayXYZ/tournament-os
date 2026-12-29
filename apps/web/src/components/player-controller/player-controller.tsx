@@ -209,7 +209,14 @@ function ControllerReady({
   // nothing at all, which both slots rely on.
   const liveStatus = (
     <>
-      <LiveTimerPill />
+      <LiveTimerPill
+        // A seated player's badge already names this clock.
+        label={
+          event.tournament.roundTimer?.roundId || currentMatch?.kind === 'draft'
+            ? undefined
+            : 'Deck building'
+        }
+      />
       {currentMatch ? <HeaderBadge currentMatch={currentMatch} /> : null}
     </>
   )
@@ -441,9 +448,9 @@ function RoundTimerProvider({
 // Presentational pill fed from RoundTimerContext, one per status slot. Like
 // RoundTimerPill it renders nothing while the timer is idle, so the `:empty`
 // collapse of the slots keeps working.
-function LiveTimerPill() {
+function LiveTimerPill({ label }: { label: string | undefined }) {
   const snapshot = useContext(RoundTimerContext)
-  return snapshot ? <RoundTimerPill snapshot={snapshot} /> : null
+  return snapshot ? <RoundTimerPill snapshot={snapshot} label={label} /> : null
 }
 
 // One-tap path to the decklist page while a list is still missing
