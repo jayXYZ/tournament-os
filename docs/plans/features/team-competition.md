@@ -262,7 +262,8 @@ finalist.
 - The app has no separate dispute state. Players call staff, and an organizer
   corrects the position while the round is open.
 - Every correction and team award pins all three position revisions and the
-  team revision shown on screen. The save is refused if any of them changed.
+  team revision shown on screen. The save is refused if any of them
+  changed. Today's checks on participation and round state still apply.
 - An assigned scorekeeper may enter a missing position score. Corrections and
   team awards stay with organizers.
 - A forfeit can apply to one position or the whole team. The form names the
@@ -282,8 +283,9 @@ Only an organizer can replace an award, with a reason. A bye or Walkover cannot
 be replaced, because it has no positions to play. Break the held Swiss pairing
 or rewind instead. Otherwise they either record a different award or return to
 the position count. Returning reopens the positions the award closed, and staff
-resolve them. Team awards are bye, concession, forfeit, no-show, Double Loss
-and disqualification.
+resolve them. Team awards are bye, concession, forfeit, No-Show, Double Loss and
+disqualification. A concession comes only from a drop. If a team loses but stays
+in the event, staff record a forfeit.
 
 A drop, No-Show or disqualification never overrides a decided team match. If A
 and B have won and C never appears, the team keeps its win and three points. C
@@ -297,7 +299,9 @@ keep it in.
   stands.
 - **Absent player.** Staff choose between a position loss with the team staying
   in, and a No-Show that drops the team. If the team match is undecided, the
-  drop gives it to the opponent as a team No-Show. The drop is the default in
+  drop gives it to the opponent as a team No-Show. If both teams have absent
+  players and both drop, staff record that in one decision and an undecided match
+  becomes a team Double Loss. The drop is the default in
   MTR 2.10 and in the current No-Show form.
 - **Disqualification.** All three players leave the standings and lower teams
   move up. An undecided current team match is lost. The private ruling names
@@ -313,7 +317,10 @@ three members advance or miss the cut together.
 Leaving works as it does for individuals:
 
 - Before the first bracket round is paired, the next eligible team moves up.
-- After that, the bracket is fixed. The scheduled opponent gets a Walkover, as
+- After that, the bracket is fixed. A team that leaves during an undecided match
+  concedes it.
+- If a team leaves after winning, its next scheduled opponent gets a Walkover
+  when the next round is paired, as
   [ADR 0001](../../adr/0001-bracket-walkover-to-scheduled-opponent.md) decided.
   No eliminated team returns.
 
@@ -453,8 +460,8 @@ and native with synthetic players.
 - [ ] Report A and B at the same time. Both results persist and the team result
       uses both.
 - [ ] Refuse a report from a teammate or an unrelated player.
-- [ ] Open a correction to A and a team forfeit, then report B. Refuse both
-      saves.
+- [ ] Open a correction to A and a team forfeit, then report B. Refuse both saves.
+      Refuse them too if the team drops after a decided match.
 - [ ] Refuse a forfeit or position count on a bye or Walkover.
 - [ ] Refuse draws and a position Double Loss in single elimination.
 - [ ] Rank two teams with equal points and equal opponents' percentages but
@@ -468,6 +475,9 @@ and native with synthetic players.
 - [ ] Drop a player after the team match is decided. The team result stands.
 - [ ] Win A and B, then record C as a No-Show. The team wins 2–1 with three
       points and drops. Repeat with the team staying in.
+- [ ] At 1–1, record both C players as No-Shows and drop both teams. The match is
+      one team Double Loss with no points. Repeat with A absent from one team and
+      B from the other.
 - [ ] Disqualify B. Three players leave the standings, lower teams move up, and
       only B has a conduct entry.
 - [ ] Reinstate the team before a cut. All four status records agree.
@@ -485,7 +495,9 @@ and native with synthetic players.
 - [ ] Rewind a round whose only results are byes, a concession and a
       disqualification with closed positions.
 - [ ] Drop a top-2 team before the bracket is paired. The third team moves up.
-      Drop a semifinal winner before the final. The opponent gets a Walkover.
+- [ ] Drop a team during an undecided semifinal. The opponent wins by concession
+      and plays the final. In another run, drop a semifinal winner before the
+      final is paired. The other finalist gets a Walkover.
 - [ ] Let a top seed with more points lose the final. The champion ranks first.
 - [ ] Run straight single elimination with 5 teams through byes to a champion.
 - [ ] With staff standings review on, revoke the round 3 release on rewind and
