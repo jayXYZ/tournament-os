@@ -882,7 +882,9 @@ test("the badge gate requires the pass's admission window to cover the child eve
     player.mutation(api.tournaments.registrations.registerSelf, {
       tournamentId,
     }),
-  ).rejects.toThrow(/does not cover/);
+  ).rejects.toThrow(
+    "Your Live Gathering badge (Today pass) does not cover this event's date. Review the convention or contact the organizer.",
+  );
 
   // The public page's flag warns the wrong-day pass holder before they
   // click Register; an unrestricted pass covers the event, and no badge at
@@ -911,6 +913,27 @@ test("the badge gate requires the pass's admission window to cover the child eve
       publicCode,
     }))!.badgeGate,
   ).toBeNull();
+
+  // Once the player may not open the convention, the refusal keeps the
+  // pass name out too: it can identify the convention.
+  await t.run(async (ctx) => {
+    await ctx.db.patch(conventionId, { lifecycle: "setup" });
+  });
+  const hidden = await player.query(
+    api.tournaments.lifecycle.getPublicTournament,
+    { publicCode },
+  );
+  expect(hidden).toMatchObject({ convention: null, badgeGate: "wrong_day" });
+  const refusal = await player
+    .mutation(api.tournaments.registrations.registerSelf, { tournamentId })
+    .then(
+      () => null,
+      (error: Error) => error.message,
+    );
+  expect(refusal).toContain(
+    "Your convention badge does not cover this event's date. Contact the organizer for help.",
+  );
+  expect(refusal).not.toMatch(/Live Gathering|Today pass/);
 });
 
 test("a ticket type with registrations cannot be deleted; an unused one can", async () => {

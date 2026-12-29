@@ -604,9 +604,11 @@ const missingBadgeNotice = [
   'link(/conventions/SUMCON): register for the convention',
 ]
 const wrongDayNotice = [
-  "note: Your Summer Con badge does not cover this event's date — upgrade your badge first.",
-  'link(/conventions/SUMCON): upgrade your badge',
+  "note: Your Summer Con badge does not cover this event's date. Review the convention or contact the organizer.",
+  'link(/conventions/SUMCON): Review the convention',
 ]
+const hiddenWrongDayNotice =
+  "note: Your convention badge does not cover this event's date. Contact the organizer for help."
 const hiddenMissingNotice =
   'note: This event requires a confirmed convention badge.'
 const missingBadgeButton = 'button(disabled): Convention badge required'
@@ -1253,11 +1255,18 @@ const rows: Array<[string, Scenario, Array<string>]> = [
   [
     'a hidden badge-gated parent with a wrong-day badge',
     { ...hiddenWrongDay },
-    [
-      "note: Your convention badge does not cover this event's date.",
-      wrongDayButton,
-      spots,
-    ],
+    [hiddenWrongDayNotice, wrongDayButton, spots],
+  ],
+  [
+    'an approved application behind a hidden parent with a wrong-day badge',
+    {
+      registration: pending(),
+      approval: true,
+      paid: true,
+      order: order('requires_payment', 'post_approval'),
+      ...hiddenWrongDay,
+    },
+    [hiddenWrongDayNotice, approvedBadge, wrongDayButton, withdraw],
   ],
   [
     'an unfinished direct checkout behind a hidden badge-gated parent',
