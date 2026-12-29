@@ -1,6 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { mintUniqueCode, normalizeCode } from "./codes";
+import { leftOnDemandRun } from "./onDemand";
 
 // Invite links (see CONTEXT.md "Invite Link"): one shared join code per
 // tournament that grants view and registration access whatever the event's
@@ -27,7 +28,9 @@ export function normalizeInviteCode(value: string): string | null {
 export function inviteOwner(
   tournament: Pick<Doc<"tournaments">, "_id" | "onDemand" | "onDemandSeries">,
 ): Id<"tournaments"> {
-  return (tournament.onDemand && tournament.onDemandSeries) ?? tournament._id;
+  return leftOnDemandRun(tournament)
+    ? tournament._id
+    : (tournament.onDemandSeries ?? tournament._id);
 }
 
 // At most one invite row exists per owner (the management mutations upsert
@@ -42,6 +45,17 @@ export async function inviteForTournament(
       q.eq("tournamentId", inviteOwner(tournament)),
     )
     .unique();
+}
+
+// Ends the link an event had to itself as it goes back to its run's. Nobody
+// could see or disable it from then on, and leaving again would revive it.
+export async function dropOwnInvite(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+) {
+  if (!leftOnDemandRun(tournament)) return;
+  const own = await inviteForTournament(ctx, tournament);
+  if (own) await ctx.db.delete(own._id);
 }
 
 // Whether a caller-supplied code is the tournament's live invite code. Setup

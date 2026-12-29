@@ -51,7 +51,7 @@ import {
   OpponentDecklist,
 } from "@/components/public-decklists";
 import { Badge } from "@/components/badge";
-import { JoinEventView } from "@/components/join-event-view";
+import { JoinEventView, NextEvent } from "@/components/join-event-view";
 import {
   ReportResultScoreboard,
   scoreKey,
@@ -345,6 +345,7 @@ function TournamentContent({
           entry={entry}
           dropReview={dropReview}
           event={event}
+          inviteCode={inviteCode}
           registrationId={registrationId}
           tab={tab}
           open={() => {
@@ -458,10 +459,12 @@ function Play({
   entry,
   dropReview,
   event,
+  inviteCode,
   registrationId,
   tab,
 }: Focus & {
   event: PlayerTournamentEvent;
+  inviteCode?: string;
   registrationId: Id<"tournamentRegistrations">;
   tab: Tab;
   open: () => void;
@@ -651,6 +654,13 @@ function Play({
                 }
                 tournamentId={tournamentId}
                 registrationId={registrationId}
+              />
+            )}
+            {view && tab === "Match" && event.nextEvent && (
+              <NextEvent
+                next={event.nextEvent}
+                inviteCode={inviteCode}
+                variant="outline"
               />
             )}
           </ScrollView>

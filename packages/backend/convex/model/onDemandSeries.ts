@@ -7,7 +7,11 @@ import {
   policies,
   restorePhaseOverrides,
 } from "./cloneTournament";
-import { onDemandFieldComplete, scheduleOnDemandDay } from "./onDemand";
+import {
+  leftOnDemandRun,
+  onDemandFieldComplete,
+  scheduleOnDemandDay,
+} from "./onDemand";
 import { writePhases } from "./phases";
 import { mintUniquePublicCode } from "./publicCodes";
 import { canViewTournament, MAX_LISTING_NAME_LENGTH } from "./tournaments";
@@ -30,7 +34,7 @@ const MAX_REGISTERING = 200;
 // Far more drafts than one run has at the tables at once.
 const MAX_LIVE = 50;
 
-function takesPlayers(event: Tournament) {
+export function takesPlayers(event: Tournament) {
   return (
     event.lifecycle === "registration" &&
     event.pendingCleanup === undefined &&
@@ -58,7 +62,15 @@ export async function onDemandSuccessor(
   const next = registering.find(
     (other) => other.onDemand !== undefined && takesPlayers(other),
   );
-  return next && (await canViewTournament(ctx, next, inviteCode)) ? next : null;
+  if (!next?.onDemand) return null;
+  // One rewound today still leads on. One given another date does not.
+  const { opensAt, closesAt } = next.onDemand;
+  if (
+    leftOnDemandRun(event) &&
+    (event.startDate < opensAt || event.startDate > closesAt)
+  )
+    return null;
+  return (await canViewTournament(ctx, next, inviteCode)) ? next : null;
 }
 
 // The run's events under way or about to be, newest first: where a returning
@@ -83,7 +95,12 @@ export async function liveInRun(
   );
   return live
     .flat()
-    .filter((other) => other._id !== event._id)
+    .filter(
+      (other) =>
+        other._id !== event._id &&
+        // Entered now, but played on some other date.
+        !(other.lifecycle === "registration" && leftOnDemandRun(other)),
+    )
     .sort((a, b) => b._creationTime - a._creationTime);
 }
 

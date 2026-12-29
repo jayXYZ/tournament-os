@@ -9,7 +9,12 @@ import {
   normalizeInviteCode,
 } from "../model/invites";
 import { currentUserOrNull } from "../model/access";
-import { liveInRun, onDemandSuccessor } from "../model/onDemandSeries";
+import { leftOnDemandRun } from "../model/onDemand";
+import {
+  liveInRun,
+  onDemandSuccessor,
+  takesPlayers,
+} from "../model/onDemandSeries";
 import { registrationForUser } from "../model/registrations";
 import { guestJoinAccess } from "../model/roster";
 import {
@@ -48,8 +53,9 @@ export const getInviteLink = query({
 //
 // A repeating on-demand event that can take no one else (CONTEXT.md "On-demand
 // Event") opens the one now registering instead, so a poster printed for the
-// first event keeps working. A player seated in the original stays with it.
-// `movedOn` marks that answer: it can change once the viewer is verified.
+// first event keeps working. A player seated in the original stays with it, and
+// one playing a later event goes there. `provisional` marks the answer to an
+// unidentified viewer, which can change once they are verified.
 //
 // Returns only the routing identifiers, not event details: the event page
 // query is the one place a visitor reads the event from. Unknown, malformed,
@@ -63,7 +69,7 @@ export const resolveJoinCode = query({
     v.object({
       publicCode: v.string(),
       inviteCode: v.optional(v.string()),
-      movedOn: v.optional(v.literal(true)),
+      provisional: v.optional(v.literal(true)),
     }),
   ),
   handler: async (
@@ -72,7 +78,7 @@ export const resolveJoinCode = query({
   ): Promise<{
     publicCode: string;
     inviteCode?: string;
-    movedOn?: true;
+    provisional?: true;
   } | null> => {
     const byPublicCode = await tournamentByPublicCode(ctx, args.code);
     if (byPublicCode !== null) {
@@ -117,16 +123,19 @@ async function joinTarget(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   inviteCode?: string,
-): Promise<{ publicCode: string; movedOn?: true }> {
-  const stay = { publicCode: tournament.publicCode };
-  const next = await onDemandSuccessor(ctx, tournament, inviteCode);
-  const movedTo = ({ publicCode }: Doc<"tournaments">) => ({
-    publicCode,
-    movedOn: true as const,
-  });
-  const newcomer = next ? movedTo(next) : stay;
-  if (!tournament.onDemandSeries || !(await ctx.auth.getUserIdentity()))
-    return newcomer;
+): Promise<{ publicCode: string; provisional?: true }> {
+  const { publicCode } = tournament;
+  // An event with room opens from its own code, whatever else the viewer plays.
+  if (
+    !tournament.onDemandSeries ||
+    leftOnDemandRun(tournament) ||
+    takesPlayers(tournament)
+  )
+    return { publicCode };
+  const newcomer =
+    (await onDemandSuccessor(ctx, tournament, inviteCode)) ?? tournament;
+  if (!(await ctx.auth.getUserIdentity()))
+    return { publicCode: newcomer.publicCode, provisional: true };
   const viewer = await currentUserOrNull(ctx);
   const entryIn = async ({ _id }: Doc<"tournaments">) =>
     viewer && (await registrationForUser(ctx, _id, viewer._id));
@@ -137,15 +146,15 @@ async function joinTarget(
     (await entryIn(tournament))?.entryStatus === "confirmed" ||
     (await canClaim(tournament))
   )
-    return stay;
+    return { publicCode };
   for (const event of await liveInRun(ctx, tournament))
     if (
       ((await entryIn(event))?.participationStatus === "active" ||
         (await canClaim(event))) &&
       (await canViewTournament(ctx, event, inviteCode))
     )
-      return movedTo(event);
-  return newcomer;
+      return { publicCode: event.publicCode };
+  return { publicCode: newcomer.publicCode };
 }
 
 // Creates the tournament's invite link, or rotates it: minting and replacing

@@ -50,6 +50,7 @@ import {
   requireRepeatable,
   scheduleOnDemandDay,
 } from "../model/onDemand";
+import { dropOwnInvite } from "../model/invites";
 import { onDemandSuccessor, openNext } from "../model/onDemandSeries";
 import {
   deleteTournamentOperationalDataBatch,
@@ -465,7 +466,10 @@ export const updateTournamentSetup = mutation({
         onDemand?.opensAt !== tournament.onDemand?.opensAt ||
         onDemand?.closesAt !== tournament.onDemand?.closesAt
       ) {
-        if (onDemand) requireCompetition(tournament);
+        if (onDemand) {
+          requireCompetition(tournament);
+          await dropOwnInvite(ctx, tournament);
+        }
         await requireNoCardHolds(ctx, tournament._id);
         if (tournament.openOffers)
           throw userError(

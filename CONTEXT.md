@@ -369,7 +369,8 @@ rejected player stays rejected), capacity, or lifecycle gates, and it opens
 nothing before publication. The events of an On-demand run share one link,
 which opens the event now registering, or the one in play where the player
 already has a seat. Rotating or disabling it from any of them covers them all.
-A later event that takes a start time leaves that link and needs its own.
+A later event that takes a start time leaves that link and needs its own, which
+ends if the event goes back to on demand.
 _Avoid_: invite code (as a distinct concept — the code is the link's
 URL-embedded, human-readable form)
 

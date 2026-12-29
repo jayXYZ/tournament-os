@@ -980,7 +980,6 @@ describe("an event that keeps running", () => {
     const code = { code: first.publicCode };
     expect(await late.query(invites.resolveJoinCode, code)).toEqual({
       publicCode: second.publicCode,
-      movedOn: true,
     });
     expect(
       await t
@@ -1128,7 +1127,6 @@ describe("an event that keeps running", () => {
     expect(await late.query(invites.resolveJoinCode, { code })).toEqual({
       publicCode: second.publicCode,
       inviteCode: code,
-      movedOn: true,
     });
     // Without the link, a player seated in the first never sees the second.
     const page = await t
@@ -1191,11 +1189,24 @@ describe("an event that keeps running", () => {
     expect(await opens(t.withIdentity(playerIdentity(5)))).toBe(
       third.publicCode,
     );
+    // Until they are verified, either could be anyone.
+    const anonymously = () => t.query(invites.resolveJoinCode, { code });
+    expect((await anonymously())?.provisional).toBe(true);
+    // An event with room opens from its own code, even mid-draft elsewhere.
+    await owner.mutation(lifecycle.updateTournamentVisibility, {
+      tournamentId: third._id,
+      visibility: "public",
+    });
+    for (const client of [player, t.withIdentity(playerIdentity(1))])
+      expect(
+        await client.query(invites.resolveJoinCode, { code: third.publicCode }),
+      ).toEqual({ publicCode: third.publicCode });
     // Also once the run is over and there is no next event.
     await owner.mutation(lifecycle.cancelTournament, {
       tournamentId: third._id,
     });
     expect(await opens(player)).toBe(second.publicCode);
+    expect((await anonymously())?.provisional).toBe(true);
   });
 
   test("a later event that takes a start time gets its own link", async () => {
@@ -1214,13 +1225,61 @@ describe("an event that keeps running", () => {
     });
     expect(await owner.query(invites.getInviteLink, next)).toBeNull();
     const code = await owner.mutation(invites.createInviteLink, next);
-    expect(await t.query(invites.resolveJoinCode, { code })).toEqual({
-      publicCode: second.publicCode,
-      inviteCode: code,
-    });
+    // It opens for everyone, a player seated in the first included.
+    for (const client of [t, t.withIdentity(playerIdentity(1))])
+      expect(await client.query(invites.resolveJoinCode, { code })).toEqual({
+        publicCode: second.publicCode,
+        inviteCode: code,
+      });
     expect(await owner.query(invites.getInviteLink, event)).toEqual({
       code: shared,
     });
+
+    // Back in the run it shares the link again, and its own is gone for good.
+    const back = (onDemand: boolean) =>
+      owner.mutation(lifecycle.updateTournamentSetup, {
+        ...next,
+        onDemand,
+        startDate: onDemand ? Date.now() : Date.parse("2027-03-20T12:00Z"),
+      });
+    await back(true);
+    expect(await owner.query(invites.getInviteLink, next)).toEqual({
+      code: shared,
+    });
+    await back(false);
+    expect(await owner.query(invites.getInviteLink, next)).toBeNull();
+    expect(await t.query(invites.resolveJoinCode, { code })).toBeNull();
+  });
+
+  test("a full later event leads to the next one only on the same day", async () => {
+    const { t, owner, join, run, settle } = await setup({
+      playerCapacity: 2,
+      repeat: true,
+    });
+    await join(1, 2);
+    const [, second] = await run();
+    const next = { tournamentId: second._id };
+    for (const n of [3, 4])
+      await t
+        .withIdentity(playerIdentity(n))
+        .mutation(registrations.registerSelf, next);
+    await settle();
+    const [, , third] = await run();
+    const leadsTo = async () =>
+      (
+        await t.query(lifecycle.getPublicTournament, {
+          publicCode: second.publicCode,
+        })
+      )?.nextEvent?.publicCode;
+    expect(await leadsTo()).toBe(third.publicCode);
+    // Rewound today, it is still part of the evening.
+    await owner.mutation(rounds.rewindLatestRound, next);
+    expect(await leadsTo()).toBe(third.publicCode);
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...next,
+      startDate: Date.parse("2027-03-20T12:00Z"),
+    });
+    expect(await leadsTo()).toBeUndefined();
   });
 
   test("a queue, personal invitations or a date rule it out", async () => {

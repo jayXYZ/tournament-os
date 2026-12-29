@@ -59,6 +59,19 @@ export function requireDayAhead(day: OnDemandDay) {
     );
 }
 
+// A run (model/onDemandSeries.ts) shares its first event's invite link, which
+// looks for on-demand events. A later event leaves it once it takes a set start
+// or round one is rewound.
+export function leftOnDemandRun(
+  event: Pick<Doc<"tournaments">, "_id" | "onDemand" | "onDemandSeries">,
+) {
+  return (
+    !event.onDemand &&
+    event.onDemandSeries !== undefined &&
+    event.onDemandSeries !== event._id
+  );
+}
+
 // Every seat in a waiting event is taken on its day, whoever takes it, so the
 // event can never fill and start before then.
 export function requireOnDemandOpen(tournament: Doc<"tournaments">) {

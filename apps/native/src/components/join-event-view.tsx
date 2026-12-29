@@ -223,12 +223,14 @@ function SandboxJoin(props: ActionProps) {
 }
 
 // A repeating on-demand event that filled or started points at the open one.
-function NextEvent({
+export function NextEvent({
   next,
   inviteCode,
+  variant,
 }: {
   next: NonNullable<PlayerTournamentEvent["nextEvent"]>;
   inviteCode?: string;
+  variant?: "outline";
 }) {
   const router = useRouter();
   return (
@@ -239,6 +241,7 @@ function NextEvent({
       </Text>
       <Button
         label="Go to next event"
+        variant={variant}
         onPress={() =>
           router.push({
             pathname: "/tournaments/[code]",
