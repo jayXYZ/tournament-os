@@ -203,12 +203,17 @@ convention journal in the same mutation as the status change.
 
 Convention lifecycle (`publishConvention`, `completeConvention`,
 `cancelConvention`), the badge roster (`registerSelfForConvention`,
-`cancelMyBadge`, `removeBadge`), and child attachment (`attachTournament`,
+`cancelMyBadge`, `removeBadge`), badge review (`approveBadge`,
+`rejectBadge`, `waitlistBadge`), and child attachment (`attachTournament`,
 `detachTournament`, `createTournamentForConvention`) log their
 `conventionAuditEvents`: the roster and attachment verbs from
-model/conventions, the lifecycle transitions still from their handlers in
-`conventions/lifecycle.ts` (the one remaining handler-level write-and-log
-site, left for a convention-side pass).
+model/conventions, badge review from model/badgeReview, the lifecycle
+transitions still from their handlers in `conventions/lifecycle.ts` (the one
+remaining handler-level write-and-log site, left for a convention-side pass).
+A badge request logs `badge_requested`. Approving a paid badge logs
+`badge_approved` and `payment_requested`; approving a free one logs
+`badge_approved` alone. `badge_approved` and `badge_rejected` record the
+status they replaced.
 Convention setup, details, visibility, and ticket types are silent
 configuration; `deleteConvention` / `continueDeleteConvention` purge their
 journal and detach children, subject to the convention-specific deletion

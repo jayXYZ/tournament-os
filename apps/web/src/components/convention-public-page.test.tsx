@@ -135,3 +135,118 @@ test.each([
     expect(text).not.toMatch(/cancel again|received a refund/)
   },
 )
+
+type Badge = {
+  entryStatus: string
+  awaitingReview?: true
+  admissionRevision?: string
+}
+
+// The same page on a convention that approves badges.
+function renderReviewed(
+  badge: Badge | null,
+  {
+    lifecycle = 'registration',
+    order = null as { status: string; purpose: string } | null,
+    onSale = true,
+    soldOut = false,
+    playerCapacity = 100,
+    priceCents = 2000,
+  } = {},
+) {
+  queries.convention.mockReturnValue({
+    convention: {
+      _id: 'convention',
+      name: 'Summer Con',
+      lifecycle,
+      registrationRequiresApproval: true,
+      startDate: 1900000000000,
+      endDate: 1900100000000,
+      timeZone: 'UTC',
+      playerCapacity,
+    },
+    registeredCount: 0,
+  })
+  queries.tickets.mockReturnValue([
+    {
+      ticketTypeId: 'weekend',
+      name: 'Weekend',
+      onSale,
+      soldOut,
+      priceCents,
+      totalWithFeesCents: priceCents ? 2194 : null,
+      saleEndDate: 1900000000000,
+    },
+  ])
+  queries.badge.mockReturnValue(badge && { ticketTypeId: 'weekend', ...badge })
+  queries.order.mockReturnValue(
+    order && { ...order, amountBreakdown: { totalCents: 2194 } },
+  )
+  queries.flag.mockReturnValue({ repeatDropFeesKept: true })
+  const container = document.createElement('div')
+  container.innerHTML = renderToStaticMarkup(
+    <ConventionPublicPage publicCode="CONV01" />,
+  )
+  return container.textContent
+}
+
+test.each([0, 2000])(
+  'a reviewed convention takes requests, never a payment (price %s)',
+  (priceCents) => {
+    const text = renderReviewed(null, { priceCents })
+    expect(text).toContain('Request this badge')
+    expect(text).toContain('charged only after approval')
+    expect(text).not.toMatch(/Get this badge|Register$|cancel again/)
+  },
+)
+
+test.each([
+  [
+    { entryStatus: 'pending', awaitingReview: true },
+    'Badge request pending organizer approval — Weekend',
+  ],
+  [{ entryStatus: 'waitlisted' }, "You're on the badge waitlist — Weekend"],
+] as const)('an undecided badge can only be withdrawn', (badge, label) => {
+  const open = renderReviewed(badge)
+  expect(open).toContain(label)
+  expect(open).toContain('No email is sent.')
+  expect(open).toContain('Withdraw')
+  expect(open).not.toMatch(/Payment required|Complete payment|cancel again/)
+
+  const closed = renderReviewed(badge, { lifecycle: 'completed' })
+  expect(closed).toContain(label)
+  expect(closed).toContain('Badge registration is closed')
+  expect(closed).not.toContain('Withdraw')
+})
+
+const approvedOrder = { status: 'requires_payment', purpose: 'post_approval' }
+
+test('an approved badge can be paid for', () => {
+  const text = renderReviewed(
+    { entryStatus: 'pending' },
+    { order: approvedOrder },
+  )
+  expect(text).toContain('Payment required to finish registering — Weekend')
+  expect(text).toContain('Complete payment — $21.94')
+  expect(text).toContain('Withdraw')
+  expect(text).toContain(warning)
+})
+
+test.each([{ onSale: false }, { soldOut: true }, { playerCapacity: 0 }])(
+  'an approved badge that cannot be bought offers no payment (%o)',
+  (options) => {
+    const text = renderReviewed(
+      { entryStatus: 'pending' },
+      { order: approvedOrder, ...options },
+    )
+    expect(text).toContain('cannot be paid for right now')
+    expect(text).toContain('Withdraw')
+    expect(text).not.toMatch(/Complete payment|cancel again/)
+  },
+)
+
+test('a rejected badge offers nothing further', () => {
+  const text = renderReviewed({ entryStatus: 'rejected' })
+  expect(text).toContain('Your convention registration was declined')
+  expect(text).not.toMatch(/Request this badge|Withdraw/)
+})

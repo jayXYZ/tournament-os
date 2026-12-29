@@ -295,6 +295,11 @@ export async function setBadgeEntryStatus(
   badgeId: Id<"conventionRegistrations">,
   patch: {
     entryStatus: Doc<"conventionRegistrations">["entryStatus"];
+    // Only a pending application still waiting for a decision.
+    awaitingReview?: true;
+    // Starts a revision on a badge entering review; an existing one is
+    // replaced on every write.
+    admissionRevision?: string;
     seatOrderId?: Id<"paymentOrders">;
     // A revived row may switch passes (upsertBadgeRow re-stamps it).
     ticketTypeId?: Id<"conventionTicketTypes">;
@@ -306,13 +311,26 @@ export async function setBadgeEntryStatus(
 ) {
   const badge = await ctx.db.get(badgeId);
   if (!badge) throw new Error("Badge registration not found");
-  await ctx.db.patch(badgeId, { ...patch, seatOrderId: patch.seatOrderId });
-  if (
-    badge.entryStatus !== patch.entryStatus &&
-    (patch.entryStatus === "confirmed" || patch.entryStatus === "cancelled")
-  ) {
+  await ctx.db.patch(badgeId, {
+    ...patch,
+    awaitingReview: patch.awaitingReview,
+    seatOrderId: patch.seatOrderId,
+    ...(badge.admissionRevision && !patch.admissionRevision
+      ? { admissionRevision: crypto.randomUUID() }
+      : {}),
+  });
+  if (patch.entryStatus === "pending") {
+    if (patch.awaitingReview)
+      await recordFact(ctx, badge.conventionId, {
+        kind: "applied",
+        registrationId: badgeId,
+      });
+  } else if (badge.entryStatus !== patch.entryStatus) {
     await recordFact(ctx, badge.conventionId, {
-      kind: patch.entryStatus === "confirmed" ? "confirmed" : cancellationFact,
+      kind:
+        patch.entryStatus === "cancelled"
+          ? cancellationFact
+          : patch.entryStatus,
       registrationId: badgeId,
     });
   }
@@ -320,16 +338,17 @@ export async function setBadgeEntryStatus(
 
 // Why an existing badge row blocks a fresh registration or checkout, or null
 // when it doesn't (a cancelled row is the reusable state, mirroring
-// tournament registrations). v1 badge flows never write waitlisted/rejected,
-// but the shared validator admits them, so both refuse honestly.
+// tournament registrations).
 export function badgeBlocksRegistration(
-  entryStatus: Doc<"conventionRegistrations">["entryStatus"],
+  badge: Pick<Doc<"conventionRegistrations">, "entryStatus" | "awaitingReview">,
 ): string | null {
-  switch (entryStatus) {
+  switch (badge.entryStatus) {
     case "confirmed":
       return "Already registered for this convention";
     case "pending":
-      return "Your badge checkout is already in progress";
+      return badge.awaitingReview
+        ? "Your badge request is waiting for the organizer"
+        : "Your badge checkout is already in progress";
     case "waitlisted":
       return "You are on the waitlist for this convention";
     case "rejected":
@@ -338,15 +357,16 @@ export function badgeBlocksRegistration(
       return null;
     default:
       throw new Error(
-        `Unhandled badge entry status: ${entryStatus satisfies never}`,
+        `Unhandled badge entry status: ${badge.entryStatus satisfies never}`,
       );
   }
 }
 
 // Files (or revives) the participant's badge row in the given status and
 // ticket type, enforcing the one-badge-per-participant invariant through
-// the uniqueness index. Shared by the free registration verb and the paid
-// checkout begin; a revived row re-stamps the (possibly different) type.
+// the uniqueness index. Shared by the free registration verb, the paid
+// checkout begin and an application for review (`awaitingReview`); a revived
+// row re-stamps the (possibly different) type.
 export async function upsertBadgeRow(
   ctx: MutationCtx,
   args: {
@@ -354,9 +374,13 @@ export async function upsertBadgeRow(
     ticketType: Doc<"conventionTicketTypes">;
     user: Doc<"users">;
     entryStatus: "pending" | "confirmed";
+    awaitingReview?: true;
   },
 ) {
   const now = Date.now();
+  const review = args.awaitingReview
+    ? { awaitingReview: true as const, admissionRevision: crypto.randomUUID() }
+    : {};
   const participant = await ensureParticipantForUser(ctx, args.user._id);
   const existing = await badgeForParticipant(
     ctx,
@@ -364,13 +388,14 @@ export async function upsertBadgeRow(
     participant._id,
   );
   if (existing) {
-    const blockedBecause = badgeBlocksRegistration(existing.entryStatus);
+    const blockedBecause = badgeBlocksRegistration(existing);
     if (blockedBecause !== null) {
       throw userError(blockedBecause);
     }
     await setBadgeEntryStatus(ctx, existing._id, {
       ticketTypeId: args.ticketType._id,
       entryStatus: args.entryStatus,
+      ...review,
       ...registrationNameStamp(args.user),
       updatedAt: now,
     });
@@ -381,21 +406,23 @@ export async function upsertBadgeRow(
     participantId: participant._id,
     ticketTypeId: args.ticketType._id,
     entryStatus: args.entryStatus,
+    ...review,
     ...registrationNameStamp(args.user),
     createdAt: now,
     updatedAt: now,
   });
-  if (args.entryStatus === "confirmed")
+  if (args.entryStatus === "confirmed" || args.awaitingReview)
     await recordFact(ctx, args.convention._id, {
-      kind: "confirmed",
+      kind: args.awaitingReview ? "applied" : "confirmed",
       registrationId: badgeId,
     });
   return (await ctx.db.get(badgeId))!;
 }
 
-// The free-registration verb: takes the badge directly (no approval flow
-// for badges in v1) for a free ticket type on sale. Paid types route
-// through the checkout instead — the adapter refuses before calling this.
+// The free-registration verb: takes the badge directly for a free ticket
+// type on sale. Paid types route through the checkout instead, and a
+// convention that reviews applications through applyForBadge
+// (model/badgeReview.ts) — the adapter decides before calling this.
 export async function registerBadge(
   ctx: MutationCtx,
   args: {
@@ -430,6 +457,20 @@ export async function registerBadge(
   return badge;
 }
 
+// Returns a confirmed badge's seat to both capacities it counted against.
+export async function releaseBadgeSeat(
+  ctx: MutationCtx,
+  convention: Doc<"conventions">,
+  badge: Doc<"conventionRegistrations">,
+  now: number,
+) {
+  await adjustConfirmedRegistrationCount(ctx, convention, -1, now);
+  const ticketType = await ctx.db.get(badge.ticketTypeId);
+  if (ticketType) {
+    await adjustTicketTypeConfirmedCount(ctx, ticketType, -1, now);
+  }
+}
+
 // A badge exit shared by the player's own cancellation and the organizer's
 // removal: the entry lands in "cancelled" (the reusable state), a confirmed
 // badge releases its capacity, and money follows the entry out — open orders
@@ -457,12 +498,7 @@ async function exitBadge(
     args.auditType === "badge_removed" ? "removed" : "withdrawn",
   );
   if (heldSeat) {
-    await adjustConfirmedRegistrationCount(ctx, args.convention, -1, now);
-    // A confirmed badge held a seat in its type's capacity too.
-    const ticketType = await ctx.db.get(args.badge.ticketTypeId);
-    if (ticketType) {
-      await adjustTicketTypeConfirmedCount(ctx, ticketType, -1, now);
-    }
+    await releaseBadgeSeat(ctx, args.convention, args.badge, now);
   }
   await logConventionAuditEvent(ctx, {
     conventionId: args.convention._id,
@@ -484,8 +520,8 @@ async function exitBadge(
 // The player withdraws their own badge. Allowed for the convention's whole
 // live run ("registration", ADR 0004) — the automatic refund is what the
 // window governs (refundDeadline ?? startDate, paidEntryRefundWindowOpen),
-// so a mid-con cancellation frees the seat but returns nothing — and only a
-// pending (checkout in flight) or confirmed badge has anything to cancel.
+// so a mid-con cancellation frees the seat but returns nothing. A pending or
+// waitlisted badge withdraws the same way without ever having held a seat.
 export async function cancelBadge(
   ctx: MutationCtx,
   args: {
@@ -499,7 +535,8 @@ export async function cancelBadge(
   }
   if (
     args.badge.entryStatus !== "confirmed" &&
-    args.badge.entryStatus !== "pending"
+    args.badge.entryStatus !== "pending" &&
+    args.badge.entryStatus !== "waitlisted"
   ) {
     throw userError("No active convention registration found");
   }
@@ -526,6 +563,9 @@ export async function removeBadge(
     args.convention.lifecycle === "cancelled"
   ) {
     throw userError("Convention is already over");
+  }
+  if (args.badge.awaitingReview) {
+    throw userError("Approve, waitlist or reject this request instead");
   }
   if (
     args.badge.entryStatus !== "confirmed" &&

@@ -711,6 +711,9 @@ export default defineSchema({
     // Admission gate only: cancelling a badge never revokes child
     // registrations already made, and organizer verbs bypass it.
     badgeRequiredForChildEvents: v.boolean(),
+    // When true, a player applies for a badge and an organizer decides
+    // (CONTEXT.md "Badge", model/badgeReview.ts). Absent = direct sales.
+    registrationRequiresApproval: v.optional(v.boolean()),
     // One window per pass with remaining capacity (at most 64). Discovery
     // never has to read ticket descriptions or included-event lists.
     availableTicketWindows: v.array(
@@ -820,8 +823,9 @@ export default defineSchema({
   // a badge has no competitive state (no participationStatus, tiebreaker,
   // decklist, or standings write-through), so it gets a small writer in
   // model/conventions.ts instead of the roster machinery. entryStatus reuses
-  // the tournament validator, but v1 badge flows only write
-  // pending/confirmed/cancelled (no approval or waitlist for badges yet).
+  // the tournament validator: a direct sale writes only
+  // pending/confirmed/cancelled, and the review flow (model/badgeReview.ts)
+  // adds waitlisted and rejected.
   conventionRegistrations: defineTable({
     // Only the purchase that seated this entry. The row may be reused
     // for a new checkout, a free pass or a comp while old orders stay paid.
@@ -833,6 +837,15 @@ export default defineSchema({
     // and a checkout begun for a different type re-stamps the revived row.
     ticketTypeId: v.id("conventionTicketTypes"),
     entryStatus: tournamentEntryStatusValidator,
+    // Present (true) only on a pending application nobody has decided yet,
+    // as on tournamentRegistrations. A pending badge without it is waiting
+    // for its payment, so the review queue never needs an order join.
+    awaitingReview: v.optional(v.literal(true)),
+    // Names the current filing of a badge that has been through review, and
+    // changes with every transition after that. Withdrawals and decisions
+    // compare it, so none can land on a filing nobody looked at. A badge
+    // that was only ever sold directly has none.
+    admissionRevision: v.optional(v.string()),
     // Denormalized like tournamentRegistrations.playerName and
     // organizerLabel so the badge roster renders without per-row user joins
     // (see registrationNameStamp in model/registrations.ts).
@@ -853,14 +866,20 @@ export default defineSchema({
     // The roster pagination order (newest badge first), mirroring the role
     // by_tournamentId_and_tournamentStartDate plays for tournament rosters.
     .index("by_conventionId_and_createdAt", ["conventionId", "createdAt"])
-    .index("by_conventionId_and_entryStatus", ["conventionId", "entryStatus"])
+    // The roster's status filter and its review queue. The last column is
+    // set only on that queue, so other statuses read as a plain prefix.
+    .index("by_conventionId_and_entryStatus_and_awaitingReview", [
+      "conventionId",
+      "entryStatus",
+      "awaitingReview",
+    ])
     .index("by_participantId_and_entryStatus", ["participantId", "entryStatus"])
     // Over the organizer label — the stamp shared with tournament
     // registrations (model/nameStamps.ts); for a badge, which only an
     // account can hold, it is the account's name.
     .searchIndex("search_organizerLabel", {
       searchField: "organizerLabel",
-      filterFields: ["conventionId"],
+      filterFields: ["conventionId", "entryStatus", "awaitingReview"],
     }),
 
   // Append-only audit trail of convention actions, the parallel of

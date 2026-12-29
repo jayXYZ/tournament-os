@@ -372,8 +372,10 @@ async function bumpCheckoutAttempt(
 
 // The badge-fee begin: files/reuses the pending badge row and its order for
 // the chosen ticket type. Simpler than the tournament begin — badges have
-// no approval mode and no invite links, so a private convention admits a
-// first-time payer never, and an existing row is the standing re-admission.
+// no invite links, so a private convention admits a first-time payer never,
+// and an existing row is the standing re-admission. When the convention
+// reviews applications this only pays an order that already exists: the
+// approval's, or a direct checkout begun before review was turned on.
 export const beginBadgeCheckout = internalMutation({
   args: {
     conventionId: v.id("conventions"),
@@ -412,9 +414,22 @@ export const beginBadgeCheckout = internalMutation({
     const blockedBecause =
       existing === null || (existing.entryStatus === "pending" && order)
         ? null
-        : badgeBlocksRegistration(existing.entryStatus);
+        : badgeBlocksRegistration(existing);
     if (blockedBecause !== null) {
       throw userError(blockedBecause);
+    }
+    if (convention.registrationRequiresApproval) {
+      if (!order) {
+        throw userError(
+          "This convention reviews badges — request one before paying",
+        );
+      }
+      // The organizer approved one ticket. Another needs its own review.
+      if (order.ticketTypeId !== ticketType._id) {
+        throw userError(
+          "Your badge is for a different ticket — withdraw it and request the other one to change",
+        );
+      }
     }
     requireBadgeCapacityAvailable(convention);
     requireTicketTypeCapacityAvailable(ticketType);

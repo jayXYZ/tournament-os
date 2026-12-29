@@ -22,7 +22,7 @@ type Tournament = Doc<"tournaments">;
 type Registration = Doc<"tournamentRegistrations">;
 
 export function requireRevision(
-  registration: Registration | null,
+  registration: { admissionRevision?: string } | null,
   expected?: string,
 ) {
   if (registration?.admissionRevision !== expected)

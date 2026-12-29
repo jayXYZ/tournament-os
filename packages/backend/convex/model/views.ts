@@ -159,6 +159,7 @@ export const managedConvention = storedDoc("conventions").pick(
   "playerCapacity",
   "isTestEvent",
   "badgeRequiredForChildEvents",
+  "registrationRequiresApproval",
   "availableTicketWindows",
   "refundDeadline",
   "detailsMarkdown",
@@ -178,6 +179,7 @@ export const publicConvention = managedConvention.pick(
   "playerCapacity",
   "isTestEvent",
   "badgeRequiredForChildEvents",
+  "registrationRequiresApproval",
   "refundDeadline",
   "detailsMarkdown",
 );

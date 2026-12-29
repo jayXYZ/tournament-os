@@ -52,7 +52,8 @@ Web shows the warning for direct entry, including personal invitations,
 and paid queue requests. An application alone needs no payment. The
 warning appears when an approved player can pay, including when resuming
 Checkout. Badge sales show it when a paid pass is available or the player
-can complete a badge payment. Native uses the same tournament wording.
+can complete a badge payment. A badge request alone needs no payment.
+Native uses the same tournament wording.
 
 **Local verification on 2026-12-18.** On the pinned checkout revision
 `f1414b07`, web component tests reproduced the receipt claim with a
