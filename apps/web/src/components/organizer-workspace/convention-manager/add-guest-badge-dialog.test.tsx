@@ -225,19 +225,65 @@ test('a convention that fills while the form is open takes no more guests', asyn
   expect(mutate).not.toHaveBeenCalled()
 })
 
-test('tickets of the same name and price are told apart by admission', async () => {
+test('a guest who takes the last place is added without a sold-out message', async () => {
+  let finish!: () => void
+  mutate.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      finish = resolve
+    }),
+  )
+  // Radix keeps a closing dialog mounted while its exit animation runs.
+  const computed = window.getComputedStyle.bind(window)
+  vi.stubGlobal('getComputedStyle', (element: Element) => {
+    const style = computed(element)
+    Object.defineProperty(style, 'animationName', {
+      value: `${element.getAttribute('data-state')}`,
+    })
+    return style
+  })
+  const render = (event: Doc<'conventions'>) =>
+    act(() => root.render(<AddGuestBadgeDialog convention={event} />))
+  const quiet = () =>
+    expect(dialog().textContent).not.toMatch(
+      /sold out\.|Choose a ticket again|No ticket is on sale/,
+    )
+  tickets.mockReturnValue([{ ...free, capacity: 1 }])
+  await open()
+  await typeName('Jordan Lee')
+  await act(() => submit())
+
+  // The ticket and then the convention fill before the mutation answers.
+  tickets.mockReturnValue([{ ...free, capacity: 1, confirmedCount: 1 }])
+  await render(convention)
+  quiet()
+  await render({ ...convention, confirmedRegistrationCount: 8 })
+  quiet()
+  await act(async () => {
+    finish()
+    await Promise.resolve()
+  })
+  expect(dialog().getAttribute('data-state')).toBe('closed')
+  quiet()
+})
+
+test('tickets of the same name and price are told apart', async () => {
   const day = (_id: string, date: number) => ({
     ...free,
     _id,
     admissionStartDate: Date.UTC(2027, 4, date, 13),
     admissionEndDate: Date.UTC(2027, 4, date, 22),
   })
-  tickets.mockReturnValue([day('sat', 1), day('sun', 2)])
+  tickets.mockReturnValue([
+    day('sat', 1),
+    day('sun', 2),
+    { ...day('hall', 2), description: 'Hall B' },
+  ])
   await open()
   const label = (id: string) =>
     dialog().querySelector(`label[for="guest-ticket-${id}"]`)!.textContent
   expect(label('sat')).toContain('May 1')
   expect(label('sun')).toContain('May 2')
+  expect(label('hall')).toContain('Hall B')
 })
 
 test('a refusal keeps the form for another try', async () => {

@@ -88,6 +88,18 @@ export function AddGuestBadgeDialog({
         ? 'This convention is sold out.'
         : null
 
+  // Quiet from submission until the dialog has faded out: the guest being
+  // added may be the one taking the last place.
+  const problem =
+    busy || !open
+      ? null
+      : (closed ??
+        (available?.length === 0
+          ? 'No ticket is on sale with room left. Check sale dates and capacity in Settings.'
+          : available && chosen !== 'none' && !selected
+            ? 'That ticket changed or is no longer available. Choose a ticket again.'
+            : null))
+
   function choose(id: string) {
     const type = available?.find((candidate) => candidate._id === id)
     if (type) setChosen({ id, priceCents: type.priceCents })
@@ -187,6 +199,9 @@ export function AddGuestBadgeDialog({
                           type.unavailable ? undefined : 'text-muted-foreground'
                         }
                       >
+                        {type.description ? (
+                          <span className="block">{type.description}</span>
+                        ) : null}
                         Admission ·{' '}
                         {formatAdmissionWindow(
                           type.admissionStartDate,
@@ -199,22 +214,9 @@ export function AddGuestBadgeDialog({
                 ))}
               </RadioGroup>
             )}
-            {/* Quiet while submitting: this guest may be taking the last place. */}
-            {closed && !busy ? (
+            {problem ? (
               <p role="status" className="text-sm">
-                {closed}
-              </p>
-            ) : null}
-            {!closed && available?.length === 0 ? (
-              <FieldDescription>
-                No ticket is on sale with room left. Check sale dates and
-                capacity in Settings.
-              </FieldDescription>
-            ) : null}
-            {!closed && available?.length && chosen !== 'none' && !selected ? (
-              <p role="status" className="text-sm">
-                That ticket changed or is no longer available. Choose a ticket
-                again.
+                {problem}
               </p>
             ) : null}
             {selected && selected.priceCents > 0 ? (
