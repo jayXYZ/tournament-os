@@ -2554,10 +2554,13 @@ closed in #125 and is a separate problem.
 
 ### Change
 
-- Session links run one at a time. Each fetches the client before signing
-  out, because `clerk.signOut` does nothing while a stale response has left
-  the client with no sessions. If the session changes during that fetch, the
-  link asks again. A session the server has already ended is dropped locally.
+- Session links run one at a time. Each fetches the client and signs out until
+  the server says no session is left, because `clerk.signOut` does nothing
+  while a stale response has left the client with no sessions. A session the
+  server has already ended is dropped locally.
+- Clerk's native sync writes its responses into the client the link reads, so
+  an older one can replace the link's answer before it is read. An answer
+  without sessions therefore only counts when a second request confirms it.
 - After a link finishes, it keeps the app on what the link asked for: its
   session, or none after a sign-out. If a late response activates a session a
   link ended, or drops the link's own, the link corrects it. It restores its
@@ -2592,10 +2595,9 @@ A session that no link has seen, such as one restored at launch, is kept if a
 late response activates it and the check on it then fails. Without the server's
 answer it can't be told from a new sign-in.
 
-A link can still miss a sign-in made elsewhere while its first request runs, if
-Clerk has loaded the new session but not announced it. A sign-out link then
-leaves that session on the server, and a sign-in link fails. Maestro never signs
-in from two places at once.
+If someone signs in elsewhere after the ticket is redeemed but before Clerk
+activates its session, the link fails and the app can stay signed out while the
+new session is valid. The old link code does the same.
 
 Release builds still redirect both links home before any of this runs.
 AuthView sign-in, token selection and the Convex handshake are unchanged.
@@ -2603,9 +2605,9 @@ AuthView doesn't sign out first, so it was not tested for this race.
 
 `apps/native/tests/session-link-clerk.test.tsx` runs the link against the
 installed Clerk packages. At least one test fails when any of these is removed:
-the queue, the fetch before sign-out, the watch after a sign-in or a sign-out,
-its first or repeated check, the wait for a running check or the report of a
-failed one.
+the queue, the fetch before sign-out, its confirmation, the watch after a
+sign-in or a sign-out, its first or repeated check, the wait for a running
+check or the report of a failed one.
 `apps/native/tests/session-link.test.tsx` covers the screen and the release
 redirect.
 

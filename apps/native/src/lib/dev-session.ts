@@ -36,18 +36,20 @@ export function runSessionLink(
   const run = queue.then(async () => {
     // This link ends those sessions too, and Clerk may no longer list them.
     for (const id of await stopHolding()) ended.add(id);
-    // Recorded first, because the reload can drop it.
-    if (clerk.session) ended.add(clerk.session.id);
     // clerk.signOut does nothing while the client lists no sessions, which is
-    // also how a stale response leaves it. Ask the server first.
-    let listed = await askServer(clerk);
-    for (let round = 1; !listed && round < MAX_ROUNDS; round++) {
-      listed = await askServer(clerk);
+    // also how a stale response leaves it. So only the server's word that none
+    // are left ends this. Single-session Clerk refuses a sign-in until then.
+    for (let round = 0, left = true; left; round++) {
+      if (round === MAX_ROUNDS) {
+        throw new Error("Clerk kept changing the session.");
+      }
+      // Recorded first, because the reload can drop it.
+      if (clerk.session) ended.add(clerk.session.id);
+      const listed = await askServer(clerk);
+      for (const { id } of clerk.client?.sessions ?? []) ended.add(id);
+      await clerk.signOut();
+      left = listed?.length !== 0;
     }
-    if (!listed) throw new Error("Clerk kept changing the session.");
-    for (const id of listed) ended.add(id);
-    // Single-session Clerk refuses a sign-in while a session exists.
-    await clerk.signOut();
     // It also does nothing for a session that is still active here but gone
     // from the server, so drop that one locally.
     if (clerk.session) await clerk.setActive({ session: null });
@@ -82,26 +84,33 @@ const currentId = (clerk: Clerk) => clerk.session && clerk.session.id;
 // Asks the server which sessions exist. Null means the session changed while
 // the answer was on its way, so it may describe the server before that.
 async function askServer(clerk: Clerk) {
-  // A sign-in is on Clerk's list before it is active.
-  const state = () =>
-    [currentId(clerk), ...(clerk.client?.sessions ?? []).map(({ id }) => id)]
-      .map(String)
-      .join();
-  const before = state();
+  const answer = await readServer(clerk);
+  // Clerk's native sync writes its answers into the same client. An older one
+  // can replace ours before it is read here, so finding none has to be
+  // confirmed.
+  return answer?.length === 0 ? readServer(clerk) : answer;
+}
+
+async function readServer(clerk: Clerk) {
+  const { client } = clerk;
+  if (!client) return [];
+  const before = currentId(clerk);
   let changed = false;
   const stopWatching = clerk.addListener(() => {
-    if (state() !== before) changed = true;
+    if (currentId(clerk) !== before) changed = true;
   });
-  const client = await clerk.client?.reload().finally(stopWatching);
-  if (!changed) return client?.signedInSessions.map(({ id }) => id) ?? [];
+  try {
+    await client.reload();
+  } finally {
+    stopWatching();
+  }
+  if (!changed) {
+    return client.signedInSessions.map(({ id }) => id);
+  }
   // Reading the answer also replaced Clerk's own list, and clerk.signOut does
   // nothing for a session that isn't on it.
   const { session } = clerk;
-  if (
-    client &&
-    session &&
-    !client.sessions.some(({ id }) => id === session.id)
-  ) {
+  if (session && !client.sessions.some(({ id }) => id === session.id)) {
     client.sessions = [session];
   }
   return null;
@@ -176,6 +185,8 @@ function holdSession(
       .catch(drop)
       .finally(() => {
         checking = null;
+        // A change can land after the check's last look at the session.
+        if (held && currentId(clerk) !== expected) void check();
       });
     await checking;
   };

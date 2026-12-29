@@ -127,6 +127,8 @@ async function clerkApi(input: URL | string, init: RequestInit) {
   const method = url.searchParams.get("_method") ?? init.method;
   const request = `${method} ${url.pathname.replace(/^\/v1/, "")}`;
   requests.push(request);
+  // The links reload the client. Clerk's native sync fetches it.
+  const source = url.searchParams.has("_include_client") ? "link" : "sync";
   if (delayed?.path === request) {
     const { until } = delayed;
     delayed = null;
@@ -146,7 +148,7 @@ async function clerkApi(input: URL | string, init: RequestInit) {
     Object.assign(body, { client: client() });
   }
   if (
-    held?.path === request &&
+    (held?.path === request || held?.path === `${source} ${request}`) &&
     (!held.after || requests.includes(held.after))
   ) {
     const { reached, until } = held;
@@ -164,7 +166,8 @@ async function clerkApi(input: URL | string, init: RequestInit) {
 }
 
 // Holds the next response to `path`, from after the server has built it. With
-// `after`, only once that request has been made.
+// `after`, only once that request has been made. "link GET /client" and
+// "sync GET /client" tell the two readers of the client apart.
 function hold(path: string, after?: string) {
   const reached = Promise.withResolvers<void>();
   const released = Promise.withResolvers<void>();
@@ -279,11 +282,16 @@ beforeEach(async () => {
 
 test("a client fetched before the ticket was redeemed can't sign the new session out", async () => {
   const previous = sessions[0];
-  const stale = hold("GET /client", "DELETE /client/sessions");
+  const report = Promise.withResolvers<void>();
+  nativeReport = report.promise;
+  const stale = hold("sync GET /client", "DELETE /client/sessions");
   // Clerk answers the background fetch that follows the sign-out before it
   // redeems the ticket, but that answer is delivered last.
   delayed = { path: "POST /client/sign_ins", until: stale.reached };
-  const created = await runSessionLink(clerk, "ticket", () => {});
+  const link = runSessionLink(clerk, "ticket", () => {});
+  await settle();
+  report.resolve();
+  const created = await link;
   expect(created).not.toBe(previous);
   expect(clerk.session?.id).toBe(created);
 
@@ -299,6 +307,101 @@ test("a client fetched before the ticket was redeemed can't sign the new session
   unsubscribe();
 });
 
+const ticks = async (count: number) => {
+  for (let tick = 0; tick < count; tick++) await Promise.resolve();
+};
+
+// Clerk's native sync writes its answer into the same client object that the
+// link's check reads, so these try every order in which the two can land.
+test.each(
+  [false, true].flatMap((slowToken) =>
+    ["the link's first request", "its first check", "its last check"].map(
+      (request) => ({ slowToken, request }),
+    ),
+  ),
+)(
+  "a stale client that lands with $request can't sign the new session out (slow token: $slowToken)",
+  async ({ slowToken, request }) => {
+    const wrong: string[] = [];
+    for (let gap = -12; gap <= 12; gap++) {
+      nativeReport = Promise.resolve();
+      tokenRead = Promise.resolve();
+      requests = [];
+      let stale: ReturnType<typeof hold>;
+      let link: Promise<string | null>;
+      let answer: ReturnType<typeof hold>;
+      if (request === "the link's first request") {
+        // The native SDK signed in again while an empty answer was under way.
+        await runSessionLink(clerk, null, () => {});
+        await settle();
+        stale = hold("sync GET /client");
+        clientChanged();
+        await stale.reached;
+        signInElsewhere();
+        await settle();
+        answer = hold("GET /client");
+        link = runSessionLink(clerk, "ticket", () => {});
+      } else {
+        const report = Promise.withResolvers<void>();
+        nativeReport = report.promise;
+        stale = hold("sync GET /client", "DELETE /client/sessions");
+        const redeem = Promise.withResolvers<void>();
+        delayed = { path: "POST /client/sign_ins", until: redeem.promise };
+        const touch = `POST /client/sessions/session_${made + 1}/touch`;
+        link = runSessionLink(clerk, "ticket", () => {});
+        await settle();
+        report.resolve();
+        await stale.reached;
+        answer = hold("GET /client", touch);
+        redeem.resolve();
+        if (request === "its last check") {
+          await answer.reached;
+          const first = answer;
+          answer = hold("GET /client");
+          first.release();
+        }
+      }
+      await answer.reached;
+      const token = Promise.withResolvers<void>();
+      if (slowToken) tokenRead = token.promise;
+      if (gap < 0) stale.release();
+      else answer.release();
+      await ticks(Math.abs(gap));
+      stale.release();
+      answer.release();
+      await settle();
+      token.resolve();
+      const created = await link.catch(String);
+      await settle();
+      if (clerk.session?.id !== created || sessions.join() !== created) {
+        wrong.push(`${gap}: ${clerk.session?.id}, ${created}, ${sessions}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  },
+);
+
+test("a session dropped as a check finishes is still restored", async () => {
+  const wrong: number[] = [];
+  for (let gap = 0; gap <= 60; gap++) {
+    const answer = hold("GET /client");
+    dropSession();
+    await answer.reached;
+    // Restored, and dropped again somewhere around the end of that check.
+    const last = hold("GET /client");
+    answer.release();
+    await last.reached;
+    last.release();
+    await ticks(gap);
+    dropSession();
+    await settle();
+    if (clerk.session?.id !== sessions[0]) wrong.push(gap);
+    if (!clerk.session) await runSessionLink(clerk, "ticket", () => {});
+    await settle();
+  }
+  expect(wrong).toEqual([]);
+});
+
 test("a separate sign-out link first doesn't let a late native report sign the new session out", async () => {
   // Maestro's order. The native SDK reports the first link's sign-out only
   // after the second link's own.
@@ -310,7 +413,7 @@ test("a separate sign-out link first doesn't let a late native report sign the n
   delayed = { path: "POST /client/sign_ins", until: redeem.promise };
   const link = runSessionLink(clerk, "ticket", () => {});
   await settle();
-  const stale = hold("GET /client");
+  const stale = hold("sync GET /client");
   report.resolve();
   await stale.reached;
   redeem.resolve();
@@ -388,12 +491,51 @@ test.each(
   },
 );
 
+test.each([null, "ticket"])(
+  "a link also ends a sign-in made elsewhere that Clerk hasn't announced (%s)",
+  async (ticket) => {
+    await runSessionLink(clerk, null, () => {});
+    await settle();
+    const answer = hold("GET /client");
+    const link = runSessionLink(clerk, ticket, () => {});
+    await answer.reached;
+    const token = Promise.withResolvers<void>();
+    tokenRead = token.promise;
+    signInElsewhere();
+    await settle();
+    expect(clerk.session).toBeNull();
+    answer.release();
+    await settle();
+    token.resolve();
+    const created = await link;
+    await settle();
+    expect(sessions).toEqual(created ? [created] : []);
+    expect(clerk.session?.id ?? null).toBe(created);
+  },
+);
+
+test.each([null, "ticket"])(
+  "a link also ends a sign-in made elsewhere during its sign-out (%s)",
+  async (ticket) => {
+    const ending = hold("DELETE /client/sessions");
+    const link = runSessionLink(clerk, ticket, () => {});
+    await ending.reached;
+    signInElsewhere();
+    await settle();
+    ending.release();
+    const created = await link;
+    await settle();
+    expect(sessions).toEqual(created ? [created] : []);
+    expect(clerk.session?.id ?? null).toBe(created);
+  },
+);
+
 test("a sign-out link ends a session the local client has lost but not reported", async () => {
   // Clerk empties the client as the response arrives, then reads the device
   // token before it tells anyone. The session is still active in between.
   const active = sessions;
   sessions = [];
-  const stale = hold("GET /client");
+  const stale = hold("sync GET /client");
   clientChanged();
   await stale.reached;
   sessions = active;
