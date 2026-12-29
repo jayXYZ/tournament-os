@@ -266,7 +266,9 @@ const wording: Record<
 }
 const all = Object.keys(screens) as Array<Screen>
 
-describe('a release published inside the current minute', () => {
+// The lag needs an export time inside the current minute. An older export
+// is already behind the minute clock when it arrives.
+describe('a release exported and published inside the current minute', () => {
   test.each(all)('%s warnings use it without waiting for a tick', async (s) => {
     vi.setSystemTime(released + 1000)
     db.deadline = minuteOf(released) + 60_000
@@ -323,6 +325,11 @@ test.each(['player', 'staff'] as const)(
     await show(s)
     expect(text()).toContain('Draft · Illegal')
     expect(text()).toContain(banned)
+    // Commit ordinary ticks one at a time so none is batched away.
+    for (let tick = 0; tick < 5; tick++) {
+      await advance(60_000)
+      expect(clocks(query)).toEqual([0, released])
+    }
     await advance(expires - 1 - Date.now())
     expect(text()).toContain('Draft · Illegal')
     await advance(2)
@@ -332,8 +339,8 @@ test.each(['player', 'staff'] as const)(
     expect(text()).toContain('61 main')
     expect(text()).toContain('Submissions close at')
     await advance(db.deadline + 1 - Date.now())
-    // One read before the release, one for it and one at nine days. Minute
-    // ticks in between, and the deadline itself, add none.
+    // One read before the release, one for it and one at nine days. The
+    // deadline adds none.
     expect(clocks(query)).toEqual([0, released, expires])
     expect(text()).toContain(
       s === 'player'

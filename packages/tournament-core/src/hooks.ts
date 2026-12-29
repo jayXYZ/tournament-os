@@ -188,8 +188,8 @@ export function useCardCatalog(
   }, [release, index]);
 }
 
-// Deadlines fall on minute boundaries. Catalog publication and expiry can
-// land between ticks. Refine the app's minute clock to that instant and use
+// Deadlines fall on minute boundaries. A release's export time and its
+// nine-day expiry can land between ticks. Refine the app's minute clock to that instant and use
 // the result for both the saved read and the local preview. It never runs
 // ahead of the real time, so it cannot close a submission window early.
 // The extra timer exists only in the minute that contains a boundary.
@@ -212,11 +212,22 @@ export function useDeckClock(
         );
   const subscribe = useCallback(
     (refresh: () => void) => {
-      if (boundary === undefined) return () => {};
-      const remaining = boundary - Date.now();
-      if (remaining <= 0) return () => {};
-      const timer = setTimeout(refresh, remaining + 1);
-      const unsubscribe = subscribeToWake?.(refresh);
+      if (boundary === undefined || Date.now() >= boundary) return () => {};
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      // A clock correction or coarse clock can leave a timer early. Wait
+      // out whatever remains instead of the rest of the minute.
+      const arm = () => {
+        clearTimeout(timer);
+        const remaining = boundary - Date.now();
+        if (remaining > 0) timer = setTimeout(check, remaining + 1);
+      };
+      // Arm first. If the boundary passes in between, refresh sees it.
+      const check = () => {
+        arm();
+        refresh();
+      };
+      arm();
+      const unsubscribe = subscribeToWake?.(check);
       return () => {
         clearTimeout(timer);
         unsubscribe?.();

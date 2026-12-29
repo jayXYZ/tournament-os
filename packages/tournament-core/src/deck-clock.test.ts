@@ -92,6 +92,20 @@ test("the clock changes once at nine days and then follows the minute", () => {
   expect(latest).toBe(lastMinute + MINUTE);
 });
 
+test("a timer left early by a clock correction waits out the remainder", () => {
+  vi.setSystemTime(expires - 1000);
+  render(lastMinute);
+  vi.setSystemTime(expires - 1500);
+  advance(1001);
+  expect(Date.now()).toBeLessThan(expires);
+  expect(latest).toBe(lastMinute);
+  advance(499);
+  expect(latest).toBe(lastMinute);
+  advance(2);
+  expect(latest).toBe(expires);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 test("a wake inside the boundary minute rereads the time", () => {
   vi.setSystemTime(expires - 1000);
   render(lastMinute);

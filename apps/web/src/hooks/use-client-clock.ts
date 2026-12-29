@@ -30,7 +30,7 @@ export function useClientClock(options: ClientClockOptions = {}) {
 }
 
 // The clock for anything judged against the card catalog. It also changes
-// the moment a release is published or reaches its nine-day limit.
+// at a release's export time and at its nine-day limit.
 export function useDeckClock({ enabled = true }: { enabled?: boolean } = {}) {
   return useSharedDeckClock(useClientClock({ enabled }), {
     enabled,
