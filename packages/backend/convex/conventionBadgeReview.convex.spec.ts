@@ -308,18 +308,26 @@ test("a direct checkout in flight cannot be waitlisted or rejected", async () =>
   expect((await c.badge(1)).entryStatus).toBe("confirmed");
 });
 
-test.each(["rejectBadge", "waitlistBadge"] as const)(
-  "%s on a direct checkout cannot land once its payment confirms the badge",
-  async (verb) => {
+test.each([
+  ["rejectBadge", false],
+  ["waitlistBadge", false],
+  ["rejectBadge", true],
+] as const)(
+  "%s on a direct checkout cannot land once its payment confirms the badge (review off meanwhile: %s)",
+  async (verb, toggled) => {
     const c = await setup({ review: false, price: 2000 });
     await c.checkout(1);
-    await c.organizer.mutation(lifecycle.updateConventionSetup, {
-      conventionId: c.conventionId,
-      registrationRequiresApproval: true,
-    });
+    const review = (registrationRequiresApproval: boolean) =>
+      c.organizer.mutation(lifecycle.updateConventionSetup, {
+        conventionId: c.conventionId,
+        registrationRequiresApproval,
+      });
+    await review(true);
     const seen = await c.badge(1);
     expect((await c.roster())[0]?.rejectEffect).toBe("decline");
+    if (toggled) await review(false);
     await pay(c.t, (await c.orders(1))[0]!, "direct");
+    if (toggled) await review(true);
     await expect(
       c.organizer.mutation(badgeReview[verb], {
         registrationId: seen._id,
@@ -688,8 +696,13 @@ test("an old payment button cannot replace a later approval's checkout or buy a 
   expect(await c.orders(1)).toHaveLength(2);
 });
 
-test("an earlier badge's kept payment never reads as this request's, and rejection refunds it", async () => {
+test("an earlier badge's kept payment never reads as this badge's, and rejection refunds it", async () => {
   const c = await setup({ price: 2000 });
+  const free = await c.organizer.mutation(ticketTypes.createTicketType, {
+    conventionId: c.conventionId,
+    name: "Volunteer",
+    priceCents: 0,
+  });
   await c.apply(1);
   await c.decide(1, "approveBadge");
   await c.checkout(1);
@@ -702,11 +715,21 @@ test("an earlier badge's kept payment never reads as this request's, and rejecti
     expectedRevision: admissionRevision,
     expectedCancellation: { orderId: paid!._id, outcome: "no_refund" },
   });
-  await c.apply(1);
-  expect(await c.roster("pending")).toMatchObject([
-    { registration: { _id }, paymentStatus: null },
-  ]);
+  await c.apply(1, free);
+  const shown = async () => {
+    const [row] = await c.roster();
+    expect(row?.registration._id).toBe(_id);
+    return [row?.registration.entryStatus, row?.paymentStatus];
+  };
+  expect(await shown()).toEqual(["pending", null]);
+  await c.decide(1, "waitlistBadge");
+  expect(await shown()).toEqual(["waitlisted", null]);
   await c.decide(1, "approveBadge");
+  expect(await shown()).toEqual(["confirmed", null]);
+  await c.withdraw(1);
+  await c.apply(1);
+  await c.decide(1, "approveBadge");
+  expect(await shown()).toEqual(["pending", "requires_payment"]);
   await drain(c.t);
   expect(stripe.refunds).toEqual([]);
   await c.decide(1, "rejectBadge");

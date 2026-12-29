@@ -309,11 +309,13 @@ export async function setBadgeEntryStatus(
   const badge = await ctx.db.get(badgeId);
   if (!badge) throw new Error("Badge registration not found");
   // A direct sale begun before review was turned on has no revision yet. Its
-  // first change under review starts one, so a decision made on the checkout
-  // cannot land on the badge its payment just confirmed.
+  // next change starts one, so a decision made on the checkout cannot land
+  // on the badge its payment just confirmed. That holds once review has ever
+  // been on: it may be off for the change and on again for the decision.
   const revised =
     badge.admissionRevision !== undefined ||
-    (await ctx.db.get(badge.conventionId))?.registrationRequiresApproval;
+    (await ctx.db.get(badge.conventionId))?.registrationRequiresApproval !==
+      undefined;
   await ctx.db.patch(badgeId, {
     ...patch,
     awaitingReview: patch.awaitingReview,

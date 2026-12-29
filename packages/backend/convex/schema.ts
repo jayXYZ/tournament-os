@@ -712,7 +712,8 @@ export default defineSchema({
     // registrations already made, and organizer verbs bypass it.
     badgeRequiredForChildEvents: v.boolean(),
     // When true, a player applies for a badge and an organizer decides
-    // (CONTEXT.md "Badge", model/badgeReview.ts). Absent = direct sales.
+    // (CONTEXT.md "Badge", model/badgeReview.ts). Absent = never set, so
+    // only direct sales; turning review off stores false.
     registrationRequiresApproval: v.optional(v.boolean()),
     // One window per pass with remaining capacity (at most 64). Discovery
     // never has to read ticket descriptions or included-event lists.
@@ -844,8 +845,8 @@ export default defineSchema({
     // Names the current filing of a badge, and changes with every
     // transition. Withdrawals, decisions and checkouts compare it, so none
     // can land on a filing nobody looked at. It starts when a badge is
-    // requested, or first changes while its convention reviews badges; one
-    // only ever sold directly has none.
+    // requested, or first changes after its convention has ever reviewed
+    // badges; elsewhere a direct sale has none.
     admissionRevision: v.optional(v.string()),
     // Denormalized like tournamentRegistrations.playerName and
     // organizerLabel so the badge roster renders without per-row user joins

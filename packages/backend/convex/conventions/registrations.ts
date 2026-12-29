@@ -28,7 +28,7 @@ import { ORGANIZER_LIST_PAGE_SIZE, clampPageSize } from "../model/pagination";
 import {
   expectedCancellation,
   requireCancellationQuote,
-  latestOrderForRegistration,
+  playerEntryOrder,
 } from "../model/payments";
 import { registrationOrganizerLabel } from "../model/registrations";
 import {
@@ -128,12 +128,13 @@ async function badgeRows(
           badge,
         ),
         // A free badge simply has no orders; no per-event paid flag needed.
-        // A request owes nothing, so any order on it paid for an earlier
-        // badge and would misread as payment for this one.
-        paymentStatus: badge.awaitingReview
-          ? null
-          : ((await latestOrderForRegistration(ctx, badge._id))?.status ??
-            null),
+        // An undecided or waitlisted badge owes nothing, and a confirmed one
+        // shows only the order that seated it: any other order belongs to an
+        // earlier badge and would misread as payment for this one.
+        paymentStatus:
+          badge.awaitingReview || badge.entryStatus === "waitlisted"
+            ? null
+            : ((await playerEntryOrder(ctx, badge))?.status ?? null),
       };
     },
   );
