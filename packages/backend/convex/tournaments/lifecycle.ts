@@ -596,8 +596,9 @@ export const continueRegistrationStartDateSync = internalMutation({
 export const setStartingTable = mutation({
   args: {
     tournamentId: v.id("tournaments"),
-    table: v.number(),
-    expectedTable: v.number(),
+    // Null is automatic.
+    table: v.union(v.number(), v.null()),
+    expectedTable: v.union(v.number(), v.null()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {

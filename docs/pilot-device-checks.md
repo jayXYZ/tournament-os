@@ -192,8 +192,10 @@ replacement sheets and advancement by bracket seat.
 
 1. Agree on separate ranges with other scorekeepers. In **Settings** under
    **Pairing publication**, save the **Starting table** before drawing.
-   Numbers run from 1 to 9999. The app checks occupancy within this round
-   only. Verify signs, fixed requests and meeting seats against the hall
+   Numbers run from 1 to 9999. The app checks occupancy within this round.
+   For automatic convention events it also checks other
+   [convention events](convention-schedules.md#number-tables-across-events).
+   Verify signs, fixed requests and meeting seats against the hall
    plan. Leave room for manual Swiss pairings beyond the initial draw.
    **Copy event** carries the starting number into the new draft. Recheck
    the hall plan and add any fixed requests to the new registrations.
