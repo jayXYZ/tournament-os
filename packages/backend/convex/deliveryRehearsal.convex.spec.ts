@@ -594,7 +594,7 @@ test("held publication through a corrected finish isolates retries, links and li
       ?.match,
   ).toMatchObject({ tableEmpty: true, matchStatus: "upcoming" });
   await staff.mutation(rounds.rewindLatestRound, event);
-  vi.setSystemTime(Date.now() + 10000);
+  vi.setSystemTime(retry.dueAt!);
   expect(await prepare()).toEqual([]);
   expect(await t.run((ctx) => ctx.db.get(retry._id))).toMatchObject({
     state: "suppressed",
