@@ -22,6 +22,7 @@ export {
   usePreviousDecklists,
   useCardCatalog,
   useCatalogClock,
+  useDeckClock,
   useStaffDecklist,
   useMyEntryOrder,
   useMyMatchHistory,

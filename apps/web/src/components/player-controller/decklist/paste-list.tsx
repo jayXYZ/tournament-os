@@ -8,7 +8,7 @@ import {
 import { boardCardCount, parseDecklist } from '@paper-pairings/shared/decklist'
 import type { ConstructedFormat } from '@paper-pairings/shared/decklist-coverage'
 import type { Boards } from '@paper-pairings/shared/decklist'
-import { useClientClock } from '@/hooks/use-client-clock'
+import { useDeckClock } from '@/hooks/use-client-clock'
 import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Textarea } from '@/components/ui/textarea'
@@ -34,7 +34,7 @@ export function PasteList({
   const [format, setFormat] = useState<ConstructedFormat>('standard')
   const preview = parseDecklist(text, catalog?.cards)
   const errors = preview.errors
-  const now = useClientClock()
+  const now = useDeckClock({ enabled: !replace })
   const check =
     !replace && !errors.length && text.trim()
       ? checkDecklist(

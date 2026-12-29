@@ -26,7 +26,7 @@ import {
 } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
-import { useClientClock } from '@/hooks/use-client-clock'
+import { useClientClock, useDeckClock } from '@/hooks/use-client-clock'
 
 // Load the local card index only when staff open a submitted list.
 const DecklistEditor = lazy(async () => ({
@@ -101,7 +101,7 @@ export function DecklistReview({
   registrationId: RegistrationId
   close: () => void
 }) {
-  const data = useStaffDecklist(registrationId, useClientClock())
+  const data = useStaffDecklist(registrationId, useDeckClock())
   const setException = useMutation(
     api.tournaments.decklists.setDecklistException,
   )
@@ -265,7 +265,7 @@ export function FlaggedDecklists({
   tournamentId: Id<'tournaments'>
   inspect: (id: RegistrationId) => void
 }) {
-  const now = useCatalogClock(useClientClock())
+  const now = useCatalogClock(useDeckClock())
   const { results, status, loadMore } = usePaginatedQuery(
     api.tournaments.decklists.listDecklistsForReview,
     now === undefined ? 'skip' : { tournamentId, now },
