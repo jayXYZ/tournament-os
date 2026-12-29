@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   params: {} as { action: string; ticket?: string },
   sessionId: "old" as string | null,
   connection: { live: true, status: "live" },
+  subject: "user" as string | null,
   navigation: { getState: vi.fn(), canGoBack: vi.fn(), dispatch: vi.fn() },
   router: { replace: vi.fn() },
   run: vi.fn(),
@@ -27,7 +28,11 @@ vi.mock("expo-router", () => ({
   useRouter: () => mocks.router,
 }));
 vi.mock("@/lib/player-connection", () => ({
-  usePlayerConnection: () => ({ ...mocks.connection, retry: vi.fn() }),
+  usePlayerConnection: () => ({
+    ...mocks.connection,
+    subject: mocks.subject,
+    retry: vi.fn(),
+  }),
 }));
 vi.mock("@/lib/dev-session", () => ({ runSessionLink: mocks.run }));
 vi.mock("react-native-safe-area-context", async () => ({
@@ -47,6 +52,7 @@ beforeEach(() => {
   mocks.navigation.canGoBack.mockReturnValue(true);
   mocks.params = { action: "sign-in", ticket: "secret" };
   mocks.sessionId = "old";
+  mocks.subject = "user";
   mocks.connection = { live: true, status: "live" };
   mocks.run.mockResolvedValue("new");
   root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -111,6 +117,34 @@ test("a session that ends before the link reports it still closes the screen", a
   });
   await render();
   expect(closed()).toBe(1);
+});
+
+test("a dropped session offers no sign-out, which would do nothing", async () => {
+  mocks.sessionId = null;
+  mocks.subject = null;
+  mocks.connection = { live: false, status: "failed" };
+  await render();
+  expect(closed()).toBe(0);
+  expect(text()).toBe("Checking the new session…");
+});
+
+test("a session that couldn't be restored says why and stays", async () => {
+  mocks.connection = { live: false, status: "checking" };
+  await render();
+  mocks.sessionId = null;
+  mocks.subject = null;
+  mocks.connection = { live: true, status: "live" };
+  await act(async () => mocks.run.mock.calls[0][2](new Error("offline")));
+  expect(text()).toBe("Session link failed: offline");
+  expect(closed()).toBe(0);
+});
+
+test("a session Clerk wants more from doesn't count as confirmed", async () => {
+  // The connection is live for the public, not for this account.
+  mocks.sessionId = "new";
+  mocks.subject = null;
+  await render();
+  expect(closed()).toBe(0);
 });
 
 test("a second ticket on the same screen ignores the first one's outcome", async () => {

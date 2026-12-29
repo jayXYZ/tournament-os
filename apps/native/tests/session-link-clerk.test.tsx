@@ -21,8 +21,14 @@ const jwt = (payload: object) => `${encode({})}.${encode(payload)}.signature`;
 let sessions: string[] = [];
 let made = 0;
 let requests: string[] = [];
+let failing: string | null;
 let delayed: { path: string; until: Promise<void> } | null;
-let held: { path: string; reached: () => void; until: Promise<void> } | null;
+let held: {
+  path: string;
+  after?: string;
+  reached: () => void;
+  until: Promise<void>;
+} | null;
 
 const user = {
   object: "user",
@@ -84,6 +90,9 @@ function answer(request: string): { status: number; body: object } {
     return { status: 200, body: { response: client() } };
   }
   if (request === "POST /client/sign_ins") {
+    if (sessions.length > 0) {
+      return { status: 400, body: { errors: [{ code: "session_exists" }] } };
+    }
     const id = `session_${++made}`;
     sessions = [id];
     return {
@@ -122,8 +131,14 @@ async function clerkApi(input: URL | string, init: RequestInit) {
   }
   // The answer is fixed here. A held response is delivered later but still
   // describes this moment.
-  const { status, body } = answer(request);
-  if (held?.path === request) {
+  const { status, body } =
+    failing === request
+      ? { status: 403, body: { errors: [{ code: "forbidden" }] } }
+      : answer(request);
+  if (
+    held?.path === request &&
+    (!held.after || requests.includes(held.after))
+  ) {
     const { reached, until } = held;
     held = null;
     reached();
@@ -138,21 +153,26 @@ async function clerkApi(input: URL | string, init: RequestInit) {
   });
 }
 
-// Holds the next response to `path`, from after the server has built it.
-function hold(path: string) {
+// Holds the next response to `path`, from after the server has built it. With
+// `after`, only once that request has been made.
+function hold(path: string, after?: string) {
   const reached = Promise.withResolvers<void>();
   const released = Promise.withResolvers<void>();
-  held = { path, reached: reached.resolve, until: released.promise };
+  held = { path, after, reached: reached.resolve, until: released.promise };
   return { reached: reached.promise, release: released.resolve };
 }
 
 // The native SDK: tells JS its client changed when a refresh finds it did.
 let deviceToken: string | null = jwt({ id: "client_1" });
+let tokenRead = Promise.resolve();
 let nativeSessions = "";
 let clientChanged = () => {};
 const native = {
   configure: async () => {},
-  getDeviceToken: async () => deviceToken,
+  getDeviceToken: async () => {
+    await tokenRead;
+    return deviceToken;
+  },
   setDeviceToken: async (token: string | null, expected: string | null) => {
     if (expected !== deviceToken) return false;
     deviceToken = token;
@@ -168,6 +188,14 @@ const native = {
     return { remove() {} };
   },
 };
+
+// What a stale client response does to JS.
+function dropSession() {
+  clerk.client!.sessions = [];
+  (
+    clerk as unknown as { updateClient: (client: unknown) => void }
+  ).updateClient(clerk.client);
+}
 
 type Clerk = Parameters<typeof runSessionLink>[0];
 let clerk: Clerk;
@@ -222,6 +250,8 @@ afterAll(() => {
 beforeEach(async () => {
   held = null;
   delayed = null;
+  failing = null;
+  tokenRead = Promise.resolve();
   await runSessionLink(clerk, "ticket", () => {});
   await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
   requests = [];
@@ -229,7 +259,7 @@ beforeEach(async () => {
 
 test("a client fetched before the ticket was redeemed can't sign the new session out", async () => {
   const previous = sessions[0];
-  const stale = hold("GET /client");
+  const stale = hold("GET /client", "DELETE /client/sessions");
   // Clerk answers the background fetch that follows the sign-out before it
   // redeems the ticket, but that answer is delivered last.
   delayed = { path: "POST /client/sign_ins", until: stale.reached };
@@ -264,17 +294,89 @@ test("signing out after a link stays signed out", async () => {
 
 test("a sign-out link during a restore ends the session on the server too", async () => {
   const restoring = hold("GET /client");
-  // What a stale client response does.
-  clerk.client!.sessions = [];
-  (
-    clerk as unknown as { updateClient: (client: unknown) => void }
-  ).updateClient(clerk.client);
+  dropSession();
   await restoring.reached;
+  requests = [];
   const signedOut = runSessionLink(clerk, null, () => {});
   restoring.release();
   expect(await signedOut).toBeNull();
   expect(sessions).toEqual([]);
   expect(clerk.session).toBeNull();
+  expect(requests.filter((request) => request.includes("touch"))).toEqual([]);
+});
+
+test("a sign-out link ends a session the local client has lost but not reported", async () => {
+  // Clerk empties the client as the response arrives, then reads the device
+  // token before it tells anyone. The session is still active in between.
+  const active = sessions;
+  sessions = [];
+  const stale = hold("GET /client");
+  clientChanged();
+  await stale.reached;
+  sessions = active;
+  const read = Promise.withResolvers<void>();
+  stale.release();
+  await vi.waitFor(() => {
+    tokenRead = read.promise;
+    expect(clerk.client!.sessions).toEqual([]);
+  });
+  expect(clerk.session?.id).toBe(active[0]);
+  const signedOut = runSessionLink(clerk, null, () => {});
+  read.resolve();
+  expect(await signedOut).toBeNull();
+  expect(sessions).toEqual([]);
+  expect(clerk.session).toBeNull();
+});
+
+test("a session that ends while it is being restored doesn't come back", async () => {
+  const onEnd = vi.fn();
+  const id = await runSessionLink(clerk, "ticket", onEnd);
+  await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
+  const touch = hold(`POST /client/sessions/${id}/touch`);
+  dropSession();
+  await touch.reached;
+  // The native SDK reports the end while the restore is still activating, and
+  // has nothing more to report afterwards.
+  sessions = [];
+  nativeSessions = "";
+  requests = [];
+  clientChanged();
+  await vi.waitFor(() => expect(clerk.client!.sessions).toEqual([]));
+  touch.release();
+  await vi.waitFor(() =>
+    expect(onEnd).toHaveBeenCalledExactlyOnceWith(undefined),
+  );
+  await vi.waitFor(() => expect(clerk.session).toBeNull());
+});
+
+test("a link waits for a restore that is still activating the old session", async () => {
+  const touch = hold(`POST /client/sessions/${sessions[0]}/touch`);
+  dropSession();
+  await touch.reached;
+  requests = [];
+  const link = runSessionLink(clerk, "ticket", () => {});
+  for (let turn = 0; turn < 100; turn++) await new Promise(setImmediate);
+  expect(requests).toEqual([]);
+  touch.release();
+  const created = await link;
+  expect(sessions).toEqual([created]);
+  expect(clerk.session?.id).toBe(created);
+});
+
+test("a failed restore is reported, and the next link still signs out", async () => {
+  const onEnd = vi.fn();
+  await runSessionLink(clerk, "ticket", onEnd);
+  await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
+  failing = "GET /client";
+  dropSession();
+  await vi.waitFor(() =>
+    expect(onEnd).toHaveBeenCalledExactlyOnceWith(expect.any(Error)),
+  );
+  expect(clerk.session).toBeNull();
+  expect(sessions).toHaveLength(1);
+  failing = null;
+  await runSessionLink(clerk, null, () => {});
+  expect(sessions).toEqual([]);
 });
 
 test("a session the server ended isn't restored", async () => {

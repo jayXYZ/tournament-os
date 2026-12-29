@@ -53,7 +53,7 @@ function DevSession() {
     ticket?: string;
   }>();
   const { isLoaded, sessionId } = useAuth();
-  const { live, status: connection } = usePlayerConnection();
+  const { live, subject, status: connection } = usePlayerConnection();
   const clerk = useClerk();
   const router = useRouter();
   const navigation = useNavigation();
@@ -84,31 +84,38 @@ function DevSession() {
     const settle = (next: Omit<Outcome, "link">) => {
       if (handled.current !== link) return;
       setOutcome((last) =>
-        last?.link === link && last.done ? last : { link, ...next },
+        last?.link === link && (last.done || last.failure)
+          ? last
+          : { link, ...next },
       );
     };
-    runSessionLink(clerk, action === "sign-in" ? (ticket ?? null) : null, () =>
-      settle({ done: true }),
+    const fail = (error: unknown) =>
+      settle({
+        failure: `Session link failed: ${
+          isClerkAPIResponseError(error)
+            ? (error.errors[0]?.longMessage ?? error.message)
+            : error instanceof Error
+              ? error.message
+              : "unknown error"
+        }`,
+      });
+    runSessionLink(
+      clerk,
+      action === "sign-in" ? (ticket ?? null) : null,
+      (error) => (error === undefined ? settle({ done: true }) : fail(error)),
     ).then(
       (created) => settle(created ? { sessionId: created } : { done: true }),
-      (error: unknown) =>
-        settle({
-          failure: `Session link failed: ${
-            isClerkAPIResponseError(error)
-              ? (error.errors[0]?.longMessage ?? error.message)
-              : error instanceof Error
-                ? error.message
-                : "unknown error"
-          }`,
-        }),
+      fail,
     );
   }, [isLoaded, invalid, link, action, ticket, clerk]);
 
   // Clerk activating a session doesn't mean Convex accepts its token. `live`
-  // is the server naming this account, which home waits for too.
+  // is the server naming this account, which home waits for too. It is also
+  // true when signed out, or while Clerk wants more from the session, and
+  // `subject` is null then.
   const created = result?.sessionId;
-  const finished =
-    result?.done || (created !== undefined && created === sessionId && live);
+  const active = created !== undefined && created === sessionId;
+  const finished = result?.done || (active && subject !== null && live);
   useEffect(() => {
     if (!finished) return;
     // Closes this screen, not whatever is on top: a link that arrived
@@ -131,7 +138,9 @@ function DevSession() {
   if (!created || finished) {
     return <Status text={invalid ?? result?.failure ?? "Working…"} />;
   }
-  return connection === "unverified" || connection === "failed" ? (
+  // Only while the session is active: Clerk's signOut does nothing for one a
+  // stale response dropped.
+  return active && (connection === "unverified" || connection === "failed") ? (
     <Status text="Signed in, but the server couldn’t confirm the session.">
       <UnverifiedViewerActions />
     </Status>

@@ -2514,8 +2514,8 @@ This follows up the intermittent test sign-in failures in the
 [2026-11-04](#native-qr-scanner-on-the-ios-simulator-2026-11-04),
 [2026-11-08](#native-maestro-suite-after-the-third-review-round-2026-11-08)
 and [2026-12-18](#sign-in-investigation) records. Everything here ran in
-Node against an in-memory Clerk API and native SDK. No device, Clerk
-instance or Convex deployment was used.
+Node 24.24.0 on `24227329` with this change, against an in-memory Clerk API
+and native SDK. No device, Clerk instance or Convex deployment was used.
 
 ### Reproduced
 
@@ -2550,21 +2550,26 @@ closed in #125 and is a separate problem.
 
 ### Change
 
-- Session links run one at a time.
+- Session links run one at a time. Each fetches the client before signing
+  out, because `clerk.signOut` does nothing while a stale response has left
+  the client with no sessions.
 - After a sign-in, the link watches for its session being dropped. It asks
   the server for the client and reactivates the session only if the server
-  still lists it. A sign-out or another session ends the watch.
+  still lists it, then checks again in case the session ended meanwhile. A
+  sign-out, another session or a failed restore ends the watch.
 - The sign-in screen closes when the server confirms the new session, so home
-  is not shown early. If the server can't confirm it, the screen says so and
-  offers "Try again" and "Sign out".
+  is not shown early. If the server refuses the active session, the screen
+  says so and offers "Try again" and "Sign out". If a dropped session can't be
+  restored, it shows the error. While offline it keeps checking.
 
 Release builds still redirect both links home before any of this runs.
 AuthView sign-in, token selection and the Convex handshake are unchanged.
 AuthView doesn't sign out first, so it was not tested for this race.
 
 `apps/native/tests/session-link-clerk.test.tsx` runs the link against the
-installed Clerk packages. Its stale-response and overlapping-link tests fail
-with the matching part of the change removed.
+installed Clerk packages. At least one test fails when any of these is removed:
+the queue, the fetch before sign-out, the watch, its second check, the wait
+for a running restore or the report of a failed one.
 `apps/native/tests/session-link.test.tsx` covers the screen and the release
 redirect.
 
