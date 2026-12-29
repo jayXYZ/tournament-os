@@ -478,7 +478,10 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
       workflows at those sizes (§10).
       [Local registration bursts](docs/registration-bursts.md) kept every
       seat correct at all four sizes. Simultaneous entries can exhaust
-      Convex's retries, which socket clients resend. Hosted load is untested.
+      Convex's retries. The web client resends. Hosted load is untested.
+- [ ] Decide whether native registration should resend after an
+      [exhausted write conflict](docs/registration-bursts.md), which stores
+      nothing. Today the player sees an error and must tap Register again.
 
 **Medium priority for open decklists, repeat play and registration**
 

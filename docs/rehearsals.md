@@ -491,15 +491,19 @@ pnpm exec node scripts/field-size/registration.mjs 2048 --accounts --socket
 - `--width` sets how many players submit together (1 to 16, default 8).
   `--stagger` spaces them by up to 1,000 ms within each group.
   `--accounts` creates every account first, as signing in does.
-  `--socket` gives each player a WebSocket client like the apps use.
+  `--socket` gives each player a WebSocket client like the web app's. The
+  default sends one HTTP request each, as native registration does.
 - The [probe](../scripts/field-size/registration.mjs) reads the instance's
   function log, so it also counts conflicts that Convex retried without
-  telling the client. An incomplete log fails the run.
+  telling the client. A repeated line, a gap in a request's attempts or a
+  mismatch with the errors and disconnects clients saw fails the run.
+  Absorbed conflicts missing directly before a success would go unnoticed.
 - It checks the seat count, roster and confirmation events before retrying
   anything. It then retries failures one at a time, matches each account to
   its seat and races eight requests for one freed seat.
-- An exhausted conflict always exits 1, even when the client or the serial
-  retry recovers. A failed roster check also exits 1 and prints an error.
+- An exhausted conflict or another dropped connection always exits 1, even
+  when the client or the serial retry recovers. A failed roster check also
+  exits 1 and prints an error.
 - Compare with the [December 29 results](registration-bursts.md).
 
 ### Swiss recovery under roster changes
