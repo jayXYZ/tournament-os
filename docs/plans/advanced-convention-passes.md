@@ -16,7 +16,7 @@ Checked against `main` at `24227329`.
 
 - **One badge.** A participant has one row per convention, with one ticket
   type. A confirmed badge blocks a second registration or checkout. A pending
-  checkout can switch type, which closes the old order. See the
+  checkout can switch to another paid type, which closes the old order. See the
   [badge rules](../../packages/backend/convex/model/conventions.ts) and
   [badge checkout](../../packages/backend/convex/payments/checkout.ts).
 - **Two capacity limits.** A confirmed badge takes one place in the convention
@@ -26,11 +26,12 @@ Checked against `main` at `24227329`.
 - **One admission range per type.** Each type has at most one start and one
   end. The sale window limits when a purchase can begin. A payment started in
   time can still seat the buyer after sales close.
-- **Child events check at entry.** If the convention requires badges, the
-  pass must cover the child's start. A pass can also include a child event
-  without its fee. Cancelling the badge keeps entries already made.
-  Without the badge requirement, an included event is free even if it starts
-  outside the pass's admission window.
+- **Child events check at entry.** If the convention requires badges, a player
+  registering needs a pass that covers the child's start. Organizer approval
+  skips that check. A pass can also include a child event without its fee,
+  whether the player registers or staff approve them. Without the badge
+  requirement, an included event is free even if it starts outside the pass's
+  admission window. Cancelling the badge keeps entries already made.
 - **One refund deadline.** It is `refundDeadline ?? startDate`, inclusive, and
   can't be later than the convention start. Organizers can change it during
   the convention, and the change applies to badges already sold. A player's
@@ -44,8 +45,11 @@ Checked against `main` at `24227329`.
 [Ticket type](../../packages/backend/convex/conventionTicketTypes.convex.spec.ts),
 [badge](../../packages/backend/convex/conventionBadges.convex.spec.ts) and
 [payment](../../packages/backend/convex/conventionPayments.convex.spec.ts)
-tests cover these rules, apart from the included event outside the admission
-window. A temporary test confirmed that case and the workarounds below.
+tests cover most of these rules. They have no case for an included event outside
+the admission window, a payment that settles after sales close, or an organizer
+removal that refunds several paid orders. The late payment was checked in source
+only. A temporary test, not committed, confirmed the other two and the
+workarounds below.
 
 Two existing mismatches need an owner's decision, whatever happens here:
 
@@ -58,21 +62,26 @@ Two existing mismatches need an owner's decision, whatever happens here:
 
 ## When each option is needed
 
-| Request                                           | Use today                                                            | What would justify building                                                               |
-| ------------------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Saturday and Sunday                               | Sell a two-day type                                                  | Nothing yet                                                                               |
-| Friday and Sunday, without Saturday               | No exact fit. One range would include Saturday                       | An organizer who sells separate days and must exclude the gap: **multiple passes**        |
-| Saturday holder decides to stay for Sunday        | On Saturday, cancel for no refund, then buy Sunday                   | Door staff expect this often, or need Saturday to stay on the roster: **multiple passes** |
-| Day pass to VIP before the refund deadline        | Cancel for a refund, then buy VIP                                    | Losing the day pass when VIP sells out is unacceptable: **upgrade**                       |
-| Day pass to VIP after the deadline                | Organizer removes the badge with a full refund, then player buys VIP | Staff can't handle the volume, or can't risk the gap between the steps: **upgrade**       |
-| VIP refunds close early because gifts are ordered | Set the earlier deadline for the whole convention                    | Other types must stay refundable for longer: **per-type deadline**                        |
-| Sunday pass refundable on Saturday                | Organizer removes the badge with a full refund                       | The organizer wants self-service refunds during the convention: **per-type deadline**     |
-| A parent buys for two children                    | Not supported                                                        | A different feature. These options cover one participant's passes, not group purchase     |
+| Request                                           | Use today                                                            | What would justify building                                                                                             |
+| ------------------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Saturday and Sunday                               | Sell a two-day type                                                  | Nothing yet                                                                                                             |
+| Friday and Sunday, without Saturday               | No exact fit. One range would include Saturday                       | An organizer who sells separate days and must exclude the gap: **multiple passes**                                      |
+| Saturday holder decides to stay for Sunday        | On Saturday, cancel for no refund, then buy Sunday                   | Door staff expect this often: **upgrade** to a dearer two-day type, or **multiple passes** if Sunday must be sold alone |
+| Day pass to VIP before the refund deadline        | Cancel for a refund, then buy VIP                                    | Losing the day pass when VIP sells out is unacceptable: **upgrade**                                                     |
+| Day pass to VIP after the deadline                | Organizer removes the badge with a full refund, then player buys VIP | Staff can't handle the volume, or can't risk the gap between the steps: **upgrade**                                     |
+| VIP refunds close early because gifts are ordered | Set the earlier deadline for the whole convention                    | Other types must stay refundable for longer: **per-type deadline**                                                      |
+| Sunday pass refundable on Saturday                | Organizer removes the badge with a full refund                       | The organizer wants self-service refunds during the convention: **per-type deadline**                                   |
+| A parent buys for two children                    | Not supported                                                        | A different feature. These options cover one participant's passes, not group purchase                                   |
 
 The workarounds have costs. Each cancels the old badge before the new purchase
-starts, so the player can lose both. In the Saturday-to-Sunday case the
-Saturday order stays paid, but the row now says Sunday and Saturday's count
-drops. If staff later remove that badge, both days are refunded.
+starts, so the player can lose both. A refunded cancellation costs the
+organizer the old processing fee, $1.57 on a $40 pass. If the player cancelled
+it, it also uses their one full refund, so cancelling a $90 VIP pass later
+returns $90.00 instead of $97.64.
+
+In the Saturday-to-Sunday case the Saturday
+order stays paid, but the row now says Sunday and Saturday's count drops. If
+staff later remove that badge, both days are refunded.
 
 ## Option A: per-type refund deadline
 
@@ -94,9 +103,10 @@ Start with the first. Build the second only if an organizer accepts that risk.
 - **Capacity and sales.** No new rules. A cancellation releases both places as
   it does now. A sale can continue after the deadline, so the page must say
   that a purchase made then is non-refundable.
-- **Existing buyers.** Once a type has an order, allow a later deadline but
-  refuse an earlier one. This matches the price lock. Types without their own
-  deadline would still follow changes to the convention's.
+- **Existing buyers.** Once a type has an order, refuse any edit to the type that
+  makes its effective deadline earlier, including adding or clearing its own
+  deadline. Allow a later one. Types without their own deadline would still
+  follow changes to the convention's.
 - **Concurrency.** Keep the current cancellation check. It compares the order
   and quoted outcome using server time, and refuses if either changed.
 - **Repeat cancellations.** Keep counting them across the convention, not per
@@ -114,8 +124,9 @@ charge.
 - A type without a deadline behaves as it does today.
 - Moving the convention start before a type's deadline is refused and names
   the type.
-- Moving a sold type's deadline earlier is refused. Moving it later changes
-  the quote, and a stale confirmation leaves the badge in place.
+- An edit to a sold type that makes its effective deadline earlier is refused.
+- Moving a deadline that has passed into the future changes the quote from no
+  refund to a refund. The old confirmation is refused and the badge stays.
 - Organizer removal and convention cancellation still refund in full after
   the deadline.
 
@@ -137,9 +148,10 @@ $40 day pass and a $90 VIP pass.
 If staff only need occasional goodwill changes, build the first. For paid
 self-service, the third is the better starting point. It keeps one price and
 one refund path per pass. Charging the difference would need cancellation to
-settle two orders as one decision. The current loop would refund the first in
-full and then treat the second as a repeat cancellation. A difference under
-$0.50 also couldn't be charged.
+settle two orders as one decision. Today a player's cancellation would refund
+only the order in `seatOrderId` and leave the other paid. Passing both to the
+current refund loop would return the first in full and then treat the second as
+a repeat cancellation.
 
 For the charge-and-refund approach:
 
@@ -173,6 +185,8 @@ For the charge-and-refund approach:
   refunded and does not restore it.
 - If an upgrade completes after a cancellation quote, the old confirmation is
   refused.
+- After an upgrade, the player's first refundable cancellation still returns the
+  full VIP charge.
 - Repeated webhooks change the counts once and queue one refund.
 - A failed refund of the old charge blocks payout and appears in
   [payment exceptions](../payments.md#payment-exceptions). Convention
@@ -211,7 +225,8 @@ an ADR before changing the schema.
   retry one of two conflicting writes.
 - **Other readers.** The current lookup throws if it finds two rows. Private
   convention access, child approval, waitlist promotion, notification settings,
-  payment return, the roster and the public page all depend on it.
+  payment return and the public page all depend on it. The roster doesn't, and
+  would list the attendee once per pass.
 
 Example: a convention has one place left. Ana buys Friday and takes it. Ana can
 still buy Sunday, while Ben can't buy either. If Ana cancels Friday, the place
@@ -219,16 +234,20 @@ stays taken. Cancelling Sunday releases it.
 
 **Accept when tests show:**
 
-- The example above holds with payments arriving in either order.
+- The example above holds. Ana's Friday and Sunday payments add one attendee in
+  either order.
+- If Ana and Ben both pay for the last place, the first payment to settle gets
+  it and the other is refunded.
 - A second purchase of the same type is refused while the first is active.
 - Friday and Sunday passes admit their holder to gated events on those days and
   refuse Saturday.
 - Cancelling one pass refunds only its order and leaves the other pass, its
   child access and private convention access intact.
-- A child approval or waitlist promotion gives the same fee result as
-  self-registration.
+- For a player eligible to register, child approval and waitlist promotion give
+  the same fee result as self-registration.
 - The roster groups passes by attendee, and attendee totals count people.
-- Payout sends one transfer per paid pass order.
+- Payout creates one row per paid pass order. Each positive net amount is sent
+  once, and a row reduced to zero by absorbed fees is skipped.
 
 ## Decisions and evidence needed
 
@@ -244,7 +263,10 @@ Get these from a named convention organizer before choosing an option:
    convention starts.
 5. For B, whether the organizer accepts the lost processing fee and players
    accept a temporary double charge.
-6. For C, whether capacity means people or passes, whether passes can overlap,
+6. For A and B together, whether an exchange may restore a refund. A holder past
+   the day-pass deadline could upgrade to a VIP pass with a later one, then
+   cancel it for a full refund.
+7. For C, whether capacity means people or passes, whether passes can overlap,
    and how repeat cancellations should count.
 
 Rehearse the workaround with that price list first. If staff can run it, stop.
