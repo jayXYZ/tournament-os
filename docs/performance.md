@@ -371,15 +371,93 @@ layouts count toward the route and that eager imports fail the lazy check.
 Browser results remain tied to `b9d1d816`. Only checks and documentation
 changed since then.
 
+## Main after #175 on 2026-12-29
+
+`main` at `242273298f741f18e0bcd9500a0981e80a8ef4f7` failed. Entry CSS
+measured 196,122 bytes, 1,122 over its 195,000 limit, so the web runner
+stopped before the signed-out route checks. The
+[Linux web build](https://github.com/jayXYZ/tournament-os/actions/runs/52114219953)
+failed with the same total. Every other client budget passed, as did both
+native exports. Gzipped entry CSS measured 31,820 bytes, 180 under its limit.
+
+#175 added 6,791 bytes of entry CSS to the 189,331 at `ae3f389e`. About a
+third was the event list's narrow-screen layout, which every page
+downloaded from `app.css`. Commit
+`d5d482ecb1cc3e3e83f8a5feb7ea84c59e3b4955` moves those rules unchanged into
+a stylesheet imported by the event list. Entry CSS fell by 2,233 bytes. The
+finder (`/`) now counts the 2,300-byte file as its own, which cut its room
+from 3,154 raw bytes to 854. No limits changed.
+
+`pnpm check:performance` passed on `d5d482ec`, the measured revision below.
+It ran on macOS 27.2.1 arm64 with Node 24.24.0 and pnpm 11.9.0 after a
+frozen install. Each cell shows **measured / limit (remaining)**.
+
+| Asset                              | Raw on `main` |                          Raw bytes |                 Gzip bytes |          Files |
+| ---------------------------------- | ------------: | ---------------------------------: | -------------------------: | -------------: |
+| Entry JS                           |     1,180,676 |     1,180,725 / 1,200,000 (19,275) | 356,381 / 375,000 (18,619) |    2 / 44 (42) |
+| Entry CSS                          |       196,122 |          193,889 / 195,000 (1,111) |      31,541 / 32,000 (459) |      1 / 3 (2) |
+| Other entry assets                 |       146,868 |         146,868 / 170,000 (23,132) |                          — |              — |
+| All client JS + CSS                |     2,638,192 |     2,638,308 / 2,700,000 (61,692) | 804,925 / 830,000 (25,075) | 117 / 165 (48) |
+| `/`                                |        31,846 |              34,146 / 35,000 (854) |    13,089 / 15,000 (1,911) |    14 / 18 (4) |
+| `/tournaments/demo`                |       206,321 |         206,321 / 220,000 (13,679) |    65,610 / 71,000 (5,390) |    26 / 30 (4) |
+| `/tournaments/demo/play`           |        52,469 |            52,469 / 58,000 (5,531) |    21,904 / 24,000 (2,096) |    23 / 26 (3) |
+| `/tournaments/demo/decklist`       |        50,615 |            50,615 / 54,000 (3,385) |    19,315 / 22,000 (2,685) |    14 / 18 (4) |
+| `/admin/tournaments/demo`          |       281,067 |         281,067 / 300,000 (18,933) |    91,830 / 97,000 (5,170) |    34 / 36 (2) |
+| `/admin/tournaments/demo/pairings` |       108,978 |          108,978 / 112,000 (3,022) |    42,703 / 44,000 (1,297) |    34 / 37 (3) |
+| `/admin/tournaments/demo/settings` |       296,756 |         296,756 / 320,000 (23,244) |   97,016 / 104,000 (6,984) |    38 / 41 (3) |
+| Markdown editor                    |       623,773 |         623,773 / 690,000 (66,227) | 192,214 / 210,000 (17,786) |      3 / 6 (3) |
+| iOS Hermes                         |     9,018,693 |   9,018,694 / 10,000,000 (981,306) |                          — |              — |
+| iOS assets                         |     1,680,627 |    1,680,627 / 1,800,000 (119,373) |                          — |              — |
+| Android Hermes                     |     9,105,681 | 9,105,681 / 10,200,000 (1,094,319) |                          — |              — |
+| Android assets                     |     2,634,990 |    2,634,990 / 2,800,000 (165,010) |                          — |              — |
+
+Entry CSS has the least gzip room at 459 bytes. The finder has 854 raw
+bytes left, entry CSS 1,111 and pairings 3,022. Vite still warned about
+the 1,179.67 kB entry chunk.
+
+All seven signed-out shells and preload checks passed. The server module
+took 560.1 ms to import. The host was busy, so these timings cannot show
+a latency change.
+
+| Path                               | HTML / limit (remaining) | First request (ms) | Warm median (ms) |
+| ---------------------------------- | -----------------------: | -----------------: | ---------------: |
+| `/`                                |  36,874 / 45,000 (8,126) |              676.1 |              7.5 |
+| `/tournaments/demo`                |  15,535 / 23,000 (7,465) |              121.5 |              4.0 |
+| `/tournaments/demo/play`           |  17,002 / 24,000 (6,998) |               11.3 |              2.1 |
+| `/tournaments/demo/decklist`       |  16,229 / 24,000 (7,771) |                9.6 |              2.0 |
+| `/admin/tournaments/demo`          |  15,927 / 23,000 (7,073) |               26.3 |              3.6 |
+| `/admin/tournaments/demo/pairings` |  15,986 / 23,000 (7,014) |               13.0 |              2.4 |
+| `/admin/tournaments/demo/settings` |  16,412 / 24,000 (7,588) |               12.3 |              1.9 |
+
+On the same revision:
+
+- The parts of `VITEST_MAX_WORKERS=2 pnpm check` passed in two parallel
+  groups, `pnpm test` beside the dependency, format, type and lint checks.
+  The tests comprised 2,901 workspace tests (175 shared, 1,299 backend,
+  530 core, 244 native and 653 web) and 15 Node tests.
+- `test:layout` passed 43 states at 11 sizes in both themes in Chromium
+  and WebKit. Before and after the move, the event lists on `/` and
+  `/admin` had identical element geometry, display, font size, padding and
+  color at nine widths from 320 to 1,440 pixels in both engines. The
+  convention page uses the same list, but its fixture has no events.
+- The layout build puts all routes in one bundle. In the production build,
+  server HTML for `/`, `/admin` and a convention page linked the new
+  stylesheet. No browser test navigated between pages of that build.
+
+These were local offline builds with synthetic fixtures. No release
+candidate was designated, and nothing was deployed or run on a device.
+Repeat the check on the release candidate.
+
 ## Maintaining the checks
 
 - Relative to the December 17 baseline, the ceilings allowed about 6%
   growth in entry JS and total client code, 12–19% in HTML, 3.5% in Hermes
   per platform and 6–7% in native assets. File ceilings catch extra
   requests even when bytes stay flat.
-- At `0d30d896`, pairings had 850 raw bytes left, decklist 1,418 and the
-  player controller 2,276. Total client gzip had 13,032 bytes left.
-  Check the latest measurements before adding dependencies.
+- Check the [latest measurements](#main-after-175-on-2026-12-29) before
+  adding dependencies or global styles. Entry CSS and the finder have the
+  least room. Import styles used only by lazy views from their component, then
+  confirm in the build output that they left the entry stylesheet.
 - Gzip totals can vary with Node's zlib build. Compare the base and
   candidate with the same toolchain and verify the Linux CI jobs before
   merging. Keep the entry asset check even if the font strategy changes.

@@ -134,7 +134,7 @@ registration. A contested match uses that table after Swiss opponents or bracket
 are decided. Both opponents may request the same table. Different tables
 for one match or the same table for separate matches block the draw or
 edit until staff resolve the requests. A Bye, Walkover or missed round
-uses no table. Player Meeting seats are separate.
+uses no table. Player Meeting seats ignore these requests.
 
 Requests survive pairing edits, cuts and Rewind. A change can move held
 matches and invalidate printed sheets. Organization members may erase a
@@ -143,8 +143,38 @@ the request. Visiting event staff, players and spectators see only released
 assignments. Printed sheets show the ordinary match assignment.
 
 **Table numbering and moves**:
-Each Swiss or bracket draw starts numbering at the event's starting table
-(default 1). Numbers are whole numbers from 1 to 9999. Reserve fixed tables
+Each Swiss or bracket draw starts numbering at the event's starting table.
+Unless staff set one, that is 1 for a standalone event. A convention event
+starts at the lowest run of numbers that fits its field around the tables
+other running events at the convention are using. It takes that number
+when its opening Player Meeting is seated, or when play starts if it has
+none, and keeps it as other events start and finish. Rewinding round one
+releases it.
+
+A running event uses enough consecutive tables for its active field,
+counting a table for the bye, plus any other table in its current round.
+It uses none once its final round is complete. An open Player Meeting uses
+its seats' tables, plus the tables for round one if staff entered a
+number. Events with an open meeting count as running. If no run fits, or
+more than 200 events are running, staff must enter a number before the
+event can seat its meeting or start.
+
+A Player Meeting seats two players per table from the event's starting
+table, and seats already given out never move. Meetings ignore fixed
+requests. Round one starts at the same number unless staff change it or
+the field, counting a table for the bye, no longer fits there around other
+events. It then takes the next run that fits. A meeting before a later
+phase uses the event's current number. If another event is using any of
+those tables, counting its table for a bye, staff must enter a number first.
+
+New manual pairings in a round numbered automatically also skip tables other
+events are using, even if staff have since set a number for later rounds.
+They are refused while more than 200 events are running. Later draws do not
+skip tables. A field that grows by more than
+the bye's table, through late entries or reinstatements, can reach the next
+event's tables. Fixed requests do not avoid other events' tables.
+
+Numbers are whole numbers from 1 to 9999. Reserve fixed tables
 at their absolute numbers first, then count up past occupied numbers.
 If there is too little space, refuse the draw. Each round keeps its starting
 number for held edits. New manual Swiss pairings start at that number plus
@@ -180,7 +210,8 @@ tournament is final.
 **Advancing play**:
 Staff can hold the progress button or activate it once to review the action
 and target, then confirm or cancel. A change of event, phase, round or action
-cancels a hold or closes an open review. Changing the starting table or
+cancels a hold or closes an open review. A change to the starting table,
+including to an automatic number as other convention events change, or to
 automatic publication also invalidates a draw review. Moving a held table
 invalidates the release review. If another organizer advances play
 before the command arrives, review the new step and confirm again. Rewinding a
@@ -232,7 +263,8 @@ default.
 **Player Meeting**:
 An optional seated gathering an organizer holds before pairing a phase's
 first round: the phase's player pool is seated in alphabetical display-name
-order, and players see their seat only while the meeting is live. Pairing the
+order from the event's starting table (see "Table numbering and moves"), and
+players see their seat only while the meeting is live. Pairing the
 first round completes the meeting; rewinding that round supersedes the seat
 snapshot (the cut boundary is re-drawn rather than read from the seats).
 
@@ -421,6 +453,7 @@ City matches the full city name ignoring case and differences in spacing.
 An active organizer can copy one event to a different date in its own
 organization. The draft keeps the venue, local start time, visibility,
 test status, entry fee, starting table, policies and phase configuration.
+An automatic starting table stays automatic.
 A child stays under its convention, subject to the usual attachment rules. Dynamic
 round counts resolve again from the new field. The organizer reviews
 decklist and refund deadlines in the event zone. Suggestions move by
