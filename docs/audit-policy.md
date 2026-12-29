@@ -64,8 +64,10 @@ table records a reopen action. Routine in-person judge calls have no entry.
 Event payloads are defined once, in `tournamentAuditEventValidator` /
 `conventionAuditEventValidator` (`packages/backend/convex/validators.ts`).
 Player references are built only through `model/auditLog.ts`
-(`auditPlayerRef`, `auditPlayerRefForUser`, `auditMatchPlayerRef`), which
-stamp the organizer label at append time.
+(`auditPlayerRef`, `auditPlayerRefForUser`, `auditPlayerRefForStamp`,
+`auditMatchPlayerRefs`), which stamp the organizer label at append time.
+Match references read each player's entry for the account's current real
+name and fall back to the name on the seat.
 
 A Late Entry preview, cancellation of the form or a stale confirmation
 creates no journal entry. The original admission record survives a rewind.

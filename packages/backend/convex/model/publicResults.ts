@@ -6,6 +6,7 @@ import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
 import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
 import { registrationByDecklistCode } from "./decklists";
+import { type RegistrationNameStamp, accountLabel } from "./nameStamps";
 import {
   organizerPlayerName,
   organizerRoundEntries,
@@ -56,6 +57,21 @@ export function publicPlayerName(
   stamp: string | null | undefined,
 ): string | null {
   return stamp == null || EMAIL_SHAPED.test(stamp) ? null : stamp;
+}
+
+// organizerPlayerName for the private CSVs, which withhold email-shaped
+// names. Each name is checked before they are joined: "Jane Doe (@handle)"
+// is no address, and an address as the event name must not hide "Jane Doe".
+export function csvPlayerName(
+  entry: Partial<RegistrationNameStamp> | undefined,
+  snapshot: string | undefined = entry?.playerName,
+): string | null {
+  return entry?.accountRealName
+    ? accountLabel(
+        entry.accountRealName,
+        publicPlayerName(entry.playerName) ?? undefined,
+      )
+    : publicPlayerName(snapshot);
 }
 
 // Play has begun at some point: before that there are no rounds or standings

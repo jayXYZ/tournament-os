@@ -217,13 +217,18 @@ export async function seatLatePlayer(
         email ? { contactEmail: email } : { displayName: name },
       ),
     ));
+  // The event name lists them. Organizers still see whose account it is.
+  const account = entrant.userId && (await ctx.db.get("users", entrant.userId));
   return await seatEnrolledEntry(ctx, {
     tournament,
     actor: user,
     answers,
     participant: entrant,
     existing,
-    nameStamp: registrationNameStamp({ name }),
+    nameStamp: registrationNameStamp({
+      name,
+      playerNames: account?.playerNames,
+    }),
     organizerNamed: true,
     tiebreakKey: String(entrant._id),
     by: email ? "email" : "name",

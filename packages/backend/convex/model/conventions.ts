@@ -300,6 +300,7 @@ export async function setBadgeEntryStatus(
     ticketTypeId?: Id<"conventionTicketTypes">;
     playerName?: string;
     organizerLabel?: string;
+    accountRealName?: string;
     updatedAt: number;
   },
   cancellationFact: "removed" | "withdrawn" | "checkout_closed" = "withdrawn",

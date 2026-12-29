@@ -21,6 +21,11 @@ export type RegistrationNameStamp = {
   accountRealName: string | undefined;
 };
 
+// The private label of an account: its real name, then a distinct listed one.
+export function accountLabel(realName: string, listed: string | undefined) {
+  return listed && listed !== realName ? `${realName} (${listed})` : realName;
+}
+
 function nameStamp(
   playerName: string | undefined,
   accountRealName?: string,
@@ -29,10 +34,9 @@ function nameStamp(
   return {
     playerName,
     accountRealName,
-    organizerLabel:
-      accountRealName && playerName && accountRealName !== playerName
-        ? `${accountRealName} (${playerName})`
-        : (accountRealName ?? playerName ?? presentText(email)),
+    organizerLabel: accountRealName
+      ? accountLabel(accountRealName, playerName)
+      : (playerName ?? presentText(email)),
   };
 }
 

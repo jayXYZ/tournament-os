@@ -2,7 +2,8 @@ import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { latestCompletedRound, requirePhase } from "./phases";
-import { organizerPlayerName, participantRegistrations } from "./registrations";
+import { csvPlayerName } from "./publicResults";
+import { participantRegistrations } from "./registrations";
 import { numberPlayers, scores, rankedForPrint } from "./roundPrint";
 import { standingsInRankOrder } from "./standings";
 import { isPairingsVisibleToPlayers } from "./tournaments";
@@ -74,13 +75,10 @@ export async function readStandingsCsv(
     : rankedForPrint(field, raw);
   if (!ranked.length) return null;
   const rows = ranked.map((row) => {
-    const { name, number } = label({
-      ...row,
-      playerName: organizerPlayerName(
-        entries.get(row.playerId),
-        row.playerName,
-      ),
-    });
+    const { number } = label(row);
+    const name =
+      csvPlayerName(entries.get(row.playerId), row.playerName)?.trim() ||
+      "Unnamed player";
     return { ...project(scores, row), player: `${name} #${number}` };
   });
   const header = {

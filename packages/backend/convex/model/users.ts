@@ -10,6 +10,7 @@ import {
 } from "./registrations";
 import { normalizeEmail, presentText } from "../validators";
 import {
+  type PlayerNames,
   type PlayerNamesDraft,
   listedName,
   parsePlayerNames,
@@ -36,6 +37,8 @@ export type UserIdentityFields = {
   emailVerified?: boolean;
   name?: string;
   avatarUrl?: string;
+  // Set only while the player is saving them (savePlayerNames).
+  playerNames?: PlayerNames;
 };
 
 // Guest Claim accepts a missing verification flag but never an explicit
@@ -145,8 +148,9 @@ export async function upsertUser(
   // provider that stops supplying the claim never strips a player's name
   // off their rosters and standings; and a first sign-in without one is
   // refused rather than filed nameless.
-  const name = existing?.playerNames
-    ? existing.name
+  const playerNames = identity.playerNames ?? existing?.playerNames;
+  const name = playerNames
+    ? listedName(playerNames)
     : (presentText(identity.name) ?? existing?.name);
   if (name === undefined) {
     throw userError(ACCOUNT_NAME_REQUIRED);
@@ -156,12 +160,17 @@ export async function upsertUser(
     name,
     avatarUrl: identity.avatarUrl,
     updatedAt: now,
+    ...(identity.playerNames && {
+      playerNames: identity.playerNames,
+      usernameKey: usernameKey(identity.playerNames.username),
+    }),
   };
 
   let userId: Id<"users">;
   if (existing) {
     userId = existing._id;
     if (
+      identity.playerNames ||
       existing.email !== email ||
       existing.name !== name ||
       existing.avatarUrl !== identity.avatarUrl
@@ -186,12 +195,12 @@ export async function upsertUser(
   // Keep the name stamps denormalized onto the account's registrations,
   // badges, and standings rows true (see registrationNameStamp): an account
   // renamed at the provider reaches every roster and the player standings on
-  // its next sign-in. savePlayerNames does the same for a chosen name.
-  if (existing && existing.name !== name) {
+  // its next sign-in, and a chosen name reaches them as it is saved.
+  if (existing && (identity.playerNames || existing.name !== name)) {
     await syncRegistrationNameStamps(
       ctx,
       userId,
-      registrationNameStamp({ name }),
+      registrationNameStamp({ name, playerNames }),
       now,
     );
   }
@@ -212,19 +221,20 @@ export async function upsertUser(
   return userId;
 }
 
-// `chosenName` is the name account setup is saving. It stands in for the
+// `playerNames` are the names account setup is saving. They stand in for the
 // provider's, so filing the account and its Claim never use the provider's.
 export async function ensureCurrentUser(
   ctx: MutationCtx,
-  chosenName?: string,
+  playerNames?: PlayerNames,
 ): Promise<Doc<"users">> {
   const identity = await requireIdentity(ctx);
   const userId = await upsertUser(ctx, {
     tokenIdentifier: identity.tokenIdentifier,
     emailVerified: identity.emailVerified,
     email: identity.email,
-    name: chosenName ?? identity.name,
+    name: identity.name,
     avatarUrl: identity.pictureUrl,
+    playerNames,
   });
   const user = await ctx.db.get("users", userId);
   if (!user) {
@@ -261,28 +271,16 @@ export async function savePlayerNames(
       Object.values(parsed.errors)[0] ?? "Check your names and try again.",
     );
   }
-  const playerNames = parsed.names;
-  const name = listedName(playerNames);
-  const user = await ensureCurrentUser(ctx, name);
-  const key = usernameKey(playerNames.username);
+  const { tokenIdentifier } = await requireIdentity(ctx);
   const holder = await ctx.db
     .query("users")
-    .withIndex("by_usernameKey", (q) => q.eq("usernameKey", key))
+    .withIndex("by_usernameKey", (q) =>
+      q.eq("usernameKey", usernameKey(parsed.names.username)),
+    )
     .unique();
-  if (holder && holder._id !== user._id) throw userError(USERNAME_TAKEN);
-  const now = Date.now();
-  await ctx.db.patch("users", user._id, {
-    name,
-    playerNames,
-    usernameKey: key,
-    updatedAt: now,
-  });
-  await syncRegistrationNameStamps(
-    ctx,
-    user._id,
-    registrationNameStamp({ name, playerNames }),
-    now,
-  );
+  if (holder && holder.tokenIdentifier !== tokenIdentifier)
+    throw userError(USERNAME_TAKEN);
+  const user = await ensureCurrentUser(ctx, parsed.names);
   return user._id;
 }
 

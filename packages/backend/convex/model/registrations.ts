@@ -113,12 +113,14 @@ export {
 } from "./nameStamps";
 
 // Rewrites the name stamps on every row an account holds after its name
-// changed (upsertUser and savePlayerNames, the writers of users.name): its
+// changed (upsertUser, the only writer of users.name): its
 // tournament registrations and convention badges in every entry status,
 // through restampRegistrationRow. A registration an organizer named for its event
 // (organizerNamed) keeps that name: it labels the entrant in that event
 // whatever the account's profile says. Rows whose stamps already match are
-// skipped, so an unchanged sign-in writes nothing.
+// skipped, so an unchanged sign-in writes nothing. Each range is read from
+// its end, newest events first and cancelled rows last, so an account past
+// the bound keeps a stale name on old history, not on an entry in play.
 export async function syncRegistrationNameStamps(
   ctx: MutationCtx,
   userId: Id<"users">,
@@ -136,6 +138,7 @@ export async function syncRegistrationNameStamps(
       "by_participantId_and_entryStatus_and_tournamentStartDate",
       (q) => q.eq("participantId", participant._id),
     )
+    .order("desc")
     .take(NAME_RESTAMP_BOUND);
   for (const registration of registrations) {
     await restampRegistrationRow(ctx, registration, stamp, now);
@@ -146,6 +149,7 @@ export async function syncRegistrationNameStamps(
     .withIndex("by_participantId_and_entryStatus", (q) =>
       q.eq("participantId", participant._id),
     )
+    .order("desc")
     .take(NAME_RESTAMP_BOUND);
   for (const badge of badges) {
     if (nameStampIsStale(badge, stamp)) {

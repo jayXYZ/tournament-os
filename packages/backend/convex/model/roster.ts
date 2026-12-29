@@ -1,5 +1,5 @@
 import type { TournamentAccess } from "./tournaments";
-import { publicPlayerName } from "./publicResults";
+import { csvPlayerName } from "./publicResults";
 import type { RegistrationAnswers } from "../registrationValues";
 import { fileAnswers, requireIntake } from "./registrationFields";
 import { recordFact, renewCaptureEligibility } from "./outbox";
@@ -68,7 +68,6 @@ import {
   organizerDropToken,
   registrationHasUsableName,
   registrationNameEffect,
-  organizerPlayerName,
   registrationOrganizerLabel,
   registrationReinstateEffect,
   registrationRejectEffect,
@@ -1747,10 +1746,9 @@ export async function exportRoster(
     );
   const entries = await participantRegistrations(ctx, tournament._id);
   const rows = entries.map((entry, index) => {
-    const playerName = organizerPlayerName(entry);
     // Strip directional overrides and invisible separators, preserving
     // joiners used in names and emoji. Format-only cells have no name.
-    const display = publicPlayerName(playerName)
+    const display = csvPlayerName(entry)
       ?.replace(/[\p{Bidi_Control}\u00ad\u200b\u2060\ufeff]/gu, "")
       .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
       .trim();
