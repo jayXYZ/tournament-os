@@ -44,19 +44,21 @@ export function BadgeReviewMenu({
   const { busy, run } = useBusyAction()
   const [rejecting, setRejecting] = useState(false)
 
-  const { registration, approveEffect, rejectEffect, waitlistEffect } = row
-  if (!approveEffect && !rejectEffect && !waitlistEffect) return null
+  const {
+    registration,
+    approveEffect,
+    approveSoldOut: soldOut,
+    rejectEffect,
+    waitlistEffect,
+  } = row
+  if (!approveEffect && !soldOut && !rejectEffect && !waitlistEffect)
+    return null
 
   const name = row.playerName ?? 'Unknown player'
   const args = {
     registrationId: registration._id,
     expectedRevision: registration.admissionRevision,
   }
-  // Undecided and still open for review, so only capacity withholds approval.
-  const soldOut =
-    approveEffect === null &&
-    (registration.awaitingReview === true ||
-      registration.entryStatus === 'waitlisted')
 
   return (
     <>

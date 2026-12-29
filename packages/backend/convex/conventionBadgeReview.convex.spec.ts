@@ -568,6 +568,7 @@ test.each([
     expect(await c.roster("pending")).toMatchObject([
       {
         approveEffect: null,
+        approveSoldOut: true,
         rejectEffect: "decline",
         waitlistEffect: "waitlist",
       },
@@ -836,6 +837,7 @@ test.each(["completeConvention", "cancelConvention"] as const)(
     for (const row of await c.roster())
       expect(row).toMatchObject({
         approveEffect: null,
+        approveSoldOut: false,
         rejectEffect: null,
         waitlistEffect: null,
       });
@@ -843,6 +845,22 @@ test.each(["completeConvention", "cancelConvention"] as const)(
     await expect(c.decide(3, "rejectBadge")).rejects.toThrow("current state");
     await expect(c.decide(3, "waitlistBadge")).rejects.toThrow("current state");
     await expect(c.withdraw(3)).rejects.toThrow("not open");
+  },
+);
+
+test.each(["completeConvention", "cancelConvention"] as const)(
+  "%s lapses an approval whose player never opened checkout",
+  async (close) => {
+    const c = await setup({ price: 2000 });
+    await c.apply(1);
+    await c.decide(1, "approveBadge");
+    await c.organizer.mutation(lifecycle[close], {
+      conventionId: c.conventionId,
+    });
+    await drain(c.t);
+    expect((await c.badge(1)).entryStatus).toBe("cancelled");
+    expect(await c.orders(1)).toMatchObject([{ status: "canceled" }]);
+    expect(stripe.refunds).toEqual([]);
   },
 );
 

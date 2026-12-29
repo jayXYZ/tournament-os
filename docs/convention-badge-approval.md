@@ -29,10 +29,10 @@ organization can decide.
 | **Reject badge**     | Declined, or removed if already confirmed | The same, with a full refund of any payment            |
 | **Remove**           | Cancelled; the player can request again   | The same, with a full refund of any payment            |
 
-Rejecting refunds every badge payment the player still has with the
+Rejecting or removing a badge refunds every badge payment the player still has with the
 convention, including one kept from an earlier badge they cancelled after the
-refund deadline. A payment the player has disputed with their bank is not
-refunded here.
+refund deadline. It does not refund a payment the player has disputed with
+their bank, or return fees kept by an earlier partial refund.
 
 A rejected player cannot request another badge until an organizer approves
 them. Rejecting a cancelled badge bars that player in the same way. Removing

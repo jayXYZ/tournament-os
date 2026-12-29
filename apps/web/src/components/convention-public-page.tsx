@@ -424,14 +424,14 @@ function BadgePanel({
     const orderOpen =
       myOrder?.status === 'requires_payment' ||
       myOrder?.status === 'awaiting_payment'
-    // An approval holds no place, and can outlast the ticket's sale.
+    // An approval holds no place, and can outlast the ticket's sale. Until
+    // the tickets load, neither payment nor its absence is offered.
+    const payable =
+      myOrder?.purpose !== 'post_approval' ||
+      (badgesLeft > 0 && heldTicket?.onSale === true && !heldTicket.soldOut)
     const unavailable =
-      orderOpen &&
-      registrationOpen &&
-      myOrder.purpose === 'post_approval' &&
-      ticketTypes !== undefined &&
-      (badgesLeft === 0 || !heldTicket?.onSale || heldTicket.soldOut)
-    const paymentDue = orderOpen && !unavailable
+      orderOpen && registrationOpen && !payable && ticketTypes !== undefined
+    const paymentDue = orderOpen && payable
     return (
       <div className="flex flex-wrap items-center gap-3">
         <Badge variant="outline">

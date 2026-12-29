@@ -81,6 +81,7 @@ const badgeRow = v.object({
     v.literal("rejected"),
     v.null(),
   ),
+  approveSoldOut: v.boolean(),
   rejectEffect: v.union(
     v.literal("decline"),
     v.literal("remove"),

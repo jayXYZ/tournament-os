@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { getFunctionName } from 'convex/server'
 import { expect, test, vi } from 'vitest'
 import { ConventionPublicPage } from './convention-public-page'
 import type { ReactNode } from 'react'
@@ -11,6 +14,7 @@ const queries = vi.hoisted(() => ({
   order: vi.fn(),
   flag: vi.fn(),
   tickets: vi.fn(),
+  write: vi.fn(),
 }))
 
 vi.mock('@/components/shared/site-shell', () => ({
@@ -31,8 +35,8 @@ vi.mock(import('@paper-pairings/core'), async (original) => ({
   useStableQuery: queries.tickets,
 }))
 vi.mock('convex/react', () => ({
-  useAction: vi.fn(),
-  useMutation: vi.fn(),
+  useAction: queries.write,
+  useMutation: queries.write,
   usePaginatedQuery: () => ({ results: [], status: 'Exhausted' }),
   useQuery: queries.convention,
 }))
@@ -143,7 +147,7 @@ type Badge = {
 }
 
 // The same page on a convention that approves badges.
-function renderReviewed(
+function mockReviewed(
   badge: Badge | null,
   {
     lifecycle = 'registration',
@@ -183,6 +187,10 @@ function renderReviewed(
     order && { ...order, amountBreakdown: { totalCents: 2194 } },
   )
   queries.flag.mockReturnValue({ repeatDropFeesKept: true })
+}
+
+function renderReviewed(...args: Parameters<typeof mockReviewed>) {
+  mockReviewed(...args)
   const container = document.createElement('div')
   container.innerHTML = renderToStaticMarkup(
     <ConventionPublicPage publicCode="CONV01" />,
@@ -250,3 +258,70 @@ test('a rejected badge offers nothing further', () => {
   expect(text).toContain('Your convention registration was declined')
   expect(text).not.toMatch(/Request this badge|Withdraw/)
 })
+
+test('an approved badge offers no payment until its ticket has loaded', () => {
+  mockReviewed({ entryStatus: 'pending' }, { order: approvedOrder })
+  queries.tickets.mockReturnValue(undefined)
+  const markup = renderToStaticMarkup(
+    <ConventionPublicPage publicCode="CONV01" />,
+  )
+  expect(markup).toContain('Payment required')
+  expect(markup).not.toMatch(/Complete payment|cannot be paid for/)
+})
+
+// Without the revision the server refuses every click as stale.
+test.each([
+  [
+    'Request this badge',
+    { entryStatus: 'cancelled' },
+    null,
+    'conventions/registrations:registerSelfForConvention',
+  ],
+  [
+    'Withdraw',
+    { entryStatus: 'pending', awaitingReview: true },
+    null,
+    'conventions/registrations:cancelMyBadge',
+  ],
+  [
+    'Complete payment',
+    { entryStatus: 'pending' },
+    approvedOrder,
+    'payments/checkout:createBadgeCheckout',
+  ],
+  [
+    'Cancel',
+    { entryStatus: 'confirmed' },
+    null,
+    'conventions/registrations:cancelMyBadge',
+  ],
+] as const)(
+  '%s names the badge the player was looking at',
+  async (label, badge, order, name) => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    const sent = vi.fn()
+    // Never settles, so Checkout does not leave the page.
+    queries.write.mockImplementation(
+      (ref: Parameters<typeof getFunctionName>[0]) => (args: unknown) => {
+        sent(getFunctionName(ref), args)
+        return new Promise(() => {})
+      },
+    )
+    mockReviewed({ ...badge, admissionRevision: 'seen' }, { order })
+    const host = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(host)
+    await act(() => root.render(<ConventionPublicPage publicCode="CONV01" />))
+    const button = Array.from(host.querySelectorAll('button')).find((el) =>
+      el.textContent.includes(label),
+    )
+    await act(() => button!.click())
+    expect(sent).toHaveBeenCalledWith(
+      name,
+      expect.objectContaining({ expectedRevision: 'seen' }),
+    )
+    await act(() => root.unmount())
+    host.remove()
+    queries.write.mockReset()
+    vi.unstubAllGlobals()
+  },
+)

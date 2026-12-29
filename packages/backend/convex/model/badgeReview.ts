@@ -119,13 +119,15 @@ export function badgeReviewActions(
   ticketType: Doc<"conventionTicketTypes"> | null,
   badge: Badge,
 ) {
+  const approveEffect = badgeApproveEffect(convention, badge);
+  const hasRoom =
+    ticketType !== null &&
+    hasCapacityAvailable(convention) &&
+    hasTicketTypeCapacity(ticketType);
   return {
-    approveEffect:
-      ticketType !== null &&
-      hasCapacityAvailable(convention) &&
-      hasTicketTypeCapacity(ticketType)
-        ? badgeApproveEffect(convention, badge)
-        : null,
+    approveEffect: hasRoom ? approveEffect : null,
+    // Only capacity stands in the way, so the roster can say so.
+    approveSoldOut: approveEffect !== null && !hasRoom,
     rejectEffect: badgeRejectEffect(convention, badge),
     waitlistEffect: badgeWaitlistEffect(convention, badge),
   };

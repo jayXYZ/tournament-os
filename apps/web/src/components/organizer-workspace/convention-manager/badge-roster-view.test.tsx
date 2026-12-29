@@ -24,6 +24,7 @@ const direct = {
   ticketTypeName: 'Weekend',
   paymentStatus: null,
   approveEffect: null,
+  approveSoldOut: false,
   rejectEffect: null,
   waitlistEffect: null,
 }
@@ -146,7 +147,7 @@ test.each([
 })
 
 test('a sold-out convention can still waitlist or reject', async () => {
-  await render({ ...application, approveEffect: null })
+  await render({ ...application, approveEffect: null, approveSoldOut: true })
   const items = await openMenu()
   expect(
     items.map((el) => [el.textContent, el.hasAttribute('data-disabled')]),
@@ -154,5 +155,16 @@ test('a sold-out convention can still waitlist or reject', async () => {
     ['Approve badge (sold out)', true],
     ['Move to waitlist', false],
     ['Reject badge', false],
+  ])
+})
+
+test('a rejection that is only blocked by capacity says so', async () => {
+  await render({
+    ...direct,
+    registration: { _id: 'badge', entryStatus: 'rejected' },
+    approveSoldOut: true,
+  })
+  expect((await openMenu()).map((el) => el.textContent)).toEqual([
+    'Approve badge (sold out)',
   ])
 })

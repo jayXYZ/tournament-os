@@ -281,7 +281,7 @@ const answers: Record<string, unknown> = {
             onSale: true,
             soldOut: false,
             saleStartDate: null,
-            saleEndDate: null,
+            saleEndDate: convention.endDate,
             admissionStartDate: null,
             admissionEndDate: null,
           },
@@ -533,6 +533,7 @@ const pages: Record<string, Array<unknown>> = {
         ].map((row) => ({
           ...row,
           ticketTypeName: 'Weekend',
+          approveSoldOut: row.registration._id === 'full',
           rejectEffect:
             row.registration.entryStatus === 'confirmed' ? 'remove' : 'decline',
         })),
