@@ -1,0 +1,427 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { after, describe, test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { flowResults, readSettings, suiteFlows, suiteVerdict } from "./ci.mjs";
+import { convexCliEnv } from "./deployment.mjs";
+
+const e2eDir = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(e2eDir, "../../..");
+
+// Synthetic values. Each has a recognizable part to search output for.
+const clerkHost = "fixture.clerk.accounts.dev";
+const valid = {
+  CLERK_SECRET_KEY: "sk_test_FIXTURECLERKSECRET",
+  E2E_CONVEX_DEPLOY_KEY: "dev:fixture-otter-1|FIXTUREDEPLOYSECRET",
+  EXPO_PUBLIC_CONVEX_URL: "https://fixture-otter-1.convex.cloud",
+  EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: `pk_test_${Buffer.from(`${clerkHost}$`).toString("base64")}`,
+  E2E_FLOWS: "",
+};
+
+test("accepts matching development settings", () => {
+  const settings = readSettings(valid);
+  assert.equal(settings.deployment, "dev:fixture-otter-1");
+  assert.equal(settings.clerkHost, clerkHost);
+  assert.deepEqual(settings.flows, suiteFlows());
+  const regional = "https://fixture-otter-1.eu-west-1.convex.cloud";
+  readSettings({ ...valid, EXPO_PUBLIC_CONVEX_URL: regional });
+  assert.deepEqual(
+    readSettings({ ...valid, E2E_FLOWS: " 01-free.yaml\n01-free.yaml " }).flows,
+    ["01-free.yaml"],
+  );
+});
+
+test("refuses anything but one development deployment and Clerk instance", () => {
+  const live = Buffer.from("clerk.example.com$").toString("base64");
+  for (const [name, values] of Object.entries({
+    CLERK_SECRET_KEY: ["", "sk_live_FIXTURE", "sk_test_FIXTURE\n"],
+    E2E_CONVEX_DEPLOY_KEY: [
+      "",
+      "prod:fixture-otter-1|FIXTURE",
+      "preview:team:project|FIXTURE",
+      "project:team:project|FIXTURE",
+      "fixture-otter-1|FIXTURE",
+      "dev:fixture-otter-1|FIXTURE\n",
+    ],
+    EXPO_PUBLIC_CONVEX_URL: [
+      "",
+      "https://other-otter-2.convex.cloud",
+      "https://fixture-otter-1.example.com",
+      "http://fixture-otter-1.convex.cloud",
+      "https://fixture-otter-1.convex.cloud/",
+    ],
+    EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: [
+      "",
+      `pk_live_${live}`,
+      `pk_test_${live}`,
+    ],
+  })) {
+    for (const value of values) {
+      assert.throws(
+        () => readSettings({ ...valid, [name]: value }),
+        ({ message }) => message.includes(name) && !message.includes("FIXTURE"),
+        `${name}=${JSON.stringify(value)}`,
+      );
+    }
+  }
+  for (const flows of [
+    "../run.mjs",
+    "subflows/launch.yaml",
+    "01-free.yaml;id",
+  ]) {
+    assert.throws(() => readSettings({ ...valid, E2E_FLOWS: flows }), /flows/);
+  }
+});
+
+test("pins the Convex CLI to the key's own deployment", () => {
+  const key = valid.E2E_CONVEX_DEPLOY_KEY;
+  const env = convexCliEnv("dev:fixture-otter-1", key);
+  assert.equal(env.CONVEX_DEPLOY_KEY, key);
+  assert.equal(env.CONVEX_OVERRIDE_ACCESS_TOKEN, "");
+  assert.equal(convexCliEnv("dev:fixture-otter-1").CONVEX_DEPLOY_KEY, "");
+  for (const other of ["prod:fixture-otter-1|x", "dev:fixture-otter-11|x"]) {
+    assert.throws(() => convexCliEnv("dev:fixture-otter-1", other));
+  }
+});
+
+// The shape Maestro 2.12.1 writes.
+const junit = `<?xml version='1.0' encoding='UTF-8'?>
+<testsuites>
+  <testsuite name="Test Suite" tests="2" failures="1" time="6.44">
+    <testcase id="Free &gt; one" name="Free" classname="Free" file="/x/flows/01-free.yaml" time="4.441" status="SUCCESS"/>
+    <testcase id="Paid" name="Paid" classname="Paid" file="/x/flows/03-paid.yaml" time="1.976" status="ERROR">
+      <failure>Element not found: INVITECODE</failure>
+    </testcase>
+  </testsuite>
+</testsuites>`;
+
+test("reports only file names, outcomes and times", () => {
+  const flows = ["01-free.yaml", "03-paid.yaml", "22-deck.yaml"];
+  assert.deepEqual(flowResults(junit, flows), [
+    { flow: "01-free.yaml", outcome: "passed", seconds: 4 },
+    { flow: "03-paid.yaml", outcome: "failed", seconds: 2 },
+    { flow: "22-deck.yaml", outcome: "not reported", seconds: 0 },
+  ]);
+});
+
+test("a zero exit still needs every selected flow", () => {
+  const output = "";
+  const verdict = (flows) =>
+    suiteVerdict({
+      exitCode: 0,
+      timedOut: false,
+      results: flowResults(junit, flows),
+      output,
+    });
+  assert.equal(verdict(["01-free.yaml"]), undefined);
+  assert.match(verdict(["01-free.yaml", "22-deck.yaml"]), /did not report/);
+});
+
+test("the workflow is manual, default-branch only and uploads nothing", () => {
+  const source = readFileSync(
+    path.join(repoRoot, ".github/workflows/native-e2e.yml"),
+    "utf8",
+  );
+  const workflow = source.replace(/^ *#.*\n/gm, "");
+  assert.match(workflow, /^on:\n {2}workflow_dispatch:\n {4}inputs:/m);
+  assert.doesNotMatch(
+    workflow,
+    /^ {2}(pull_|push|schedule|workflow_[rc]|rep)/m,
+  );
+  assert.match(workflow, /^permissions:\n {2}contents: read\n\n/m);
+  assert.match(workflow, /^ {4}if: github\.ref == .*default_branch\)$/m);
+  assert.match(workflow, /^ {4}environment: native-e2e$/m);
+  assert.doesNotMatch(workflow, /artifact|cache:|actions\/cache/);
+  const [setup, ...steps] = workflow.split(/^ {6}- /m);
+  assert.doesNotMatch(setup, /secrets\./);
+  for (const step of steps) {
+    if (step.startsWith("uses:")) {
+      assert.match(step, /^uses: \S+@[0-9a-f]{40} # v/);
+    }
+    if (step.includes("secrets.")) {
+      assert.match(step, /node apps\/native\/e2e\/ci\.mjs (configure|suite)\n/);
+    }
+    // Inputs reach a script only through its environment.
+    const script = /^ {8}run: [\s\S]*?(?=^ {8}\w|$(?![\s\S]))/m.exec(step);
+    assert.doesNotMatch(script?.[0] ?? "", /\$\{\{/);
+  }
+});
+
+// --- The real ci.mjs and run.mjs against stand-in tools --------------------
+
+// Both scripts find the repository from their own location, so a copy in a
+// temporary tree runs the Convex, Expo and Maestro stand-ins below instead.
+// Clerk's API is answered inside the process. Nothing leaves this machine.
+const roots = [];
+after(() => {
+  for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
+
+const calls = `
+const { appendFileSync, writeFileSync } = require("node:fs");
+const mode = process.env.FIXTURE_MODE;
+const args = process.argv.slice(2);
+const record = (tool) => appendFileSync(process.env.FIXTURE_CALLS,
+  JSON.stringify({ tool, args, env: process.env }) + "\\n");
+`;
+
+const convexStandIn = `${calls}
+record("convex");
+const reply = (value) => console.log(JSON.stringify(value));
+if (args[0] === "env") {
+  console.log(mode === "issuer" ? "https://clerk.example.com" : "https://${clerkHost}");
+} else if (args[0] === "dev") {
+  if (mode === "push") { console.error("PRIVATEROW"); process.exit(1); }
+} else if (args.includes("--inline-query")) {
+  const source = args.at(-1);
+  if (source.includes("decklist_submitted")) {
+    reply([1, 2].map((revision) => ({
+      actorRole: "player", revision, format: "standard",
+      enforceDecklistLegality: true, status: "legal",
+      isUpdate: revision === 2, main: 60, side: revision === 1 ? 1 : 0,
+      dataVersion: "scryfall-fixture",
+    })));
+  } else {
+    const ids = JSON.parse(/const ids = (.*);/.exec(source)[1]);
+    reply(Object.fromEntries(Object.keys(ids).map((key) => [key, "CODE" + key])));
+  }
+} else {
+  const [name, input] = args.slice(-2);
+  const { code, name: title, tournamentId } = JSON.parse(input);
+  if (mode === "seed" && name.endsWith("createOrganizerOrganization")) {
+    console.error("PRIVATEROW"); process.exit(1);
+  }
+  const replies = {
+    "cardCatalog:latest": () => ({ version: "scryfall-fixture", delayed: mode === "catalog" }),
+    "organizations:createOrganizerOrganization": () => ({ organizationId: "org" }),
+    "tournaments/lifecycle:createTournamentWithPhases": () => title,
+    "conventions/events:createTournamentForConvention": () => title,
+    "conventions/lifecycle:createConvention": () => title,
+    "conventions/ticketTypes:listTicketTypesForOrganizer": () => [{ _id: "pass", name: "Pass" }],
+    "tournaments/invites:createInviteLink": () => "INVITECODE",
+    "tournaments/invites:regenerateInviteLink": () => "INVITECODE",
+    "tournaments/invites:resolveJoinCode": () => args.includes("--identity") ? { publicCode: code } : null,
+    "tournaments/registrations:getMyRegistration": () => /Private/.test(tournamentId)
+      ? { entryStatus: mode === "verify" ? "pending" : "confirmed", participationStatus: "active" } : null,
+    "payments/queries:getMyEntryPayment": () => ({ tournamentId: "E2E Paid Event", confirmed: false, order: null }),
+  };
+  reply(replies[name] ? replies[name]() : null);
+}
+`;
+
+const expoStandIn = `${calls}
+record("expo");
+if (mode === "metro") { console.error("::error::Unable to resolve module"); process.exit(1); }
+const port = args[args.indexOf("--port") + 1];
+require("node:http").createServer((request, response) => {
+  if (request.url === "/status") return response.end("packager-status:running");
+  if (request.url === "/index.bundle") { record("bundle"); return response.end("bundle"); }
+  response.end(JSON.stringify({ launchAsset: { url: "http://127.0.0.1:" + port + "/index.bundle" } }));
+}).listen(port, "127.0.0.1");
+`;
+
+// Like Maestro, prints what the flows open and quotes it in failures.
+const maestroStandIn = `${calls}
+record("maestro");
+const { basename } = require("node:path");
+const { readdirSync } = require("node:fs");
+const value = (name) => args.find((arg) => arg.startsWith(name + "=")).slice(name.length + 1);
+(async () => {
+  const response = await fetch(value("TICKET_URL"), { method: "POST" });
+  const { ticket } = await response.json();
+  console.log("Open paperpairings://dev/sign-in?ticket=" + ticket);
+  console.log("Open paperpairings://join/" + value("INVITE_PRIVATE"));
+  const paths = args.slice(args.findLastIndex((arg) => arg === "-e") + 2);
+  const files = paths.flatMap((file) => file.endsWith(".yaml") ? [file]
+    : readdirSync(file).filter((name) => name.endsWith(".yaml")).map((name) => file + "/" + name));
+  writeFileSync(args[args.indexOf("--output") + 1], files.map((file) => {
+    const failed = mode === "flow" && basename(file) === "03-paid.yaml";
+    return '<testcase id="x" file="' + file + '" time="1.2" status="' + (failed ? "ERROR" : "SUCCESS") + '">'
+      + (failed ? "<failure>INVITECODE " + ticket + "</failure>" : "") + "</testcase>";
+  }).join("\\n"));
+  process.exit(mode === "flow" ? 1 : 0);
+})();
+`;
+
+const clerkStandIn = `
+const real = globalThis.fetch;
+globalThis.fetch = async (url, options) => {
+  if (!String(url).startsWith("https://api.clerk.com/")) return real(url, options);
+  if (String(url).endsWith("/sign_in_tokens")) return Response.json({ token: "SIGNINTICKET" });
+  return Response.json([{ id: "user_fixture" }]);
+};
+`;
+
+function script(file, source) {
+  writeFileSync(file, `#!/usr/bin/env node\n${source}`);
+  chmodSync(file, 0o755);
+}
+
+async function freePort() {
+  const server = http.createServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address();
+  server.close();
+  await once(server, "close");
+  return port;
+}
+
+async function runFixture(mode, flows = "") {
+  const root = mkdtempSync(path.join(os.tmpdir(), "native-e2e-test-"));
+  roots.push(root);
+  const e2e = path.join(root, "apps/native/e2e");
+  const bin = path.join(root, "node_modules/.bin");
+  const temp = path.join(root, "temp");
+  for (const dir of [e2e, bin, temp, path.join(root, "packages/backend")]) {
+    mkdirSync(dir, { recursive: true });
+  }
+  for (const name of ["ci.mjs", "run.mjs", "deployment.mjs", "flows"]) {
+    cpSync(path.join(e2eDir, name), path.join(e2e, name), { recursive: true });
+  }
+  script(path.join(bin, "convex"), convexStandIn);
+  script(path.join(bin, "expo"), expoStandIn);
+  script(path.join(root, "maestro"), maestroStandIn);
+  writeFileSync(path.join(root, "clerk.mjs"), clerkStandIn);
+  const callsFile = path.join(root, "calls.jsonl");
+  const summaryFile = path.join(root, "summary.md");
+  writeFileSync(callsFile, "");
+  writeFileSync(summaryFile, "");
+  const env = {
+    PATH: `${path.dirname(process.execPath)}:${process.env.PATH}`,
+    HOME: root,
+    ...valid,
+    E2E_FLOWS: flows,
+    E2E_DEVICE: "fixture-device",
+    E2E_METRO_URL: `http://127.0.0.1:${await freePort()}`,
+    MAESTRO_BIN: path.join(root, "maestro"),
+    RUNNER_TEMP: temp,
+    GITHUB_STEP_SUMMARY: summaryFile,
+    ACTIONS_RUNTIME_TOKEN: "FIXTURERUNTIMESECRET",
+    CONVEX_OVERRIDE_ACCESS_TOKEN: "FIXTUREACCOUNTSECRET",
+    NODE_OPTIONS: `--import=${pathToFileURL(path.join(root, "clerk.mjs"))}`,
+    FIXTURE_MODE: mode,
+    FIXTURE_CALLS: callsFile,
+  };
+  const invoke = async (command) => {
+    const child = spawn(process.execPath, [path.join(e2e, "ci.mjs"), command], {
+      env,
+    });
+    let output = "";
+    child.stdout.on("data", (chunk) => (output += chunk));
+    child.stderr.on("data", (chunk) => (output += chunk));
+    const [code] = await once(child, "close");
+    return { code, output };
+  };
+  const configured = await invoke("configure");
+  assert.equal(configured.code, 0, configured.output);
+  const { code, output } = await invoke("suite");
+  const visible =
+    configured.output + output + readFileSync(summaryFile, "utf8");
+  // Whatever happened, nothing private is visible or left on disk.
+  assert.doesNotMatch(
+    visible,
+    /SECRET|SIGNINTICKET|INVITECODE|PRIVATEROW|user_fixture|paperpairings:/,
+  );
+  assert.deepEqual(readdirSync(temp), []);
+  const recorded = readFileSync(callsFile, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+  return { root, env, invoke, code, output, visible, recorded };
+}
+
+const pushed = ({ recorded }) =>
+  recorded.some(({ tool, args }) => tool === "convex" && args[0] === "dev");
+const seeded = ({ recorded }) =>
+  recorded.some(({ args }) => args.some((arg) => arg.includes(":create")));
+
+describe("fixture runs", { concurrency: 4 }, () => {
+  test("passes the whole suite without exposing a credential", async () => {
+    const result = await runFixture("pass");
+    const count = suiteFlows().length;
+    assert.equal(result.code, 0, result.output);
+    assert.match(
+      result.visible,
+      new RegExp(`${count} of ${count} flows passed`),
+    );
+
+    const order = result.recorded.map(({ tool, args }) =>
+      tool === "convex" ? args[0] : tool,
+    );
+    assert.deepEqual(
+      [...new Set(order)],
+      ["expo", "bundle", "env", "dev", "run", "maestro"],
+    );
+    for (const { tool, env } of result.recorded) {
+      const held = Object.entries(env)
+        .filter(([, value]) => value.includes("SECRET"))
+        .map(([name]) => name);
+      assert.deepEqual(
+        held,
+        tool === "convex" ? ["CONVEX_DEPLOY_KEY"] : [],
+        tool,
+      );
+    }
+
+    // A second configure must not replace files it did not write.
+    const file = path.join(result.root, "apps/native/.env.local");
+    const before = readFileSync(file, "utf8");
+    assert.doesNotMatch(before, /SECRET/);
+    const again = await result.invoke("configure");
+    assert.equal(again.code, 1);
+    assert.match(again.output, /Refusing to replace/);
+    assert.equal(readFileSync(file, "utf8"), before);
+  });
+
+  test("runs only the selected flows and skips the card catalog", async () => {
+    const result = await runFixture("pass", "01-free.yaml 03-paid.yaml");
+    assert.equal(result.code, 0, result.output);
+    assert.match(result.visible, /2 of 2 flows passed/);
+    assert.ok(
+      !result.recorded.some(({ args }) =>
+        args.includes("catalogRefresh:refresh"),
+      ),
+    );
+  });
+
+  for (const [mode, message, expected] of [
+    ["metro", /\| ::error::Unable to resolve module[\s\S]*could not serve/, {}],
+    ["issuer", /CLERK_JWT_ISSUER_DOMAIN is not/, {}],
+    ["push", /Push this revision's Convex functions: failed/, { push: true }],
+    ["catalog", /card catalog is missing or delayed/, { push: true }],
+    [
+      "seed",
+      /Seeding the test users and events failed/,
+      { push: true, seed: true },
+    ],
+    [
+      "flow",
+      /failed .*03-paid\.yaml[\s\S]*did not pass/,
+      { push: true, seed: true },
+    ],
+    ["verify", /backend check after them failed/, { push: true, seed: true }],
+  ]) {
+    test(`fails and says where: ${mode}`, async () => {
+      const result = await runFixture(mode);
+      assert.equal(result.code, 1, result.output);
+      assert.match(result.output, message);
+      assert.equal(pushed(result), expected.push ?? false);
+      assert.equal(seeded(result), expected.seed ?? false);
+    });
+  }
+});

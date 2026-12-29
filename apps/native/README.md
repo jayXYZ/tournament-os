@@ -317,6 +317,10 @@ Prerequisites:
   logged-in Convex CLI for the dev deployment, with this branch's functions
   pushed (`pnpm --filter @paper-pairings/backend exec convex dev --once`).
 
+Maintainers can also run the iOS suite on GitHub with the opt-in
+[native-e2e workflow](../../docs/native-e2e-ci.md). It publishes only flow
+names and results, so debug a failure with a local run.
+
 Runs accumulate organizations named `E2E Native Join <run id>` in the dev
 deployment; `pnpm db:wipe` clears them. Seeded paid events use a stand-in
 Stripe account (`devSeed:markOrganizationPayoutsReady`). Checkout charges
