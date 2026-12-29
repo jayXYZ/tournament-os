@@ -439,6 +439,41 @@ test("Clerk's own late activation can't replace the link's session", async () =>
   expect(onEnd).not.toHaveBeenCalled();
 });
 
+const cases = [null, "ticket"].flatMap((ticket) =>
+  ["the link's own", "another"].flatMap((which) =>
+    [false, true].map((fails) => ({ ticket, which, fails })),
+  ),
+);
+test.each(cases)(
+  "a session that is gone everywhere can't come back after a link ($ticket, $which, check fails: $fails)",
+  async ({ ticket, which, fails }) => {
+    if (which === "another") {
+      signInElsewhere();
+      await settle();
+    }
+    const id = sessions[0];
+    expect(clerk.session?.id).toBe(id);
+    const touch = hold(`POST /client/sessions/${id}/touch`);
+    const activation = clerk.setActive({ session: id });
+    await touch.reached;
+    // It ends on the server, and JS drops it before the link starts.
+    sessions = [];
+    nativeSessions = "";
+    clientChanged();
+    await settle();
+    expect(clerk.session).toBeNull();
+    const created = await runSessionLink(clerk, ticket, () => {});
+    await settle();
+    if (fails) failing = "GET /client";
+    touch.release();
+    await activation;
+    await settle();
+    // Without the server's answer the link's own session isn't kept either.
+    expect(clerk.session?.id ?? null).toBe(fails ? null : created);
+    expect(sessions).toEqual(created ? [created] : []);
+  },
+);
+
 test.each(["here", "on the server"])(
   "a session known only %s is still kept out after a sign-out link",
   async (where) => {
@@ -496,9 +531,7 @@ test.each([null, "ticket"])(
     await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
     await settle();
     // The check's answer describes the server before the native SDK signs in.
-    // After a sign-out link there is no check, so this holds nothing.
-    const check = ticket ? "GET /client" : "no request";
-    const answer = hold(check);
+    const answer = hold("GET /client");
     touch.release();
     await activation;
     await settle();

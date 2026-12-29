@@ -2535,7 +2535,10 @@ when it changes. Holding one of those responses until after the link's
   sign-out. A fetch that begins after the sign-out and is answered before the
   ticket is redeemed still gets through. JS drops to signed out and stays
   there while the server keeps the new session, because Clerk sees no change
-  to pass on to the native SDK.
+  to pass on to the native SDK. This needs a session when the sign-in link
+  starts. Maestro opens a separate sign-out link first, and when that has
+  finished, the sign-in link's own sign-out makes Clerk discard the fetch.
+  In that order the new session was kept even without this change.
 - **Overlapping links**, on current versions. A sign-out that reached Clerk
   after a second link had signed in ended the new session too.
 
@@ -2545,8 +2548,9 @@ The first result matches the toast and the unverified home in the records.
 No trace from those runs shows the order of requests, so this is the likely
 cause, not a confirmed one. The signed-out home under the same toast was not
 reproduced on 3.4.6. How often the current race happens on a device is
-unknown. The Maestro wait that could match the previous session's home was
-closed in #125 and is a separate problem.
+unknown, and flows that sign out first don't reach it this way. The Maestro
+wait that could match the previous session's home was closed in #125 and is a
+separate problem.
 
 ### Change
 
@@ -2560,6 +2564,9 @@ closed in #125 and is a separate problem.
   own session only if the server still lists it, then checks again in case the
   session ended meanwhile. A sign-in checks once before it finishes. If the
   ticket fails, the app stays signed out.
+- Any other session counts as a sign-in from elsewhere only if the server lists
+  it. Each link also remembers the sessions it saw, so a late response can't
+  pass one off as new after it has ended.
 - A sign-out, a sign-in from elsewhere or a failed check ends the watch. A
   failed check drops the link's session and any session the check activated.
 - A check that is running when someone signs in elsewhere asks Clerk again and

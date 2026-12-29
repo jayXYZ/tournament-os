@@ -56,6 +56,7 @@ export function runSessionLink(
       throw new Error(`Sign-in stopped at status ${attempt.status}.`);
     }
     await clerk.setActive({ session: sessionId });
+    await signedOut.stop();
     const hold = holdSession(clerk, sessionId, onEnd);
     stopHolding = hold.stop;
     await hold.check();
@@ -69,8 +70,8 @@ export function runSessionLink(
 // sign-out. A response that was already on its way can change that, even after
 // the link closes, so this outlives the screen. A session a link ended is
 // always replaced. The link's own is only restored while the server lists it.
-// Any other session is a sign-in from elsewhere, which ends the hold, as do a
-// sign-out and a failed check. A check already running then still finishes, so
+// Any other session counts as a sign-in from elsewhere if the server lists it.
+// That ends the hold, as do a sign-out and a failed check. A check already running then still finishes, so
 // it can't leave Clerk disagreeing with the server about that sign-in.
 function holdSession(
   clerk: Clerk,
@@ -79,6 +80,7 @@ function holdSession(
 ) {
   let held = true;
   let checking: Promise<void> | null = null;
+  const seen = new Set(expected === null ? [] : [expected]);
   let unsubscribe = () => {};
   // Clerk sets the session to undefined as signOut starts, before its request.
   // A client that arrives without the session sets it to null.
@@ -127,6 +129,7 @@ function holdSession(
         held && expected !== null && listed.includes(expected)
           ? expected
           : (listed.find(isElsewhere) ?? null);
+      if (target !== null) seen.add(target);
       if (target !== expected) end();
       if (currentId() === target) return;
       if (target === null) return clerk.setActive({ session: null });
@@ -147,8 +150,6 @@ function holdSession(
     }
   };
   const check = async () => {
-    // The links ended whatever is active, so there is nothing to ask.
-    if (expected === null) return clerk.setActive({ session: null });
     checking ??= reconcile()
       .catch(drop)
       .finally(() => {
@@ -157,9 +158,8 @@ function holdSession(
     await checking;
   };
   unsubscribe = clerk.addListener(({ session }) => {
-    const id = session?.id ?? null;
-    if (session === undefined || (id && isElsewhere(id))) end();
-    else if (held && id !== expected) void check();
+    if (session === undefined) end();
+    else if (held && (session?.id ?? null) !== expected) void check();
   });
   // addListener calls back at once, before unsubscribe is assigned.
   if (!held) unsubscribe();
@@ -170,6 +170,8 @@ function holdSession(
       // A check that is activating the session would otherwise finish after
       // the next link's sign-out.
       await checking;
+      // The next link ends these too, and Clerk may no longer list them.
+      for (const id of seen) ended.add(id);
     },
   };
 }
