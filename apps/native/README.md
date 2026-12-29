@@ -192,8 +192,7 @@ cannot drive. Development builds accept two session links instead
 
 Links run one at a time. Afterwards `src/lib/dev-session.ts` keeps the app on
 the link's session, or signed out, if a late response from Clerk changes it.
-It follows what Clerk's server lists. A sign-out or sign-in from anywhere else
-ends that.
+A sign-out or sign-in from anywhere else ends that.
 [The sign-in record](../../docs/delivery-status.md#session-link-sign-in-race-2026-12-29)
 explains why. After upgrading `@clerk/expo`, run
 `tests/session-link-clerk.test.tsx`. It loads Clerk's own sync code by path.

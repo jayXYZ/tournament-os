@@ -2555,17 +2555,21 @@ closed in #125 and is a separate problem.
   the client with no sessions. A session the server has already ended is
   dropped locally.
 - After a link finishes, it keeps the app on what the link asked for: its
-  session, or none after a sign-out. If that changes, it asks the server for
-  the client. It reactivates its session only if the server still lists it,
-  then checks again in case the session ended meanwhile. A sign-in checks once
-  before it finishes. A sign-out, a later sign-in or a failed check ends the
-  watch, and a failed check after a sign-in leaves the app signed out.
+  session, or none after a sign-out. If a late response activates a session a
+  link ended, or drops the link's own, the link corrects it. It restores its
+  own session only if the server still lists it, then checks again in case the
+  session ended meanwhile. A sign-in checks once before it finishes. A
+  sign-out, a sign-in from elsewhere or a failed check ends the watch, and a
+  failed check leaves the app signed out.
 - The sign-in screen closes when the server confirms the new session, so home
   is not shown early. If Convex refuses the active session, the screen says so
   and offers "Try again" and "Sign out". If Clerk drops the session during that
   wait and the check fails, it shows the error. If the server has ended the
   session, the screen closes to a signed-out home. While offline it keeps
   checking.
+
+Clerk's own `signOut` and `setActive` can still overlap outside these links.
+That is how the SDK behaves in any build, and this doesn't change it.
 
 Release builds still redirect both links home before any of this runs.
 AuthView sign-in, token selection and the Convex handshake are unchanged.

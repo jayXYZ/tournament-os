@@ -197,6 +197,12 @@ function dropSession() {
   ).updateClient(clerk.client);
 }
 
+// Everything here is answered from memory, so anything not held has finished
+// well within these turns.
+async function settle() {
+  for (let turn = 0; turn < 100; turn++) await new Promise(setImmediate);
+}
+
 type Clerk = Parameters<typeof runSessionLink>[0];
 let clerk: Clerk;
 const loader = Module as unknown as {
@@ -284,7 +290,14 @@ test("signing out after a link stays signed out", async () => {
   await runSessionLink(clerk, "ticket", onEnd);
   await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
   requests = [];
-  await clerk.signOut();
+  // The server still lists the session until the request arrives.
+  const arrival = Promise.withResolvers<void>();
+  delayed = { path: "DELETE /client/sessions", until: arrival.promise };
+  const signedOut = clerk.signOut();
+  await settle();
+  expect(clerk.session).toBeFalsy();
+  arrival.resolve();
+  await signedOut;
   await vi.waitFor(() => expect(nativeSessions).toBe(""));
   expect(clerk.session).toBeNull();
   expect(sessions).toEqual([]);
@@ -393,11 +406,11 @@ test("Clerk's own late activation can't undo a sign-out link", async () => {
   expect(sessions).toEqual([]);
   // The native SDK has reported the sign-out, so nothing else corrects this.
   await vi.waitFor(() => expect(nativeSessions).toBe(""));
-  for (let turn = 0; turn < 100; turn++) await new Promise(setImmediate);
+  await settle();
   touch.release();
   await activation;
   await vi.waitFor(() => expect(clerk.session).toBeNull());
-  for (let turn = 0; turn < 100; turn++) await new Promise(setImmediate);
+  await settle();
   expect(clerk.session).toBeNull();
 });
 
@@ -415,6 +428,81 @@ test("Clerk's own late activation can't replace the link's session", async () =>
   expect(onEnd).not.toHaveBeenCalled();
 });
 
+test.each(["here", "on the server"])(
+  "a session known only %s is still kept out after a sign-out link",
+  async (where) => {
+    const id = sessions[0];
+    const touch = hold(`POST /client/sessions/${id}/touch`);
+    const activation = clerk.setActive({ session: id });
+    await touch.reached;
+    if (where === "here") {
+      sessions = [];
+      nativeSessions = "";
+    } else {
+      // A restore that fails leaves the app without a session Clerk still has.
+      failing = "GET /client";
+      dropSession();
+      await settle();
+      failing = null;
+      expect(clerk.session).toBeNull();
+    }
+    await runSessionLink(clerk, null, () => {});
+    await vi.waitFor(() => expect(nativeSessions).toBe(""));
+    await settle();
+    touch.release();
+    await activation;
+    await settle();
+    expect(clerk.session).toBeNull();
+  },
+);
+
+test.each([null, "ticket"])(
+  "an ended session doesn't stay when the check on it fails (ticket: %s)",
+  async (ticket) => {
+    const id = sessions[0];
+    const touch = hold(`POST /client/sessions/${id}/touch`);
+    const activation = clerk.setActive({ session: id });
+    await touch.reached;
+    await runSessionLink(clerk, ticket, () => {});
+    await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
+    await settle();
+    failing = "GET /client";
+    touch.release();
+    await activation;
+    await settle();
+    expect(clerk.session).toBeNull();
+  },
+);
+
+test.each([null, "ticket"])(
+  "a sign-in from elsewhere during a check is left alone (ticket: %s)",
+  async (ticket) => {
+    const old = sessions[0];
+    const touch = hold(`POST /client/sessions/${old}/touch`);
+    const activation = clerk.setActive({ session: old });
+    await touch.reached;
+    await runSessionLink(clerk, ticket, () => {});
+    await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
+    await settle();
+    // The check's answer describes the server before the native SDK signs in.
+    // After a sign-out link there is no check, so this holds nothing.
+    const check = ticket ? "GET /client" : "no request";
+    const answer = hold(check);
+    touch.release();
+    await activation;
+    await settle();
+    const elsewhere = `session_${++made}`;
+    sessions = [elsewhere];
+    nativeSessions = elsewhere;
+    clientChanged();
+    await vi.waitFor(() => expect(clerk.session?.id).toBe(elsewhere));
+    answer.release();
+    await settle();
+    expect(clerk.session?.id).toBe(elsewhere);
+    expect(sessions).toEqual([elsewhere]);
+  },
+);
+
 test("signing in another way after a sign-out link is left alone", async () => {
   await runSessionLink(clerk, null, () => {});
   const attempt = await clerk.client!.signIn.create({
@@ -422,7 +510,7 @@ test("signing in another way after a sign-out link is left alone", async () => {
     ticket: "ticket",
   });
   await clerk.setActive({ session: attempt.createdSessionId });
-  for (let turn = 0; turn < 100; turn++) await new Promise(setImmediate);
+  await settle();
   expect(clerk.session?.id).toBe(attempt.createdSessionId);
   expect(sessions).toEqual([attempt.createdSessionId]);
 });
@@ -452,7 +540,7 @@ test("a restore gives up only after checking its last activation", async () => {
     await vi.waitFor(() => expect(clerk.session?.id).toBe(id));
     requests = [];
     await vi.waitFor(() => expect(undone).toBe(3));
-    for (let turn = 0; turn < 100; turn++) await new Promise(setImmediate);
+    await settle();
   } finally {
     clerk.setActive = setActive;
   }
@@ -466,7 +554,7 @@ test("a link waits for a restore that is still activating the old session", asyn
   await touch.reached;
   requests = [];
   const link = runSessionLink(clerk, "ticket", () => {});
-  for (let turn = 0; turn < 100; turn++) await new Promise(setImmediate);
+  await settle();
   expect(requests).toEqual([]);
   touch.release();
   const created = await link;
@@ -507,9 +595,7 @@ test("a sign-in link waits for the sign-out link before it", async () => {
   delayed = { path: "DELETE /client/sessions", until: arrival.promise };
   const signedOut = runSessionLink(clerk, null, () => {});
   const signedIn = runSessionLink(clerk, "ticket", () => {});
-  // Every other request is answered from memory, so an unqueued sign-in would
-  // finish well within these turns.
-  for (let turn = 0; turn < 100; turn++) await new Promise(setImmediate);
+  await settle();
   arrival.resolve();
   expect(await signedOut).toBeNull();
   const created = await signedIn;

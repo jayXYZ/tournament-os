@@ -16,11 +16,14 @@ type Clerk = ReturnType<typeof useClerk>;
 // sign-out still in flight would otherwise end the session a later link made.
 let queue: Promise<unknown> = Promise.resolve();
 let stopHolding = async () => {};
+// The sessions links have ended. A request that began before the sign-out can
+// still make one active here when it finishes.
+const ended = new Set<string>();
 
 // Ends the current session and, given a ticket, redeems it. Resolves with the
 // new session's ID, or null after a sign-out. onEnd runs once that session is
 // no longer the one to wait for, with the error if it was dropped and couldn't
-// be restored. The ticket is a credential: nothing here logs or keeps it.
+// be restored. The ticket is a credential: nothing here logs or stores it.
 export function runSessionLink(
   clerk: Clerk,
   ticket: string | null,
@@ -30,7 +33,9 @@ export function runSessionLink(
     await stopHolding();
     // clerk.signOut does nothing while the client lists no sessions, which is
     // also how a stale response leaves it. Ask the server first.
-    await clerk.client?.reload();
+    const client = await clerk.client?.reload();
+    for (const { id } of client?.signedInSessions ?? []) ended.add(id);
+    if (clerk.session) ended.add(clerk.session.id);
     // Single-session Clerk refuses a sign-in while a session exists.
     await clerk.signOut();
     // It also does nothing for a session that is still active here but gone
@@ -52,8 +57,6 @@ export function runSessionLink(
     await clerk.setActive({ session: sessionId });
     const hold = holdSession(clerk, sessionId, onEnd);
     stopHolding = hold.stop;
-    // The session can end while setActive is running, and its late response
-    // would still activate it here.
     await hold.check();
     return sessionId;
   });
@@ -63,9 +66,10 @@ export function runSessionLink(
 
 // Keeps the app on what the link asked for: its session, or none after a
 // sign-out. A response that was already on its way can change that, even after
-// the link closes, so this outlives the screen. The server decides: its answer
-// is fetched each time, and a session it doesn't list is never kept or brought
-// back. A sign-out, a later sign-in or a failed check ends the hold.
+// the link closes, so this outlives the screen. A session a link ended is
+// always replaced. The link's own is only restored while the server lists it.
+// Any other session is a sign-in from elsewhere, which ends the hold, as do a
+// sign-out and a failed check.
 function holdSession(
   clerk: Clerk,
   expected: string | null,
@@ -74,49 +78,56 @@ function holdSession(
   let held = true;
   let checking: Promise<void> | null = null;
   let unsubscribe = () => {};
-  const matches = () => (clerk.session?.id ?? null) === expected;
+  const activeId = () => clerk.session?.id ?? null;
+  const isElsewhere = (id: string | null) =>
+    id !== null && id !== expected && !ended.has(id);
   const end = (error?: unknown) => {
     if (!held) return;
     held = false;
     unsubscribe();
     onEnd(error);
   };
-  // Leaves the link's session, but not one someone signed in to since.
   const drop = async (error?: unknown) => {
     end(error);
-    if (expected && matches()) await clerk.setActive({ session: null });
+    const id = activeId();
+    if (id !== null && !isElsewhere(id)) {
+      await clerk.setActive({ session: null });
+    }
   };
-  const reconcile = async () => {
-    // Activating a session doesn't finish this, for the reason above. The
+  const reconcile = async (sessionId: string) => {
+    // The session can end while setActive is running, and its late response
+    // would still activate it here. So activating it doesn't finish this. The
     // server's answer afterwards does.
     for (let activations = 0; ; activations++) {
-      const listed = (await clerk.client?.reload())?.signedInSessions ?? [];
-      const current = expected
-        ? listed.some(({ id }) => id === expected)
-        : listed.length === 0;
-      if (!current) return drop();
-      if (matches() || !held) return;
+      const client = await clerk.client?.reload();
+      if (!client?.signedInSessions.some(({ id }) => id === sessionId)) {
+        return drop();
+      }
+      // The hold ends if someone signs in elsewhere during the request.
+      if (activeId() === sessionId || !held) return;
       if (activations === 3) {
         throw new Error("Clerk kept changing the session.");
       }
-      await clerk.setActive({ session: expected });
+      await clerk.setActive({ session: sessionId });
     }
   };
-  const check = () =>
-    (checking ??= reconcile()
+  const check = async () => {
+    // The links ended whatever is active, so there is nothing to ask.
+    if (expected === null) return clerk.setActive({ session: null });
+    checking ??= reconcile(expected)
       // Without the server's answer the session can't be trusted.
       .catch(drop)
       .finally(() => {
         checking = null;
-      }));
+      });
+    await checking;
+  };
   unsubscribe = clerk.addListener(({ session }) => {
     // Clerk sets the session to undefined as signOut starts, before its
     // request. A client that arrives without the session sets it to null.
-    if (session === undefined) {
-      if (expected) end();
-    } else if (held && !matches()) {
-      void check();
-    }
+    const id = session?.id ?? null;
+    if (session === undefined || isElsewhere(id)) end();
+    else if (held && id !== expected) void check();
   });
   // addListener calls back at once, before unsubscribe is assigned.
   if (!held) unsubscribe();
