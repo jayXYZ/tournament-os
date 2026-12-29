@@ -444,6 +444,7 @@ export function tournamentSummary(tournament: Doc<"tournaments">) {
     publicCode: tournament.publicCode,
     format: tournament.format,
     lifecycle: tournament.lifecycle,
+    draftStarted: tournament.draftStarted,
     startDate: tournament.startDate,
     timeZone: tournament.timeZone,
     venue: tournament.venue,

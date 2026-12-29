@@ -15,7 +15,10 @@ import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { RoundSelection } from '@/components/tournaments'
 import { TableEmptyState } from '@/components/shared/table-empty-state'
 import { TableLoadingSkeleton } from '@/components/shared/table-loading-skeleton'
-import { useTournamentRoundNavigation } from '@/components/tournaments'
+import {
+  isTournamentEnded,
+  useTournamentRoundNavigation,
+} from '@/components/tournaments'
 
 export function PairingsView({
   tournamentId,
@@ -31,7 +34,14 @@ export function PairingsView({
   })
 
   const phases = board?.phases ?? []
-  const navigation = useTournamentRoundNavigation(phases, 'all', roundSelection)
+  const ended =
+    board !== undefined && isTournamentEnded(board.tournament.lifecycle)
+  const navigation = useTournamentRoundNavigation(
+    phases,
+    'all',
+    roundSelection,
+    ended,
+  )
 
   const activePhase = navigation.activePhase?.phase
   const selectedRound = navigation.selectedRound
@@ -86,10 +96,7 @@ export function PairingsView({
         <DraftSeatingCard
           key={activePhase._id}
           phase={activePhase}
-          ended={
-            board?.tournament.lifecycle !== 'registration' &&
-            board?.tournament.lifecycle !== 'in_progress'
-          }
+          ended={ended}
           reopensRegistration={activePhase.phaseOrder === 1}
         />
       ) : null}

@@ -674,6 +674,32 @@ test("rewinding round one keeps the seats and pairs the same matches again", asy
   expect((await board()).nextStep.kind).toBe("startDraft");
 });
 
+test("undoing the first draft also clears a later one left by rewinding", async () => {
+  const { owner, args, board, advance, draftAndPair, pairs, seats, phaseId } =
+    await draftEvent(4, [swiss(1), swiss(1, 2)]);
+  await draftAndPair();
+  // Conceded matches, unlike entered results, leave the round free to rewind.
+  const dropped = (await pairs()).map(([loser]) => loser);
+  for (const id of dropped) await organizerDrop(owner, id);
+  await advance();
+  await draftAndPair();
+  expect(await seats(2)).toHaveLength(2);
+  await owner.mutation(rounds.rewindLatestRound, args);
+  await owner.mutation(rounds.rewindLatestRound, args);
+  expect(await seats(2)).toHaveLength(2);
+
+  await owner.mutation(draft.undoDraft, { phaseId: await phaseId() });
+  expect(await seats(2)).toEqual([]);
+  expect((await board()).phases.map(({ phase }) => phase.draftStatus)).toEqual([
+    undefined,
+    undefined,
+  ]);
+  // Nothing is left to exclude a player who returns now.
+  for (const id of dropped) await organizerReinstate(owner, id);
+  await draftAndPair();
+  expect((await pairs()).flat()).toHaveLength(4);
+});
+
 describe("a later phase", () => {
   const cut = { kind: "top_X_players" as const, playerCount: 8 };
 

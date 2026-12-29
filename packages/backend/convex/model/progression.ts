@@ -2041,6 +2041,8 @@ export async function startDeckBuilding(
 // Throws a draft's seating away so it can be seated again: a no-show before
 // the first pick, a walk-in, or the wrong button. Undoing the first draft also
 // reopens registration. Refused once the phase has a round: rewind that first.
+// A later phase can hold a draft too, kept when its first round was rewound.
+// It was seated from this one's results, so it goes as well.
 export async function undoDraft(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
@@ -2071,8 +2073,11 @@ export async function undoDraft(
         );
     }
   }
-  await deleteDraftSeats(ctx, phase._id);
-  await setDraftStatus(ctx, phase._id, undefined);
+  for (const undone of await phasesInOrder(ctx, tournament._id)) {
+    if (undone.phaseOrder < phase.phaseOrder || !undone.draftStatus) continue;
+    await deleteDraftSeats(ctx, undone._id);
+    await setDraftStatus(ctx, undone._id, undefined);
+  }
   await ctx.db.patch(tournament._id, {
     ...(phase.phaseOrder === 1 && { draftStarted: undefined }),
     ...(draftIsLive(phase) && { roundTimer: undefined }),

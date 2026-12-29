@@ -302,8 +302,9 @@ unless it is set to keep decks. Sources and gaps are in
   round one is paired: drop the player first.
 - **Decklists.** Lists are collected once, before play. After a later draft
   opponents can no longer open them, because the decks have changed.
-- **Undo.** Before the first round is paired, undoing a draft removes its seats.
-  Undoing the first one reopens registration, but what it closed stays closed.
+- **Undo.** Before the first round is paired, undoing a draft removes its seats,
+  and those of any later draft that rewinding left behind. Undoing the first
+  one reopens registration, but what it closed stays closed.
   Rewinding the first round keeps the seats.
 
 _Avoid_: draft for an unpublished event or an unsent decklist

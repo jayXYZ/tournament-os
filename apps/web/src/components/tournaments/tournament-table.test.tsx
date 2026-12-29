@@ -295,3 +295,17 @@ test('a city search carries date and format through a sparse page', () => {
     vi.useRealTimers()
   }
 })
+
+test('sends a player to their seat once the first draft is under way', () => {
+  const [, event] = items
+  const drafting = {
+    ...event,
+    tournament: { ...event.tournament, draftStarted: true as const },
+  }
+  render({ variant: 'registered', items: [event] })
+  expect(container.textContent).toContain('Open for registration')
+  expect(container.textContent).toContain('View event')
+  render({ variant: 'registered', items: [drafting] })
+  expect(container.textContent).toContain('Draft underway')
+  expect(container.textContent).toContain('Open my player view')
+})

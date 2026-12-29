@@ -63,6 +63,7 @@ export type TournamentTableTournament = Pick<
   | 'publicCode'
   | 'format'
   | 'lifecycle'
+  | 'draftStarted'
   | 'startDate'
   | 'timeZone'
   | 'venue'
@@ -639,6 +640,10 @@ function buildTournamentColumns(
                 ? row.original.convention.lifecycle
                 : row.original.tournament.lifecycle
             }
+            draftStarted={
+              row.original.kind !== 'convention' &&
+              row.original.tournament.draftStarted
+            }
           />
         ),
     },
@@ -904,7 +909,10 @@ function TournamentTableAction({
   }
 
   if (variant === 'registered') {
-    if (tournament.lifecycle === 'in_progress') {
+    if (
+      tournament.lifecycle === 'in_progress' ||
+      (tournament.lifecycle === 'registration' && tournament.draftStarted)
+    ) {
       return (
         <Button asChild type="button" variant="brand">
           <Link
