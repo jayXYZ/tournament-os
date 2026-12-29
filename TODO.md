@@ -440,6 +440,8 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
       separately. Verify the reserved push slots and batching on the
       release deployment before relying on the one-minute window.
       Keep posted pairings authoritative.
+      The [local capture on merged main](docs/outbox-capture-2026-12-29.md)
+      passed on 29 December. The release deployment run is still open.
 
 ### Milestone 4 — Discovery and scale
 

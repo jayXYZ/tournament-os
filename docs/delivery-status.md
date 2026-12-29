@@ -19,6 +19,13 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## A5 on merged main, 2026-12-29
+
+The [timed outbox capture](outbox-capture-2026-12-29.md) passed on loopback at
+`023fccc85018536c479b078b0a0f760e8d83a23f` with backend code identical to `main`
+through #175. Synthetic data and capture only. No deployment or external
+delivery. The release deployment run is still open.
+
 ## Web deck warnings between minute ticks, 2026-12-29
 
 This covers the web follow-up to #170 at `e7c084ac502d26f999fd611f4892cba3077c8c16`,
