@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation } from 'convex/react'
+import { useMutation, useQuery } from 'convex/react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -16,11 +16,19 @@ export function StartingTable({
 }) {
   const save = useMutation(api.tournaments.lifecycle.setStartingTable)
   const { busy, run } = useBusyAction()
-  const current = tournament.startingTable ?? 1
-  const [value, setValue] = useState(String(current))
-  const table = Number(value)
-  const valid = Number.isInteger(table) && table >= 1 && table <= 9999
+  // A convention event with no number starts after the tables in use.
+  const automatic = tournament.conventionId !== undefined
+  const saved = tournament.startingTable ?? null
+  const current = saved ?? (automatic ? null : 1)
+  const [value, setValue] = useState(String(current ?? ''))
+  const table = automatic && value === '' ? null : Number(value)
+  const valid =
+    table === null || (Number.isInteger(table) && table >= 1 && table <= 9999)
   const disabled = busy || isTournamentEnded(tournament.lifecycle)
+  const board = useQuery(
+    api.tournaments.rounds.getPairingsBoard,
+    automatic && saved === null ? { tournamentId: tournament._id } : 'skip',
+  )
 
   return (
     <form
@@ -30,10 +38,14 @@ export function StartingTable({
         void run(async () => {
           await save({
             tournamentId: tournament._id,
-            expectedTable: current,
+            expectedTable: saved,
             table,
           })
-          toast.success(`New rounds will start at table ${table}.`)
+          toast.success(
+            table === null
+              ? 'The starting table is automatic.'
+              : `New rounds will start at table ${table}.`,
+          )
         }, 'Could not save the starting table.')
       }}
     >
@@ -43,18 +55,21 @@ export function StartingTable({
           New Swiss and bracket rounds count up from here, skipping fixed
           tables. Existing rounds and meeting seats stay the same. Turn off
           automatic publication to move matches before release.
+          {automatic &&
+            ' Leave blank to start after the tables other running events at this convention are using. The number is set when play starts.'}
         </FieldDescription>
         <div className="flex flex-wrap gap-2">
           <Input
             id="starting-table"
             aria-invalid={!valid}
             aria-describedby={valid ? undefined : 'starting-table-error'}
-            className="max-w-28"
+            className="max-w-32"
             type="number"
             inputMode="numeric"
             min={1}
             max={9999}
-            required
+            required={!automatic}
+            placeholder={board ? `Auto (${board.nextStartingTable})` : 'Auto'}
             disabled={disabled}
             value={value}
             onChange={(event) => setValue(event.target.value)}

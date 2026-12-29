@@ -933,6 +933,7 @@ export default defineSchema({
     standingsRewindRevision: v.optional(v.number()),
     autoPublishPairings: v.boolean(),
     // First ordinary table for future draws. Fixed requests are absolute.
+    // Absent means automatic (model/startingTable.ts).
     startingTable: v.optional(v.number()),
     // Unset audiences follow event access. Collected lists default to completion.
     ...publicationSettings.fields,
@@ -1043,7 +1044,8 @@ export default defineSchema({
     ])
     // A convention's child events, schedule-ordered. Rows without a
     // conventionId never appear when querying a concrete convention.
-    .index("by_conventionId_and_startDate", ["conventionId", "startDate"]),
+    .index("by_conventionId_and_startDate", ["conventionId", "startDate"])
+    .index("by_conventionId_and_lifecycle", ["conventionId", "lifecycle"]),
 
   appCounters: defineTable({
     key: v.string(),

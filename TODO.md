@@ -715,7 +715,8 @@ Staff make participation decisions separately from score corrections (§5).
       opponents or bracket seeds. Resolve conflicting requests before
       printing or publication. Verify the table on paper and both clients.
 - [ ] F20b · Set a starting table number for shared halls and allow
-      manual table changes. Define permitted edits to released matches,
+      manual table changes. Convention events default to numbers no other
+      running event is using. Define permitted edits to released matches,
       respecting F9 awards, byes and bracket seats. Invalidate stale
       printouts and tell affected players when their assignment changes.
 - [x] Expand tournament-engine invariant tests

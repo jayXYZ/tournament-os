@@ -475,6 +475,7 @@ export const getPairingsBoard = query({
     ),
     nextStep: pairingsNextStepValidator,
     advanceTarget: v.string(),
+    nextStartingTable: v.number(),
     rewind: v.object({
       eligible: v.boolean(),
       reason: v.union(v.string(), v.null()),
@@ -554,6 +555,7 @@ export const getPairingsBoard = query({
       })),
       nextStep,
       advanceTarget: advanceTarget(analysis),
+      nextStartingTable: facts.nextStartingTable,
       rewind: actions.rewind,
       liveRound: liveRoundSummary(facts),
       field,

@@ -34,6 +34,21 @@ is still suitable if the convention has already begun.
   their own start, cannot be attached and never generate a convention
   warning.
 
+## Number tables across events
+
+Convention events share one set of table numbers. An event starts after the
+tables other running events are using, or in a gap they leave if its field
+fits. The number is chosen when play starts and then stays the same. The
+start review shows it. If another event starts first, review the new number
+and confirm again.
+
+To choose the number yourself, open the event's **Settings**, then
+**Rounds**, and enter a **Starting table**. Clear it to return to automatic.
+Set numbers by hand when events use separate rooms with their own numbering,
+or when a Player Meeting is seated before play. Meeting seats always start at
+table 1 and are not counted as in use. See
+[table numbering](../CONTEXT.md#structure) for the exact rules.
+
 ## Check your own schedule
 
 Open an event while signed in. Look above the registration or payment

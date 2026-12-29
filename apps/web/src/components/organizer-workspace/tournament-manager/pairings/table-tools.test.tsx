@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { toast } from 'sonner'
 import { PairingsPublicationCard } from '../settings/pairings-publication-card'
@@ -17,10 +18,14 @@ import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const db = vi.hoisted(() => ({
   rows: [] as Array<PairingRow>,
+  board: undefined as { nextStartingTable: number } | undefined,
   save: vi.fn().mockResolvedValue('match'),
 }))
 vi.mock('convex/react', () => ({
-  useQuery: () => db.rows,
+  useQuery: (query: Parameters<typeof getFunctionName>[0]) =>
+    getFunctionName(query) === 'tournaments/rounds:getPairingsBoard'
+      ? db.board
+      : db.rows,
   useMutation: () => db.save,
 }))
 vi.mock('@tanstack/react-router', () => ({
@@ -342,12 +347,53 @@ test('staff save the next starting number and cannot change it after cancellatio
   expect(db.save).toHaveBeenCalledExactlyOnceWith({
     tournamentId: 'event',
     table: 101,
-    expectedTable: 1,
+    expectedTable: null,
   })
   await render('cancelled', 101)
   expect(
     container.querySelector<HTMLInputElement>('#starting-table')!.disabled,
   ).toBe(true)
+})
+
+test('a convention event shows its automatic table and can return to it', async () => {
+  const render = (startingTable?: number) =>
+    act(() =>
+      root.render(
+        <PairingsPublicationCard
+          tournament={
+            {
+              _id: 'event',
+              conventionId: 'convention',
+              lifecycle: 'registration',
+              startingTable,
+              autoPublishPairings: false,
+            } as Doc<'tournaments'>
+          }
+        />,
+      ),
+    )
+  const number = () =>
+    container.querySelector<HTMLInputElement>('#starting-table')!
+  db.board = { nextStartingTable: 51 }
+  await render()
+  expect(number().value).toBe('')
+  expect(number().placeholder).toBe('Auto (51)')
+  expect(button('Save starting table').disabled).toBe(true)
+  await input(number(), '1')
+  await act(() => button('Save starting table').click())
+  expect(db.save).toHaveBeenLastCalledWith({
+    tournamentId: 'event',
+    table: 1,
+    expectedTable: null,
+  })
+  await render(1)
+  await input(number(), '')
+  await act(() => button('Save starting table').click())
+  expect(db.save).toHaveBeenLastCalledWith({
+    tournamentId: 'event',
+    table: null,
+    expectedTable: 1,
+  })
 })
 
 function held(revision: number, swiss = true) {

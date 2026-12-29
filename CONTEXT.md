@@ -143,8 +143,17 @@ the request. Visiting event staff, players and spectators see only released
 assignments. Printed sheets show the ordinary match assignment.
 
 **Table numbering and moves**:
-Each Swiss or bracket draw starts numbering at the event's starting table
-(default 1). Numbers are whole numbers from 1 to 9999. Reserve fixed tables
+Each Swiss or bracket draw starts numbering at the event's starting table.
+Unless staff set one, that is 1 for a standalone event. A convention event
+starts at the lowest run of numbers that fits its field around the tables
+other running events at the convention are using. It takes that number when
+play starts and keeps it as other events start and finish. Rewinding round
+one releases it. A running event uses enough consecutive tables for its
+active field, plus any other table in its current round. It uses none once
+its final round is complete. Fixed requests and Player Meeting seats do not
+avoid other events' tables.
+
+Numbers are whole numbers from 1 to 9999. Reserve fixed tables
 at their absolute numbers first, then count up past occupied numbers.
 If there is too little space, refuse the draw. Each round keeps its starting
 number for held edits. New manual Swiss pairings start at that number plus
@@ -180,7 +189,8 @@ tournament is final.
 **Advancing play**:
 Staff can hold the progress button or activate it once to review the action
 and target, then confirm or cancel. A change of event, phase, round or action
-cancels a hold or closes an open review. Changing the starting table or
+cancels a hold or closes an open review. Changing the starting table,
+including when another convention event takes an automatic one, or
 automatic publication also invalidates a draw review. Moving a held table
 invalidates the release review. If another organizer advances play
 before the command arrives, review the new step and confirm again. Rewinding a
@@ -421,6 +431,7 @@ City matches the full city name ignoring case and differences in spacing.
 An active organizer can copy one event to a different date in its own
 organization. The draft keeps the venue, local start time, visibility,
 test status, entry fee, starting table, policies and phase configuration.
+An automatic starting table stays automatic.
 A child stays under its convention, subject to the usual attachment rules. Dynamic
 round counts resolve again from the new field. The organizer reviews
 decklist and refund deadlines in the event zone. Suggestions move by

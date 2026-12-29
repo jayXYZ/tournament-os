@@ -1,6 +1,7 @@
 import { closeWaiting } from "./waitlist";
 import { expireStaff } from "./eventStaff";
 import { heldTablesValid } from "./fixedTables";
+import { nextStartingTable } from "./startingTable";
 import { startTimer } from "./timer";
 import { recordFact, recordPairing } from "./outbox";
 import { closeConductHistory } from "./conductRetention";
@@ -148,6 +149,8 @@ export type ProgressionFacts = {
   // The round's 1-based position within its phase (round numbers are global
   // across the tournament). Non-null whenever `round` is.
   roundInPhase: number | null;
+  // Where the next draw starts numbering its tables.
+  nextStartingTable: number;
   // Loaded only while the current round is in progress (rewind needs them).
   previousRound: Doc<"tournamentRounds"> | null;
   matchesWithPlayers: RoundMatchWithPlayers[] | null;
@@ -374,6 +377,7 @@ export async function analyzeProgression(
     phase,
     round,
     roundInPhase,
+    nextStartingTable: await nextStartingTable(ctx, tournament, round),
     previousRound,
     matchesWithPlayers,
     unreportedMatchCount,
@@ -734,10 +738,7 @@ export function advanceTarget({
     // Future numbering belongs to the draw review only. The shared
     // progression revision also protects live score and judge forms.
     nextStep.kind === "startTournament" || nextStep.kind === "generateNextRound"
-      ? [
-          facts.tournament.autoPublishPairings,
-          facts.tournament.startingTable ?? 1,
-        ]
+      ? [facts.tournament.autoPublishPairings, facts.nextStartingTable]
       : null,
     nextStep.kind === "startTimer" ? facts.tournament.roundDurationMs : null,
   ]);
@@ -942,6 +943,7 @@ export async function pairFirstRoundOfTournament(
     registrations.length,
   );
   const playablePhase = { ...phase, phaseTotalRounds };
+  const startingTable = await nextStartingTable(ctx, tournament, null);
 
   const roundId =
     phase.phaseType === SINGLE_ELIMINATION_FORMAT
@@ -949,6 +951,7 @@ export async function pairFirstRoundOfTournament(
           tournament,
           phase: playablePhase,
           roundNumber: 1,
+          startingTable,
           // No standings precede a first-phase bracket, so the tournament's
           // random seed orders the field (CONTEXT.md "Bracket"). The phase's
           // first round has every resolved round still to play, which names
@@ -962,6 +965,7 @@ export async function pairFirstRoundOfTournament(
           tournament,
           phase: playablePhase,
           roundNumber: 1,
+          startingTable,
           registrations,
         });
   await closeWaiting(ctx, tournament);
@@ -1216,6 +1220,7 @@ async function continuePhaseWithNextRound(
   >,
 ) {
   const { phase, round: currentRound } = step;
+  const startingTable = await nextStartingTable(ctx, tournament, currentRound);
   let roundId: Id<"tournamentRounds">;
   let playerCount: number;
   if (phase.phaseType === SINGLE_ELIMINATION_FORMAT) {
@@ -1237,6 +1242,7 @@ async function continuePhaseWithNextRound(
       tournament,
       phase,
       roundNumber: currentRound.roundNumber + 1,
+      startingTable,
       roundName: singleEliminationRoundName(roundsRemaining),
       pairings,
     });
@@ -1250,6 +1256,7 @@ async function continuePhaseWithNextRound(
       tournament,
       phase,
       roundNumber: currentRound.roundNumber + 1,
+      startingTable,
       registrations,
       previousRoundId: currentRound._id,
     });
@@ -1274,6 +1281,7 @@ async function startNextPhaseFirstRound(
   },
 ) {
   const { phase, round: currentRound, nextPhase } = step;
+  const startingTable = await nextStartingTable(ctx, tournament, currentRound);
   // Who enters the next phase: the finished phase's configured cutoff —
   // whatever the next phase's type (CONTEXT.md "Cut") — otherwise every
   // active player. One partition supplies both the qualifiers and the
@@ -1321,6 +1329,7 @@ async function startNextPhaseFirstRound(
           tournament,
           phase: playablePhase,
           roundNumber: currentRound.roundNumber + 1,
+          startingTable,
           // The qualifiers arrive in standings rank order, which is the
           // bracket seeding order. The phase's first round has every
           // resolved round still to play, which names its stage.
@@ -1331,6 +1340,7 @@ async function startNextPhaseFirstRound(
           tournament,
           phase: playablePhase,
           roundNumber: currentRound.roundNumber + 1,
+          startingTable,
           registrations,
           previousRoundId: currentRound._id,
         });

@@ -471,7 +471,7 @@ function change(
 
 test("future numbering leaves held tables, fixed displacement and Swiss re-pairing in the original range", async () => {
   const { t, staff, event, pairs, print, set } = await field();
-  const startAt = (table: number, expectedTable = 1) =>
+  const startAt = (table: number, expectedTable: number | null = null) =>
     staff.mutation(lifecycle.setStartingTable, {
       ...event,
       table,
@@ -525,7 +525,7 @@ test("standings review cannot unlock released tables or reveal the next held mov
   await staff.mutation(lifecycle.setStartingTable, {
     ...event,
     table: 101,
-    expectedTable: 1,
+    expectedTable: null,
   });
   const first = await staff.mutation(rounds.startTournament, event);
   await playOutCurrentRound(t, event.tournamentId);
@@ -685,7 +685,7 @@ test("table changes preserve bracket seats, tableless byes, winners and fixed re
   await staff.mutation(lifecycle.setStartingTable, {
     ...event,
     table: 101,
-    expectedTable: 1,
+    expectedTable: null,
   });
   await set(ids[1], 101);
   const roundId = await staff.mutation(rounds.startTournament, event);
@@ -796,7 +796,7 @@ test.each(["played", "forfeit", "no_show", "dq", "concession"] as const)(
 test("staff access, occupied destinations, stale revisions, number limits and cancellation", async () => {
   const { t, staff, event, pairs, print } = await field(4);
   const player = t.withIdentity(playerIdentity(1));
-  const args = { ...event, table: 9999, expectedTable: 1 };
+  const args = { ...event, table: 9999, expectedTable: null };
   await expect(
     player.mutation(lifecycle.setStartingTable, args),
   ).rejects.toThrow();
@@ -868,7 +868,7 @@ test("meeting seats stay separate and automatic release uses the configured matc
   await staff.mutation(lifecycle.setStartingTable, {
     ...event,
     table: 101,
-    expectedTable: 1,
+    expectedTable: null,
   });
   const { tournament, phases } = await staff.query(
     lifecycle.getTournamentSetup,
