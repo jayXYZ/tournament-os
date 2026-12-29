@@ -507,6 +507,8 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
 - [ ] F30 · Evaluate mixed-format events with a Draft-to-Standard transition.
       Define format, list, deadline, legality and publication per phase
       before changing the one-list model (§2).
+      Review the [proposal](docs/plans/features/F30-mixed-format-events.md)
+      with a pilot organizer.
 - [ ] Keep multiplayer Commander and team competition as separate proposals.
       A Commander proposal needs pod sizes, byes, seat-sensitive scoring,
       multiplayer reporting, advancement and finals before implementation.
@@ -773,6 +775,7 @@ walkover behavior itself landed with the adjudication model in section 1.
       Draft into Standard with distinct submissions and deadlines, the
       correct legality and sharing policy for each, and a rewind across
       the phase boundary that restores the right list and visibility.
+      See the [proposal](docs/plans/features/F30-mixed-format-events.md).
 - [x] Decouple cuts from phase types (reset the dev DB: a phase feeding the
       playoff now stores its cut explicitly — validation defaults a missing
       one to top-8 — and a single-elimination phase stores a null round count
