@@ -25,6 +25,8 @@ Enabled by `VITE_SENTRY_DSN` (build-time, same handling as
   for the browser and the SSR server. Loaded first by the custom entries
   `src/client.tsx` and `src/server.ts`; the server entry also wraps the
   request handler with `wrapFetchWithSentry`.
+- `src/lib/sentry-data-collection.ts` — what both runtimes may collect. See
+  [what web reports contain](#what-web-reports-contain).
 - `src/start.ts` — `sentryGlobalRequestMiddleware` (before Clerk, so auth
   failures are captured too) and `sentryGlobalFunctionMiddleware` for server
   functions.
@@ -37,7 +39,35 @@ Enabled by `VITE_SENTRY_DSN` (build-time, same handling as
   token set, the config refuses to load unless org/project look like Sentry
   URL slugs (or a numeric project ID), and an upload failure fails the build
   instead of being logged and ignored. Pasting the DSN or the token into
-  `SENTRY_PROJECT` / `SENTRY_ORG` is the usual mistake.
+  `SENTRY_PROJECT` / `SENTRY_ORG` is the usual mistake. The plugin removes the
+  source maps it generated from the build output after uploading them.
+
+**Production builds do not start web reporting yet.** `apps/web/package.json`
+sets `"sideEffects": false`, so Vite drops the bare imports of both
+`instrument` files even when `VITE_SENTRY_DSN` is set. Builds with
+`@sentry/tanstackstart-react` 10.69.0 and 11.29.0 both do this. Keeping them
+adds about 60 kB to entry JS, which exceeds its [budget](performance.md). Fix
+this before running the checks under
+[deployment verification](#deployment-verification-still-to-record).
+
+### What web reports contain
+
+Sentry 11 collects client IP addresses, cookies, request and response bodies,
+database values and AI prompts by default. The shared settings turn those off,
+along with URL queries and fragments. Queries can carry emails, and an
+invitation link carries its reference in the fragment. Header values that
+name a client address, a user or the previous page are replaced with
+`[Filtered]`. Sentry filters credentials in the headers it still collects.
+
+Reports still contain error text, console output, other headers and URL paths.
+Join codes and staff invitation links are part of the path. Mark private
+controls with `data-sentry-block` for breadcrumbs and `data-sentry-element`
+for performance traces.
+
+Sentry sends spans in small batches rather than one transaction per page or
+request, so `beforeSendTransaction` has no effect. Filter with `beforeSendSpan`
+or `ignoreSpans`. When upgrading Sentry, compare its `dataCollection` options
+with the shared settings. An option left out uses Sentry's default.
 
 ## Native (`apps/native`) — `@sentry/react-native`
 

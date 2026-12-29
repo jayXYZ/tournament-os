@@ -2,17 +2,19 @@ import * as Sentry from '@sentry/tanstackstart-react'
 
 import { clientBreadcrumb } from './lib/client-breadcrumb'
 import { rememberInvitation } from './lib/personal-invitation'
+import { dataCollection } from './lib/sentry-data-collection'
 
 rememberInvitation()
 
 // No-ops when VITE_SENTRY_DSN is unset (local dev without monitoring).
-const dsn = (import.meta as any).env.VITE_SENTRY_DSN
+const dsn = import.meta.env.VITE_SENTRY_DSN
 
 if (dsn) {
   Sentry.init({
     dsn,
-    environment: (import.meta as any).env.MODE,
+    environment: import.meta.env.MODE,
     tracesSampleRate: 1.0,
+    dataCollection,
     beforeBreadcrumb: clientBreadcrumb,
   })
 }

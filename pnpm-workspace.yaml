@@ -37,6 +37,7 @@ overrides:
   # No fixes on glob 13 or minimatch 10 for the ignore and escape issues.
   # Limit major upgrades to the affected consumers and leave ESLint's
   # legacy minimatch 3 API alone. Recheck when updating these packages.
+  # Only @sentry/react-native still uses bundler-plugins 10; 11 asks for glob 14.
   "@sentry/bundler-plugins@10>glob": ^14.0.6
   "@expo/fingerprint@0.22.0>minimatch": ^11.0.8
   "@typescript-eslint/typescript-estree@8>minimatch": ^11.0.8

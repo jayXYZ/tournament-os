@@ -1,0 +1,75 @@
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import { afterEach, expect, test, vi } from 'vitest'
+import type { AddressInfo } from 'node:net'
+
+// Kept away from the request code. Reports quote source around each frame.
+const privateRequest = {
+  query: '?email=query-value',
+  init: {
+    method: 'POST',
+    body: JSON.stringify({ penalty: 'body-value' }),
+    headers: {
+      accept: 'text/x-ordinary',
+      'content-type': 'application/json',
+      cookie: 'favorite=cookie-value',
+      referer: 'http://localhost/staff/referer-value',
+      'x-forwarded-for': '203.0.113.7',
+      'x-real-ip': '203.0.113.8',
+    },
+  },
+}
+const privateValues =
+  /query-value|body-value|cookie-value|referer-value|203\.0\.113/
+
+afterEach(() => {
+  vi.doUnmock('@sentry/tanstackstart-react')
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+  vi.resetModules()
+})
+
+test('server reports omit addresses, bodies, cookies and queries', async () => {
+  const Sentry = await import('@sentry/tanstackstart-react')
+  const sent: Array<string> = []
+  // One loopback server plays both the app and Sentry.
+  const server = createServer(async (request, response) => {
+    let body = ''
+    // Sentry reads bodies through data listeners, not async iteration.
+    request.on('data', (chunk) => (body += chunk))
+    await once(request, 'end')
+    if (request.url?.startsWith('/api/1/envelope/')) sent.push(body)
+    else Sentry.captureException(new Error('refused'))
+    response.end('{}')
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const { port } = server.address() as AddressInfo
+  vi.stubEnv('VITE_SENTRY_DSN', `http://public@127.0.0.1:${port}/1`)
+  try {
+    await import('../instrument.server')
+    const url = `http://127.0.0.1:${port}/tournaments/demo`
+    await fetch(url + privateRequest.query, privateRequest.init)
+    await Sentry.flush(2000)
+  } finally {
+    await Sentry.close(2000)
+    server.closeAllConnections()
+    server.close()
+  }
+  const reports = sent.join('\n')
+  // The error and the span each carried the request's ordinary header.
+  for (const text of ['"refused"', '"http.server"', '/tournaments/demo'])
+    expect(reports).toContain(text)
+  expect(reports.match(/text\/x-ordinary/g)?.length).toBeGreaterThan(1)
+  expect(reports.match(privateValues)).toBeNull()
+})
+
+test('the browser uses the same collection settings', async () => {
+  const init = vi.fn()
+  vi.doMock('@sentry/tanstackstart-react', () => ({ init }))
+  vi.stubEnv('VITE_SENTRY_DSN', 'http://public@127.0.0.1/1')
+  vi.stubGlobal('window', { location: { pathname: '/', hash: '' } })
+  await import('../instrument.client')
+  const { dataCollection } = await import('./sentry-data-collection')
+  expect(init).toHaveBeenCalledOnce()
+  expect(init.mock.calls[0][0].dataCollection).toEqual(dataCollection)
+})
