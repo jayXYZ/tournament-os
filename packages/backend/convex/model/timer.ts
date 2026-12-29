@@ -194,7 +194,7 @@ export async function startTimer(
 ) {
   const { tournament } = access;
   // Between a draft and its first round the only clock is deck building's.
-  const drafted = await liveDraftPhase(ctx, tournament._id);
+  const drafted = await liveDraftPhase(ctx, tournament);
   if (drafted) {
     if (drafted.draftStatus !== "building") {
       throw userError("Start deck building when the draft is over");

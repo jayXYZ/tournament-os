@@ -47,7 +47,11 @@ import {
 } from "../model/deletion";
 import { setStartingTable as setStartingTableModel } from "../model/fixedTables";
 import { userError } from "../model/errors";
-import { phasesInOrder, writePhases } from "../model/phases";
+import {
+  phasesInOrder,
+  retirePlayerMeetings,
+  writePhases,
+} from "../model/phases";
 import {
   requireEntryFeeEditable,
   eventPaymentHold,
@@ -461,6 +465,8 @@ export const updateTournamentSetup = mutation({
     if (args.format !== undefined) {
       if (args.format !== tournament.format)
         requireNoDraft(tournament, "changing the format");
+      if (args.format === "draft" && tournament.format !== "draft")
+        await retirePlayerMeetings(ctx, tournament._id);
       patch.format = args.format;
     }
     Object.assign(

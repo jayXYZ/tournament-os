@@ -150,6 +150,12 @@ test("a dropped player sees dropped copy, never a promise of pairings", () => {
       }),
     ),
   ).toMatchObject({ kind: "status", title: "No seat for the player meeting" });
+  // Dropping during the first draft, before any round exists.
+  expect(
+    describeCurrentMatch(
+      currentMatch({ kind: "not_started", myRegistrationStatus: "dropped" }),
+    ),
+  ).toMatchObject({ kind: "status", title: "Dropped" });
 });
 
 test("a disqualified player gets no seat, no pairing promise, and a badge saying so", () => {

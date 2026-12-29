@@ -13,6 +13,7 @@ import {
   draftIsLive,
   draftRefusal,
   draftSeats,
+  podDraft,
   writeDraftSeats,
 } from "./draft";
 import { recordFact, recordPairing } from "./outbox";
@@ -998,18 +999,21 @@ async function lapseOpenCheckouts(
 }
 
 // How many players a new phase's rounds are counted from. Pods play side by
-// side, so a drafted Swiss phase needs only enough rounds for its largest one.
+// side, so a Swiss phase played in pods needs only enough rounds for its
+// largest one.
 // A bracket played by seat keeps its size even when a seat has emptied.
 async function openingFieldSize(
   ctx: QueryCtx,
   phase: Doc<"tournamentPhases">,
   registrations: Doc<"tournamentRegistrations">[],
 ) {
-  if (phase.draftStatus === undefined) return registrations.length;
-  const seats = await draftSeats(ctx, phase._id);
   if (phase.phaseType === SINGLE_ELIMINATION_FORMAT) {
+    const seats = await draftSeats(ctx, phase._id);
     return draftSeatsFormBracket(seats) ? seats.length : registrations.length;
   }
+  const draft = podDraft(await phasesInOrder(ctx, phase.tournamentId), phase);
+  if (!draft) return registrations.length;
+  const seats = await draftSeats(ctx, draft._id);
   const playing = new Set(registrations.map((player) => player._id));
   const podCounts = new Map<number, number>();
   for (const { registrationId, podNumber } of seats) {
@@ -1418,6 +1422,21 @@ async function startNextPhaseFirstRound(
         nextPhase,
       ));
     registrations = appliedCut.qualifiers;
+    if (
+      nextPhase.phaseType === SINGLE_ELIMINATION_FORMAT &&
+      nextPhase.draftStatus !== undefined
+    ) {
+      // A drafted field comes back in seat order. A bracket its seats don't
+      // fill is seeded, and seeds are standings ranks.
+      const qualified = new Set(registrations.map(({ _id }) => _id));
+      registrations = (
+        await activeRegistrationsInRankOrder(
+          ctx,
+          tournament._id,
+          currentRound._id,
+        )
+      ).filter(({ _id }) => qualified.has(_id));
+    }
   } else if (nextPhase.phaseType === SINGLE_ELIMINATION_FORMAT) {
     // No cut, but a bracket seeds from the finished phase's final standings,
     // so the whole advancing field must arrive in rank order — a Swiss next

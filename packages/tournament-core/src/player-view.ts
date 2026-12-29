@@ -102,6 +102,14 @@ export function describeCurrentMatch(
     };
   }
   if (currentMatch.kind === "not_started") {
+    if (currentMatch.myRegistrationStatus === "dropped") {
+      return {
+        kind: "status",
+        icon: "swords",
+        title: "Dropped",
+        body: "You have dropped from this tournament. Ask the organizer if you want to return.",
+      };
+    }
     return {
       kind: "status",
       icon: "hourglass",

@@ -55,7 +55,7 @@ export function DraftSeatingCard({
             )}
           </span>
         }
-        description="Seats run clockwise, so the first pack passes to the next seat number. Drop no-shows from the Registrations view."
+        description="Seats run clockwise, so the first pack passes to the next seat number. Drop no-shows from the Registrations view. Their seat stays empty, and you can reinstate them."
         actions={
           // A phase with a round has to be rewound before its draft can go.
           phase.phaseStatus === 'upcoming' ? (
@@ -69,7 +69,7 @@ export function DraftSeatingCard({
               icon={<Undo2 />}
               destructive
               title="Undo this draft?"
-              description={`All pods and seats are removed.${reopensRegistration ? ' Registration opens again so you can add players.' : ''} Seating the draft again may give players different pods and seats.`}
+              description={`All pods and seats are removed.${reopensRegistration ? ' Registration opens again so you can add players. Waitlist places and unpaid checkouts that ended do not come back.' : ''} Seating the draft again may give players different pods and seats.`}
               cancelLabel="Keep seats"
               actionLabel="Undo draft"
               failureMessage="Could not undo the draft."

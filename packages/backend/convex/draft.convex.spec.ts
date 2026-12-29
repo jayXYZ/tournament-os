@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { fixtureRelease } from "../../shared/src/decklist.fixture";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { UserError } from "./model/errors";
 import {
+  cancelRegistrationAsPlayer,
   organizerDrop,
   organizerIdentity,
   organizerReinstate,
   playOutCurrentRound,
   playerIdentity,
+  rawSeed,
   rejection,
   seedTournamentWithPlayers,
 } from "./specHelpers";
@@ -17,8 +20,17 @@ import { createConvexTest } from "./specHelpers.runtime";
 // Drafts (CONTEXT.md "Draft"), driven through the public functions: seats,
 // the deck building clock, the pairings they produce, and what they close.
 
-const { draft, lifecycle, player, registrations, rounds, timer } =
-  api.tournaments;
+const {
+  decklists,
+  draft,
+  lifecycle,
+  player,
+  playerMeeting,
+  registrations,
+  rounds,
+  testing,
+  timer,
+} = api.tournaments;
 const MINUTE = 60_000;
 
 type Phases = NonNullable<
@@ -255,6 +267,26 @@ describe("several pods", () => {
     }
   });
 
+  test.each([6, 7, 9])(
+    "a pod of %i plays three rounds without a rematch or a second bye",
+    async (size) => {
+      const { t, args, advance, pairs, draftAndPair } = await draftEvent(size);
+      await draftAndPair();
+      const met = new Set<string>();
+      for (let round = 1; round <= 3; round += 1) {
+        const paired = await pairs();
+        expect(new Set(paired.flat()).size).toBe(size);
+        for (const pair of paired) {
+          const key = [...pair].sort().join("+");
+          expect(met.has(key)).toBe(false);
+          met.add(key);
+        }
+        await playOutCurrentRound(t, args.tournamentId);
+        if (round < 3) await advance();
+      }
+    },
+  );
+
   test("a dynamic phase counts its rounds from the largest pod", async () => {
     const { board, draftAndPair } = await draftEvent(16, [
       { phaseOrder: 1, phaseRoundMode: "dynamic" },
@@ -300,6 +332,109 @@ describe("what a seated draft closes", () => {
     await join();
     await advance();
     expect(await seats()).toHaveLength(9);
+  });
+
+  test.each(["drafting", "building"])(
+    "leaving while %s keeps the entry and its seat, and staff can bring the player back",
+    async (stage) => {
+      const { t, owner, args, ids, advance, seats, pairs, view } =
+        await draftEvent(8);
+      await advance();
+      if (stage === "building") await advance();
+      const seated = await seats();
+      const status = async (id: Id<"tournamentRegistrations">) =>
+        await t.run(async (ctx) => {
+          const row = await ctx.db.get(id);
+          return [row?.entryStatus, row?.participationStatus];
+        });
+
+      await organizerDrop(owner, ids[0]);
+      expect(await status(ids[0])).toEqual(["confirmed", "dropped"]);
+      await organizerReinstate(owner, ids[0]);
+      expect(await view(1)).toMatchObject({ kind: "draft" });
+
+      // A player can leave too, but not by cancelling for a refund.
+      await expect(
+        cancelRegistrationAsPlayer(
+          t.withIdentity(playerIdentity(2)),
+          args.tournamentId,
+        ),
+      ).rejects.toThrow("The draft has started");
+      const { dropToken } = await view(2);
+      await t.withIdentity(playerIdentity(2)).mutation(player.dropSelf, {
+        ...args,
+        expectedDropToken: dropToken!,
+      });
+      expect(await status(ids[1])).toEqual(["confirmed", "dropped"]);
+      expect((await view(2)).kind).toBe("not_started");
+
+      if (stage === "drafting") await advance();
+      await advance();
+      expect(await seats()).toMatchObject(
+        seated.map(({ registrationId, seatNumber }) => ({
+          registrationId,
+          seatNumber,
+        })),
+      );
+      const paired = (await pairs()).flat();
+      expect(paired).toContain(ids[0]);
+      expect(paired).not.toContain(ids[1]);
+    },
+  );
+
+  test("an application on file, which can no longer be approved or waitlisted", async () => {
+    const { t, owner, args, advance } = await draftEvent(8);
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...args,
+      registrationRequiresApproval: true,
+    });
+    const registrationId = await t
+      .withIdentity(playerIdentity(20))
+      .mutation(registrations.registerSelf, args);
+    await advance();
+    const { page } = await owner.query(registrations.listRegistrationPage, {
+      ...args,
+      paginationOpts: { cursor: null, numItems: 20 },
+    });
+    expect(
+      page.find((row) => row.registration._id === registrationId),
+    ).toMatchObject({
+      approveEffect: null,
+      waitlistEffect: null,
+      rejectEffect: null,
+    });
+    for (const verb of [
+      registrations.approveRegistration,
+      registrations.waitlistRegistration,
+    ]) {
+      expect(
+        await rejection(owner.mutation(verb, { registrationId })),
+      ).toBeInstanceOf(UserError);
+    }
+  });
+
+  test("test players and the open events list", async () => {
+    const { t, owner, args, advance } = await draftEvent(8);
+    await t.run((ctx) =>
+      ctx.db.patch(args.tournamentId, { isTestEvent: true }),
+    );
+    const listed = async (view: "open" | "upcoming") =>
+      (
+        await t.query(lifecycle.listPublic, {
+          view,
+          now: Date.now(),
+          from: Date.now() - MINUTE,
+          to: Date.now() + MINUTE,
+          paginationOpts: { cursor: null, numItems: 10 },
+        })
+      ).page.length;
+    expect(await listed("open")).toBe(1);
+    await advance();
+    expect(await listed("open")).toBe(0);
+    expect(await listed("upcoming")).toBe(1);
+    await expect(
+      owner.mutation(testing.seedTestPlayers, { ...args, count: 1 }),
+    ).rejects.toThrow("The draft has started");
   });
 
   test("late entry stays closed, but a drafted player can drop and come back", async () => {
@@ -405,6 +540,51 @@ test("the deck building clock takes its set length and every timer control", asy
   });
 });
 
+test("cancelling the event ends deck building for good", async () => {
+  const { owner, args, advance, board, view } = await draftEvent(8);
+  await advance();
+  await advance();
+  await owner.mutation(lifecycle.cancelTournament, args);
+  expect((await board()).tournament.roundTimer).toBeUndefined();
+  await expect(owner.mutation(timer.startTimer, args)).rejects.toThrow();
+  expect((await view(1)).kind).not.toBe("draft");
+});
+
+test("changing the format to draft ends a player meeting already seated", async () => {
+  const t = createConvexTest();
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Was Standard",
+    playerCount: 8,
+    phases: [{ ...swiss(3), playerMeeting: true }],
+  });
+  const owner = t.withIdentity(organizerIdentity);
+  const args = { tournamentId };
+  const board = () => owner.query(rounds.getPairingsBoard, args);
+  const view = () =>
+    t.withIdentity(playerIdentity(1)).query(player.getMyCurrentMatch, args);
+  await owner.mutation(playerMeeting.startPlayerMeeting, {
+    phaseId: (await board()).phases[0].phase._id,
+  });
+  expect((await view()).kind).toBe("player_meeting");
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...args,
+    format: "draft",
+  });
+  expect((await view()).kind).toBe("not_started");
+  expect(
+    await t.run(async (ctx) => [
+      (await ctx.db.get(tournamentId))?.meetingTable ?? null,
+      (await ctx.db.query("playerMeetingSeats").collect()).length,
+    ]),
+  ).toEqual([null, 0]);
+  expect((await board()).nextStep.kind).toBe("startDraft");
+  await owner.mutation(rounds.advance, {
+    ...args,
+    expectedTarget: (await board()).advanceTarget,
+  });
+  expect((await view()).kind).toBe("draft");
+});
+
 test("rewinding round one keeps the seats and pairs the same matches again", async () => {
   const { owner, args, board, advance, draftAndPair, pairs, seats, phaseId } =
     await draftEvent(8);
@@ -475,7 +655,74 @@ describe("a later phase", () => {
       [4, 8],
       [6],
     ]);
+    const round = await owner.query(rounds.getCurrentRound, args);
+    expect(
+      await owner.query(rounds.getRoundPrint, {
+        ...args,
+        roundId: round!._id,
+        kind: "pairings",
+        requestKey: "draft",
+      }),
+    ).toMatchObject({ byeLabel: "Walkover" });
   });
+
+  test("gives a short bracket's byes to the top seeds, not to draft seats", async () => {
+    const { t, owner, args, draftAndPair, pairs } = await draftEvent(8, [
+      { ...swiss(3), phaseCutoff: { kind: "top_X_players", playerCount: 6 } },
+      playoff,
+    ]);
+    await draftAndPair();
+    for (let round = 1; round <= 3; round += 1) {
+      await playOutCurrentRound(t, args.tournamentId);
+      if (round < 3) {
+        await owner.mutation(rounds.generateNextRound, args);
+      }
+    }
+    const last = await owner.query(rounds.getCurrentRound, args);
+    const standings = await owner.query(rounds.listRoundStandings, {
+      roundId: last!._id,
+    });
+    await draftAndPair();
+    const byes = (await pairs()).filter((pair) => pair.length === 1).flat();
+    expect(new Set(byes)).toEqual(
+      new Set(standings.slice(0, 2).map(({ standing }) => standing.playerId)),
+    );
+  });
+
+  test.each([
+    { phaseCutoff: null, together: false },
+    { phaseCutoff: { ...cut, playerCount: 12 }, together: true },
+  ])(
+    "a Swiss phase that keeps decks stays in its pods unless a cut breaks them up ($together)",
+    async ({ phaseCutoff, together }) => {
+      const { t, args, advance, draftAndPair, pairs, seats } = await draftEvent(
+        16,
+        [
+          { ...swiss(1), phaseCutoff },
+          { ...swiss(2, 2), keepDecks: true },
+        ],
+      );
+      await draftAndPair();
+      const podOf = new Map(
+        (await seats()).map((seat) => [seat.registrationId, seat.podNumber]),
+      );
+      const met = new Set(
+        (await pairs()).map((pair) => [...pair].sort().join("+")),
+      );
+      let crossed = 0;
+      for (let round = 1; round <= 2; round += 1) {
+        await playOutCurrentRound(t, args.tournamentId);
+        await advance();
+        for (const pair of await pairs()) {
+          crossed += new Set(pair.map((id) => podOf.get(id))).size - 1;
+          const key = [...pair].sort().join("+");
+          expect(met.has(key)).toBe(false);
+          met.add(key);
+        }
+      }
+      expect(crossed > 0).toBe(together);
+    },
+  );
 
   test("keeps the first draft's decks when told to, and skips straight to pairing", async () => {
     const { t, args, board, draftAndPair } = await draftEvent(8, [
@@ -488,6 +735,56 @@ describe("a later phase", () => {
       kind: "generateNextRound",
       ready: true,
     });
+  });
+
+  test("hides opponents' lists once a later draft has replaced their decks", async () => {
+    const { t, owner, args, advance, draftAndPair, view } = await draftEvent(
+      8,
+      [swiss(1), { ...swiss(1, 2), keepDecks: true }, swiss(1, 3)],
+    );
+    await rawSeed(t, "Only recognized cards are published", async (ctx) => {
+      await ctx.db.insert("cardReleases", {
+        version: fixtureRelease.version,
+        source: "fixture",
+        counts: [],
+        updatedAt: Date.now(),
+      });
+      for (const [number, contents] of fixtureRelease.parts.entries()) {
+        await ctx.db.insert("cardBuckets", { number, contents });
+      }
+    });
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...args,
+      decklistRequired: true,
+      enforceDecklistLegality: false,
+      decklistPublication: "start",
+      decklistAudience: "registered",
+    });
+    await advance();
+    for (let number = 1; number <= 8; number += 1) {
+      await t
+        .withIdentity(playerIdentity(number))
+        .mutation(decklists.submitMyDecklist, {
+          ...args,
+          expectedRevision: 0,
+          maindeck: [{ name: "Mountain", quantity: 40 }],
+          sideboard: [],
+        });
+    }
+    await advance();
+    await advance();
+    const link = async () => {
+      const seen = await view(1);
+      if (seen.kind !== "match") throw new Error("Expected a match");
+      return seen.opponent?.decklist;
+    };
+    expect(await link()).toBeDefined();
+    await playOutCurrentRound(t, args.tournamentId);
+    await advance();
+    expect(await link()).toBeDefined();
+    await playOutCurrentRound(t, args.tournamentId);
+    await draftAndPair();
+    expect(await link()).toBeUndefined();
   });
 
   test("a second Swiss draft groups pods by standing and starts its own records", async () => {

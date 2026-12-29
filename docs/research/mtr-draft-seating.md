@@ -39,10 +39,15 @@ These are our rules:
   six to ten, with at most one odd pod.
 - **Pods of other sizes.** Round one still pairs across the table: with six
   players, seat 1 plays seat 4.
+- **Round two outside a full pod of eight.** The same order is used, but with
+  another pod size or an empty seat two neighbours can still meet.
+- **Keeping decks.** A later Swiss phase without a new draft stays in the last
+  draft's pods. After a cut the pods are broken up, so whoever is left is
+  paired as one field.
 - **Later drafts.** Pods are grouped by standing, so players with similar
   records draft together. Seats inside each pod are random.
-- **Playoff fields that don't fill a bracket.** One pod of two, four, eight or
-  sixteen plays by seat. Any other field uses standard seeding, because its
+- **Playoff fields that don't fill a bracket.** One pod of two, four or
+  eight plays by seat. Any other field uses standard seeding, because its
   byes have to go to someone and seats rank nobody.
 - **Empty seats.** A player who leaves keeps an empty seat. In Swiss the rest
   of the pod is paired across the table without them. In a bracket played by

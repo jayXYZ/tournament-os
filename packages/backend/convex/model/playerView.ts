@@ -11,10 +11,10 @@ import {
   selectCurrentPhase,
 } from "./phases";
 import { dropConcedesMatch, storedOutcomeForPlayer } from "./matchResults";
-import { draftIsLive, draftSeatFor, podSeats } from "./draft";
+import { deckDraft, draftIsLive, draftSeatFor, podSeats } from "./draft";
 import { publicIdentityForRegistration } from "./participants";
 import { currentUserOrNull } from "./access";
-import { registrationForUser } from "./registrations";
+import { registrationForUser, rosterLifecycle } from "./registrations";
 import { listsReleased } from "./publication";
 import { decklistPlayer, publishedDecklist } from "./publicResults";
 import { isMatchFinished } from "./timer";
@@ -175,7 +175,7 @@ export async function currentMatchForPlayer(
     wouldConcede = false,
   ) {
     if (
-      tournament.lifecycle !== "in_progress" ||
+      rosterLifecycle(tournament) !== "in_progress" ||
       registration.entryStatus !== "confirmed" ||
       registration.participationStatus !== "active"
     )
@@ -489,6 +489,10 @@ async function matchDecklistLink(
     opponentId: Id<"tournamentRegistrations">;
   },
 ) {
+  // Lists are collected once, before play. After a later draft they describe
+  // decks nobody is playing any more.
+  const draft = deckDraft(await phasesInOrder(ctx, tournament._id), phase);
+  if (draft && draft.phaseOrder > 1) return undefined;
   if (
     tournament.lifecycle !== "in_progress" ||
     tournament.pendingCleanup ||

@@ -67,6 +67,10 @@ numbering. Do not attach or detach an event while its meeting is open,
 since that changes which tables it holds. See [table
 numbering](../CONTEXT.md#structure) for the exact rules.
 
+A draft doesn't hold any of these numbers while its players are drafting and
+building, because seats are numbered within a pod. Its tables are chosen when
+round one is paired. Keep room for the pods when you start other events.
+
 ## Check your own schedule
 
 Open an event while signed in. Look above the registration or payment

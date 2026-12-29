@@ -337,6 +337,19 @@ async function clearPlayerMeetingSnapshot(
   await ctx.db.patch(phase.tournamentId, { meetingTable: undefined });
 }
 
+// A draft replaces the player meeting, so changing the format to draft ends a
+// meeting already seated: its seats and tables would otherwise hide the draft.
+export async function retirePlayerMeetings(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  for (const phase of await phasesInOrder(ctx, tournamentId)) {
+    if (phase.playerMeetingStatus === undefined) continue;
+    await clearPlayerMeetingSnapshot(ctx, phase);
+    await ctx.db.patch(phase._id, { playerMeetingStatus: undefined });
+  }
+}
+
 // The one writer of the tournamentPhases document shape. Reconciles the
 // requested phase list against what exists for the tournament: validates the
 // inputs (validPhaseInputs), deletes existing phases the request no longer

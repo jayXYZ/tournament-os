@@ -21,7 +21,7 @@ export function DraftTableDiagram({ table }: { table: DraftTable }) {
           return (
             <li
               key={seat.seatNumber}
-              className="absolute flex w-[23%] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 text-center"
+              className="absolute flex w-[22%] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 text-center"
               // The ring sits just inside the box, leaving room for names.
               style={{ left: `${50 + x * 38}%`, top: `${50 + y * 40}%` }}
             >

@@ -80,6 +80,7 @@ import {
   restampRegistrationRow,
   admissionOpen,
   requireNoDraft,
+  rosterLifecycle,
 } from "./registrations";
 import { tiebreakRandom } from "./random";
 import {
@@ -139,7 +140,10 @@ export async function organizerCancellationReview(
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
 ) {
-  if (registrationDropEffect(tournament.lifecycle, registration) !== "cancel")
+  if (
+    registrationDropEffect(rosterLifecycle(tournament), registration) !==
+    "cancel"
+  )
     return null;
   const orders = await refundableOrdersOnExit(ctx, registration, "organizer");
   const dropToken = await organizerDropToken(
@@ -167,7 +171,10 @@ export async function dropReviewedRegistration(
   ) {
     throw userError("Tournament is no longer accepting roster changes");
   }
-  const effect = registrationDropEffect(tournament.lifecycle, registration);
+  const effect = registrationDropEffect(
+    rosterLifecycle(tournament),
+    registration,
+  );
   if (!effect) {
     throw userError("Registration cannot be dropped in its current state");
   }
@@ -213,7 +220,7 @@ export async function dropPlayer(
     ),
 ) {
   const { tournament, registration, actorRole } = args;
-  if (tournament.lifecycle !== "in_progress") {
+  if (rosterLifecycle(tournament) !== "in_progress") {
     throw userError("Tournament is not in progress");
   }
   if (actorRole === "player") {
@@ -230,7 +237,7 @@ export async function dropPlayer(
       );
     }
   } else if (
-    registrationDropEffect(tournament.lifecycle, registration) !== "drop"
+    registrationDropEffect(rosterLifecycle(tournament), registration) !== "drop"
   ) {
     throw userError("Registration cannot be dropped in its current state");
   }
@@ -287,7 +294,7 @@ export async function reinstatePlayer(
   { tournament, registration, actor, actorRole }: RosterTransitionArgs,
 ) {
   if (
-    registrationReinstateEffect(tournament.lifecycle, registration) !==
+    registrationReinstateEffect(rosterLifecycle(tournament), registration) !==
     "reinstate"
   ) {
     throw userError("Registration cannot be reinstated in its current state");
@@ -348,11 +355,14 @@ export async function cancelEntry(
   ctx: MutationCtx,
   { tournament, registration, actor, actorRole }: RosterTransitionArgs,
 ) {
+  if (tournament.draftStarted) {
+    throw userError("The draft has started. Drop from the event instead.");
+  }
   if (tournament.lifecycle !== "registration") {
     throw userError("Tournament is not open for registration");
   }
   const cancelEffect = registrationCancelEffect(
-    tournament.lifecycle,
+    rosterLifecycle(tournament),
     registration,
   );
   if (cancelEffect === null) {
@@ -457,12 +467,11 @@ export async function restoreEntry(
   }: RosterTransitionArgs,
 ) {
   if (
-    registrationReinstateEffect(tournament.lifecycle, registration) !==
+    registrationReinstateEffect(rosterLifecycle(tournament), registration) !==
     "restore"
   ) {
     throw userError("Registration cannot be reinstated in its current state");
   }
-  requireNoDraft(tournament, "restoring a player");
   requireCapacityAvailable(tournament);
   if (
     tournament.registrationFields &&
@@ -568,13 +577,12 @@ export async function approveEntry(
     throw new Error("Only an organizer can approve a registration");
   }
   const approveEffect = registrationApproveEffect(
-    tournament.lifecycle,
+    rosterLifecycle(tournament),
     registration,
   );
   if (approveEffect === null) {
     throw userError("Registration cannot be approved in its current state");
   }
-  requireNoDraft(tournament, "approving a player");
   if (
     tournament.automaticWaitlist &&
     (registration.entryStatus === "waitlisted" ||
@@ -710,7 +718,7 @@ export async function rejectEntry(
     throw new Error("Only an organizer can reject a registration");
   }
   const rejectEffect = registrationRejectEffect(
-    tournament.lifecycle,
+    rosterLifecycle(tournament),
     registration,
   );
   // The entryStatus clause restates a refusal the effect already makes (a
@@ -764,7 +772,7 @@ export async function waitlistEntry(
     throw new Error("Only an organizer can waitlist a registration");
   }
   if (
-    registrationWaitlistEffect(tournament.lifecycle, registration) !==
+    registrationWaitlistEffect(rosterLifecycle(tournament), registration) !==
     "waitlist"
   ) {
     throw userError("Registration cannot be waitlisted in its current state");

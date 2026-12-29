@@ -118,7 +118,7 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
         hint: step.ready
           ? tournament.lifecycle === 'in_progress'
             ? 'Seats everyone who advances in new pods, grouped by their standing.'
-            : `Seats ${field.active} players at random in ${describePods(field.active)} and closes registration.`
+            : `Seats ${field.active} players at random in ${describePods(field.active)} and closes registration.${tournament.automaticWaitlist || tournament.entryFeeCents ? ' Waitlist places and unpaid checkouts end for good.' : ''}`
           : step.reason,
         body:
           tournament.lifecycle === 'in_progress'

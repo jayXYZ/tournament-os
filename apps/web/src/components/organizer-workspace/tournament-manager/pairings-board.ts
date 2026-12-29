@@ -6,7 +6,11 @@ export type PairingsBoard = FunctionReturnType<
 >
 
 // The phase whose players are drafting or building their decks right now.
+// Cancelling or completing an event ends its draft.
 export function liveDraft(board: PairingsBoard) {
+  const { lifecycle } = board.tournament
+  if (lifecycle !== 'registration' && lifecycle !== 'in_progress')
+    return undefined
   return board.phases.find(
     ({ phase }) =>
       phase.draftStatus === 'drafting' || phase.draftStatus === 'building',

@@ -286,14 +286,19 @@ unless it is set to keep decks. Sources and gaps are in
 - **Swiss.** Automatic pairings stay inside the pod (MTR 7.6). Round one pairs
   across the table: seat 1 plays 5 in a pod of eight. Round two brings the 1/5
   winner to the 3/7 winner. Later rounds pair normally on the points earned
-  since this draft. The largest pod sets a dynamic phase's round count. Staff
-  can still pair across pods by hand.
+  since this draft. The largest pod sets a dynamic phase's round count. A later
+  Swiss phase that keeps decks stays in the same pods, unless a cut comes
+  between them: then the field pairs together. Staff can still pair across
+  pods by hand.
 - **Playoff.** One pod that fills a bracket exactly plays it by seat (MTR 10.4).
   Any other field uses the seeded Bracket.
 - **Field.** The seats fix who is in the phase. The first draft closes
   registration, the waitlist and unpaid checkouts, and rules out Late Entry.
-  A player who leaves keeps an empty seat. Nobody without a seat can be
-  reinstated into the phase.
+  Leaving is a Drop from then on, even before round one: the entry and its
+  empty seat are kept, nothing is refunded automatically, and staff can
+  reinstate the player. Nobody without a seat can be reinstated into the phase.
+- **Decklists.** Lists are collected once, before play. After a later draft
+  opponents can no longer open them, because the decks have changed.
 - **Undo.** Before the first round is paired, undoing a draft removes its seats.
   Undoing the first one reopens registration. Rewinding the first round keeps
   the seats.

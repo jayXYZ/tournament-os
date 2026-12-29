@@ -267,7 +267,10 @@ export async function organizerDropToken(
   concessionMatchId?: Id<"tournamentMatches">,
   refundOrderIds?: Id<"paymentOrders">[],
 ) {
-  const effect = registrationDropEffect(tournament.lifecycle, registration);
+  const effect = registrationDropEffect(
+    rosterLifecycle(tournament),
+    registration,
+  );
   if (!effect) return null;
   const bytes = new TextEncoder().encode(
     JSON.stringify([
@@ -476,10 +479,8 @@ export function entryReviewActions(
   registration: Doc<"tournamentRegistrations">,
   busy = false,
 ) {
-  const approveEffect = registrationApproveEffect(
-    tournament.lifecycle,
-    registration,
-  );
+  const lifecycle = rosterLifecycle(tournament);
+  const approveEffect = registrationApproveEffect(lifecycle, registration);
   return {
     approveEffect:
       approveEffect !== null &&
@@ -488,11 +489,11 @@ export function entryReviewActions(
       !registration.waitlistTicket
         ? approveEffect
         : null,
-    rejectEffect: registrationRejectEffect(tournament.lifecycle, registration),
+    rejectEffect: registrationRejectEffect(lifecycle, registration),
     waitlistEffect:
       tournament.automaticWaitlist && (!busy || !registration.awaitingReview)
         ? null
-        : registrationWaitlistEffect(tournament.lifecycle, registration),
+        : registrationWaitlistEffect(lifecycle, registration),
   };
 }
 
@@ -931,6 +932,18 @@ export function admissionOpen(event: {
   draftStarted?: true;
 }) {
   return event.lifecycle === "registration" && !event.draftStarted;
+}
+
+// The lifecycle that roster decisions follow. Once the first draft is seated the
+// field is fixed and product is open, so leaving is a Drop that keeps the seat
+// and the entry, and nobody is admitted, exactly as in play. The tournament's
+// own lifecycle only moves when round one is paired.
+export function rosterLifecycle(
+  tournament: Pick<Doc<"tournaments">, "lifecycle" | "draftStarted">,
+): Doc<"tournaments">["lifecycle"] {
+  return tournament.lifecycle === "registration" && tournament.draftStarted
+    ? "in_progress"
+    : tournament.lifecycle;
 }
 
 export function requireNoDraft(tournament: Doc<"tournaments">, before: string) {

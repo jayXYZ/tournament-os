@@ -26,7 +26,7 @@ export function DraftTableDiagram({ table }: { table: DraftTable }) {
             // The ring sits just inside the square, leaving room for names.
             style={[
               styles.seat,
-              { left: `${38.5 + x * 38}%`, top: `${39 + y * 39}%` },
+              { left: `${39 + x * 38}%`, top: `${39 + y * 39}%` },
             ]}
           >
             <View
@@ -81,7 +81,7 @@ const styles = StyleSheet.create({
   },
   seat: {
     position: "absolute",
-    width: "23%",
+    width: "22%",
     height: "22%",
     alignItems: "center",
     justifyContent: "center",

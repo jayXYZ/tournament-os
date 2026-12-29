@@ -402,7 +402,7 @@ function TournamentPhaseField({
             <FieldDescription>
               {drafts
                 ? 'Players who advance are seated in new pods and build new decks.'
-                : 'Players keep their decks from the last draft.'}
+                : 'Players keep their decks. A Swiss phase stays within the last draft’s pods, unless the phase before it has a cut.'}
             </FieldDescription>
           </FieldContent>
         </Field>

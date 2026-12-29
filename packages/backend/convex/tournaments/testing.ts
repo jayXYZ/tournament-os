@@ -22,7 +22,7 @@ import {
 } from "../model/phases";
 import { advance, pairFirstRoundOfTournament } from "../model/progression";
 import { ZERO_PARTICIPATION_COUNTS } from "../model/participation";
-import { activeRegistrations } from "../model/registrations";
+import { activeRegistrations, requireNoDraft } from "../model/registrations";
 import {
   createTournament as createTournamentModel,
   requireOrganizerAccess,
@@ -214,6 +214,7 @@ export const seedTestPlayers = mutation({
     ) {
       throw userError("Test players can only be added before play.");
     }
+    requireNoDraft(tournament, "adding test players");
     const addedCount = await seedTestPlayersModel(
       ctx,
       args.tournamentId,

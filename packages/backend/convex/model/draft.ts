@@ -116,11 +116,50 @@ export function draftIsLive(
   return phase.draftStatus === "drafting" || phase.draftStatus === "building";
 }
 
+// Cancelling or completing an event ends its draft without touching the phase.
 export async function liveDraftPhase(
   ctx: QueryCtx,
-  tournamentId: Id<"tournaments">,
+  tournament: Doc<"tournaments">,
 ) {
-  return (await phasesInOrder(ctx, tournamentId)).find(draftIsLive) ?? null;
+  if (
+    tournament.lifecycle !== "registration" &&
+    tournament.lifecycle !== "in_progress"
+  )
+    return null;
+  return (await phasesInOrder(ctx, tournament._id)).find(draftIsLive) ?? null;
+}
+
+// The draft whose decks a phase is played with: its own, or the last one
+// before it when players keep their decks.
+export function deckDraft(
+  phases: Doc<"tournamentPhases">[],
+  phase: Doc<"tournamentPhases">,
+) {
+  return (
+    phases
+      .filter(
+        ({ phaseOrder, draftStatus }) =>
+          phaseOrder <= phase.phaseOrder && draftStatus !== undefined,
+      )
+      .at(-1) ?? null
+  );
+}
+
+// The draft whose pods still bound a phase's pairings. Keeping decks keeps the
+// pods, until a cut breaks them up and leaves one field to pair together.
+export function podDraft(
+  phases: Doc<"tournamentPhases">[],
+  phase: Doc<"tournamentPhases">,
+) {
+  const draft = deckDraft(phases, phase);
+  if (!draft) return null;
+  const cutSince = phases.some(
+    ({ phaseOrder, phaseCutoff }) =>
+      phaseOrder >= draft.phaseOrder &&
+      phaseOrder < phase.phaseOrder &&
+      phaseCutoff !== null,
+  );
+  return cutSince ? null : draft;
 }
 
 // Whether a player can return to active play. A drafted phase has no place
@@ -133,8 +172,11 @@ export async function hasPlaceInDraft(
   if (tournament.format !== "draft") return true;
   const phases = await phasesInOrder(ctx, tournament._id);
   const phase = phases.find(draftIsLive) ?? selectCurrentPhase(phases);
-  if (!phase?.draftStatus || phase.phaseStatus === "completed") return true;
-  return (await draftSeatFor(ctx, phase._id, registrationId)) !== null;
+  if (!phase || phase.phaseStatus === "completed") return true;
+  const draft = podDraft(phases, phase);
+  return (
+    !draft || (await draftSeatFor(ctx, draft._id, registrationId)) !== null
+  );
 }
 
 // Why a phase's first round cannot be paired yet, or null. `field` is who

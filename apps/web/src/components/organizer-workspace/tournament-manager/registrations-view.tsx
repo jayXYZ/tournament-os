@@ -448,8 +448,7 @@ export function RegistrationsView({
           close={() => setInspecting(null)}
         />
       ) : null}
-      {tournament.automaticWaitlist &&
-      tournament.lifecycle === 'registration' ? (
+      {tournament.automaticWaitlist && admitting ? (
         <p className="text-sm text-muted-foreground">
           Waitlist tickets advance in order. Moving an application to the
           waitlist approves automatic admission when a spot opens.
