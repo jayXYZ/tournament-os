@@ -1079,7 +1079,9 @@ function RegistrationPanel({
               When full, eligible entries wait in order. Check back here for
               promotion
               {isPaid && !action.comped
-                ? ' and pay within 24 hours of an offer'
+                ? awaitsOnDemandStart(tournament)
+                  ? ' and pay before the day ends'
+                  : ' and pay within 24 hours of an offer'
                 : ''}
               . No email is sent.
             </p>

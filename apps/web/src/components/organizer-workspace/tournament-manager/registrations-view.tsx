@@ -15,6 +15,7 @@ import {
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
+import { awaitsOnDemandStart } from '@paper-pairings/shared/event-start'
 import {
   MALFORMED_REGISTRATION_STATUS,
   effectiveRegistrationStatus,
@@ -451,7 +452,9 @@ export function RegistrationsView({
           Waitlist tickets advance in order. Moving an application to the
           waitlist approves automatic admission when a spot opens.
           {!!tournament.entryFeeCents &&
-            ' Unpaid offers expire after 24 hours.'}
+            (awaitsOnDemandStart(tournament)
+              ? ' Unpaid offers expire when the day ends.'
+              : ' Unpaid offers expire after 24 hours.')}
         </p>
       ) : null}
       <div>

@@ -569,6 +569,7 @@ function LiveJoin({
           )}
         <ActionSection
           registrationOnly={registrationOnly}
+          onDemand={awaitsOnDemandStart(tournament)}
           timeZone={tournament.timeZone}
           action={action}
           busy={busy || !!checkout?.busy}
@@ -671,6 +672,7 @@ function CancelRegistration({
 
 function ActionSection({
   registrationOnly,
+  onDemand,
   timeZone,
   action,
   appCheckout,
@@ -688,6 +690,8 @@ function ActionSection({
   onOpenWeb,
 }: {
   registrationOnly: boolean;
+  // Still waiting for its field to fill.
+  onDemand: boolean;
   timeZone: string;
   action: JoinAction;
   offerExpired?: boolean;
@@ -782,7 +786,7 @@ function ActionSection({
             When full, eligible entries wait in order. Check back here for
             promotion. No email is sent.
             {action.payable
-              ? ` Pay ${total ?? "the entry fee"} within 24 hours of an offer.`
+              ? ` Pay ${total ?? "the entry fee"} ${onDemand ? "before the day ends" : "within 24 hours of an offer"}.`
               : action.comped
                 ? " Included with your badge."
                 : ""}

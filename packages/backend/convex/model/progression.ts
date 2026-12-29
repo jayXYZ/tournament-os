@@ -933,10 +933,12 @@ async function startIfFull(ctx: MutationCtx, tournament: Doc<"tournaments">) {
 
 // Ends an on-demand event that did not fill on its day, which releases its
 // players' card holds. A full one (check-in or a Player Meeting held it) stays
-// for the organizer to start or cancel.
+// for the organizer to start or cancel. `endOf` is the day a scheduled job was
+// meant to end. The day may have moved since, and that day has its own job.
 export async function closeOnDemandDay(
   ctx: MutationCtx,
   tournamentId: Id<"tournaments">,
+  endOf?: number,
 ): Promise<void> {
   const tournament = await ctx.db.get(tournamentId);
   const day = tournament && onDemandDay(tournament);
@@ -944,13 +946,13 @@ export async function closeOnDemandDay(
     !day ||
     tournament.lifecycle !== "registration" ||
     tournament.pendingCleanup !== undefined ||
-    // The day may have moved since this was scheduled.
+    (endOf !== undefined && endOf !== day.closesAt) ||
     day.closesAt >= Date.now()
   )
     return;
-  // The last seat can go in the day's last moment, too late to start itself.
   if (onDemandFieldComplete(tournament)) {
-    await startIfFull(ctx, tournament);
+    // The last seat can go in the day's last moment, too late to start itself.
+    if (endOf !== undefined) await startIfFull(ctx, tournament);
     return;
   }
   await cancelTournament(ctx, { tournament, user: null });

@@ -173,7 +173,7 @@ export const handleCheckoutCompleted = internalMutation({
     ) {
       return null;
     }
-    const order = await orderForSessionEvent(ctx, args.orderId, args.sessionId);
+    let order = await orderForSessionEvent(ctx, args.orderId, args.sessionId);
     if (!order) {
       // Checkout's supersede proof should make a paid mismatched session
       // impossible — but a successful charge is never silently discarded on
@@ -183,23 +183,35 @@ export const handleCheckoutCompleted = internalMutation({
       else await refundStrayCharge(ctx, args);
       return null;
     }
-    // The card is already free, or it was held for an event that has since moved
-    // to another day or no longer waits to start. The player agreed to be
-    // charged only if the event filled that day, so the checkout closes unpaid.
     if (
       args.held &&
-      isOpenOrderStatus(order.status) &&
-      ((args.stripePaymentIntentId &&
-        (await delivered(ctx, args.stripePaymentIntentId))) ||
-        !(await waitsOnDay(ctx, order, args.held.day)))
+      args.stripePaymentIntentId &&
+      isOpenOrderStatus(order.status)
     ) {
-      if (args.stripePaymentIntentId)
-        await ctx.scheduler.runAfter(0, internal.payments.holds.releaseStray, {
-          paymentIntentId: args.stripePaymentIntentId,
-          attempt: 0,
+      // The card is already free.
+      if (await delivered(ctx, args.stripePaymentIntentId)) {
+        await closeUnpaidOrder(ctx, order, args.sessionId, LOST_HOLD);
+        return null;
+      }
+      // The event has since moved to another day or no longer waits to start.
+      // The player agreed to be charged only if it filled that day.
+      if (!(await waitsOnDay(ctx, order, args.held.day))) {
+        await closeUnpaidOrder(ctx, order, args.sessionId, {
+          closedStatus: "failed",
+          auditType: "hold_released",
         });
-      await closeUnpaidOrder(ctx, order, args.sessionId, LOST_HOLD);
-      return null;
+        order = (await ctx.db.get(order._id))!;
+        // An approved player's order stays open for another checkout, so it
+        // can't track this hold. A closed one releases it below.
+        if (isOpenOrderStatus(order.status)) {
+          await ctx.scheduler.runAfter(
+            0,
+            internal.payments.holds.releaseStray,
+            { paymentIntentId: args.stripePaymentIntentId, attempt: 0 },
+          );
+          return null;
+        }
+      }
     }
     // A payment can land on an order we already closed (the player cancelled
     // or the session "expired" while the async payment was in flight): the
@@ -379,7 +391,7 @@ async function closeUnpaidOrder(
   sessionId: string,
   outcome: {
     closedStatus: Extract<Doc<"paymentOrders">["status"], "expired" | "failed">;
-    auditType: "payment_expired" | "payment_failed";
+    auditType: "payment_expired" | "payment_failed" | "hold_released";
   },
 ) {
   // Expiry of a detached session is expected during replacement. Only a

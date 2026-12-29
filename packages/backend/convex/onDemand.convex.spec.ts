@@ -632,7 +632,13 @@ describe("the day an on-demand event runs", () => {
       t.withIdentity(playerIdentity(1)),
       tournamentId,
     );
-    // Nobody can start it short in the meantime.
+    // Nobody can start it short in the meantime, or shrink it to fit.
+    await expect(
+      owner.mutation(lifecycle.updateTournamentSetup, {
+        ...event,
+        playerCapacity: 2,
+      }),
+    ).rejects.toThrow("day is over");
     const board = await owner.query(rounds.getPairingsBoard, event);
     await expect(owner.mutation(rounds.startTournament, event)).rejects.toThrow(
       "ended before it filled",
@@ -659,8 +665,37 @@ describe("the day an on-demand event runs", () => {
     vi.setSystemTime(today.closesAt + 1);
     await t.mutation(internal.tournaments.lifecycle.closeOnDemandDay, {
       tournamentId,
+      endOf: today.closesAt,
     });
     await settle();
+    expect((await read()).lifecycle).toBe("in_progress");
+  });
+
+  test("a full event moved to an earlier midnight isn't started by the old one", async () => {
+    const { t, owner, event, join, read, settle } = await setup({
+      playerCapacity: 2,
+    });
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      timeZone: "Europe/Paris",
+    });
+    const checkIn = (enabled: boolean) =>
+      owner.mutation(registrations.setCheckInEnabled, { ...event, enabled });
+    await checkIn(true);
+    await join(1, 2);
+    const day = (await read()).onDemand!;
+    expect(day.closesAt).toBe(today.closesAt - 3_600_000);
+    const runUntil = async (at: number) => {
+      vi.advanceTimersByTime(at - Date.now());
+      await t.finishInProgressScheduledFunctions();
+      await settle();
+    };
+    await runUntil(day.closesAt + 1000);
+    // Ready now, but past its day, so the start is the organizer's.
+    await checkIn(false);
+    await runUntil(today.closesAt + 1000);
+    expect((await read()).lifecycle).toBe("registration");
+    await owner.mutation(rounds.startTournament, event);
     expect((await read()).lifecycle).toBe("in_progress");
   });
 

@@ -537,6 +537,7 @@ test("a hold finishing after the event took a set start is released", async () =
   await settle();
   expect(await order(orderId)).toMatchObject({
     status: "failed",
+    hold: "settled",
     entryStatus: "cancelled",
   });
   expect(stripe.intents[paymentIntent]).toBe("released");
@@ -628,6 +629,7 @@ test("a checkout belongs to the day it was opened for", async () => {
   await settle();
   expect(await order(open.orderId)).toMatchObject({
     status: "failed",
+    hold: "settled",
     entryStatus: "cancelled",
   });
   expect(stripe.intents[open.paymentIntent]).toBe("released");
@@ -683,6 +685,7 @@ test("a replaced hold takes no seat once the event has a set start", async () =>
   await settle();
   expect(await order(orderId)).toMatchObject({
     status: "failed",
+    hold: "settled",
     entryStatus: "cancelled",
   });
   expect(stripe.intents[paymentIntent]).toBe("released");
@@ -769,4 +772,46 @@ test("a seat offer lapses with the event's day", async () => {
   await settle();
   const [offer] = await t.run((ctx) => ctx.db.query("paymentOrders").take(2));
   expect(offer.offerExpiresAt).toBe(dayEnd - 1);
+});
+
+test("a moved event keeps trying to free a card it can no longer charge", async () => {
+  const { owner, event, checkout, order, settle, auditTypes } = await setup();
+  const { orderId, paymentIntent, complete } = await checkout(1);
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    startDate: dayEnd + 1,
+  });
+  stripe.outage = 1;
+  await complete();
+  await settle();
+  expect(await order(orderId)).toMatchObject({
+    status: "failed",
+    hold: "held",
+  });
+  await settle(60_000);
+  expect((await order(orderId)).hold).toBe("settled");
+  expect(stripe.intents[paymentIntent]).toBe("released");
+  // The organizer's change ended it, not the player's card.
+  const types = await auditTypes();
+  expect(types).toContain("hold_released");
+  expect(types).not.toContain("payment_failed");
+});
+
+test("a retry already on the new terms still leaves no old session open", async () => {
+  const { owner, event, checkout, order, settle } = await setup();
+  const { orderId } = await checkout(1);
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    onDemand: false,
+    startDate: dayEnd + 1,
+  });
+  // Fails before the closing job runs, once the order has the new terms.
+  stripe.duringCheckout = () => Promise.reject(new Error("Stripe is down"));
+  await expect(checkout(1)).rejects.toThrow();
+  const parked = await order(orderId);
+  expect(parked.supersededSessionId).toBe("cs_1");
+  expect(parked.holdDay).toBeUndefined();
+  stripe.expired = [];
+  await settle();
+  expect(stripe.expired).toEqual(["cs_1"]);
 });

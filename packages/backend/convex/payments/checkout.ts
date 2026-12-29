@@ -554,7 +554,8 @@ export const expireAbandonedSession = internalAction({
 export const expireStaleCheckouts = internalMutation({
   args: {
     tournamentId: v.id("tournaments"),
-    // A retry that failed leaves its last session open on an unpaid order.
+    // A retry that failed leaves its last session open on an unpaid order. The
+    // order's day may be the retry's by now, so all of these close.
     parked: v.optional(v.boolean()),
     cursor: v.optional(v.union(v.string(), v.null())),
   },
@@ -571,8 +572,8 @@ export const expireStaleCheckouts = internalMutation({
     for (const order of page) {
       const sessionId = parked
         ? order.supersededSessionId
-        : order.stripeCheckoutSessionId;
-      if (sessionId && order.holdDay !== day)
+        : order.holdDay !== day && order.stripeCheckoutSessionId;
+      if (sessionId)
         await ctx.scheduler.runAfter(
           0,
           internal.payments.checkout.expireAbandonedSession,

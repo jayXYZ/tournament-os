@@ -21,8 +21,11 @@ export function paymentReturnState(
       return "required";
     case "canceled":
     case "expired":
-    case "failed":
       return "incomplete";
+    // A card that can't be charged when an on-demand event starts keeps its
+    // seat (backend payments/holds.ts).
+    case "failed":
+      return confirmed ? "unpaid" : "incomplete";
     case "refunded":
     case "partially_refunded":
     case "disputed":
@@ -34,6 +37,9 @@ export function paymentReturnState(
 // can both read as paid without a confirmed seat.
 export const unconfirmedEntryPayment =
   "Payment received, but you don’t have a confirmed seat. Check your registration or contact the organizer about this payment.";
+
+export const unpaidEntry =
+  "You’re registered, but this payment didn’t go through. Contact the organizer about paying your entry.";
 
 export const paymentAttemptPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

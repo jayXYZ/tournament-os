@@ -519,17 +519,18 @@ export const updateTournamentSetup = mutation({
           "Player capacity cannot be lower than the confirmed registration count",
         );
       }
+      // Nobody could take new seats, and fewer would let a short event start.
+      if (
+        playerCapacity !== tournament.playerCapacity &&
+        tournament.lifecycle === "registration" &&
+        onDemandRegistration({ ...tournament, ...patch }, now) === "over"
+      )
+        throw userError(
+          "This event's day is over, so its player count can't change.",
+        );
       patch.playerCapacity = playerCapacity;
-      if (playerCapacity > tournament.playerCapacity) {
-        if (
-          tournament.lifecycle === "registration" &&
-          onDemandRegistration({ ...tournament, ...patch }, now) === "over"
-        )
-          throw userError(
-            "This event's day is over, so nobody could take the new seats.",
-          );
+      if (playerCapacity > tournament.playerCapacity)
         await requestPromotion(ctx, tournament);
-      }
     }
     if (args.format !== undefined) {
       patch.format = args.format;
@@ -673,10 +674,14 @@ function editedStart(
 
 // Cancels an on-demand event its day ended without filling.
 export const closeOnDemandDay = internalMutation({
-  args: { tournamentId: v.id("tournaments") },
+  args: {
+    tournamentId: v.id("tournaments"),
+    // The day this was scheduled to end, or unset after a seat lost since.
+    endOf: v.optional(v.number()),
+  },
   returns: v.null(),
-  handler: async (ctx, { tournamentId }) => {
-    await closeOnDemandDayTransition(ctx, tournamentId);
+  handler: async (ctx, { tournamentId, endOf }) => {
+    await closeOnDemandDayTransition(ctx, tournamentId, endOf);
     return null;
   },
 });

@@ -5,6 +5,7 @@ import { api } from "@paper-pairings/backend/convex/_generated/api";
 import {
   paymentReturnState,
   unconfirmedEntryPayment,
+  unpaidEntry,
   scheduleWarningText,
 } from "@paper-pairings/core";
 import { useConvexConnectionState, useQuery } from "convex/react";
@@ -52,6 +53,7 @@ const messages = {
   confirmed: "Payment received. Your seat is confirmed.",
   held: "Your seat is confirmed. Your card is on hold, and you’ll be charged when play starts.",
   unconfirmed: unconfirmedEntryPayment,
+  unpaid: unpaidEntry,
   refunded: "Your payment was refunded in full.",
   partially_refunded:
     "Your payment was partially refunded. Contact the organizer if you have questions about the amount.",

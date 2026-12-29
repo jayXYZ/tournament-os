@@ -324,7 +324,8 @@ life of a hold. Conventions and events with a start time charge at Checkout.
   completion webhook reads the PaymentIntent. If the card is authorized, the
   order becomes `authorized` and `hold: "held"`, and the player takes the
   seat. A hold that can't take a seat, or that completes once the event no
-  longer waits on that day, is released, never refunded. A cancelled
+  longer waits on that day, is released, never refunded. The order closes as
+  `failed`, or goes back to `requires_payment` for an approved player. A cancelled
   PaymentIntent is remembered, so a completion delivered after it takes no seat.
 - **Settling one.** Each hold is settled from current state: captured when
   the event has started, released when the order no longer stands, and left
@@ -398,7 +399,8 @@ that capture and release both work with the restricted key, and that
   re-checks capacity at payment time and auto-refunds in full when the seat
   is gone. Approval-mode paid events charge **after** approval.
   With an [automatic waitlist](invitation-email.md#automatic-waitlist),
-  each open order counts against further offers for up to 24 hours.
+  each open order counts against further offers for up to 24 hours, or
+  until an on-demand event's day ends.
   It remains outside the confirmed-seat count. Unpaid session expiry
   or failure closes even a post-approval offer on these events. Retries
   do not extend the deadline. The webhook checks both the deadline and

@@ -1494,6 +1494,13 @@ describe('RegistrationPanel actions', () => {
     })
     expect(state.createEntryCheckout).not.toHaveBeenCalled()
     expect(container.textContent).toContain('24 hours')
+    render({
+      automaticWaitlist: true,
+      paid: true,
+      spotsLeft: 0,
+      onDemand: { opensAt: 0, closesAt: Number.MAX_SAFE_INTEGER },
+    })
+    expect(container.textContent).toContain('pay before the day ends')
   })
 
   test('a free registration calls registerSelf with the invite code', async () => {

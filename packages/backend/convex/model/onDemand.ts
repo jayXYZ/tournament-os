@@ -95,7 +95,7 @@ export async function scheduleOnDemandDay(
   await ctx.scheduler.runAt(
     day.closesAt + 1,
     internal.tournaments.lifecycle.closeOnDemandDay,
-    { tournamentId },
+    { tournamentId, endOf: day.closesAt },
   );
 }
 

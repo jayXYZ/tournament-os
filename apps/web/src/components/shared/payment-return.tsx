@@ -1,7 +1,11 @@
 import { useState } from 'react'
 import { ConvexError } from 'convex/values'
 import { toast } from 'sonner'
-import { paymentReturnState, useViewerAuthGate } from '@paper-pairings/core'
+import {
+  paymentReturnState,
+  unpaidEntry,
+  useViewerAuthGate,
+} from '@paper-pairings/core'
 import {
   BadgeCheck,
   Clock,
@@ -391,6 +395,15 @@ export function PaymentReturnOutcome({
           icon={<Clock aria-hidden="true" />}
           title="Payment not yet confirmed"
           description="If you just paid, don’t pay again. Confirmation may still arrive, and this page updates automatically. If you’re unsure, contact the organizer. If you haven’t paid, go back to review your payment options."
+          backLink={backLink}
+        />
+      )
+    case 'unpaid':
+      return (
+        <PaymentOutcomeCard
+          icon={<ReceiptText aria-hidden="true" />}
+          title="Payment failed"
+          description={unpaidEntry}
           backLink={backLink}
         />
       )

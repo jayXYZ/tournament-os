@@ -106,7 +106,7 @@ export const settleAtStripe = internalAction({
   },
 });
 
-// Releases a card held through a session its order no longer owns. No row
+// Releases a card held through a session its order has moved past. No row
 // tracks it, and the bank drops an abandoned hold within days, so a few
 // attempts are enough.
 const STRAY_ATTEMPTS = 8;

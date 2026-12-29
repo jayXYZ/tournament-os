@@ -394,7 +394,10 @@ function SettingsForm({
                     on, moving an application to the waitlist approves it for
                     automatic promotion. No status emails. Set before the first
                     entry.
-                    {!registrationOnly && ' Payment offers last 24 hours.'}
+                    {!registrationOnly &&
+                      (basics.onDemand
+                        ? ' Payment offers last until the day ends.'
+                        : ' Payment offers last 24 hours.')}
                   </FieldDescription>
                 </FieldContent>
                 <Switch
