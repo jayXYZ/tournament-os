@@ -64,7 +64,7 @@
     "tw-animate-css": "^1.5.0"
   },
   "devDependencies": {
-    "@convex-dev/eslint-plugin": "^2.0.0",
+    "@convex-dev/eslint-plugin": "^6.0.1",
     "@playwright/test": "^1.62.1",
     "@sentry/browser-utils": "^10.69.0",
     "@tailwindcss/typography": "^0.5.20",
