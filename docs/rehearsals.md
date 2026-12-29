@@ -356,7 +356,7 @@ FIELD_PORT=49871 pnpm exec node scripts/outbox/rehearse.mjs
 
 Require a zero exit status and the cleanup message. See the
 [latest record](delivery-status.md#milestone-3-local-capture-through-175-2026-12-29)
-for the expected output and what it leaves unverified.
+for the expected outcomes and what it leaves unverified.
 
 ### Set up one identified build
 
