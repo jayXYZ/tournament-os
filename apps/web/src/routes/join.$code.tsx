@@ -51,7 +51,13 @@ function RouteComponent() {
           invite: resolution.inviteCode,
           join: resolution.provisional && code,
         }}
-        state={{ joinCode: resolution.inviteCode ?? resolution.publicCode }}
+        state={{
+          // The app may be signed in when this browser isn't, so it gets the
+          // scanned code to resolve for itself.
+          joinCode:
+            resolution.inviteCode ??
+            (resolution.provisional ? code : resolution.publicCode),
+        }}
         replace
       />
     )

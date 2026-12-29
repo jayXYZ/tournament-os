@@ -571,6 +571,10 @@ function LiveJoin({
               web before then and you won’t be charged.
             </Text>
           )}
+        {!awaitsOnDemandStart(tournament) &&
+          action.kind === "completePayment" && (
+            <Text style={styles.muted}>Your card is charged when you pay.</Text>
+          )}
         <ActionSection
           registrationOnly={registrationOnly}
           onDemand={awaitsOnDemandStart(tournament)}

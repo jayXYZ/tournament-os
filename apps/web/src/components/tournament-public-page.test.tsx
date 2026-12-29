@@ -532,6 +532,14 @@ describe('Open in the app', () => {
     expect(state.refreshAuth).toHaveBeenCalledWith({ ensureSignedIn: true })
   })
 
+  test('the app gets the scanned code when it opened the next event', () => {
+    setScenario({ viewer: 'signedOut' })
+    state.resolveJoinCode.mockReturnValue({ publicCode, provisional: true })
+    show('FIRST2')
+    expect(state.resolveJoinCode).toHaveBeenCalledWith({ code: 'FIRST2' })
+    expect(appLink()?.getAttribute('href')).toBe('paperpairings://join/FIRST2')
+  })
+
   test('a live invite opens the same code and still registers on the web', async () => {
     setScenario({
       visibility: 'private',
@@ -621,6 +629,7 @@ const hiddenMissingNotice =
   'note: This event requires a confirmed convention badge.'
 const missingBadgeButton = 'button(disabled): Convention badge required'
 const wrongDayButton = 'button(disabled): Your badge does not cover this date'
+const chargedNow = 'note: Your card is charged when you pay.'
 const repeatCancellationNote =
   'note: If you pay and cancel again by the refund deadline, only the entry cost is refundable.'
 const fullRefundNote = 'note: Cancelling refunds your payment in full.'
@@ -884,7 +893,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
       paid: true,
       order: order('requires_payment', 'post_approval'),
     },
-    [approvedBadge, 'button: Complete payment — $16.52', withdraw],
+    [approvedBadge, 'button: Complete payment — $16.52', withdraw, chargedNow],
   ],
   [
     'an approved application with a repeat cancellation warning',
@@ -899,6 +908,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
       approvedBadge,
       'button: Complete payment — $16.52',
       withdraw,
+      chargedNow,
       repeatCancellationNote,
     ],
   ],
@@ -911,7 +921,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
       order: order('requires_payment', 'post_approval'),
       feePreview: 'loading',
     },
-    [approvedBadge, 'button: Complete payment', withdraw],
+    [approvedBadge, 'button: Complete payment', withdraw, chargedNow],
   ],
   [
     'an approved application mid-checkout',
@@ -921,7 +931,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
       paid: true,
       order: order('awaiting_payment', 'post_approval'),
     },
-    [approvedBadge, 'button: Complete payment — $16.52', withdraw],
+    [approvedBadge, 'button: Complete payment — $16.52', withdraw, chargedNow],
   ],
   [
     'an unfinished direct checkout',
@@ -930,7 +940,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
       paid: true,
       order: order('awaiting_payment', 'registration'),
     },
-    [directDueBadge, 'button: Complete payment — $16.52', withdraw],
+    [directDueBadge, 'button: Complete payment — $16.52', withdraw, chargedNow],
   ],
   [
     'an unfinished direct checkout with a repeat cancellation warning',
@@ -944,6 +954,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
       directDueBadge,
       'button: Complete payment — $16.52',
       withdraw,
+      chargedNow,
       repeatCancellationNote,
     ],
   ],

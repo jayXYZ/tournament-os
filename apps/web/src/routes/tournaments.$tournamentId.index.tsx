@@ -38,7 +38,9 @@ function RouteComponent() {
       publicCode={publicCode}
       inviteCode={invite ?? checkoutInvite}
       joinCode={
-        mobile && joinCode === (invite ?? publicCode) ? joinCode : undefined
+        mobile && joinCode === (invite ?? join ?? publicCode)
+          ? joinCode
+          : undefined
       }
       decklist={{
         code: decklist,

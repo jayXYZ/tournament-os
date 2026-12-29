@@ -13,7 +13,8 @@ export type JoinCodeResolution =
   // A provider user Convex could not verify, and the code opened nothing for
   // them: a private event they hold a row in resolves only for a verified
   // identity, so the null is not yet known to be a bad code. The screen
-  // offers the gate's recovery (restart the handshake, or sign out).
+  // offers the gate's recovery (restart the handshake, or sign out). Also a
+  // `provisional` answer for them: verified, they may belong elsewhere.
   | { state: "unverified" }
   // A signed-out viewer, and the code opened nothing. A private event's
   // public code resolves only for viewers it admits, so the code is not
@@ -67,6 +68,8 @@ export function useJoinCode(
         return { state: "notFound" };
     }
   }
+  if (resolved.provisional && gate === "unverified")
+    return { state: "unverified" };
   const { publicCode, inviteCode } = resolved;
   return {
     state: "resolved",

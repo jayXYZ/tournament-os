@@ -153,11 +153,14 @@ describe('/join/$code', () => {
       expect.objectContaining({
         params: { tournamentId: 'NEXT22' },
         search: { invite: undefined, join: '7K3M9Q' },
+        state: { joinCode: '7K3M9Q' },
       }),
     )
     state.search = { join: '7K3M9Q' }
+    state.mobile = true
+    state.history = { joinCode: '7K3M9Q' }
     act(() => root.render(<EventRoute />))
-    expect(state.page).toHaveBeenCalled()
+    expect(state.page.mock.calls[0][0].joinCode).toBe('7K3M9Q')
     expect(state.navigate).toHaveBeenCalledTimes(1)
     state.answers.viewer = 'ready'
     act(() => root.render(<EventRoute key="signed in" />))

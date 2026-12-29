@@ -213,7 +213,7 @@ function OpenInApp({
   return (
     <Button asChild variant="outline" size="lg" className="mt-3">
       <a
-        href={`paperpairings://join/${resolved.inviteCode ?? resolved.publicCode}`}
+        href={`paperpairings://join/${resolved.inviteCode ?? encodeURIComponent(code)}`}
       >
         <Smartphone aria-hidden="true" />
         Open in the app
@@ -889,7 +889,13 @@ function RegistrationPanel({
             badgeGateButton(action.blocked)
           )}
           {action.blocked === 'closed' ? closedNote : withdrawButton}
-          {action.blocked === null ? cardHoldNote : null}
+          {action.blocked === null
+            ? (cardHoldNote ?? (
+                <p className="w-full text-sm text-muted-foreground">
+                  Your card is charged when you pay.
+                </p>
+              ))
+            : null}
           {action.blocked === null && refundFlag?.repeatDropFeesKept ? (
             <RepeatCancellationNote cost="entry" />
           ) : null}
