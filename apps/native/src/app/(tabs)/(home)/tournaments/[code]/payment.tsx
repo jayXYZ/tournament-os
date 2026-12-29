@@ -63,7 +63,14 @@ const messages = {
 };
 
 export default function PaymentScreen() {
-  const { code } = useLocalSearchParams<{ code: string }>();
+  const { code, invite } = useLocalSearchParams<{
+    code: string;
+    invite?: string;
+  }>();
+  const event = {
+    pathname: "/tournaments/[code]",
+    params: { code, ...(invite && { invite }) },
+  } as const;
   const router = useRouter();
   const focused = useIsFocused();
   const { live, scope, subject, status } = usePlayerConnection();
@@ -116,13 +123,7 @@ export default function PaymentScreen() {
         <Button
           variant="outline"
           label={valid ? "Back to event" : "Back to home"}
-          onPress={() =>
-            router.dismissTo(
-              valid
-                ? { pathname: "/tournaments/[code]", params: { code } }
-                : "/",
-            )
-          }
+          onPress={() => router.dismissTo(valid ? event : "/")}
         />
       </ScrollView>
     </SafeAreaView>
@@ -279,6 +280,7 @@ function Order({ code, subject }: { code: string; subject: string }) {
                 tournamentId: event.tournamentId,
                 expectedOrderId: order.orderId,
                 expectedRevision: event.admissionRevision,
+                expectedHoldDay: event.onDemandDay?.closesAt ?? null,
               })
             }
           />

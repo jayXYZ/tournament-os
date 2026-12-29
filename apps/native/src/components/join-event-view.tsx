@@ -6,6 +6,7 @@ import type { Doc } from "@paper-pairings/backend/convex/_generated/dataModel";
 import {
   awaitsOnDemandStart,
   formatOnDemandDay,
+  onDemandDay,
   formatVenue,
 } from "@paper-pairings/shared";
 import {
@@ -592,6 +593,8 @@ function LiveJoin({
                         tournamentId: tournament._id,
                         inviteCode,
                         expectedRevision: registration?.admissionRevision,
+                        expectedHoldDay:
+                          onDemandDay(tournament)?.closesAt ?? null,
                         ...filing,
                         previousOrderId:
                           action.kind === "pay" ? order?.orderId : undefined,

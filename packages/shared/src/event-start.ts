@@ -2,8 +2,13 @@
 // whenever it fills. The bounds are that day in the event's time zone, both
 // inclusive. While the event waits, its startDate is closesAt: the latest it
 // could begin, which keeps "upcoming" searches and date filters honest. The
-// real start replaces it when play begins.
-export type OnDemandDay = { opensAt: number; closesAt: number };
+// real start replaces it when play begins. `over` marks a day that ended with
+// the event still waiting on its Player Meeting, for readers without a clock.
+export type OnDemandDay = {
+  opensAt: number;
+  closesAt: number;
+  over?: true;
+};
 
 type MaybeWaiting = { lifecycle: string; onDemand?: OnDemandDay };
 

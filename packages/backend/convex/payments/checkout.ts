@@ -106,6 +106,10 @@ type EntryCheckoutBegin =
   | ({ kind: "checkout"; tournamentPublicCode: string } & CheckoutBegin)
   | { kind: "registered"; registrationId: Id<"tournamentRegistrations"> };
 
+// The payment terms the player saw: the day their card hold is for (its
+// closesAt), or null for a charge at checkout.
+const expectedHoldDay = v.optional(v.union(v.number(), v.null()));
+
 export const beginEntryCheckout = internalMutation({
   args: {
     expectedOrderId: v.optional(v.union(v.id("paymentOrders"), v.null())),
@@ -116,6 +120,7 @@ export const beginEntryCheckout = internalMutation({
     answers: v.optional(registrationAnswers),
     personalInvitation: v.optional(v.string()),
     expectedRevision: v.optional(v.string()),
+    expectedHoldDay,
   },
   handler: async (ctx, args): Promise<EntryCheckoutBegin> => {
     await enforceRateLimit(ctx, "createCheckout");
@@ -153,6 +158,15 @@ export const beginEntryCheckout = internalMutation({
       throw userError("Tournament is not open for registration");
     }
     requireOnDemandOpen(tournament);
+    // The day a card hold is for, or none when the card is charged at once.
+    const holdDay = onDemandDay(tournament)?.closesAt;
+    if (
+      args.expectedHoldDay !== undefined &&
+      args.expectedHoldDay !== (holdDay ?? null)
+    )
+      throw userError(
+        "This event's start changed. Check when your card is charged, then try again.",
+      );
     // A badge-gated child event admits paid self-registration only with a
     // confirmed convention badge, same as registerSelf.
     const admission = await resolveChildEventAdmission(
@@ -314,9 +328,8 @@ export const beginEntryCheckout = internalMutation({
       purpose: "registration",
     });
 
-    // Read at each attempt: an order can wait unpaid while the event switches
+    // Set at each attempt: an order can wait unpaid while the event switches
     // to or from on demand.
-    const holdDay = onDemandDay(tournament)?.closesAt;
     const { checkoutAttempt, existingSessionId } = await bumpCheckoutAttempt(
       ctx,
       order,
@@ -709,6 +722,7 @@ export const createEntryCheckout = action({
     answers: v.optional(registrationAnswers),
     personalInvitation: v.optional(v.string()),
     expectedRevision: v.optional(v.string()),
+    expectedHoldDay,
   },
   returns: entryCheckoutOutcome,
   handler: async (ctx, args): Promise<EntryCheckoutOutcome> => {
@@ -758,6 +772,7 @@ export const createEntryCheckout = action({
         inviteCode: args.inviteCode,
         personalInvitation: args.personalInvitation,
         expectedRevision: args.expectedRevision,
+        expectedHoldDay: args.expectedHoldDay,
         answers: args.answers,
       },
     );

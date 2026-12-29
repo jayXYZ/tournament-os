@@ -13,6 +13,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { useCheckoutInvite } from '@/lib/checkout-invite'
 
 // Characterization rows for the public event page's RegistrationPanel
 // (docs/plans/qr-join.md PR 3): one row per branch the panel has, asserting
@@ -1364,7 +1365,7 @@ describe('RegistrationPanel actions', () => {
     },
   )
 
-  test('an on-demand event takes players on its day and says when the card is charged', () => {
+  test('an on-demand event takes players on its day and says when the card is charged', async () => {
     const day = 24 * 60 * 60_000
     render({ paid: true, onDemand: { opensAt: 0, closesAt: 1 } })
     expect(panel()).toEqual(['note: Registration is closed for this event.'])
@@ -1383,6 +1384,14 @@ describe('RegistrationPanel actions', () => {
     expect(panel()).toContain(
       'note: Your card is held now and charged when play starts. Cancel before then and you won’t be charged.',
     )
+    // Checkout refuses if those terms have changed since.
+    state.createEntryCheckout.mockResolvedValue({ kind: 'registered' })
+    await click('Register — $16.52')
+    expect(state.createEntryCheckout).toHaveBeenCalledWith({
+      expectedHoldDay: today.closesAt,
+      tournamentId,
+      inviteCode,
+    })
     render({
       paid: true,
       onDemand: today,
@@ -1461,6 +1470,7 @@ describe('RegistrationPanel actions', () => {
       expect(
         paid ? state.createEntryCheckout : state.registerSelf,
       ).toHaveBeenCalledWith({
+        ...(paid && { expectedHoldDay: null }),
         tournamentId,
         personalInvitation: 'reference',
         inviteCode: undefined,
@@ -1579,11 +1589,20 @@ describe('RegistrationPanel actions', () => {
     render({ paid: true })
     await click('Register — $16.52')
     expect(state.createEntryCheckout).toHaveBeenCalledWith({
+      expectedHoldDay: null,
       tournamentId,
       inviteCode,
     })
     expect(assign).toHaveBeenCalledWith('https://checkout.stripe.test/session')
     expect(state.registerSelf).not.toHaveBeenCalled()
+    // Stripe returns to the public URL, where the tab still has the invite.
+    const seen: Array<string | undefined> = []
+    function Returned() {
+      seen.push(useCheckoutInvite(publicCode), useCheckoutInvite('OTHER2'))
+      return null
+    }
+    act(() => root.render(<Returned />))
+    expect(seen.slice(-2)).toEqual([inviteCode, undefined])
   })
 
   test('a Checkout that finds an enrolled seat says there is nothing to pay', async () => {
@@ -1619,6 +1638,7 @@ describe('RegistrationPanel actions', () => {
     })
     await click('Complete payment — $16.52')
     expect(state.createEntryCheckout).toHaveBeenCalledWith({
+      expectedHoldDay: null,
       tournamentId,
       inviteCode,
     })
@@ -1896,6 +1916,7 @@ describe('qualifier registration', () => {
       expect(
         paid ? state.createEntryCheckout : state.registerSelf,
       ).toHaveBeenCalledWith({
+        ...(paid && { expectedHoldDay: null }),
         tournamentId,
         inviteCode,
         answers: { publisherId: 'SYN-123', eligible: true },
@@ -1944,6 +1965,7 @@ describe('qualifier registration', () => {
       expect(
         automaticWaitlist ? state.registerSelf : state.createEntryCheckout,
       ).toHaveBeenCalledWith({
+        ...(!automaticWaitlist && { expectedHoldDay: null }),
         tournamentId,
         personalInvitation: 'link',
         expectedRevision: 'current',

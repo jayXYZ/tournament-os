@@ -456,6 +456,7 @@ export const auditActorRoleValidator = v.union(
 export const onDemandDayValidator = v.object({
   opensAt: v.number(),
   closesAt: v.number(),
+  over: v.optional(v.literal(true)),
 });
 
 // Payment order lifecycle. "requires_payment" is an order with no open

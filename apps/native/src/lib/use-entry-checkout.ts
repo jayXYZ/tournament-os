@@ -146,7 +146,10 @@ export function useEntryCheckout(
         openEvent?.();
         router.push({
           pathname: "/tournaments/[code]/payment",
-          params: { code },
+          params: {
+            code,
+            ...(args.inviteCode && { invite: args.inviteCode }),
+          },
         });
       }
     } catch (cause) {

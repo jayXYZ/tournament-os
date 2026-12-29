@@ -945,7 +945,13 @@ export async function closeOnDemandDay(
   )
     return;
   const phase = await swissPhaseByOrder(ctx, tournamentId, 1);
-  if (phase?.playerMeetingStatus === "in_progress") return;
+  if (phase?.playerMeetingStatus === "in_progress") {
+    // It has a free seat nobody can take, so its run looks past it.
+    await ctx.db.patch("tournaments", tournamentId, {
+      onDemand: { ...day, over: true },
+    });
+    return;
+  }
   await cancelTournament(ctx, { tournament, user: null });
 }
 

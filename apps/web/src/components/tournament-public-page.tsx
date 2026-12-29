@@ -2,6 +2,7 @@ import {
   awaitsOnDemandStart,
   formatOnDemandDay,
   formatVenue,
+  onDemandDay,
 } from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -61,6 +62,7 @@ import { useBusyAction } from '@/hooks/use-busy-action'
 import { useClientClock } from '@/hooks/use-client-clock'
 import { useLiveConvention } from '@/hooks/use-live-convention'
 import { useMyEntryOrder } from '@/hooks/use-my-order'
+import { rememberCheckoutInvite } from '@/lib/checkout-invite'
 import { useAppAuth } from '@/lib/use-app-auth'
 import {
   UNVERIFIED_VIEWER_DESCRIPTION,
@@ -709,6 +711,7 @@ function RegistrationPanel({
       const outcome = await createEntryCheckout({
         expectedCancelledFiling,
         expectedRevision: registration?.admissionRevision,
+        expectedHoldDay: onDemandDay(tournament)?.closesAt ?? null,
         tournamentId: tournament._id,
         inviteCode,
         personalInvitation,
@@ -724,6 +727,7 @@ function RegistrationPanel({
         setCheckoutPending(false)
         return
       }
+      rememberCheckoutInvite(tournament.publicCode, inviteCode)
       window.location.assign(outcome.url)
     } catch (error) {
       toast.error(mutationErrorMessage(error, 'Could not start checkout.'))

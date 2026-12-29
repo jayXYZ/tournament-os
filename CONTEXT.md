@@ -731,7 +731,8 @@ A paid On-demand Event takes a **Card Hold** at signup and charges it when
 play starts. It has no refund deadline: anyone who leaves before the start
 pays nothing. The day cannot change while cards are on hold. Changing the day,
 or switching to or from on demand, closes checkouts already open, and has to
-wait while a waitlisted player holds a payment offer.
+wait while a waitlisted player holds a payment offer. A player who reviewed
+the old terms has to review the new ones before Checkout opens.
 
 An On-demand Event can **keep running**, which is the default in the create
 form. When it fills, or an organizer starts it early, the next event opens for
@@ -747,7 +748,8 @@ ending the convention, stops new events.
 Once an event in a run takes no more players, its Public Code opens the next
 one that still does, and its page links there. The earliest day comes first,
 then the oldest event. An event moved to a later day also links to one open
-sooner, though its own code still opens it. A player confirmed in
+sooner, though its own code still opens it. An event kept past its day by a
+Player Meeting takes no more players. A player confirmed in
 the original keeps opening the original, and one still playing in a later event
 opens that. A Ticket Type that includes an event
 in the run includes the events after it too, so its holders enter each one

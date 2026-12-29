@@ -1289,6 +1289,11 @@ describe("an event that keeps running", () => {
     expect(await opens(code)).toBe(first.publicCode);
     expect(await leadsTo(first.publicCode)).toBeUndefined();
 
+    // Far enough apart, one day opens before the other has closed.
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      tournamentId: second._id,
+      timeZone: "America/Los_Angeles",
+    });
     const tomorrow = Date.now() + 24 * 60 * 60 * 1000;
     for (const onDemand of [true, false]) {
       await owner.mutation(lifecycle.updateTournamentSetup, {
@@ -1301,6 +1306,56 @@ describe("an event that keeps running", () => {
       expect(await leadsTo(first.publicCode)).toBe(second.publicCode);
       expect(await leadsTo(second.publicCode)).toBeUndefined();
     }
+  });
+
+  test("an event kept past its day by its meeting gives way to the next", async () => {
+    const { t, owner, event, tournamentId, join, run, settle } = await setup({
+      playerCapacity: 2,
+      playerMeeting: true,
+      repeat: true,
+    });
+    const code = await owner.mutation(invites.createInviteLink, event);
+    await join(1, 2);
+    const [first, second] = await run();
+    const phase = await t.run((ctx) =>
+      ctx.db
+        .query("tournamentPhases")
+        .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+        .first(),
+    );
+    await owner.mutation(api.tournaments.playerMeeting.startPlayerMeeting, {
+      phaseId: phase!._id,
+    });
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      tournamentId: second._id,
+      startDate: Date.now() + 24 * 60 * 60 * 1000,
+      onDemand: true,
+    });
+    vi.advanceTimersByTime(first.onDemand!.closesAt + 1000 - Date.now());
+    await t.finishInProgressScheduledFunctions();
+    await cancelRegistrationAsPlayer(
+      t.withIdentity(playerIdentity(1)),
+      tournamentId,
+    );
+    await settle();
+    const newcomer = t.withIdentity(playerIdentity(5));
+    for (const joinCode of [code, first.publicCode])
+      expect(
+        (await newcomer.query(invites.resolveJoinCode, { code: joinCode }))
+          ?.publicCode,
+      ).toBe(second.publicCode);
+    const page = await t.query(lifecycle.getPublicTournament, {
+      publicCode: second.publicCode,
+    });
+    expect(page?.nextEvent).toBeUndefined();
+    // Its player still finds their seat, and play can start.
+    expect(
+      (
+        await t
+          .withIdentity(playerIdentity(2))
+          .query(invites.resolveJoinCode, { code })
+      )?.publicCode,
+    ).toBe(first.publicCode);
   });
 
   test("a later event that takes a start time gets its own link", async () => {

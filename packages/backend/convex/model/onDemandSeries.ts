@@ -38,6 +38,7 @@ export function takesPlayers(event: Tournament) {
   return (
     event.lifecycle === "registration" &&
     event.pendingCleanup === undefined &&
+    !event.onDemand?.over &&
     event.confirmedRegistrationCount < event.playerCapacity
   );
 }
@@ -67,7 +68,9 @@ export async function onDemandSuccessor(
   const { opensAt, closesAt } = next.onDemand;
   if (
     takesPlayers(event) &&
-    (event.onDemand?.opensAt ?? event.startDate) <= closesAt
+    (event.onDemand
+      ? event.onDemand.opensAt <= opensAt
+      : event.startDate <= closesAt)
   )
     return null;
   // One rewound today still leads on. One given another date does not.
