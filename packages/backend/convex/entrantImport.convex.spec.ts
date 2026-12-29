@@ -133,7 +133,7 @@ test("pre-start enrollment preserves privacy, names, fee exemption and check-in 
     t,
     "Simulate a paid approval event without a Stripe account",
     async (ctx) => {
-      await ctx.db.patch(args.tournamentId, {
+      await ctx.db.patch("tournaments", args.tournamentId, {
         entryFeeCents: 2000,
         registrationRequiresApproval: true,
       });
@@ -169,7 +169,8 @@ test("pre-start enrollment preserves privacy, names, fee exemption and check-in 
     });
     expect(p.attendance).toBeUndefined();
     expect(
-      (await t.run((ctx) => ctx.db.get(p.participantId)))?.userId,
+      (await t.run((ctx) => ctx.db.get("participants", p.participantId)))
+        ?.userId,
     ).toBeUndefined();
   }
   expect(
@@ -310,13 +311,18 @@ test("late CSV keeps dropped and review entries out and blocks a batch on paymen
     t,
     "Simulate an unresolved checkout on a cancelled entry without Stripe",
     async (ctx) => {
-      await ctx.db.patch(args.tournamentId, { entryFeeCents: 2000 });
+      await ctx.db.patch("tournaments", args.tournamentId, {
+        entryFeeCents: 2000,
+      });
       await createEntryOrder(ctx, {
         owner: {
           kind: "tournament",
-          event: (await ctx.db.get(args.tournamentId))!,
+          event: (await ctx.db.get("tournaments", args.tournamentId))!,
         },
-        registration: (await ctx.db.get(registrationIds[0]))!,
+        registration: (await ctx.db.get(
+          "tournamentRegistrations",
+          registrationIds[0],
+        ))!,
         purpose: "registration",
       });
     },
@@ -392,7 +398,8 @@ test("cancelled email seats are reused, pending entries stay pending and name-on
   expect(rows[0].detail).toContain("cancelled");
   expect(await confirm(csv, token)).toBe(1);
   expect((await field()).map((p) => p._id)).toContain(registrationIds[0]);
-  expect((await t.run((ctx) => ctx.db.get(pending)))?.entryStatus).toBe(
-    "pending",
-  );
+  expect(
+    (await t.run((ctx) => ctx.db.get("tournamentRegistrations", pending)))
+      ?.entryStatus,
+  ).toBe("pending");
 });

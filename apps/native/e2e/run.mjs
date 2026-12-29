@@ -18,12 +18,21 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+
+import {
+  convexCliEnv,
+  CREDENTIAL_NAME,
+  isClerkDevelopmentIssuer,
+  publicEnv,
+  readEnvFile,
+  scrubbedEnv,
+} from "./deployment.mjs";
 
 const run = promisify(execFile);
 
@@ -42,40 +51,6 @@ const PLAYER_EMAIL = "e2e-native-player@example.com";
 // every run registers them for events that stay upcoming.
 const NEWCOMER_EMAIL = "e2e-native-newcomer@example.com";
 const DAY = 24 * 60 * 60 * 1000;
-
-function readEnvFile(file) {
-  if (!existsSync(file)) {
-    return {};
-  }
-  const values = {};
-  for (const line of readFileSync(file, "utf8").split("\n")) {
-    const match = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
-    if (match) {
-      values[match[1]] = match[2].replace(/^(['"])(.*)\1$/, "$2");
-    }
-  }
-  return values;
-}
-
-// A variable name that reads as a credential: SECRET, TOKEN, PASSWORD or
-// CREDENTIAL anywhere in it; KEY as its last segment or a segment of its own
-// (DEPLOY_KEY, APIKEY, AWS_ACCESS_KEY_ID — not KEYBOARD); PAT or AUTH as
-// its last segment (GH_PAT, NPM_CONFIG__AUTH). Maestro and xcrun get the
-// parent's environment without these, and the Convex CLI without all but its
-// own CONVEX_* ones (convexEnv below), so a CLERK_SECRET_KEY or deploy key
-// exported in the shell stays in this process (scrubbedEnv). A credential
-// whose variable name says nothing of it — a connection URL with the
-// password inside — is not caught: keep such variables out of the shell
-// that runs this.
-const CREDENTIAL_NAME =
-  /SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|KEY$|(^|_)KEY_|(^|_)(PAT|AUTH)$/i;
-
-// This process's environment minus every variable `drop` names.
-function scrubbedEnv(drop) {
-  return Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !drop(name)),
-  );
-}
 
 function fail(message) {
   console.error(`\n✖ ${message}`);
@@ -96,15 +71,10 @@ if (!clerkSecretKey?.startsWith("sk_test_")) {
 }
 
 // The deployment comes from packages/backend/.env.local. Every Convex CLI
-// call below runs with CONVEX_DEPLOYMENT set to it, and with each variable
-// the CLI reads as a deployment selector ahead of CONVEX_DEPLOYMENT (a
-// deploy key under either name, Vercel OIDC exchange inputs or a self-hosted
-// URL and admin key) set to empty. Convex 1.52 loads .env.local and .env
-// before it can exchange a Vercel token for a deploy key. Empty values
-// block dotenv from restoring those inputs and count as absent selectors
-// (cli/lib/deploymentSelection.js). seed() also refuses, before its
-// first write, a deployment whose Clerk issuer is not a development
-// instance's. Nothing here reads back which deployment the CLI resolved.
+// call below runs pinned to it (convexCliEnv in deployment.mjs). seed() also
+// refuses, before its first write, a deployment whose Clerk issuer is not a
+// development instance's. Nothing here reads back which deployment the CLI
+// resolved.
 const deployment = backendEnv.CONVEX_DEPLOYMENT?.split("#")[0].trim();
 if (!deployment?.startsWith("dev:")) {
   fail(
@@ -136,30 +106,16 @@ if (hostOf(appConvexUrl) !== deploymentHost) {
     `EXPO_PUBLIC_CONVEX_URL (apps/native/.env.local) must point at https://${deploymentHost}, the deployment this run seeds; it is ${appConvexUrl || "unset"}.`,
   );
 }
-// The CLI keeps its own CONVEX_* variables (an access-token override, say),
-// minus the selectors; nothing else that reads as a credential.
-const convexEnv = {
-  ...scrubbedEnv(
-    (name) => CREDENTIAL_NAME.test(name) && !name.startsWith("CONVEX_"),
-  ),
-  CONVEX_DEPLOYMENT: deployment,
-  CONVEX_DEPLOY_KEY: "",
-  CONVEX_DEPLOYMENT_TOKEN: "",
-  CONVEX_DEPLOY_CONFIG: "",
-  VERCEL_OIDC_TOKEN: "",
-  CONVEX_SELF_HOSTED_URL: "",
-  CONVEX_SELF_HOSTED_ADMIN_KEY: "",
-};
-
-// A Clerk development instance issues from *.clerk.accounts.dev; a
-// production one from the app's own domain.
-function isClerkDevelopmentIssuer(issuer) {
-  try {
-    const url = new URL(issuer.includes("://") ? issuer : `https://${issuer}`);
-    return url.hostname.endsWith(".clerk.accounts.dev");
-  } catch {
-    return false;
-  }
+// CI has no Convex login and passes the dev deployment's own deploy key.
+// CONVEX_DEPLOY_KEY itself is ignored, so one left in a shell has no effect.
+let convexEnv;
+try {
+  convexEnv = convexCliEnv(
+    deployment,
+    process.env.E2E_CONVEX_DEPLOY_KEY || undefined,
+  );
+} catch (error) {
+  fail(error.message);
 }
 
 // Match Metro's web origin and native checkout switch for the paid flows.
@@ -842,6 +798,11 @@ async function main() {
         "--device",
         device,
         "test",
+        // Failure messages in this report can quote flow variables, so it
+        // is as private as the rest of Maestro's output.
+        ...(process.env.E2E_JUNIT_REPORT
+          ? ["--format", "junit", "--output", process.env.E2E_JUNIT_REPORT]
+          : []),
         ...Object.entries(maestroEnv).flatMap(([key, value]) => [
           "-e",
           `${key}=${value}`,
@@ -853,9 +814,7 @@ async function main() {
         // Maestro needs none of the shell's credentials or Convex settings:
         // its flows get only the -e values above.
         env: {
-          ...scrubbedEnv(
-            (name) => CREDENTIAL_NAME.test(name) || name.startsWith("CONVEX_"),
-          ),
+          ...publicEnv(),
           ...(java ? { JAVA_HOME: java } : {}),
           MAESTRO_CLI_NO_ANALYTICS: "1",
           MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true",

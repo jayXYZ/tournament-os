@@ -115,13 +115,13 @@ function Reader(props: DecklistReaderProps & DecklistSelection) {
       </DialogHeader>
       <div
         key={code ?? 'directory'}
-        className="min-w-0 space-y-4 overflow-y-auto overscroll-contain"
+        className="-m-1 min-w-0 scroll-py-1 space-y-4 overflow-y-auto overscroll-contain p-1"
       >
         {players?.map((player) => (
           <button
             key={player.code}
             type="button"
-            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-2 text-left wrap-anywhere hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-2 text-left wrap-anywhere hover:bg-muted focus-visible:focus-ring-inset"
             onClick={() => select(player.code)}
           >
             {player.name}
@@ -139,7 +139,7 @@ function Reader(props: DecklistReaderProps & DecklistSelection) {
             search={{ decklist: code, invite: props.inviteCode }}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-block underline underline-offset-4"
+            className="inline-block rounded-sm underline underline-offset-4 focus-visible:focus-ring-outset"
           >
             Open decklist in a new tab
           </Link>

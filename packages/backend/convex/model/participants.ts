@@ -37,7 +37,7 @@ export async function requireParticipant(
   ctx: QueryCtx,
   participantId: Id<"participants">,
 ) {
-  const participant = await ctx.db.get(participantId);
+  const participant = await ctx.db.get("participants", participantId);
   if (!participant) {
     throw new Error("Participant not found");
   }
@@ -102,7 +102,7 @@ export async function isGuestParticipant(
   ctx: QueryCtx,
   participantId: Id<"participants">,
 ): Promise<boolean> {
-  const participant = await ctx.db.get(participantId);
+  const participant = await ctx.db.get("participants", participantId);
   return participant === null || participant.userId === undefined;
 }
 
@@ -148,7 +148,7 @@ export async function participantPublicIdentity(
   if (participant.userId === undefined) {
     return { name: participant.displayName ?? null, avatarUrl: null };
   }
-  const user = await ctx.db.get(participant.userId);
+  const user = await ctx.db.get("users", participant.userId);
   return { name: user?.name ?? null, avatarUrl: user?.avatarUrl ?? null };
 }
 
@@ -168,9 +168,12 @@ export async function publicIdentityForRegistration(
   ctx: QueryCtx,
   registrationId: Id<"tournamentRegistrations">,
 ): Promise<{ name: string | null; avatarUrl: string | null }> {
-  const registration = await ctx.db.get(registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    registrationId,
+  );
   const participant = registration
-    ? await ctx.db.get(registration.participantId)
+    ? await ctx.db.get("participants", registration.participantId)
     : null;
   if (!registration || !participant) {
     return { name: null, avatarUrl: null };
@@ -231,7 +234,7 @@ export async function claimGuestParticipants(
         now: args.now,
       });
     }
-    await ctx.db.delete(guest._id);
+    await ctx.db.delete("participants", guest._id);
   }
 }
 
@@ -294,7 +297,7 @@ export async function claimGuestEntryInTournament(
     now: args.now,
   });
   if ((await guestRegistrationsQuery(ctx, guest._id).first()) === null) {
-    await ctx.db.delete(guest._id);
+    await ctx.db.delete("participants", guest._id);
   }
   return await requireRegistrationRow(ctx, registration._id);
 }
@@ -351,7 +354,10 @@ async function requireRegistrationRow(
   ctx: QueryCtx,
   registrationId: Id<"tournamentRegistrations">,
 ): Promise<Doc<"tournamentRegistrations">> {
-  const registration = await ctx.db.get(registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    registrationId,
+  );
   if (!registration) {
     throw new Error("Registration not found");
   }
@@ -366,7 +372,9 @@ async function claimedRegistrationStamp(
   claimer: Doc<"participants">,
 ): Promise<RegistrationNameStamp> {
   const user =
-    claimer.userId === undefined ? null : await ctx.db.get(claimer.userId);
+    claimer.userId === undefined
+      ? null
+      : await ctx.db.get("users", claimer.userId);
   return registrationNameStamp(user ?? {});
 }
 
@@ -390,7 +398,7 @@ async function moveRegistrationToClaimer(
   },
 ): Promise<void> {
   const { registration, claimer, stamp, now } = args;
-  await ctx.db.patch(registration._id, {
+  await ctx.db.patch("tournamentRegistrations", registration._id, {
     participantId: claimer._id,
     claimedGuestSeat:
       registration.entryStatus === "confirmed" ? true : undefined,
@@ -403,7 +411,10 @@ async function moveRegistrationToClaimer(
       q.eq("registrationId", registration._id),
     )
     .unique();
-  if (subject) await ctx.db.patch(subject._id, { participantId: claimer._id });
+  if (subject)
+    await ctx.db.patch("conductSubjects", subject._id, {
+      participantId: claimer._id,
+    });
   const clearAlias =
     registration.organizerNamed &&
     (registration.entryStatus === "cancelled" ||
@@ -529,7 +540,7 @@ async function scheduleGuestClaimWalkStep(
   step: GuestClaimWalkStep,
   now: number,
 ): Promise<void> {
-  await ctx.db.patch(step.guestId, { claimWalkAt: now });
+  await ctx.db.patch("participants", step.guestId, { claimWalkAt: now });
   await ctx.scheduler.runAfter(0, internal.users.continueGuestClaimWalk, step);
 }
 
@@ -558,8 +569,8 @@ export async function continueGuestClaimWalk(
   ctx: MutationCtx,
   step: GuestClaimWalkStep,
 ): Promise<void> {
-  const guest = await ctx.db.get(step.guestId);
-  const claimer = await ctx.db.get(step.claimerId);
+  const guest = await ctx.db.get("participants", step.guestId);
+  const claimer = await ctx.db.get("participants", step.claimerId);
   if (
     !guest ||
     guest.userId !== undefined ||
@@ -570,7 +581,7 @@ export async function continueGuestClaimWalk(
     return;
   }
   const now = Date.now();
-  const claimerUser = await ctx.db.get(claimer.userId);
+  const claimerUser = await ctx.db.get("users", claimer.userId);
   if (!claimerUser || claimerUser.email !== guest.contactEmail) {
     const holder = await participantHoldingEmail(ctx, guest.contactEmail);
     if (holder && holder._id !== claimer._id) {
@@ -585,7 +596,10 @@ export async function continueGuestClaimWalk(
         now,
       );
     } else {
-      await ctx.db.patch(guest._id, { claimWalkAt: undefined, updatedAt: now });
+      await ctx.db.patch("participants", guest._id, {
+        claimWalkAt: undefined,
+        updatedAt: now,
+      });
     }
     return;
   }
@@ -625,9 +639,12 @@ export async function continueGuestClaimWalk(
   }
   const remaining = await guestRegistrationsQuery(ctx, guest._id).first();
   if (remaining === null) {
-    await ctx.db.delete(guest._id);
+    await ctx.db.delete("participants", guest._id);
   } else {
     // Done walking: the next sign-in may take up what is left at once.
-    await ctx.db.patch(guest._id, { claimWalkAt: undefined, updatedAt: now });
+    await ctx.db.patch("participants", guest._id, {
+      claimWalkAt: undefined,
+      updatedAt: now,
+    });
   }
 }

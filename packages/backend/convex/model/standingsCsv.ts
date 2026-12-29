@@ -31,7 +31,7 @@ export async function readStandingsCsv(
   scope: Infer<typeof csvScope>,
   expectedToken?: string,
 ): Promise<Infer<typeof standingsCsv> | null> {
-  const round = await ctx.db.get(roundId);
+  const round = await ctx.db.get("tournamentRounds", roundId);
   if (
     !round ||
     round.tournamentId !== tournament._id ||

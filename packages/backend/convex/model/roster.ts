@@ -397,11 +397,14 @@ async function dropOrganizerNameFromAccountEntry(
   if (!registration.organizerNamed) {
     return;
   }
-  const participant = await ctx.db.get(registration.participantId);
+  const participant = await ctx.db.get(
+    "participants",
+    registration.participantId,
+  );
   const user =
     participant?.userId === undefined
       ? null
-      : await ctx.db.get(participant.userId);
+      : await ctx.db.get("users", participant.userId);
   if (!user) {
     return;
   }
@@ -1162,7 +1165,11 @@ export async function registerEntry(
       registrationId,
     });
   if (!waiting && payable) {
-    await offerPayment(ctx, tournament, (await ctx.db.get(registrationId))!);
+    await offerPayment(
+      ctx,
+      tournament,
+      (await ctx.db.get("tournamentRegistrations", registrationId))!,
+    );
     return registrationId;
   }
   if (!requiresApproval && !waiting) {
@@ -1417,7 +1424,9 @@ export async function seatEnrolledEntry(
     });
   await fileAnswers(ctx, tournament, registrationId, "staff", args.answers);
   if (args.late) {
-    await ctx.db.patch(registrationId, { lateEntry: args.late.missed });
+    await ctx.db.patch("tournamentRegistrations", registrationId, {
+      lateEntry: args.late.missed,
+    });
     await recordFact(ctx, tournament._id, {
       kind: "late_entry",
       registrationId,
@@ -1495,9 +1504,12 @@ export async function canReenrollByEmail(
     !hasCapacityAvailable(tournament)
   )
     return false;
-  const participant = await ctx.db.get(registration.participantId);
+  const participant = await ctx.db.get(
+    "participants",
+    registration.participantId,
+  );
   if (!participant?.userId) return !!participant?.contactEmail;
-  const account = await ctx.db.get(participant.userId);
+  const account = await ctx.db.get("users", participant.userId);
   return (
     !!account?.email &&
     (await usersHoldingEmail(ctx, account.email)).length === 1

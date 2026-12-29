@@ -9,6 +9,7 @@ import {
 } from "./conventions";
 import { userError } from "./errors";
 import { recordFact } from "./outbox";
+import { parseMoneyRowEntry } from "./paidEventOwner";
 import { setRegistrationState } from "./participation";
 import {
   createEntryOrder,
@@ -91,7 +92,7 @@ export async function queueBusy(ctx: QueryCtx, t: Tournament) {
 }
 export async function takeTicket(ctx: MutationCtx, t: Tournament) {
   const ticket = (t.lastTicket ?? 0) + 1;
-  await ctx.db.patch(t._id, { lastTicket: ticket });
+  await ctx.db.patch("tournaments", t._id, { lastTicket: ticket });
   return ticket;
 }
 export async function requestPromotion(ctx: MutationCtx, t: Tournament) {
@@ -105,7 +106,7 @@ export async function requestPromotion(ctx: MutationCtx, t: Tournament) {
 
 export async function closeWaiting(ctx: MutationCtx, t: Tournament) {
   if (!t.automaticWaitlist) return;
-  await ctx.db.patch(t._id, {
+  await ctx.db.patch("tournaments", t._id, {
     closedThrough: t.lastTicket ?? 0,
     offerGeneration: (t.offerGeneration ?? 0) + 1,
   });
@@ -130,7 +131,7 @@ export async function advanceWaitlist(
   ctx: MutationCtx,
   tournamentId: Id<"tournaments">,
 ) {
-  const t = await ctx.db.get(tournamentId);
+  const t = await ctx.db.get("tournaments", tournamentId);
   if (!t?.automaticWaitlist || t.pendingCleanup) return;
   const row = await ctx.db
     .query("tournamentRegistrations")
@@ -145,11 +146,12 @@ export async function advanceWaitlist(
     if (
       t.lifecycle !== "registration" ||
       !roomForOffer(t) ||
-      (await ctx.db.get(t.organizationId))?.status !== "active"
+      (await ctx.db.get("organizations", t.organizationId))?.status !== "active"
     )
       return;
-    const participant = await ctx.db.get(row.participantId);
-    const user = participant?.userId && (await ctx.db.get(participant.userId));
+    const participant = await ctx.db.get("participants", row.participantId);
+    const user =
+      participant?.userId && (await ctx.db.get("users", participant.userId));
     if (
       !user ||
       !intakeComplete(t, row) ||
@@ -221,7 +223,7 @@ export async function offerPayment(
 }
 
 export async function expireOffer(ctx: MutationCtx, id: Id<"paymentOrders">) {
-  const order = await ctx.db.get(id);
+  const order = await ctx.db.get("paymentOrders", id);
   if (
     !order?.tournamentId ||
     !order.offerExpiresAt ||
@@ -229,7 +231,11 @@ export async function expireOffer(ctx: MutationCtx, id: Id<"paymentOrders">) {
     !isOpenOrderStatus(order.status)
   )
     return;
-  const row = await ctx.db.get(order.registrationId);
+  const entry = parseMoneyRowEntry(order);
+  const row =
+    entry.kind === "tournament"
+      ? await ctx.db.get("tournamentRegistrations", entry.registrationId)
+      : null;
   await patchOrder(ctx, order, { status: "expired", updatedAt: Date.now() });
   if (order.stripeCheckoutSessionId)
     await ctx.scheduler.runAfter(
@@ -237,12 +243,7 @@ export async function expireOffer(ctx: MutationCtx, id: Id<"paymentOrders">) {
       internal.payments.checkout.expireAbandonedSession,
       { sessionId: order.stripeCheckoutSessionId },
     );
-  if (
-    row &&
-    "tournamentId" in row &&
-    row.entryStatus === "pending" &&
-    !row.awaitingReview
-  ) {
+  if (row && row.entryStatus === "pending" && !row.awaitingReview) {
     await setRegistrationState(ctx, row._id, {
       entryStatus: "cancelled",
       cancellationFact: "checkout_closed",

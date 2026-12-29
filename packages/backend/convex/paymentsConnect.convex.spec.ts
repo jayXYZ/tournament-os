@@ -409,7 +409,9 @@ test("an Admin connects, refreshes and opens the dashboard, but as Staff sees fe
   await vi.waitFor(() =>
     expect(gatewayState.parkedStatusReads).toHaveLength(1),
   );
-  await t.run((ctx) => ctx.db.patch(membership._id, { role: "staff" }));
+  await t.run((ctx) =>
+    ctx.db.patch("organizationMemberships", membership._id, { role: "staff" }),
+  );
   gatewayState.parkedStatusReads[0]("restricted");
   await expect(pending).rejects.toThrow("Unauthorized");
   expect(
@@ -441,7 +443,11 @@ test.each(["createDashboardLink", "createOnboardingLink"] as const)(
       country: "us",
     });
     gatewayState.onLink = () =>
-      t.run((ctx) => ctx.db.patch(membership._id, { status: "inactive" }));
+      t.run((ctx) =>
+        ctx.db.patch("organizationMemberships", membership._id, {
+          status: "inactive",
+        }),
+      );
     await expect(
       owner.action(api.payments.connect[action], { organizationId }),
     ).rejects.toThrow("Unauthorized");

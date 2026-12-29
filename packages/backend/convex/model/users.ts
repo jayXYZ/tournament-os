@@ -103,7 +103,10 @@ async function releaseEmailFromOtherUsers(
     if (holder._id === args.userId) {
       continue;
     }
-    await ctx.db.patch(holder._id, { email: undefined, updatedAt: args.now });
+    await ctx.db.patch("users", holder._id, {
+      email: undefined,
+      updatedAt: args.now,
+    });
   }
 }
 
@@ -163,7 +166,7 @@ export async function upsertUser(
       existing.name !== name ||
       existing.avatarUrl !== identity.avatarUrl
     ) {
-      await ctx.db.patch(userId, patch);
+      await ctx.db.patch("users", userId, patch);
     }
   } else {
     userId = await ctx.db.insert("users", {
@@ -223,7 +226,7 @@ export async function ensureCurrentUser(
     name: chosenName ?? identity.name,
     avatarUrl: identity.pictureUrl,
   });
-  const user = await ctx.db.get(userId);
+  const user = await ctx.db.get("users", userId);
   if (!user) {
     throw new Error("User not found");
   }
@@ -268,7 +271,7 @@ export async function savePlayerNames(
     .unique();
   if (holder && holder._id !== user._id) throw userError(USERNAME_TAKEN);
   const now = Date.now();
-  await ctx.db.patch(user._id, {
+  await ctx.db.patch("users", user._id, {
     name,
     playerNames,
     usernameKey: key,
@@ -322,7 +325,7 @@ async function acceptPendingInvitations(
   for (const invitation of pending) {
     const existing = await ctx.db
       .query("organizationMemberships")
-      .withIndex("by_organizationId_and_userId", (q) =>
+      .withIndex("by_organizationId_and_userId_and_status", (q) =>
         q
           .eq("organizationId", invitation.organizationId)
           .eq("userId", args.userId),
@@ -331,13 +334,16 @@ async function acceptPendingInvitations(
 
     // An archived workspace preserves existing access to private history.
     // Do not give a new invitee that access while managers cannot revoke it.
-    const organization = await ctx.db.get(invitation.organizationId);
+    const organization = await ctx.db.get(
+      "organizations",
+      invitation.organizationId,
+    );
     if (
       organization?.status !== "active" ||
       invitation.invitationEpoch !== organization.invitationEpoch ||
       existing?.status === "active"
     ) {
-      await ctx.db.patch(invitation._id, {
+      await ctx.db.patch("organizationInvitations", invitation._id, {
         status: "expired",
         updatedAt: args.now,
       });
@@ -345,7 +351,7 @@ async function acceptPendingInvitations(
     }
 
     if (existing) {
-      await ctx.db.patch(existing._id, {
+      await ctx.db.patch("organizationMemberships", existing._id, {
         role: invitation.role,
         status: "active",
         email,
@@ -362,7 +368,7 @@ async function acceptPendingInvitations(
       });
     }
 
-    await ctx.db.patch(invitation._id, {
+    await ctx.db.patch("organizationInvitations", invitation._id, {
       status: "accepted",
       updatedAt: args.now,
     });

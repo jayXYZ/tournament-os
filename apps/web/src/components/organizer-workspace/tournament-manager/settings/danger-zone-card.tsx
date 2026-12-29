@@ -30,7 +30,7 @@ export function DangerZoneCard({
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader
-        title={<span className="text-destructive">Danger zone</span>}
+        title={<span className="text-red-11">Danger zone</span>}
         description="These actions affect players and cannot be undone."
       />
       <div className="grid gap-4">

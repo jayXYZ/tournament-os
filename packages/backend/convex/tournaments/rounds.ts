@@ -399,7 +399,7 @@ export const getCurrentRound = query({
       return null;
     }
 
-    const round = await ctx.db.get(phase.phaseCurrentRound);
+    const round = await ctx.db.get("tournamentRounds", phase.phaseCurrentRound);
     return round && project(managedRound, round);
   },
 });
@@ -479,6 +479,7 @@ export const getPairingsBoard = query({
     ),
     nextStep: pairingsNextStepValidator,
     advanceTarget: v.string(),
+    nextStartingTable: v.union(v.number(), v.null()),
     rewind: v.object({
       eligible: v.boolean(),
       reason: v.union(v.string(), v.null()),
@@ -558,6 +559,7 @@ export const getPairingsBoard = query({
       })),
       nextStep,
       advanceTarget: advanceTarget(analysis),
+      nextStartingTable: facts.nextStartingTable,
       rewind: actions.rewind,
       liveRound: liveRoundSummary(facts),
       field,

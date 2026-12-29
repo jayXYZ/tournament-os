@@ -50,7 +50,7 @@ Run this suite separately from the root with a current dev catalog. Check
 instead of the enforcement expected here. The suite starts its own Vite
 server on port 3128 with tracing off and never refreshes the catalog.
 Both cases require the matching web and backend environment files above.
-Avoid the Thursday 12:00 UTC refresh window since a release change can
+Avoid the Thursday 12:17 UTC refresh window since a release change can
 invalidate an in-progress check.
 
 ```sh

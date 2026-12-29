@@ -38,7 +38,8 @@ export async function isCurrent(
     tournament.lifecycle === "registration" &&
     !tournament.pendingCleanup &&
     invitation.lastStart === (await lastStart(ctx, tournament._id)) &&
-    (await ctx.db.get(tournament.organizationId))?.status === "active"
+    (await ctx.db.get("organizations", tournament.organizationId))?.status ===
+      "active"
   );
 }
 
@@ -56,7 +57,7 @@ async function matchingInvitation(ctx: QueryCtx, reference: string) {
     .unique();
   if (!invitation || invitation.email !== normalizeEmail(identity.email))
     return null;
-  const tournament = await ctx.db.get(invitation.ownerId);
+  const tournament = await ctx.db.get("tournaments", invitation.ownerId);
   if (!tournament || tournament.pendingCleanup) return null;
   return { invitation, tournament, tokenIdentifier: identity.tokenIdentifier };
 }
@@ -167,7 +168,7 @@ export async function acceptPersonal(
   if (invitation.acceptedBy && invitation.acceptedBy !== userId)
     throw userError("This invitation was already accepted.");
   if (!invitation.acceptedAt)
-    await ctx.db.patch(invitation._id, {
+    await ctx.db.patch("personalInvitations", invitation._id, {
       acceptedAt: Date.now(),
       acceptedBy: userId,
     });
@@ -213,7 +214,7 @@ async function issue(
     operation,
     expiresAt,
   );
-  await ctx.db.patch(id, { ...fields, deliveryId });
+  await ctx.db.patch("personalInvitations", id, { ...fields, deliveryId });
   await ctx.scheduler.runAt(expiresAt, internal.personalInvitations.expire, {
     id,
     version,
@@ -262,7 +263,7 @@ export async function invitePlayer(
       status: "draft" as const,
       expiresAt: 0,
     };
-    if (prior) await ctx.db.replace(prior._id, row);
+    if (prior) await ctx.db.replace("personalInvitations", prior._id, row);
     else await ctx.db.insert("personalInvitations", row);
     return;
   }
@@ -278,7 +279,7 @@ export async function changeInvitation(
   version: number,
   action: "send" | "resend" | "revoke",
 ) {
-  const invitation = await ctx.db.get(id);
+  const invitation = await ctx.db.get("personalInvitations", id);
   if (!invitation) throw userError("Invitation unavailable.");
   const { tournament } = await requireOrganizerAccess(ctx, invitation.ownerId);
   if (
@@ -286,7 +287,7 @@ export async function changeInvitation(
     invitation.version === version &&
     action !== "resend"
   ) {
-    if (action === "revoke") await ctx.db.delete(id);
+    if (action === "revoke") await ctx.db.delete("personalInvitations", id);
     else
       await issue(ctx, tournament, invitation.email, invitation, "issue", {
         listName: invitation.listName,
@@ -308,6 +309,6 @@ export async function changeInvitation(
       kind: "invitation_revoked",
       invitationId: id,
     });
-    await ctx.db.patch(id, { status: "revoked" });
+    await ctx.db.patch("personalInvitations", id, { status: "revoked" });
   }
 }

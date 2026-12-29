@@ -65,7 +65,7 @@ export async function nextPublicCode(
     return first;
   }
 
-  await ctx.db.patch(counter._id, {
+  await ctx.db.patch("appCounters", counter._id, {
     nextValue: counter.nextValue + 1,
     updatedAt: now,
   });

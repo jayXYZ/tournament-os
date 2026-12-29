@@ -174,7 +174,10 @@ async function tournamentDetails(
 ) {
   const { tournament, publication } = access;
 
-  const organization = await ctx.db.get(tournament.organizationId);
+  const organization = await ctx.db.get(
+    "organizations",
+    tournament.organizationId,
+  );
 
   return {
     tournament: {
@@ -560,7 +563,7 @@ export const updateTournamentSetup = mutation({
       requireRefundDeadline(effectiveRefundDeadline, effectiveStartDate);
     }
 
-    await ctx.db.patch(args.tournamentId, patch);
+    await ctx.db.patch("tournaments", args.tournamentId, patch);
     return args.tournamentId;
   },
 });
@@ -572,7 +575,7 @@ export const updateTournamentSetup = mutation({
 export const continueRegistrationStartDateSync = internalMutation({
   args: { tournamentId: v.id("tournaments") },
   handler: async (ctx, args) => {
-    const tournament = await ctx.db.get(args.tournamentId);
+    const tournament = await ctx.db.get("tournaments", args.tournamentId);
     if (!tournament) {
       return null;
     }
@@ -596,8 +599,9 @@ export const continueRegistrationStartDateSync = internalMutation({
 export const setStartingTable = mutation({
   args: {
     tournamentId: v.id("tournaments"),
-    table: v.number(),
-    expectedTable: v.number(),
+    // Null is automatic.
+    table: v.union(v.number(), v.null()),
+    expectedTable: v.union(v.number(), v.null()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -625,7 +629,7 @@ export const updatePairingsAutoPublish = mutation({
     ) {
       throw userError("Tournament is no longer editable");
     }
-    await ctx.db.patch(tournament._id, {
+    await ctx.db.patch("tournaments", tournament._id, {
       autoPublishPairings: args.autoPublishPairings,
       progressionRevision: (tournament.progressionRevision ?? 0) + 1,
       updatedAt: Date.now(),
@@ -649,7 +653,7 @@ export const updateTournamentDetails = mutation({
     if (tournament.lifecycle === "cancelled") {
       throw userError("Tournament has been cancelled");
     }
-    await ctx.db.patch(args.tournamentId, {
+    await ctx.db.patch("tournaments", args.tournamentId, {
       detailsMarkdown: validDetailsMarkdown(args.detailsMarkdown),
       updatedAt: Date.now(),
     });
@@ -687,7 +691,7 @@ export const updateTournamentPhases = mutation({
       now,
     );
     // A phase can change format or round count without changing its id.
-    await ctx.db.patch(args.tournamentId, {
+    await ctx.db.patch("tournaments", args.tournamentId, {
       progressionRevision: (tournament.progressionRevision ?? 0) + 1,
       updatedAt: now,
     });
@@ -714,7 +718,7 @@ export const updateTournamentVisibility = mutation({
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     await requireOrganizerAccess(ctx, args.tournamentId);
-    await ctx.db.patch(args.tournamentId, {
+    await ctx.db.patch("tournaments", args.tournamentId, {
       visibility: args.visibility,
       updatedAt: Date.now(),
     });
@@ -760,7 +764,7 @@ export const deleteTournament = mutation({
       kind: "tournament",
       event: tournament,
     });
-    await ctx.db.patch(args.tournamentId, {
+    await ctx.db.patch("tournaments", args.tournamentId, {
       lifecycle: "cancelled",
       pendingCleanup: "delete",
       visibility: "private",
@@ -770,7 +774,7 @@ export const deleteTournament = mutation({
     // Small tournaments clear within one transaction; larger ones continue in
     // self-rescheduled batches to stay within transaction limits.
     if (await deleteTournamentOperationalDataBatch(ctx, args.tournamentId)) {
-      await ctx.db.delete(args.tournamentId);
+      await ctx.db.delete("tournaments", args.tournamentId);
     } else {
       await ctx.scheduler.runAfter(
         0,
@@ -785,7 +789,7 @@ export const deleteTournament = mutation({
 export const continueDeleteTournament = internalMutation({
   args: { tournamentId: v.id("tournaments") },
   handler: async (ctx, args) => {
-    if (!(await ctx.db.get(args.tournamentId))) {
+    if (!(await ctx.db.get("tournaments", args.tournamentId))) {
       return null;
     }
     // A webhook can create new work between deletion batches. Leave the
@@ -801,7 +805,7 @@ export const continueDeleteTournament = internalMutation({
       );
       return null;
     }
-    await ctx.db.delete(args.tournamentId);
+    await ctx.db.delete("tournaments", args.tournamentId);
     return null;
   },
 });
@@ -822,7 +826,7 @@ export const archiveEntries = internalMutation({
   args: { tournamentId: v.id("tournaments") },
   returns: v.null(),
   handler: async (ctx, { tournamentId }) => {
-    const tournament = await ctx.db.get(tournamentId);
+    const tournament = await ctx.db.get("tournaments", tournamentId);
     if (
       tournament?.lifecycle !== "completed" &&
       tournament?.lifecycle !== "cancelled"
@@ -838,7 +842,7 @@ export const archiveEntries = internalMutation({
       .take(batchSize);
     for (const entry of entries) {
       if (entry.intakeChecked) await eraseAnswers(ctx, entry._id);
-      await ctx.db.patch(entry._id, {
+      await ctx.db.patch("tournamentRegistrations", entry._id, {
         tournamentEnded: true,
         intakeChecked: undefined,
         staffFilingToken: undefined,

@@ -61,7 +61,7 @@ async function existing(
 ): Promise<Linked> {
   let row =
     "auditEventId" in input
-      ? await ctx.db.get(input.auditEventId)
+      ? await ctx.db.get("tournamentAuditEvents", input.auditEventId)
       : await ctx.db
           .query("tournamentAuditEvents")
           .withIndex("by_event_revisionId", (q) =>
@@ -122,8 +122,8 @@ async function existing(
   }
   if (event.type !== "match_forfeited" && event.type !== "match_no_show")
     throw mismatch();
-  const revision = await ctx.db.get(event.revisionId);
-  const match = await ctx.db.get(event.matchId);
+  const revision = await ctx.db.get("matchResultRevisions", event.revisionId);
+  const match = await ctx.db.get("tournamentMatches", event.matchId);
   const kind = event.type === "match_forfeited" ? "forfeit" : "no_show";
   if (
     !match ||
@@ -181,7 +181,7 @@ export async function resolvePenalty(
         : decision,
   });
   if (decision.kind === "dq") {
-    const audit = await ctx.db.get(saved.auditEventId);
+    const audit = await ctx.db.get("tournamentAuditEvents", saved.auditEventId);
     if (
       audit?.event.type !== "player_disqualified" ||
       (context && context.matchId !== audit.event.matchId)

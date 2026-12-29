@@ -54,8 +54,11 @@ export const getMyCurrentMatch = query({
       tournament._id,
     );
     const match =
-      view.kind === "match" ? await ctx.db.get(view.match._id) : null;
-    const round = match && (await ctx.db.get(match.tournamentRoundId));
+      view.kind === "match"
+        ? await ctx.db.get("tournamentMatches", view.match._id)
+        : null;
+    const round =
+      match && (await ctx.db.get("tournamentRounds", match.tournamentRoundId));
     // A first-time opt-in must observe an already-started clock silently.
     if (!configured && !limits && !round?.clockStarted) return view;
     const plan = match && schedule(tournament, match);

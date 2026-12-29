@@ -447,7 +447,7 @@ async function seedMirroredRegistrations(
   }>,
 ) {
   await t.run(async (ctx) => {
-    const tournament = await ctx.db.get(tournamentId);
+    const tournament = await ctx.db.get("tournaments", tournamentId);
     if (!tournament) {
       throw new Error("Tournament not found in test setup");
     }
@@ -607,7 +607,9 @@ test("an older failed refund changes the organizer review on a reused seat", asy
     }),
   ).rejects.toThrow("changed");
   expect(await refunds()).toHaveLength(1);
-  expect(await t.run((ctx) => ctx.db.get(registrationId))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("tournamentRegistrations", registrationId)),
+  ).toMatchObject({
     entryStatus: "confirmed",
   });
   await organizerDrop(staff, registrationId);
@@ -629,7 +631,9 @@ test("a payment dispute invalidates the organizer's refund confirmation", async 
   await expect(
     staff.mutation(api.tournaments.registrations.dropRegistration, paid),
   ).rejects.toThrow("changed");
-  expect(await t.run((ctx) => ctx.db.get(registrationId))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("tournamentRegistrations", registrationId)),
+  ).toMatchObject({
     entryStatus: "confirmed",
     paymentStatus: "disputed",
   });

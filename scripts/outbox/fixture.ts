@@ -94,14 +94,22 @@ export const report = internalQuery({
   },
 });
 
-export const batches = internalQuery({
+export const jobs = internalQuery({
   args: {},
-  returns: v.array(v.number()),
+  returns: v.object({
+    batches: v.array(v.number()),
+    unfinished: v.array(v.string()),
+  }),
   handler: async (ctx) => {
     const jobs = await ctx.db.system.query("_scheduled_functions").take(4096);
     if (jobs.length === 4096) throw Error("Truncated jobs");
-    return jobs
-      .filter((j) => j.name.endsWith(":dispatchPush"))
-      .map((j) => j.args[0].leases.length);
+    return {
+      batches: jobs
+        .filter((j) => j.name.endsWith(":dispatchPush"))
+        .map((j) => j.args[0].leases.length),
+      unfinished: jobs
+        .filter((j) => j.state.kind !== "success")
+        .map((j) => j.state.kind + " " + j.name),
+    };
   },
 });

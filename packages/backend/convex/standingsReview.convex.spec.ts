@@ -396,7 +396,10 @@ test("reviewed standings read name stamps without subscribing to the whole roste
   await f.release(f.first);
   const ranges = () =>
     f.t.run(async (ctx) => {
-      const tournament = (await ctx.db.get(f.args.tournamentId))!;
+      const tournament = (await ctx.db.get(
+        "tournaments",
+        f.args.tournamentId,
+      ))!;
       const query = vi.spyOn(ctx.db, "query");
       try {
         const standings = await releasedStandings(ctx, tournament);
@@ -464,7 +467,8 @@ test("rewind skips held rounds and preserves approved values with current names 
   await f.next();
   expect(await f.rewind()).toBe(third);
   expect(
-    (await f.t.run((ctx) => ctx.db.get(third)))?.standingsRelease,
+    (await f.t.run((ctx) => ctx.db.get("tournamentRounds", third)))
+      ?.standingsRelease,
   ).toBeUndefined();
   await checkFirst();
   const promoted = (await f.preview(second))!;

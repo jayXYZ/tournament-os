@@ -61,7 +61,7 @@ export async function requirePhase(
   ctx: QueryCtx,
   phaseId: Id<"tournamentPhases">,
 ) {
-  const phase = await ctx.db.get(phaseId);
+  const phase = await ctx.db.get("tournamentPhases", phaseId);
   if (!phase) {
     throw new Error("Tournament phase not found");
   }
@@ -254,7 +254,7 @@ export async function previousTournamentRound(
   );
   // A phase's phaseCurrentRound is its final round once the phase completes.
   return previousPhase?.phaseCurrentRound
-    ? await ctx.db.get(previousPhase.phaseCurrentRound)
+    ? await ctx.db.get("tournamentRounds", previousPhase.phaseCurrentRound)
     : null;
 }
 
@@ -326,11 +326,15 @@ export type TournamentPhaseWriteInput = TournamentPhaseInput & {
 // re-stamp one.
 async function clearPlayerMeetingSnapshot(
   ctx: MutationCtx,
-  phaseId: Id<"tournamentPhases">,
+  phase: Doc<"tournamentPhases">,
 ) {
-  for (const seat of await meetingSeats(ctx, phaseId)) {
-    await ctx.db.delete(seat._id);
+  for (const seat of await meetingSeats(ctx, phase._id)) {
+    await ctx.db.delete("playerMeetingSeats", seat._id);
   }
+  // Phases are only reshaped before play, so this was the opening meeting.
+  await ctx.db.patch("tournaments", phase.tournamentId, {
+    meetingTable: undefined,
+  });
 }
 
 // The one writer of the tournamentPhases document shape. Reconciles the
@@ -374,9 +378,9 @@ export async function writePhases(
       continue;
     }
     if (existing.playerMeetingStatus !== undefined) {
-      await clearPlayerMeetingSnapshot(ctx, existing._id);
+      await clearPlayerMeetingSnapshot(ctx, existing);
     }
-    await ctx.db.delete(existing._id);
+    await ctx.db.delete("tournamentPhases", existing._id);
   }
 
   const orderedPhaseIds: Id<"tournamentPhases">[] = [];
@@ -394,7 +398,7 @@ export async function writePhases(
         phase.phaseType === SINGLE_ELIMINATION_FORMAT ||
         phase.playerMeeting !== true);
     if (existing && resetMeeting) {
-      await clearPlayerMeetingSnapshot(ctx, existing._id);
+      await clearPlayerMeetingSnapshot(ctx, existing);
     }
 
     const phaseFields = {
@@ -413,7 +417,7 @@ export async function writePhases(
       updatedAt: now,
     };
     if (existing) {
-      await ctx.db.patch(existing._id, phaseFields);
+      await ctx.db.patch("tournamentPhases", existing._id, phaseFields);
       orderedPhaseIds.push(existing._id);
     } else {
       orderedPhaseIds.push(
@@ -462,7 +466,7 @@ export async function startPhase(
   phase: Doc<"tournamentPhases">,
   roundId: Id<"tournamentRounds">,
 ) {
-  await ctx.db.patch(phase._id, {
+  await ctx.db.patch("tournamentPhases", phase._id, {
     phaseStatus: "in_progress",
     phaseCurrentRound: roundId,
     ...(phase.playerMeetingStatus !== undefined
@@ -478,7 +482,7 @@ export async function advancePhaseCurrentRound(
   phaseId: Id<"tournamentPhases">,
   roundId: Id<"tournamentRounds">,
 ) {
-  await ctx.db.patch(phaseId, {
+  await ctx.db.patch("tournamentPhases", phaseId, {
     phaseCurrentRound: roundId,
     updatedAt: Date.now(),
   });
@@ -491,7 +495,7 @@ export async function completePhase(
   ctx: MutationCtx,
   phaseId: Id<"tournamentPhases">,
 ) {
-  await ctx.db.patch(phaseId, {
+  await ctx.db.patch("tournamentPhases", phaseId, {
     phaseStatus: "completed",
     updatedAt: Date.now(),
   });
@@ -504,7 +508,7 @@ export async function cancelPhase(
   ctx: MutationCtx,
   phaseId: Id<"tournamentPhases">,
 ) {
-  await ctx.db.patch(phaseId, {
+  await ctx.db.patch("tournamentPhases", phaseId, {
     phaseStatus: "cancelled",
     updatedAt: Date.now(),
   });
@@ -517,7 +521,7 @@ export async function reopenPhaseAtRound(
   phaseId: Id<"tournamentPhases">,
   roundId: Id<"tournamentRounds">,
 ) {
-  await ctx.db.patch(phaseId, {
+  await ctx.db.patch("tournamentPhases", phaseId, {
     phaseStatus: "in_progress",
     phaseCurrentRound: roundId,
     updatedAt: Date.now(),
@@ -539,7 +543,7 @@ export async function unwindPhaseStart(
   ctx: MutationCtx,
   phase: Doc<"tournamentPhases">,
 ) {
-  await ctx.db.patch(phase._id, {
+  await ctx.db.patch("tournamentPhases", phase._id, {
     phaseStatus: "upcoming",
     phaseCurrentRound: undefined,
     ...(phase.playerMeetingStatus === "completed"
@@ -556,7 +560,7 @@ export async function openPlayerMeeting(
   ctx: MutationCtx,
   phaseId: Id<"tournamentPhases">,
 ) {
-  await ctx.db.patch(phaseId, {
+  await ctx.db.patch("tournamentPhases", phaseId, {
     playerMeetingStatus: "in_progress",
     updatedAt: Date.now(),
   });
@@ -577,7 +581,7 @@ export async function resolvePhaseTotalRounds(
     }
     const phaseTotalRounds = Math.ceil(Math.log2(activePlayerCount));
     if (phase.phaseTotalRounds !== phaseTotalRounds) {
-      await ctx.db.patch(phase._id, {
+      await ctx.db.patch("tournamentPhases", phase._id, {
         phaseTotalRounds,
         updatedAt: Date.now(),
       });
@@ -595,7 +599,7 @@ export async function resolvePhaseTotalRounds(
     defaultSwissRoundCount(activePlayerCount),
   );
   if (phase.phaseTotalRounds !== phaseTotalRounds) {
-    await ctx.db.patch(phase._id, {
+    await ctx.db.patch("tournamentPhases", phase._id, {
       phaseTotalRounds,
       updatedAt: Date.now(),
     });

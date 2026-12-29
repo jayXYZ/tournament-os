@@ -165,7 +165,7 @@ test("only the holder can share, revoke and erase, and only current owners can s
       search: "Player",
     }),
     await t.run((ctx) => ctx.db.query("tournamentAuditEvents").take(20)),
-    await t.run((ctx) => ctx.db.get(registrationId)),
+    await t.run((ctx) => ctx.db.get("tournamentRegistrations", registrationId)),
   ];
   expect(JSON.stringify(results)).not.toMatch(/SYN-0042|eligible"|answerId/);
   await rawSeed(
@@ -178,7 +178,9 @@ test("only the holder can share, revoke and erase, and only current owners can s
           q.eq("organizationId", tournament.organizationId),
         )
         .first();
-      await ctx.db.patch(member!._id, { role: "staff" });
+      await ctx.db.patch("organizationMemberships", member!._id, {
+        role: "staff",
+      });
     },
   );
   expect(await owner.query(privacy.shared, target)).toBeNull();
@@ -358,7 +360,8 @@ test("a copy takes policy only and terminal events hide answers before archive c
     refundDeadline: null,
   });
   expect(
-    (await t.run((ctx) => ctx.db.get(copy.tournamentId)))?.registrationFields,
+    (await t.run((ctx) => ctx.db.get("tournaments", copy.tournamentId)))
+      ?.registrationFields,
   ).toEqual(required);
   expect(
     await t.run((ctx) => ctx.db.query("registrationAnswers").take(10)),
@@ -745,7 +748,9 @@ test.each([false, true])(
     ).toBe(true);
     const registrationId = imported[0].registrationId;
     const target = { registrationId };
-    const seat = await t.run((ctx) => ctx.db.get(registrationId));
+    const seat = await t.run((ctx) =>
+      ctx.db.get("tournamentRegistrations", registrationId),
+    );
     expect(seat?.entryFeeExempt).toBe(true);
     expect(seat?.lateEntry?.roundIds.length).toBe(late ? 1 : undefined);
     expect(await owner.query(privacy.shared, target)).toBeNull();
@@ -802,7 +807,9 @@ test.each([false, true])(
       decklistDeadline: null,
       refundDeadline: null,
     });
-    const draft = await t.run((ctx) => ctx.db.get(copy.tournamentId));
+    const draft = await t.run((ctx) =>
+      ctx.db.get("tournaments", copy.tournamentId),
+    );
     expect(draft).toMatchObject({
       registrationFields: required,
       confirmedRegistrationCount: 0,
@@ -975,7 +982,9 @@ test("Claim links an existing filing only, preserves revocation and cannot reviv
   );
   expect(await records()).toEqual([]);
   await cancelRegistrationAsPlayer(player, event.tournamentId);
-  const released = await t.run((ctx) => ctx.db.get(registrationId));
+  const released = await t.run((ctx) =>
+    ctx.db.get("tournamentRegistrations", registrationId),
+  );
   expect(released?.claimedGuestSeat).toBeUndefined();
   expect(released?.intakeChecked).toBeUndefined();
   expect(released?.factVersion).toBe(2);
@@ -1300,7 +1309,9 @@ test("approved standings keep ranks private until release while CSV claims, name
       answers,
     }),
   ).rejects.toThrow("does not collect");
-  expect(await t.run((ctx) => ctx.db.get(lateId))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("tournamentRegistrations", lateId)),
+  ).toMatchObject({
     intakeChecked: true,
     claimedGuestSeat: true,
     factVersion: 3,
@@ -1519,7 +1530,7 @@ test("Swiss rewind skips an unapproved round and keeps CSV filings through defer
       const lateProfile = await t.run(async (ctx) =>
         profileStanding(
           ctx,
-          (await ctx.db.get(event.tournamentId))!,
+          (await ctx.db.get("tournaments", event.tournamentId))!,
           lateTarget.registrationId,
         ),
       );

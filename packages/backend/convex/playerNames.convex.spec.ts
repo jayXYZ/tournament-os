@@ -73,8 +73,14 @@ test.each(["before", "after"])(
     await viewer.mutation(api.users.upsertMe, {});
     const me = await viewer.query(api.users.me, {});
     const seat = await t.run(async (ctx) => {
-      const row = (await ctx.db.get(registrationId))!;
-      return { ...row, holder: await ctx.db.get(row.participantId) };
+      const row = (await ctx.db.get(
+        "tournamentRegistrations",
+        registrationId,
+      ))!;
+      return {
+        ...row,
+        holder: await ctx.db.get("participants", row.participantId),
+      };
     });
     expect(seat).toMatchObject({
       playerName: "Nightfall",
@@ -235,7 +241,9 @@ test("pairings and standings show the listed name while organizers also see the 
     expectedToken: preview!.token,
   });
   expect(download?.rows?.map((r) => r.player)).toContain(label + " #1");
-  const tournament = await t.run((ctx) => ctx.db.get(tournamentId));
+  const tournament = await t.run((ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  );
   const standings = () =>
     t.query(publicResults.getPublicStandings, {
       publicCode: tournament!.publicCode,

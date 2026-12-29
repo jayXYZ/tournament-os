@@ -55,7 +55,7 @@ async function writeTimer(
 ) {
   // Patching undefined removes the field (clearTimer). Even an adjustment
   // invalidates a pending reset or round completion that would erase it.
-  await ctx.db.patch(tournament._id, {
+  await ctx.db.patch("tournaments", tournament._id, {
     roundTimer,
     progressionRevision: (tournament.progressionRevision ?? 0) + 1,
     updatedAt: now,
@@ -96,7 +96,7 @@ export async function setRoundDuration(
   if (durationMs === tournament.roundDurationMs) {
     return tournament._id;
   }
-  await ctx.db.patch(tournament._id, {
+  await ctx.db.patch("tournaments", tournament._id, {
     roundDurationMs: durationMs,
     progressionRevision: (tournament.progressionRevision ?? 0) + 1,
     updatedAt: Date.now(),
@@ -157,7 +157,7 @@ export async function startTimer(
     now,
   );
   if (!round.clockStarted) {
-    await ctx.db.patch(round._id, { clockStarted: true });
+    await ctx.db.patch("tournamentRounds", round._id, { clockStarted: true });
     await recordFact(ctx, tournament._id, {
       kind: "round_started",
       roundId: round._id,
@@ -177,7 +177,7 @@ async function resetOvertimeCredits(
 ) {
   for (const match of await roundMatches(ctx, round._id)) {
     if (match.timeExtension && match.timeExtension.overtimeCreditMs !== 0) {
-      await ctx.db.patch(match._id, {
+      await ctx.db.patch("tournamentMatches", match._id, {
         timeExtension: { ...match.timeExtension, overtimeCreditMs: 0 },
         updatedAt: now,
       });
@@ -332,7 +332,7 @@ export async function setMatchTimeExtension(
     return match._id;
   }
   const now = Date.now();
-  await ctx.db.patch(match._id, {
+  await ctx.db.patch("tournamentMatches", match._id, {
     timeExtension: {
       extensionMs,
       // Anchored at the first grant only: an edit changes the amount, not
@@ -375,7 +375,7 @@ export async function clearMatchTimeExtension(
   if (!previous) {
     return match._id;
   }
-  await ctx.db.patch(match._id, {
+  await ctx.db.patch("tournamentMatches", match._id, {
     timeExtension: undefined,
     timeExtensionRevision: timeExtensionRevision(match) + 1,
     updatedAt: Date.now(),

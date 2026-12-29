@@ -175,12 +175,12 @@ class ParticipationCountDelta {
     ) {
       return;
     }
-    const tournament = await ctx.db.get(tournamentId);
+    const tournament = await ctx.db.get("tournaments", tournamentId);
     if (!tournament) {
       throw new Error("Tournament not found");
     }
     const current = tournament.participationCounts ?? ZERO_PARTICIPATION_COUNTS;
-    await ctx.db.patch(tournamentId, {
+    await ctx.db.patch("tournaments", tournamentId, {
       participationCounts: {
         dropped: Math.max(0, current.dropped + delta.dropped),
         eliminated: Math.max(0, current.eliminated + delta.eliminated),
@@ -242,7 +242,7 @@ async function patchRegistrationRow(
     participationStatus !== existing.participationStatus
       ? await recordParticipationChange(ctx, existing, participationStatus)
       : undefined;
-  await ctx.db.patch(registrationId, {
+  await ctx.db.patch("tournamentRegistrations", registrationId, {
     ...fields,
     // A first filing can have no revision. Once erased by withdrawal, even
     // an ordinary competitive entry must reject pre-withdrawal submissions.
@@ -355,7 +355,10 @@ async function syncStatusOntoStandingsRow(
   if (row.participationStatus === participationStatus) {
     return row;
   }
-  await ctx.db.patch(row._id, { participationStatus, updatedAt });
+  await ctx.db.patch("roundStandings", row._id, {
+    participationStatus,
+    updatedAt,
+  });
   return { _id: row._id, participationStatus };
 }
 
@@ -368,7 +371,10 @@ export async function setRegistrationState(
   update: RegistrationStateArgs,
 ) {
   const delta = new ParticipationCountDelta();
-  const registration = await ctx.db.get(registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    registrationId,
+  );
   if (!registration) throw new Error("Registration not found");
   const { participationStatus, updatedAt, tournamentId, crossedConfirmed } =
     await patchRegistrationRow(ctx, registration, update, delta);
@@ -543,7 +549,7 @@ export async function eliminateNonQualifiers(
   // A patch also consumes a database query. Above half capacity, keep
   // the cut's status changes in one bounded snapshot on the source round.
   if (activeNonQualifiers.length > MAX_TOURNAMENT_PLAYERS / 2) {
-    await ctx.db.patch(eliminatedByRoundId, {
+    await ctx.db.patch("tournamentRounds", eliminatedByRoundId, {
       cutEliminations: activeNonQualifiers.map((r) => r._id),
     });
     for (const player of activeNonQualifiers) rows.delete(player._id);

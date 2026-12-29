@@ -178,7 +178,7 @@ export async function auditMatchPlayerRefs(
 ): Promise<AuditPlayerRef[]> {
   return Promise.all(
     players.map(async (seat) => {
-      const entry = await ctx.db.get(seat.playerId);
+      const entry = await ctx.db.get("tournamentRegistrations", seat.playerId);
       const playerName =
         entry?.tournamentId === match.tournamentId
           ? organizerPlayerName(entry, seat.playerName)
