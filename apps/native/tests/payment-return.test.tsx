@@ -1435,3 +1435,31 @@ test("offers no retry outside an on-demand event's day", () => {
     expect(text()).not.toContain("Retry payment");
   }
 });
+
+test("a retry says when the card is charged, as the event stands now", async () => {
+  const today = { opensAt: 0, closesAt: Number.MAX_SAFE_INTEGER };
+  for (const [onDemandDay, terms] of [
+    [today, "held now and charged when play starts"],
+    [undefined, "Your card is charged when you pay."],
+    [today, "held now and charged when play starts"],
+  ] as const) {
+    mock.query.mockReturnValue({
+      tournamentId: "event",
+      name: "Cup",
+      confirmed: false,
+      onDemandDay,
+      order: {
+        status: "requires_payment",
+        orderId: "order",
+        totalCents: 2194,
+      },
+    });
+    render();
+    expect(text()).toContain(terms);
+    mock.start.mockResolvedValueOnce({ kind: "registered" });
+    await act(async () => click("Retry payment"));
+    expect(mock.start.mock.lastCall![0].expectedHoldDay).toBe(
+      onDemandDay?.closesAt ?? null,
+    );
+  }
+});

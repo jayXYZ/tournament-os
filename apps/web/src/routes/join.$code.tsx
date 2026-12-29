@@ -47,7 +47,10 @@ function RouteComponent() {
       <Navigate
         to="/tournaments/$tournamentId"
         params={{ tournamentId: resolution.publicCode }}
-        search={{ invite: resolution.inviteCode }}
+        search={{
+          invite: resolution.inviteCode,
+          join: resolution.provisional && code,
+        }}
         state={{ joinCode: resolution.inviteCode ?? resolution.publicCode }}
         replace
       />

@@ -134,7 +134,7 @@ test("a full on-demand event opens the next one with the same invite", () => {
     },
   });
   expect(document.body.textContent).toContain(
-    "Friday Modern #2 is open: 1 of 8 registered.",
+    "Friday Modern #2 is next: 1 of 8 registered.",
   );
   expect(button?.textContent).toBe("Go to next event");
   act(() => button?.click());

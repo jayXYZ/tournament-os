@@ -441,7 +441,7 @@ function TournamentDetails({
         {nextEvent && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/50 px-4 py-3 text-sm">
             <p>
-              {nextEvent.name} is open: {nextEvent.registeredCount} of{' '}
+              {nextEvent.name} is next: {nextEvent.registeredCount} of{' '}
               {nextEvent.playerCapacity} registered.
             </p>
             <Button asChild variant="outline">
@@ -583,7 +583,7 @@ function RegistrationPanel({
   // with the badge-gate notice so the two can never disagree for a frame.
   viewer: ViewerAuthGate
 }) {
-  const { refreshAuth } = useAppAuth()
+  const { refreshAuth, userId } = useAppAuth()
   // Held at `undefined` until Convex auth settles (see useMyRegistration), so
   // an already-registered player never sees a flash of the register button.
   // The order and refund flag wait the same way.
@@ -727,7 +727,7 @@ function RegistrationPanel({
         setCheckoutPending(false)
         return
       }
-      rememberCheckoutInvite(tournament.publicCode, inviteCode)
+      rememberCheckoutInvite(tournament.publicCode, userId, inviteCode)
       window.location.assign(outcome.url)
     } catch (error) {
       toast.error(mutationErrorMessage(error, 'Could not start checkout.'))

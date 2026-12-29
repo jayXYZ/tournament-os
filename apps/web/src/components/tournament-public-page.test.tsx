@@ -1415,7 +1415,7 @@ describe('RegistrationPanel actions', () => {
     })
     expect(panel()).toEqual(
       expect.arrayContaining([
-        'note: Friday draft #2 is open: 1 of 8 registered.',
+        'note: Friday draft #2 is next: 1 of 8 registered.',
         'link(/tournaments/NEXT22): Go to next event',
       ]),
     )
@@ -1598,11 +1598,21 @@ describe('RegistrationPanel actions', () => {
     // Stripe returns to the public URL, where the tab still has the invite.
     const seen: Array<string | undefined> = []
     function Returned() {
-      seen.push(useCheckoutInvite(publicCode), useCheckoutInvite('OTHER2'))
+      seen.push(
+        useCheckoutInvite(publicCode, 'player'),
+        useCheckoutInvite('OTHER2', 'player'),
+        useCheckoutInvite(publicCode, 'someone else'),
+        useCheckoutInvite(publicCode, undefined),
+      )
       return null
     }
     act(() => root.render(<Returned />))
-    expect(seen.slice(-2)).toEqual([inviteCode, undefined])
+    expect(seen.slice(-4)).toEqual([
+      inviteCode,
+      undefined,
+      undefined,
+      undefined,
+    ])
   })
 
   test('a Checkout that finds an enrolled seat says there is nothing to pay', async () => {

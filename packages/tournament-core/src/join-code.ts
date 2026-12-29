@@ -22,7 +22,13 @@ export type JoinCodeResolution =
   | { state: "signInToView" }
   // The event the code opens, plus the invite code when it was one, which
   // the event lookup and registerSelf both need on a private event.
-  | { state: "resolved"; publicCode: string; inviteCode?: string };
+  // `provisional` for a signed-out viewer whom signing in may send elsewhere.
+  | {
+      state: "resolved";
+      publicCode: string;
+      inviteCode?: string;
+      provisional?: true;
+    };
 
 // Resolves the code from a /join/<code> link (CONTEXT.md "Join QR") through
 // resolveJoinCode. A public code for a private event resolves only for
@@ -62,5 +68,10 @@ export function useJoinCode(
     }
   }
   const { publicCode, inviteCode } = resolved;
-  return { state: "resolved", publicCode, inviteCode };
+  return {
+    state: "resolved",
+    publicCode,
+    inviteCode,
+    ...(resolved.provisional && gate === "signedOut" && { provisional: true }),
+  };
 }

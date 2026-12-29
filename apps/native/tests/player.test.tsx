@@ -1520,7 +1520,7 @@ test("a seated player can go on to the next event of a run", async () => {
   });
   render();
   expect(document.body.textContent).toContain(
-    "Friday draft #3 is open: 1 of 8 registered.",
+    "Friday draft #3 is next: 1 of 8 registered.",
   );
   await tap("Go to next event");
   expect(mocks.push).toHaveBeenCalledWith({

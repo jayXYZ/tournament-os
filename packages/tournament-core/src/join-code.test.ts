@@ -108,6 +108,8 @@ describe("useJoinCode", () => {
       expect(run({ gate, resolved })).toEqual({
         state: "resolved",
         publicCode: "NEXT22",
+        // Signing in may open the original instead.
+        ...(gate === "signedOut" && { provisional: true }),
       });
   });
 

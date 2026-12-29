@@ -271,6 +271,12 @@ function Order({ code, subject }: { code: string; subject: string }) {
           {event.repeatDropFeesKept && (
             <Text style={styles.text}>{repeatCancellationWarning}</Text>
           )}
+          {/* The event may have changed since the player first paid. */}
+          <Text style={styles.text}>
+            {event.onDemandDay
+              ? "Your card is held now and charged when play starts. Cancel on the web before then and you won’t be charged."
+              : "Your card is charged when you pay."}
+          </Text>
           <Button
             label={`Retry payment · ${formatCents(order.totalCents)}`}
             busy={checkout.busy}

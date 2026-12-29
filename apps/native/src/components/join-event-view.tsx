@@ -237,7 +237,7 @@ export function NextEvent({
   return (
     <View style={styles.card}>
       <Text style={styles.detailValue}>
-        {next.name} is open: {next.registeredCount} of {next.playerCapacity}{" "}
+        {next.name} is next: {next.registeredCount} of {next.playerCapacity}{" "}
         registered.
       </Text>
       <Button
