@@ -6,7 +6,7 @@ import {
   useRouteContext,
 } from '@tanstack/react-router'
 import { ClerkProvider, useAuth } from '@clerk/tanstack-react-start'
-import { shadcn } from '@clerk/themes'
+import { shadcn } from '@clerk/ui/themes'
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
 import { createServerFn } from '@tanstack/react-start'
 import * as React from 'react'
@@ -128,8 +128,10 @@ function RootComponent() {
 
   return (
     // The shadcn theme reads this app's CSS tokens, so Clerk's widgets follow
-    // the light/dark toggle along with everything else.
-    <ClerkProvider appearance={{ theme: shadcn }}>
+    // the light/dark toggle along with everything else. @clerk/ui ignores the
+    // theme's own cssLayerName, and unlayered Clerk styles would override the
+    // Tailwind utilities the theme relies on, so the layer is named here too.
+    <ClerkProvider appearance={{ theme: shadcn, cssLayerName: 'components' }}>
       <ConvexClerkAuthProvider client={context.convexClient} useAuth={useAuth}>
         {/* The app's sign-in runs here, once Convex verifies the viewer, so
             every signed-in page — player pages included — starts with the

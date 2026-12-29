@@ -2,6 +2,7 @@
 
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { ClerkOfflineError } from '@clerk/tanstack-react-start/errors'
 import {
   ConvexClerkAuthProvider,
   TOKEN_VALIDATION_GRACE_MS,
@@ -255,6 +256,25 @@ test('a retried handshake that stays unverified gets a full grace of its own', (
   expect(verdict(false)).toContain(CHECKING)
   expect(advance(TOKEN_VALIDATION_GRACE_MS - 1)).toContain(CHECKING)
   expect(advance(1)).toContain(UNVERIFIED)
+})
+
+// Clerk throws rather than answering null when the browser is offline. The
+// adapter turns that into "no token", so Convex settles on a verdict and the
+// page offers recovery instead of an unhandled rejection.
+test('an offline token fetch reads as no token, and "Try again" fetches a new one', async () => {
+  getToken.mockRejectedValueOnce(new ClerkOfflineError('offline'))
+  clerk('signedIn')
+  render()
+  const fetchToken = () =>
+    vi.mocked(client.setAuth).mock.lastCall![0]({ forceRefreshToken: true })
+
+  await expect(fetchToken()).resolves.toBeNull()
+  verdict(false)
+  expect(advance(TOKEN_VALIDATION_GRACE_MS)).toContain(UNVERIFIED)
+
+  click('Try again')
+  await expect(fetchToken()).resolves.toBe('jwt')
+  expect(verdict(true)).toBe('order outcome')
 })
 
 test('"Sign out" ends the Clerk session, after which sign-in is offered', () => {

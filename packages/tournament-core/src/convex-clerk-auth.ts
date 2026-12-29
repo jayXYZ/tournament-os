@@ -122,7 +122,9 @@ export function useRestartConvexAuth(): () => void {
 // stamps session tokens with aud "convex"; otherwise the `convex` JWT
 // template is used. A thrown getToken reads as "no token" (null), which the
 // client reports as unauthenticated rather than as an error — the same
-// signal as a refused token, hence the gate's `unverified` wording.
+// signal as a refused token, hence the gate's `unverified` wording. That
+// includes Clerk's ClerkOfflineError, thrown once its own retries (about 15
+// seconds) give up on a disconnected browser.
 function convexAuthHook(useAuth: ClerkUseAuth, attempt: number) {
   return function useAuthForConvex() {
     const auth = useAuth();
