@@ -1209,6 +1209,100 @@ describe("an event that keeps running", () => {
     expect((await anonymously())?.provisional).toBe(true);
   });
 
+  // Check-in holds the full first event for player 2, so the second opens.
+  // Then player 1 leaves, and both have room.
+  async function reopenFirst({
+    t,
+    owner,
+    event,
+    join,
+    settle,
+  }: Pick<
+    Awaited<ReturnType<typeof setup>>,
+    "t" | "owner" | "event" | "join" | "settle"
+  >) {
+    await owner.mutation(registrations.setCheckInEnabled, {
+      ...event,
+      enabled: true,
+    });
+    await join(1);
+    await t.withIdentity(playerIdentity(2)).mutation(api.users.upsertMe, {});
+    await owner.mutation(registrations.enrollPlayer, {
+      ...event,
+      email: playerIdentity(2).email,
+    });
+    await settle();
+    await t
+      .withIdentity(playerIdentity(1))
+      .mutation(registrations.cancelMyRegistration, event);
+    await settle();
+  }
+
+  test("the shared link finds a seat in a later event once the first reopens", async () => {
+    const { t, owner, event, join, run, settle } = await setup({
+      playerCapacity: 2,
+      repeat: true,
+    });
+    const code = await owner.mutation(invites.createInviteLink, event);
+    await reopenFirst({ t, owner, event, join, settle });
+    const [first, second] = await run();
+    const next = { tournamentId: second._id };
+    const player = t.withIdentity(playerIdentity(3));
+    await player.mutation(registrations.registerSelf, next);
+    const guest = t.withIdentity(playerIdentity(4));
+    await guest.mutation(api.users.upsertMe, {});
+    await owner.mutation(registrations.enrollPlayer, {
+      ...next,
+      email: playerIdentity(4).email,
+    });
+    await settle();
+    const opens = async (client: { query: typeof t.query }) =>
+      (await client.query(invites.resolveJoinCode, { code }))?.publicCode;
+    expect(await opens(player)).toBe(second.publicCode);
+    expect(await opens(guest)).toBe(second.publicCode);
+    for (const n of [2, 5])
+      expect(await opens(t.withIdentity(playerIdentity(n)))).toBe(
+        first.publicCode,
+      );
+    // The first event's own code still opens it for them.
+    expect(
+      await player.query(invites.resolveJoinCode, { code: first.publicCode }),
+    ).toEqual({ publicCode: first.publicCode });
+  });
+
+  test("an event moved to a later day gives way to the one open today", async () => {
+    const { t, owner, event, join, run, settle } = await setup({
+      playerCapacity: 2,
+      repeat: true,
+    });
+    const code = await owner.mutation(invites.createInviteLink, event);
+    await reopenFirst({ t, owner, event, join, settle });
+    const [first, second] = await run();
+    const newcomer = t.withIdentity(playerIdentity(5));
+    const opens = async (joinCode: string) =>
+      (await newcomer.query(invites.resolveJoinCode, { code: joinCode }))
+        ?.publicCode;
+    const leadsTo = async (publicCode: string) =>
+      (await t.query(lifecycle.getPublicTournament, { publicCode }))?.nextEvent
+        ?.publicCode;
+    // Both are open today, so the oldest fills first.
+    expect(await opens(code)).toBe(first.publicCode);
+    expect(await leadsTo(first.publicCode)).toBeUndefined();
+
+    const tomorrow = Date.now() + 24 * 60 * 60 * 1000;
+    for (const onDemand of [true, false]) {
+      await owner.mutation(lifecycle.updateTournamentSetup, {
+        ...event,
+        onDemand,
+        startDate: tomorrow,
+      });
+      expect(await opens(code)).toBe(second.publicCode);
+      expect(await opens(first.publicCode)).toBe(first.publicCode);
+      expect(await leadsTo(first.publicCode)).toBe(second.publicCode);
+      expect(await leadsTo(second.publicCode)).toBeUndefined();
+    }
+  });
+
   test("a later event that takes a start time gets its own link", async () => {
     const { t, owner, event, join, run } = await setup({
       playerCapacity: 2,

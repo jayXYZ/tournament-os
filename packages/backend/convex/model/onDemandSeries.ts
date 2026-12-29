@@ -42,14 +42,15 @@ export function takesPlayers(event: Tournament) {
   );
 }
 
-// The run's event a player should join now that this one takes no more, or
-// null when this one still does or the caller may not open the other.
+// The run's event a player should join instead of this one: it takes no more,
+// or its own day comes after the other's. Null when there is none, or the
+// caller may not open it.
 export async function onDemandSuccessor(
   ctx: QueryCtx,
   event: Tournament,
   inviteCode: string | undefined,
 ): Promise<Tournament | null> {
-  if (!event.onDemandSeries || takesPlayers(event)) return null;
+  if (!event.onDemandSeries) return null;
   const registering = await ctx.db
     .query("tournaments")
     .withIndex("by_onDemandSeries_and_lifecycle", (q) =>
@@ -58,13 +59,18 @@ export async function onDemandSuccessor(
         .eq("lifecycle", "registration"),
     )
     .take(MAX_REGISTERING);
-  // The oldest open event fills first.
-  const next = registering.find(
-    (other) => other.onDemand !== undefined && takesPlayers(other),
-  );
+  // The earliest day comes first, then the oldest open event fills first.
+  const [next] = registering
+    .filter((other) => other.onDemand !== undefined && takesPlayers(other))
+    .sort((a, b) => (a.onDemand?.opensAt ?? 0) - (b.onDemand?.opensAt ?? 0));
   if (!next?.onDemand) return null;
-  // One rewound today still leads on. One given another date does not.
   const { opensAt, closesAt } = next.onDemand;
+  if (
+    takesPlayers(event) &&
+    (event.onDemand?.opensAt ?? event.startDate) <= closesAt
+  )
+    return null;
+  // One rewound today still leads on. One given another date does not.
   if (
     leftOnDemandRun(event) &&
     (event.startDate < opensAt || event.startDate > closesAt)

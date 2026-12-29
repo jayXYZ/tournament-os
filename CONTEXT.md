@@ -367,8 +367,8 @@ kills every previously shared copy but never unseats a player it admitted.
 It is purely an entry grant: it never overrides an entry decision (a
 rejected player stays rejected), capacity, or lifecycle gates, and it opens
 nothing before publication. The events of an On-demand run share one link,
-which opens the event now registering, or the one in play where the player
-already has a seat. Rotating or disabling it from any of them covers them all.
+which opens the event registering on the earliest day, or the one where the
+player already has a seat. Rotating or disabling it from any of them covers them all.
 A later event that takes a start time leaves that link and needs its own, which
 ends if the event goes back to on demand.
 _Avoid_: invite code (as a distinct concept — the code is the link's
@@ -711,6 +711,8 @@ before then. A full event left past its day ends if it loses a seat, and can't
 be started short. An automatic waitlist promotes players only on the day, and
 its payment offers lapse when the day ends.
 
+Once play starts, the ordinary Late Entry rules apply, after the day as well.
+
 The start obeys the ordinary rules. Unfinished check-in, or an entry Awaiting
 Player Details, holds a full event until the last one is resolved. An event
 with a Player Meeting always leaves the start to the organizer, as does a
@@ -742,8 +744,10 @@ also applies from the open event onward. An event that keeps running cannot
 use Invite Only or an automatic waitlist. Archiving the organization, or
 ending the convention, stops new events.
 
-Once an event in a run takes no more players, its Public Code opens the
-oldest event that still does, and its page links there. A player confirmed in
+Once an event in a run takes no more players, its Public Code opens the next
+one that still does, and its page links there. The earliest day comes first,
+then the oldest event. An event moved to a later day also links to one open
+sooner, though its own code still opens it. A player confirmed in
 the original keeps opening the original, and one still playing in a later event
 opens that. A Ticket Type that includes an event
 in the run includes the events after it too, so its holders enter each one

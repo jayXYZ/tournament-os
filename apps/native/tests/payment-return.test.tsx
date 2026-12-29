@@ -267,7 +267,7 @@ test.each([true, false])(
     mock.code = "PRIVATE123";
     const eventRoute = {
       pathname: "/tournaments/[code]",
-      params: { code: "ABC123" },
+      params: { code: "ABC123", invite: "PRIVATE123" },
     };
     mock.back.mockImplementationOnce((route) => {
       expect(route).toBe("/");
@@ -278,7 +278,11 @@ test.each([true, false])(
       stack.splice(-1, 1, route.pathname);
     });
     mock.push.mockImplementation((route) => {
-      expect(route.params).toEqual({ code: "ABC123" });
+      expect(route.params).toEqual(
+        route.pathname === eventRoute.pathname
+          ? eventRoute.params
+          : { code: "ABC123" },
+      );
       stack.push(route.pathname);
     });
     render(<JoinScreen />);

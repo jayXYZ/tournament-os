@@ -138,7 +138,10 @@ function JoinEvent({
   const openEvent = () => {
     const event = {
       pathname: "/tournaments/[code]",
-      params: { code: publicCode },
+      params: {
+        code: publicCode,
+        ...(inviteCode && { invite: inviteCode }),
+      },
     } as const;
     if (navigation.getState()?.routes.some((route) => route.name === "scan")) {
       router.dismissTo("/");

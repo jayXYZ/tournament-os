@@ -477,6 +477,27 @@ test("undoing the start keeps the charge, and leaving then refunds it", async ()
   expect((await order(orderId)).status).toBe("refunded");
 });
 
+test("a kept-fees warning waits until the event charges at signup again", async () => {
+  const { t, owner, event, pay, settle } = await setup();
+  await pay(1);
+  await pay(2);
+  await settle();
+  await owner.mutation(rounds.rewindLatestRound, event);
+  const player = t.withIdentity(playerIdentity(1));
+  await cancelRegistrationAsPlayer(player, event.tournamentId);
+  await settle();
+  const warned = async () =>
+    (await player.query(api.payments.queries.getMyRefundFlag, event))
+      .repeatDropFeesKept;
+  expect(await warned()).toBe(true);
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    onDemand: true,
+    startDate: Date.now(),
+  });
+  expect(await warned()).toBe(false);
+});
+
 test("held cards pin the event to its day", async () => {
   const { t, owner, event, pay, settle } = await setup();
   await pay(1);

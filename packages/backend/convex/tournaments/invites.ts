@@ -125,11 +125,12 @@ async function joinTarget(
   inviteCode?: string,
 ): Promise<{ publicCode: string; provisional?: true }> {
   const { publicCode } = tournament;
-  // An event with room opens from its own code, whatever else the viewer plays.
+  // An event with room opens from its own Public Code, whatever else the viewer
+  // plays. The shared link belongs to the whole run, so it looks further.
   if (
     !tournament.onDemandSeries ||
     leftOnDemandRun(tournament) ||
-    takesPlayers(tournament)
+    (inviteCode === undefined && takesPlayers(tournament))
   )
     return { publicCode };
   const newcomer =

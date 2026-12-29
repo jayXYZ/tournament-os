@@ -221,8 +221,9 @@ export const getMyEntryPayment = query({
       onDemandDay: onDemandDay(tournament) ?? undefined,
       admissionRevision: registration?.admissionRevision,
       scheduleWarning: details?.convention?.scheduleWarning,
+      // A card hold costs nothing to leave, however often.
       repeatDropFeesKept:
-        payable && registration
+        payable && registration && !onDemandDay(tournament)
           ? await hasPriorPlayerCancelFullRefund(
               ctx,
               { kind: "tournament", event: tournament },
@@ -283,7 +284,8 @@ export const getMyRefundFlag = query({
     const tournament = registration
       ? await ctx.db.get(args.tournamentId)
       : null;
-    if (!registration || !tournament) {
+    // A card hold costs nothing to leave, however often.
+    if (!registration || !tournament || onDemandDay(tournament)) {
       return { repeatDropFeesKept: false };
     }
     return {
