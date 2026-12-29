@@ -1,38 +1,68 @@
+import assert from "node:assert/strict";
+
 // Count what happened to one mutation inside Convex. A client sees a write
 // conflict only when the last internal retry fails, so client results alone
 // cannot show how close a burst came to that limit.
+//
+// Each attempt logs one line under its request ID. Conflicts number from
+// zero, and a socket client's resend keeps the ID and starts again at zero.
+// Reject repeated lines and gaps in that numbering. A lost line directly
+// before a commit leaves no gap, so callers must also compare `exhausted`
+// with the failures or disconnects their clients saw.
 export function tally(entries, identifier) {
   const runs = entries.filter(
     (e) => e.kind === "Completion" && e.identifier === identifier,
   );
-  // Each request logs one line per attempt under a single request ID.
-  const attempts = new Map();
+  const requests = new Map();
+  const seen = new Set();
   const tables = {};
-  let committed = 0,
-    refused = 0,
-    exhausted = 0,
+  let exhausted = 0,
     conflicts = 0;
   for (const run of runs) {
-    attempts.set(run.requestId, (attempts.get(run.requestId) ?? 0) + 1);
-    if (run.occInfo) {
+    const { requestId, executionId, occInfo } = run;
+    if (seen.has(executionId)) throw Error("Function log repeats an attempt");
+    seen.add(executionId);
+    const request = requests.get(requestId) ?? { attempts: 0, next: 0 };
+    requests.set(requestId, request);
+    if (request.state === "committed" || request.state === "refused")
+      throw Error("Function log continues a finished request");
+    request.attempts++;
+    if (occInfo) {
+      if (occInfo.retryCount !== request.next)
+        throw Error("Function log is missing an attempt");
       conflicts++;
-      const table = run.occInfo.tableName ?? "unknown";
+      const table = occInfo.tableName ?? "unknown";
       tables[table] = (tables[table] ?? 0) + 1;
+      request.state = run.willRetry ? "retrying" : "exhausted";
+      request.next = run.willRetry ? request.next + 1 : 0;
       if (!run.willRetry) exhausted++;
-    } else if (run.error) refused++;
-    else committed++;
+    } else request.state = run.error ? "refused" : "committed";
   }
   const byAttempts = {};
-  for (const n of attempts.values()) byAttempts[n] = (byAttempts[n] ?? 0) + 1;
+  const states = { committed: 0, refused: 0, exhausted: 0, retrying: 0 };
+  for (const { attempts, state } of requests.values()) {
+    byAttempts[attempts] = (byAttempts[attempts] ?? 0) + 1;
+    states[state]++;
+  }
   return {
-    requests: attempts.size,
-    committed,
-    refused,
+    requests: requests.size,
+    committed: states.committed,
+    refused: states.refused,
+    // Requests whose last logged attempt was not a final answer.
+    unanswered: states.exhausted,
+    retrying: states.retrying,
+    // Includes exhausted requests that a client then resent.
     exhausted,
     conflicts,
     byAttempts,
     tables,
   };
+}
+
+// The same IDs the same number of times. A bare count or a set would miss a
+// duplicate that hides a missing ID.
+export function sameIds(actual, expected) {
+  assert.deepEqual([...actual].sort(), [...expected].sort());
 }
 
 // Follow the log while a burst runs. The backend keeps a bounded history,

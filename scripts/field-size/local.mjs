@@ -229,14 +229,14 @@ export async function isolated(run, { instrument, captureMail = false } = {}) {
         });
       return http;
     };
-    // A live client on its own WebSocket, like a player's browser or app.
+    // A live client on its own WebSocket, like a player's browser.
     // The caller must close it.
-    const socket = (subject, name = subject) => {
-      const ws = new ConvexClient(url);
+    const socket = (subject, options) => {
+      const ws = new ConvexClient(url, options);
       ws.setAdminAuth(key, {
         issuer,
         subject,
-        name,
+        name: subject,
         email: subject + "@field.invalid",
         emailVerified: true,
       });

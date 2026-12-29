@@ -1,21 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { follow, tally } from "./attempts.mjs";
+import { follow, sameIds, tally } from "./attempts.mjs";
 
 const name = "tournaments/registrations:registerSelf";
+let executions = 0;
 const run = (requestId, extra = {}) => ({
   kind: "Completion",
   identifier: name,
   requestId,
+  executionId: executions++,
   error: null,
   occInfo: null,
   willRetry: false,
   ...extra,
 });
-const conflict = (requestId, willRetry, tableName = "tournaments") =>
+const conflict = (requestId, retryCount, willRetry = true, tableName) =>
   run(requestId, {
     error: "changed while this mutation was being run",
-    occInfo: { tableName },
+    occInfo: { tableName: tableName ?? "tournaments", retryCount },
     willRetry,
   });
 
@@ -23,11 +25,11 @@ test("an absorbed conflict is separate from an exhausted one", () => {
   const result = tally(
     [
       run("first"),
-      conflict("recovered", true),
-      conflict("recovered", true),
+      conflict("recovered", 0),
+      conflict("lost", 0),
+      conflict("recovered", 1),
       run("recovered"),
-      conflict("lost", true),
-      conflict("lost", false),
+      conflict("lost", 1, false),
     ],
     name,
   );
@@ -35,6 +37,8 @@ test("an absorbed conflict is separate from an exhausted one", () => {
     requests: 3,
     committed: 2,
     refused: 0,
+    unanswered: 1,
+    retrying: 0,
     exhausted: 1,
     conflicts: 4,
     byAttempts: { 1: 1, 2: 1, 3: 1 },
@@ -42,12 +46,28 @@ test("an absorbed conflict is separate from an exhausted one", () => {
   });
 });
 
+test("a resent request commits but still counts as exhausted", () => {
+  const result = tally(
+    [
+      conflict("a", 0),
+      conflict("a", 1, false),
+      conflict("a", 0, true, "appCounters"),
+      run("a"),
+    ],
+    name,
+  );
+  assert.equal(result.requests, 1);
+  assert.equal(result.committed, 1);
+  assert.equal(result.unanswered, 0);
+  assert.equal(result.exhausted, 1);
+  assert.deepEqual(result.tables, { tournaments: 2, appCounters: 1 });
+});
+
 test("application refusals are not conflicts and other functions are ignored", () => {
   const result = tally(
     [
       run("full", { error: "Tournament is at capacity" }),
-      conflict("other", true, null),
-      run("other"),
+      conflict("busy", 0),
       { ...run("query"), identifier: "tournaments/rounds:getPairingsBoard" },
       { ...run("progress"), kind: "Progress" },
     ],
@@ -55,8 +75,25 @@ test("application refusals are not conflicts and other functions are ignored", (
   );
   assert.equal(result.requests, 2);
   assert.equal(result.refused, 1);
+  assert.equal(result.retrying, 1);
   assert.equal(result.exhausted, 0);
-  assert.deepEqual(result.tables, { unknown: 1 });
+});
+
+test("repeated and missing attempts are errors", () => {
+  const once = run("a");
+  assert.throws(() => tally([once, once], name), /repeats an attempt/);
+  assert.throws(() => tally([run("a"), run("a")], name), /finished request/);
+  assert.throws(() => tally([conflict("a", 1)], name), /missing an attempt/);
+  assert.throws(
+    () => tally([conflict("a", 0), conflict("a", 2, false)], name),
+    /missing an attempt/,
+  );
+});
+
+test("matching IDs rejects duplicate, missing and unexpected entries", () => {
+  sameIds(["b", "a"], ["a", "b"]);
+  for (const actual of [["a", "a"], ["a"], ["a", "b", "b"], ["a", "b", "c"]])
+    assert.throws(() => sameIds(actual, ["a", "b"]));
 });
 
 // Pages arrive in order, then the endpoint holds the request open.
@@ -71,7 +108,7 @@ function log(pages) {
 
 test("following skips earlier entries and stops once every request is settled", async () => {
   const tail = await follow(
-    log([[run("before")], [conflict("a", true)], [run("a")]]),
+    log([[run("before")], [conflict("a", 0)], [run("a")]]),
   );
   const entries = await tail.finish(
     (seen) => tally(seen, name).committed === 1,

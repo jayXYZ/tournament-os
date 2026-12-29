@@ -3,7 +3,7 @@ import { loadavg } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { api } from "../../packages/backend/convex/_generated/api.js";
-import { follow, tally } from "./attempts.mjs";
+import { follow, sameIds, tally } from "./attempts.mjs";
 import { isolated } from "./local.mjs";
 
 // Registration alone, so a burst can repeat without a whole tournament.
@@ -16,7 +16,8 @@ const { values, positionals } = parseArgs({
     width: { type: "string", default: "8" },
     // Milliseconds between players within a wave. Zero is simultaneous.
     stagger: { type: "string", default: "0" },
-    // Register over WebSockets, as the web and native apps do.
+    // Register over WebSockets, as the web app does. The native app sends
+    // one HTTP request, like the default here, and never resends it.
     socket: { type: "boolean", default: false },
     // Create every account first, as signing in does. Otherwise the burst
     // also allocates each account's profile number from one shared counter.
@@ -71,10 +72,17 @@ async function rehearse({ client, socket, functionLogs, roster, data }, size) {
   if (values.accounts)
     for (const player of players) await player.mutation(api.users.upsertMe, {});
 
-  // The app's client reconnects and resends an unanswered mutation. Give it
+  // This client reconnects and resends an unanswered mutation. Give it
   // the same 30 seconds as an HTTP call before treating it as unanswered.
+  let resent = 0,
+    dropped = 0;
   async function registerOnSocket(name) {
-    const live = socket(name);
+    const live = socket(name, {
+      onServerDisconnectError: (message) => {
+        if (isConflict(message)) resent++;
+        else dropped++;
+      },
+    });
     const expired = new AbortController();
     try {
       return await Promise.race([
@@ -117,8 +125,8 @@ async function rehearse({ client, socket, functionLogs, roster, data }, size) {
   const after = load();
   const attempts = tally(
     await tail.finish((entries) => {
-      const { committed, exhausted } = tally(entries, identifier);
-      return committed === size - failed.length && exhausted >= failed.length;
+      const { requests, retrying } = tally(entries, identifier);
+      return requests >= size && !retrying;
     }),
     identifier,
   );
@@ -135,34 +143,48 @@ async function rehearse({ client, socket, functionLogs, roster, data }, size) {
     p95: at(0.95),
     max: durations.at(-1),
     failed: failed.length,
+    resent,
+    dropped,
     load: before + " to " + after,
   });
   console.log("attempts", attempts);
+  // The clients saw each exhausted conflict as an error or a disconnect.
+  assert.equal(attempts.requests, size);
   assert.equal(attempts.committed, size - failed.length);
+  assert.equal(attempts.unanswered, failed.length);
+  assert.equal(attempts.exhausted, failed.length + resent);
   assert.equal(attempts.refused, 0);
   // A socket client resends after an exhausted conflict, so its player sees
   // no failure. Count it anyway. Recovery below never clears this status.
-  if (failed.length || attempts.exhausted) process.exitCode = 1;
+  if (failed.length || attempts.exhausted || dropped) process.exitCode = 1;
 
-  // Compare the stored roster, the seat counter and the published fact with
-  // the answers the clients received.
-  async function checkRoster(expected) {
+  // Compare the stored roster, the seat counter and the published facts with
+  // the answers the clients received. Facts are history, so a withdrawn
+  // entry keeps its confirmation.
+  async function checkRoster(expected, withdrawn = []) {
     const { field } = await owner.query(rounds.getPairingsBoard, event);
     assert.equal(field.confirmed, expected.length);
     assert.equal(field.active, expected.length);
-    const seated = roster(4096).filter((r) => r.entryStatus === "confirmed");
-    assert.equal(seated.length, expected.length);
-    assert.deepEqual(new Set(seated.map((r) => r._id)), new Set(expected));
+    const rows = roster(4096);
+    const seated = rows.filter((r) => r.entryStatus === "confirmed");
+    sameIds(
+      seated.map((r) => r._id),
+      expected,
+    );
+    sameIds(
+      rows.map((r) => r._id),
+      [...expected, ...withdrawn],
+    );
     assert.equal(
       new Set(seated.map((r) => r.participantId)).size,
       expected.length,
     );
-    const facts = data("domainEvents", 8192)
-      .map((e) => e.fact)
-      .filter(
-        (f) => f.kind === "confirmed" && expected.includes(f.registrationId),
-      );
-    assert.equal(facts.length, expected.length);
+    sameIds(
+      data("domainEvents", 8192)
+        .filter((e) => e.fact.kind === "confirmed")
+        .map((e) => e.fact.registrationId),
+      [...expected, ...withdrawn],
+    );
   }
   const accepted = ids.filter(Boolean);
   await checkRoster(accepted);
@@ -214,7 +236,7 @@ async function rehearse({ client, socket, functionLogs, roster, data }, size) {
       isConflict(reason) || /at capacity|Already registered/.test(reason),
       String(reason),
     );
-  await checkRoster([...ids.slice(1), won[0].value]);
+  await checkRoster([...ids.slice(1), won[0].value], [ids[0]]);
   console.log("last seat", { requests: 8, won: 1, exhausted });
   console.log("seats verified", size);
 }
