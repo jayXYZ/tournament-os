@@ -654,6 +654,18 @@ describe("the day an on-demand event runs", () => {
     await expect(owner.mutation(rounds.startTournament, event)).rejects.toThrow(
       "before its day",
     );
+    // The organizer's board has its own way in.
+    const board = await owner.query(rounds.getPairingsBoard, event);
+    expect(board?.nextStep).toMatchObject({
+      kind: "startTournament",
+      ready: true,
+    });
+    await expect(
+      owner.mutation(rounds.advance, {
+        ...event,
+        expectedTarget: board!.advanceTarget,
+      }),
+    ).rejects.toThrow("before its day");
     await cancelRegistrationAsPlayer(
       t.withIdentity(playerIdentity(1)),
       tournamentId,
@@ -667,6 +679,95 @@ describe("the day an on-demand event runs", () => {
     await settle();
     expect(await waiting()).toBe("confirmed");
     expect((await read()).lifecycle).toBe("in_progress");
+  });
+
+  test("a queue moves at once when the day comes back to today", async () => {
+    const { t, owner, event, tournamentId, join, settle } = await setup({
+      playerCapacity: 2,
+      startDate: startOf("2027-03-20T12:00Z"),
+    });
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      automaticWaitlist: true,
+    });
+    const [, , third] = await join(1, 2, 3);
+    const move = (startDate: number) =>
+      owner.mutation(lifecycle.updateTournamentSetup, {
+        ...event,
+        onDemand: true,
+        startDate,
+      });
+    await move(startOf("2027-03-08T12:00Z"));
+    await cancelRegistrationAsPlayer(
+      t.withIdentity(playerIdentity(1)),
+      tournamentId,
+    );
+    await settle();
+    await move(Date.now());
+    await settle();
+    expect(await t.run((ctx) => ctx.db.get(third))).toMatchObject({
+      entryStatus: "confirmed",
+    });
+  });
+
+  test("a payment offer keeps the event where the player can pay it", async () => {
+    const { t, owner, event, tournamentId } = await setup({
+      startDate: startOf("2027-03-20T12:00Z"),
+    });
+    await rawSeed(t, "a waitlisted player was offered a seat", (ctx) =>
+      ctx.db.patch(tournamentId, { automaticWaitlist: true, openOffers: 1 }),
+    );
+    await expect(
+      owner.mutation(lifecycle.updateTournamentSetup, {
+        ...event,
+        onDemand: true,
+        startDate: startOf("2027-03-09T12:00Z"),
+      }),
+    ).rejects.toThrow("open payment offers");
+  });
+
+  test("a player meeting can't be seated before the day", async () => {
+    const { t, owner, tournamentId } = await setup({
+      playerMeeting: true,
+      day: "2027-03-09T12:00Z",
+    });
+    const phase = await t.run((ctx) =>
+      ctx.db
+        .query("tournamentPhases")
+        .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+        .first(),
+    );
+    await expect(
+      owner.mutation(api.tournaments.playerMeeting.startPlayerMeeting, {
+        phaseId: phase!._id,
+      }),
+    ).rejects.toThrow("before its day");
+  });
+
+  test("a run opens its next event only once the day begins", async () => {
+    const { t, owner, event, join, read, run, settle } = await setup({
+      playerCapacity: 2,
+      startDate: startOf("2027-03-20T12:00Z"),
+    });
+    await join(1, 2);
+    // Check-in will hold the full event as its day opens.
+    await owner.mutation(registrations.setCheckInEnabled, {
+      ...event,
+      enabled: true,
+    });
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      onDemand: true,
+      onDemandRepeat: true,
+      startDate: startOf("2027-03-08T12:00Z"),
+    });
+    await settle();
+    expect(await run()).toEqual([]);
+    vi.advanceTimersByTime(today.closesAt + 1000 - Date.now());
+    await t.finishInProgressScheduledFunctions();
+    await settle();
+    expect((await read()).lifecycle).toBe("registration");
+    expect(await run()).toHaveLength(2);
   });
 
   test("a filled test event waits for its day, then starts", async () => {
@@ -1003,5 +1104,10 @@ describe("an event that keeps running", () => {
     };
     expect(await covered(0)).toEqual([true, true, true]);
     expect(await covered(1)).toEqual([false, true, true]);
+    // An event that left the convention no longer lends its pass to the run.
+    await rawSeed(t, "detach the included event", (ctx) =>
+      ctx.db.patch(events[1]._id, { conventionId: undefined }),
+    );
+    expect((await covered(1))[2]).toBe(false);
   });
 });

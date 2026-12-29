@@ -106,7 +106,7 @@ export function PaidEventFeeCard({
         throw new Error(copy.invalidFeeMessage)
       }
       const deadline =
-        refundDeadline === '' || draftCents === 0
+        refundDeadline === '' || draftCents === 0 || noRefundDeadline
           ? null
           : refundDeadline === savedDeadline &&
               paidEvent.refundDeadline !== undefined

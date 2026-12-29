@@ -891,10 +891,6 @@ export async function startTournament(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
 ): Promise<Id<"tournamentRounds">> {
-  if (onDemandRegistration(tournament, Date.now()) === "early")
-    throw userError(
-      "This event can't start before its day. Change its day to start sooner.",
-    );
   const { actions } = await analyzeProgression(ctx, tournament);
   return await executeStartTournament(
     ctx,
@@ -949,6 +945,15 @@ export async function closeOnDemandDay(
   await cancelTournament(ctx, { tournament, user: null });
 }
 
+// Every path into play checks this. The board can't: it is a query, so it has
+// no clock.
+function requireDayStarted(tournament: Doc<"tournaments">) {
+  if (onDemandRegistration(tournament, Date.now()) === "early")
+    throw userError(
+      "This event can't start before its day. Change its day to start sooner.",
+    );
+}
+
 // `user` is null when an on-demand event starts itself.
 async function executeStartTournament(
   ctx: MutationCtx,
@@ -958,6 +963,7 @@ async function executeStartTournament(
   }: { tournament: Doc<"tournaments">; user: Doc<"users"> | null },
   step: ProgressionActions["startTournament"],
 ) {
+  requireDayStarted(tournament);
   requireAllowed(step);
   const { phase, registrations } = step;
 
@@ -1861,6 +1867,7 @@ export async function startPlayerMeeting(
     if (tournament.lifecycle !== "registration") {
       throw userError("Tournament must be published before the meeting starts");
     }
+    requireDayStarted(tournament);
     registrations = await activeRegistrations(ctx, tournament._id);
   } else {
     if (tournament.lifecycle !== "in_progress") {

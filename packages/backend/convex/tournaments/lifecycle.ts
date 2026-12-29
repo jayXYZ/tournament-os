@@ -59,7 +59,6 @@ import { userError } from "../model/errors";
 import { phasesInOrder, writePhases } from "../model/phases";
 import {
   requireEntryFeeEditable,
-  expireOpenCheckouts,
   requireNoCardHolds,
   eventPaymentHold,
   requireEventPaymentsSettled,
@@ -467,9 +466,21 @@ export const updateTournamentSetup = mutation({
       ) {
         if (onDemand) requireCompetition(tournament);
         await requireNoCardHolds(ctx, tournament._id);
-        await expireOpenCheckouts(ctx, tournament._id);
+        if (tournament.openOffers)
+          throw userError(
+            "Waitlisted players have open payment offers. Try again once they pay or their offers expire.",
+          );
+        if (tournament.entryFeeCents)
+          await ctx.scheduler.runAfter(
+            0,
+            internal.payments.checkout.expireStaleCheckouts,
+            { tournamentId: tournament._id },
+          );
         patch.onDemand = onDemand;
-        if (!onDemand) patch.onDemandRepeat = undefined;
+        if (!onDemand) {
+          patch.onDemandRepeat = undefined;
+          await requestPromotion(ctx, tournament);
+        }
         if (onDemand && tournament.lifecycle === "registration")
           await scheduleOnDemandDay(ctx, tournament._id, onDemand);
       }

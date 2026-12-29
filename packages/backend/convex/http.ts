@@ -65,12 +65,11 @@ http.route({
             ? session.payment_intent
             : (session.payment_intent?.id ?? null);
         if (holds) {
-          const hold = stripePaymentIntentId
+          const { state, chargeId } = stripePaymentIntentId
             ? await gateway.retrieveHold({
                 paymentIntentId: stripePaymentIntentId,
               })
             : { state: "released" as const, chargeId: null };
-          let { state } = hold;
           const completed = {
             stripeEventId: event.id,
             orderId,
@@ -87,20 +86,10 @@ http.route({
               {
                 ...completed,
                 stripePaymentIntentId,
-                stripeChargeId: hold.chargeId,
+                stripeChargeId: chargeId,
                 held: state === "held",
               },
             );
-          // Only now can payment_intent.canceled find the order, so one that
-          // arrived earlier was missed. Asking again catches it.
-          if (state === "held" && stripePaymentIntentId)
-            ({ state } = await gateway.retrieveHold({
-              paymentIntentId: stripePaymentIntentId,
-            }));
-          if (state === "released" && stripePaymentIntentId)
-            await ctx.runMutation(internal.payments.holds.recordLapse, {
-              paymentIntentId: stripePaymentIntentId,
-            });
           break;
         }
         // The one Stripe read fulfillment needs: the charge that will anchor
@@ -163,7 +152,7 @@ http.route({
         if (intent.capture_method === "manual") {
           await ctx.runMutation(
             internal.payments.webhooks.handlePaymentIntentCanceled,
-            { stripeEventId: event.id, stripePaymentIntentId: intent.id },
+            { stripePaymentIntentId: intent.id },
           );
         }
         break;

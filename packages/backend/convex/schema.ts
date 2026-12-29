@@ -473,6 +473,9 @@ export default defineSchema({
     hold: v.optional(
       v.union(v.literal("requested"), v.literal("held"), v.literal("settled")),
     ),
+    // The end of the on-demand day its latest checkout was for, unset when that
+    // checkout charges at once. A checkout for another day no longer counts.
+    holdDay: v.optional(v.number()),
     // source_transaction for the payout transfer (phase E).
     stripeChargeId: v.optional(v.string()),
     // Reporting only. Settlement always uses the original amountBreakdown.

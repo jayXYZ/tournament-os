@@ -724,7 +724,8 @@ Ticket Type's admission window overlaps the event's day.
 A paid On-demand Event takes a **Card Hold** at signup and charges it when
 play starts. It has no refund deadline: anyone who leaves before the start
 pays nothing. The day cannot change while cards are on hold. Changing the day,
-or switching to or from on demand, closes checkouts already open.
+or switching to or from on demand, closes checkouts already open, and has to
+wait while a waitlisted player holds a payment offer.
 
 An On-demand Event can **keep running**, which is the default in the create
 form. When it fills, or an organizer starts it early, the next event opens for

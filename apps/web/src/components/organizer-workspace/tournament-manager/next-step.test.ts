@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { describeNextStep } from './next-step'
+import { describeNextStep, untilOnDemandDay } from './next-step'
 import type { PairingsBoard } from './pairings-board'
 
 // Only the slice of the board describeNextStep reads: the step, the
@@ -132,4 +132,24 @@ test('the action and confirmation say when ending a round posts standings', () =
     actionLabel: 'End round',
     reviewLabel: 'Complete round',
   })
+})
+
+test('the start waits for an on-demand event’s day', () => {
+  const opensAt = Date.parse('2027-03-06T05:00Z')
+  const base = board({ kind: 'startTournament', ready: true, reason: null })
+  const waiting = {
+    ...base,
+    tournament: {
+      ...base.tournament,
+      lifecycle: 'registration' as const,
+      timeZone: 'America/New_York',
+      onDemand: { opensAt, closesAt: opensAt + 86_400_000 - 1 },
+    },
+  }
+  expect(untilOnDemandDay(waiting, opensAt - 1).nextStep).toMatchObject({
+    ready: false,
+    reason: 'Can’t start before Sat, Mar 6',
+  })
+  expect(untilOnDemandDay(waiting, opensAt)).toBe(waiting)
+  expect(untilOnDemandDay(base, 0)).toBe(base)
 })

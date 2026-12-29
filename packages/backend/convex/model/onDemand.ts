@@ -73,27 +73,25 @@ export function requireOnDemandOpen(tournament: Doc<"tournaments">) {
     throw userError("This event's day is over, so registration is closed.");
 }
 
-// Scheduled once an event on this day can take players: test players may
-// already fill it when the day opens, and an unfilled event ends with the day.
-// Each job checks the event's current day, so moving it only adds jobs.
+// Scheduled once an event on this day can take players. As the day opens (now,
+// if it already has), a field filled by test players or before the event was on
+// demand starts, a full one opens its successor, and a waitlist moves. An
+// unfilled event ends with the day. Each job checks the event's current day,
+// so moving it only adds jobs.
 export async function scheduleOnDemandDay(
   ctx: MutationCtx,
   tournamentId: Id<"tournaments">,
   day: OnDemandDay,
 ) {
-  if (day.opensAt > Date.now()) {
-    await ctx.scheduler.runAt(
-      day.opensAt,
-      internal.tournaments.lifecycle.startOnDemand,
-      { tournamentId },
-    );
-    // A queue kept from before the event was on demand also waits for its day.
-    await ctx.scheduler.runAt(
-      day.opensAt,
-      internal.tournaments.registrations.advanceWaitlist,
-      { tournamentId },
-    );
-  }
+  const { lifecycle, registrations } = internal.tournaments;
+  for (const job of [
+    lifecycle.startOnDemand,
+    lifecycle.openNextOnDemand,
+    registrations.advanceWaitlist,
+  ])
+    await ctx.scheduler.runAt(Math.max(day.opensAt, Date.now()), job, {
+      tournamentId,
+    });
   await ctx.scheduler.runAt(
     day.closesAt + 1,
     internal.tournaments.lifecycle.closeOnDemandDay,

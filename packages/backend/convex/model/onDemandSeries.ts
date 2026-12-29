@@ -26,7 +26,7 @@ const venueFields = storedDoc("tournaments").pick(
 
 // Several events of a run can be registering at once: full ones check-in still
 // holds, and one a cancellation reopened.
-const MAX_REGISTERING = 50;
+const MAX_REGISTERING = 200;
 
 function takesPlayers(event: Tournament) {
   return (
@@ -70,7 +70,8 @@ export async function openNext(
   if (
     !source?.onDemandRepeat ||
     !source.onDemand ||
-    // The run is for one day. Nothing opens once it is over.
+    // The run is for one day. Nothing opens before it or once it is over.
+    source.onDemand.opensAt > Date.now() ||
     source.onDemand.closesAt < Date.now() ||
     source.pendingCleanup !== undefined ||
     !(

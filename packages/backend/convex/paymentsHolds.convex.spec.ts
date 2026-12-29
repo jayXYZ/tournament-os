@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { createEntryOrder, patchOrder } from "./model/payments";
 import {
   cancelRegistrationAsPlayer,
   organizerDrop,
@@ -23,8 +24,9 @@ const stripe = vi.hoisted(() => ({
   intents: {} as Record<string, "held" | "captured" | "released">,
   refunds: [] as string[],
   expired: [] as string[],
-  // Runs once, right after the next time the app reads a hold.
-  afterRead: undefined as (() => void) | undefined,
+  // Run once, during the next call that reads a hold or opens a checkout.
+  duringRead: undefined as (() => Promise<unknown>) | undefined,
+  duringCheckout: undefined as (() => Promise<unknown>) | undefined,
   // Calls to fail before Stripe answers again.
   outage: 0,
 }));
@@ -52,20 +54,31 @@ vi.mock("./stripe/client", () => {
   };
   return {
     getStripeGateway: () => ({
-      createCheckoutSession: (args: { orderId: string; hold: boolean }) => {
+      createCheckoutSession: async (args: {
+        orderId: string;
+        hold: boolean;
+      }) => {
+        const during = stripe.duringCheckout;
+        stripe.duringCheckout = undefined;
+        await during?.();
         stripe.sessions.push(args);
         const sessionId = `cs_${stripe.sessions.length}`;
-        return Promise.resolve({ sessionId, url: `https://pay/${sessionId}` });
+        return { sessionId, url: `https://pay/${sessionId}` };
       },
       expireCheckoutSession: ({ sessionId }: { sessionId: string }) => {
         stripe.expired.push(sessionId);
         return Promise.resolve();
       },
-      retrieveHold: ({ paymentIntentId }: { paymentIntentId: string }) => {
+      retrieveHold: async ({
+        paymentIntentId,
+      }: {
+        paymentIntentId: string;
+      }) => {
         const state = stripe.intents[paymentIntentId];
-        stripe.afterRead?.();
-        stripe.afterRead = undefined;
-        return Promise.resolve({ state, chargeId: `ch_${paymentIntentId}` });
+        const during = stripe.duringRead;
+        stripe.duringRead = undefined;
+        await during?.();
+        return { state, chargeId: `ch_${paymentIntentId}` };
       },
       captureHold: async (args: { paymentIntentId: string }) =>
         await settle("captured")(args),
@@ -92,7 +105,8 @@ beforeEach(() => {
   stripe.intents = {};
   stripe.refunds = [];
   stripe.expired = [];
-  stripe.afterRead = undefined;
+  stripe.duringRead = undefined;
+  stripe.duringCheckout = undefined;
   stripe.outage = 0;
 });
 afterEach(() => {
@@ -550,7 +564,7 @@ test("a dispute that beats the capture's answer still marks the order", async ()
 });
 
 test("a hold cancelled before its checkout is recorded takes no seat", async () => {
-  const { checkout, deliver, order, read, settle } = await setup();
+  const { checkout, deliver, order, pay, read, settle } = await setup();
   const gone = await checkout(1);
   await gone.complete("released");
   expect(await order(gone.orderId)).toMatchObject({
@@ -560,22 +574,26 @@ test("a hold cancelled before its checkout is recorded takes no seat", async () 
   // The player can simply try again.
   const again = await checkout(1);
   expect(again.orderId).not.toBe(gone.orderId);
-  // This one is cancelled between reading it and recording it.
-  stripe.afterRead = () => {
+  // Stripe reports this one cancelled after it was read and before it is
+  // recorded. It would fill the event.
+  await pay(2);
+  stripe.duringRead = async () => {
     stripe.intents[again.paymentIntent] = "released";
+    await deliver("payment_intent.canceled", {
+      id: again.paymentIntent,
+      capture_method: "manual",
+    });
   };
   await again.complete();
-  await deliver("payment_intent.canceled", {
-    id: "pi_unrelated",
-    capture_method: "manual",
-  });
   await settle();
   expect(await order(again.orderId)).toMatchObject({
-    status: "expired",
-    hold: "settled",
+    status: "failed",
     entryStatus: "cancelled",
   });
-  expect((await read()).confirmedRegistrationCount).toBe(0);
+  expect(await read()).toMatchObject({
+    lifecycle: "registration",
+    confirmedRegistrationCount: 1,
+  });
 });
 
 test("a hold that lapses as the event is cancelled reads canceled", async () => {
@@ -590,4 +608,84 @@ test("a hold that lapses as the event is cancelled reads canceled", async () => 
     status: "canceled",
     hold: "settled",
   });
+});
+
+test("a checkout belongs to the day it was opened for", async () => {
+  const { owner, event, checkout, order, settle } = await setup();
+  const open = await checkout(1);
+  // Player two's session is still being created when the event moves.
+  stripe.duringCheckout = () =>
+    owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      startDate: dayEnd + 1,
+    });
+  await expect(checkout(2)).rejects.toThrow("try again");
+  await settle();
+  expect(stripe.expired.sort()).toEqual(["cs_1", "cs_2"]);
+  // Even if the first finishes on the new day, it takes no seat.
+  vi.setSystemTime(dayEnd + 60_000);
+  await open.complete();
+  await settle();
+  expect(await order(open.orderId)).toMatchObject({
+    status: "canceled",
+    hold: "settled",
+    entryStatus: "cancelled",
+  });
+  expect(stripe.intents[open.paymentIntent]).toBe("released");
+});
+
+test("every open checkout closes when the event changes, and newer ones stay", async () => {
+  const { t, owner, event, checkout, settle } = await setup({
+    onDemand: false,
+  });
+  const { orderId } = await checkout(1);
+  await rawSeed(t, "more open checkouts than one batch", async (ctx) => {
+    const first = (await ctx.db.get(orderId))!;
+    const seed = async (patch: Parameters<typeof patchOrder>[2]) =>
+      patchOrder(
+        ctx,
+        await createEntryOrder(ctx, {
+          owner: {
+            kind: "tournament",
+            event: (await ctx.db.get(event.tournamentId))!,
+          },
+          registration: (await ctx.db.get(
+            first.registrationId as Id<"tournamentRegistrations">,
+          ))!,
+          purpose: "registration",
+        }),
+        { status: "awaiting_payment", ...patch },
+      );
+    for (let n = 2; n <= 150; n++)
+      await seed({ stripeCheckoutSessionId: `cs_old_${n}` });
+    await seed({ stripeCheckoutSessionId: "cs_new", holdDay: dayEnd - 1 });
+  });
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    onDemand: true,
+    startDate: Date.now(),
+  });
+  await settle();
+  expect(new Set(stripe.expired).size).toBe(150);
+  expect(stripe.expired).not.toContain("cs_new");
+});
+
+test("a replaced hold takes no seat once the event has a set start", async () => {
+  const { owner, event, checkout, order, settle } = await setup();
+  const { orderId, paymentIntent, complete } = await checkout(1);
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    onDemand: false,
+    startDate: dayEnd + 1,
+  });
+  // The player retries on the new terms while the first session completes.
+  stripe.duringCheckout = complete;
+  await expect(checkout(1)).rejects.toThrow("try again");
+  await settle();
+  expect(await order(orderId)).toMatchObject({
+    status: "canceled",
+    hold: "settled",
+    entryStatus: "cancelled",
+  });
+  expect(stripe.intents[paymentIntent]).toBe("released");
 });

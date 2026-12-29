@@ -1,4 +1,9 @@
 import {
+  formatOnDemandDay,
+  onDemandDay,
+  onDemandRegistration,
+} from '@paper-pairings/shared/event-start'
+import {
   DEFAULT_ROUND_DURATION_MS,
   formatTimer,
 } from '@paper-pairings/shared/timer-utils'
@@ -227,4 +232,29 @@ export function describeCurrentRound(board: PairingsBoard) {
     return position.replace('round', 'Round')
   }
   return `${phaseName}, ${position}`
+}
+
+// The board has no clock, so it can call the start ready before an on-demand
+// event's day. The server refuses it, and this says so first.
+export function untilOnDemandDay(
+  board: PairingsBoard,
+  now: number,
+): PairingsBoard {
+  const { nextStep, tournament } = board
+  const day = onDemandDay(tournament)
+  if (
+    !day ||
+    onDemandRegistration(tournament, now) !== 'early' ||
+    (nextStep.kind !== 'startTournament' &&
+      nextStep.kind !== 'startPlayerMeeting')
+  )
+    return board
+  return {
+    ...board,
+    nextStep: {
+      ...nextStep,
+      ready: false,
+      reason: `Can’t start before ${formatOnDemandDay(day, tournament.timeZone, 'short')}`,
+    },
+  }
 }

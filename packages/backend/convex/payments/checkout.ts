@@ -27,6 +27,7 @@ import {
 import { userError } from "../model/errors";
 import { onDemandDay } from "@paper-pairings/shared/event-start";
 import { requireOnDemandOpen } from "../model/onDemand";
+import { ownerOrdersQuery } from "../model/paidEventOwner";
 import { inviteCodeGrantsAccess } from "../model/invites";
 import { ensureParticipantForUser } from "../model/participants";
 import { setRegistrationState } from "../model/participation";
@@ -315,11 +316,11 @@ export const beginEntryCheckout = internalMutation({
 
     // Read at each attempt: an order can wait unpaid while the event switches
     // to or from on demand.
-    const hold = onDemandDay(tournament) !== null;
+    const holdDay = onDemandDay(tournament)?.closesAt;
     const { checkoutAttempt, existingSessionId } = await bumpCheckoutAttempt(
       ctx,
       order,
-      hold,
+      holdDay,
     );
 
     return {
@@ -329,7 +330,7 @@ export const beginEntryCheckout = internalMutation({
       transferGroup: orderTransferGroup(order._id),
       totalCents: order.amountBreakdown.totalCents,
       productName: `${tournament.name} — entry`,
-      hold,
+      hold: holdDay !== undefined,
       tournamentPublicCode: tournament.publicCode,
       // A previous session to expire before minting the replacement, so two
       // live sessions can never both pay for one order.
@@ -362,14 +363,15 @@ export const beginEntryCheckout = internalMutation({
 async function bumpCheckoutAttempt(
   ctx: MutationCtx,
   order: Doc<"paymentOrders">,
-  hold = false,
+  holdDay?: number,
 ) {
   const checkoutAttempt = (order.checkoutAttempt ?? 0) + 1;
   const existingSessionId =
     order.stripeCheckoutSessionId ?? order.supersededSessionId ?? null;
   await patchOrder(ctx, order, {
     checkoutAttempt,
-    hold: hold ? "requested" : undefined,
+    hold: holdDay === undefined ? undefined : "requested",
+    holdDay,
     stripeCheckoutSessionId: undefined,
     supersededSessionId: existingSessionId ?? undefined,
     ...(order.status === "awaiting_payment"
@@ -502,9 +504,9 @@ export const attachCheckoutSession = internalMutation({
       return false;
     }
     const t = order.tournamentId && (await ctx.db.get(order.tournamentId));
-    // The event switched to or from on demand since this attempt began.
-    if (t && (order.hold === "requested") !== (onDemandDay(t) !== null))
-      return false;
+    // The event changed day, or switched to or from on demand, since this
+    // attempt began.
+    if (t && order.holdDay !== onDemandDay(t)?.closesAt) return false;
     if (order.offerExpiresAt && order.tournamentId) {
       if (
         !t ||
@@ -541,6 +543,42 @@ export const expireAbandonedSession = internalAction({
     } catch {
       // Already completed or expired — the webhook owns either outcome.
     }
+    return null;
+  },
+});
+
+// Closes the checkouts open when an event moved to another day, or to or from
+// on demand. Expiring the session settles the order (payments/webhooks.ts), and
+// the player starts again on the new terms. A held card that completes first
+// takes no seat. Checkouts opened since the change already carry its day.
+export const expireStaleCheckouts = internalMutation({
+  args: {
+    tournamentId: v.id("tournaments"),
+    cursor: v.optional(v.union(v.string(), v.null())),
+  },
+  returns: v.null(),
+  handler: async (ctx, { tournamentId, cursor }) => {
+    const tournament = await ctx.db.get(tournamentId);
+    if (!tournament) return null;
+    const day = onDemandDay(tournament)?.closesAt;
+    const { page, isDone, continueCursor } = await ownerOrdersQuery(
+      ctx,
+      { kind: "tournament", tournamentId },
+      "awaiting_payment",
+    ).paginate({ numItems: 64, cursor: cursor ?? null });
+    for (const { holdDay, stripeCheckoutSessionId: sessionId } of page)
+      if (sessionId && holdDay !== day)
+        await ctx.scheduler.runAfter(
+          0,
+          internal.payments.checkout.expireAbandonedSession,
+          { sessionId },
+        );
+    if (!isDone)
+      await ctx.scheduler.runAfter(
+        0,
+        internal.payments.checkout.expireStaleCheckouts,
+        { tournamentId, cursor: continueCursor },
+      );
     return null;
   },
 });

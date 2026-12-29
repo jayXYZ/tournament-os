@@ -563,12 +563,11 @@ async function ticketTypeCompsChildEvent(
   if (included.includes(tournament._id)) return true;
   const series = tournament.onDemandSeries;
   if (!series) return false;
-  // The run is named after its first event.
-  if (included.includes(series)) return true;
   const events = await Promise.all(included.map((id) => ctx.db.get(id)));
   return events.some(
     (event) =>
       event?.onDemandSeries === series &&
+      event.conventionId === tournament.conventionId &&
       event._creationTime < tournament._creationTime,
   );
 }

@@ -13,7 +13,7 @@ import {
 import { isOpenOrderStatus, patchOrder } from "../model/payments";
 import { internal } from "../_generated/api";
 import { onDemandDay } from "@paper-pairings/shared/event-start";
-import { lapseHold, releaseHold, scheduleSettlement } from "./holds";
+import { recordRelease, releaseHold, scheduleSettlement } from "./holds";
 import { excludeOrderFromPayout } from "./payouts";
 import { queueRefund } from "./refunds";
 
@@ -24,6 +24,13 @@ import { queueRefund } from "./refunds";
 // processed-event table makes redeliveries exact no-ops, and status guards
 // make out-of-order or superseded events harmless.
 
+async function delivered(ctx: MutationCtx, stripeEventId: string) {
+  return await ctx.db
+    .query("stripeWebhookEvents")
+    .withIndex("by_stripeEventId", (q) => q.eq("stripeEventId", stripeEventId))
+    .unique();
+}
+
 // True (and records the event) when this event id has not been processed
 // yet; false when a redelivery should no-op.
 async function recordFirstDelivery(
@@ -31,11 +38,7 @@ async function recordFirstDelivery(
   stripeEventId: string,
   type: string,
 ) {
-  const existing = await ctx.db
-    .query("stripeWebhookEvents")
-    .withIndex("by_stripeEventId", (q) => q.eq("stripeEventId", stripeEventId))
-    .unique();
-  if (existing) {
+  if (await delivered(ctx, stripeEventId)) {
     return false;
   }
   await ctx.db.insert("stripeWebhookEvents", {
@@ -150,6 +153,14 @@ export const handleCheckoutCompleted = internalMutation({
   },
   handler: async (ctx, args) => {
     if (
+      args.held &&
+      args.stripePaymentIntentId &&
+      (await delivered(ctx, args.stripePaymentIntentId))
+    ) {
+      await closeLostHold(ctx, args);
+      return null;
+    }
+    if (
       !(await recordFirstDelivery(
         ctx,
         args.stripeEventId,
@@ -229,13 +240,14 @@ export const handleCheckoutCompleted = internalMutation({
     // made whole here instead of overfilling the field (a badge's ticket
     // type selling out counts the same as the whole convention).
     //
-    // A card held for an event that no longer waits to start takes no seat:
-    // the player was told they would only be charged if it filled.
-    const waiting =
-      owner.kind === "tournament" && onDemandDay(owner.event) !== null;
+    // A card held for an event that has since moved to another day, or no longer
+    // waits to start, takes no seat: the player agreed to be charged only if it
+    // filled that day.
+    const day = owner.kind === "tournament" ? onDemandDay(owner.event) : null;
+    const heldForNow = day !== null && day.closesAt === order.holdDay;
     if (
       !lateSuccess &&
-      (!args.held || waiting) &&
+      (!args.held || heldForNow) &&
       (order.offerExpiresAt === undefined ||
         (order.offerExpiresAt > now &&
           owner.kind === "tournament" &&
@@ -278,24 +290,50 @@ export const handleCheckoutCompleted = internalMutation({
 // A held card came free without this app asking: the hold lapsed, or someone
 // cancelled it in Stripe. Also confirms the app's own releases.
 export const handlePaymentIntentCanceled = internalMutation({
-  args: { stripeEventId: v.string(), stripePaymentIntentId: v.string() },
+  args: { stripePaymentIntentId: v.string() },
   handler: async (ctx, args) => {
+    // Recorded under the PaymentIntent, which is cancelled only once, so a
+    // checkout completing after this knows its card is already free.
     if (
       !(await recordFirstDelivery(
         ctx,
-        args.stripeEventId,
+        args.stripePaymentIntentId,
         "payment_intent.canceled",
       ))
     ) {
       return null;
     }
-    await lapseHold(ctx, args.stripePaymentIntentId);
+    const order = await ctx.db
+      .query("paymentOrders")
+      .withIndex("by_stripePaymentIntentId", (q) =>
+        q.eq("stripePaymentIntentId", args.stripePaymentIntentId),
+      )
+      .unique();
+    if (order?.hold === "held") await recordRelease(ctx, order);
     return null;
   },
 });
 
 // The session completed, but the card it held is already free. No other event
 // will close it.
+async function closeLostHold(
+  ctx: MutationCtx,
+  {
+    stripeEventId,
+    orderId,
+    sessionId,
+  }: { stripeEventId: string; orderId: string; sessionId: string },
+) {
+  await closeUnpaidSession(ctx, {
+    stripeEventId,
+    orderId,
+    sessionId,
+    eventType: "checkout.session.completed",
+    closedStatus: "failed",
+    auditType: "payment_failed",
+  });
+}
+
 export const handleCheckoutHoldLost = internalMutation({
   args: {
     stripeEventId: v.string(),
@@ -303,12 +341,7 @@ export const handleCheckoutHoldLost = internalMutation({
     sessionId: v.string(),
   },
   handler: async (ctx, args) => {
-    await closeUnpaidSession(ctx, {
-      ...args,
-      eventType: "checkout.session.completed",
-      closedStatus: "failed",
-      auditType: "payment_failed",
-    });
+    await closeLostHold(ctx, args);
     return null;
   },
 });

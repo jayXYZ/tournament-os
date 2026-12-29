@@ -319,13 +319,13 @@ life of a hold. Conventions and events with a start time charge at Checkout.
 - **Taking one.** Each checkout attempt reads whether the event is waiting. If
   so, the order stores `hold: "requested"` and its Checkout Session uses manual
   capture. Changing the event's day, or switching it to or from on demand,
-  expires the sessions already open. The
+  expires the sessions already open, and `holdDay` ties each checkout to its
+  day. The
   completion webhook reads the PaymentIntent. If the card is authorized, the
   order becomes `authorized` and `hold: "held"`, and the player takes the
   seat. A hold that can't take a seat, or that completes once the event no
-  longer waits, is released, never refunded. The webhook reads the
-  PaymentIntent again after recording a hold, so a cancellation that arrived
-  first is not missed.
+  longer waits on that day, is released, never refunded. A cancelled
+  PaymentIntent is remembered, so a completion delivered after it takes no seat.
 - **Settling one.** Each hold is settled from current state: captured when
   the event has started, released when the order no longer stands, and left
   alone while the event waits. A failed Stripe call retries after a minute,
