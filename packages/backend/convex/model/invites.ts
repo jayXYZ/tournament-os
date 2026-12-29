@@ -22,18 +22,19 @@ export function normalizeInviteCode(value: string): string | null {
 
 // The event an invite row hangs on. A repeating on-demand run shares its first
 // event's link, so one shared link or poster keeps working, and rotating or
-// disabling it from any event in the run covers them all.
+// disabling it from any event in the run covers them all. That link looks only
+// for on-demand events, so one that took a start time has its own.
 export function inviteOwner(
-  tournament: Pick<Doc<"tournaments">, "_id" | "onDemandSeries">,
+  tournament: Pick<Doc<"tournaments">, "_id" | "onDemand" | "onDemandSeries">,
 ): Id<"tournaments"> {
-  return tournament.onDemandSeries ?? tournament._id;
+  return (tournament.onDemand && tournament.onDemandSeries) ?? tournament._id;
 }
 
 // At most one invite row exists per owner (the management mutations upsert
 // through this index), so unique() is safe.
 export async function inviteForTournament(
   ctx: QueryCtx,
-  tournament: Pick<Doc<"tournaments">, "_id" | "onDemandSeries">,
+  tournament: Pick<Doc<"tournaments">, "_id" | "onDemand" | "onDemandSeries">,
 ) {
   return await ctx.db
     .query("tournamentInvites")

@@ -43,6 +43,7 @@ import {
 } from "../model/publication";
 import { decklistSettingsPatch } from "../model/decklists";
 import {
+  onDemandFieldComplete,
   onDemandStart,
   onDemandStartInZone,
   requestOnDemandStart,
@@ -56,7 +57,7 @@ import {
 } from "../model/deletion";
 import { setStartingTable as setStartingTableModel } from "../model/fixedTables";
 import { userError } from "../model/errors";
-import { phasesInOrder, writePhases } from "../model/phases";
+import { phasesInOrder, swissPhaseByOrder, writePhases } from "../model/phases";
 import {
   requireEntryFeeEditable,
   requireNoCardHolds,
@@ -821,6 +822,18 @@ export const updateTournamentPhases = mutation({
       args.phases,
       now,
     );
+    // Only its meeting keeps an unfilled event alive past its day, and another
+    // can't begin.
+    if (
+      tournament.lifecycle === "registration" &&
+      onDemandRegistration(tournament, now) === "over" &&
+      !onDemandFieldComplete(tournament) &&
+      (await swissPhaseByOrder(ctx, args.tournamentId, 1))
+        ?.playerMeetingStatus !== "in_progress"
+    )
+      throw userError(
+        "This event's day is over, so its player meeting has to stay. Start or cancel the event.",
+      );
     // A phase can change format or round count without changing its id.
     await ctx.db.patch(args.tournamentId, {
       progressionRevision: (tournament.progressionRevision ?? 0) + 1,

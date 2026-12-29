@@ -27,6 +27,8 @@ const venueFields = storedDoc("tournaments").pick(
 // Several events of a run can be registering at once: full ones check-in still
 // holds, and one a cancellation reopened.
 const MAX_REGISTERING = 200;
+// Far more drafts than one run has at the tables at once.
+const MAX_LIVE = 50;
 
 function takesPlayers(event: Tournament) {
   return (
@@ -57,6 +59,32 @@ export async function onDemandSuccessor(
     (other) => other.onDemand !== undefined && takesPlayers(other),
   );
   return next && (await canViewTournament(ctx, next, inviteCode)) ? next : null;
+}
+
+// The run's events under way or about to be, newest first: where a returning
+// player's seat may be.
+export async function liveInRun(
+  ctx: QueryCtx,
+  event: Tournament,
+): Promise<Tournament[]> {
+  if (!event.onDemandSeries) return [];
+  const live = await Promise.all(
+    (["registration", "in_progress"] as const).map((lifecycle) =>
+      ctx.db
+        .query("tournaments")
+        .withIndex("by_onDemandSeries_and_lifecycle", (q) =>
+          q
+            .eq("onDemandSeries", event.onDemandSeries)
+            .eq("lifecycle", lifecycle),
+        )
+        .order("desc")
+        .take(MAX_LIVE),
+    ),
+  );
+  return live
+    .flat()
+    .filter((other) => other._id !== event._id)
+    .sort((a, b) => b._creationTime - a._creationTime);
 }
 
 // Opens the event after this one. Requests can repeat, so it opens nothing

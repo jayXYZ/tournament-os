@@ -9,7 +9,7 @@ import {
   normalizeInviteCode,
 } from "../model/invites";
 import { currentUserOrNull } from "../model/access";
-import { onDemandSuccessor } from "../model/onDemandSeries";
+import { liveInRun, onDemandSuccessor } from "../model/onDemandSeries";
 import { registrationForUser } from "../model/registrations";
 import { guestJoinAccess } from "../model/roster";
 import {
@@ -120,15 +120,32 @@ async function joinTarget(
 ): Promise<{ publicCode: string; movedOn?: true }> {
   const stay = { publicCode: tournament.publicCode };
   const next = await onDemandSuccessor(ctx, tournament, inviteCode);
-  if (!next) return stay;
+  const movedTo = ({ publicCode }: Doc<"tournaments">) => ({
+    publicCode,
+    movedOn: true as const,
+  });
+  const newcomer = next ? movedTo(next) : stay;
+  if (!tournament.onDemandSeries || !(await ctx.auth.getUserIdentity()))
+    return newcomer;
   const viewer = await currentUserOrNull(ctx);
-  const entry =
-    viewer && (await registrationForUser(ctx, tournament._id, viewer._id));
+  const entryIn = async ({ _id }: Doc<"tournaments">) =>
+    viewer && (await registrationForUser(ctx, _id, viewer._id));
   // A guest entry the sign-in Claim could not merge is theirs to take there.
-  return entry?.entryStatus === "confirmed" ||
-    (await guestJoinAccess(ctx, tournament, viewer)).canClaim
-    ? stay
-    : { publicCode: next.publicCode, movedOn: true };
+  const canClaim = async (event: Doc<"tournaments">) =>
+    (await guestJoinAccess(ctx, event, viewer)).canClaim;
+  if (
+    (await entryIn(tournament))?.entryStatus === "confirmed" ||
+    (await canClaim(tournament))
+  )
+    return stay;
+  for (const event of await liveInRun(ctx, tournament))
+    if (
+      ((await entryIn(event))?.participationStatus === "active" ||
+        (await canClaim(event))) &&
+      (await canViewTournament(ctx, event, inviteCode))
+    )
+      return movedTo(event);
+  return newcomer;
 }
 
 // Creates the tournament's invite link, or rotates it: minting and replacing

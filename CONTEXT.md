@@ -367,8 +367,9 @@ kills every previously shared copy but never unseats a player it admitted.
 It is purely an entry grant: it never overrides an entry decision (a
 rejected player stays rejected), capacity, or lifecycle gates, and it opens
 nothing before publication. The events of an On-demand run share one link,
-which opens the event now registering. Rotating or disabling it from any of
-them covers them all.
+which opens the event now registering, or the one in play where the player
+already has a seat. Rotating or disabling it from any of them covers them all.
+A later event that takes a start time leaves that link and needs its own.
 _Avoid_: invite code (as a distinct concept — the code is the link's
 URL-embedded, human-readable form)
 
@@ -742,7 +743,8 @@ ending the convention, stops new events.
 
 Once an event in a run takes no more players, its Public Code opens the
 oldest event that still does, and its page links there. A player confirmed in
-the original keeps opening the original. A Ticket Type that includes an event
+the original keeps opening the original, and one still playing in a later event
+opens that. A Ticket Type that includes an event
 in the run includes the events after it too, so its holders enter each one
 free. Every event uses the same starting table number. A decklist deadline and
 [visiting staff](docs/event-staff.md) do not carry over. Rewinding round one stops that event repeating but keeps the next one.

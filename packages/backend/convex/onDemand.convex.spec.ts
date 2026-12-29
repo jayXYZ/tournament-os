@@ -699,6 +699,23 @@ describe("the day an on-demand event runs", () => {
     );
     await settle();
     expect((await read()).lifecycle).toBe("registration");
+    // Without its meeting it could neither start nor end.
+    const phases = (playerMeeting: boolean) => ({
+      ...event,
+      phases: [
+        {
+          phaseId: phase!._id,
+          phaseOrder: 1,
+          phaseType: phase!.phaseType,
+          phaseRoundMode: "dynamic" as const,
+          playerMeeting,
+        },
+      ],
+    });
+    await expect(
+      owner.mutation(lifecycle.updateTournamentPhases, phases(false)),
+    ).rejects.toThrow("its player meeting has to stay");
+    await owner.mutation(lifecycle.updateTournamentPhases, phases(true));
     await owner.mutation(rounds.startTournament, event);
     expect((await read()).lifecycle).toBe("in_progress");
   });
@@ -888,6 +905,29 @@ describe("the day an on-demand event runs", () => {
     await t.finishInProgressScheduledFunctions();
     await settle();
     expect((await read()).lifecycle).toBe("in_progress");
+  });
+
+  test("a draft whose day has passed can still be edited", async () => {
+    const { t, owner, event, tournamentId } = await setup({ publish: false });
+    const phase = await t.run((ctx) =>
+      ctx.db
+        .query("tournamentPhases")
+        .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+        .first(),
+    );
+    vi.setSystemTime(today.closesAt + 1);
+    await owner.mutation(lifecycle.updateTournamentPhases, {
+      ...event,
+      phases: [
+        {
+          phaseId: phase!._id,
+          phaseOrder: 1,
+          phaseType: phase!.phaseType,
+          phaseRoundMode: "dynamic",
+          bestOf: 1,
+        },
+      ],
+    });
   });
 
   test("a past day can be neither chosen nor published", async () => {
@@ -1114,6 +1154,73 @@ describe("an event that keeps running", () => {
       code: rotated,
     });
     expect(await late.query(invites.resolveJoinCode, { code })).toBeNull();
+  });
+
+  test("the shared link brings players back to the seat they hold", async () => {
+    const { t, owner, event, join, run, settle } = await setup({
+      playerCapacity: 2,
+      repeat: true,
+    });
+    const code = await owner.mutation(invites.createInviteLink, event);
+    await join(1, 2);
+    const [, second] = await run();
+    await owner.mutation(lifecycle.updateTournamentVisibility, {
+      tournamentId: second._id,
+      visibility: "private",
+    });
+    const next = { tournamentId: second._id };
+    const player = t.withIdentity(playerIdentity(3));
+    await player.mutation(registrations.registerSelf, {
+      ...next,
+      inviteCode: code,
+    });
+    const guest = t.withIdentity(playerIdentity(4));
+    await guest.mutation(api.users.upsertMe, {});
+    await owner.mutation(registrations.enrollPlayer, {
+      ...next,
+      email: playerIdentity(4).email,
+    });
+    await settle();
+    // Full, and held for the guest's details.
+    const [, , third] = await run();
+    const opens = async (client: { query: typeof t.query }) =>
+      (await client.query(invites.resolveJoinCode, { code }))?.publicCode;
+    expect(await opens(player)).toBe(second.publicCode);
+    expect(await opens(guest)).toBe(second.publicCode);
+    expect(await opens(t)).toBe(third.publicCode);
+    expect(await opens(t.withIdentity(playerIdentity(5)))).toBe(
+      third.publicCode,
+    );
+    // Also once the run is over and there is no next event.
+    await owner.mutation(lifecycle.cancelTournament, {
+      tournamentId: third._id,
+    });
+    expect(await opens(player)).toBe(second.publicCode);
+  });
+
+  test("a later event that takes a start time gets its own link", async () => {
+    const { t, owner, event, join, run } = await setup({
+      playerCapacity: 2,
+      repeat: true,
+    });
+    const shared = await owner.mutation(invites.createInviteLink, event);
+    await join(1, 2);
+    const [, second] = await run();
+    const next = { tournamentId: second._id };
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...next,
+      onDemand: false,
+      startDate: Date.parse("2027-03-20T12:00Z"),
+    });
+    expect(await owner.query(invites.getInviteLink, next)).toBeNull();
+    const code = await owner.mutation(invites.createInviteLink, next);
+    expect(await t.query(invites.resolveJoinCode, { code })).toEqual({
+      publicCode: second.publicCode,
+      inviteCode: code,
+    });
+    expect(await owner.query(invites.getInviteLink, event)).toEqual({
+      code: shared,
+    });
   });
 
   test("a queue, personal invitations or a date rule it out", async () => {
