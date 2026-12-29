@@ -106,7 +106,7 @@ not use it where tiebreakers award prizes.
   fixed, as today.
 - Manual table moves and swaps, because moving one table would split a team
   match. A fixed table request still moves the whole match while the round is
-  held and the match has no result or award.
+  held and neither the team match nor any position has a result or award.
 - A pool-building clock. Staff time it outside the app. MTR Appendix B gives
   Team Sealed 20 minutes for deck registration and 60 for construction, plus 15
   on a new set's release weekend.
@@ -202,8 +202,10 @@ there.
 4. Pairing round one locks team names, members and positions. Rewinding round
    one returns to registration and unlocks active teams. A dropped team stays
    intact until it is reinstated. A disqualified team stays locked.
-5. Cancelling an entry before round one removes that player from the team. The
-   team is then short and cannot start until staff fill the position.
+5. Cancelling or rejecting an active entry before round one removes that player
+   from the team. The team is then short and cannot start until staff fill the
+   position. Refuse to cancel one player on a dropped team. Reinstate the team
+   first.
 
 ### Pairing and tables
 
@@ -294,10 +296,10 @@ first. Team awards are bye, concession, forfeit, No-Show, Double Loss and
 disqualification. A concession comes only from a drop. If a team gives up the
 match but stays in the event, staff record a forfeit.
 
-A drop, No-Show or disqualification never overrides a decided team match. If A
-and B have won and C never appears, the team keeps its win and three points. C
-takes a position loss, so the score becomes 2–1. The team drops unless staff
-keep it in.
+A drop, absent player or disqualification never overturns a team match that is
+already decided. If A and B have won and C never appears, the team keeps its
+win and three points. C takes a position loss, so the score becomes 2–1. The
+team drops unless staff keep it in.
 
 ### Drops, absences and disqualification
 
@@ -308,10 +310,10 @@ keep it in.
   in, and a No-Show that drops the team. If the team match is undecided, the
   drop gives it to the opponent as a team No-Show. If both teams have absent
   players and both drop, staff record that in one decision and an undecided
-  match becomes a team Double Loss. If only one team drops, the other wins. The
-  drop settles the match before any position loss counts, and every open
-  position closes without a score. The drop is the default in MTR 2.10 and in
-  the current No-Show form.
+  match becomes a team Double Loss. If only one team drops from an undecided
+  match, the other wins. The drop settles the match before any position loss
+  counts, and every open position closes without a score. The drop is the
+  default in MTR 2.10 and in the current No-Show form.
 - **Disqualification.** All three players leave the standings and lower teams
   move up. An undecided current team match is lost. The private ruling names
   only the player responsible. Teammates get no conduct entry.
@@ -322,7 +324,7 @@ keep it in.
 
 A top-N cut counts teams. Seeds come from final Swiss team standings, and all
 three members advance or miss the cut together. A playoff needs at least two
-teams.
+teams. With only one left, staff complete the event without it, as today.
 
 Leaving works as it does for individuals:
 
@@ -340,8 +342,9 @@ Straight single elimination seeds teams by their fixed random value.
 
 The app's automatic round count is the base-two logarithm of the field, rounded
 up. MTR Appendix E suggests more in some ranges. For 9 to 16 teams it lists
-five Swiss rounds and a top 4 for Sealed, where the app would choose four.
-Organizers should set a fixed count when they follow that table.
+five Swiss rounds and a top 4 for Sealed without a drafted playoff, where the
+app would choose four. Organizers should set a fixed count when they follow
+that table.
 
 ### Corrections and rewind
 
@@ -453,6 +456,7 @@ and native with synthetic players.
       without a team or a missing name. Name what staff must fix.
 - [ ] Refuse to start with one complete team, or to enter a playoff with one.
 - [ ] Cancel one entry before round one. Its team is short and cannot start.
+      After a round-one rewind, refuse to cancel one player on a dropped team.
 - [ ] Refuse a second team for one entry. A Guest Claim keeps the team and
       position.
 - [ ] Lock members and positions when round one is paired. Rewind round one,
@@ -480,6 +484,8 @@ and native with synthetic players.
 - [ ] Refuse a report from a teammate or an unrelated player.
 - [ ] Open a correction to A and a team forfeit, then report B. Refuse both
       saves. Refuse them too if the team drops after a decided match.
+- [ ] Close C through an award, then through round completion. Refuse a time
+      extension or Ghost Match flag, and send no reminder.
 - [ ] Refuse a forfeit or position count on a bye or Walkover.
 - [ ] Refuse a position score while a team award stands. Return to the position
       count, correct it, and the team result follows the positions.
@@ -503,7 +509,8 @@ and native with synthetic players.
       positions close without a score.
 - [ ] Disqualify B. Three players leave the standings, lower teams move up, and
       only B has a conduct entry.
-- [ ] Reinstate the team before a cut. All four status records agree.
+- [ ] Reinstate a dropped team before a cut. All four status records agree.
+      Refuse to reinstate a disqualified team.
 
 **Cut and recovery**
 
