@@ -93,7 +93,8 @@ export function StandingsExport({ board, roundId }: Props) {
           <DialogHeader>
             <DialogTitle>Export standings</DialogTitle>
             <DialogDescription>
-              Includes all ranked players, regardless of search or page.
+              Includes real names for all ranked players who provided them. Keep
+              this file private. Use Print for posted copies.
               {board.tournament.reviewStandings &&
                 ' Only released results are included. Staff printouts may show newer changes.'}
             </DialogDescription>

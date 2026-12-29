@@ -404,16 +404,17 @@ async function moveRegistrationToClaimer(
     )
     .unique();
   if (subject) await ctx.db.patch(subject._id, { participantId: claimer._id });
-  if (!registration.organizerNamed) {
-    await restampRegistrationRow(ctx, registration, stamp, now);
-  } else if (
-    registration.entryStatus === "cancelled" ||
-    registration.entryStatus === "rejected"
-  ) {
-    await restampRegistrationRow(ctx, registration, stamp, now, {
-      organizerNamed: undefined,
-    });
-  }
+  const clearAlias =
+    registration.organizerNamed &&
+    (registration.entryStatus === "cancelled" ||
+      registration.entryStatus === "rejected");
+  await restampRegistrationRow(
+    ctx,
+    registration,
+    stamp,
+    now,
+    clearAlias ? { organizerNamed: undefined } : {},
+  );
 }
 
 // Every registration a participant holds, whatever its status — the claim

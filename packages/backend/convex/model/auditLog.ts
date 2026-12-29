@@ -5,6 +5,7 @@ import type { MutationCtx } from "../_generated/server";
 import { parseMoneyRowEntry, parseMoneyRowOwner } from "./paidEventOwner";
 import {
   type RegistrationNameStamp,
+  organizerPlayerName,
   registrationNameStamp,
   registrationOrganizerLabel,
 } from "./registrations";
@@ -168,12 +169,23 @@ export function auditPlayerRefForStamp(
   return auditPlayerRefOf(registrationId, stamp);
 }
 
-// The player reference for a match-player row, labelled by the playerName
-// stamped on it at pairing time: every entrant in play has one, so no read.
-export function auditMatchPlayerRef(
-  playerRow: Doc<"tournamentMatchPlayers">,
-): AuditPlayerRef {
-  return auditPlayerRefOf(playerRow.playerId, playerRow);
+// Match seats carry public names only. Resolve the private identity once
+// per seat at append time, including for results reported by a player.
+export async function auditMatchPlayerRefs(
+  ctx: MutationCtx,
+  match: Doc<"tournamentMatches">,
+  players: Doc<"tournamentMatchPlayers">[],
+): Promise<AuditPlayerRef[]> {
+  return Promise.all(
+    players.map(async (seat) => {
+      const entry = await ctx.db.get(seat.playerId);
+      const playerName =
+        entry?.tournamentId === match.tournamentId
+          ? organizerPlayerName(entry, seat.playerName)
+          : seat.playerName;
+      return auditPlayerRefOf(seat.playerId, { playerName });
+    }),
+  );
 }
 
 // The payment/refund audit arms shared verbatim by both logs, minus the
@@ -268,7 +280,7 @@ export async function logEventPayoutAudit(
 }
 
 // One side of a match result as captured in the log, on a reference the
-// caller resolved for the row (auditMatchPlayerRef) — once, however many
+// caller resolved for the row (auditMatchPlayerRefs) — once, however many
 // lines the row appears in.
 export function auditResultLine(
   player: AuditPlayerRef,

@@ -5,6 +5,7 @@ import { catalogFor } from "../cardCatalog";
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { decklistExceptionValidator } from "../validators";
+import { organizerPlayerName } from "./nameStamps";
 import { canOpenWorkspace } from "./access";
 import {
   decklistForRegistration,
@@ -136,8 +137,7 @@ export async function getDeckCheck(
         }
         return {
           registrationId: entry._id,
-          // Keep the round snapshot shown on the pairing and time form.
-          playerName: seats[i].playerName,
+          playerName: organizerPlayerName(entry, seats[i].playerName),
           revision: entry.decklistRevision ?? 0,
           exception: entry.decklistException,
           list: list && {

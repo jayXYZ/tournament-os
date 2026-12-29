@@ -250,9 +250,12 @@ setup, with the choice of which one lists them. Setup covers the web and
 native apps after a first sign-in until it is finished, and settings can
 change any of it later. The listed name is the account's name everywhere
 other players look: pairings, standings, rosters and the public profile.
-Organizers see a player listed by username as “username (First Last)” on
-their rosters, decklists and journals. No player-facing surface shows that
-real name, including to visiting staff. Usernames are unique whatever their
+Private organizer views and CSV downloads show the current real name
+first, followed by a distinct listed name, as in “Jane Doe (Nightfall)”.
+For a claimed guest, the event's own name takes the place of the username.
+Journals keep the organizer label at the time of each action. Public
+results, player views, round printouts and visiting
+staff use only the listed name. Usernames are unique whatever their
 capitalization, and a changed one is free for anyone. The apps file a new
 account and run its first Claim when setup is saved, so the provider's name
 is never listed ahead of the player's choice. A change reaches the account's
@@ -675,8 +678,8 @@ unapproved rounds. A replacement needs its own approval in review mode.
 Names are the player-safe name stamps, never an email: a stamp shaped like
 an email address is withheld. Standings carry a player's current name,
 including when an earlier round becomes current again after a Rewind.
-When staff select an older round, they see its stored standings names
-until that round becomes current again.
+Older rounds retain the names recorded at the time for printouts.
+Private organizer views still identify accounts by their current real names.
 An event-local name stays with that entry. Otherwise the name keeps
 following the account after completion or cancellation. The event page’s
 matches keep the name as it stood when the round was paired.
@@ -689,9 +692,9 @@ keeps its approved places and scores. Only the latest completed round
 can be approved again. A later disqualification can therefore leave a
 player in an earlier approved file even after a newer release excludes
 them. Automatic exports and staff printouts always remove disqualified
-players and close the gaps. Each name comes from that round's stored stamp,
-with email-shaped names withheld and the printed event-local number
-appended. A phase export uses the last round of a completed phase.
+players and close the gaps. The private CSV lists real names first where
+available, with email-shaped names withheld and the printed event-local
+number appended. A phase export uses the last round of a completed phase.
 A final export requires completed play and released final standings.
 Rewind invalidates open export previews.
 

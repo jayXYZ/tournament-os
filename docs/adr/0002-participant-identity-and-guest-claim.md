@@ -65,7 +65,8 @@ admission, a usable display name, and account association.
   and contact email, a later Claim does not replace the name with the
   account's profile, and no other event's entry for the person is renamed.
   Guest Participants enrolled by email therefore carry no `displayName` of
-  their own.
+  their own. After a Claim, the private organizer label pairs the account's
+  real name with the event name. The public name stays unchanged.
 
 - **An account always has a name.** `users.name` is required. The identity
   provider asks for a first and last name at sign-up, and `upsertUser` is
@@ -80,7 +81,8 @@ admission, a usable display name, and account association.
   play carries a name for good. The organizer-only email fallbacks the
   in-play readers (pairings, unpaired players, standings, meeting seats, the
   audit log's match-player references) used to make for a nameless row were
-  removed with it: a row's stamped name is the whole answer.
+  removed with it. Private round views resolve the real name from the
+  registration. The shared round rows keep only the player-facing name.
 
 Personal invitations — an emailed invite the player accepts, or a pay-later
 enrollment — are deliberately out of scope; the shareable Invite Link covers

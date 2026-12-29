@@ -131,7 +131,7 @@ test("published lists carry a username and never the real name, which organizers
     registrationId: registrationIds[0],
     now: Date.now(),
   });
-  expect(JSON.stringify(reviewed)).toContain("Nightfall (Jane Doe)");
+  expect(JSON.stringify(reviewed)).toContain("Jane Doe (Nightfall)");
 });
 
 test("held start locks edits, corrections replace what readers see and rewind revokes direct links", async () => {

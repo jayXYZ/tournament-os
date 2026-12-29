@@ -630,3 +630,27 @@ test("a reinstated player outside a no-cut bracket stays dropped until staff rel
     eliminatedInRoundNumber: null,
   });
 });
+
+test("the approval dialog identifies the player privately and releases only the listed name", async () => {
+  const f = await field();
+  const names = {
+    username: "Nightfall",
+    firstName: "Jane",
+    lastName: "Doe",
+    listedAs: "username" as const,
+  };
+  await f.entrant.mutation(api.users.savePlayerNames, names);
+  await f.finish();
+  const review = (await f.preview(f.first))!;
+  expect(review.rows.map((r) => r.name)).toContain("Jane Doe (Nightfall)");
+  await f.entrant.mutation(api.users.savePlayerNames, {
+    ...names,
+    lastName: "Roe",
+  });
+  await expect(f.release(f.first, review.token)).rejects.toThrow(/changed/);
+  await f.release(f.first);
+  for (const result of [await f.standings(), await f.mine()]) {
+    expect(result?.rows.map((r) => r.name)).toContain("Nightfall");
+    expect(JSON.stringify(result)).not.toContain("Jane");
+  }
+});

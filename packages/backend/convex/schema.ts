@@ -847,6 +847,7 @@ export default defineSchema({
     // (see registrationNameStamp in model/registrations.ts).
     playerName: v.optional(v.string()),
     organizerLabel: v.optional(v.string()),
+    accountRealName: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -1188,18 +1189,19 @@ export default defineSchema({
     // Present (true) when an organizer supplied this entry's playerName for
     // this event ("Add guest", "Continue as guest" — model/roster.ts). The
     // name is the event's label for the entrant, not the account's: the
-    // sign-in re-stamp and the Claim leave such a row's stamps alone, and
+    // sign-in re-stamp and the Claim keep the public name, and
     // player-facing surfaces show this name rather than a linked account's
     // profile (publicIdentityForRegistration).
     organizerNamed: v.optional(v.literal(true)),
-    // The organizer label: the same name, followed by the real name of a
-    // player listed by username, or the enrollment email for an entry
+    // The organizer label: real name first, then a distinct listed name
+    // in parentheses, or the enrollment email for an entry
     // enrolled by email that nobody has named yet (an account always has a
     // name). The roster search indexes it and the organizer readers
     // label nameless rows with it. Organizer-only by construction: the
     // registration document is returned to its holder and to organizers
     // only, so this must never be copied onto a row other players read.
     organizerLabel: v.optional(v.string()),
+    accountRealName: v.optional(v.string()),
     // Denormalized from the player's decklist at submission time (see
     // submitDecklist, the shared writer) so the organizer roster
     // shows who has submitted — and which deck — without a per-row decklist

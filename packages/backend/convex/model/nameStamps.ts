@@ -4,79 +4,69 @@ import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { presentText } from "../validators";
 
-// The registration name-stamp module: the two denormalized name fields every
+// The registration name-stamp module: the denormalized name fields every
 // registration row (tournament entry or convention badge) carries, the
 // readiness rule built on them, and the one write that keeps a row's copies
 // in step. Split out of model/registrations.ts because the participant
 // module's Claim stamps the entries it moves, and the registration module
 // reads participants — this module imports neither, so it sits beneath both.
 
-// The two name fields stamped onto a registration row at write time, so list
-// queries skip the user join:
-//
-// - playerName is the PLAYER-SAFE name: the name the account is listed by, or
-//   the name an organizer typed for the entry, and nothing else. It is the copy carried
-//   onward onto standings rows, match players, and meeting seats, which
-//   other players read (the player standings, a seatmate's name), so the
-//   stamp never falls back to a contact address. Public projections also
-//   filter email-shaped text entered as a name. Only an entry enrolled by
-//   email that nobody has named yet stamps nothing here: an account always
-//   has a name (schema users.name).
-// - organizerLabel is the ORGANIZER label: the same name, with the real name
-//   after it when the player is listed by username, or the enrollment
-//   email when there is none, so an organizer can still tell who a nameless
-//   entrant is and the roster search (search_organizerLabel) can still find
-//   them. It
-//   lives only on the registration row, which is returned to its holder and
-//   to organizers and to no one else — never copy it onto a row other
-//   players read, and never return it from a player-facing query. The
-//   organizer-only audit logs stamp the same label at append time
-//   (model/auditLog.ts auditPlayerLabel).
-//
-// Both stamps are kept current: upsertUser and savePlayerNames re-stamp the
-// account's rows when its names change (syncRegistrationNameStamps), and the Claim
-// stamps the entries it hands to an account, so an absent playerName means
-// the entry has no usable name today — not a stale stamp — and the
-// player-facing standings query can treat the stamp as the whole answer
-// without reading through to user documents. The one exception is a row an
-// organizer named for its event (organizerNamed, see the schema): its stamps
-// are the event's label and both re-stamps leave them alone.
+// Only playerName travels to shared match, standings and meeting rows.
+// Keep the account's real name on the entry for private organizer views
+// and duplicate detection. The searchable label may also contain an
+// enrollment email when there is no player name yet.
 export type RegistrationNameStamp = {
   playerName: string | undefined;
   organizerLabel: string | undefined;
+  accountRealName: string | undefined;
 };
+
+function nameStamp(
+  playerName: string | undefined,
+  accountRealName?: string,
+  email?: string,
+): RegistrationNameStamp {
+  return {
+    playerName,
+    accountRealName,
+    organizerLabel:
+      accountRealName && playerName && accountRealName !== playerName
+        ? `${accountRealName} (${playerName})`
+        : (accountRealName ?? playerName ?? presentText(email)),
+  };
+}
 
 export function registrationNameStamp(identity: {
   name?: string;
   email?: string;
   playerNames?: PlayerNames;
 }): RegistrationNameStamp {
-  // A blank name counts as absent (presentText), so nothing can stamp ""
-  // and pass as present on a reader's fallback check.
-  const playerName = presentText(identity.name);
-  return {
-    playerName,
-    organizerLabel:
-      playerName === undefined
-        ? presentText(identity.email)
-        : identity.playerNames?.listedAs === "username"
-          ? `${playerName} (${realName(identity.playerNames)})`
-          : playerName,
-  };
+  return nameStamp(
+    presentText(identity.name),
+    identity.playerNames && realName(identity.playerNames),
+    identity.email,
+  );
 }
 
-// Every name an entry is known by, for the CSV import's namesake check: a
-// file lists real names, while the entry may be listed by username.
-export function registrationKnownNames(row: {
-  playerName?: string;
-  organizerLabel?: string;
-}): string[] {
-  const { playerName, organizerLabel } = row;
-  if (playerName === undefined) return [];
-  const prefix = `${playerName} (`;
-  return organizerLabel?.startsWith(prefix)
-    ? [playerName, organizerLabel.slice(prefix.length, -1)]
-    : [playerName];
+// A file may list either the public name or the real name.
+export function registrationKnownNames(
+  row: Partial<RegistrationNameStamp>,
+): string[] {
+  return [row.playerName, row.accountRealName].filter(
+    (name): name is string => name !== undefined,
+  );
+}
+
+// Organizer-only. Prefer the current account identity even on older rounds.
+// Guests and accounts without setup retain their round snapshot. Never
+// substitute an enrollment email on a score slip, payment or export.
+export function organizerPlayerName(
+  entry: Partial<RegistrationNameStamp> | null | undefined,
+  snapshot: string | undefined = entry?.playerName,
+) {
+  return entry?.accountRealName
+    ? (entry.organizerLabel ?? entry.accountRealName)
+    : snapshot;
 }
 
 // The organizer label of a registration or badge row already in hand: no
@@ -116,12 +106,13 @@ export function playersAwaitingDetailsReason(count: number): string {
 }
 
 export function nameStampIsStale(
-  row: { playerName?: string; organizerLabel?: string },
+  row: Partial<RegistrationNameStamp>,
   stamp: RegistrationNameStamp,
 ): boolean {
   return (
     row.playerName !== stamp.playerName ||
-    row.organizerLabel !== stamp.organizerLabel
+    row.organizerLabel !== stamp.organizerLabel ||
+    row.accountRealName !== stamp.accountRealName
   );
 }
 
@@ -141,6 +132,11 @@ export async function restampRegistrationRow(
   now: number,
   fields: Partial<Pick<Doc<"tournamentRegistrations">, "organizerNamed">> = {},
 ): Promise<void> {
+  // A claimed guest keeps the event's public name, while the private
+  // label follows the account. Cancellation can explicitly clear the alias.
+  if (registration.organizerNamed && !Object.hasOwn(fields, "organizerNamed")) {
+    stamp = nameStamp(registration.playerName, stamp.accountRealName);
+  }
   if (nameStampIsStale(registration, stamp) || Object.keys(fields).length > 0) {
     await ctx.db.patch(registration._id, {
       ...stamp,

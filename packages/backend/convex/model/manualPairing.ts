@@ -6,7 +6,11 @@ import {
 } from "./fixedTables";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { auditMatchPlayerRef, auditPlayerRef, logAuditEvent } from "./auditLog";
+import {
+  auditMatchPlayerRefs,
+  auditPlayerRef,
+  logAuditEvent,
+} from "./auditLog";
 import { userError } from "./errors";
 import {
   deleteResultRevisionsForMatch,
@@ -131,7 +135,7 @@ export async function breakPairing(
       roundId: round._id,
       roundNumber: round.roundNumber,
       tableNumber: match.tableNumber ?? null,
-      players: players.map((player) => auditMatchPlayerRef(player)),
+      players: await auditMatchPlayerRefs(ctx, match, players),
       wasBye: players.some((player) => player.isBye),
     },
   });

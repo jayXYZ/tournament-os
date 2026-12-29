@@ -104,6 +104,7 @@ export {
   type RegistrationNameStamp,
   playersAwaitingDetailsReason,
   registrationHasUsableName,
+  organizerPlayerName,
   registrationKnownNames,
   registrationNameStamp,
   registrationOrganizerLabel,
@@ -137,9 +138,6 @@ export async function syncRegistrationNameStamps(
     )
     .take(NAME_RESTAMP_BOUND);
   for (const registration of registrations) {
-    if (registration.organizerNamed) {
-      continue;
-    }
     await restampRegistrationRow(ctx, registration, stamp, now);
   }
 
@@ -157,7 +155,7 @@ export async function syncRegistrationNameStamps(
 }
 
 // Seating order for player meetings: alphabetical (case-insensitive,
-// locale-aware) by the name the organizer's seating sheet prints, tie-broken
+// locale-aware) by the name shared with seatmates, tie-broken
 // by registration createdAt so players with identical names still seat
 // deterministically (the same tie-break pairing and standings use).
 export function comparePlayersAlphabetically(
@@ -547,47 +545,14 @@ export async function droppedRegistrations(
     .take(MAX_TOURNAMENT_PLAYERS);
 }
 
-// Participation status for every confirmed entrant who is no longer active,
-// keyed by registration id. Callers treat a missing key as "active".
-//
-// This costs reads — and subscription dependencies — proportional to the
-// non-active field, which after a cut is nearly the whole event. Only the
-// organizer standings view uses it, because it can display ANY completed
-// round's standings and shows live status on all of them; its audience is the
-// handful of staff running the event. The player-facing standings query reads
-// the copy denormalized onto the standings row instead, which the
-// participation module keeps current (see model/participation.ts) — do not
-// reintroduce this scan there.
-export async function nonActiveParticipationStatuses(
+// Private round views need the account label and current participation
+// status. Use one bounded index range instead of one lookup per seat.
+export async function organizerRoundEntries(
   ctx: QueryCtx,
   tournamentId: Id<"tournaments">,
 ) {
-  const byRegistrationId = new Map<
-    Id<"tournamentRegistrations">,
-    "dropped" | "eliminated" | "disqualified"
-  >();
-  const statuses = ["dropped", "eliminated", "disqualified"] as const;
-  const pages = await Promise.all(
-    statuses.map((status) =>
-      ctx.db
-        .query("tournamentRegistrations")
-        .withIndex(
-          "by_tournamentId_and_entryStatus_and_participationStatus",
-          (q) =>
-            q
-              .eq("tournamentId", tournamentId)
-              .eq("entryStatus", "confirmed")
-              .eq("participationStatus", status),
-        )
-        .take(MAX_TOURNAMENT_PLAYERS),
-    ),
-  );
-  for (const [index, registrations] of pages.entries()) {
-    for (const registration of registrations) {
-      byRegistrationId.set(registration._id, statuses[index]);
-    }
-  }
-  return byRegistrationId;
+  const field = await participantRegistrations(ctx, tournamentId);
+  return new Map(field.map((entry) => [entry._id, entry]));
 }
 
 // A participation status only exists on confirmed entries, so filtering to

@@ -68,6 +68,7 @@ import {
   organizerDropToken,
   registrationHasUsableName,
   registrationNameEffect,
+  organizerPlayerName,
   registrationOrganizerLabel,
   registrationReinstateEffect,
   registrationRejectEffect,
@@ -1733,7 +1734,8 @@ export async function exportRoster(
       "Export requires an open or closed registration-only event.",
     );
   const entries = await participantRegistrations(ctx, tournament._id);
-  const rows = entries.map(({ playerName }, index) => {
+  const rows = entries.map((entry, index) => {
+    const playerName = organizerPlayerName(entry);
     // Strip directional overrides and invisible separators, preserving
     // joiners used in names and emoji. Format-only cells have no name.
     const display = publicPlayerName(playerName)

@@ -117,7 +117,8 @@ browser connection, deployment, device or payment provider.
 ## Standings CSV
 
 Organization owners, admins and staff can export from the web workspace.
-A visiting scorekeeper needs an organizer to prepare the file.
+The private CSV lists real names first. Keep it with authorized organizers.
+Use **Print** for copies to post or share with visiting staff.
 
 1. [Import synthetic entrants](entrant-import.md), complete Swiss and
    release standings if review is enabled. Approve any round you need
