@@ -235,6 +235,62 @@ test("a re-paired match skips the next event's tables", async () => {
   expect((await board(await event(4))).nextStartingTable).toBe(7);
 });
 
+test("held edits still skip other events after staff number later rounds", async () => {
+  const { t, staff, event, board, tables, start } = await hall();
+  const held = await event(4);
+  expect(await start(held)).toEqual([1, 2]);
+  const other = await event(4);
+  expect(await start(other)).toEqual([3, 4]);
+  await staff.mutation(lifecycle.setStartingTable, {
+    tournamentId: held.tournamentId,
+    table: 101,
+    expectedTable: null,
+  });
+  const roundId = (await board(held)).liveRound!.roundId;
+  const [{ match, players }] = await staff.query(rounds.listRoundPairings, {
+    roundId,
+  });
+  await staff.mutation(rounds.breakPairing, { matchId: match._id });
+  const repair = () =>
+    staff.mutation(rounds.pairPlayers, {
+      roundId,
+      playerOneRegistrationId: players[0].playerId,
+      playerTwoRegistrationId: players[1].playerId,
+    });
+  const extra = await rawSeed(t, "199 more running events", async (ctx) => {
+    const { _id, _creationTime, ...copy } = (await ctx.db.get(
+      other.tournamentId,
+    ))!;
+    const ids = [];
+    for (let i = 0; i < 199; i++)
+      ids.push(await ctx.db.insert("tournaments", copy));
+    return ids;
+  });
+  await expect(repair()).rejects.toThrow(/Mark finished/);
+  await rawSeed(t, "the extra events finish", async (ctx) => {
+    for (const id of extra) await ctx.db.patch(id, { lifecycle: "completed" });
+  });
+  await repair();
+  expect(await tables(roundId)).toEqual([2, 5]);
+});
+
+test("a running standalone event can return to table 1", async () => {
+  const { staff, event, board, start, nextRound } = await hall();
+  const solo = await event(4, { standalone: true });
+  const set = (table: number | null, expectedTable: number | null) =>
+    staff.mutation(lifecycle.setStartingTable, {
+      tournamentId: solo.tournamentId,
+      table,
+      expectedTable,
+    });
+  await set(101, null);
+  expect(await start(solo)).toEqual([101, 102]);
+  // Settings clears the number when staff enter 1.
+  await set(null, 101);
+  expect((await board(solo)).nextStartingTable).toBe(1);
+  expect(await nextRound(solo)).toEqual([1, 2]);
+});
+
 test("one late entry to an odd field stays clear of the next event", async () => {
   const { staff, event, start, nextRound } = await hall();
   const odd = await event(3);

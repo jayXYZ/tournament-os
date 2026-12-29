@@ -1450,6 +1450,9 @@ export default defineSchema({
     nextManualTable: v.optional(v.number()),
     // Keep held edits in the original range if staff change the next draw.
     startingTable: v.optional(v.number()),
+    // The draw avoided other convention events' tables, so held edits must
+    // too, whatever staff set for later draws.
+    automaticTables: v.optional(v.boolean()),
     clockStarted: v.optional(v.literal(true)),
     // Completion permanently retires publication alerts, even after rewind.
     alertsRetired: v.optional(v.literal(true)),

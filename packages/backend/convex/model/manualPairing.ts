@@ -324,7 +324,14 @@ async function nextFreeTableNumber(
 ): Promise<number> {
   const matches = await roundMatches(ctx, round._id);
   const used = new Set(matches.map((match) => match.tableNumber));
-  for (const { from, to } of (await tablesInUseByOthers(ctx, tournament)) ?? [])
+  const others = round.automaticTables
+    ? await tablesInUseByOthers(ctx, tournament)
+    : [];
+  if (!others)
+    throw userError(
+      "Too many events are running to find a free table. Mark finished convention events complete, then pair these players again.",
+    );
+  for (const { from, to } of others)
     for (let table = from; table <= to; table++) used.add(table);
   const start = round.startingTable ?? 1;
   let next = round.nextManualTable ?? start;

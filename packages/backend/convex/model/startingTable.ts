@@ -25,12 +25,21 @@ function tablesNeeded(tournament: Doc<"tournaments">) {
   );
 }
 
+// Whether the event takes its numbers from what its convention leaves free.
+export function numbersAutomatically(tournament: Doc<"tournaments">) {
+  return (
+    tournament.conventionId !== undefined &&
+    tournament.startingTable === undefined
+  );
+}
+
 // A running event keeps its part of the hall as others start and finish.
 export function laterStartingTable(
   tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,
 ) {
-  return tournament.startingTable ?? round.startingTable ?? 1;
+  if (numbersAutomatically(tournament)) return round.startingTable ?? 1;
+  return tournament.startingTable ?? 1;
 }
 
 // The first ordinary table of the event's next draw (CONTEXT.md "Table
@@ -42,8 +51,7 @@ export async function nextStartingTable(
   round: Doc<"tournamentRounds"> | null,
 ): Promise<number | null> {
   if (round) return laterStartingTable(tournament, round);
-  if (tournament.startingTable !== undefined) return tournament.startingTable;
-  if (!tournament.conventionId) return 1;
+  if (!numbersAutomatically(tournament)) return tournament.startingTable ?? 1;
   // Cancelled before play: nothing will be drawn.
   if (tournament.lifecycle === "cancelled") return null;
 
@@ -59,14 +67,14 @@ export async function nextStartingTable(
   return start + needed - 1 <= LAST_TABLE ? start : null;
 }
 
-// Tables that an automatically numbered event must leave to the convention's
-// other running events. Null when there are too many events to check.
+// Tables the convention's other running events are using. Null when there are
+// too many events to check.
 export async function tablesInUseByOthers(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
 ): Promise<Tables[] | null> {
   const { conventionId } = tournament;
-  if (!conventionId || tournament.startingTable !== undefined) return [];
+  if (!conventionId) return [];
   const running = await ctx.db
     .query("tournaments")
     .withIndex("by_conventionId_and_lifecycle", (q) =>

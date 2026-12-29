@@ -10,6 +10,7 @@ import {
   hasCumulativeTotals,
   standingsInRankOrder,
 } from "./standings";
+import { numbersAutomatically } from "./startingTable";
 
 export type PairingOptions = {
   // Stored tournament seed driving the within-bracket shuffle.
@@ -141,6 +142,7 @@ export async function createSingleEliminationRoundWithPairings(
     roundNumber: args.roundNumber,
     roundName: args.roundName,
     startingTable: args.startingTable,
+    automaticTables: numbersAutomatically(args.tournament),
     roundStatus: "in_progress",
     pairingsPublishedAt: args.tournament.autoPublishPairings ? now : undefined,
     updatedAt: now,
@@ -255,6 +257,7 @@ export async function createRoundWithPairings(
     nextManualTable:
       Math.floor(args.registrations.length / 2) + args.startingTable,
     startingTable: args.startingTable,
+    automaticTables: numbersAutomatically(args.tournament),
     roundStatus: "in_progress",
     pairingsPublishedAt: args.tournament.autoPublishPairings ? now : undefined,
     updatedAt: now,

@@ -154,8 +154,10 @@ current round. It uses none once its final round is complete. If no run
 fits, or more than 200 events are running, staff must enter a number before
 the event can start.
 
-New manual pairings in an automatically numbered event also skip tables
-other events are using. Later draws do not. A field that grows by more than
+New manual pairings in a round numbered automatically also skip tables other
+events are using, even if staff have since set a number for later rounds.
+They are refused while more than 200 events are running. Later draws do not
+skip tables. A field that grows by more than
 the bye's table, through late entries or reinstatements, can reach the next
 event's tables. Neither fixed requests nor Player Meeting seats avoid other
 events' tables.
