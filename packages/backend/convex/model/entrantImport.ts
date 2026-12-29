@@ -333,7 +333,9 @@ export async function confirmImport(
             answers,
           });
     if (emailKey && tournament.format !== "registration only")
-      await ctx.db.patch(registrationId, { csvEmailKey: emailKey });
+      await ctx.db.patch("tournamentRegistrations", registrationId, {
+        csvEmailKey: emailKey,
+      });
     if (!late && name && email) {
       const registration = await requireRegistration(ctx, registrationId);
       if (!registration.playerName)

@@ -259,7 +259,8 @@ test("an inconsistent held round cannot print, publish or release on completion"
   await rawSeed(
     t,
     "Simulate inconsistent held seating that public writes reject",
-    (ctx) => ctx.db.patch(ids[0], { fixedTable: 37 }),
+    (ctx) =>
+      ctx.db.patch("tournamentRegistrations", ids[0], { fixedTable: 37 }),
   );
   expect(await print(roundId)).toBeNull();
   await expect(
@@ -354,7 +355,7 @@ test("a numbered match with a missing seat cannot print or release", async () =>
           q.eq("tournamentMatchId", first.match._id),
         )
         .first();
-      await ctx.db.delete(seat!._id);
+      await ctx.db.delete("tournamentMatchPlayers", seat!._id);
     },
   );
   expect(await print(roundId)).toBeNull();

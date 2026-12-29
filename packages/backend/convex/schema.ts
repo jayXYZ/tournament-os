@@ -331,8 +331,9 @@ export default defineSchema({
     status: membershipStatusValidator,
     updatedAt: v.number(),
   })
+    // Kept: listMembers pages members in the order they joined.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_organizationId", ["organizationId"])
-    .index("by_organizationId_and_userId", ["organizationId", "userId"])
     .index("by_organizationId_and_userId_and_status", [
       "organizationId",
       "userId",
@@ -359,6 +360,8 @@ export default defineSchema({
     lastStart: v.optional(v.id("domainEvents")),
     deliveryId: v.optional(v.id("deliveries")),
   })
+    // Kept: the organizer's list pages invitations newest first.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_ownerId", ["ownerId"])
     .index("by_ownerId_and_email", ["ownerId", "email"])
     .index("by_ownerId_and_listName", ["ownerId", "listName"])
@@ -379,6 +382,8 @@ export default defineSchema({
     deliveryId: v.optional(v.id("deliveries")),
     updatedAt: v.number(),
   })
+    // Kept: listInvitations pages invitations newest first.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_organizationId", ["organizationId"])
     .index("by_email_and_status_and_requiresVerifiedEmail", [
       "email",
@@ -490,7 +495,6 @@ export default defineSchema({
     ])
     .index("by_organizationId_and_status", ["organizationId", "status"])
     .index("by_registrationId", ["registrationId"])
-    .index("by_tournamentId_and_status", ["tournamentId", "status"])
     .index("by_tournamentId_and_status_and_offerGeneration", [
       "tournamentId",
       "status",
@@ -558,6 +562,9 @@ export default defineSchema({
       "tournamentId",
       "participantId",
     ])
+    // Kept: refunds are paged oldest first. stripeRefundId is missing on
+    // some rows and arbitrary on the rest, so it gives no useful order.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_tournamentId_and_status", ["tournamentId", "status"])
     // Owner + status + Stripe id, so "pending rows Stripe holds a refund
     // for" (refundsNeedingAttention) is an index range rather than a
@@ -572,6 +579,8 @@ export default defineSchema({
       "conventionId",
       "participantId",
     ])
+    // Kept: paged oldest first, like the tournament side.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_conventionId_and_status", ["conventionId", "status"])
     .index("by_conventionId_and_status_and_stripeRefundId", [
       "conventionId",
@@ -659,6 +668,9 @@ export default defineSchema({
       "status",
       "outcomeUnknown",
     ])
+    // Kept: the send queue claims the oldest row first, whatever its
+    // attempt count.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_payoutId_and_status", ["payoutId", "status"])
     .index("by_payoutId_and_status_and_attemptCount", [
       "payoutId",
@@ -772,7 +784,6 @@ export default defineSchema({
       "lifecycle",
       "startDate",
     ])
-    .index("by_organizationId_and_lifecycle", ["organizationId", "lifecycle"])
     .index("by_organizationId_and_startDate", ["organizationId", "startDate"]),
 
   // A purchasable pass for a convention (ADR 0004). A type composes four
@@ -1009,7 +1020,6 @@ export default defineSchema({
     roundDurationMs: v.optional(v.number()),
     updatedAt: v.number(),
   })
-    .index("by_organizationId", ["organizationId"])
     .index("by_publicCode", ["publicCode"])
     .index("by_visibility_and_lifecycle_and_cityKey_and_startDate", [
       "visibility",
@@ -1312,6 +1322,7 @@ export default defineSchema({
     // (model/participants.ts guestRegistrationsQuery): ordered by creation
     // time alone, which never changes, so an entry changing status between
     // two pages cannot slip behind the cursor.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_participantId", ["participantId"])
     // Organizer roster search over the denormalized name. tournamentId as a
     // filter field scopes matches to one event, so searching never requires
@@ -1406,9 +1417,7 @@ export default defineSchema({
     playerMeeting: v.optional(v.boolean()),
     playerMeetingStatus: v.optional(playerMeetingStatusValidator),
     updatedAt: v.number(),
-  })
-    .index("by_tournamentId", ["tournamentId"])
-    .index("by_tournamentId_and_phaseOrder", ["tournamentId", "phaseOrder"]),
+  }).index("by_tournamentId_and_phaseOrder", ["tournamentId", "phaseOrder"]),
 
   // One row per player seated at a phase's player meeting, snapshotted when
   // the meeting starts. Rows are immutable and never deleted on drop — readers
@@ -1464,12 +1473,10 @@ export default defineSchema({
     // Completion permanently retires publication alerts, even after rewind.
     alertsRetired: v.optional(v.literal(true)),
     updatedAt: v.number(),
-  })
-    .index("by_tournamentPhaseId", ["tournamentPhaseId"])
-    .index("by_tournamentPhaseId_and_roundNumber", [
-      "tournamentPhaseId",
-      "roundNumber",
-    ]),
+  }).index("by_tournamentPhaseId_and_roundNumber", [
+    "tournamentPhaseId",
+    "roundNumber",
+  ]),
 
   // A rewound bye can outlive its round until scheduled cleanup. Read by
   // ID through requireMatch (see liveMatch) or verify the round is live.
@@ -1520,6 +1527,9 @@ export default defineSchema({
     tableStatusRevision: v.optional(v.number()),
     updatedAt: v.number(),
   })
+    // Kept: the notification fan-out pages a round across transactions, and
+    // manual pairing can move a match to another table between pages.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_tournamentRoundId", ["tournamentRoundId"])
     .index("by_tournamentRoundId_and_tableNumber", [
       "tournamentRoundId",
@@ -1580,8 +1590,7 @@ export default defineSchema({
     .index("by_playerId_and_tournamentRoundId", [
       "playerId",
       "tournamentRoundId",
-    ])
-    .index("by_playerId", ["playerId"]),
+    ]),
 
   roundStandings: defineTable({
     // Competition values at staff approval. Names still follow the account.
@@ -1736,10 +1745,8 @@ export default defineSchema({
     participantId: v.id("participants"),
     playerNumber: v.number(),
     updatedAt: v.number(),
-  })
-    .index("by_tournamentId", ["tournamentId"])
-    .index("by_tournamentId_and_playerNumber", [
-      "tournamentId",
-      "playerNumber",
-    ]),
+  }).index("by_tournamentId_and_playerNumber", [
+    "tournamentId",
+    "playerNumber",
+  ]),
 });

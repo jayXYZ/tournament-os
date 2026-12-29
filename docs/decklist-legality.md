@@ -234,7 +234,7 @@ and copy limits do not apply.
 ## Refresh and fallback
 
 A [Convex cron](../packages/backend/convex/crons.ts) runs every Thursday
-at 12:00 UTC on each deployed backend. The [refresh action](../packages/backend/convex/catalogRefresh.ts)
+at 12:17 UTC on each deployed backend. The [refresh action](../packages/backend/convex/catalogRefresh.ts)
 checks [Default Cards metadata](https://api.scryfall.com/bulk-data/default-cards)
 and skips unchanged releases once the preview exists. It streams the
 dated JSONL gzip, checks its size and gzip integrity, and builds a compact [name index](../packages/backend/convex/model/scryfall.ts).

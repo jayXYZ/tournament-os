@@ -56,8 +56,13 @@ async function resolveReview(
   target: Infer<typeof adjudicationTarget>,
 ) {
   const subject =
-    "registrationId" in target ? await ctx.db.get(target.registrationId) : null;
-  const table = "matchId" in target ? await ctx.db.get(target.matchId) : null;
+    "registrationId" in target
+      ? await ctx.db.get("tournamentRegistrations", target.registrationId)
+      : null;
+  const table =
+    "matchId" in target
+      ? await ctx.db.get("tournamentMatches", target.matchId)
+      : null;
   const tournamentId = subject?.tournamentId ?? table?.tournamentId;
   if (!tournamentId)
     throw userError("This pairing or registration is no longer available.");

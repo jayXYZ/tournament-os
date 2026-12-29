@@ -794,7 +794,9 @@ test("rescheduling during a handoff preserves one retry and the other seat’s f
 test("a child delivery resolves the authorized convention from the reference alone", async () => {
   const { t, player, staff, tournamentId, start, claim, optIn } =
     await fixture();
-  const tournament = (await t.run((ctx) => ctx.db.get(tournamentId)))!;
+  const tournament = (await t.run((ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  ))!;
   const conventionId = await staff.mutation(
     api.conventions.lifecycle.createConvention,
     {

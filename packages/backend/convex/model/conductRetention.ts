@@ -48,7 +48,7 @@ export async function purgeConductBatch(
       .query(table)
       .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
       .take(64 - count);
-    for (const row of rows) await ctx.db.delete(row._id);
+    for (const row of rows) await ctx.db.delete(table, row._id);
     count += rows.length;
     if (count === 64) return { done: false, count };
   }

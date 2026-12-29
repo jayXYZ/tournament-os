@@ -398,7 +398,7 @@ export const getCurrentRound = query({
       return null;
     }
 
-    const round = await ctx.db.get(phase.phaseCurrentRound);
+    const round = await ctx.db.get("tournamentRounds", phase.phaseCurrentRound);
     return round && project(managedRound, round);
   },
 });

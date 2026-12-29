@@ -46,10 +46,10 @@ export const prepareStripeE2E = internalMutation({
     if (!requireDevelopmentDeployment()) {
       throw new Error("Stripe E2E requires a test-mode Stripe key");
     }
-    const organization = await ctx.db.get(organizationId);
+    const organization = await ctx.db.get("organizations", organizationId);
     if (organization?.status !== "active")
       throw new Error("Expected an active development organization");
-    const user = await ctx.db.get(organization.createdBy);
+    const user = await ctx.db.get("users", organization.createdBy);
     const membership =
       user && (await getActiveMembership(ctx, organizationId, user._id));
     if (
@@ -106,7 +106,7 @@ export const markOrganizationPayoutsReady = internalMutation({
   args: { organizationId: v.id("organizations") },
   handler: async (ctx, args) => {
     requireDevelopmentDeployment();
-    const organization = await ctx.db.get(args.organizationId);
+    const organization = await ctx.db.get("organizations", args.organizationId);
     if (!organization) {
       throw new Error("Organization not found");
     }
@@ -118,7 +118,7 @@ export const markOrganizationPayoutsReady = internalMutation({
       )
       .unique();
     if (existing) {
-      await ctx.db.patch(existing._id, {
+      await ctx.db.patch("organizationStripeAccounts", existing._id, {
         transfersCapabilityStatus: "active",
         payoutsReady: true,
         lastSyncedAt: now,

@@ -156,23 +156,27 @@ test("getPublicPlayerResults returns completed results matching final standings"
 
   // Test events never surface, whatever their lifecycle.
   await t.run(async (ctx) => {
-    await ctx.db.patch(seeded.tournamentId, { isTestEvent: true });
+    await ctx.db.patch("tournaments", seeded.tournamentId, {
+      isTestEvent: true,
+    });
   });
   expect((await playerResultsPage(t, publicCode)).page).toHaveLength(0);
   await t.run(async (ctx) => {
-    await ctx.db.patch(seeded.tournamentId, { isTestEvent: false });
+    await ctx.db.patch("tournaments", seeded.tournamentId, {
+      isTestEvent: false,
+    });
   });
 
   // A cancelled entry means the player never actually took part.
   await t.run(async (ctx) => {
-    await ctx.db.patch(seeded.registrationIds[0], {
+    await ctx.db.patch("tournamentRegistrations", seeded.registrationIds[0], {
       entryStatus: "cancelled",
       participationStatus: undefined,
     });
   });
   expect((await playerResultsPage(t, publicCode)).page).toHaveLength(0);
   await t.run(async (ctx) => {
-    await ctx.db.patch(seeded.registrationIds[0], {
+    await ctx.db.patch("tournamentRegistrations", seeded.registrationIds[0], {
       entryStatus: "confirmed",
       participationStatus: "dropped",
     });
@@ -186,7 +190,7 @@ test("getPublicPlayerResults returns completed results matching final standings"
   // A disqualified player's tournament stays on their public record too, and
   // the status is reported as-is — nothing masks a DQ as a drop.
   await t.run(async (ctx) => {
-    await ctx.db.patch(seeded.registrationIds[0], {
+    await ctx.db.patch("tournamentRegistrations", seeded.registrationIds[0], {
       participationStatus: "disqualified",
     });
   });
@@ -1036,7 +1040,7 @@ test("start date edits drain oversized registration sets via scheduled batches",
   expect(during.total).toBe(totalRows);
   expect(during.synced).toBe(START_DATE_SYNC_BATCH_SIZE);
   const tournamentDuring = await t.run(
-    async (ctx) => await ctx.db.get(tournamentId),
+    async (ctx) => await ctx.db.get("tournaments", tournamentId),
   );
   expect(tournamentDuring?.startDate).toBe(updatedStartDate);
 
@@ -1217,7 +1221,9 @@ test("private tournaments appear only for viewers with their own access", async 
   const seeded = await seedCompletedTournament(t, 4);
   const publicCode = playerPublicCode(1);
   await t.run(async (ctx) => {
-    await ctx.db.patch(seeded.tournamentId, { visibility: "private" });
+    await ctx.db.patch("tournaments", seeded.tournamentId, {
+      visibility: "private",
+    });
   });
 
   // Anonymous viewers see a public profile with no visible events.
@@ -1254,7 +1260,9 @@ test("unlisted tournaments appear only for viewers with their own access", async
   const seeded = await seedCompletedTournament(t, 4);
   const publicCode = playerPublicCode(1);
   await t.run(async (ctx) => {
-    await ctx.db.patch(seeded.tournamentId, { visibility: "unlisted" });
+    await ctx.db.patch("tournaments", seeded.tournamentId, {
+      visibility: "unlisted",
+    });
   });
 
   // Anonymous viewers and signed-in strangers see no trace of the event.

@@ -421,7 +421,9 @@ test("a full page of open conventions fits the transaction budget even with larg
           });
           availableTicketWindows.push({ ticketTypeId });
         }
-        await ctx.db.patch(conventionId, { availableTicketWindows });
+        await ctx.db.patch("conventions", conventionId, {
+          availableTicketWindows,
+        });
       },
     );
   }
@@ -849,7 +851,7 @@ test("venue selection checks organization, zone and address before saving", asyn
     }),
   ).rejects.toThrow(/selected venue/);
   await rawSeed(t, "Closed tournament with an immutable venue", (ctx) =>
-    ctx.db.patch(tournamentId, { lifecycle: "completed" }),
+    ctx.db.patch("tournaments", tournamentId, { lifecycle: "completed" }),
   );
   await expect(
     organizer.mutation(x.updateTournamentSetup, { tournamentId, venue: null }),

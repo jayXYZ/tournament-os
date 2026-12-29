@@ -87,7 +87,7 @@ export async function syncRegistrationStartDatesBatch(
     );
   }
   for (const registration of stale) {
-    await ctx.db.patch(registration._id, {
+    await ctx.db.patch("tournamentRegistrations", registration._id, {
       tournamentStartDate: startDate,
       updatedAt: now,
     });
@@ -150,7 +150,10 @@ export async function syncRegistrationNameStamps(
     .take(NAME_RESTAMP_BOUND);
   for (const badge of badges) {
     if (nameStampIsStale(badge, stamp)) {
-      await ctx.db.patch(badge._id, { ...stamp, updatedAt: now });
+      await ctx.db.patch("conventionRegistrations", badge._id, {
+        ...stamp,
+        updatedAt: now,
+      });
     }
   }
 }
@@ -173,7 +176,10 @@ export async function requireRegistration(
   ctx: QueryCtx,
   registrationId: Id<"tournamentRegistrations">,
 ) {
-  const registration = await ctx.db.get(registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    registrationId,
+  );
   if (!registration) {
     throw new Error("Registration not found");
   }
@@ -705,6 +711,9 @@ export async function paginateRegistrationHistory(
     return await walk.paginate(paginationOpts);
   }
   return await walk
+    // Bounded by maximumRowsRead below, and one page may combine statuses
+    // that no single index range covers.
+    // eslint-disable-next-line @convex-dev/no-filter-in-query
     .filter((q) =>
       q.or(...payment.map((status) => q.eq(q.field("paymentStatus"), status))),
     )
@@ -939,11 +948,17 @@ export async function adjustConfirmedRegistrationCount(
   if (delta === 0) {
     return;
   }
-  await ctx.db.patch(event._id, {
+  const patch = {
     confirmedRegistrationCount: Math.max(
       0,
       event.confirmedRegistrationCount + delta,
     ),
     updatedAt: now,
-  });
+  };
+  const tournamentId = ctx.db.normalizeId("tournaments", event._id);
+  if (tournamentId) {
+    await ctx.db.patch("tournaments", tournamentId, patch);
+  } else {
+    await ctx.db.patch("conventions", event._id as Id<"conventions">, patch);
+  }
 }

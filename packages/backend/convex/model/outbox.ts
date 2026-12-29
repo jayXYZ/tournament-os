@@ -42,7 +42,7 @@ export async function renewCaptureEligibility(
   ctx: MutationCtx,
   registration: Doc<"tournamentRegistrations">,
 ) {
-  await ctx.db.patch(registration._id, {
+  await ctx.db.patch("tournamentRegistrations", registration._id, {
     alertsAfter: await alertBoundary(ctx, registration.tournamentId),
   });
   const route = await ctx.db
@@ -52,7 +52,7 @@ export async function renewCaptureEligibility(
     )
     .unique();
   if (route)
-    await ctx.db.patch(route._id, {
+    await ctx.db.patch("captureRoutes", route._id, {
       afterPublication: await latestVersion(ctx, registration.tournamentId),
     });
 }
@@ -119,7 +119,10 @@ export async function recordFact(
       "tournamentRegistrations",
       fact.registrationId,
     );
-    if (id) await ctx.db.patch(id, { factVersion: version });
+    if (id)
+      await ctx.db.patch("tournamentRegistrations", id, {
+        factVersion: version,
+      });
   }
   const occurredAt = Date.now();
   const eventId = await insertFact(
@@ -151,9 +154,10 @@ export async function recordFact(
     return eventId;
   const tournamentId = ctx.db.normalizeId("tournaments", ownerId);
   if (!tournamentId) throw new Error("Expected a tournament");
-  const tournament = await ctx.db.get(tournamentId);
+  const tournament = await ctx.db.get("tournaments", tournamentId);
   if (!tournament || tournament.pendingCleanup) return eventId;
-  if (clock) await ctx.db.patch(tournamentId, { reminderClock: eventId });
+  if (clock)
+    await ctx.db.patch("tournaments", tournamentId, { reminderClock: eventId });
   const timer =
     fact.kind === "timer_changed" ? fact.timer : tournament.roundTimer;
   if ((clock || table) && timer?.kind !== "running") return eventId;

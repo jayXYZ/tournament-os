@@ -107,7 +107,8 @@ test("submitMyDecklist normalizes the boards and getMyDecklist returns them", as
 
   // The roster's denormalized copy is written through in the same mutation.
   const registration = await t.run(
-    async (ctx) => await ctx.db.get(registrationIds[0]),
+    async (ctx) =>
+      await ctx.db.get("tournamentRegistrations", registrationIds[0]),
   );
   expect(registration?.decklistId).toBe(decklistId);
   expect(registration?.deckName).toBe("Burn");
@@ -175,7 +176,8 @@ test("resubmitting replaces the list in place and clears omitted fields", async 
   // The denormalized copy tracks the resubmission: the id survives, the
   // dropped name clears.
   const registration = await t.run(
-    async (ctx) => await ctx.db.get(registrationIds[0]),
+    async (ctx) =>
+      await ctx.db.get("tournamentRegistrations", registrationIds[0]),
   );
   expect(registration?.decklistId).toBe(firstId);
   expect(registration?.deckName).toBeUndefined();
@@ -421,7 +423,8 @@ test("a list surviving cancel → rename → re-register carries no stale name c
   });
 
   const registration = await t.run(
-    async (ctx) => await ctx.db.get(registrationIds[0]),
+    async (ctx) =>
+      await ctx.db.get("tournamentRegistrations", registrationIds[0]),
   );
   expect(registration?.playerName).toBe("Player One Renamed");
 
@@ -512,8 +515,12 @@ test("collection alone allows round one with two confirmed players and zero list
     { tournamentId },
   );
   await t.run(async (ctx) => {
-    expect((await ctx.db.get(roundId))?.roundNumber).toBe(1);
-    expect((await ctx.db.get(tournamentId))?.lifecycle).toBe("in_progress");
+    expect((await ctx.db.get("tournamentRounds", roundId))?.roundNumber).toBe(
+      1,
+    );
+    expect((await ctx.db.get("tournaments", tournamentId))?.lifecycle).toBe(
+      "in_progress",
+    );
     expect(await ctx.db.query("tournamentDecklists").take(1)).toEqual([]);
   });
   expect(
@@ -551,7 +558,9 @@ test("the last accepted update is before the cutoff, even after a rewind", async
       decklistDeadline: deadline,
     });
     // The player controller uses the detail response to enable its cutoff clock.
-    const { publicCode } = (await t.run((ctx) => ctx.db.get(tournamentId)))!;
+    const { publicCode } = (await t.run((ctx) =>
+      ctx.db.get("tournaments", tournamentId),
+    ))!;
     const detail = () =>
       player.query(api.tournaments.lifecycle.getPublicTournament, {
         publicCode,
@@ -630,7 +639,9 @@ test.each(["start", "submit", "race"])(
       now: Date.now(),
     });
     expect(result?.submissionOpen).toBe(false);
-    const roster = await t.run((ctx) => ctx.db.get(registrationIds[0]));
+    const roster = await t.run((ctx) =>
+      ctx.db.get("tournamentRegistrations", registrationIds[0]),
+    );
     expect(result?.decklist?._id).toBe(submitted);
     expect(roster?.decklistId).toBe(submitted);
     expect(await decklistAuditEvents(t, tournamentId)).toHaveLength(
@@ -819,7 +830,11 @@ test("authorized corrections survive rewind and stale drafts cannot overwrite th
   });
   expect((await inspect()).original).toBeNull();
   expect(
-    (await t.run((ctx) => ctx.db.get(registrationId)))?.deckName,
+    (
+      await t.run((ctx) =>
+        ctx.db.get("tournamentRegistrations", registrationId),
+      )
+    )?.deckName,
   ).toBeUndefined();
   expect((await decklistAuditEvents(t, tournamentId))[1]).toMatchObject({
     actorRole: "organizer",
@@ -895,7 +910,9 @@ test("inspection and exception access follow active staff membership", async () 
     expectedRevision: 0,
     exception: "paper",
   });
-  await t.run((ctx) => ctx.db.patch(membership, { status: "inactive" }));
+  await t.run((ctx) =>
+    ctx.db.patch("organizationMemberships", membership, { status: "inactive" }),
+  );
   await expect(inspect()).rejects.toThrow("Unauthorized");
   await expect(
     staff.query(lists.listMissingDecklists, { tournamentId }),
@@ -942,7 +959,8 @@ test("a cutoff needs collection and whole minutes, and disabling clears it", asy
   ).rejects.toThrow("No decklist exception");
   await organizer.mutation(setup, { tournamentId, decklistRequired: false });
   expect(
-    (await t.run((ctx) => ctx.db.get(tournamentId)))?.decklistDeadline,
+    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))
+      ?.decklistDeadline,
   ).toBeUndefined();
   await organizer.mutation(setup, { tournamentId, format: "modern" });
   await organizer.mutation(setup, { tournamentId, decklistRequired: true });
@@ -1048,7 +1066,7 @@ test("test tournament deletion drains multiple pages of lists and corrected orig
     });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     await t.run(async (ctx) => {
-      expect(await ctx.db.get(tournamentId)).toBeNull();
+      expect(await ctx.db.get("tournaments", tournamentId)).toBeNull();
       for (const table of [
         "tournamentDecklists",
         "tournamentDecklistOriginals",

@@ -120,7 +120,7 @@ export async function restampRegistrationRow(
   fields: Partial<Pick<Doc<"tournamentRegistrations">, "organizerNamed">> = {},
 ): Promise<void> {
   if (nameStampIsStale(registration, stamp) || Object.keys(fields).length > 0) {
-    await ctx.db.patch(registration._id, {
+    await ctx.db.patch("tournamentRegistrations", registration._id, {
       ...stamp,
       ...fields,
       updatedAt: now,
@@ -131,7 +131,7 @@ export async function restampRegistrationRow(
   }
   const standingsRow = await latestStandingsRowFor(ctx, registration._id);
   if (standingsRow && standingsRow.playerName !== stamp.playerName) {
-    await ctx.db.patch(standingsRow._id, {
+    await ctx.db.patch("roundStandings", standingsRow._id, {
       playerName: stamp.playerName,
       updatedAt: now,
     });

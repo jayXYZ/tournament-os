@@ -447,7 +447,7 @@ async function matchDecklistLink(
     registration.participationStatus !== "active"
   )
     return undefined;
-  const opponent = await ctx.db.get(opponentId);
+  const opponent = await ctx.db.get("tournamentRegistrations", opponentId);
   if (
     !opponent ||
     opponent.tournamentId !== tournament._id ||
@@ -476,9 +476,9 @@ export async function opponentDecklist(
 ) {
   const user = await currentUserOrNull(ctx);
   if (!user) return null;
-  const match = await ctx.db.get(matchId);
+  const match = await ctx.db.get("tournamentMatches", matchId);
   if (!match) return null;
-  const tournament = await ctx.db.get(match.tournamentId);
+  const tournament = await ctx.db.get("tournaments", match.tournamentId);
   if (
     !tournament ||
     tournament.pendingCleanup ||
@@ -497,6 +497,9 @@ export async function opponentDecklist(
     view.opponent?.decklist?.token !== token
   )
     return null;
-  const opponent = await ctx.db.get(view.opponent.registrationId);
+  const opponent = await ctx.db.get(
+    "tournamentRegistrations",
+    view.opponent.registrationId,
+  );
   return opponent && publishedDecklist(ctx, opponent);
 }

@@ -311,9 +311,10 @@ test("per-type capacity: a full pass refuses registration and releases its seat 
   await t
     .withIdentity(playerIdentity(1))
     .mutation(api.conventions.registrations.cancelMyBadge, { conventionId });
-  expect((await t.run(async (ctx) => ctx.db.get(vipId)))?.confirmedCount).toBe(
-    0,
-  );
+  expect(
+    (await t.run(async (ctx) => ctx.db.get("conventionTicketTypes", vipId)))
+      ?.confirmedCount,
+  ).toBe(0);
   await t
     .withIdentity(playerIdentity(2))
     .mutation(api.conventions.registrations.registerSelfForConvention, {
@@ -426,7 +427,9 @@ test("a pass that comps a child event registers its holder free; other badges st
     api.tournaments.registrations.registerSelf,
     { tournamentId },
   );
-  const registration = await t.run(async (ctx) => ctx.db.get(registrationId));
+  const registration = await t.run(async (ctx) =>
+    ctx.db.get("tournamentRegistrations", registrationId),
+  );
   expect(registration?.entryStatus).toBe("confirmed");
   expect(
     await t.run(async (ctx) =>
@@ -452,8 +455,9 @@ test("a pass that comps a child event registers its holder free; other badges st
 
   // The public page's flag routes the holder to free direct registration
   // instead of Checkout.
-  const publicCode = (await t.run(async (ctx) => ctx.db.get(tournamentId)))!
-    .publicCode;
+  const publicCode = (await t.run(async (ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  ))!.publicCode;
   expect(
     (await vip.query(api.tournaments.lifecycle.getPublicTournament, {
       publicCode,
@@ -536,7 +540,11 @@ test("approval and restore seat a comped participant free and audit the comp", a
         .first(),
     );
   const entryStatus = async () =>
-    (await t.run(async (ctx) => ctx.db.get(registrationId)))?.entryStatus;
+    (
+      await t.run(async (ctx) =>
+        ctx.db.get("tournamentRegistrations", registrationId),
+      )
+    )?.entryStatus;
 
   // Approval seats the comped applicant directly — no payment request.
   await organizer.mutation(api.tournaments.registrations.approveRegistration, {
@@ -670,16 +678,20 @@ test.each([
     });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
-    const registration = await t.run(async (ctx) => ctx.db.get(registrationId));
+    const registration = await t.run(async (ctx) =>
+      ctx.db.get("tournamentRegistrations", registrationId),
+    );
     expect(registration).toMatchObject({
       entryStatus: "confirmed",
       participationStatus: "active",
     });
     expect(
-      (await t.run(async (ctx) => ctx.db.get(tournamentId)))
+      (await t.run(async (ctx) => ctx.db.get("tournaments", tournamentId)))
         ?.confirmedRegistrationCount,
     ).toBe(1);
-    const orderAfter = await t.run(async (ctx) => ctx.db.get(orderBefore._id));
+    const orderAfter = await t.run(async (ctx) =>
+      ctx.db.get("paymentOrders", orderBefore._id),
+    );
     expect(orderAfter?.status).toBe("canceled");
     expect(gatewayState.expired).toContain(
       orderBefore.stripeCheckoutSessionId!,
@@ -777,7 +789,7 @@ test("a pass that starts comping a pending entry does not seat it past capacity"
     });
   }
   expect(
-    (await t.run(async (ctx) => ctx.db.get(tournamentId)))
+    (await t.run(async (ctx) => ctx.db.get("tournaments", tournamentId)))
       ?.confirmedRegistrationCount,
   ).toBe(2);
 
@@ -786,7 +798,9 @@ test("a pass that starts comping a pending entry does not seat it past capacity"
       tournamentId,
     }),
   ).rejects.toThrow("Tournament is at capacity");
-  const registration = await t.run(async (ctx) => ctx.db.get(registrationId));
+  const registration = await t.run(async (ctx) =>
+    ctx.db.get("tournamentRegistrations", registrationId),
+  );
   expect(registration).toMatchObject({ entryStatus: "pending" });
   const order = await t.run(async (ctx) =>
     ctx.db
@@ -798,7 +812,7 @@ test("a pass that starts comping a pending entry does not seat it past capacity"
   );
   expect(order?.status).toBe("awaiting_payment");
   expect(
-    (await t.run(async (ctx) => ctx.db.get(tournamentId)))
+    (await t.run(async (ctx) => ctx.db.get("tournaments", tournamentId)))
       ?.confirmedRegistrationCount,
   ).toBe(2);
 });
@@ -826,7 +840,9 @@ test("a paid type stays editable when Stripe readiness regresses; a price change
         q.eq("organizationId", organizationId),
       )
       .first();
-    await ctx.db.patch(account!._id, { payoutsReady: false });
+    await ctx.db.patch("organizationStripeAccounts", account!._id, {
+      payoutsReady: false,
+    });
   });
 
   const organizer = t.withIdentity(organizerIdentity);
@@ -899,8 +915,9 @@ test("the badge gate requires the pass's admission window to cover the child eve
   // The public page's flag warns the wrong-day pass holder before they
   // click Register; an unrestricted pass covers the event, and no badge at
   // all reads as missing.
-  const publicCode = (await t.run(async (ctx) => ctx.db.get(tournamentId)))!
-    .publicCode;
+  const publicCode = (await t.run(async (ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  ))!.publicCode;
   expect(
     (await player.query(api.tournaments.lifecycle.getPublicTournament, {
       publicCode,
@@ -975,7 +992,9 @@ test("a ticket type with registrations cannot be deleted; an unused one can", as
   await organizer.mutation(api.conventions.ticketTypes.deleteTicketType, {
     ticketTypeId: unusedId,
   });
-  expect(await t.run(async (ctx) => ctx.db.get(unusedId))).toBeNull();
+  expect(
+    await t.run(async (ctx) => ctx.db.get("conventionTicketTypes", unusedId)),
+  ).toBeNull();
 });
 
 test("the public pass listing keeps unpublished and detached child ids private", async () => {
