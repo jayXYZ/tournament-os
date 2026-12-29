@@ -1,8 +1,8 @@
 # Registration bursts on loopback, 2026-12-29
 
 At 2,048 players, groups of eight registering together can still exhaust
-Convex's conflict retries. It happened in three of five runs, for one to
-five requests each. No seat was lost, duplicated or oversold in any run.
+Convex's conflict retries. It happened in three of five runs in the main
+set below, for one to five requests each. No seat was lost, duplicated or oversold in any run.
 
 What the player gets depends on the app:
 
@@ -32,15 +32,16 @@ tournament document conflicted, about as often.
 
 In every run with groups of eight or more arriving together, exactly one
 request per group committed on its first attempt. The conflicts come from
-simultaneous arrival. Smaller fields are not safer: 657 calls at 17 to 512
-players are too few to expect a failure at the rate seen at 2,048.
+simultaneous arrival. The clean runs at 17 to 512 players do not show a lower
+risk. Their 657 calls are too few to expect a failure at the rate seen at
+2,048.
 
 ## Results
 
 `8cb70b820879a3d3ac594b81b6794df6a29187d6` contains the application code
 of `main` at `242273298f741f18e0bcd9500a0981e80a8ef4f7` and adds only
 measurement tools. Runs used an M4 Pro (14 cores, 24 GB, macOS 27.2.1),
-Node 24.24.0, pnpm 11.9.0 and Convex `precompiled-2026-12-17-eff3605` with
+Node 24.22.3, pnpm 11.9.0 and Convex `precompiled-2026-12-17-eff3605` with
 SQLite. Each row is one run, in the order they ran, one at a time.
 
 Times are client milliseconds for the first pass. **Conflicts** counts
@@ -83,7 +84,7 @@ the host throughout, so compare timings between rows with care.
 - **Host load.** Exhaustion did not follow load closely enough in these few
   runs to separate its effect. Results varied between identical runs.
 
-**Socket repeat.** `b16761860a10996471f379fba8bbcda7950339a3` counts every
+**Socket repeat.** On the same Node version, `b16761860a10996471f379fba8bbcda7950339a3` counts every
 socket each client opens, including reconnects the client does not report.
 Its two socket runs exhausted 1 of 2,048 requests with eight together
 (109,678 ms, load 9.0 to 10.5) and 10 of 512 with sixteen (36,082 ms, load
@@ -95,11 +96,16 @@ reconnect, every seat check passed and both runs exited 1.
 log lines only by count. At 2,048 the five grouped runs exhausted 1, 2, 1,
 0 and 1 requests in the same order. At 512 with sixteen together, 22 HTTP
 and 15 socket requests did. Spaced players had no conflicts. Every failure
-recovered and every seat check passed.
+recovered and every seat check passed. The Node version changed from
+24.24.0 to 24.22.3 before its last three runs.
 
 ## Reproduction
 
+Put Node 24 first on `PATH` and check it before each set. The probe also
+prints the version it ran on.
+
 ```sh
+pnpm exec node --version
 export FIELD_BACKEND="$HOME/.cache/convex/binaries/precompiled-2026-12-17-eff3605/convex-local-backend"
 export FIELD_PORT=46281
 pnpm exec node scripts/field-size/registration.mjs 17 128 512

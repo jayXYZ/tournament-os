@@ -149,6 +149,7 @@ async function rehearse({ client, socket, functionLogs, roster, data }, size) {
     resent,
     dropped,
     load: before + " to " + after,
+    node: process.version,
   });
   console.log("attempts", attempts);
   // The clients saw each exhausted conflict as an error or a disconnect.
@@ -224,10 +225,9 @@ async function rehearse({ client, socket, functionLogs, roster, data }, size) {
     ...event,
     expectedRevision: leaving.admissionRevision,
   });
+  const racers = Array.from({ length: 8 }, (_, i) => Math.floor(i / 2));
   const race = await Promise.allSettled(
-    Array.from({ length: 8 }, (_, i) =>
-      register(client("Racer" + Math.floor(i / 2))),
-    ),
+    racers.map((n) => register(client("Racer" + n))),
   );
   const won = race.filter((r) => r.status === "fulfilled");
   const lost = race.filter((r) => r.status === "rejected");
@@ -240,6 +240,15 @@ async function rehearse({ client, socket, functionLogs, roster, data }, size) {
       String(reason),
     );
   await checkRoster([...ids.slice(1), won[0].value], [ids[0]]);
+  // The seat belongs to the account whose request won, and to no other.
+  const winner = racers[race.findIndex((r) => r.status === "fulfilled")];
+  for (const n of new Set(racers)) {
+    const mine = await client("Racer" + n).query(
+      registrations.getMyRegistration,
+      event,
+    );
+    assert.equal(mine?._id, n === winner ? won[0].value : undefined);
+  }
   console.log("last seat", { requests: 8, won: 1, exhausted });
   console.log("seats verified", size);
 }
