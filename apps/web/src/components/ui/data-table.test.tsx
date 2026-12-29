@@ -3,8 +3,10 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, test, vi } from 'vitest'
-import { DataTable, oneOfFilter } from './data-table'
-import type { ColumnDef, ColumnFiltersState } from '@tanstack/react-table'
+import { DataTable, DataTableColumnHeader, oneOfFilter } from './data-table'
+import { columnSearch } from './data-table-toolbar'
+import type { DataTableColumnDef } from './data-table'
+import type { ColumnFiltersState } from '@tanstack/react-table'
 
 type TestRow = {
   id: string
@@ -13,13 +15,22 @@ type TestRow = {
   events?: Array<TestRow>
 }
 
-const columns: Array<ColumnDef<TestRow>> = [
+// Row ids in the order their name cells rendered.
+const nameRenders: Array<string> = []
+
+function NameRender({ id }: { id: string }) {
+  nameRenders.push(id)
+  return null
+}
+
+const columns: Array<DataTableColumnDef<TestRow>> = [
   {
     id: 'name',
     accessorKey: 'name',
     header: 'Name',
     cell: ({ row }) => (
       <>
+        <NameRender id={row.id} />
         {row.getCanExpand() ? (
           <button
             type="button"
@@ -98,6 +109,9 @@ function mount({ pageSize }: { pageSize?: number } = {}) {
       return Array.from(
         container.querySelectorAll('tbody tr td:first-child'),
       ).map((cell) => cell.textContent)
+    },
+    rows() {
+      return Array.from(container.querySelectorAll('tbody tr'))
     },
     toggle(name: string) {
       const button = container.querySelector<HTMLButtonElement>(
@@ -291,5 +305,139 @@ test('a few parents whose children overflow a page still get the pagination foot
     expect(table.page()).toBe('Page 3 of 3')
   } finally {
     await table.unmount()
+  }
+})
+
+test('live updates keep collapsed parents, row elements and one render per row', async () => {
+  const table = mount()
+  try {
+    await table.render(conventions, unfiltered)
+    await act(() => table.toggle('Open').click())
+    expect(table.names()).toEqual([
+      'Grand Prix',
+      'GP Modern',
+      'GP Legacy',
+      'Open',
+    ])
+    const before = table.rows()
+    nameRenders.length = 0
+
+    // A live query pushes a fresh array in which one event was renamed and
+    // the conventions swapped places.
+    const [grandPrix, open] = conventions
+    await table.render(
+      [
+        { ...open },
+        {
+          ...grandPrix,
+          events: grandPrix.events?.map((event) =>
+            event.id === 'gp-legacy' ? { ...event, name: 'GP Vintage' } : event,
+          ),
+        },
+      ],
+      unfiltered,
+    )
+    expect(table.names()).toEqual([
+      'Open',
+      'Grand Prix',
+      'GP Modern',
+      'GP Vintage',
+    ])
+    // The same elements moved, so focus, open menus and half-typed results
+    // inside a row survive.
+    const [grandPrixRow, modernRow, legacyRow, openRow] = before
+    expect(table.rows()).toEqual([openRow, grandPrixRow, modernRow, legacyRow])
+    expect(nameRenders).toEqual([
+      'open',
+      'grand-prix',
+      'gp-modern',
+      'gp-legacy',
+    ])
+
+    nameRenders.length = 0
+    await act(() => table.toggle('Open').click())
+    expect(nameRenders).toEqual([
+      'open',
+      'open-legacy',
+      'grand-prix',
+      'gp-modern',
+      'gp-legacy',
+    ])
+  } finally {
+    await table.unmount()
+  }
+})
+
+test('a column that names no filter or sort matches and orders text naturally', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  const names = () =>
+    Array.from(container.querySelectorAll('tbody tr')).map(
+      (row) => row.textContent,
+    )
+  const button = (name: string) => {
+    const found = Array.from(container.querySelectorAll('button')).find(
+      (candidate) => candidate.textContent === name,
+    )
+    if (!found) throw new Error(`${name} button not found`)
+    return found
+  }
+  const render = (data: Array<TestRow>) =>
+    act(() =>
+      root.render(
+        <DataTable
+          columns={[
+            {
+              id: 'name',
+              accessorKey: 'name',
+              header: ({ column }) => (
+                <DataTableColumnHeader column={column} title="Name" />
+              ),
+            },
+          ]}
+          data={data}
+          getRowId={(row) => row.id}
+          toolbar={(table) => {
+            const search = columnSearch(table.getColumn('name'), 'Search')
+            return (
+              <>
+                <button onClick={() => search.onChange('PLAYER 1')}>
+                  Find
+                </button>
+                <button onClick={() => search.onChange('')}>Clear</button>
+              </>
+            )
+          }}
+        />,
+      ),
+    )
+  // More than ten rows, some differing only in case.
+  const players = [10, 2, 1, 12, 3, 11, 9, 4, 8, 5, 7, 6].map((number) => ({
+    id: `p${number}`,
+    name: `${number % 2 ? 'player' : 'Player'} ${number}`,
+  }))
+  try {
+    await render(players)
+    await act(() => button('Name').click())
+    expect(names().map((name) => Number(name.split(' ')[1]))).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+    ])
+    await act(() => button('Name').click())
+    expect(names().slice(0, 3)).toEqual(['Player 12', 'player 11', 'Player 10'])
+
+    await act(() => button('Find').click())
+    expect(names()).toEqual(['Player 12', 'player 11', 'Player 10', 'player 1'])
+    // The search holds as live data arrives under it.
+    await render([...players, { id: 'p13', name: 'Player 13' }])
+    expect(names()[0]).toBe('Player 13')
+    expect(names()).toHaveLength(5)
+    await act(() => button('Clear').click())
+    expect(names()).toHaveLength(13)
+  } finally {
+    await act(() => root.unmount())
+    container.remove()
+    vi.unstubAllGlobals()
   }
 })
