@@ -2,7 +2,8 @@
 
 At 2,048 players, groups of eight registering together can still exhaust
 Convex's conflict retries. It happened in three of five runs in the main
-set below, for one to five requests each. No seat was lost, duplicated or oversold in any run.
+set below, for one to five requests each. No seat was lost, duplicated or
+oversold in any run.
 
 What the player gets depends on the app:
 
@@ -32,9 +33,9 @@ tournament document conflicted, about as often.
 
 In every run with groups of eight or more arriving together, exactly one
 request per group committed on its first attempt. The conflicts come from
-simultaneous arrival. The clean runs at 17 to 512 players do not show a lower
-risk. Their 657 calls are too few to expect a failure at the rate seen at
-2,048.
+simultaneous arrival. The clean runs at 17 to 512 players do not show a
+lower risk. Their 657 calls are too few to expect a failure at the rate
+seen at 2,048.
 
 ## Results
 
