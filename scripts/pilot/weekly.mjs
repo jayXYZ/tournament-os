@@ -257,7 +257,7 @@ async function prepareSource({ owner, actor, seed, beginOrder }, source, week) {
   await owner.mutation(lifecycle.setStartingTable, {
     ...event,
     table: 31,
-    expectedTable: 1,
+    expectedTable: null,
   });
   await owner.mutation(lifecycle.publishTournament, event);
   const originalLink = await owner.mutation(invites.createInviteLink, event);

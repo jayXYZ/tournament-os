@@ -566,7 +566,7 @@ test("a copied event starts a fresh table range without carrying over requests, 
   const prior = await review();
   await owner.mutation(lifecycle.setStartingTable, {
     ...event,
-    expectedTable: 1,
+    expectedTable: null,
     table: 101,
   });
   await expect(

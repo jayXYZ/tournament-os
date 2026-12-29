@@ -336,6 +336,7 @@ const answers: Record<string, unknown> = {
   'tournaments/rounds:getPairingsBoard': {
     tournament,
     advanceTarget: 'local-round-2',
+    nextStartingTable: 1,
     rewind: { eligible: false },
     field: {
       active: 24,

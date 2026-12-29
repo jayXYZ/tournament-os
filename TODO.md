@@ -129,8 +129,10 @@ open until they pass on the intended build and equipment.
   which fees or entry costs were returned.
 - [Android debug startup](docs/delivery-status.md#android-fresh-installs-and-scanner-relaunches-2026-12-18)
   (#120). Three installs and six relaunches reached the scanner with
-  simulated sign-out and no live backend. The intermittent crash remains
-  open. Check the normal startup path on release hardware.
+  simulated sign-out and no live backend. The intermittent crash was
+  [traced on another branch](docs/delivery-status.md#android-startup-crash-root-cause-and-cold-starts-on-expo-58-2026-12-27)
+  and fixed by the Expo 58 upgrade. Check the normal startup path on
+  release hardware.
 - [Web focus restoration](docs/delivery-status.md#organizer-sidebar-and-player-report-focus-isolated-web-checks-2026-12-18)
   (#121). Escape returned focus after closing the organizer sidebar or
   player report dialog in 24 Chromium and WebKit cases. Verify on devices.
@@ -715,7 +717,8 @@ Staff make participation decisions separately from score corrections (§5).
       opponents or bracket seeds. Resolve conflicting requests before
       printing or publication. Verify the table on paper and both clients.
 - [ ] F20b · Set a starting table number for shared halls and allow
-      manual table changes. Define permitted edits to released matches,
+      manual table changes. Convention events default to numbers no other
+      running event is using. Define permitted edits to released matches,
       respecting F9 awards, byes and bracket seats. Invalidate stale
       printouts and tell affected players when their assignment changes.
 - [x] Expand tournament-engine invariant tests
@@ -1463,9 +1466,14 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
     - [x] Run the complete join and scanner matrix on Android. All 23
           flows passed on the [Android 16 emulator](docs/delivery-status.md#android-font-changes-and-maestro)
           across the full run and a camera-permission rerun.
-    - [ ] Investigate the intermittent [Android startup crash](docs/delivery-status.md#android-font-changes-and-maestro)
-          on a fresh install and scanner relaunch. Check a release build
-          on hardware before the pilot.
+    - [x] Trace the intermittent [Android startup crash](docs/delivery-status.md#android-startup-crash-root-cause-and-cold-starts-on-expo-58-2026-12-27).
+          react-native-screens 4.26.2 installed its Fabric listener from
+          two threads at once. The Expo 58 upgrade (#173) brought in the
+          upstream fix, and `26-android-cold-start` repeats the
+          launcher-then-Metro start that crashed.
+    - [ ] Check a release build on Android hardware before the pilot. The
+          race was not specific to debug builds, but only the emulator's
+          debug client has been tested.
     - [ ] Diagnose the intermittent sign-in failure: after the dev-only
           ticket link, home sometimes stays on the auth gate's unverified
           state ("We couldn't verify your account"), or signed out under a
