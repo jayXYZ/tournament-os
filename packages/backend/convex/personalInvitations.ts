@@ -74,7 +74,9 @@ export const list = query({
         const item = project(view, row);
         if (
           item.status === "pending" &&
-          (row.lastStart !== boundary || !admissionOpen(tournament))
+          (row.lastStart !== boundary ||
+            row.draftsSeated !== tournament.draftsSeated ||
+            !admissionOpen(tournament))
         )
           item.status = "expired";
         return { ...item, delivery: await deliveryStatus(ctx, row.deliveryId) };

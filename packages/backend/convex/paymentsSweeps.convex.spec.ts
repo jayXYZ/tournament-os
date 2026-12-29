@@ -5,6 +5,7 @@ import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
   cancelRegistrationAsPlayer,
+  organizerDrop,
   organizerIdentity,
   paymentReturnForPlayer,
   rawSeed,
@@ -483,6 +484,45 @@ test("starting a paid tournament lapses open checkouts without touching paid sea
   expect((await registrationForOrder(t, paidTwo)).entryStatus).toBe(
     "confirmed",
   );
+});
+
+test("seating a paid draft lapses open checkouts before it can be undone, and a player who leaves is not refunded", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const asOwner = t.withIdentity(organizerIdentity);
+  await asOwner.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+    tournamentId,
+    format: "draft",
+  });
+  const paid = await payAsPlayer(t, tournamentId, 1);
+  await payAsPlayer(t, tournamentId, 2);
+  const openOrder = await beginCheckout(t, tournamentId, 3);
+  const phaseId = (
+    await asOwner.query(api.tournaments.lifecycle.getTournamentSetup, {
+      tournamentId,
+    })
+  ).phases[0]._id;
+
+  await asOwner.mutation(api.tournaments.draft.startDraft, { phaseId });
+  const undo = () =>
+    asOwner.mutation(api.tournaments.draft.undoDraft, { phaseId });
+  await expect(undo()).rejects.toThrow("still closing");
+  await drainScheduler(t);
+  expect((await orderById(t, openOrder._id)).status).toBe("canceled");
+
+  await expect(
+    cancelRegistrationAsPlayer(t.withIdentity(playerIdentity(1)), tournamentId),
+  ).rejects.toThrow("The draft has started");
+  await organizerDrop(asOwner, (await registrationForOrder(t, paid))._id);
+  await drainScheduler(t);
+  expect(gatewayState.refunds).toEqual([]);
+  expect((await orderById(t, paid)).status).toBe("paid");
+
+  await undo();
+  const fresh = await beginCheckout(t, tournamentId, 4);
+  await drainScheduler(t);
+  expect((await orderById(t, fresh._id)).status).toBe("awaiting_payment");
 });
 
 test("starting an approval-mode tournament lapses an approved-but-unpaid entry and leaves undecided applications in the queue", async () => {

@@ -12,6 +12,7 @@ import {
   deleteDraftSeats,
   draftIsLive,
   draftRefusal,
+  deckDraft,
   draftSeats,
   podDraft,
   writeDraftSeats,
@@ -25,7 +26,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { attendanceRefusal, attendanceTotals } from "./attendance";
 import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
-import { syncOrganizationPaymentHold } from "./payments";
+import { OPEN_ORDER_STATUSES, syncOrganizationPaymentHold } from "./payments";
 import { deleteResultRevisionsForMatch } from "./matchResults";
 import {
   type CutoffPartition,
@@ -207,7 +208,7 @@ export type ProgressionFacts = {
   nextPhaseCutoffPartition: CutoffPartition | null;
   nextPhaseEntryShortfall: boolean;
   // Players who would enter the phase about to start without having drafted
-  // for it (model/draft.ts draftRefusal). Zero unless that phase is seated.
+  // the decks it is played with (model/draft.ts draftRefusal).
   undraftedCount: number;
 };
 
@@ -398,13 +399,15 @@ export async function analyzeProgression(
   const openingPhase =
     tournament.lifecycle === "registration" ? phase : nextUpcomingPhase;
   let undraftedCount = 0;
-  if (
-    openingPhase?.draftStatus !== undefined &&
-    openingPhase.phaseStatus === "upcoming" &&
-    registrations !== null
-  ) {
+  const openingDraft =
+    openingPhase?.phaseStatus === "upcoming" &&
+    (openingPhase.draftStatus !== undefined ||
+      !phaseDrafts(tournament, openingPhase))
+      ? deckDraft(phases, openingPhase)
+      : null;
+  if (openingDraft && registrations !== null) {
     const seated = new Set(
-      (await draftSeats(ctx, openingPhase._id)).map(
+      (await draftSeats(ctx, openingDraft._id)).map(
         (seat) => seat.registrationId,
       ),
     );
@@ -1985,6 +1988,7 @@ export async function startDraft(
     ...(phase.phaseOrder === 1 && {
       checkInLocked: true as const,
       draftStarted: true as const,
+      draftsSeated: (tournament.draftsSeated ?? 0) + 1,
     }),
     progressionRevision: (tournament.progressionRevision ?? 0) + 1,
     updatedAt: Date.now(),
@@ -2049,6 +2053,23 @@ export async function undoDraft(
       tournament.lifecycle !== "in_progress")
   ) {
     throw userError("There is no draft to undo");
+  }
+  // Seating closed registration, so any order still open is one the sweep has
+  // yet to reach. Reopening now would let it seat its payer, or let the sweep
+  // cancel a checkout opened afterwards.
+  if (phase.phaseOrder === 1) {
+    for (const status of OPEN_ORDER_STATUSES) {
+      const open = await ctx.db
+        .query("paymentOrders")
+        .withIndex("by_tournamentId_and_status", (q) =>
+          q.eq("tournamentId", tournament._id).eq("status", status),
+        )
+        .first();
+      if (open)
+        throw userError(
+          "Unpaid checkouts are still closing. Try again in a moment.",
+        );
+    }
   }
   await deleteDraftSeats(ctx, phase._id);
   await setDraftStatus(ctx, phase._id, undefined);

@@ -86,6 +86,10 @@ export function PairingsView({
         <DraftSeatingCard
           key={activePhase._id}
           phase={activePhase}
+          ended={
+            board?.tournament.lifecycle !== 'registration' &&
+            board?.tournament.lifecycle !== 'in_progress'
+          }
           reopensRegistration={activePhase.phaseOrder === 1}
         />
       ) : null}

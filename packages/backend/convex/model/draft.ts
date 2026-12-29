@@ -172,24 +172,32 @@ export async function hasPlaceInDraft(
   if (tournament.format !== "draft") return true;
   const phases = await phasesInOrder(ctx, tournament._id);
   const phase = phases.find(draftIsLive) ?? selectCurrentPhase(phases);
-  if (!phase || phase.phaseStatus === "completed") return true;
-  const draft = podDraft(phases, phase);
+  if (!phase) return true;
+  // Between phases, what matters is the one about to start. A new draft will
+  // seat whoever is in.
+  const next =
+    phase.phaseStatus === "completed"
+      ? phases.find(({ phaseOrder }) => phaseOrder === phase.phaseOrder + 1)
+      : phase;
+  if (!next || (phaseDrafts(tournament, next) && !next.draftStatus))
+    return true;
+  const draft = deckDraft(phases, next);
   return (
     !draft || (await draftSeatFor(ctx, draft._id, registrationId)) !== null
   );
 }
 
-// Why a phase's first round cannot be paired yet, or null. `field` is who
-// would enter it now. They can outnumber the seats only after a rewind:
-// corrected results may let in a player who never drafted.
+// Why a phase's first round cannot be paired yet, or null. Players without a
+// seat can only turn up after a rewind: corrected results may let in someone
+// who never drafted.
 export function draftRefusal(
   tournament: Doc<"tournaments">,
   phase: Doc<"tournamentPhases">,
   unseatedCount: number,
 ): string | null {
-  if (!phaseDrafts(tournament, phase)) return null;
-  if (phase.draftStatus === undefined) return "Seat the draft first";
+  const drafts = phaseDrafts(tournament, phase);
+  if (drafts && phase.draftStatus === undefined) return "Seat the draft first";
   if (phase.draftStatus === "drafting") return "Start deck building first";
   if (unseatedCount === 0) return null;
-  return `${unseatedCount} ${unseatedCount === 1 ? "player has" : "players have"} no draft seat. Undo the draft and seat it again, or drop them.`;
+  return `${unseatedCount} ${unseatedCount === 1 ? "player has" : "players have"} no draft seat. ${drafts ? "Undo the draft and seat it again, or drop them." : "Drop them to continue."}`;
 }

@@ -356,7 +356,11 @@ export async function cancelEntry(
   { tournament, registration, actor, actorRole }: RosterTransitionArgs,
 ) {
   if (tournament.draftStarted) {
-    throw userError("The draft has started. Drop from the event instead.");
+    throw userError(
+      registration.entryStatus === "confirmed"
+        ? "The draft has started. Drop from the event instead."
+        : "The draft has started, so registration is closed.",
+    );
   }
   if (tournament.lifecycle !== "registration") {
     throw userError("Tournament is not open for registration");

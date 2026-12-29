@@ -38,6 +38,7 @@ export async function isCurrent(
     admissionOpen(tournament) &&
     !tournament.pendingCleanup &&
     invitation.lastStart === (await lastStart(ctx, tournament._id)) &&
+    invitation.draftsSeated === tournament.draftsSeated &&
     (await ctx.db.get(tournament.organizationId))?.status === "active"
   );
 }
@@ -202,6 +203,7 @@ async function issue(
     status: "pending" as const,
     reference: crypto.randomUUID(),
     lastStart: await lastStart(ctx, ownerId),
+    draftsSeated: tournament.draftsSeated,
   };
   const id = prior?._id ?? (await ctx.db.insert("personalInvitations", fields));
   const deliveryId = await queueInvitation(

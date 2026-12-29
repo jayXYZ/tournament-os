@@ -22,12 +22,15 @@ type DraftSeat = FunctionReturnType<
 // itself stays, because the seats around it decide the pairings.
 export function DraftSeatingCard({
   phase,
+  ended,
   reopensRegistration,
 }: {
   phase: Pick<
     PairingsBoard['phases'][number]['phase'],
     '_id' | 'phaseStatus' | 'draftStatus'
   >
+  // The event was cancelled or completed, so this is only a record.
+  ended: boolean
   reopensRegistration: boolean
 }) {
   const seating = useQuery(api.tournaments.draft.listDraftSeats, {
@@ -46,7 +49,9 @@ export function DraftSeatingCard({
         title={
           <span className="inline-flex items-center gap-2">
             Draft seats
-            {phase.draftStatus === 'drafting' ? (
+            {ended && phase.phaseStatus === 'upcoming' ? (
+              <Badge variant="secondary">Ended</Badge>
+            ) : phase.draftStatus === 'drafting' ? (
               <Badge>Drafting</Badge>
             ) : phase.draftStatus === 'building' ? (
               <Badge>Deck building</Badge>
@@ -58,7 +63,7 @@ export function DraftSeatingCard({
         description="Seats run clockwise, so the first pack passes to the next seat number. Drop no-shows from the Registrations view. Their seat stays empty, and you can reinstate them."
         actions={
           // A phase with a round has to be rewound before its draft can go.
-          phase.phaseStatus === 'upcoming' ? (
+          phase.phaseStatus === 'upcoming' && !ended ? (
             <ConfirmActionDialog
               trigger={
                 <Button type="button" variant="outline">
@@ -69,7 +74,7 @@ export function DraftSeatingCard({
               icon={<Undo2 />}
               destructive
               title="Undo this draft?"
-              description={`All pods and seats are removed.${reopensRegistration ? ' Registration opens again so you can add players. Waitlist places and unpaid checkouts that ended do not come back.' : ''} Seating the draft again may give players different pods and seats.`}
+              description={`All pods and seats are removed.${reopensRegistration ? ' Registration opens again so you can add players. Personal invitations, waitlist places and unpaid checkouts that ended do not come back.' : ''} Seating the draft again may give players different pods and seats.`}
               cancelLabel="Keep seats"
               actionLabel="Undo draft"
               failureMessage="Could not undo the draft."

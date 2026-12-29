@@ -519,19 +519,20 @@ export function RegistrationsView({
                       tournamentId={tournamentId}
                     />
                   )}
-                  {(!registrationOnly ||
-                    tournament.lifecycle === 'registration') && (
-                    <>
-                      <EnrollPlayerDialog
-                        key={`email-${tournamentId}`}
-                        tournament={tournament}
-                      />
-                      <AddGuestDialog
-                        key={`guest-${tournamentId}`}
-                        tournament={tournament}
-                      />
-                    </>
-                  )}
+                  {!tournament.draftStarted &&
+                    (!registrationOnly ||
+                      tournament.lifecycle === 'registration') && (
+                      <>
+                        <EnrollPlayerDialog
+                          key={`email-${tournamentId}`}
+                          tournament={tournament}
+                        />
+                        <AddGuestDialog
+                          key={`guest-${tournamentId}`}
+                          tournament={tournament}
+                        />
+                      </>
+                    )}
                   {!registrationOnly && (
                     <RegistrationSettingsMenu tournament={tournament} />
                   )}

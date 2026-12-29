@@ -791,7 +791,7 @@ export async function pendingReviewCount(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
 ): Promise<{ count: number; capped: boolean }> {
-  if (tournament.lifecycle !== "registration") {
+  if (!admissionOpen(tournament)) {
     return { count: 0, capped: false };
   }
   const rows = await ctx.db

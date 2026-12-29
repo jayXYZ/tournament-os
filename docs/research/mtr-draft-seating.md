@@ -35,8 +35,9 @@ from meeting early.
 
 These are our rules:
 
-- **Pod size.** "Roughly equal" has no numbers. We aim for eight and accept
-  six to ten, with at most one odd pod.
+- **Pod size.** "Roughly equal" has no numbers. We use the number of pods
+  that keeps them closest to eight: six to ten players each from twelve up,
+  with at most one odd pod.
 - **Pods of other sizes.** Round one still pairs across the table: with six
   players, seat 1 plays seat 4.
 - **Round two outside a full pod of eight.** The same order is used, but with

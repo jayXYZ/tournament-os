@@ -358,6 +358,7 @@ export default defineSchema({
     expiresAt: v.number(),
     version: v.number(),
     lastStart: v.optional(v.id("domainEvents")),
+    draftsSeated: v.optional(v.number()),
     deliveryId: v.optional(v.id("deliveries")),
   })
     .index("by_ownerId", ["ownerId"])
@@ -1014,6 +1015,9 @@ export default defineSchema({
     // Set while the first phase's draft is seated. The event is still in its
     // "registration" lifecycle then, but nobody can join a draft underway.
     draftStarted: v.optional(v.literal(true)),
+    // How often the first draft has been seated. Each time ends the Personal
+    // Invitations sent before it, and undoing the draft does not revive them.
+    draftsSeated: v.optional(v.number()),
     updatedAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])

@@ -17,9 +17,8 @@ export function phaseDrafts(
   );
 }
 
-// Eight is the standard pod. Pods of six to ten still draft and pair well.
+// Eight is the standard pod. Up to ten still fit round a table.
 const POD_SIZE = 8;
-const MIN_POD_SIZE = 6;
 const MAX_POD_SIZE = 10;
 
 // Splits a field into pods of roughly equal size (MTR 7.6). Players are dealt
@@ -36,11 +35,11 @@ export function podSizes(playerCount: number): number[] {
     sizes[podCount - 1] += playerCount % 2;
     return sizes;
   };
-  const podCount = Math.max(1, Math.ceil(playerCount / POD_SIZE));
+  // The number of pods that keeps them closest to eight, which leaves every pod
+  // between six and ten from twelve players up.
+  const podCount = Math.max(1, Math.round(playerCount / POD_SIZE));
   const sizes = split(podCount);
-  if (podCount === 1 || Math.min(...sizes) >= MIN_POD_SIZE) return sizes;
-  const fewer = split(podCount - 1);
-  return Math.max(...fewer) <= MAX_POD_SIZE ? fewer : sizes;
+  return Math.max(...sizes) <= MAX_POD_SIZE ? sizes : split(podCount + 1);
 }
 
 export type SeatPosition = { x: number; y: number };

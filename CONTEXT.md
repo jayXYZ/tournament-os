@@ -293,15 +293,18 @@ unless it is set to keep decks. Sources and gaps are in
 - **Playoff.** One pod that fills a bracket exactly plays it by seat (MTR 10.4).
   Any other field uses the seeded Bracket.
 - **Field.** The seats fix who is in the phase. The first draft closes
-  registration, the waitlist and unpaid checkouts, and rules out Late Entry.
+  registration, Personal Invitations, the waitlist and unpaid checkouts, and
+  rules out Late Entry.
   Leaving is a Drop from then on, even before round one: the entry and its
   empty seat are kept, nothing is refunded automatically, and staff can
-  reinstate the player. Nobody without a seat can be reinstated into the phase.
+  reinstate the player. Nobody without a seat can be reinstated into the phase,
+  or into a later one that keeps its decks. A Disqualification waits until
+  round one is paired: drop the player first.
 - **Decklists.** Lists are collected once, before play. After a later draft
   opponents can no longer open them, because the decks have changed.
 - **Undo.** Before the first round is paired, undoing a draft removes its seats.
-  Undoing the first one reopens registration. Rewinding the first round keeps
-  the seats.
+  Undoing the first one reopens registration, but what it closed stays closed.
+  Rewinding the first round keeps the seats.
 
 _Avoid_: draft for an unpublished event or an unsent decklist
 

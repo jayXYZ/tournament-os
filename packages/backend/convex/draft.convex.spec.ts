@@ -31,6 +31,7 @@ const {
   testing,
   timer,
 } = api.tournaments;
+const { personalInvitations } = api;
 const MINUTE = 60_000;
 
 type Phases = NonNullable<
@@ -391,7 +392,11 @@ describe("what a seated draft closes", () => {
     const registrationId = await t
       .withIdentity(playerIdentity(20))
       .mutation(registrations.registerSelf, args);
+    const pending = () =>
+      owner.query(registrations.getPendingReviewCount, args);
+    expect((await pending()).count).toBe(1);
     await advance();
+    expect((await pending()).count).toBe(0);
     const { page } = await owner.query(registrations.listRegistrationPage, {
       ...args,
       paginationOpts: { cursor: null, numItems: 20 },
@@ -460,6 +465,70 @@ describe("what a seated draft closes", () => {
     await expect(organizerReinstate(owner, ids[0])).rejects.toThrow(
       "no draft seat",
     );
+  });
+
+  test.each([
+    { missed: "the first draft", phases: [swiss(1)] },
+    { missed: "a later draft", phases: [swiss(1), swiss(1, 2)] },
+  ])(
+    "a player who missed $missed cannot return for a phase that keeps its decks",
+    async ({ phases }) => {
+      const order = phases.length;
+      const { t, owner, args, ids, board, advance, draftAndPair, phaseId } =
+        await draftEvent(8, [
+          ...phases,
+          { ...swiss(1, order + 1), keepDecks: true },
+        ]);
+      if (order === 1) {
+        await advance();
+        await organizerDrop(owner, ids[0]);
+        await owner.mutation(draft.undoDraft, { phaseId: await phaseId() });
+      } else {
+        await draftAndPair();
+        await playOutCurrentRound(t, args.tournamentId);
+        await organizerDrop(owner, ids[0]);
+      }
+      await draftAndPair();
+      await playOutCurrentRound(t, args.tournamentId);
+      // The drafted phase is over and the one that keeps its decks is next.
+      await expect(organizerReinstate(owner, ids[0])).rejects.toThrow(
+        "no draft seat",
+      );
+      await organizerDrop(owner, ids[1]);
+      await organizerReinstate(owner, ids[1]);
+
+      // However someone without a seat got in, pairing never skips them.
+      await t.run((ctx) =>
+        ctx.db.patch(ids[0], { participationStatus: "active" }),
+      );
+      expect((await board()).nextStep).toMatchObject({
+        ready: false,
+        reason: "1 player has no draft seat. Drop them to continue.",
+      });
+    },
+  );
+
+  test("invitations sent before it, even once it is undone", async () => {
+    vi.stubEnv("INVITATION_MAIL_MODE", "capture");
+    vi.stubEnv("WEB_APP_ORIGIN", "https://app.example.test");
+    const { t, owner, args, advance, phaseId } = await draftEvent(8);
+    const email = playerIdentity(20).email;
+    const invite = async () => {
+      await owner.mutation(personalInvitations.send, { ...args, email });
+      return (await t.run((ctx) =>
+        ctx.db.query("personalInvitations").first(),
+      ))!.reference;
+    };
+    const join = (personalInvitation: string) =>
+      t
+        .withIdentity({ ...playerIdentity(20), emailVerified: true })
+        .mutation(registrations.registerSelf, { ...args, personalInvitation });
+    const before = await invite();
+    await advance();
+    await owner.mutation(draft.undoDraft, { phaseId: await phaseId() });
+    await expect(join(before)).rejects.toThrow("invitation");
+    await join(await invite());
+    vi.unstubAllEnvs();
   });
 
   test("only the organizer can run or read a draft", async () => {
