@@ -70,10 +70,9 @@ export function getRouter() {
 
   if (!router.isServer) {
     Sentry.addIntegration(
-      // Sentry 10's scope. Each set of web vitals can name a control.
+      // Sentry 10 did not trace pages restored by the back button.
       Sentry.tanstackRouterBrowserTracingIntegration(router, {
         instrumentBfcacheRestore: false,
-        webVitals: { softNavigations: false, bfcacheNavigations: false },
       }),
     )
   }

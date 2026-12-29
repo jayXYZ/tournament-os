@@ -456,10 +456,10 @@ on macOS arm64 with Node 26.13.1 and pnpm 11.9.0. No limits changed.
 
 | Asset            | Sentry 10.69.0 | Sentry 11.29.0 / limit (remaining) |
 | ---------------- | -------------: | ---------------------------------: |
-| Entry JS, raw    |      1,180,725 |      1,198,579 / 1,200,000 (1,421) |
-| Entry JS, gzip   |        355,801 |         362,049 / 375,000 (12,951) |
-| All client, raw  |      2,638,308 |     2,656,708 / 2,700,000 (43,292) |
-| All client, gzip |        804,136 |         810,716 / 830,000 (19,284) |
+| Entry JS, raw    |      1,180,725 |      1,198,526 / 1,200,000 (1,474) |
+| Entry JS, gzip   |        355,801 |         362,008 / 375,000 (12,992) |
+| All client, raw  |      2,638,308 |     2,656,655 / 2,700,000 (43,345) |
+| All client, gzip |        804,136 |         810,658 / 830,000 (19,342) |
 | iOS Hermes       |      9,018,693 |   9,219,851 / 10,000,000 (780,149) |
 | Android Hermes   |      9,105,682 |   9,323,443 / 10,200,000 (876,557) |
 
@@ -470,7 +470,7 @@ bytes to all client code and removed 46 from entry CSS.
 
 These builds leave out `Sentry.init`, as production does.
 [Keeping it](error-monitoring.md#web-appsweb--sentrytanstackstart-react) puts
-entry JS at 1,262,548 bytes, or 1,241,084 with Sentry 10.69.0. Both exceed the
+entry JS at 1,262,519 bytes, or 1,241,084 with Sentry 10.69.0. Both exceed the
 limit.
 
 Native still uses `@sentry/react-native` 8.28.1 on Sentry 10. Its bundles grew

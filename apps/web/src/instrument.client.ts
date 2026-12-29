@@ -17,6 +17,9 @@ if (dsn) {
     dataCollection,
     // Sentry 10's default. A stack for a thrown string can hold full URLs.
     attachStacktrace: false,
+    // Streaming also reports requests and layout shifts after page load. Those
+    // can carry session IDs and player names.
+    traceLifecycle: 'static',
     beforeBreadcrumb: clientBreadcrumb,
   })
 }

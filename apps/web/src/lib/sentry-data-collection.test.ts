@@ -97,5 +97,6 @@ test('the browser uses the same collection settings', async () => {
   expect(init.mock.calls[0][0]).toMatchObject({
     dataCollection,
     attachStacktrace: false,
+    traceLifecycle: 'static',
   })
 })

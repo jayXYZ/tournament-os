@@ -55,26 +55,30 @@ this before running the checks under
 Sentry 11 collects client IP addresses, cookies, request and response bodies,
 database values and AI prompts by default. The shared settings turn those off,
 along with URL queries and fragments. Queries can carry emails, and an
-invitation link carries its reference in the fragment. Header values that
-name a client address, a user or the previous page are replaced with
-`[Filtered]`. Sentry filters credentials in the headers it still collects.
+invitation link carries its reference in the fragment. Sentry replaces header
+values with `[Filtered]` when the name matches the settings' deny list or its
+own list of credentials. The deny list covers the usual client address
+headers, names containing `-user`, and `referer`. Any other header is sent, so
+add new private ones to the list.
 
 Reports still contain error text, console output, other headers and URL paths.
 Join codes and staff invitation links are part of the path. Mark private
 controls with `data-sentry-block` for breadcrumbs and `data-sentry-element`
 for performance traces.
 
-The server sends one transaction per request and, as in Sentry 10, none for a
-redirect, 401, 402, 403 or 404. That filter needs `traceLifecycle: 'static'`,
-which Sentry plans to remove in a later major version. The browser sends spans
-in small batches, so `beforeSendTransaction` has no effect there. Filter with
-`beforeSendSpan` or `ignoreSpans`.
+Both runtimes set `traceLifecycle: 'static'` to keep Sentry 10's tracing. Each
+page load, navigation or server request sends one transaction. Redirects and
+401 to 404 responses send none from the server. Browser requests and layout
+shifts after a page's transaction ends are not traced. Sentry 11's default,
+streaming, would report all of these. Sentry plans to remove the static mode in
+a later major version, so review what streaming sends before that upgrade. With
+static mode, a `beforeSendSpan` callback must be wrapped in
+`Sentry.withStaticSpan`.
 
-Also as in Sentry 10, Sentry adds no stack to messages or captured strings,
-and web vitals are reported once per page load. The server now drops an error
-that repeats the one before it, even from another request, so event counts
-understate an outage. When an upgrade adds a collection category, typecheck
-fails until the shared settings decide it.
+As in Sentry 10, Sentry adds no stack to messages or captured strings. The
+server now drops an error that repeats the one before it, even from another
+request, so event counts understate an outage. When an upgrade adds a
+collection category, typecheck fails until the shared settings decide it.
 
 ## Native (`apps/native`) — `@sentry/react-native`
 
