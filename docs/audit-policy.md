@@ -209,8 +209,8 @@ Convention lifecycle (`publishConvention`, `completeConvention`,
 model/conventions, the lifecycle transitions still from their handlers in
 `conventions/lifecycle.ts` (the one remaining handler-level write-and-log
 site, left for a convention-side pass).
-Convention setup, details, visibility, and ticket types are silent
-configuration; `deleteConvention` / `continueDeleteConvention` purge their
+Convention setup, details, visibility, ticket types, and invite links
+(`conventions/invites.ts`) are silent configuration; `deleteConvention` / `continueDeleteConvention` purge their
 journal and detach children, subject to the convention-specific deletion
 rules above.
 

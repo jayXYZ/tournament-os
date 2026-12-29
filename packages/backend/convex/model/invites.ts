@@ -99,6 +99,16 @@ export async function conventionInviteGrantsAccess(
   return invite !== null && invite.code === code;
 }
 
+export async function deleteConventionInvite(
+  ctx: MutationCtx,
+  conventionId: Id<"conventions">,
+) {
+  const existing = await inviteForConvention(ctx, conventionId);
+  if (existing) {
+    await ctx.db.delete(existing._id);
+  }
+}
+
 // Issues the convention a fresh code, replacing any code it had. A code is
 // only ever compared with its own convention's row, so it needs no
 // uniqueness check against the others.

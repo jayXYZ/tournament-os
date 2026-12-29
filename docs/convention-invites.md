@@ -18,9 +18,9 @@ If the card says the public join address is not configured, set
 
 ## What visitors can do
 
-Anyone with the link can read the convention page, its ticket types and its
-public and unlisted events without signing in. To register, they sign in,
-return to the same page and choose a ticket. Free tickets confirm
+Anyone with the link can read the convention page, its remaining badge count
+and its public and unlisted events without signing in. To see tickets and
+prices and to register, they sign in and return to the same page. Free tickets confirm
 immediately. Paid tickets go through checkout as usual. The link does not
 waive a fee, extend a sale window or add capacity.
 
@@ -40,7 +40,7 @@ register for their own first badge.
 
 **Regenerate** replaces the link, and **Disable** removes it. Both ask for
 confirmation and stop every earlier copy immediately, including on pages
-already open. Creating a link again always issues a new code.
+already open. Creating a link after disabling one issues a new code.
 
 Neither removes anyone. A player who has registered or started a checkout
 keeps access through that badge, can still pay, and can register again after
@@ -49,5 +49,7 @@ per-person bar on conventions.
 
 Making the convention public leaves its link live, so it works again if you
 switch back to private. The card stays visible while a link exists so you
-can disable it. You can also disable it after the convention is completed or
-cancelled, when it still opens the page but registers nobody.
+can disable it. Once the convention is completed or cancelled, a live link still
+opens the page but registers nobody. You can disable it then, but not create
+or regenerate one. Cancelling a convention you never published removes its
+link.

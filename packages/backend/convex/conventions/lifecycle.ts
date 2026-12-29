@@ -32,7 +32,10 @@ import {
 } from "../model/conventions";
 import { deleteConventionOperationalDataBatch } from "../model/deletion";
 import { userError } from "../model/errors";
-import { conventionInviteGrantsAccess } from "../model/invites";
+import {
+  conventionInviteGrantsAccess,
+  deleteConventionInvite,
+} from "../model/invites";
 import {
   eventPaymentHold,
   requireEventPaymentsSettled,
@@ -127,8 +130,8 @@ async function conventionByPublicCode(ctx: QueryCtx, rawPublicCode: string) {
 // The public convention page's read, mirroring getPublicTournament's access
 // rules: a private convention resolves only for the organizing team, badge
 // holders, and visitors carrying its live invite code (canViewConvention —
-// the rule every public convention read shares). `invited` says whether the
-// code was live, so the page can tell a viewer who can only look (staff
+// the rule every public convention read shares). `invited` says whether a
+// private convention's code was live, so the page can tell a viewer who can only look (staff
 // without a badge) from one who can also register.
 export const getPublicConvention = query({
   args: { publicCode: v.string(), inviteCode: v.optional(v.string()) },
@@ -154,11 +157,9 @@ export const getPublicConvention = query({
     // discovery projection out of the public convention document.
     return {
       convention: project(publicConvention, convention),
-      invited: await conventionInviteGrantsAccess(
-        ctx,
-        convention,
-        args.inviteCode,
-      ),
+      invited:
+        convention.visibility === "private" &&
+        (await conventionInviteGrantsAccess(ctx, convention, args.inviteCode)),
       organizationName: organization?.name ?? null,
       registeredCount: convention.confirmedRegistrationCount,
     };
@@ -417,6 +418,11 @@ export const cancelConvention = mutation({
     }
     if (convention.lifecycle === "cancelled") {
       throw userError("Convention is already cancelled");
+    }
+    // Leaving setup is what makes a link work, and a draft cancelled before
+    // publication was never meant to be seen: a link prepared for it goes too.
+    if (convention.lifecycle === "setup") {
+      await deleteConventionInvite(ctx, args.conventionId);
     }
     await ctx.db.patch(args.conventionId, {
       lifecycle: "cancelled",

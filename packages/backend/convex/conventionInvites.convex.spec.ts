@@ -23,6 +23,7 @@ const START = Date.UTC(2027, 7, 6, 16, 0, 0);
 const END = Date.UTC(2027, 7, 8, 23, 0, 0);
 const WRONG_CODE = "0000000000";
 const NOT_OPEN = "Convention registration is not open";
+const LOCKED = "Convention settings are locked once it is over";
 type T = TestConvex<typeof schema>;
 
 async function seedPrivateConvention(
@@ -144,7 +145,8 @@ async function addChild(
   t: T,
   conventionId: Id<"conventions">,
   name: string,
-  visibility: "public" | "private",
+  visibility: "public" | "unlisted" | "private",
+  options: { publish?: boolean } = {},
 ) {
   const organizer = t.withIdentity(organizerIdentity);
   const tournamentId = await organizer.mutation(
@@ -157,9 +159,11 @@ async function addChild(
       phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
     },
   );
-  await organizer.mutation(api.tournaments.lifecycle.publishTournament, {
-    tournamentId,
-  });
+  if (options.publish !== false) {
+    await organizer.mutation(api.tournaments.lifecycle.publishTournament, {
+      tournamentId,
+    });
+  }
   await organizer.mutation(
     api.tournaments.lifecycle.updateTournamentVisibility,
     { tournamentId, visibility },
@@ -360,6 +364,10 @@ test("the code opens its own convention only, never a private child event, and s
   const code = await manage(t, convention.conventionId).create();
   await manage(t, other.conventionId).create();
   await addChild(t, convention.conventionId, "Open Event", "public");
+  await addChild(t, convention.conventionId, "Quiet Event", "unlisted");
+  await addChild(t, convention.conventionId, "Draft Event", "public", {
+    publish: false,
+  });
   const hidden = await addChild(
     t,
     convention.conventionId,
@@ -368,7 +376,8 @@ test("the code opens its own convention only, never a private child event, and s
   );
 
   expect(await readPage(t, other, code)).toEqual(HIDDEN);
-  expect((await readPage(t, convention, code)).events).toEqual(["Open Event"]);
+  const open = ["Open Event", "Quiet Event"];
+  expect((await readPage(t, convention, code)).events).toEqual(open);
 
   // Neither the code nor the badge it leads to opens the private child.
   const visitor = await player(t, 1);
@@ -394,7 +403,7 @@ test("the code opens its own convention only, never a private child event, and s
       inviteCode: code,
     }),
   ).rejects.toThrow("Tournament is not open for registration");
-  expect((await readPage(visitor, convention)).events).toEqual(["Open Event"]);
+  expect((await readPage(visitor, convention)).events).toEqual(open);
   for (const joinCode of [code, convention.publicCode]) {
     expect(
       await visitor.query(api.tournaments.invites.resolveJoinCode, {
@@ -516,8 +525,56 @@ test("the code opens nothing before publication and registers nobody after compl
   await expect(register()).rejects.toThrow(NOT_OPEN);
   // The page stays readable until the link is disabled, which stays possible.
   expect((await readPage(t, convention, code)).name).toBe("Winter Gathering");
-  await manage(t, conventionId).disable();
+  const link = manage(t, conventionId);
+  await expect(link.regenerate()).rejects.toThrow(LOCKED);
+  await link.disable();
+  await expect(link.create()).rejects.toThrow(LOCKED);
   expect(await readPage(t, convention, code)).toEqual(HIDDEN);
+});
+
+test("cancelling a draft takes its prepared link with it", async () => {
+  const t = createConvexTest();
+  const convention = await seedPrivateConvention(t, { publish: false });
+  const { conventionId } = convention;
+  const link = manage(t, conventionId);
+  const code = await link.create();
+  await t
+    .withIdentity(organizerIdentity)
+    .mutation(api.conventions.lifecycle.cancelConvention, { conventionId });
+  expect(await readPage(t, convention, code)).toEqual(HIDDEN);
+  expect(await link.get()).toBeNull();
+  await expect(link.create()).rejects.toThrow(LOCKED);
+});
+
+test("a cancelled or removed badge still views and re-registers after the link is gone", async () => {
+  const t = createConvexTest();
+  const convention = await seedPrivateConvention(t);
+  const { conventionId, ticketTypeId } = convention;
+  const link = manage(t, conventionId);
+  const inviteCode = await link.create();
+  const badges = api.conventions.registrations;
+  const quitter = await player(t, 1);
+  const removed = await player(t, 2);
+  const args = { conventionId, ticketTypeId };
+  for (const viewer of [quitter, removed]) {
+    await viewer.mutation(badges.registerSelfForConvention, {
+      ...args,
+      inviteCode,
+    });
+  }
+  await quitter.mutation(badges.cancelMyBadge, { conventionId });
+  const badge = await removed.query(badges.getMyBadge, { conventionId });
+  await t
+    .withIdentity(organizerIdentity)
+    .mutation(badges.removeBadge, { registrationId: badge!._id });
+  await link.disable();
+  for (const viewer of [quitter, removed]) {
+    expect((await readPage(viewer, convention)).name).toBe("Winter Gathering");
+    await viewer.mutation(badges.registerSelfForConvention, args);
+    expect(
+      (await viewer.query(badges.getMyBadge, { conventionId }))?.entryStatus,
+    ).toBe("confirmed");
+  }
 });
 
 test("a link survives a spell as public, and deletion removes it in the first batch", async () => {
@@ -554,6 +611,9 @@ test("a link survives a spell as public, and deletion removes it in the first ba
     .mutation(api.conventions.lifecycle.deleteConvention, { conventionId });
   expect(await t.run((ctx) => ctx.db.get(conventionId))).not.toBeNull();
   expect(await readPage(t, convention, code)).toEqual(HIDDEN);
+  // Nor can a tab left open issue it another in between.
+  await expect(link.create()).rejects.toThrow(LOCKED);
+  await expect(link.regenerate()).rejects.toThrow(LOCKED);
   expect(
     await t.run((ctx) => ctx.db.query("conventionInvites").collect()),
   ).toEqual([]);

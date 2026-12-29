@@ -47,6 +47,7 @@ vi.mock(import('@paper-pairings/core'), async (original) => ({
   ...(await original()),
   useViewerAuthGate: () => auth.viewer,
   useMyBadge: queries.badge,
+  useRestartConvexAuth: () => vi.fn(),
   useMyBadgeRefundFlag: queries.flag,
   useStableQuery: queries.tickets,
 }))
@@ -275,6 +276,7 @@ test('a signed-out visitor sees the invited convention and is sent to sign in', 
 test.each([
   ['pending', 'Loading convention'],
   ['signedOut', 'Sign in to view this event'],
+  ['unverified', 'We couldn'],
   ['ready', 'Convention not found'],
 ] as const)(
   'a revoked link reads as its viewer deserves (%s)',

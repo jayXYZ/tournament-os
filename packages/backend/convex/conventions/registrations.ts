@@ -113,13 +113,14 @@ export const registerSelfForConvention = mutation({
     await enforceRateLimit(ctx, "registerSelf");
     const user = await ensureCurrentUser(ctx);
     const convention = await requireConvention(ctx, args.conventionId);
+    // Before the ticket: its errors would describe a hidden one.
+    const existing = await badgeForUser(ctx, args.conventionId, user._id);
+    await requireBadgeSelfEntry(ctx, convention, existing, args.inviteCode);
     const ticketType = await requireTicketTypeForConvention(
       ctx,
       convention,
       args.ticketTypeId,
     );
-    const existing = await badgeForUser(ctx, args.conventionId, user._id);
-    await requireBadgeSelfEntry(ctx, convention, existing, args.inviteCode);
     // A paid ticket goes through the checkout action
     // (payments/checkout.ts createBadgeCheckout); the seat is only ever
     // taken by the payment webhook.

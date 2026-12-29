@@ -1,3 +1,4 @@
+import { defaultStringifySearch } from '@tanstack/react-router'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { formatCents } from '@/lib/money'
 
@@ -17,9 +18,13 @@ export function joinUrl(code: string) {
 }
 
 // A convention has no /join route: its invite link is the convention page
-// itself, carrying the code that opens it (CONTEXT.md "Invite Link").
+// itself, carrying the code that opens it (CONTEXT.md "Invite Link"). The
+// router writes the param because the router reads it back: a code that looks
+// like a number (1234567890, 12345678E1) must be quoted to stay a string.
 export function conventionInviteUrl(publicCode: string, inviteCode: string) {
-  return shareUrl(`/conventions/${publicCode}?invite=${inviteCode}`)
+  return shareUrl(
+    `/conventions/${publicCode}${defaultStringifySearch({ invite: inviteCode })}`,
+  )
 }
 
 // A preview host can disappear while a poster is still on the wall.

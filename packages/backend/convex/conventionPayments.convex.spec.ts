@@ -389,6 +389,14 @@ test("an invite link admits a first-time payer to a private convention, and revo
   ).toEqual([]);
   expect(gatewayState.sessions).toEqual([]);
 
+  // The free path refuses in the same words, not by describing the ticket.
+  await expect(
+    buyer.mutation(
+      api.conventions.registrations.registerSelfForConvention,
+      args,
+    ),
+  ).rejects.toThrow("Convention registration is not open");
+
   // The invite is not a fee waiver.
   await expect(
     buyer.mutation(api.conventions.registrations.registerSelfForConvention, {

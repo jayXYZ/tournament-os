@@ -1,15 +1,23 @@
 import { v } from "convex/values";
 
 import { mutation, query } from "../_generated/server";
-import { requireConventionOrganizerAccess } from "../model/conventions";
-import { inviteForConvention, issueConventionInvite } from "../model/invites";
+import {
+  requireConventionEditable,
+  requireConventionOrganizerAccess,
+} from "../model/conventions";
+import {
+  deleteConventionInvite,
+  inviteForConvention,
+  issueConventionInvite,
+} from "../model/invites";
 
 // The organizer's side of a convention's invite link (CONTEXT.md "Invite
 // Link"), mirroring tournaments/invites.ts. There is no resolver here: the
 // link is the convention page's own URL plus ?invite=<code>, and the public
-// convention reads take the code and answer yes or no. As for tournaments,
-// managing the link carries no lifecycle gate, so a leaked code can be
-// revoked at any time.
+// convention reads take the code and answer yes or no. Issuing a code locks
+// with the other settings once the convention is over, which also covers one
+// midway through a batched deletion; disabling never locks, so a leaked code
+// can be revoked at any time.
 
 // The only query that returns the code.
 export const getInviteLink = query({
@@ -28,7 +36,11 @@ export const createInviteLink = mutation({
   args: { conventionId: v.id("conventions") },
   returns: v.string(),
   handler: async (ctx, args): Promise<string> => {
-    await requireConventionOrganizerAccess(ctx, args.conventionId);
+    const { convention } = await requireConventionOrganizerAccess(
+      ctx,
+      args.conventionId,
+    );
+    requireConventionEditable(convention);
     const existing = await inviteForConvention(ctx, args.conventionId);
     return (
       existing?.code ?? (await issueConventionInvite(ctx, args.conventionId))
@@ -41,7 +53,11 @@ export const regenerateInviteLink = mutation({
   args: { conventionId: v.id("conventions") },
   returns: v.string(),
   handler: async (ctx, args): Promise<string> => {
-    await requireConventionOrganizerAccess(ctx, args.conventionId);
+    const { convention } = await requireConventionOrganizerAccess(
+      ctx,
+      args.conventionId,
+    );
+    requireConventionEditable(convention);
     return await issueConventionInvite(ctx, args.conventionId);
   },
 });
@@ -52,10 +68,7 @@ export const disableInviteLink = mutation({
   returns: v.id("conventions"),
   handler: async (ctx, args) => {
     await requireConventionOrganizerAccess(ctx, args.conventionId);
-    const existing = await inviteForConvention(ctx, args.conventionId);
-    if (existing) {
-      await ctx.db.delete(existing._id);
-    }
+    await deleteConventionInvite(ctx, args.conventionId);
     return args.conventionId;
   },
 });

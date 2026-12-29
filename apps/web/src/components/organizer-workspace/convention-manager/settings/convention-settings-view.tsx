@@ -43,7 +43,7 @@ export function ConventionSettingsView() {
         <p className="rounded-md border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
           {convention.lifecycle === 'cancelled'
             ? 'This convention has been cancelled. Its settings can no longer be changed, but a live invite link can still be disabled.'
-            : 'Settings are locked once the convention is over. Visibility can still be changed.'}
+            : 'Settings are locked once the convention is over. Visibility can still be changed, and a live invite link can still be disabled.'}
         </p>
       ) : null}
       <ConventionSettingsCard

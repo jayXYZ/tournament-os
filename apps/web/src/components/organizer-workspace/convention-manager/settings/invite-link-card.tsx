@@ -3,6 +3,7 @@ import { Link2, Link2Off, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { isConventionLocked } from './is-convention-locked'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import {
   CopyLinkButton,
@@ -25,14 +26,11 @@ import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 function description(convention: Doc<'conventions'>) {
-  if (convention.visibility !== 'private') {
-    return 'This convention is not private, so its page opens without an invite. This link stays live and will still work if you switch to private.'
+  if (isConventionLocked(convention)) {
+    return 'Badge registration is closed. A live link still opens the convention page, even while it is private, until you disable it.'
   }
-  if (
-    convention.lifecycle === 'completed' ||
-    convention.lifecycle === 'cancelled'
-  ) {
-    return 'Badge registration is closed. An existing link still opens the convention page until you disable it.'
+  if (convention.visibility !== 'private') {
+    return 'Nobody needs an invite while this convention is not private. The link stays live and will still work if you switch to private.'
   }
   return 'Anyone with the link can view this private convention and register for a badge. Ticket sales, capacity and fees still apply, and private events at the convention need their own invite links.'
 }
@@ -61,8 +59,7 @@ export function InviteLinkCard({
   if (convention.visibility !== 'private' && !invite) {
     return null
   }
-  const over =
-    convention.lifecycle === 'completed' || convention.lifecycle === 'cancelled'
+  const over = isConventionLocked(convention)
   const url = invite && conventionInviteUrl(convention.publicCode, invite.code)
 
   return (

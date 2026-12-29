@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { defaultParseSearch } from '@tanstack/react-router'
 import { getFunctionName } from 'convex/server'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -75,6 +76,17 @@ test('creating asks nothing, and the link is the convention page with its code',
     'https://events.example.test/conventions/7K3M9Q?invite=ABCDEFGHJK',
   )
 })
+
+// The router reads ?invite= back with its own parser, which turns a
+// number-like value into a number unless the link quotes it.
+test.each(['ABCDEFGHJK', '1234567890', '12345678E1', '0123456789'])(
+  'the code %s survives the trip through the URL',
+  (code) => {
+    render({ code })
+    const url = new URL(container.querySelector('input')!.value)
+    expect(defaultParseSearch(url.search)).toEqual({ invite: code })
+  },
+)
 
 test.each([
   ['Regenerate', 'Regenerate', 'conventions/invites:regenerateInviteLink'],

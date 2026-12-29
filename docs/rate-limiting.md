@@ -78,7 +78,7 @@ See [Testing](#testing) for repeat Stripe sandbox runs.
   once per match, even across assignments.
 - **Invite-link management** (`createInviteLink`, `regenerateInviteLink`,
   `disableInviteLink`): organizer-gated and bounded at one `tournamentInvites`
-  row per tournament (creating returns the existing row, regenerating
+  row per tournament or `conventionInvites` row per convention (creating returns the existing row, regenerating
   rewrites it), so there is no write amplification to meter.
 - **Queries.** Convex queries cannot write, so they cannot debit a bucket.
   The query surface is protected structurally instead: every public query

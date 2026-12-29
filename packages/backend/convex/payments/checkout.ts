@@ -385,6 +385,9 @@ export const beginBadgeCheckout = internalMutation({
     await enforceRateLimit(ctx, "createCheckout");
     const user = await ensureCurrentUser(ctx);
     const convention = await requireConvention(ctx, args.conventionId);
+    // Before the ticket: its errors would describe a hidden one.
+    const existing = await badgeForUser(ctx, args.conventionId, user._id);
+    await requireBadgeSelfEntry(ctx, convention, existing, args.inviteCode);
     const ticketType = await requireTicketTypeForConvention(
       ctx,
       convention,
@@ -393,8 +396,6 @@ export const beginBadgeCheckout = internalMutation({
     if (!isPaidTicketType(ticketType)) {
       throw userError("This ticket is free — register directly");
     }
-    const existing = await badgeForUser(ctx, args.conventionId, user._id);
-    await requireBadgeSelfEntry(ctx, convention, existing, args.inviteCode);
     // The sale window gates beginning a purchase only; the webhook's seat
     // decision deliberately re-checks lifecycle and capacity but not this
     // (model/ticketTypes.ts isTicketTypeOnSale).
