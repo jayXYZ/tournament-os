@@ -53,7 +53,7 @@ export function RoundTimerChip({
       to="/admin/tournaments/$tournamentId/timer"
       params={{ tournamentId: publicCode }}
       aria-label={`Round timer: open timer controls, ${label}`}
-      className="inline-flex shrink-0 whitespace-nowrap rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-11"
+      className="inline-flex shrink-0 whitespace-nowrap rounded-md focus-visible:focus-ring"
     >
       {/* Sized on the button metrics (h-7, px-2.5) so the chip sits flush
           with the advance button beside it in the subnav. */}

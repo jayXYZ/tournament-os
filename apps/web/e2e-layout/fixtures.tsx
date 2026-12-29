@@ -71,6 +71,10 @@ const player = {
   publicCode: 'PLAYER',
   historyVisible: true,
 }
+const params = new URLSearchParams(location.search)
+const contrast = params.has('contrast')
+// A finished paid event whose transfer failed.
+const payout = params.has('payout')
 const organization = { _id: 'org', name: 'Local Games' }
 const startDate = Date.now() + 86400000
 const convention = {
@@ -81,13 +85,11 @@ const convention = {
   startDate,
   endDate: startDate + 86400000,
   organizationId: 'org',
-  lifecycle: 'registration',
+  lifecycle: payout ? 'completed' : 'registration',
   visibility: 'public',
   playerCapacity: 120,
   confirmedRegistrationCount: 24,
 }
-const params = new URLSearchParams(location.search)
-const contrast = params.has('contrast')
 const roster = location.search.includes('roster')
 const timerState = params.get('timer')
 const clock = {
@@ -104,15 +106,21 @@ const tournament = {
   name: 'Friday Night Championship',
   format: roster ? 'registration only' : 'modern',
   decklistRequired: !roster,
-  lifecycle:
-    roster || (contrast && location.pathname.endsWith('/settings'))
+  entryFeeCents: payout ? 1500 : undefined,
+  lifecycle: payout
+    ? 'completed'
+    : roster || (contrast && location.pathname.endsWith('/settings'))
       ? 'registration'
       : 'in_progress',
   roundTimer:
     timerState === 'idle'
       ? undefined
-      : timerState === 'paused'
-        ? { ...clock, kind: 'paused', remainingMs: 754000 }
+      : timerState?.startsWith('paused')
+        ? {
+            ...clock,
+            kind: 'paused',
+            remainingMs: timerState === 'paused' ? 754000 : -125000,
+          }
         : {
             ...clock,
             kind: 'running',
@@ -193,7 +201,18 @@ const players = [player.name, 'Avery Player'].map((name, i) => ({
   gameLosses: null,
   gameDraws: null,
 }))
+const failedPayout = {
+  status: 'failed',
+  error: 'Stripe could not complete this transfer.',
+  totalEntryCents: 36000,
+  absorbedFeeCents: 0,
+  remainingDeductionCents: 0,
+  netCents: 36000,
+}
 const answers: Record<string, unknown> = {
+  'payments/queries:getFeePreview': null,
+  'payments/payouts:getTournamentPayout': failedPayout,
+  'payments/payouts:getConventionPayout': failedPayout,
   'cardCatalog:latest': null,
   'tournaments/eventStaff:manage': [],
   'tournaments/eventStaff:board': {
@@ -257,7 +276,17 @@ const answers: Record<string, unknown> = {
     registeredCount: 5,
   },
   'conventions/lifecycle:getManagedConvention': { convention },
-  'conventions/ticketTypes:listTicketTypesForOrganizer': [],
+  'conventions/ticketTypes:listTicketTypesForOrganizer': payout
+    ? [
+        {
+          _id: 'ticket',
+          name: 'Weekend badge',
+          priceCents: 1500,
+          confirmedCount: 24,
+          includedTournamentIds: [],
+        },
+      ]
+    : [],
   'conventions/ticketTypes:listPublicTicketTypes': [],
   'conventions/events:countChildEvents': { count: 0, hasMore: false },
   'tournaments/lifecycle:previewTournamentCopy': {
@@ -503,6 +532,8 @@ const pages: Record<string, Array<unknown>> = {
     {
       registration,
       canSetFixedTable: contrast && !roster,
+      dropEffect: contrast ? 'drop' : undefined,
+      dropToken: 'local-drop',
       playerName: player.name,
       favorite: true,
       favoriteMembershipId: 'member',
@@ -574,7 +605,14 @@ export function useMutation(ref: FunctionReference<'mutation'>) {
     return () => Promise.reject(new Error('Table unavailable'))
   return name === 'tournaments/rounds:advance' ? advance : write
 }
-export const useAction = () => write
+export function useAction(ref: FunctionReference<'action'>) {
+  if (
+    contrast &&
+    getFunctionName(ref) === 'payments/connect:refreshAccountStatus'
+  )
+    return () => Promise.reject(new Error('Stripe is unavailable'))
+  return write
+}
 export const useConvex = () => ({
   query: (ref: FunctionReference<'query'>, args: unknown) => {
     const name = getFunctionName(ref)

@@ -59,7 +59,7 @@ export function StandingsRows({
         ref={tabStop}
         tabIndex={-1}
         role="status"
-        className="focus-visible:focus-ring focus-visible:[--ring:var(--iris-11)]"
+        className="focus-visible:focus-ring"
       >
         {emptyMessage}
       </p>
@@ -191,7 +191,7 @@ const StandingsRow = memo(function StandingsRow({
         aria-expanded={expanded}
         aria-describedby={hintId ? `${detailsId} ${hintId}` : detailsId}
         className={cn(
-          'w-full rounded-md border px-3 py-2 text-left focus-visible:focus-ring focus-visible:[--ring:var(--iris-11)]',
+          'w-full rounded-md border px-3 py-2 text-left focus-visible:focus-ring',
           row.isMe ? 'border-primary bg-primary/5' : 'border-border',
         )}
       >

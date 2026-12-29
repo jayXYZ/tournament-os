@@ -31,7 +31,7 @@ const overlayStyles = {
     'bg-primary-foreground text-primary inset-ring inset-ring-primary/25',
   brand:
     'bg-accent-brand-foreground text-accent-brand inset-ring inset-ring-accent-brand/25',
-  destructive: 'bg-destructive text-white',
+  destructive: 'bg-red-11 text-gray-1',
 } satisfies Partial<Record<string, string>>
 
 function prefersReducedMotion() {

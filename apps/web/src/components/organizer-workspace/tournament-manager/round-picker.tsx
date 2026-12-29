@@ -64,7 +64,7 @@ export function RoundPicker({
               isPlayerMeetingSelected && activePhase?.phase._id === phase._id
             return (
               <DropdownMenuGroup key={phase._id} aria-label={heading}>
-                <DropdownMenuLabel className="wrap-anywhere text-gray-a11">
+                <DropdownMenuLabel className="wrap-anywhere">
                   {heading}
                 </DropdownMenuLabel>
                 {mode === 'all' && phase.playerMeeting && (

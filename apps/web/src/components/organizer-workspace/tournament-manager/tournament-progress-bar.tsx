@@ -465,7 +465,7 @@ function PlayerMeetingNode({
           className={cn(
             nodeClassName,
             nodeEntranceClassName,
-            'px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'px-2 focus-visible:z-10 focus-visible:focus-ring-outset',
             completed
               ? completedNodeClassName
               : 'border-accent-brand bg-accent-brand/10 text-iris-11 hover:text-iris-12 ring-2 ring-accent-brand/20 hover:bg-accent-brand/20',
@@ -580,7 +580,7 @@ function RoundNode({
           className={cn(
             nodeClassName,
             nodeEntranceClassName,
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'focus-visible:z-10 focus-visible:focus-ring-outset',
             completed
               ? completedNodeClassName
               : (progress?.className ??

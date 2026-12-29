@@ -371,9 +371,13 @@ export function DataTableColumnHeader<TData, TValue>({
       variant="ghost"
       size="default"
       // A sortable header is a ghost button at the table's own text size that
-      // keeps the header's weight; the negative margin realigns the label
-      // with the cell padding.
-      className={cn('-ml-3 font-medium', className)}
+      // keeps the header's weight. The negative margin cancels its padding to
+      // align the label with the cell, without crossing the table's edge.
+      // The table clips anything outside, so the outline sits inside too.
+      className={cn(
+        '-ml-2 pl-2 font-medium focus-visible:-outline-offset-2',
+        className,
+      )}
       onClick={() => column.toggleSorting(sorted === 'asc')}
     >
       {title}

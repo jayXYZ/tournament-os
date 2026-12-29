@@ -3,8 +3,18 @@ import {
   ComboboxChip,
   ComboboxChips,
   ComboboxChipsInput,
+  ComboboxContent,
+  ComboboxGroup,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxLabel,
+  ComboboxList,
   ComboboxValue,
 } from '@/components/ui/combobox'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { InputGroup, InputGroupInput } from '@/components/ui/input-group'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import {
   Select,
   SelectContent,
@@ -12,6 +22,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
 import appCss from '@/styles/app.css?url'
 
 // The dev gallery puts these translucent controls over a dotted gradient.
@@ -66,8 +78,51 @@ export function Fields() {
               </ComboboxChips>
             </Combobox>
           ))}
+          <Input aria-label="Active text" defaultValue="Friday" />
+          <Input aria-label="Read-only text" defaultValue="Friday" readOnly />
+          <Input aria-label="Disabled text" defaultValue="Friday" disabled />
+          <Combobox items={['Modern', 'Legacy']}>
+            <ComboboxInput aria-label="Grouped formats" />
+            <ComboboxContent>
+              <ComboboxList>
+                <ComboboxGroup>
+                  <ComboboxLabel>Constructed</ComboboxLabel>
+                  <ComboboxItem value="Modern">Modern</ComboboxItem>
+                </ComboboxGroup>
+              </ComboboxList>
+            </ComboboxContent>
+          </Combobox>
+          <Invalid />
         </main>
       </body>
     </html>
+  )
+}
+
+// The gallery covers invalid text, select and checkbox fields. Add the
+// composite and round controls that also change their focus color.
+function Invalid() {
+  return (
+    <>
+      <InputGroup>
+        <InputGroupInput aria-label="Invalid group" aria-invalid />
+      </InputGroup>
+      <Combobox multiple>
+        <ComboboxChips>
+          <ComboboxChipsInput aria-label="Invalid chips" aria-invalid />
+        </ComboboxChips>
+      </Combobox>
+      <Textarea aria-label="Invalid notes" aria-invalid />
+      <Select>
+        <SelectTrigger aria-label="Invalid select" aria-invalid>
+          <SelectValue placeholder="Pick a format" />
+        </SelectTrigger>
+      </Select>
+      <Checkbox aria-label="Invalid checkbox" aria-invalid />
+      <Switch aria-label="Invalid switch" aria-invalid />
+      <RadioGroup>
+        <RadioGroupItem value="swiss" aria-label="Invalid radio" aria-invalid />
+      </RadioGroup>
+    </>
   )
 }
