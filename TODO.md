@@ -1688,9 +1688,12 @@ in [the design guide](docs/design/README.md).
         audits across organizer and player workflows in both themes
   - [ ] Verify responsive layouts and record viewport/theme coverage against
         the release revision; web safe-area work remains in section 8
-- [ ] Merge [bundle budgets and performance regression checks](docs/performance.md)
-      from the pilot branch (#148) into `main`. Run `pnpm check:performance`
-      with Node 24 on the release candidate and record the remaining capacity.
+- [x] Merge [bundle budgets and performance regression checks](docs/performance.md)
+      from the pilot branch (#148) into `main` (#174). The
+      [29 December check](docs/performance.md#main-after-175-on-2026-12-29)
+      records the remaining capacity after #175 and an entry CSS fix.
+- [ ] Run `pnpm check:performance` with Node 24 on the release candidate
+      and record the remaining capacity.
 
 ## Completed foundations
 
