@@ -362,6 +362,14 @@ function nameCells() {
   )
 }
 
+function sortByStart() {
+  const header = [
+    ...container.querySelectorAll<HTMLButtonElement>('th button'),
+  ].find((button) => button.textContent === 'Start date')
+  if (!header) throw new Error('no Start date header')
+  act(() => header.click())
+}
+
 function toggle(label: string) {
   const button = container.querySelector<HTMLButtonElement>(
     `button[aria-label="${label}"]`,
@@ -404,10 +412,7 @@ test("today's on-demand events lead a public list, each as one event", () => {
     ),
   ).toEqual(['Open now', ...Array(4).fill('Upcoming')])
   // Sorting by start date keeps it first.
-  const header = [...container.querySelectorAll('th button')].find(
-    (button) => button.textContent === 'Start date',
-  ) as HTMLButtonElement
-  act(() => header.click())
+  sortByStart()
   expect(nameCells().slice(0, 2)).toEqual(['Pod #3', 'Already running'])
 })
 
@@ -487,19 +492,31 @@ test('a list that keeps its own filters still has its toolbar when none match', 
   expect(nameCells()).toEqual(['Pod #1'])
 })
 
-test('a clock tick keeps the focused control', () => {
-  const sessions = [
-    session(1, { startDate: NOON + HOUR }),
-    session(2, { startDate: NOON + 2 * HOUR }),
-  ]
-  render({ now: NOON, items: sessions })
-  const button = container.querySelector<HTMLButtonElement>(
-    'button[aria-label="Expand Pod sessions"]',
-  )
-  button?.focus()
-  render({ now: NOON + 60_000, items: sessions })
-  expect(button?.isConnected).toBe(true)
-  expect(document.activeElement).toBe(button)
+test('neither a clock tick nor a first group drops the focused control', () => {
+  const other = item('Other', 'modern', NOON + 4 * HOUR)
+  const first = session(1, { startDate: NOON + HOUR })
+  render({ now: NOON, items: [first, other] })
+  const header = container.querySelector<HTMLButtonElement>('th button')
+  header?.focus()
+  render({ now: NOON + 60_000, items: [first, other] })
+  render({
+    now: NOON + 60_000,
+    items: [first, session(2, { startDate: NOON + 2 * HOUR }), other],
+  })
+  expect(nameCells()).toEqual(['Pod2 sessions loaded', 'Other'])
+  expect(header?.isConnected).toBe(true)
+  expect(document.activeElement).toBe(header)
+})
+
+test('an on-demand event cancelled while waiting still leads its day', () => {
+  render({
+    now: NOON,
+    items: [
+      item('Evening', 'modern', NOON + 7 * HOUR),
+      session(1, { ...waiting, lifecycle: 'cancelled' }),
+    ],
+  })
+  expect(nameCells()).toEqual(['Pod #1', 'Evening'])
 })
 
 test("the date filter finds an on-demand event by any of the viewer's days it touches", () => {
@@ -569,6 +586,10 @@ test("an organizer's list keeps an on-demand event at the head of its day", () =
       item('Evening', 'modern', NOON + 7 * HOUR),
     ],
   })
+  expect(nameCells()).toEqual(['Pod #1', 'Evening', 'Morning'])
+  sortByStart()
+  expect(nameCells()).toEqual(['Morning', 'Evening', 'Pod #1'])
+  sortByStart()
   expect(nameCells()).toEqual(['Pod #1', 'Evening', 'Morning'])
 })
 

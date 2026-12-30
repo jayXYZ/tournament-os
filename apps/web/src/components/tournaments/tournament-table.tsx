@@ -15,6 +15,7 @@ import {
   onDemandRegistration,
   onDemandStartLabel,
   startsWithin,
+  unstartedOnDemandDay,
 } from '@paper-pairings/shared/event-start'
 import { tournamentFormats } from '@paper-pairings/shared/tournament-creation-utils'
 import {
@@ -211,8 +212,8 @@ export function TournamentTable({
   )
   const hasParents = !!rows?.some(({ kind }) => kind !== 'tournament')
   const columns = React.useMemo(
-    () => buildTournamentColumns(variant, grouped, hasParents, publicView),
-    [variant, grouped, hasParents, publicView],
+    () => buildTournamentColumns(variant, grouped, publicView),
+    [variant, grouped, publicView],
   )
 
   if (rows === undefined) {
@@ -273,7 +274,11 @@ export function TournamentTable({
         }
         startsCollapsed={(row) => row.kind === 'series'}
         size="lg"
-        className={cn('event-table', !isManage && 'event-table-with-organizer')}
+        className={cn(
+          'event-table',
+          !isManage && 'event-table-with-organizer',
+          hasParents && 'event-table-nested',
+        )}
         noResultsLabel={emptyMessage()}
         columnFilters={columnFilters}
         onColumnFiltersChange={onColumnFiltersChange}
@@ -403,9 +408,8 @@ function buildRows(
     items,
     conventions,
     (events) => events.map((item) => ({ kind: 'tournament', ...item })),
-    // An organizer's list runs latest first, as its pages load.
     variant === 'manage'
-      ? (left, right) => storedStart(right) - storedStart(left)
+      ? (left, right) => compareStored(right, left)
       : compareStarts,
   )
 }
@@ -548,6 +552,11 @@ const startsInRange: NonNullable<
     range,
   )
 
+// An organizer's list runs latest first, as its pages load.
+function compareStored(left: TournamentTableRow, right: TournamentTableRow) {
+  return storedStart(left) - storedStart(right)
+}
+
 function storedStart(row: TournamentTableRow) {
   return row.kind === 'convention'
     ? row.convention.startDate
@@ -557,7 +566,7 @@ function storedStart(row: TournamentTableRow) {
 function rowStartDate(row: TournamentTableRow) {
   return row.kind === 'convention'
     ? row.convention.startDate
-    : (onDemandDay(row.tournament)?.opensAt ?? storedStart(row))
+    : (unstartedOnDemandDay(row.tournament)?.opensAt ?? storedStart(row))
 }
 
 // Each variant's default heading. The public and manage tables usually sit
@@ -651,7 +660,6 @@ function TournamentTableEmpty({
 function buildTournamentColumns(
   variant: TournamentTableVariant,
   grouped: boolean,
-  hasParents: boolean,
   publicView?: 'upcoming' | 'open',
 ): Array<DataTableColumnDef<TournamentTableRow>> {
   const showOrganizer = variant !== 'manage'
@@ -682,12 +690,7 @@ function buildTournamentColumns(
         ) : row.original.kind === 'series' ? (
           <SeriesNameCell row={row} table={table} item={row.original} />
         ) : (
-          <TournamentNameCell
-            row={row}
-            table={table}
-            item={row.original}
-            grouped={hasParents}
-          />
+          <TournamentNameCell row={row} table={table} item={row.original} />
         ),
     },
   ]
@@ -760,7 +763,11 @@ function buildTournamentColumns(
       id: 'startDate',
       accessorFn: rowStartDate,
       filterFn: startsInRange,
-      sortFn: (left, right) => compareStarts(left.original, right.original),
+      sortFn: (left, right) =>
+        (variant === 'manage' ? compareStored : compareStarts)(
+          left.original,
+          right.original,
+        ),
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Start date" />
       ),
@@ -803,10 +810,13 @@ function buildTournamentColumns(
     },
     {
       id: 'status',
+      // A public schedule has no status filter, only the label to sort by.
       accessorFn: (row) =>
-        row.kind === 'convention'
-          ? row.convention.lifecycle
-          : row.tournament.lifecycle,
+        publicView
+          ? publicStatus(row, publicView)
+          : row.kind === 'convention'
+            ? row.convention.lifecycle
+            : row.tournament.lifecycle,
       filterFn: oneOfFilter,
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Status" />
@@ -814,18 +824,7 @@ function buildTournamentColumns(
       cell: ({ row }) => {
         const item = row.original
         return publicView ? (
-          <Badge variant="outline">
-            {publicView === 'upcoming'
-              ? item.kind !== 'convention' &&
-                startsAnyTime(item) &&
-                !item.tournament.inviteOnly &&
-                (item.registeredCount ?? 0) < item.tournament.playerCapacity
-                ? 'Open now'
-                : 'Upcoming'
-              : item.kind === 'convention'
-                ? 'Badges on sale'
-                : 'Open for registration'}
-          </Badge>
+          <Badge variant="outline">{publicStatus(item, publicView)}</Badge>
         ) : (
           <TournamentLifecycleBadge
             lifecycle={
@@ -876,6 +875,19 @@ function buildTournamentColumns(
   )
 
   return columns
+}
+
+function publicStatus(row: TournamentTableRow, view: 'upcoming' | 'open') {
+  if (view === 'open')
+    return row.kind === 'convention'
+      ? 'Badges on sale'
+      : 'Open for registration'
+  return row.kind !== 'convention' &&
+    startsAnyTime(row) &&
+    !row.tournament.inviteOnly &&
+    (row.registeredCount ?? 0) < row.tournament.playerCapacity
+    ? 'Open now'
+    : 'Upcoming'
 }
 
 // Both the paged query and the client filter use the viewer's day boundaries.
@@ -973,7 +985,8 @@ function ExpandButton({
 // The table filters from leaf rows, so a parent can stay listed with some or
 // none of its children matching. `row.subRows` is the filtered set: the count
 // and the chevron describe what expanding will actually show, with the total
-// alongside once a filter has hidden any.
+// alongside once a filter has hidden any. A public list filters before it
+// groups, so its total is already of the matching ones.
 function LoadedCount({
   row,
   total,
@@ -996,12 +1009,10 @@ function TournamentNameCell({
   row,
   table,
   item,
-  grouped,
 }: {
   row: DataTableRow<TournamentTableRow>
   table: Pick<DataTableInstance<TournamentTableRow>, 'getRowModel'>
   item: TournamentRow
-  grouped: boolean
 }) {
   const { registration, tournament } = item
   return (
@@ -1010,9 +1021,10 @@ function TournamentNameCell({
       <div
         className={cn(
           'flex min-w-0 flex-wrap items-center gap-2',
-          // Top-level events in a grouped table skip the chevron slot so
-          // names line up. Nested events sit past the connector.
-          grouped && row.depth === 0 && 'pl-6',
+          // Top-level events beside a parent skip its chevron slot so names
+          // line up. Nested events sit past the connector. The table's class
+          // says when, so a first group never remounts the columns.
+          row.depth === 0 && 'in-[.event-table-nested]:pl-6',
         )}
         style={row.depth ? { paddingLeft: row.depth * NEST_WIDTH } : undefined}
       >
