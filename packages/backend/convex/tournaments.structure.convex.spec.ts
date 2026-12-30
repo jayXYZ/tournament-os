@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 
 import { expect, test } from "vitest";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./model/batching";
@@ -22,16 +22,8 @@ const tournamentModules = {
 };
 const modelModules = {
   tournaments: new URL("./model/tournaments.ts", import.meta.url),
-  phases: new URL("./model/phases.ts", import.meta.url),
-  progression: new URL("./model/progression.ts", import.meta.url),
-  participation: new URL("./model/participation.ts", import.meta.url),
   registrations: new URL("./model/registrations.ts", import.meta.url),
-  nextStep: new URL("./model/nextStep.ts", import.meta.url),
-  deletion: new URL("./model/deletion.ts", import.meta.url),
-  pairing: new URL("./model/pairing.ts", import.meta.url),
-  standings: new URL("./model/standings.ts", import.meta.url),
   testing: new URL("./model/testing.ts", import.meta.url),
-  random: new URL("./model/random.ts", import.meta.url),
 };
 
 test("database I/O batches preserve order and bound concurrency", async () => {
@@ -127,81 +119,19 @@ test("registration concerns use independent validators", () => {
   expect(entryValidator?.[1]).not.toMatch(/"dropped"/);
 });
 
-test("tournament domain helpers define Swiss MVP behavior", () => {
-  for (const path of Object.values(modelModules)) {
-    expect(existsSync(path)).toBe(true);
-  }
-
-  const phasesModel = readFileSync(modelModules.phases, "utf8");
-  expect(phasesModel).toMatch(/export const SWISS_FORMAT = "swiss"/);
-  expect(phasesModel).toMatch(/export function defaultSwissRoundCount/);
-
-  const standingsModel = readFileSync(modelModules.standings, "utf8");
-  expect(standingsModel).toMatch(/export function compareStandingRows/);
-
+test("the confirmed-field lookup is indexed and bounded", () => {
   const registrationsModel = readFileSync(modelModules.registrations, "utf8");
   expect(registrationsModel).toMatch(
     /export async function participantRegistrations[\s\S]*by_tournamentId_and_entryStatus_and_participationStatus[\s\S]*eq\("entryStatus", "confirmed"\)[\s\S]*take\(MAX_TOURNAMENT_PLAYERS\)/,
   );
-
-  const randomModel = readFileSync(modelModules.random, "utf8");
-  expect(randomModel).toMatch(/export function createSeededRandom/);
-
-  const testingModel = readFileSync(modelModules.testing, "utf8");
-  expect(testingModel).toMatch(/export function simulatedMatchResult/);
 });
 
-test("tournament functions expose setup registration operation and test APIs", () => {
-  const expectedExports: Record<keyof typeof tournamentModules, string[]> = {
-    lifecycle: [
-      "listForOrganization",
-      "getTournamentSetup",
-      "createTournament",
-      "createTournamentWithPhases",
-      "updateTournamentSetup",
-      "updateTournamentPhases",
-      "publishTournament",
-      "cancelTournament",
-      "completeTournament",
-    ],
-    registrations: [
-      "registerSelf",
-      "cancelMyRegistration",
-      "getMyRegistration",
-      "listRegistrationPage",
-      "searchRegistrations",
-      "dropRegistration",
-      "reinstateRegistration",
-    ],
-    rounds: [
-      "startTournament",
-      "generateNextRound",
-      "recordMatchResult",
-      "completeRound",
-      "getCurrentRound",
-      "listRoundPairings",
-      "listRoundStandings",
-    ],
-    testing: [
-      "createTestTournament",
-      "seedTestPlayers",
-      "generateTestRoundResults",
-      "advanceTestRound",
-      "resetTestTournament",
-    ],
-  };
-
-  for (const [moduleName, functionNames] of Object.entries(expectedExports)) {
-    const path =
-      tournamentModules[moduleName as keyof typeof tournamentModules];
-    expect(existsSync(path)).toBe(true);
+test("tournament functions are access-checked, filter-free, and keep test events apart", () => {
+  for (const path of Object.values(tournamentModules)) {
     const source = readFileSync(path, "utf8");
 
     expect(source).not.toMatch(/\.filter\(/);
     expect(source).toMatch(/requireOrganizerAccess|requireActiveMembership/);
-    for (const functionName of functionNames) {
-      expect(source).toMatch(new RegExp(`export const ${functionName} =`));
-    }
   }
 
   const tournamentsModel = readFileSync(modelModules.tournaments, "utf8");

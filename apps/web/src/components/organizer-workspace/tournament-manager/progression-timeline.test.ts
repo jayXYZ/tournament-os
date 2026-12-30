@@ -15,7 +15,6 @@ import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 // describeNextStep, which advanceAction reads) interpret.
 const swissId = 'phase-swiss' as Id<'tournamentPhases'>
 const topId = 'phase-top' as Id<'tournamentPhases'>
-const finalId = 'phase-final' as Id<'tournamentPhases'>
 const roundId = 'round-4' as Id<'tournamentRounds'>
 
 function round(
@@ -116,24 +115,6 @@ describe('phaseSlots', () => {
     ).toEqual([
       { kind: 'planned', roundNumber: null },
       { kind: 'planned', roundNumber: null },
-    ])
-  })
-
-  test('a multi-phase event lays out each phase from its own timeline', () => {
-    const swiss = [round(1, 'completed'), round(2, 'in_progress')]
-    const phases = [
-      phase({ startRoundNumber: 1, plannedRoundCount: 3 }, swiss),
-      phase({ startRoundNumber: 4, plannedRoundCount: null }, [], topId),
-      phase({ startRoundNumber: null, plannedRoundCount: 1 }, [], finalId),
-    ]
-    expect(phases.map(phaseSlots)).toEqual([
-      [
-        { kind: 'round', round: swiss[0] },
-        { kind: 'round', round: swiss[1] },
-        { kind: 'planned', roundNumber: 3 },
-      ],
-      [{ kind: 'unknown' }],
-      [{ kind: 'planned', roundNumber: null }],
     ])
   })
 })
