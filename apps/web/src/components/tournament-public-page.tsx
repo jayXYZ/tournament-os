@@ -38,6 +38,7 @@ import type {
   PlayerTournamentEvent,
   ViewerAuthGate,
 } from '@paper-pairings/core'
+import { SuspendedEventNotice } from '@/components/suspended-event-notice'
 import { DetailLine } from '@/components/shared/detail-line'
 import { LoadingCard } from '@/components/shared/loading-card'
 import { MarkdownContent } from '@/components/shared/markdown-content'
@@ -176,6 +177,8 @@ export function TournamentPublicPageContent({
       joinCode={joinCode}
       publication={event.publication}
       organizationName={event.organizationName}
+      organizerReviewed={event.organizerReviewed}
+      suspended={event.suspended}
       registeredCount={event.registeredCount}
       convention={event.convention}
       series={event.series}
@@ -194,6 +197,8 @@ function TournamentDetails({
   publication,
   tournament,
   organizationName,
+  organizerReviewed,
+  suspended,
   registeredCount,
   convention: summary,
   series,
@@ -209,6 +214,8 @@ function TournamentDetails({
   tournament: Tournament
   joinCode?: string
   organizationName: string | null
+  organizerReviewed: boolean
+  suspended: boolean
   registeredCount: number
   // Null for a standalone event, and for a convention the viewer may not
   // open (getPublicTournament): its name and code must not leak here.
@@ -241,6 +248,7 @@ function TournamentDetails({
           <TournamentLifecycleBadge
             lifecycle={tournament.lifecycle}
             draftStarted={tournament.draftStarted}
+            suspended={suspended}
           />
           {viewer !== 'pending' && (
             <RoundTimerIndicator timer={tournament.roundTimer} />
@@ -253,6 +261,7 @@ function TournamentDetails({
               ? 'Private event'
               : 'Public event'}
           {organizationName ? ` hosted by ${organizationName}` : ''}
+          {organizerReviewed ? '' : ' · Unreviewed organizer'}
           {convention ? (
             <>
               {' · part of '}
@@ -266,6 +275,11 @@ function TournamentDetails({
             </>
           ) : null}
         </p>
+        <SuspendedEventNotice
+          suspended={suspended}
+          lifecycle={tournament.lifecycle}
+          draftStarted={tournament.draftStarted}
+        />
         {series && (
           <Link
             to="/series/$code"
@@ -415,6 +429,7 @@ function TournamentDetails({
           spotsLeft={spotsLeft}
           inviteCode={inviteCode}
           personalInvitation={personalInvitation}
+          suspended={suspended}
           badgeGate={badgeGate}
           joinAccess={joinAccess}
           viewer={viewer}
@@ -529,10 +544,12 @@ function RegistrationPanel({
   personalInvitation,
   badgeGate,
   joinAccess,
+  suspended,
   viewer,
 }: {
   tournament: Tournament
   spotsLeft: number
+  suspended: boolean
   inviteCode?: string
   personalInvitation?: string
   // Applies to new admissions. A Claim only links an existing seat.
@@ -581,6 +598,7 @@ function RegistrationPanel({
     badgeGate,
     joinAccess,
     spotsLeft,
+    suspended,
   })
 
   const fresh = !registration || registration.entryStatus === 'cancelled'
@@ -856,6 +874,14 @@ function RegistrationPanel({
           {action.blocked === null && refundFlag?.repeatDropFeesKept ? (
             <RepeatCancellationNote cost="entry" />
           ) : null}
+        </div>
+      )
+
+    case 'suspended':
+      return (
+        <div className="flex flex-wrap items-center gap-3">
+          {details}
+          {action.canWithdraw ? withdrawButton : closedNote}
         </div>
       )
 

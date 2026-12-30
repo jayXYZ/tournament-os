@@ -11,6 +11,7 @@ import { mutation, query } from "./_generated/server";
 import {
   currentUserOrNull,
   getActiveMembership,
+  isOperating,
   requireActiveMembership,
   organizationArchiveBlocker,
   requireArchivePermission,
@@ -29,6 +30,11 @@ import {
   queueInvitation,
   recipient,
 } from "./model/invitationMail";
+import {
+  newOrganizationReview,
+  notifyOperator,
+  renameOrganization,
+} from "./model/organizationReview";
 import { recordFact } from "./model/outbox";
 import { enforceRateLimit } from "./rateLimits";
 import {
@@ -55,6 +61,10 @@ const managedOrganization = storedDoc("organizations").pick(
   "profileImageStorageId",
   "createdBy",
   "status",
+  "reviewStatus",
+  "reviewRequestedAt",
+  "pendingName",
+  "reviewNote",
   "updatedAt",
 );
 
@@ -89,7 +99,7 @@ export const listMine = query({
           "organizations",
           membership.organizationId,
         );
-        if (!organization || organization.status !== "active") {
+        if (!isOperating(organization)) {
           return [];
         }
         return [
@@ -105,6 +115,35 @@ export const listMine = query({
     );
 
     return rows.flat();
+  },
+});
+
+// Suspended workspaces are left out of listMine, so their members would
+// otherwise see them vanish without a reason.
+export const listSuspended = query({
+  args: {},
+  returns: v.array(v.object({ name: v.string(), reason: v.string() })),
+  handler: async (ctx) => {
+    const user = await currentUserOrNull(ctx);
+    if (!user) return [];
+    const memberships = await ctx.db
+      .query("organizationMemberships")
+      .withIndex("by_userId_and_status", (q) =>
+        q.eq("userId", user._id).eq("status", "active"),
+      )
+      .take(128);
+    const organizations = await mapAsyncInBatches(
+      memberships,
+      DATABASE_IO_BATCH_SIZE,
+      async ({ organizationId }) =>
+        await ctx.db.get("organizations", organizationId),
+    );
+    return organizations.flatMap((organization) =>
+      organization?.status !== "active" ||
+      organization.suspensionReason === undefined
+        ? []
+        : [{ name: organization.name, reason: organization.suspensionReason }],
+    );
   },
 });
 
@@ -228,8 +267,10 @@ export const createOrganizerOrganization = mutation({
       slug: slugifyOrganizationName(name),
       createdBy: user._id,
       status: "active",
+      ...newOrganizationReview(now),
       updatedAt: now,
     });
+    await notifyOperator(ctx, organizationId, 1);
 
     await ctx.db.insert("organizationMemberships", {
       organizationId,
@@ -458,15 +499,14 @@ export const updateProfile = mutation({
   },
   returns: v.object({ organizationId: v.id("organizations") }),
   handler: async (ctx, args) => {
+    await enforceRateLimit(ctx, "renameOrganization");
     const name = cleanListingName(args.name, "Organization name");
 
-    await requireProfilePermission(ctx, args.organizationId);
-
-    await ctx.db.patch("organizations", args.organizationId, {
-      name,
-      slug: slugifyOrganizationName(name),
-      updatedAt: Date.now(),
-    });
+    const { organization } = await requireProfilePermission(
+      ctx,
+      args.organizationId,
+    );
+    await renameOrganization(ctx, organization, name);
 
     return { organizationId: args.organizationId };
   },
@@ -513,6 +553,9 @@ export const archiveOrganization = mutation({
     await ctx.db.patch("organizations", args.organizationId, {
       status: "archived",
       invitationEpoch: (organization.invitationEpoch ?? 0) + 1,
+      // Nothing is left to review. A restored workspace can ask again.
+      pendingName: undefined,
+      reviewRequestedAt: undefined,
       updatedAt: Date.now(),
     });
 

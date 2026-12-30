@@ -124,7 +124,19 @@ describe("describeSession", () => {
       null,
     ],
   ])("a session that %s", (_, change, now, group, note) => {
-    expect(describeSession({ ...session, ...change }, now)).toEqual({
+    expect(describeSession({ ...session, ...change }, now, false)).toEqual({
+      group,
+      note,
+    });
+  });
+
+  it.each<[Partial<SeriesSession>, string, string | null]>([
+    [{ entryStatus: "confirmed" }, "mine", "Suspended"],
+    [{ entryStatus: "pending" }, "mine", "Suspended"],
+    [{ entryStatus: "cancelled" }, "other", "Suspended"],
+    [{ entryStatus: "confirmed", lifecycle: "completed" }, "other", null],
+  ])("a suspended organizer's session %j", (change, group, note) => {
+    expect(describeSession({ ...session, ...change }, 1500, true)).toEqual({
       group,
       note,
     });

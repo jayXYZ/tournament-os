@@ -715,6 +715,8 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
         registrationRequiresApproval: false,
         detailsMarkdown: "Prizes",
       },
+      organizerReviewed: true,
+      suspended: false,
       organizationName: "Test Org",
       registeredCount: 4,
       badgeGate: null,
@@ -754,6 +756,8 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
         {
           tournament: { ...summary, registeredCount: 4 },
           organizationName: "Test Org",
+          organizerReviewed: true,
+          suspended: false,
           registration: {
             _id: registration!._id,
             entryStatus: registration!.entryStatus,

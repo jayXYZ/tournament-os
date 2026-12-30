@@ -37,6 +37,12 @@ import {
   deleteConventionInvite,
 } from "../model/invites";
 import {
+  playerFacingOrganizer,
+  requirePublishable,
+  requireVisibilityChange,
+  visibilityOnCancel,
+} from "../model/organizationReview";
+import {
   eventPaymentHold,
   requireEventPaymentsSettled,
   syncOrganizationPaymentHold,
@@ -163,7 +169,7 @@ export const getPublicConvention = query({
       invited:
         convention.visibility === "private" &&
         (await conventionInviteGrantsAccess(ctx, convention, args.inviteCode)),
-      organizationName: organization?.name ?? null,
+      ...playerFacingOrganizer(organization),
       registeredCount: convention.confirmedRegistrationCount,
     };
   },
@@ -338,7 +344,11 @@ export const updateConventionVisibility = mutation({
   },
   returns: v.id("conventions"),
   handler: async (ctx, args) => {
-    await requireConventionOrganizerAccess(ctx, args.conventionId);
+    const { convention } = await requireConventionOrganizerAccess(
+      ctx,
+      args.conventionId,
+    );
+    await requireVisibilityChange(ctx, convention, args.visibility);
     await ctx.db.patch("conventions", args.conventionId, {
       visibility: args.visibility,
       updatedAt: Date.now(),
@@ -356,6 +366,7 @@ export const publishConvention = mutation({
       args.conventionId,
     );
     requireConventionSetupEditable(convention);
+    await requirePublishable(ctx, convention);
     await ctx.db.patch("conventions", args.conventionId, {
       lifecycle: "registration",
       updatedAt: Date.now(),
@@ -446,6 +457,7 @@ export const cancelConvention = mutation({
     }
     await ctx.db.patch("conventions", args.conventionId, {
       lifecycle: "cancelled",
+      visibility: await visibilityOnCancel(ctx, convention),
       updatedAt: Date.now(),
     });
     await logConventionAuditEvent(ctx, {

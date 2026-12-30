@@ -10,6 +10,12 @@ export type MembershipStatus = (typeof membershipStatuses)[number];
 export const organizationStatuses = ["active", "archived"] as const;
 export type OrganizationStatus = (typeof organizationStatuses)[number];
 
+export const organizationReviewStatuses = [
+  "unreviewed",
+  "approved",
+  "rejected",
+] as const;
+
 export const invitationStatuses = [
   "pending",
   "accepted",

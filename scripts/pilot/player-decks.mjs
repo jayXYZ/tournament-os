@@ -20,12 +20,13 @@ const copied = {
 };
 const reason = "Private judge annotation";
 
-async function prepare({ actor, seed }) {
+async function prepare({ actor, approve, seed }) {
   const [staff, author, viewer] = ["Owner", "Alpha", "Bravo"].map(actor);
   const { organizationId } = await staff.mutation(
     api.organizations.createOrganizerOrganization,
     { name: "Deck Club" },
   );
+  await approve(organizationId);
   async function create(name, format, enforceDecklistLegality) {
     const tournamentId = await staff.mutation(
       lifecycle.createTournamentWithPhases,

@@ -4,7 +4,7 @@ import { loadavg } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 import { api, internal } from "../../packages/backend/convex/_generated/api.js";
-import { isolated } from "../field-size/local.mjs";
+import { approveOrganization, isolated } from "../field-size/local.mjs";
 
 const { lifecycle, registrations } = api.tournaments;
 const { fixture } = internal;
@@ -77,6 +77,7 @@ async function run({ client }, size, count) {
     api.organizations.createOrganizerOrganization,
     { name: "Local Capture" },
   );
+  await approveOrganization(staff, organizationId);
   const fields = [];
   for (let n = 0; n < count; n++) {
     const tournamentId = await staff.mutation(

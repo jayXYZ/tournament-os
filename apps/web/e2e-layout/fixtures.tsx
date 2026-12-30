@@ -81,7 +81,16 @@ const params = new URLSearchParams(location.search)
 const contrast = params.has('contrast')
 // A finished paid event whose transfer failed.
 const payout = params.has('payout')
-const organization = { _id: 'org', name: 'Local Games' }
+// An organization whose name the operator has not approved.
+const unreviewed = params.has('unreviewed')
+const suspended = params.has('suspended')
+const organization = {
+  _id: 'org',
+  name: 'Local Games',
+  ...(unreviewed
+    ? { reviewStatus: 'unreviewed', reviewRequestedAt: 1 }
+    : { reviewStatus: 'approved' }),
+}
 const startDate = Date.now() + 86400000
 // The states of a convention that approves badges.
 const badges = params.get('badges')
@@ -186,7 +195,9 @@ const registration = {
 }
 const event = {
   tournament,
-  organizationName: organization.name,
+  organizationName: suspended ? null : organization.name,
+  organizerReviewed: !unreviewed,
+  suspended,
   registeredCount: 24,
   publication: {
     standings: true,
@@ -315,9 +326,11 @@ const answers: Record<string, unknown> = {
   'series:get': {
     name: 'Friday Pod',
     publicCode: 'LOCAL',
-    organizationName: organization.name,
+    organizationName: suspended ? null : organization.name,
+    organizerReviewed: !unreviewed,
+    suspended,
     sessions: [
-      session,
+      ...(suspended ? [] : [session]),
       {
         ...session,
         _id: 'session-2',
@@ -388,12 +401,22 @@ const answers: Record<string, unknown> = {
   'users:viewerSubject': signedIn ? 'fixture-player' : null,
   'users:getPublicPlayer': player,
   'organizations:listMine': [{ organization, membership: { role: 'owner' } }],
+  'organizations:listSuspended': suspended
+    ? [
+        {
+          name: organization.name,
+          reason: 'This name belongs to another store.',
+        },
+      ]
+    : [],
   'organizations:listMembers': [],
   'organizations:listInvitations': [],
   'conventions/lifecycle:getPublicConvention': {
     convention,
     invited: false,
-    organizationName: organization.name,
+    organizationName: suspended ? null : organization.name,
+    organizerReviewed: !unreviewed,
+    suspended,
     registeredCount: 5,
   },
   'conventions/lifecycle:getManagedConvention': { convention },
@@ -747,7 +770,9 @@ const pages: Record<string, Array<unknown>> = {
   'tournaments/registrations:listMyTournaments': [
     {
       tournament: { ...tournament, registeredCount: 24 },
-      organizationName: organization.name,
+      organizationName: suspended ? null : organization.name,
+      organizerReviewed: !unreviewed,
+      suspended,
       registration,
     },
   ],

@@ -101,6 +101,7 @@ await local(async (env) => {
     api.organizations.createOrganizerOrganization,
     { name: "Test Club" },
   );
+  await env.approve(organizationId);
   const tournamentId = await owner.mutation(
     lifecycle.createTournamentWithPhases,
     {

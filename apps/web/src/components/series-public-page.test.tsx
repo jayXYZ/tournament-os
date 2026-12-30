@@ -81,14 +81,21 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function render(sessions: SeriesPage['sessions'], offerApp = false) {
+function render(
+  sessions: SeriesPage['sessions'],
+  offerApp = false,
+  organizer: Partial<SeriesPage> = {},
+) {
   state.read = {
     state: 'ready',
     page: {
       name: 'Pod',
       publicCode: 'PDS234',
       organizationName: 'Shop',
+      organizerReviewed: true,
+      suspended: false,
       sessions,
+      ...organizer,
     },
   }
   act(() =>
@@ -126,6 +133,23 @@ test('lists the viewer’s seats, then what has room, then the rest', () => {
 test('says when nothing has room', () => {
   render([session('AAA', { registeredCount: 8 })])
   expect(container.textContent).toContain('No session has room right now.')
+})
+
+test('labels an unreviewed organizer', () => {
+  render([session('AAA')], false, { organizerReviewed: false })
+  expect(container.textContent).toContain(
+    'Hosted by Shop · Unreviewed organizer',
+  )
+})
+
+test('a suspended organizer’s sessions take nobody', () => {
+  render([session('AAA', { entryStatus: 'pending' })], false, {
+    organizationName: null,
+    suspended: true,
+  })
+  expect(groups()).toEqual([['Your sessions', 'AAA?ABCDEFGHJK']])
+  expect(container.textContent).toContain('This event is suspended')
+  expect(container.textContent).not.toMatch(/Hosted by|Payment needed|room/)
 })
 
 test('hands the app the code that opened the page', () => {

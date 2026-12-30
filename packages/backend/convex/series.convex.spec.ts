@@ -1154,3 +1154,214 @@ test("deleting the last session deletes its series and invite link", async () =>
   ]);
   expect(left).toEqual([null, null]);
 });
+
+describe("organizer review and suspension", () => {
+  async function decided(options: Parameters<typeof setup>[0] = {}) {
+    const context = await setup(options);
+    const { t, organizationId } = context;
+    const by = { organizationId, reviewer: "Operator" };
+    const reviews = internal.organizationReviews;
+    const inviteCode = await context.owner.mutation(
+      invites.createInviteLink,
+      context.event,
+    );
+    return {
+      ...context,
+      inviteCode,
+      suspend: () => t.mutation(reviews.suspend, { ...by, reason: "Misuse" }),
+      reinstate: () => t.mutation(reviews.reinstate, by),
+      review: (reviewStatus: "unreviewed" | "rejected") =>
+        rawSeed(t, "the operator has not approved this name", (ctx) =>
+          ctx.db.patch("organizations", organizationId, { reviewStatus }),
+        ),
+    };
+  }
+
+  test("a full session waits out a suspension, then starts and is followed", async () => {
+    const context = await decided();
+    const { as, event, settle, read, sessions } = context;
+    for (const n of [1, 2])
+      await as(n).mutation(registrations.registerSelf, event);
+    await context.suspend();
+    await settle();
+    expect(await read()).toMatchObject({
+      lifecycle: "registration",
+      suspended: true,
+    });
+    expect(await sessions()).toHaveLength(1);
+
+    await context.reinstate();
+    await settle();
+    expect((await sessions()).map((row) => row.lifecycle)).toEqual([
+      "in_progress",
+      "registration",
+    ]);
+  });
+
+  test("a series whose session started before a suspension resumes after it", async () => {
+    const context = await decided({ repeats: false });
+    const { t, tournamentId, join, series, settle, sessions } = context;
+    await join(tournamentId, 1, 2);
+    const seriesId = (await series())!._id;
+    await rawSeed(t, "Keep running turned on as the suspension lands", (ctx) =>
+      ctx.db.patch("eventSeries", seriesId, { repeats: true }),
+    );
+    await context.suspend();
+    await t.mutation(internal.series.openNext, { seriesId });
+    await settle();
+    expect(await sessions()).toHaveLength(1);
+    await context.reinstate();
+    await settle();
+    expect(await sessions()).toHaveLength(2);
+  });
+
+  // The sweep only revisits marked events, so one it hasn't reached yet has to
+  // be marked by whatever the suspension stopped.
+  test("a start refused before the sweep arrives is not lost", async () => {
+    const context = await decided();
+    const { t, as, event, read } = context;
+    for (const n of [1, 2])
+      await as(n).mutation(registrations.registerSelf, event);
+    await context.suspend();
+    await rawSeed(t, "an event the sweep has not reached", (ctx) =>
+      ctx.db.patch("tournaments", event.tournamentId, { suspended: undefined }),
+    );
+    await t.mutation(internal.tournaments.lifecycle.startOnDemand, event);
+    expect(await read()).toMatchObject({
+      lifecycle: "registration",
+      suspended: true,
+    });
+  });
+
+  test("an unfilled session still ends with its day during a suspension", async () => {
+    const context = await decided();
+    const { tournamentId, join, read, settle } = context;
+    await join(tournamentId, 1);
+    await context.suspend();
+    await settle();
+    vi.setSystemTime(today.closesAt + 1);
+    await context.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await read()).lifecycle).toBe("cancelled");
+  });
+
+  test("a suspended series opens only for the players in it", async () => {
+    const context = await decided();
+    const { as, owner, tournamentId, inviteCode, join, series } = context;
+    await join(tournamentId, 1);
+    const { publicCode } = (await series())!;
+    const page = (viewer: typeof owner) =>
+      viewer.query(api.series.get, { publicCode, inviteCode });
+    const resolve = (code: string) =>
+      as(2).query(invites.resolveJoinCode, { code });
+    expect(await page(as(2))).toMatchObject({
+      organizationName: "Test Org",
+      organizerReviewed: true,
+      suspended: false,
+    });
+
+    await context.suspend();
+    // At once, without waiting for scheduled work.
+    await expect(
+      as(2).mutation(registrations.registerSelf, { tournamentId, inviteCode }),
+    ).rejects.toThrow("not open for registration");
+    for (const stranger of [as(2), owner])
+      expect(await page(stranger)).toBeNull();
+    expect(await resolve(inviteCode)).toBeNull();
+    expect(await resolve(publicCode)).toBeNull();
+    expect(await page(as(1))).toMatchObject({
+      organizationName: null,
+      suspended: true,
+      sessions: [{ entryStatus: "confirmed" }],
+    });
+
+    await context.reinstate();
+    await context.settle();
+    expect(await resolve(inviteCode)).toMatchObject({ seriesCode: publicCode });
+  });
+
+  test("an unreviewed organizer's private series is labelled, and a rejected one opens nothing more", async () => {
+    const context = await decided();
+    const { owner, event, as, tournamentId, inviteCode, join } = context;
+    await owner.mutation(lifecycle.updateTournamentVisibility, {
+      ...event,
+      visibility: "private",
+    });
+    await context.review("unreviewed");
+    const { publicCode } = (await context.series())!;
+    const page = () => as(9).query(api.series.get, { publicCode, inviteCode });
+    expect(await page()).toMatchObject({
+      organizationName: "Test Org",
+      organizerReviewed: false,
+    });
+    for (const n of [1, 2])
+      await as(n).mutation(registrations.registerSelf, {
+        tournamentId,
+        inviteCode,
+      });
+    await context.settle();
+    const [, second] = await context.sessions();
+    expect(second).toMatchObject({ visibility: "private" });
+
+    await context.review("rejected");
+    expect(await page()).toMatchObject({ organizationName: null });
+    for (const n of [3, 4])
+      await as(n).mutation(registrations.registerSelf, {
+        tournamentId: second._id,
+        inviteCode,
+      });
+    await join(second._id);
+    expect((await context.read(second._id)).lifecycle).toBe("in_progress");
+    expect(await context.sessions()).toHaveLength(2);
+    await expect(
+      owner.mutation(api.series.setRepeats, { ...event, repeats: true }),
+    ).rejects.toThrow("name was not approved");
+  });
+
+  test("cancelling an on-demand draft leaves no link to it", async () => {
+    const { t, owner, event, as, inviteCode, read } = await decided({
+      publish: false,
+    });
+    await owner.mutation(lifecycle.cancelTournament, event);
+    expect(
+      await as(1).query(invites.resolveJoinCode, { code: inviteCode }),
+    ).toBeNull();
+    // Turning the series back on would make a link that opens the draft too.
+    expect((await read()).seriesId).toBeUndefined();
+    expect(
+      await t.run((ctx) => ctx.db.query("eventSeries").first()),
+    ).toBeNull();
+    await expect(
+      owner.mutation(api.series.setRepeats, { ...event, repeats: true }),
+    ).rejects.toThrow("Only on-demand events can keep running.");
+    for (const mint of [invites.createInviteLink, invites.regenerateInviteLink])
+      await expect(owner.mutation(mint, event)).rejects.toThrow(
+        "A cancelled tournament cannot get a new invite link.",
+      );
+  });
+
+  test("cancelling a test session reset to setup keeps the link to the others", async () => {
+    const { t, owner, event, as, tournamentId, inviteCode, join, series } =
+      await decided({ isTestEvent: true });
+    await join(tournamentId, 1, 2);
+    const { publicCode } = (await series())!;
+    await rawSeed(t, "as resetting a generated test event leaves it", (ctx) =>
+      ctx.db.patch("tournaments", tournamentId, { lifecycle: "setup" }),
+    );
+    await owner.mutation(lifecycle.cancelTournament, event);
+    expect(
+      await as(3).query(invites.resolveJoinCode, { code: inviteCode }),
+    ).toMatchObject({ seriesCode: publicCode });
+    expect(
+      (await as(3).query(api.series.get, { publicCode, inviteCode }))!.sessions,
+    ).toMatchObject([{ name: "Pod #2" }]);
+  });
+
+  test("a cancelled session still manages the link its series shares", async () => {
+    const { owner, event, join, tournamentId, inviteCode } = await decided();
+    await join(tournamentId, 1, 2);
+    await owner.mutation(lifecycle.cancelTournament, event);
+    expect(await owner.mutation(invites.regenerateInviteLink, event)).not.toBe(
+      inviteCode,
+    );
+  });
+});

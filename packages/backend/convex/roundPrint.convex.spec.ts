@@ -220,6 +220,7 @@ test("only active staff in this event's organization can preview or recheck", as
         slug: "other",
         createdBy: user!._id,
         status: "active",
+        reviewStatus: "approved",
         updatedAt: Date.now(),
       });
       return await ctx.db.insert("organizationMemberships", {

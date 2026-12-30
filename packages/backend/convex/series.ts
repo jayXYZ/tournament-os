@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { userError } from "./model/errors";
 import { requireDayAhead } from "./model/onDemand";
+import { requirePublishable } from "./model/organizationReview";
 import { requireTournamentFee } from "./model/payments";
 import {
   limitsAdmission,
@@ -80,6 +81,7 @@ export const setRepeats = mutation({
           `${newest.name} isn't on demand, so there is nothing to keep running.`,
         );
       requireDayAhead(newest.onDemand);
+      if (newest.lifecycle !== "setup") await requirePublishable(ctx, newest);
       if (await conventionEnded(ctx, newest))
         throw userError(
           `The convention ${newest.name} belongs to is over, so no more sessions can open.`,

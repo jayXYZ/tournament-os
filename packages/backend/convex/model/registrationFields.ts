@@ -2,7 +2,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { RegistrationAnswers } from "../registrationValues";
-import { currentUserOrNull, getActiveMembership } from "./access";
+import { canOperate, currentUserOrNull, getActiveMembership } from "./access";
 import { userError } from "./errors";
 import { registrationForUser } from "./registrations";
 
@@ -170,8 +170,7 @@ async function accessibleEntry(
     );
     if (
       membership?.role !== "owner" ||
-      (await ctx.db.get("organizations", event.organizationId))?.status !==
-        "active"
+      !(await canOperate(ctx, event.organizationId))
     )
       return null;
   }

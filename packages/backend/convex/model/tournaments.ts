@@ -12,6 +12,7 @@ import {
 } from "./access";
 import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
+import { requireAllowedName } from "./nameChecks";
 import {
   MAX_MATCHES_PER_PLAYER,
   MAX_ROUNDS,
@@ -565,8 +566,13 @@ export function requirePreStartEditable(tournament: Doc<"tournaments">) {
 export function isPubliclyViewable(event: {
   visibility: Doc<"tournaments">["visibility"];
   lifecycle: Doc<"tournaments">["lifecycle"] | Doc<"conventions">["lifecycle"];
+  suspended?: true;
 }) {
-  return event.visibility !== "private" && event.lifecycle !== "setup";
+  return (
+    !event.suspended &&
+    event.visibility !== "private" &&
+    event.lifecycle !== "setup"
+  );
 }
 
 // The hard-delete gate. A deleted event takes its history with it — every
@@ -665,7 +671,11 @@ export async function tournamentViewAccess(
   if (!viewer) {
     return { allowed: false, viewer: null };
   }
-  if (await getActiveMembership(ctx, tournament.organizationId, viewer._id)) {
+  // A suspended organization's members see only what they entered.
+  if (
+    !tournament.suspended &&
+    (await getActiveMembership(ctx, tournament.organizationId, viewer._id))
+  ) {
     return { allowed: true, viewer };
   }
   if (tournament.lifecycle === "setup") {
@@ -741,6 +751,7 @@ export function cleanName(value: string, label: string) {
   if (trimmed.length < 2) {
     throw userError(`${label} must be at least 2 characters`);
   }
+  requireAllowedName(trimmed, label);
   return trimmed;
 }
 

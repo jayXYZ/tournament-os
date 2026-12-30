@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { env, internalMutation } from "./_generated/server";
 import { getActiveMembership } from "./model/access";
 import { canManageOrganizationPayments } from "./validators";
+import { decideReview } from "./model/organizationReview";
 import { usersHoldingEmail } from "./model/users";
 import { rateLimiter } from "./rateLimits";
 
@@ -90,6 +91,32 @@ export const prepareStripeE2E = internalMutation({
       await rateLimiter.reset(ctx, "createTournament", { key });
     }
     return email;
+  },
+});
+
+// Development stand-in for organizationReviews:approve, for runners and
+// people who create their own organizations on a shared dev deployment.
+export const approveOrganization = internalMutation({
+  args: { organizationId: v.id("organizations") },
+  returns: v.null(),
+  handler: async (ctx, { organizationId }) => {
+    requireDevelopmentDeployment();
+    const organization = await ctx.db.get("organizations", organizationId);
+    if (!organization) throw new Error("Organization not found");
+    if (organization.reviewRequestedAt === undefined) {
+      if (organization.reviewStatus === "approved") return null;
+      throw new Error("The organization has no name awaiting review");
+    }
+    await decideReview(
+      ctx,
+      {
+        organizationId,
+        request: organization.reviewRequest!,
+        reviewer: "devSeed",
+      },
+      { approved: true },
+    );
+    return null;
   },
 });
 

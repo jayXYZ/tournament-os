@@ -690,6 +690,7 @@ test("listForOrganization returns every tournament for one organization, newest 
       slug: "other-org",
       createdBy: userId,
       status: "active",
+      reviewStatus: "approved",
       updatedAt: now,
     });
   });
@@ -5602,6 +5603,7 @@ test("test tournaments seed players, generate Swiss rounds, and complete", async
       slug: "test-org",
       createdBy: userId,
       status: "active",
+      reviewStatus: "approved",
       updatedAt: now,
     });
     await ctx.db.insert("organizationMemberships", {

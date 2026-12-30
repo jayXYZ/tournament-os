@@ -49,6 +49,8 @@ const event: PlayerTournamentEvent = {
   },
   registeredCount: 1,
   organizationName: null,
+  organizerReviewed: true,
+  suspended: false,
   convention: null,
   series: null,
   badgeGate: null,

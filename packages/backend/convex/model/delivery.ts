@@ -570,6 +570,7 @@ async function check(
   if (
     !tournament ||
     tournament.pendingCleanup ||
+    tournament.suspended ||
     tournament.lifecycle !== "in_progress"
   )
     return "access";

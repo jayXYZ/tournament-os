@@ -1,5 +1,9 @@
 import { Link } from '@tanstack/react-router'
-import { describeSession, useSeriesPage } from '@paper-pairings/core'
+import {
+  describeSession,
+  suspendedSessions,
+  useSeriesPage,
+} from '@paper-pairings/core'
 import { ChevronRight } from 'lucide-react'
 import type { SeriesPage, SeriesSession } from '@paper-pairings/core'
 import { LoadingCard } from '@/components/shared/loading-card'
@@ -71,7 +75,7 @@ function SeriesDetails({
   const now = useClientClock()
   const sessions = page.sessions.map((session) => ({
     session,
-    ...describeSession(session, now),
+    ...describeSession(session, now, page.suspended),
   }))
   const inGroup = (group: (typeof sessions)[number]['group']) =>
     sessions.filter((row) => row.group === group)
@@ -84,9 +88,14 @@ function SeriesDetails({
         <h1 className="text-2xl font-semibold tracking-tight wrap-anywhere">
           {page.name}
         </h1>
-        {page.organizationName && (
+        {(page.organizationName || !page.organizerReviewed) && (
           <p className="text-sm text-muted-foreground">
-            Hosted by {page.organizationName}
+            {[
+              page.organizationName && `Hosted by ${page.organizationName}`,
+              !page.organizerReviewed && 'Unreviewed organizer',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </p>
         )}
         {offerApp && (
@@ -104,7 +113,9 @@ function SeriesDetails({
         <Sessions title="Open now" rows={open} inviteCode={inviteCode} />
       ) : (
         <p className="rounded-md border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
-          No {mine.length > 0 ? 'other ' : ''}session has room right now.
+          {page.suspended
+            ? suspendedSessions
+            : `No ${mine.length > 0 ? 'other ' : ''}session has room right now.`}
         </p>
       )}
       {others.length > 0 && (
