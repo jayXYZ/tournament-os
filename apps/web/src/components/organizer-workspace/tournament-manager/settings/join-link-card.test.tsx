@@ -27,7 +27,7 @@ vi.mock('qrcode.react', () => ({
 }))
 
 // The private event's invite, as getInviteLink would return it.
-const invite = { code: 'ABCDEFGHJK' }
+let invite: { code: string } | null = { code: 'ABCDEFGHJK' }
 // The series, as forTournament would return it.
 const openSession = () => ({
   ...tournament('public'),
@@ -42,8 +42,10 @@ const series = (newest: Partial<Doc<'tournaments'>> = {}) => ({
   repeats: true,
   newest: { ...openSession(), ...newest },
   registering: openSession(),
+  upcoming: [openSession(), ...others],
 })
 let newest: Partial<Doc<'tournaments'>> = {}
+let others: Array<Doc<'tournaments'>> = []
 vi.mock('convex/react', async () => {
   const { getFunctionName } = await import('convex/server')
   return {
@@ -91,6 +93,8 @@ beforeEach(() => {
   vi.stubEnv('VITE_WEB_APP_ORIGIN', 'https://events.example.test/')
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   newest = {}
+  others = []
+  invite = { code: 'ABCDEFGHJK' }
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -224,4 +228,13 @@ test('a public series still shows an invite link left from a private session', (
   expect(buttons().filter(([label]) => label === 'Show QR code')).toHaveLength(
     1,
   )
+})
+
+test('a public series offers an invite link only while a session is private', () => {
+  invite = null
+  render('public', session)
+  expect(container.textContent).not.toContain('Create invite link')
+  others = [{ ...openSession(), visibility: 'private' }]
+  render('public', session)
+  expect(buttons()).toContainEqual(['Create invite link', false])
 })

@@ -39,8 +39,18 @@ export function JoinLinkCard({
       ) : (
         <>
           <PublicJoinLinkSection tournament={shared} series={series} />
-          {/* It still admits players to the sessions left private. */}
-          {series && <InviteLinkSection tournament={shared} leftOver />}
+          {/* It still admits players to the sessions that are private. */}
+          {series && (
+            <InviteLinkSection
+              tournament={shared}
+              leftOver={
+                !series.upcoming.some(
+                  ({ visibility }) => visibility === 'private',
+                )
+              }
+              withQr={false}
+            />
+          )}
         </>
       )}
     </JoinQrDialog>
@@ -84,9 +94,11 @@ function PublicJoinLinkSection({
 function InviteLinkSection({
   tournament,
   leftOver,
+  withQr = true,
 }: {
   tournament: Doc<'tournaments'>
   leftOver?: boolean
+  withQr?: boolean
 }) {
   const invite = useQuery(api.tournaments.invites.getInviteLink, {
     tournamentId: tournament._id,
@@ -143,11 +155,7 @@ function InviteLinkSection({
       <div>
         {invite ? (
           <div className="flex flex-wrap items-center gap-2">
-            <ShareLink
-              code={invite.code}
-              label="Invite link"
-              withQr={!leftOver}
-            />
+            <ShareLink code={invite.code} label="Invite link" withQr={withQr} />
             {/* Rotation is the only way to revoke an invite, and it kills
                 every shared and printed copy at once, so neither action runs
                 on a single click. */}

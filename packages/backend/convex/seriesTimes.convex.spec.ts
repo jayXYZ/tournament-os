@@ -439,6 +439,18 @@ describe("a scheduled series", () => {
     expect((await sessions()).at(-1)?.name).toBe("Learn to Play #3");
   });
 
+  test("a full session cancelled before the next opens is still followed", async () => {
+    const { t, owner, event, seriesId, sessions, patch } = await keepsRunning();
+    vi.setSystemTime(ten);
+    await patch({ confirmedRegistrationCount: 8 });
+    await owner.mutation(lifecycle.cancelTournament, event);
+    await t.mutation(internal.series.openNext, { seriesId });
+    expect((await sessions()).at(-1)).toMatchObject({
+      name: "Learn to Play #3",
+      lifecycle: "registration",
+    });
+  });
+
   test("cancelling the only on-demand session stops the series", async () => {
     const { owner, event, series } = await keepsRunning();
     expect(await series()).toMatchObject({ repeats: true });
@@ -451,6 +463,8 @@ describe("a scheduled series", () => {
       publish: true,
     });
     await addTimes(...Array.from({ length: 11 }, (_, i) => noon + i * HOUR));
+    // Under way or waiting, the page still lists it.
+    await patch({ lifecycle: "in_progress" }, (await sessions())[1]._id);
     for (const { _id } of (await sessions()).slice(-10))
       await patch({ visibility: "private" }, _id);
     const { publicCode } = await read();

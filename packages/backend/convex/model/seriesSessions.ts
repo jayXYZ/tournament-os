@@ -28,10 +28,10 @@ import { guestJoinAccess } from "./roster";
 import {
   createSeries,
   isOver,
+  lastOnDemand,
   limitsAdmission,
   MAX_REGISTERING,
   newestOf,
-  newestSession,
   openSession,
   seriesSessions,
   splitSessionName,
@@ -80,7 +80,7 @@ export async function openNextSession(
   if (!series?.repeats) return;
   const organization = await ctx.db.get("organizations", series.organizationId);
   if (organization?.status !== "active") return;
-  const source = await newestSession(ctx, seriesId);
+  const source = await lastOnDemand(ctx, seriesId);
   const now = Date.now();
   if (!source?.onDemand || source.lifecycle === "setup") return;
   // Asked for ahead of its day, so look again when it begins.
@@ -500,17 +500,16 @@ export async function linkToSeries(
     event._id !== tournament._id &&
     event.lifecycle !== "setup" &&
     event.pendingCleanup !== "delete";
-  // The latest added can all be private while others wait to start.
-  const others = [
-    ...(await seriesSessions(ctx, series._id).take(MAX_LINKED)),
-    ...(await upcomingSessions(ctx, series._id)),
-  ].filter(isAnother);
+  const others = (
+    await seriesSessions(ctx, series._id).take(MAX_LINKED)
+  ).filter(isAnother);
   if (!others.length) return null;
   const inviteCode = await openedByInvite(ctx, series._id, rawInvite);
   if (inviteCode) return { publicCode, inviteCode };
   for (const event of others)
     if (await canViewTournament(ctx, event, undefined)) return { publicCode };
-  return (await ownSessions(ctx, series._id)).some(isAnother)
+  // Rarely, those are all private while the page lists an older one.
+  return (await visibleSessions(ctx, series, undefined)).some(isAnother)
     ? { publicCode }
     : null;
 }

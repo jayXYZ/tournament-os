@@ -75,6 +75,14 @@ async function firstKept(events: AsyncIterable<Tournament>) {
   return null;
 }
 
+// The session a series that keeps running copies. Start times added and
+// cancelled since don't count.
+export async function lastOnDemand(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
+  for await (const event of seriesSessions(ctx, seriesId))
+    if (event.onDemand && event.pendingCleanup === undefined) return event;
+  return null;
+}
+
 // The same choice among sessions already read.
 export function newestOf(events: Tournament[]) {
   const [latest, ...older] = [...events].sort(
@@ -222,8 +230,8 @@ export async function sessionTakenAway(
 ) {
   const { seriesId } = tournament;
   if (!seriesId) return;
-  const { onDemand } = (await newestSession(ctx, seriesId)) ?? tournament;
-  const day = (onDemand ?? tournament.onDemand)?.opensAt ?? 0;
+  const last = await lastOnDemand(ctx, seriesId);
+  const day = last?.onDemand?.opensAt ?? 0;
   const tookLastRoom =
     tournament.lifecycle === "setup" ||
     (takesPlayers(tournament, day) &&
