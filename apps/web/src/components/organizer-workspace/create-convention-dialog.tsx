@@ -10,6 +10,7 @@ import { useOrganization } from './organization-context'
 import type { FormEvent } from 'react'
 import { venueTimestamp } from '@/lib/venue-time'
 import {
+  EventTimeZone,
   VenueFields,
   initialVenue,
 } from '@/components/tournaments/venue-fields'
@@ -157,6 +158,14 @@ export function CreateConventionDialog() {
                 required
               />
             </Field>
+            <div className="col-span-full">
+              <EventTimeZone
+                value={place}
+                onChange={setPlace}
+                disabled={disabled}
+                idPrefix="convention"
+              />
+            </div>
             <VenueFields
               organizationId={selectedOrganizationId}
               value={place}

@@ -10,8 +10,8 @@ is still suitable if the convention has already begun.
 
 - Change the date or time to schedule a different slot. Selecting another
   venue keeps the displayed wall time and uses the new venue's zone. Clear
-  the venue to choose a zone independently. Avoid times the clock skips or
-  repeats. Leaving the inherited start untouched in its original zone
+  the venue, then choose **Change** below the start to pick a zone. Avoid
+  times the clock skips or repeats. Leaving the inherited start untouched in its original zone
   preserves the exact instant, including seconds and the original
   occurrence of a repeated hour. Typing a start sets a new time to the
   minute, even if the parent later moves to the same displayed time.

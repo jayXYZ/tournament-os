@@ -3,7 +3,6 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { getFunctionName } from 'convex/server'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { CreateTournamentDialog } from '../create-tournament-dialog'
 import { DangerZoneCard } from './settings/danger-zone-card'
 import { TournamentSettingsView } from './settings/tournament-settings-view'
 import { RegistrationControls } from './registration-controls'
@@ -17,12 +16,8 @@ import { Route } from '@/routes/admin.tournaments.$tournamentId'
 const mocks = vi.hoisted(() => ({
   managed: vi.fn(),
   route: '',
-  create: vi.fn(),
   close: vi.fn(),
   download: vi.fn(),
-}))
-vi.mock('../organization-context', () => ({
-  useOrganization: () => ({ selectedOrganizationId: 'org' }),
 }))
 vi.mock('convex/react', async (original) => ({
   ...(await original<typeof Convex>()),
@@ -30,9 +25,7 @@ vi.mock('convex/react', async (original) => ({
   useMutation: (ref: FunctionReference<'mutation'>) =>
     getFunctionName(ref).endsWith(':exportRoster')
       ? mocks.download
-      : getFunctionName(ref).endsWith(':createRegistrationEvent')
-        ? mocks.create
-        : mocks.close,
+      : mocks.close,
   useQuery: (ref: FunctionReference<'query'>) => {
     const name = getFunctionName(ref)
     if (name.endsWith(':getTournamentSetup')) return { tournament, phases: [] }
@@ -184,42 +177,6 @@ test('download uses a fresh server response and close needs confirmation', async
   expect(mocks.download).toHaveBeenCalledTimes(2)
   render('cancelled')
   expect(document.body.textContent).not.toContain('Download')
-})
-
-test('standalone creation discards any competition settings selected before switching modes', async () => {
-  act(() => root.render(<CreateTournamentDialog />))
-  act(() => document.querySelector('button')!.click())
-  const click = (id: string) => act(() => document.getElementById(id)!.click())
-  click('tournament-decklist-required')
-  click('registration-only')
-  expect(document.getElementById('tournament-format')).toBeNull()
-  expect(document.getElementById('tournament-decklist-required')).toBeNull()
-  expect(document.body.textContent).not.toContain('Swiss')
-  function fill(id: string, value: string) {
-    const input = document.getElementById(id)!
-    act(() => {
-      Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value',
-      )!.set!.call(input, value)
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-  }
-  fill('tournament-name', 'Open house')
-  fill('tournament-start', '2027-05-10T10:00')
-  await act(async () => {
-    document.querySelector('form')!.requestSubmit()
-    await Promise.resolve()
-  })
-  expect(mocks.create).toHaveBeenCalledWith({
-    organizationId: 'org',
-    name: 'Open house',
-    playerCapacity: 32,
-    startDate: expect.any(Number),
-    venue: null,
-    timeZone: expect.any(String),
-  })
-  expect(mocks.close).not.toHaveBeenCalled()
 })
 
 test('standalone drafts offer deletion without cancellation', async () => {

@@ -32,7 +32,9 @@ const cases = {
   '/admin/conventions/LOCAL/settings': 'Convention settings',
   '/admin/conventions/LOCAL/log': 'Audit log',
   '/admin/conventions/LOCAL/events': 'Attach existing',
+  '/admin/conventions/LOCAL/events/new': 'The start and venue follow',
   '/admin/conventions/LOCAL/registrations': 'Badge registrations',
+  '/admin/tournaments/new': 'Rounds and playoffs',
   '/admin/tournaments/LOCAL': 'QR code',
   '/admin/tournaments/LOCAL/settings': 'Phase settings',
   '/admin/tournaments/LOCAL/log': 'No activity yet',
@@ -330,8 +332,8 @@ async function exercise(page, size, engine) {
     assert(sheet.width <= 384, 'desktop sheet width ' + sheet.width)
     return
   }
-  await open('/admin')
-  await overlay(button('Create new tournament'), '[role=dialog]')
+  await open('/admin/conventions')
+  await overlay(button('Create new convention'), '[role=dialog]')
   await overlay(button('Open user menu'), '[role=menu]')
   if (width < 768) {
     const trigger = page.locator('header [data-sidebar=trigger]')
@@ -537,32 +539,44 @@ async function exercise(page, size, engine) {
 async function exerciseCreation(page) {
   await page.goto('https://layout.test/admin')
   const button = (name) => page.getByRole('button', { name, exact: true })
-  await button('Create new tournament').waitFor()
+  const create = page.getByRole('link', { name: 'Create new tournament' })
+  await create.waitFor()
   await resize(page, sizes[0])
   await page.getByLabel('Sort events').selectOption('startDate-desc')
   await page.getByRole('button', { name: /^Filters/ }).click()
   await page.getByLabel('Filter by city').waitFor()
-  await button('Create new tournament').click()
-  const dialog = page.getByRole('dialog')
-  await dialog.getByLabel('Name', { exact: true }).fill('Weekend challenge')
-  await dialog.getByLabel('Start date').fill('2027-05-10T11:00')
-  const rounds = dialog.getByText('Rounds and playoffs')
-  await rounds.click()
+  await create.click()
+  await page.waitForURL('**/admin/tournaments/new')
+  await page.getByLabel('Name', { exact: true }).fill('Weekend challenge')
+  await page.getByLabel('Start date').fill('2027-05-10T11:00')
   await button('Add playoff').click()
-  const cut = dialog.getByLabel('Players', { exact: true })
+  const cut = page.getByLabel('Players', { exact: true })
   assert.equal(await cut.inputValue(), '8')
   await cut.fill('1')
-  await rounds.click()
-  // A collapsed invalid phase must reopen for correction. The action stays
-  // reachable even when the form is taller than the visible viewport.
+  // The action stays reachable from the top of a form taller than the
+  // viewport. An invalid field scrolls into view above it.
+  await page.locator('[data-slot=admin-view]').evaluate((el) => {
+    el.scrollTop = 0
+  })
   const submit = button('Create')
-  const bounds = await submit.boundingBox()
-  assert(bounds.y + bounds.height <= sizes[0][1] - sizes[0][4])
+  const bar = await submit.boundingBox()
+  assert(bar.y + bar.height <= sizes[0][1] - sizes[0][4])
   await submit.click()
-  await cut.waitFor({ state: 'visible' })
   assert(await cut.evaluate((el) => el.validity.rangeUnderflow))
-  await button('Cancel').click()
-  await dialog.waitFor({ state: 'hidden' })
+  await page.waitForFunction(
+    (el) => document.activeElement === el,
+    await cut.elementHandle(),
+  )
+  const field = await cut.boundingBox()
+  assert(field.y >= 0 && field.y + field.height <= bar.y, 'field behind bar')
+  // Leaving with unsaved edits asks first.
+  const cancel = page.getByRole('link', { name: 'Cancel', exact: true })
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await cancel.click()
+  assert.equal(await cut.inputValue(), '1')
+  page.once('dialog', (dialog) => dialog.accept())
+  await cancel.click()
+  await create.waitFor()
 }
 
 async function run(engine) {

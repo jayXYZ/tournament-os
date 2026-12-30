@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { usePaginatedQuery } from 'convex/react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { formatVenue } from '@paper-pairings/shared'
@@ -118,26 +119,6 @@ export function VenueFields({
           <FieldDescription>{formatVenue(address)}</FieldDescription>
         )}
       </Field>
-      <Field>
-        <FieldLabel htmlFor={idPrefix + '-zone'}>Venue time zone</FieldLabel>
-        <select
-          id={idPrefix + '-zone'}
-          className={selectClass}
-          disabled={disabled || typeof venue === 'string'}
-          value={timeZone}
-          onChange={(event) =>
-            onChange({ venue, timeZone: event.target.value })
-          }
-        >
-          {!zones.has(timeZone) && <option>{timeZone}</option>}
-          {[...zones].map((zone) => (
-            <option key={zone}>{zone}</option>
-          ))}
-        </select>
-        <FieldDescription>
-          Enter dates and times in this time zone.
-        </FieldDescription>
-      </Field>
       {draft && (
         <>
           <FieldDescription className="col-span-full">
@@ -164,8 +145,103 @@ export function VenueFields({
               />
             </Field>
           ))}
+          <Field>
+            <FieldLabel htmlFor={idPrefix + '-zone'}>Time zone</FieldLabel>
+            <ZoneSelect
+              id={idPrefix + '-zone'}
+              value={timeZone}
+              disabled={disabled}
+              onChange={(zone) => onChange({ venue, timeZone: zone })}
+            />
+            <FieldDescription>
+              Saved with the venue. Check it if the venue isn’t near you.
+            </FieldDescription>
+          </Field>
         </>
       )}
     </>
+  )
+}
+
+function ZoneSelect({
+  value,
+  onChange,
+  ...props
+}: {
+  id: string
+  value: string
+  disabled: boolean
+  autoFocus?: boolean
+  onChange: (zone: string) => void
+}) {
+  return (
+    <select
+      {...props}
+      className={selectClass}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      {!zones.has(value) && <option>{value}</option>}
+      {[...zones].map((zone) => (
+        <option key={zone}>{zone}</option>
+      ))}
+    </select>
+  )
+}
+
+type EventTimeZoneProps = {
+  value: VenueValue
+  onChange: (value: VenueValue) => void
+  disabled: boolean
+  idPrefix: string
+}
+
+// Sits with the date inputs. The venue decides the zone, so it is only
+// editable here for an event without one.
+export function EventTimeZone(props: EventTimeZoneProps) {
+  const { venue, timeZone } = props.value
+  if (venue === null) return <ZoneOverride {...props} />
+  return (
+    <FieldDescription>
+      Times are in {timeZone}, the venue’s time zone.
+    </FieldDescription>
+  )
+}
+
+function ZoneOverride({
+  value: { venue, timeZone },
+  onChange,
+  disabled,
+  idPrefix,
+}: EventTimeZoneProps) {
+  const [open, setOpen] = useState(false)
+  if (!open)
+    return (
+      <FieldDescription>
+        Times are in {timeZone}.{' '}
+        <Button
+          type="button"
+          variant="link"
+          className="h-auto px-0 underline"
+          aria-label="Change time zone"
+          disabled={disabled}
+          onClick={() => setOpen(true)}
+        >
+          Change
+        </Button>
+      </FieldDescription>
+    )
+  return (
+    <Field>
+      <FieldLabel htmlFor={idPrefix + '-zone'}>Time zone</FieldLabel>
+      <ZoneSelect
+        id={idPrefix + '-zone'}
+        value={timeZone}
+        disabled={disabled}
+        // The button that opened this is gone, so take over its focus.
+        autoFocus
+        onChange={(zone) => onChange({ venue, timeZone: zone })}
+      />
+    </Field>
   )
 }

@@ -1,5 +1,5 @@
 import { competitiveFormats } from '@paper-pairings/shared/tournament-creation-utils'
-import { VenueFields } from './venue-fields'
+import { EventTimeZone, VenueFields } from './venue-fields'
 import type { CompetitiveFormat } from '@paper-pairings/shared/tournament-creation-utils'
 import type { VenueValue } from './venue-fields'
 import type {
@@ -30,33 +30,43 @@ export type TournamentBasicsValue = VenueValue & {
   startDateTime: string
 }
 
-export function TournamentBasicsFields({
-  organizationId,
-  current,
-  competition,
-  className,
-  disabled,
-  idPrefix,
-  onChange,
-  value,
-}: {
-  organizationId: Id<'organizations'> | null | undefined
+type BasicsProps = {
+  disabled: boolean
+  idPrefix: string
+  onChange: (value: TournamentBasicsValue) => void
+  value: TournamentBasicsValue
+}
+type DetailsProps = BasicsProps & {
   competition?: {
     format: CompetitiveFormat
     disabled?: boolean
     onChange: (format: CompetitiveFormat) => void
   }
+}
+type ScheduleProps = BasicsProps & {
+  organizationId: Id<'organizations'> | null | undefined
   current?: Doc<'venues'>['address']
-  className?: string
-  disabled: boolean
-  idPrefix: string
-  onChange: (value: TournamentBasicsValue) => void
-  value: TournamentBasicsValue
-}) {
+}
+
+export function TournamentBasicsFields(props: DetailsProps & ScheduleProps) {
   return (
-    <FieldGroup
-      className={cn('grid grid-cols-1 gap-4 sm:grid-cols-2', className)}
-    >
+    <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <TournamentDetailsFields {...props} />
+      <TournamentScheduleFields {...props} />
+    </FieldGroup>
+  )
+}
+
+// These render bare fields so the page's own grid can place them.
+export function TournamentDetailsFields({
+  competition,
+  disabled,
+  idPrefix,
+  onChange,
+  value,
+}: DetailsProps) {
+  return (
+    <>
       <Field data-disabled={disabled || undefined}>
         <FieldLabel htmlFor={`${idPrefix}-name`}>Name</FieldLabel>
         <Input
@@ -79,24 +89,6 @@ export function TournamentBasicsFields({
           type="number"
           min={2}
           max={2048}
-          disabled={disabled}
-          required
-        />
-      </Field>
-      <Field
-        className={cn(!competition && 'col-span-full')}
-        data-disabled={disabled || undefined}
-      >
-        <FieldLabel htmlFor={`${idPrefix}-start`}>
-          Start date and time
-        </FieldLabel>
-        <Input
-          id={`${idPrefix}-start`}
-          value={value.startDateTime}
-          onChange={(event) =>
-            onChange({ ...value, startDateTime: event.target.value })
-          }
-          type="datetime-local"
           disabled={disabled}
           required
         />
@@ -133,6 +125,41 @@ export function TournamentBasicsFields({
           </Select>
         </Field>
       )}
+    </>
+  )
+}
+
+export function TournamentScheduleFields({
+  organizationId,
+  current,
+  disabled,
+  idPrefix,
+  onChange,
+  value,
+}: ScheduleProps) {
+  return (
+    <>
+      <Field data-disabled={disabled || undefined}>
+        <FieldLabel htmlFor={`${idPrefix}-start`}>
+          Start date and time
+        </FieldLabel>
+        <Input
+          id={`${idPrefix}-start`}
+          value={value.startDateTime}
+          onChange={(event) =>
+            onChange({ ...value, startDateTime: event.target.value })
+          }
+          type="datetime-local"
+          disabled={disabled}
+          required
+        />
+        <EventTimeZone
+          value={value}
+          disabled={disabled}
+          idPrefix={idPrefix}
+          onChange={(next) => onChange({ ...value, ...next })}
+        />
+      </Field>
       <VenueFields
         organizationId={organizationId}
         current={current}
@@ -141,7 +168,7 @@ export function TournamentBasicsFields({
         idPrefix={idPrefix}
         onChange={(next) => onChange({ ...value, ...next })}
       />
-    </FieldGroup>
+    </>
   )
 }
 

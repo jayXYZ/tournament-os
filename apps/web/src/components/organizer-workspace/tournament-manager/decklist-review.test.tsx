@@ -122,6 +122,11 @@ test('publication waits for qualifier fields to save', async () => {
 test('editing the venue zone keeps the wall time and saves the corresponding instant', async () => {
   act(() => root.render(<TournamentSettingsCard tournament={tournament} />))
   const start = container.querySelector<HTMLInputElement>('#settings-start')!
+  act(() =>
+    container
+      .querySelector<HTMLButtonElement>('[aria-label="Change time zone"]')!
+      .click(),
+  )
   const zone = container.querySelector<HTMLSelectElement>('#settings-zone')!
   expect(start.value).toBe('2027-01-01T19:00')
   act(() => {
@@ -151,7 +156,6 @@ test('an unrelated save preserves a live venue correction by another organizer',
     )
   render('America/New_York', Date.UTC(2027, 0, 2, 15))
   const start = container.querySelector<HTMLInputElement>('#settings-start')!
-  const zone = container.querySelector<HTMLSelectElement>('#settings-zone')!
   expect(start.value).toBe('2027-01-02T10:00')
   act(() =>
     container
@@ -159,7 +163,7 @@ test('an unrelated save preserves a live venue correction by another organizer',
       .click(),
   )
   render('America/Los_Angeles', Date.UTC(2027, 0, 2, 18))
-  expect(zone.value).toBe('America/Los_Angeles')
+  expect(container.textContent).toContain('Times are in America/Los_Angeles.')
   expect(start.value).toBe('2027-01-02T10:00')
   render('America/Los_Angeles', Date.UTC(2027, 0, 2, 18, 30))
   expect(start.value).toBe('2027-01-02T10:30')
@@ -388,9 +392,10 @@ test('choosing a saved venue locks the zone and saves its local start', async ()
     venue.value = 'hall'
     venue.dispatchEvent(new Event('change', { bubbles: true }))
   })
-  expect(
-    container.querySelector<HTMLSelectElement>('#settings-zone')!.disabled,
-  ).toBe(true)
+  expect(container.textContent).toContain(
+    'Times are in America/Los_Angeles, the venue’s time zone.',
+  )
+  expect(container.querySelector('[aria-label="Change time zone"]')).toBeNull()
   expect(container.textContent).toContain('Games Hall, 1 Pine, Oakland, CA, US')
   await act(() => {
     container
@@ -438,9 +443,7 @@ test('a same-zone venue draft saves the start shown after another organizer move
   expect(
     container.querySelector<HTMLInputElement>('#settings-start')!.value,
   ).toBe('2027-01-02T10:00')
-  expect(
-    container.querySelector<HTMLSelectElement>('#settings-zone')!.value,
-  ).toBe('America/New_York')
+  expect(container.textContent).toContain('Times are in America/New_York,')
   await act(() => {
     container
       .querySelector('form')!

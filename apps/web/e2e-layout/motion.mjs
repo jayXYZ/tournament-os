@@ -115,8 +115,8 @@ async function exercise(page, open, reduce, width) {
     if (flip) await page.emulateMedia({ reducedMotion: 'no-preference' })
   }
 
-  await open('/admin')
-  const create = button('Create new tournament')
+  await open('/admin/conventions')
+  const create = button('Create new convention')
   await timing(create, '0.1s', 'transitionDuration')
   // Exercise the ordinary exit and rapid preference changes on reopen.
   await dismiss(create, '[role=dialog]', '0.2s')

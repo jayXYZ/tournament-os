@@ -6,6 +6,8 @@ export type { RoundSelection } from './round-navigation'
 export {
   RoundConfigurationFields,
   TournamentBasicsFields,
+  TournamentDetailsFields,
+  TournamentScheduleFields,
 } from './tournament-fields'
 export type {
   RoundConfigurationValue,

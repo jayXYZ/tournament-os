@@ -89,7 +89,7 @@ export async function ensureOrganization(page: Page) {
 }
 
 /**
- * Creates a fixed-round Swiss test event through the create dialog and opens
+ * Creates a fixed-round Swiss test event through the create page and opens
  * its manager workspace. Returns the manager's URL path (which embeds the
  * public tournament code) for direct navigation to its sub-pages.
  */
@@ -102,25 +102,22 @@ export async function createTestTournament(
     collectDecklists?: boolean
   },
 ): Promise<string> {
-  await page.getByRole('button', { name: 'Create new tournament' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Create tournament' })
-  await dialog.getByLabel('Name').fill(options.name)
-  await dialog.getByLabel('Start date').fill(tomorrowAtSixPm())
-  await dialog.getByLabel('Capacity').fill(String(options.playerCount))
-  await dialog.getByLabel('Mark as test event').check()
+  await page.getByRole('link', { name: 'Create new tournament' }).click()
+  await page.waitForURL('**/admin/tournaments/new')
+  const form = page.locator('form')
+  await form.getByLabel('Name', { exact: true }).fill(options.name)
+  await form.getByLabel('Start date').fill(tomorrowAtSixPm())
+  await form.getByLabel('Capacity').fill(String(options.playerCount))
+  await form.getByLabel('Mark as test event').check()
   if (options.collectDecklists) {
-    await dialog.getByLabel('Collect decklists').check()
-    await expect(dialog.getByLabel('Enforce format legality')).toBeChecked()
+    await form.getByLabel('Collect decklists').check()
+    await expect(form.getByLabel('Enforce format legality')).toBeChecked()
   }
-  await dialog.getByText('Rounds and playoffs').click()
-  await dialog
-    .getByRole('combobox')
-    .filter({ hasText: 'Dynamic rounds' })
-    .click()
+  await form.getByRole('combobox').filter({ hasText: 'Dynamic rounds' }).click()
   await page.getByRole('option', { name: 'Fixed rounds' }).click()
-  await dialog.getByLabel('Total rounds').fill(String(options.roundCount))
-  await dialog.getByRole('button', { name: 'Create', exact: true }).click()
-  await expect(dialog).toBeHidden()
+  await form.getByLabel('Total rounds').fill(String(options.roundCount))
+  await form.getByRole('button', { name: 'Create', exact: true }).click()
+  await page.waitForURL(/\/admin\/?$/)
 
   await page
     .getByRole('row', { name: new RegExp(options.name) })

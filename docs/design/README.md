@@ -51,8 +51,10 @@ Paths in this table are relative to `apps/web/src/components/`.
 
 ## Event workflows
 
-On the web, **Create new tournament** offers a tournament or a standalone
-registration list. The tournament defaults to one Swiss phase. Expand
+On the web, **Create new tournament** opens a page for a standalone
+tournament. **Create event** in a convention opens the same form for a
+child tournament. Leaving either page with unsaved
+edits asks for confirmation. The tournament defaults to one Swiss phase. Use
 **Rounds and playoffs** for fixed rounds, match structure, player meetings
 or additional phases. **Add playoff** inserts a final single-elimination
 bracket and shows the cut on the preceding Swiss phase. Review the draft in

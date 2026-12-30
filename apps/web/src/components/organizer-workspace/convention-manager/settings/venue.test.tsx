@@ -25,9 +25,6 @@ vi.mock('convex/react', () => ({
 vi.mock('../convention-manager-context', () => ({
   useManagedConvention: () => ({ conventionId: 'con', publicCode: 'ABC123' }),
 }))
-vi.mock('@/components/organizer-workspace/create-tournament-dialog', () => ({
-  CreateTournamentDialog: () => null,
-}))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
 }))

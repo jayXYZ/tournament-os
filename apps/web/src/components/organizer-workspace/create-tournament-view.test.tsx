@@ -2,11 +2,15 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { ConventionEventsView } from './convention-manager/convention-events-view'
-import { CreateTournamentDialog } from './create-tournament-dialog'
+import {
+  CreateConventionEventView,
+  CreateTournamentView,
+} from './create-tournament-view'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 
-const { create, error, managed } = vi.hoisted(() => ({
+const { create, error, managed, navigate, blocker } = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  blocker: vi.fn(),
   create: vi.fn(),
   managed: vi.fn(),
   error: vi.fn(),
@@ -17,15 +21,23 @@ vi.mock('convex/react', () => ({
   useMutation: () => create,
   usePaginatedQuery: () => ({ results: [], status: 'Exhausted' }),
 }))
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
+  useNavigate: () => navigate,
+  useBlocker: blocker,
+}))
 vi.mock('./convention-manager/convention-manager-context', () => ({
   useManagedConvention: () => ({ conventionId: 'con', publicCode: 'SUMCON' }),
 }))
 vi.mock('./organization-context', () => ({
-  useOrganization: () => ({ selectedOrganizationId: 'org' }),
+  useOrganization: () => ({
+    selectedOrganization: { organization: { _id: 'org' } },
+  }),
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error } }))
 const convention = {
   _id: 'con',
+  publicCode: 'SUMCON',
   organizationId: 'org',
   venueId: 'hall',
   venue: {
@@ -57,8 +69,6 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await act(() => root.unmount())
-  // Let Radix dispatch its deferred focus restoration in this DOM.
-  await new Promise((resolve) => setTimeout(resolve, 0))
   container.remove()
   vi.unstubAllGlobals()
 })
@@ -75,9 +85,28 @@ function change(id: string, value: string) {
     field.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
+function choose(id: string, value: string) {
+  act(() => {
+    const select = input(id)
+    select.value = value
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+function changeZone() {
+  return document.querySelector<HTMLButtonElement>(
+    '[aria-label="Change time zone"]',
+  )
+}
+async function render(parent?: Doc<'conventions'>) {
+  managed.mockReturnValue(parent && { convention: parent })
+  await act(() =>
+    root.render(
+      parent ? <CreateConventionEventView /> : <CreateTournamentView />,
+    ),
+  )
+}
 async function open(parent?: Doc<'conventions'>) {
-  await act(() => root.render(<CreateTournamentDialog convention={parent} />))
-  await act(() => container.querySelector('button')!.click())
+  await render(parent)
   change('name', 'Modern')
 }
 async function submit() {
@@ -89,7 +118,6 @@ async function submit() {
 test('copies the saved venue and the precise second occurrence of the parent start', async () => {
   await open(convention)
   expect(input('start').value).toBe('2027-11-07T01:30')
-  expect(document.querySelector('#registration-only')).toBeNull()
   expect(input('venue').value).toBe('hall')
   await submit()
   expect(create).toHaveBeenCalledWith(
@@ -111,22 +139,45 @@ test('rejects newly ambiguous and skipped times and converts an override in the 
     )
   }
   expect(create).not.toHaveBeenCalled()
-  for (const [field, value] of [
-    ['venue', ''],
-    ['zone', 'Asia/Tokyo'],
-  ] as const) {
-    act(() => {
-      const select = input(field)
-      select.value = value
-      select.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-  }
+  // The venue owns the zone until the organizer clears it.
+  expect(changeZone()).toBeNull()
+  expect(document.body.textContent).toContain(
+    'Times are in America/New_York, the venue’s time zone.',
+  )
+  choose('venue', '')
+  expect(input('zone')).toBeNull()
+  act(() => changeZone()!.click())
+  expect(document.activeElement).toBe(input('zone'))
+  choose('zone', 'Asia/Tokyo')
   change('start', '2027-11-08T09:45')
   await submit()
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({
       conventionId: 'con',
       venue: null,
+      timeZone: 'Asia/Tokyo',
+      startDate: Date.parse('2027-11-08T00:45Z'),
+    }),
+  )
+})
+test('a new venue asks for the zone it is saved with', async () => {
+  await open()
+  choose('venue', 'new')
+  expect(changeZone()).toBeNull()
+  choose('zone', 'Asia/Tokyo')
+  expect(document.body.textContent).toContain('Times are in Asia/Tokyo,')
+  for (const [key, value] of [
+    ['name', 'Hall'],
+    ['street', '1 Main'],
+    ['city', 'Tokyo'],
+    ['country', 'JP'],
+  ])
+    change('venue-' + key, value)
+  change('start', '2027-11-08T09:45')
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      venue: expect.objectContaining({ city: 'Tokyo' }),
       timeZone: 'Asia/Tokyo',
       startDate: Date.parse('2027-11-08T00:45Z'),
     }),
@@ -140,27 +191,13 @@ test('standalone creation still requires the organizer to enter a start', async 
   expect(create).not.toHaveBeenCalled()
 })
 
-test('switching to a standalone roster still requires a start', async () => {
-  await open()
-  act(() =>
-    document.querySelector<HTMLButtonElement>('#registration-only')!.click(),
-  )
-  expect(document.querySelector('#tournament-format')).toBeNull()
-  expect(input('start').value).toBe('')
-  expect(input('start').required).toBe(true)
-  await submit()
-  expect(create).not.toHaveBeenCalled()
-})
-
 test('a live reschedule updates only the inherited start and retains the draft', async () => {
   await open(convention)
   const moved = { ...convention, startDate: Date.parse('2027-11-07T15:00Z') }
-  await act(() => root.render(<CreateTournamentDialog convention={moved} />))
+  await render(moved)
   expect(input('start').value).toBe('2027-11-07T10:00')
   change('start', '2027-11-07T11:15')
-  await act(() =>
-    root.render(<CreateTournamentDialog convention={convention} />),
-  )
+  await render(convention)
   expect(input('start').value).toBe('2027-11-07T11:15')
   expect(input('name').value).toBe('Modern')
   await submit()
@@ -177,9 +214,9 @@ test('a change to the parent venue refreshes an untouched zone and time even aft
     venue: undefined,
     timeZone: 'Europe/London',
   }
-  await act(() => root.render(<CreateTournamentDialog convention={moved} />))
+  await render(moved)
   expect(input('venue').value).toBe('')
-  expect(input('zone').value).toBe('Europe/London')
+  expect(document.body.textContent).toContain('Times are in Europe/London.')
   expect(input('start').value).toBe('2027-11-07T06:30')
   expect(input('name').value).toBe('Modern')
   await submit()
@@ -192,17 +229,8 @@ test('a change to the parent venue refreshes an untouched zone and time even aft
   )
 })
 
-test('the Events view keeps the child dialog and its overrides open when the venue changes', async () => {
-  const render = async (parent: Doc<'conventions'>) => {
-    managed.mockReturnValue({ convention: parent })
-    await act(() => root.render(<ConventionEventsView />))
-  }
+test('the page keeps its overrides and focus when the convention venue changes', async () => {
   await render(convention)
-  await act(() =>
-    Array.from(container.querySelectorAll('button'))
-      .find((b) => b.textContent === 'Create event')!
-      .click(),
-  )
   change('name', 'Friday Modern')
   change('start', '2027-11-08T14:45')
   const focused = input('start')
@@ -228,7 +256,7 @@ test('the Events view keeps the child dialog and its overrides open when the ven
   change('name', 'Monday Modern')
   await render({ ...london, startDate: Date.parse('2027-11-08T15:30Z') })
   expect(input('start').value).toBe('2027-11-08T14:45')
-  expect(input('zone').value).toBe('America/New_York')
+  expect(document.body.textContent).toContain('Times are in America/New_York,')
   expect(input('venue').value).toBe('hall')
   expect(input('venue').textContent).toContain('Hudson Hall')
   expect(document.body.textContent).toContain('1 River St')
@@ -250,7 +278,7 @@ test('a typed start never picks up seconds from a later parent reschedule', asyn
   await open(convention)
   change('start', '2027-11-08T14:45')
   const moved = { ...convention, startDate: Date.parse('2027-11-08T19:45:50Z') }
-  await act(() => root.render(<CreateTournamentDialog convention={moved} />))
+  await render(moved)
   await submit()
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({ startDate: Date.parse('2027-11-08T19:45Z') }),
@@ -260,23 +288,16 @@ test('a typed start never picks up seconds from a later parent reschedule', asyn
 test('adds a seeded playoff in one action and submits the displayed cut', async () => {
   await open()
   change('start', '2027-05-10T10:00')
-  const editor = document.querySelector('details')!
   const button = (label: string) =>
-    Array.from(editor.querySelectorAll('button')).find(
+    Array.from(container.querySelectorAll('button')).find(
       (node) => node.textContent.trim() === label,
     )
-  expect(editor.open).toBe(false)
-  expect(editor.querySelector('summary')?.textContent).toContain(
-    'Swiss · Dynamic rounds · Best of 3',
-  )
-  act(() => editor.querySelector('summary')!.click())
   act(() => button('Add playoff')!.click())
   expect(button('Add playoff')).toBeUndefined()
-  expect(editor.querySelector('summary')?.textContent).toContain(
-    'Top 8 → Single elimination',
-  )
-  expect(editor.querySelectorAll('[id$="-round-mode"]')).toHaveLength(1)
-  act(() => editor.querySelector('summary')!.click())
+  expect(container.querySelectorAll('[id$="-round-mode"]')).toHaveLength(1)
+  expect(
+    container.querySelector<HTMLInputElement>('[id$="-cutoff-value"]')!.value,
+  ).toBe('8')
   await submit()
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -289,4 +310,61 @@ test('adds a seeded playoff in one action and submits the displayed cut', async 
       ],
     }),
   )
+})
+
+test('returns to the originating list once the draft exists', async () => {
+  await open(convention)
+  await submit()
+  expect(navigate).toHaveBeenCalledWith({
+    to: '/admin/conventions/$conventionId/events',
+    params: { conventionId: 'SUMCON' },
+    ignoreBlocker: true,
+  })
+  await act(() => root.render(<span />))
+  await open()
+  change('start', '2027-05-10T10:00')
+  await submit()
+  expect(navigate).toHaveBeenLastCalledWith({
+    to: '/admin',
+    ignoreBlocker: true,
+  })
+})
+
+test('a rejected creation stays on the page with the draft', async () => {
+  create.mockRejectedValueOnce(new Error('offline'))
+  await open(convention)
+  await submit()
+  expect(error).toHaveBeenCalled()
+  expect(navigate).not.toHaveBeenCalled()
+  expect(input('name').value).toBe('Modern')
+})
+
+test('only an edited form asks before leaving, and never mid-submission', async () => {
+  const confirm = vi.fn(() => false)
+  vi.stubGlobal('confirm', confirm)
+  const guard = () => blocker.mock.lastCall![0]
+  await render()
+  expect(guard().disabled).toBe(true)
+  act(() =>
+    document
+      .querySelector<HTMLButtonElement>('#tournament-decklist-required')!
+      .click(),
+  )
+  expect(guard().disabled).toBe(false)
+  expect(guard().shouldBlockFn()).toBe(true)
+  confirm.mockReturnValue(true)
+  expect(guard().shouldBlockFn()).toBe(false)
+  confirm.mockClear()
+
+  let finish!: () => void
+  create.mockReturnValueOnce(new Promise<void>((done) => (finish = done)))
+  change('name', 'Modern')
+  change('start', '2027-05-10T10:00')
+  await submit()
+  expect(guard().shouldBlockFn()).toBe(true)
+  expect(confirm).not.toHaveBeenCalled()
+  await act(async () => {
+    finish()
+    await Promise.resolve()
+  })
 })

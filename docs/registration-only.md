@@ -3,7 +3,11 @@
 Use this format for a free standalone sign-up list. An Owner, Admin or Staff
 member of the active organization can run it on the web.
 
-1. Choose **Create new tournament** and select **Registration only**. Enter the
+The web form for creating these events was removed in December 2026 until
+organizers ask for it. Existing events still work and can be copied. To
+create one, call `tournaments.lifecycle.createRegistrationEvent`.
+
+1. Create the event through the API or **Copy event**. Set the
    name, local start, time zone and capacity (2–2,048). The start is for the
    schedule. Registration stays open until staff close or cancel it.
 2. In **Settings**, choose visibility, approval, invitation, waitlist and

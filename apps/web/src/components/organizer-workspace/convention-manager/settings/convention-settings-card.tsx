@@ -8,6 +8,7 @@ import { isConventionLocked } from './is-convention-locked'
 import type { FormEvent } from 'react'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import {
+  EventTimeZone,
   VenueFields,
   initialVenue,
 } from '@/components/tournaments/venue-fields'
@@ -123,7 +124,7 @@ export function ConventionSettingsCard({
             <div className="grid gap-4 md:grid-cols-3">
               <Field>
                 <FieldLabel htmlFor="convention-settings-start">
-                  Starts ({place.timeZone})
+                  Starts
                 </FieldLabel>
                 <Input
                   id="convention-settings-start"
@@ -135,9 +136,7 @@ export function ConventionSettingsCard({
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="convention-settings-end">
-                  Ends ({place.timeZone})
-                </FieldLabel>
+                <FieldLabel htmlFor="convention-settings-end">Ends</FieldLabel>
                 <Input
                   id="convention-settings-end"
                   type="datetime-local"
@@ -163,6 +162,12 @@ export function ConventionSettingsCard({
                 />
               </Field>
             </div>
+            <EventTimeZone
+              value={place}
+              onChange={setPlace}
+              disabled={disabled}
+              idPrefix="convention-settings"
+            />
             <div className="flex justify-end">
               <Button type="submit" disabled={disabled}>
                 {busy ? <Spinner data-icon="inline-start" /> : null}
