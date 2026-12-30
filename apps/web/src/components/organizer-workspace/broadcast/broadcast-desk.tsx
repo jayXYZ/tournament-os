@@ -176,6 +176,9 @@ function BroadcastControls({
   const { selectOrganization } = useOrganization()
   const { tournament } = useManagedTournament()
   const connections = useConnections(desk.broadcastId)
+  const trackers = useQuery(api.broadcasts.desk.trackers, {
+    broadcastId: desk.broadcastId,
+  })
   return (
     <section className="flex flex-col gap-6">
       <SectionHeader
@@ -214,6 +217,11 @@ function BroadcastControls({
             key={table.featureTableId}
             offline={offline}
             table={table}
+            trackerSeenAt={
+              trackers?.find(
+                (row) => row.featureTableId === table.featureTableId,
+              )?.seenAt
+            }
           />
         ))}
       </div>

@@ -86,7 +86,8 @@ See [Testing](#testing) for repeat Stripe sandbox runs.
 - **Broadcasts.** Only organization members can create one, and an organization
   can have ten. An overlay page has no account, so `outputs.reportConnected`
   needs its secret code. It writes one row per output, at most once every 45
-  seconds.
+  seconds. A connected life tracker needs the same membership as the desk. It
+  sends one change at a time, grouping taps made meanwhile.
 - **Queries.** Convex queries cannot write, so they cannot debit a bucket.
   The query surface is protected structurally instead: every public query
   reads through bounded `take()`s, `clampPageSize` on client-supplied page

@@ -73,6 +73,9 @@ const config: ExpoConfig = {
   backgroundColor: palette.background,
   ios: {
     icon: "./assets/expo.icon",
+    // An iPad app must rotate and resize, so the portrait setting above
+    // applies to phones only.
+    supportsTablet: true,
     bundleIdentifier: "com.paperpairings.app",
   },
   android: {

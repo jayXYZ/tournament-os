@@ -61,6 +61,7 @@ import {
 import { RoundTimerPill } from "@/components/round-timer-pill";
 import { SignInButton } from "@/components/sign-in-button";
 import { UnverifiedViewerShell } from "@/components/unverified-viewer-shell";
+import { contentWidth } from "@/lib/content-width";
 import { palette } from "@/lib/palette";
 import { usePublishTabTournament } from "@/lib/tab-tournament";
 import { useAppAuth } from "@/lib/use-app-auth";
@@ -294,6 +295,7 @@ function TournamentContent({
       key={fontScale}
       accessibilityRole="tablist"
       style={{
+        ...contentWidth,
         flexDirection: "row",
         flexWrap: "wrap",
         paddingHorizontal: 8,
@@ -383,7 +385,7 @@ function TournamentContent({
       {!live && <ConnectionStatus />}
       {tabBar}
       {live && (event.publication.decklists?.canView || decklist) && (
-        <View style={{ paddingHorizontal: 8, paddingTop: 4 }}>
+        <View style={{ ...contentWidth, paddingHorizontal: 8, paddingTop: 4 }}>
           <PublicDecklists
             canView={!!event.publication.decklists?.canView}
             publicCode={event.tournament.publicCode}
@@ -815,7 +817,7 @@ const styles = StyleSheet.create({
   },
   hidden: { display: "none" },
   container: { flex: 1, backgroundColor: palette.background },
-  content: { padding: 20, gap: 12 },
+  content: { ...contentWidth, padding: 20, gap: 12 },
   muted: { color: palette.mutedForeground, fontSize: 15 },
   card: {
     backgroundColor: palette.card,

@@ -25,6 +25,7 @@ import {
   useCheckoutBrowser,
 } from "@/lib/checkout-browser";
 import { formatCents, repeatCancellationWarning } from "@/lib/format";
+import { contentWidth } from "@/lib/content-width";
 import { palette } from "@/lib/palette";
 import { useEntryCheckout, useOfferExpired } from "@/lib/use-entry-checkout";
 
@@ -283,7 +284,7 @@ function Order({ code, subject }: { code: string; subject: string }) {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: palette.background },
-  content: { padding: 20, gap: 16 },
+  content: { ...contentWidth, padding: 20, gap: 16 },
   title: { fontSize: 22, fontWeight: "700", color: palette.foreground },
   text: { fontSize: 16, color: palette.foreground },
 });

@@ -8,6 +8,7 @@ import {
   setCommentators as saveCommentators,
 } from "../model/broadcasts";
 import * as tables from "../model/featureTables";
+import { broadcastTrackers } from "../model/tableTrackers";
 import { requireTournament } from "../model/tournaments";
 import { playerDisplayChangesValidator } from "../validators";
 
@@ -30,6 +31,18 @@ export const matchChoices = query({
     const tournament = await requireTournament(ctx, tournamentId);
     await requireBroadcastPermission(ctx, tournament.organizationId);
     return await tables.matchChoices(ctx, tournamentId);
+  },
+});
+
+// Separate from `get`, so a tracker reporting in does not run all of that again.
+export const trackers = query({
+  args: { broadcastId: v.id("broadcasts") },
+  returns: v.array(
+    v.object({ featureTableId: v.id("featureTables"), seenAt: v.number() }),
+  ),
+  handler: async (ctx, { broadcastId }) => {
+    await requireBroadcast(ctx, broadcastId);
+    return await broadcastTrackers(ctx, broadcastId);
   },
 });
 

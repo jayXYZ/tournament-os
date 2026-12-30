@@ -22,6 +22,7 @@ import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/button";
 import { SignInButton } from "@/components/sign-in-button";
 import { UnverifiedViewerActions } from "@/components/unverified-viewer-actions";
+import { contentWidth } from "@/lib/content-width";
 import { palette } from "@/lib/palette";
 import { usePublishTabTournament } from "@/lib/tab-tournament";
 import { useTabScrollInset } from "@/lib/tab-spacing";
@@ -260,6 +261,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.background,
   },
   signedOut: {
+    ...contentWidth,
     flexGrow: 1,
     justifyContent: "center",
     paddingHorizontal: 24,
@@ -282,6 +284,7 @@ const styles = StyleSheet.create({
   },
   pressed: { opacity: 0.8 },
   header: {
+    ...contentWidth,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -319,6 +322,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   list: {
+    ...contentWidth,
     paddingHorizontal: 20,
     gap: 12,
   },

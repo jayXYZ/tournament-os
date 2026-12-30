@@ -8,6 +8,7 @@ import {
   requiredGameWins,
 } from '@paper-pairings/shared/match-structure'
 import { MatchPicker } from './match-picker'
+import { TrackerStatus } from './output-status'
 import { PlayerTextDialog } from './player-text-dialog'
 import { playerLabel, shownText, withLifeChange } from './desk'
 import type { Match, Player, Table } from './desk'
@@ -32,9 +33,12 @@ const heldForDoubleTap = (press: Promise<unknown>) =>
 export function FeatureTable({
   offline,
   table,
+  trackerSeenAt,
 }: {
   offline: boolean
   table: Table
+  /** When the life tracker at this table last reported, if one is connected. */
+  trackerSeenAt?: number
 }) {
   const { assignmentRevision, featureTableId, label, match, state } = table
   const target = { featureTableId, assignmentRevision }
@@ -76,6 +80,7 @@ export function FeatureTable({
                   .join(' · ')
               : 'No match on this table'}
           </p>
+          <TrackerStatus seenAt={trackerSeenAt} />
         </div>
         <div className="flex flex-wrap gap-2">
           <Button

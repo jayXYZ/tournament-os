@@ -38,6 +38,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { RetryBoundary } from "@/components/player/controls";
 import { Button } from "@/components/button";
 import { Toast, useToast } from "@/components/toast";
+import { contentWidth } from "@/lib/content-width";
 import { palette } from "@/lib/palette";
 
 // /scan: the player's QR scanner, presented full screen over home
@@ -241,7 +242,9 @@ export default function ScanScreen() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.panel}
       >
-        <TypedCode onSubmit={(text) => intake({ source: "typed", text })} />
+        <View style={styles.typed}>
+          <TypedCode onSubmit={(text) => intake({ source: "typed", text })} />
+        </View>
       </ScrollView>
       <View
         style={[
@@ -503,7 +506,8 @@ const styles = StyleSheet.create({
     textShadowColor: "rgba(0, 0, 0, 0.6)",
     textShadowRadius: 6,
   },
-  prompt: { alignSelf: "stretch", gap: 12 },
+  prompt: { ...contentWidth, gap: 12 },
+  typed: contentWidth,
   promptTitle: { color: palette.foreground, fontSize: 22, fontWeight: "700" },
   promptBody: { color: palette.mutedForeground, fontSize: 15 },
   promptButton: { marginTop: 8 },

@@ -840,6 +840,13 @@ The life totals and games won currently shown for a Feature Table. It is never
 a Reported Result and never creates one. Once the match has a result, the
 Output shows its games instead.
 
+**Table Tracker**:
+The one device counting life at a Feature Table, running the native life
+tracker. It stays connected from match to match. Connecting another device
+replaces it. Changes made offline reach the Live Game later, unless their game
+or match has ended.
+_Avoid_: life tracker (for the connection), scorekeeper
+
 ### Containers
 
 **Event**:

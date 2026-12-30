@@ -114,6 +114,7 @@ src/
                            #   (see "Headless sign-in for test runs")
   components/
     life-history.tsx     # Game ledger for each half of the tracker
+    table-tracker-sync.tsx # Sends a connected tracker's changes, on any tab
     player-tabs.tsx      # Native iOS tabs
     player-tabs.android.tsx # Floating tabs with live blur on Android 12+
     player/              # Standings, history, drop confirmation and deck editing
@@ -130,7 +131,12 @@ src/
     toast.tsx            # One-at-a-time bottom toast (sonner stand-in)
   lib/
     life-history.ts      # Group taps and reconstruct both scores
-    life-totals.ts       # Shared on-device game and archived games
+    life-store.ts        # Saves one on-device game and its archived games
+    life-totals.ts       # The player's own game
+    table-tracker.ts     # The game at a broadcast's feature table, with a queue
+                         #   of changes the server has not confirmed
+    life-source.ts       # Which of the two the tracker shows
+    content-width.ts     # Limits line length on tablets
     convex.ts            # ConvexReactClient singleton
     dev-session.ts       # Clerk half of the development session links
     palette.ts           # Native dark theme with a black background
@@ -156,6 +162,14 @@ a Deck draft. Check that you can still read the focused field above the
 keyboard, switch to History and return to the same draft. Scroll to the last
 control on each page and check that it clears the tab bar.
 
+## Tablets
+
+The iOS app supports iPad, which adds every orientation and resizable windows
+there. Phones stay in portrait. Recent Android versions also ignore the portrait
+setting on large screens. Give scroll containers and forms `contentWidth` from
+`src/lib/content-width.ts` so lines stay readable, and check a new screen in
+landscape.
+
 ## Life history
 
 Choose **Life history** from either player's gear menu. The ledger opens on
@@ -170,6 +184,10 @@ starting total within that window leaves no entry in the ledger.
 Reset starts a new game at 20–20 and archives the previous game if it had
 life changes or an imported score. Use the arrows in Life history to review
 previous games. Games stay on this device and work offline without signing in.
+
+An organization member can [count life for a broadcast](../../docs/broadcast.md#count-life-on-a-tablet).
+That game and its history are saved apart from the player's own, which comes back
+unchanged on **Disconnect**.
 
 Use the [live round rehearsal](../../docs/native-live-clock.md) to check
 the tracker clock, retained totals and notification preferences across two

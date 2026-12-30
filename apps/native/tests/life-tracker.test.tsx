@@ -22,8 +22,18 @@ const mocks = vi.hoisted(() => ({
   pointerInside: vi.fn(() => true),
   network: vi.fn(),
   archives: new Map<string, string>(),
-  backup: { exists: false, create: vi.fn(), textSync: vi.fn(), write: vi.fn() },
-  file: { exists: false, create: vi.fn(), textSync: vi.fn(), write: vi.fn() },
+  backup: {
+    exists: false,
+    create: vi.fn(),
+    textSync: vi.fn(),
+    writeSync: vi.fn(),
+  },
+  file: {
+    exists: false,
+    create: vi.fn(),
+    textSync: vi.fn(),
+    writeSync: vi.fn(),
+  },
   params: vi.fn(),
   path: vi.fn(),
   focused: vi.fn(),
@@ -54,13 +64,14 @@ vi.mock("expo-file-system", () => ({
   File: class {
     constructor(_directory: unknown, name: string) {
       if (name === "life-totals-backup.json") return mocks.backup;
-      if (name !== "life-totals.json")
+      if (name !== "life-totals.json") {
         return {
           exists: mocks.archives.has(name),
           create: () => {},
           textSync: () => mocks.archives.get(name),
-          write: (data: string) => mocks.archives.set(name, data),
+          writeSync: (data: string) => mocks.archives.set(name, data),
         };
+      }
       return mocks.file;
     }
   },
@@ -156,14 +167,15 @@ vi.mock("react-native-gesture-handler", async () => {
   const { Pressable, View } = await import("react-native");
   return {
     GestureHandlerRootView: View,
-    RectButton: ({
+    useTapGesture: (config: unknown) => config,
+    GestureDetector: ({
       children,
-      onPress,
+      gesture,
     }: {
       children: ReactNode;
-      onPress: (inside: boolean) => void;
+      gesture: { onActivate: () => void };
     }) => (
-      <Pressable onPress={() => onPress(mocks.pointerInside())}>
+      <Pressable onPress={() => mocks.pointerInside() && gesture.onActivate()}>
         {children}
       </Pressable>
     ),
@@ -238,7 +250,7 @@ beforeEach(() => {
     file.create.mockImplementation(() => {
       file.exists = true;
     });
-    file.write.mockImplementation((data) =>
+    file.writeSync.mockImplementation((data) =>
       file.textSync.mockReturnValue(data),
     );
   }
@@ -510,7 +522,7 @@ test.each([1, 2])(
     act(() => button("Close settings").click());
     expect(document.querySelector("nav")).toBeNull();
     expect(document.body.textContent).not.toContain("Reset");
-    expect(mocks.file.write).not.toHaveBeenCalled();
+    expect(mocks.file.writeSync).not.toHaveBeenCalled();
     expect(mocks.back).not.toHaveBeenCalled();
   },
 );
@@ -537,7 +549,7 @@ test.each(["backdrop", "reselect", "blur"])(
     expect(document.querySelector("nav")).toBeNull();
     expect(document.body.textContent).not.toContain("Reset both players");
     expect(savedTotals()).toEqual({ top: 19, bottom: 20 });
-    expect(mocks.file.write).toHaveBeenCalledOnce();
+    expect(mocks.file.writeSync).toHaveBeenCalledOnce();
     expect(mocks.back).not.toHaveBeenCalled();
   },
 );
@@ -659,8 +671,8 @@ test("releasing outside a life button leaves both totals and history untouched",
   mocks.pointerInside.mockReturnValueOnce(false).mockReturnValueOnce(false);
   act(() => button("Decrease top life").click());
   act(() => button("Increase bottom life").click());
-  expect(mocks.file.write).not.toHaveBeenCalled();
-  expect(mocks.backup.write).not.toHaveBeenCalled();
+  expect(mocks.file.writeSync).not.toHaveBeenCalled();
+  expect(mocks.backup.writeSync).not.toHaveBeenCalled();
 
   act(() => button("Increase bottom life").click());
   expect(savedTotals()).toEqual({ top: 20, bottom: 21 });
@@ -671,7 +683,7 @@ test("without an event, both sides count rapid taps, save locally and resume", (
   render();
   expect(mocks.access).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain("20");
-  expect(mocks.file.write).not.toHaveBeenCalled();
+  expect(mocks.file.writeSync).not.toHaveBeenCalled();
   act(() => {
     button("Decrease top life").click();
     button("Decrease top life").click();
@@ -718,7 +730,7 @@ test("returning to a tracker under another screen keeps both players' latest tap
 test("a corrupt save or failed write leaves counting usable", () => {
   mocks.file.exists = true;
   mocks.file.textSync.mockReturnValue('{"top":"bad","bottom":17}');
-  mocks.file.write.mockImplementationOnce(() => {
+  mocks.file.writeSync.mockImplementationOnce(() => {
     throw new Error();
   });
   render();
@@ -977,7 +989,7 @@ test.each([
     expect(button("Close life history")).toBeTruthy();
     act(() => button("Close life history").click());
     expect(button("Player 1 settings")).toBeTruthy();
-    expect(mocks.file.write).toHaveBeenCalledOnce();
+    expect(mocks.file.writeSync).toHaveBeenCalledOnce();
   },
 );
 
@@ -1141,18 +1153,18 @@ test("a truncated write preserves the last good score and archive index across r
   tap("Reset");
   tap("Reset both players");
   tap("Increase top life");
-  mocks.backup.write.mockImplementationOnce(() => {
+  mocks.backup.writeSync.mockImplementationOnce(() => {
     mocks.backup.textSync.mockReturnValue('{"current":');
     throw new Error("interrupted");
   });
   tap("Increase top life");
   expect(document.body.textContent).toContain("Couldn’t save");
   // A second attempt must retry the damaged slot, never the good one.
-  mocks.backup.write.mockImplementationOnce(() => {
+  mocks.backup.writeSync.mockImplementationOnce(() => {
     throw new Error("interrupted");
   });
   tap("Increase top life");
-  expect(mocks.file.write).toHaveBeenCalledTimes(2);
+  expect(mocks.file.writeSync).toHaveBeenCalledTimes(2);
   // Simulate process termination by remounting with the same files after a
   // write that's reported as successful but truncated on disk.
   tap("Increase top life");
@@ -1201,7 +1213,7 @@ test("a silently truncated archive stays pending until the file is verified", ()
   tap("Reset both players");
   write.mockRestore();
   expect(document.body.textContent).toContain("Couldn’t save");
-  expect(mocks.backup.write).not.toHaveBeenCalled();
+  expect(mocks.backup.writeSync).not.toHaveBeenCalled();
   openHistory(1);
   tap("Previous game");
   expect(

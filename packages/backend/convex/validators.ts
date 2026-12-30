@@ -701,6 +701,23 @@ export const featureMatchValidator = v.object({
   ),
 });
 
+// What a connected life tracker sends (shared live-game TrackerAction).
+export const trackerActionValidator = v.union(
+  v.object({
+    kind: v.literal("life"),
+    changes: v.array(
+      v.object({
+        registrationId: v.id("tournamentRegistrations"),
+        change: v.number(),
+      }),
+    ),
+  }),
+  v.object({
+    kind: v.literal("finish"),
+    winner: v.union(v.id("tournamentRegistrations"), v.null()),
+  }),
+);
+
 // A Match Time Extension (see CONTEXT.md) as stored on its match. The timer
 // math reads only extensionMs and overtimeCreditMs (shared timer-utils
 // extendRoundTimer); the rest is the record of who set it and why. The

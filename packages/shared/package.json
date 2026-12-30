@@ -18,6 +18,7 @@
     "./decklist-coverage": "./src/decklist-coverage.ts",
     "./decklist-legality": "./src/decklist-legality.ts",
     "./draft": "./src/draft.ts",
+    "./live-game": "./src/live-game.ts",
     "./match-structure": "./src/match-structure.ts",
     "./organizer-utils": "./src/organizer-utils.ts",
     "./payment-fees": "./src/payment-fees.ts",

@@ -9,8 +9,9 @@ import { requireOrganizerAccess } from "./tournaments";
 
 // Broadcasts (CONTEXT.md "Broadcast", ADR 0005): an organization's outputs and
 // feature tables, and the one tournament they currently show.
-// model/featureTables.ts owns what happens on a table and
-// model/broadcastOutputs.ts what OBS receives.
+// model/featureTables.ts owns what happens on a table,
+// model/tableTrackers.ts the device beside it, and model/broadcastOutputs.ts
+// what OBS receives.
 
 export const MAX_BROADCASTS_PER_ORGANIZATION = 10;
 const MOVED =
@@ -297,6 +298,18 @@ export async function releaseBroadcasts(
   return writes;
 }
 
+export async function trackerFor(
+  ctx: QueryCtx,
+  featureTableId: Id<"featureTables">,
+) {
+  return await ctx.db
+    .query("tableTrackers")
+    .withIndex("by_featureTableId", (q) =>
+      q.eq("featureTableId", featureTableId),
+    )
+    .unique();
+}
+
 export async function connectionFor(
   ctx: QueryCtx,
   outputId: Id<"broadcastOutputs">,
@@ -320,8 +333,11 @@ export async function deleteBroadcast(
   broadcast: Doc<"broadcasts">,
 ) {
   await clearTables(ctx, broadcast._id);
-  for (const table of await broadcastTables(ctx, broadcast._id))
+  for (const table of await broadcastTables(ctx, broadcast._id)) {
+    const tracker = await trackerFor(ctx, table._id);
+    if (tracker) await ctx.db.delete("tableTrackers", tracker._id);
     await ctx.db.delete("featureTables", table._id);
+  }
   for (const output of await broadcastOutputs(ctx, broadcast._id)) {
     await deleteConnection(ctx, output._id);
     await ctx.db.delete("broadcastOutputs", output._id);

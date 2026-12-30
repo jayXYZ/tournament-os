@@ -142,7 +142,7 @@ beforeEach(() => {
   db.role = 'staff'
   db.connection = online
   db.calls = []
-  db.answers = { list: [], connections: [] }
+  db.answers = { list: [], connections: [], trackers: [] }
   root = createRoot(document.body.appendChild(document.createElement('div')))
 })
 afterEach(async () => {
@@ -153,6 +153,7 @@ afterEach(async () => {
 })
 
 test('every control names the match and game it was pressed for', async () => {
+  vi.useFakeTimers()
   await show(table())
   await click('Player ada: lose 5 life')
   await click('Player bo won game 2')
@@ -199,6 +200,19 @@ test('a double tap acts once, even when the first has already landed', async () 
   expect(db.calls).toHaveLength(1)
   await act(() => vi.advanceTimersByTimeAsync(1000))
   expect(button('Swap sides').disabled).toBe(false)
+})
+
+test('the desk shows whether the device at a table is still reporting', async () => {
+  await show(table())
+  expect(text()).not.toContain('Life tracker')
+  db.answers.trackers = [{ featureTableId: 'tableA', seenAt: Date.now() }]
+  await show(table())
+  expect(text()).toContain('Life trackerConnected')
+  const seenAt = Date.now() - 10 * 60_000
+  db.answers.trackers = [{ featureTableId: 'tableA', seenAt }]
+  await show(table())
+  expect(text()).toContain('Life trackerLast seen')
+  expect(text()).toContain('added if it reconnects')
 })
 
 test('commentators are saved for the event the desk is on', async () => {

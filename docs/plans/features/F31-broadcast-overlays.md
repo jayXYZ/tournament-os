@@ -1,6 +1,6 @@
 # F31 · Broadcast overlays for OBS
 
-**Phase 1 is built. The later phases are proposals.** It rebuilds
+**Phases 1 and 2 are built. The later phases are proposals.** It rebuilds
 [ManaStream](https://github.com/jayXYZ/manastream) inside Paper Pairings. The
 owner settled the [decisions](#decisions) on 2026-12-29.
 
@@ -99,8 +99,8 @@ separate scenes.
 ## Data model
 
 The tables are in [schema.ts](../../../packages/backend/convex/schema.ts), with
-logic in `model/broadcasts.ts`, `model/featureTables.ts` and
-`model/broadcastOutputs.ts`. Lines marked with a phase are not built yet.
+logic in `model/broadcasts.ts`, `model/featureTables.ts`,
+`model/tableTrackers.ts` and `model/broadcastOutputs.ts`. Lines marked with a phase are not built yet.
 
 ```ts
 broadcasts: {
@@ -138,10 +138,13 @@ featureTables: {
 liveGames: {                                 // one per feature table
   featureTableId, gameNumber,
   players: { registrationId, life, gamesWon }[],
-  tracker: null | { userId, sessionId, lastSequence },  // phase 2, survives a new match
 }
 
-broadcastConnections: {                      // last contact from OBS, later a tracker
+tableTrackers: {                             // the device counting life, if any
+  featureTableId, lastSequence, seenAt,      // survives a new match
+}
+
+broadcastConnections: {                      // last contact from OBS
   outputId, seenAt,
 }
 ```
@@ -260,9 +263,10 @@ the earlier round, its match can be assigned again.
 
 ### Life totals from the native app
 
-The [native tracker](../../../apps/native/src/app/%28tabs%29/life-tracker.tsx)
-already handles simultaneous taps, history, saved games and a wake lock. It
-only stores totals on the device today. Broadcast adds a connection.
+Built in phase 2. The [native tracker](../../../apps/native/src/app/%28tabs%29/life-tracker.tsx)
+already handled simultaneous taps, history, saved games and a wake lock.
+Broadcast adds a connection. The [guide](../../broadcast.md#count-life-on-a-tablet)
+covers using it.
 
 1. An organization member opens the tracker menu and chooses **Connect to
    broadcast**. The item appears only for members of an organization that has a
@@ -277,20 +281,22 @@ only stores totals on the device today. Broadcast adds a connection.
 Taps go to the device first, then to the server as changes rather than totals:
 
 ```ts
-changeLife({
-  featureTableId,
-  sessionId,
+send({
+  trackerId, // the connection, replaced when another device takes over
   sequence,
   assignmentRevision,
   gameNumber,
-  player,
-  change,
+  action, // life changes for either player, or the end of the game
 });
 ```
 
 - The device sends one request at a time, in order, and groups taps made while it
   waits. The server applies only the next sequence. It answers a repeat without
-  applying it and refuses a gap, so the device resends from the right place.
+  applying it and refuses a gap.
+- The server returns the totals together with the last sequence they include. The
+  device adds what it has not sent yet, using the
+  [same rules](../../../packages/shared/src/live-game.ts). Any other difference is
+  a correction from the desk.
 - The connection and its sequence carry on through a new match, a new game and an
   app restart. The unsent changes and the sequence are saved together.
 - The server drops a change for an earlier match or game and moves past its
@@ -449,7 +455,8 @@ disconnected network without showing text or a background.
 
 Built. See the [setup guide](../../broadcast.md) and
 [delivery record](../../delivery-status.md#f31-broadcast-overlays-in-obs-2026-12-30).
-The Vercel project, the subdomain and the first Windows run are still to do.
+The Vercel project, the subdomain, the first Windows run, a run against a
+deployed backend and a real tablet are still to do.
 
 1. Add the tables, access rules and tests.
 2. Create `apps/broadcast` with the match and timer outputs in Braun Dark.
@@ -466,13 +473,18 @@ including one rewind, without touching the OBS source URL.
 
 ### Phase 2: native life tracker
 
+Built. See the
+[delivery record](../../delivery-status.md#f31-life-tracker-on-tablets-2026-12-30).
+A real iPad, a real Android tablet, a tablet in the automated device tests and the
+iPad store screenshots are still to do.
+
 1. Add the connection, table game, send queue and winner prompt to the native
    tracker. Extend the saved format so history can hold a correction.
 2. Show tracker connection state on the desk.
 3. Support tablets across the native app.
    - Set `supportsTablet` for iOS in
-     [app.config.ts](../../../apps/native/app.config.ts). It is unset, so an
-     iPad runs the phone version today.
+     [app.config.ts](../../../apps/native/app.config.ts). Without it an iPad runs
+     the phone version.
    - The app is locked to portrait, but recent iPad and Android versions can
      ignore that lock on large screens. The tracker must work in landscape and
      in a resized window.

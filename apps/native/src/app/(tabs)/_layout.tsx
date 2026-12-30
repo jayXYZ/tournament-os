@@ -1,6 +1,7 @@
 import { usePathname } from "expo-router";
 import { useState } from "react";
 import { PlayerTabs } from "@/components/player-tabs";
+import { TableTrackerSync } from "@/components/table-tracker-sync";
 import { TabTournamentProvider } from "@/lib/tab-tournament";
 import { TrackerMenuContext, type TrackerMenuSide } from "@/lib/tracker-menu";
 
@@ -17,6 +18,7 @@ export default function PlayerTabsLayout() {
 
   return (
     <TabTournamentProvider>
+      <TableTrackerSync />
       <TrackerMenuContext value={{ side, select }}>
         <PlayerTabs
           hidden={fullScreen}
