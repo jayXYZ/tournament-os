@@ -19,6 +19,49 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F31 broadcast overlays in OBS, 2026-12-30
+
+**Passed locally.** `feat/f31-live-match` ran on macOS 27.2.1 (Apple M4 Pro)
+with OBS 33.0.3 (Chromium 150.0.7871.287), a local Convex backend, a stand-in
+sign-in server and test events. No deployment was involved.
+
+**Walkthrough at `6ab4a062`.** Headless Chromium drove the real admin pages. A
+producer moved a broadcast to a new event and ran rounds one to three from the
+desk, with a rewind in round two. The rewind blanked the players and showed the
+desk's alert. Round two was paired again and a match from it went on the table. The
+overlay URL never changed. Separate runs checked that:
+
+- the desk locks and closes its open dialogs about five seconds after its
+  connection goes silent, and recovers
+- two producers editing one player both keep their changes
+- a stale **Replace link** dialog closes
+- a double tap on **Won game** ends one game.
+
+**Two hours in OBS.** The overlay came from `0eea1b6d`. Two match overlays and the
+clock stayed open for 120 minutes. A script changed a life total on both tables
+every minute and the matches every ten. Backend functions were redeployed several
+times meanwhile.
+
+| Check                       | Observed                                                                                            |
+| --------------------------- | --------------------------------------------------------------------------------------------------- |
+| Updates                     | All 240 life changes reached OBS within the five-second limit. The one timed separately took 226 ms |
+| Memory, all OBS processes   | 828 MB before the overlays, 1,284 MB at one minute, then 750 to 1,050 MB, ending at 801 MB          |
+| Refresh with no network     | Blank for about a second, then the last picture                                                     |
+| Network back                | Followed the desk again after 815 ms                                                                |
+| Camera areas                | See-through when checked at the start                                                               |
+| Clock and connection status | Still drawing and still reporting at the end                                                        |
+
+An earlier attempt stopped before minute 20 because a second test moved its
+broadcast to another event. The run above had its own broadcast.
+
+After small overlay changes to the clock and the camera guides, a one-minute run
+of `6ab4a062` passed the same checks. The scripts for these runs were temporary and
+are not in the repository.
+
+Still open: the Vercel project and its subdomain, a run against a deployed
+backend, OBS on Windows, and a real tablet. F31 stays open in the
+[roadmap](../TODO.md).
+
 ## Milestone 3 local capture through #175, 2026-12-29
 
 **Passed locally.** The [Milestone 3 scenario](rehearsals.md#milestone-3-rehearsal)

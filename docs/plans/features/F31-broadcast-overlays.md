@@ -448,8 +448,8 @@ disconnected network without showing text or a background.
 ### Phase 1: one live match
 
 Built. See the [setup guide](../../broadcast.md) and
-[delivery record](../../delivery-status.md). The Vercel project, the subdomain and
-the first Windows run are still to do.
+[delivery record](../../delivery-status.md#f31-broadcast-overlays-in-obs-2026-12-30).
+The Vercel project, the subdomain and the first Windows run are still to do.
 
 1. Add the tables, access rules and tests.
 2. Create `apps/broadcast` with the match and timer outputs in Braun Dark.
