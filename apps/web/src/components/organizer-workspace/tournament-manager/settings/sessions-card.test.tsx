@@ -171,6 +171,9 @@ test('adding the first times keeps the card while its series loads', () => {
   state.series = undefined as never
   renderScheduled({ seriesId: 'series' })
   expect(button('Add start times')).toBe(add)
+  // It can't offer a next time until the others are known.
+  act(() => add!.click())
+  expect(document.querySelector('[role=dialog]')).toBeNull()
   state.series = series
 })
 

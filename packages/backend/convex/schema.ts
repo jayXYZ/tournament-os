@@ -955,7 +955,7 @@ export default defineSchema({
     .index("by_link", ["link"]),
 
   // The parent of an event that runs more than once (model/series.ts). Its
-  // name and settings are those of its newest session, a tournament.
+  // name and sharing are those of its newest session, a tournament.
   eventSeries: defineTable({
     // Shares /join/<code> with tournaments, so no tournament holds it either.
     publicCode: v.string(),

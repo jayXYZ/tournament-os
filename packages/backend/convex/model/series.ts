@@ -44,8 +44,8 @@ export function seriesSessions(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
     .order("desc");
 }
 
-// The session a series takes its name, settings and day from. Its sharing and
-// admission settings are the ones a printed code has to match.
+// The session a series takes its name and sharing from, which a printed code
+// has to match. One that keeps running also takes its settings and day.
 export async function newestSession(
   ctx: QueryCtx,
   seriesId: Id<"eventSeries">,
@@ -53,6 +53,36 @@ export async function newestSession(
   for await (const event of seriesSessions(ctx, seriesId))
     if (event.pendingCleanup === undefined) return event;
   return null;
+}
+
+export function waitsToStart(event: Doc<"tournaments">) {
+  return (
+    (event.lifecycle === "setup" || event.lifecycle === "registration") &&
+    event.pendingCleanup === undefined &&
+    !event.draftStarted
+  );
+}
+
+// The sessions of a series that have not started, soonest first.
+export async function upcomingSessions(
+  ctx: QueryCtx,
+  seriesId: Id<"eventSeries">,
+) {
+  const upcoming = await Promise.all(
+    (["setup", "registration"] as const).map((lifecycle) =>
+      ctx.db
+        .query("tournaments")
+        .withIndex("by_seriesId_and_lifecycle", (q) =>
+          q.eq("seriesId", seriesId).eq("lifecycle", lifecycle),
+        )
+        .order("desc")
+        .take(MAX_REGISTERING),
+    ),
+  );
+  return upcoming
+    .flat()
+    .filter(waitsToStart)
+    .sort((a, b) => a.startDate - b.startDate);
 }
 
 // "Friday draft" is followed by "Friday draft #2", then "Friday draft #3".
@@ -106,8 +136,8 @@ export async function openSession(
 }
 
 // The session a printed code describes: the newest it could bring players to
-// (the soonest, once they have set starts), with room if any has. While the newest is public the code is the Public
-// Code, which opens no private session.
+// (the soonest, once they have set starts), with room if any has. While the
+// newest is public the code is the Public Code, which opens no private session.
 export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
   const { seriesId } = newest;
   if (!seriesId) return null;
@@ -203,6 +233,16 @@ export async function editedSeries(
     return current;
   }
   if (current) {
+    // A series waits on demand or runs to a timetable, never both.
+    if (
+      !before.onDemand &&
+      (await upcomingSessions(ctx, current)).some(
+        (event) => event._id !== before._id && !event.onDemand,
+      )
+    )
+      throw userError(
+        "This event has other start times, so this session can't go on demand.",
+      );
     const series = await ctx.db.get("eventSeries", current);
     if (series?.repeats && limitsAdmission(after) && !limitsAdmission(before))
       throw userError(

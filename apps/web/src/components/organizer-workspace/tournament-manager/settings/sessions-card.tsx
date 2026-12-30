@@ -36,8 +36,8 @@ export function SessionsCard({
   const day = series?.newest.onDemand
   // A scheduled session can still turn it off after that day, to add times.
   const canRun =
-    day !== undefined &&
-    (now <= day.closesAt || (scheduled && !!series?.repeats))
+    (day !== undefined && now <= day.closesAt) ||
+    (scheduled && !!series?.repeats)
   const canAdd =
     scheduled && tournament.lifecycle !== 'cancelled' && !series?.repeats
   if (!series && !canAdd) return null
@@ -73,6 +73,7 @@ export function SessionsCard({
       {canAdd && (
         <AddTimesDialog
           tournament={tournament}
+          loading={series === undefined}
           starts={series?.upcoming.map((session) => session.startDate) ?? []}
         />
       )}

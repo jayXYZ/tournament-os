@@ -885,7 +885,7 @@ the open session changes the ones after it.
 
 A Series' code always opens the page that lists its sessions: the viewer's
 own seats, those with room, then the rest. Scheduled sessions run soonest first
-within each, on-demand ones newest first. A session's code always opens that
+within each, then those already over, on-demand ones newest first. A session's code always opens that
 session. Neither forwards to another. The page lists only sessions the viewer
 could open.
 
@@ -905,8 +905,9 @@ decklist deadline that would already be over is dropped. A time can't be
 added if a waiting session already has it, or once 50 are waiting. Publishing one scheduled
 session publishes every one, and a time added to a published event opens for
 registration at once. Each starts by hand, takes payment at signup and keeps
-its own settings from then on. A Series that keeps running can't take start
-times.
+its own settings from then on. A Series waits on demand or runs to a
+timetable: it takes no start times while it keeps running or an on-demand
+session waits, and a session can't go on demand while others wait at set times.
 
 While a Series **keeps running**, another session opens on the same day
 whenever the last one with room fills or starts, even if check-in still holds

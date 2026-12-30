@@ -41,9 +41,12 @@ export function followingTime(times: Array<string>) {
 
 export function AddTimesDialog({
   tournament,
+  loading,
   starts,
 }: {
   tournament: Doc<'tournaments'>
+  // The other sessions aren't known yet.
+  loading: boolean
   // When the event's other sessions start.
   starts: Array<number>
 }) {
@@ -76,13 +79,19 @@ export function AddTimesDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (busy) return
+        if (busy || (next && loading)) return
         if (next) setTimes([followingTime(scheduled)])
         setOpen(next)
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" variant="outline" className="self-start">
+        {/* Not disabled, so it can take focus back from the dialog. */}
+        <Button
+          type="button"
+          variant="outline"
+          aria-disabled={loading}
+          className="self-start aria-disabled:opacity-50"
+        >
           <CalendarPlus data-icon="inline-start" />
           Add start times
         </Button>

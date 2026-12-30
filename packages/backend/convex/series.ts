@@ -11,17 +11,16 @@ import {
   requestNextSession,
   seriesByPublicCode,
   splitSessionName,
+  upcomingSessions,
 } from "./model/series";
 import {
   addSessionTimes,
   conventionEnded,
   openNextSession,
   seriesPage,
-  upcomingSessions,
   viewSeries,
 } from "./model/seriesSessions";
 import { requireOrganizerAccess } from "./model/tournaments";
-import { enforceRateLimit } from "./rateLimits";
 import { managedTournament, project, storedDoc } from "./model/views";
 
 const upcomingSession = storedDoc("tournaments").pick(
@@ -94,7 +93,6 @@ export const addTimes = mutation({
   },
   returns: v.null(),
   handler: async (ctx, { tournamentId, startDates }) => {
-    await enforceRateLimit(ctx, "createTournament");
     const { tournament, user } = await requireOrganizerAccess(
       ctx,
       tournamentId,

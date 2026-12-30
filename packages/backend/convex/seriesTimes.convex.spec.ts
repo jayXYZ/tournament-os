@@ -295,6 +295,38 @@ describe("a scheduled series", () => {
     await expect(waiting.addTimes(noon)).rejects.toThrow("on-demand");
   });
 
+  test("a series is on demand or scheduled, never both at once", async () => {
+    const { owner, event, addTimes, sessions } = await setup();
+    await addTimes(noon);
+    const goOnDemand = () =>
+      owner.mutation(lifecycle.updateTournamentSetup, {
+        ...event,
+        onDemand: true,
+      });
+    await expect(goOnDemand()).rejects.toThrow("other start times");
+    const [, second] = await sessions();
+    await owner.mutation(lifecycle.deleteTournament, {
+      tournamentId: second._id,
+    });
+    await goOnDemand();
+    // Undoing an on-demand start leaves a dated session beside a waiting one.
+    const waiting = await setup();
+    await waiting.addTimes(noon);
+    const [, other] = await waiting.sessions();
+    await waiting.patch(
+      { onDemand: { opensAt: noon - HOUR, closesAt: noon } },
+      other._id,
+    );
+    await expect(waiting.addTimes(two)).rejects.toThrow("on-demand session");
+  });
+
+  test("a session started early leaves its time free for another", async () => {
+    const { addTimes, sessions, patch } = await setup({ publish: true });
+    await patch({ lifecycle: "in_progress" });
+    await addTimes(ten);
+    expect((await sessions()).map((row) => row.startDate)).toEqual([ten, ten]);
+  });
+
   test("a paid event needs payouts ready before it repeats", async () => {
     const { addTimes, patch } = await setup({ publish: true });
     await patch({ entryFeeCents: 500 });

@@ -3,6 +3,7 @@ import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
+import { enforceRateLimit } from "../rateLimits";
 import { currentUserOrNull } from "./access";
 import { logAuditEvent, logConventionAuditEvent } from "./auditLog";
 import {
@@ -32,6 +33,8 @@ import {
   openSession,
   seriesSessions,
   splitSessionName,
+  upcomingSessions,
+  waitsToStart,
 } from "./series";
 import { stripeAccountForOrganization } from "./stripeAccounts";
 import {
@@ -188,36 +191,6 @@ async function copySession(
 // Few enough that the series' page and the organizer's settings list them all.
 const MAX_UPCOMING = 50;
 
-function waitsToStart(event: Doc<"tournaments">) {
-  return (
-    (event.lifecycle === "setup" || event.lifecycle === "registration") &&
-    event.pendingCleanup === undefined &&
-    !event.draftStarted
-  );
-}
-
-// The sessions of a series that have not started, soonest first.
-export async function upcomingSessions(
-  ctx: QueryCtx,
-  seriesId: Id<"eventSeries">,
-) {
-  const upcoming = await Promise.all(
-    (["setup", "registration"] as const).map((lifecycle) =>
-      ctx.db
-        .query("tournaments")
-        .withIndex("by_seriesId_and_lifecycle", (q) =>
-          q.eq("seriesId", seriesId).eq("lifecycle", lifecycle),
-        )
-        .order("desc")
-        .take(MAX_REGISTERING),
-    ),
-  );
-  return upcoming
-    .flat()
-    .filter(waitsToStart)
-    .sort((a, b) => a.startDate - b.startDate);
-}
-
 // The scheduled sessions publishing one also publishes, so players see the
 // whole timetable at once.
 export async function unpublishedTimes(
@@ -264,8 +237,13 @@ export async function addSessionTimes(
     throw userError(
       `An event can have up to ${MAX_UPCOMING} sessions waiting to start.`,
     );
+  if (upcoming.some((event) => event.onDemand))
+    throw userError(
+      "Start or cancel this event's on-demand session before adding start times.",
+    );
+  await enforceRateLimit(ctx, "addSessionTimes", startDates.length);
   const now = Date.now();
-  const taken = new Set([source, ...upcoming].map((event) => event.startDate));
+  const taken = new Set(upcoming.map((event) => event.startDate));
   for (const startDate of startDates) {
     if (validStartDate(startDate) <= now)
       throw userError("Choose start times that are still to come.");
