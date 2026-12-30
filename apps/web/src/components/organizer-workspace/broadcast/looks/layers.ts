@@ -1,0 +1,114 @@
+import {
+  TEMPLATE_FIELDS,
+  TEMPLATE_SIZES,
+} from '@paper-pairings/shared/broadcast-look'
+import type { FileId, LibraryFile } from './files'
+import type {
+  Box,
+  Layer,
+  TemplateKind,
+} from '@paper-pairings/shared/broadcast-look'
+
+export type DraftLayer = Layer<FileId>
+
+export function layerName(layer: DraftLayer, files: Array<LibraryFile>) {
+  switch (layer.type) {
+    case 'text':
+      return layer.field === 'text'
+        ? layer.text || TEMPLATE_FIELDS.text
+        : TEMPLATE_FIELDS[layer.field]
+    case 'image':
+      return files.find(({ fileId }) => fileId === layer.file)?.name ?? 'Image'
+    case 'box':
+      return 'Box'
+    case 'games':
+      return layer.side === 'left' ? 'Left games won' : 'Right games won'
+    case 'card':
+      return 'Card picture'
+  }
+}
+
+const limit = (value: number, least: number, most: number) =>
+  Math.round(Math.max(least, Math.min(most, value)))
+
+// Whole pixels inside the overlay, at least one pixel large.
+export function moved(
+  { h, w, x, y }: Box,
+  kind: TemplateKind,
+  dx: number,
+  dy: number,
+) {
+  const { height, width } = TEMPLATE_SIZES[kind]
+  return {
+    w,
+    h,
+    x: limit(x + dx, 0, width - w),
+    y: limit(y + dy, 0, height - h),
+  }
+}
+
+export type Corner = { left: boolean; top: boolean }
+
+// The opposite corner stays where it is.
+export function resized(
+  { h, w, x, y }: Box,
+  kind: TemplateKind,
+  { left, top }: Corner,
+  dx: number,
+  dy: number,
+): Box {
+  const { height, width } = TEMPLATE_SIZES[kind]
+  const x1 = left ? limit(x + dx, 0, x + w - 1) : x
+  const y1 = top ? limit(y + dy, 0, y + h - 1) : y
+  const x2 = left ? x + w : limit(x + w + dx, x + 1, width)
+  const y2 = top ? y + h : limit(y + h + dy, y + 1, height)
+  return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 }
+}
+
+export function newLayer(
+  type: DraftLayer['type'],
+  kind: TemplateKind,
+  file: FileId | null,
+): DraftLayer | null {
+  const { height, width } = TEMPLATE_SIZES[kind]
+  const middle = (w: number, h: number) => ({
+    x: Math.round((width - w) / 2),
+    y: Math.round((height - h) / 2),
+    w,
+    h,
+  })
+  switch (type) {
+    case 'image':
+      // Artwork is usually drawn at the overlay's own size.
+      return file && { type, file, box: { x: 0, y: 0, w: width, h: height } }
+    case 'text':
+      return {
+        type,
+        field: 'text',
+        text: 'Text',
+        box: middle(Math.min(500, width), 70),
+        font: null,
+        size: 48,
+        weight: 600,
+        lines: 1,
+        color: '#ffffff',
+        align: 'left',
+        uppercase: false,
+        spacing: 0,
+        shadow: null,
+      }
+    case 'box':
+      return { type, box: middle(300, 200), fill: '#000000', border: null }
+    case 'games':
+      return {
+        type,
+        side: 'left',
+        box: middle(24, 64),
+        color: '#ffffff',
+        won: null,
+        lost: null,
+      }
+    case 'card':
+      return { type, box: { x: 0, y: 0, w: width, h: height } }
+  }
+}

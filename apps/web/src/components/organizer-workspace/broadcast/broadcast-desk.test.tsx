@@ -42,9 +42,9 @@ const db = vi.hoisted(
 vi.mock('convex/react', () => ({
   useQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
     const name = getFunctionName(ref)
-    return db.answers[
-      name === 'broadcasts/cards:list' ? 'cards' : name.split(':')[1]
-    ]
+    if (name === 'broadcasts/cards:list') return db.answers.cards
+    if (name === 'broadcasts/looks:list') return undefined
+    return db.answers[name.split(':')[1]]
   },
   useConvexConnectionState: () => db.connection,
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) => {

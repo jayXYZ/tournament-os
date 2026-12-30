@@ -83,6 +83,20 @@ const contrast = params.has('contrast')
 // A finished paid event whose transfer failed.
 const payout = params.has('payout')
 const organization = { _id: 'org', name: 'Local Games' }
+const broadcastFiles = [
+  {
+    fileId: 'frame',
+    name: 'harvest-open-2026-match-frame-final.png',
+    kind: 'image',
+    url: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><path fill="%23234" d="M0 0h16v1H0z"/></svg>',
+  },
+  {
+    fileId: 'font',
+    name: 'harvest-title.woff2',
+    kind: 'font',
+    url: 'data:font/woff2,',
+  },
+]
 const startDate = Date.now() + 86400000
 // The states of a convention that approves badges.
 const badges = params.get('badges')
@@ -583,9 +597,64 @@ const answers: Record<string, unknown> = {
             kind,
             code: 'LOCALLOCALLOCALLOCAL',
             palette: 'dark',
+            look:
+              kind === 'match'
+                ? { kind: 'template', templateId: 'template' }
+                : null,
           })),
         },
       ],
+  'broadcasts/looks:list': {
+    files: broadcastFiles,
+    themes: [
+      {
+        themeId: 'theme',
+        name: 'A theme with quite a long name for a phone',
+        colors: {
+          background: '#10231c',
+          text: '#f2f7ee',
+          muted: '#9db8ad',
+          accent: '#e0b13a',
+        },
+        fontId: null,
+        logoId: null,
+        sponsorIds: [],
+        backgroundId: null,
+        revision: 0,
+      },
+    ],
+    templates: [{ templateId: 'template', name: 'Harvest', kind: 'match' }],
+  },
+  'broadcasts/looks:template': {
+    organizationId: 'organization',
+    templateId: 'template',
+    name: 'Harvest',
+    kind: 'match',
+    revision: 0,
+    files: broadcastFiles,
+    layers: [
+      {
+        type: 'image',
+        file: 'frame',
+        box: { x: 0, y: 0, w: 1920, h: 1080 },
+      },
+      {
+        type: 'text',
+        field: 'leftName',
+        text: '',
+        box: { x: 272, y: 8, w: 520, h: 68 },
+        font: null,
+        size: 56,
+        weight: 600,
+        lines: 1,
+        color: '#ffffff',
+        align: 'left',
+        uppercase: false,
+        spacing: 0,
+        shadow: null,
+      },
+    ],
+  },
   'broadcasts/setup:connections': [{ outputId: 'match', seenAt: Date.now() }],
   'broadcasts/desk:listScreens': [
     { kind: 'standings', timed: null, showDecks: true },

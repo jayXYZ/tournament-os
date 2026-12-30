@@ -8,7 +8,11 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { useOrganization } from '../organization-context'
 import { CopyLinkButton, LinkField } from '../paid-event/share-link'
 import { outputUrl } from '../tournament-manager/join-link'
+import { LookSelect } from './looks/look-select'
+import { LooksSection } from './looks/looks-section'
 import { OutputStatus, useConnections } from './output-status'
+import type { Looks } from './looks/files'
+import type { ChosenLook } from './looks/look-select'
 import type { FunctionReturnType } from 'convex/server'
 import type { FormEvent } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -25,14 +29,6 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
@@ -57,6 +53,7 @@ function Broadcasts({
   organizationId: Id<'organizations'>
 }) {
   const broadcasts = useQuery(api.broadcasts.setup.list, { organizationId })
+  const looks = useQuery(api.broadcasts.looks.list, { organizationId })
   return (
     <div className="flex flex-col gap-6">
       <WorkspacePageHeader title="Broadcasts" />
@@ -83,9 +80,16 @@ function Broadcasts({
             <BroadcastSection
               key={broadcast.broadcastId}
               broadcast={broadcast}
+              looks={looks}
             />
           ))}
           <CreateBroadcast organizationId={organizationId} />
+          {broadcasts.length > 0 && looks && (
+            <LooksSection
+              library={{ files: looks.files, organizationId }}
+              looks={looks}
+            />
+          )}
           {broadcasts.length > 0 && <ObsSetup />}
         </SectionStack>
       )}
@@ -136,7 +140,13 @@ export function CreateBroadcast({
   )
 }
 
-function BroadcastSection({ broadcast }: { broadcast: Broadcast }) {
+function BroadcastSection({
+  broadcast,
+  looks,
+}: {
+  broadcast: Broadcast
+  looks: Looks | undefined
+}) {
   const { broadcastId, name, outputs, tournament } = broadcast
   const saveName = useMutation(api.broadcasts.setup.rename)
   const follow = useMutation(api.broadcasts.setup.follow)
@@ -244,11 +254,13 @@ function BroadcastSection({ broadcast }: { broadcast: Broadcast }) {
           </Button>
         </form>
       )}
+      <LookForAll broadcast={broadcast} looks={looks} />
       <ul className="divide-y divide-border rounded-lg border border-border">
         {outputs.map((output) => (
           <OutputRow
             key={output.outputId}
             connections={connections}
+            looks={looks}
             output={output}
           />
         ))}
@@ -257,15 +269,56 @@ function BroadcastSection({ broadcast }: { broadcast: Broadcast }) {
   )
 }
 
+// Every overlay on stream changes, so it asks first.
+function LookForAll({
+  broadcast: { broadcastId, name },
+  looks,
+}: {
+  broadcast: Broadcast
+  looks: Looks | undefined
+}) {
+  const setEveryLook = useMutation(api.broadcasts.looks.setEveryLook)
+  const [chosen, setChosen] = useState<{
+    look: Exclude<ChosenLook, { kind: 'template' }>
+    name: string
+  } | null>(null)
+  return (
+    <div>
+      <LookSelect
+        label="Look for every link"
+        looks={looks}
+        onChange={(look, lookName) => {
+          if (look.kind !== 'template') setChosen({ look, name: lookName })
+        }}
+      />
+      {chosen && (
+        <ConfirmActionDialog
+          open
+          onOpenChange={(open) => !open && setChosen(null)}
+          title={`Use ${chosen.name} for every link on ${name}?`}
+          description="Overlays on stream change at once, and links that use a template stop using it."
+          actionLabel="Change every link"
+          onConfirm={async () => {
+            await setEveryLook({ broadcastId, look: chosen.look })
+          }}
+          failureMessage="Could not change the look."
+        />
+      )}
+    </div>
+  )
+}
+
 function OutputRow({
   connections,
+  looks,
   output,
 }: {
   connections: ReturnType<typeof useConnections>
+  looks: Looks | undefined
   output: Output
 }) {
-  const { code, kind, label, outputId, palette } = output
-  const setPalette = useMutation(api.broadcasts.setup.setPalette)
+  const { code, kind, label, outputId } = output
+  const setLook = useMutation(api.broadcasts.looks.setLook)
   const replaceCode = useMutation(api.broadcasts.setup.replaceCode)
   const { busy, run } = useBusyAction()
   const url = outputUrl(kind, code)
@@ -302,27 +355,18 @@ function OutputRow({
             broadcast address.
           </p>
         )}
-        <Select
-          value={palette}
+        <LookSelect
           disabled={busy}
-          onValueChange={(value) =>
+          label={`${label} look`}
+          looks={looks}
+          output={output}
+          onChange={(look) =>
             void run(
-              () =>
-                setPalette({ outputId, palette: value as Output['palette'] }),
-              'Could not change the colors.',
+              () => setLook({ outputId, look }),
+              'Could not change the look.',
             )
           }
-        >
-          <SelectTrigger aria-label={`${label} colors`}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              <SelectItem value="dark">Dark</SelectItem>
-              <SelectItem value="maroon">Maroon</SelectItem>
-            </SelectGroup>
-          </SelectContent>
-        </Select>
+        />
         <ConfirmActionDialog
           // Closes if someone else replaces the link.
           key={code}

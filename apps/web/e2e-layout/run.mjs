@@ -31,6 +31,7 @@ const cases = {
   '/admin/staff': 'Invite staff',
   '/admin/organization': 'Organization profile',
   '/admin/broadcasts': 'Add a link to OBS',
+  '/admin/broadcasts/templates/LOCAL': 'Undo all changes',
   '/admin/stripe-return': 'Back to organization',
   '/admin/conventions': 'Create new convention',
   '/admin/conventions/LOCAL': 'Manage events',
@@ -77,6 +78,8 @@ for (const file of files.filter(
     name
       .split('.')
       .filter((x) => x !== 'index' && x !== '$')
+      // "broadcasts_" only keeps the page out of its parent's layout.
+      .map((x) => x.replace(/_$/, ''))
       .map((x) =>
         x === '$publicCode' ? 'PLAYER' : x.startsWith('$') ? 'LOCAL' : x,
       )

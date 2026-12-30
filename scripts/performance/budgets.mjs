@@ -118,8 +118,8 @@ export function checkWeb(dir) {
   check(
     "all client JS + CSS",
     code(graph(manifest, Object.keys(manifest))),
-    2780000,
-    875000,
+    2830000,
+    890000,
     195,
   );
 
