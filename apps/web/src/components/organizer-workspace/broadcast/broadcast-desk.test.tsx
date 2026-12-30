@@ -240,6 +240,11 @@ test('commentators are saved for the event the desk is on', async () => {
   await type('Commentator 1', '')
   await type('Commentator 1', 'Ada')
   await click('Save commentators')
+  // Blanks are not a change.
+  await type('Commentator 1', '')
+  await type('Commentator 1 second line', ' ')
+  await type('Commentator 2', '')
+  expect(button('Save commentators').disabled).toBe(true)
   expect(db.calls).toEqual([
     [
       'setCommentators',
@@ -295,6 +300,24 @@ test('the desk turns pages by number and says what is not released', async () =>
   expect(text()).toContain('Page 3 of 3')
   await click('Stay on this page')
   expect(db.calls).toEqual([['setPage', { ...target, page: 3 }]])
+  // The press counts when it is made, not when the desk last looked.
+  db.calls = []
+  vi.setSystemTime(135_100)
+  await click('Stay on this page')
+  expect(db.calls).toEqual([['setPage', { ...target, page: 1 }]])
+
+  // Fewer pages are left than were asked for.
+  const timed = { pages: 3, seconds: 20, startedAt: 75_000 }
+  const left = (pageCount: number) => ({
+    round: 'Round 3',
+    pageCount,
+    unreleased: false,
+    decksOutdated: false,
+  })
+  await screen({ timed, showing: left(2) })
+  expect(text()).toContain('Pages 1 to 2, 20 seconds each')
+  await screen({ timed, showing: left(1) })
+  expect(text()).not.toContain('seconds each')
 
   await screen({ page: 1, showing: null })
   expect(text()).toContain('Appears when a round is complete')

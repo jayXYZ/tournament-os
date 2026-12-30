@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { adjudicate } from "./adjudicationFixtures.runtime";
 import {
   organizerDrop,
   organizerIdentity,
@@ -220,6 +221,30 @@ test("standings show one page of ranks and nothing that identifies a record", as
   });
 });
 
+test("a page of disqualified players is never counted", async () => {
+  const { t, owner, event, standings, onDesk, playRound } = await stream({
+    playerCount: 34,
+  });
+  await owner.mutation(rounds.startTournament, event);
+  await playRound();
+  const disqualifyFrom = (rank: number) =>
+    rawSeed(
+      t,
+      "this many disqualifications would need a review each",
+      async (ctx) => {
+        for (const row of await ctx.db.query("roundStandings").take(100))
+          if (row.rank >= rank)
+            await ctx.db.patch("roundStandings", row._id, {
+              participationStatus: "disqualified",
+            });
+      },
+    );
+  await disqualifyFrom(17);
+  expect((await onDesk("standings")).showing).toMatchObject({ pageCount: 1 });
+  await disqualifyFrom(1);
+  expect((await standings.onAir()).standings).toBeNull();
+});
+
 test("the desk marks standings and a bracket the event has not shown", async () => {
   const { t, owner, event, bracket, onDesk, playRound, next } = await stream({
     playerCount: 4,
@@ -267,6 +292,24 @@ test("the desk marks standings and a bracket the event has not shown", async () 
     },
   );
   expect((await bracket.onAir()).bracket).toBeNull();
+});
+
+test("the desk marks a bracket whose ranks are not released", async () => {
+  const { owner, event, onDesk, playRound, next } = await stream({
+    phases: topCut(2),
+  });
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    reviewStandings: true,
+  });
+  await owner.mutation(rounds.startTournament, event);
+  await playRound();
+  // Published pairings, from standings nobody has released.
+  await next();
+  expect((await onDesk("bracket")).showing).toMatchObject({
+    round: "Finals",
+    unreleased: true,
+  });
 });
 
 type Drawn = NonNullable<
@@ -348,6 +391,42 @@ test.each([2, 3, 6, 8, 11])(
     ]);
   },
 );
+
+test("a disqualification takes the rank and the title but moves nobody", async () => {
+  const { owner, event, ids, bracket, playRound, next } = await stream({
+    playerCount: 8,
+    phases: topCut(4),
+  });
+  const disqualify = (name: string) =>
+    adjudicate(owner, {
+      kind: "dq",
+      registrationId: ids[Number(name.replace("Player ", "")) - 1],
+      reason: "Test decision",
+    });
+  await owner.mutation(rounds.startTournament, event);
+  await playRound();
+  await next();
+  const seats = async () => (await bracket.onAir()).bracket!.pages[0][0][0];
+  const [first, fourth] = (await seats()).players;
+  expect([first!.rank, fourth!.rank]).toEqual([1, 4]);
+  await disqualify(first!.name!);
+  // Everyone below moves up a place, as in the standings.
+  expect((await seats()).players).toMatchObject([
+    { name: first!.name, rank: null, won: false },
+    { name: fourth!.name, rank: 3, won: true },
+  ]);
+
+  await playRound();
+  await next();
+  await playRound();
+  const { champion } = (await bracket.onAir()).bracket!;
+  await disqualify(champion!.name!);
+  const after = (await bracket.onAir()).bracket!;
+  expect(after.champion).toBeNull();
+  expect(after.pages[0][1][0].players.find((row) => row!.won)!.name).toBe(
+    champion!.name,
+  );
+});
 
 test("a bracket too large for one screen is shown eight matches at a time", async () => {
   const { t, owner, event, bracket, onDesk, playRound, next } = await stream({
@@ -460,6 +539,7 @@ test("screen controls refuse a late press and values that do not fit", async () 
     ),
   ).toContain("Only standings");
   await owner.mutation(desk.setPage, { ...args, page: 3 });
+  await owner.mutation(desk.setTimedPages, { ...args, pages: 2, seconds: 5 });
 
   const other = await owner.mutation(lifecycle.createTournamentWithPhases, {
     organizationId,
@@ -477,9 +557,9 @@ test("screen controls refuse a late press and values that do not fit", async () 
   expect(
     await refused(owner.mutation(desk.setPage, { ...args, page: 2 })),
   ).toContain("moved to another event");
-  // The next event starts on its first page.
+  // The next event starts on its first page and stays there.
   const saved = await t.run((ctx) =>
     ctx.db.get("broadcastOutputs", args.outputId),
   );
-  expect(saved!.content).toMatchObject({ page: 1 });
+  expect(saved!.content).toMatchObject({ page: 1, timed: null });
 });

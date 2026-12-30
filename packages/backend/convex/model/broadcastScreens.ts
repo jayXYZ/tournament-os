@@ -56,15 +56,20 @@ export const standingsRowValidator = v.object({
   record: v.string(),
 });
 
-async function deckName(
-  ctx: QueryCtx,
-  registrationId: Id<"tournamentRegistrations">,
-) {
-  const registration = await ctx.db.get(
-    "tournamentRegistrations",
-    registrationId,
-  );
-  return registration?.deckName?.trim() || null;
+const deckOf = (registration: Doc<"tournamentRegistrations"> | null) =>
+  registration?.deckName?.trim() || null;
+
+// The last place in a round. Disqualified players sit after every ranked one
+// and are never shown.
+async function lastRank(ctx: QueryCtx, roundId: Id<"tournamentRounds">) {
+  for await (const row of ctx.db
+    .query("roundStandings")
+    .withIndex("by_tournamentRoundId_and_rank", (q) =>
+      q.eq("tournamentRoundId", roundId),
+    )
+    .order("desc"))
+    if (isRanked(row)) return row.rank;
+  return null;
 }
 
 // The latest completed round's standings.
@@ -78,20 +83,12 @@ export async function standingsScreen(
   const latest = await latestCompletedRoundContext(ctx, tournament._id);
   if (!latest) return null;
   const { round } = latest;
-  // Disqualified players sit after every ranked one and are never shown.
-  const tail = await ctx.db
-    .query("roundStandings")
-    .withIndex("by_tournamentRoundId_and_rank", (q) =>
-      q.eq("tournamentRoundId", round._id),
-    )
-    .order("desc")
-    .take(STANDINGS_PAGE_ROWS);
-  const last = tail.find(isRanked) ?? tail.at(-1);
-  if (!last) return null;
+  const last = await lastRank(ctx, round._id);
+  if (last === null) return null;
   const phases = await phasesInOrder(ctx, tournament._id);
   const phase = phases.find(({ _id }) => _id === round.tournamentPhaseId);
   const decksOutdated = !!phase && listsOutdated(phases, phase);
-  const pageCount = Math.ceil(last.rank / STANDINGS_PAGE_ROWS);
+  const pageCount = Math.ceil(last / STANDINGS_PAGE_ROWS);
   let unreleased = !isPairingsVisibleToPlayers(round);
   const pages: Infer<typeof standingsRowValidator>[][] = [];
   for (const page of shownPages(content, pageCount)) {
@@ -118,7 +115,9 @@ export async function standingsScreen(
             name: publicPlayerName(row.playerName),
             deck:
               content.showDecks && !decksOutdated
-                ? await deckName(ctx, row.playerId)
+                ? deckOf(
+                    await ctx.db.get("tournamentRegistrations", row.playerId),
+                  )
                 : null,
             record: recordText(row),
           };
@@ -223,17 +222,47 @@ export async function bracketScreen(
   const pageCount = 2 ** (roundCount - firstColumn) / pageMatches;
   const decksOutdated = listsOutdated(phases, phase);
   const before = await previousTournamentRound(ctx, rounds[0]);
-  const rankOf = async (playerId: Id<"tournamentRegistrations">) =>
-    before
-      ? ((
-          await ctx.db
-            .query("roundStandings")
-            .withIndex("by_tournamentRoundId_and_playerId", (q) =>
-              q.eq("tournamentRoundId", before._id).eq("playerId", playerId),
-            )
-            .unique()
-        )?.rank ?? null)
-      : null;
+  let unreleased = rounds
+    .slice(firstColumn - 1)
+    .some((round) => !isPairingsVisibleToPlayers(round));
+  const rankOf = async (playerId: Id<"tournamentRegistrations">) => {
+    if (!before) return null;
+    const row = await ctx.db
+      .query("roundStandings")
+      .withIndex("by_tournamentRoundId_and_playerId", (q) =>
+        q.eq("tournamentRoundId", before._id).eq("playerId", playerId),
+      )
+      .unique();
+    if (!row) return null;
+    unreleased ||=
+      !isPairingsVisibleToPlayers(before) ||
+      (tournament.reviewStandings === true && row.released?.rank !== row.rank);
+    return row.rank;
+  };
+  const drawPlayer = async (
+    row: Doc<"tournamentMatchPlayers">,
+    winner: Doc<"tournamentMatchPlayers"> | null | undefined,
+    showRank: boolean,
+  ) => {
+    const registration = await ctx.db.get(
+      "tournamentRegistrations",
+      row.playerId,
+    );
+    // Results stand after a disqualification, but every place is lost.
+    const placed = registration?.participationStatus !== "disqualified";
+    return {
+      row,
+      placed,
+      view: {
+        name: publicPlayerName(row.playerName),
+        deck: decksOutdated ? null : deckOf(registration),
+        rank: showRank && placed ? await rankOf(row.playerId) : null,
+        gamesWon:
+          winner === undefined || row.isBye ? null : (row.gameWins ?? 0),
+        won: winner === undefined ? null : winner?._id === row._id,
+      },
+    };
+  };
 
   let champion: { name: string | null; deck: string | null } | null = null;
   const pages: Infer<typeof bracketPageValidator>[] = [];
@@ -256,49 +285,39 @@ export async function bracketScreen(
       const seated: Map<number, Seated> = round
         ? await seatedMatches(ctx, round._id, firstSeat, lastSeat)
         : new Map();
-      const matches = [];
-      for (let seat = firstSeat; seat <= lastSeat; seat++) {
-        const found = seated.get(seat);
-        const winner =
-          found?.match.currentResultRevisionId && bracketMatchWinner(found);
-        const players = [];
-        for (const row of found?.players ?? [])
-          players.push({
-            row,
-            view: {
-              name: publicPlayerName(row.playerName),
-              deck: decksOutdated ? null : await deckName(ctx, row.playerId),
-              rank: column === 0 ? await rankOf(row.playerId) : null,
-              gamesWon:
-                winner === undefined || row.isBye ? null : (row.gameWins ?? 0),
-              won: winner === undefined ? null : winner?._id === row._id,
-            },
-          });
-        // The upper match's winner goes on top. In the first round that is the
-        // player with the better finish, or whoever has the bye.
-        const fromBelow = feeders?.get(seat * 2)?.players;
-        const top = feeders
-          ? players.find(
-              ({ row }) =>
-                !fromBelow?.some(({ playerId }) => playerId === row.playerId),
-            )
-          : players.reduce<(typeof players)[number] | undefined>(
-              (best, player) =>
-                (player.view.rank ?? 0) < (best?.view.rank ?? Infinity)
-                  ? player
-                  : best,
-              undefined,
-            );
-        const bottom = players.find((player) => player !== top);
-        matches.push({
-          bye: players.length === 1,
-          players: [top?.view ?? null, bottom?.view ?? null],
-        });
-        const won = players.find(({ view }) => view.won);
-        if (roundIndex === roundCount && won)
-          champion = { name: won.view.name, deck: won.view.deck };
-      }
-      drawn.push(matches);
+      const field = await Promise.all(
+        Array.from({ length: count }, async (_, index) => {
+          const found = seated.get(firstSeat + index);
+          const winner = found?.match.currentResultRevisionId
+            ? bracketMatchWinner(found)
+            : undefined;
+          // As paired, which in the first round puts the higher seed first.
+          const rows = [...(found?.players ?? [])].sort(
+            (a, b) => a._creationTime - b._creationTime,
+          );
+          return await Promise.all(
+            rows.map((row) => drawPlayer(row, winner, column === 0)),
+          );
+        }),
+      );
+      drawn.push(
+        field.map((players, index) => {
+          // After the first round, the upper match's winner goes on top.
+          const fromBelow = feeders?.get((firstSeat + index) * 2)?.players;
+          const top = players.find(
+            ({ row }) =>
+              !fromBelow?.some(({ playerId }) => playerId === row.playerId),
+          );
+          const bottom = players.find((player) => player !== top);
+          return {
+            bye: players.length === 1,
+            players: [top?.view ?? null, bottom?.view ?? null],
+          };
+        }),
+      );
+      const won = field[0].find(({ view }) => view.won);
+      if (roundIndex === roundCount && won?.placed)
+        champion = { name: won.view.name, deck: won.view.deck };
       feeders = seated;
     }
     pages.push(drawn);
@@ -309,9 +328,7 @@ export async function bracketScreen(
       singleEliminationRoundName(roundCount - firstColumn - column + 1),
     ),
     pageCount,
-    unreleased: rounds
-      .slice(firstColumn - 1)
-      .some((round) => !isPairingsVisibleToPlayers(round)),
+    unreleased,
     decksOutdated,
     pages,
     champion,
@@ -363,7 +380,11 @@ export async function deskScreens(
     const screen =
       tournament &&
       (content.kind === "standings"
-        ? await standingsScreen(ctx, tournament, content)
+        ? // The desk has no use for the decks, so it does not read them.
+          await standingsScreen(ctx, tournament, {
+            ...content,
+            showDecks: false,
+          })
         : await bracketScreen(ctx, tournament, content));
     rows.push({
       outputId: _id,

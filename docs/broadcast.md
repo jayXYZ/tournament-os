@@ -60,7 +60,7 @@ decks out.
 
 **Bracket** appears when the playoff's first round is paired, for any cut size.
 The numbers beside the first column are where players finished before the
-playoff. Later rounds stay empty until they are paired. Up to a top 16 fits on
+playoff. A disqualified player has no number and is never named champion. Later rounds stay empty until they are paired. Up to a top 16 fits on
 one screen. A larger playoff shows eight matches to a page, with the same page
 controls, until its round of 16.
 

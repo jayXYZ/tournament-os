@@ -12,6 +12,15 @@ import { useBusyAction } from '@/hooks/use-busy-action'
 
 const MAX_COMMENTATORS = 4
 
+// The rows that will be saved, as the server stores them.
+const filledRows = (rows: Desk[number]['commentators']) =>
+  rows
+    .map(({ detail, name }) => ({
+      name: name.trim(),
+      detail: detail?.trim() || undefined,
+    }))
+    .filter(({ detail, name }) => name || detail)
+
 // Always one empty row to type the next name in.
 export function Commentators({
   broadcastId,
@@ -25,7 +34,7 @@ export function Commentators({
   // A row being retyped stays in place while it is empty.
   const [entered, setEntered] = useState(saved)
   const { busy, run } = useBusyAction()
-  const filled = entered.filter((row) => row.name || row.detail)
+  const filled = filledRows(entered)
   const rows =
     filled.length === entered.length && entered.length < MAX_COMMENTATORS
       ? [...entered, { name: '' }]
@@ -73,7 +82,9 @@ export function Commentators({
         type="submit"
         variant="outline"
         className="self-start"
-        disabled={busy || JSON.stringify(filled) === JSON.stringify(saved)}
+        disabled={
+          busy || JSON.stringify(filled) === JSON.stringify(filledRows(saved))
+        }
       >
         Save commentators
       </Button>

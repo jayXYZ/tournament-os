@@ -296,9 +296,9 @@ export async function followTournament(
   }
   await clearTables(ctx, broadcast._id);
   for (const { _id, content } of await broadcastOutputs(ctx, broadcast._id))
-    if ("page" in content && content.page !== 1)
+    if ("page" in content && (content.page !== 1 || content.timed))
       await ctx.db.patch("broadcastOutputs", _id, {
-        content: { ...content, page: 1 },
+        content: { ...content, page: 1, timed: null },
         updatedAt: Date.now(),
       });
   await ctx.db.patch("broadcasts", broadcast._id, {

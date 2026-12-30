@@ -9,7 +9,8 @@ import type { CSSProperties } from "react";
 // Braun Dark bracket, ported from ManaStream and drawn for one to four rounds.
 // Covers the whole picture.
 const HEADER = 34;
-const RANKS = 68;
+// Room for four digits, the largest field there is.
+const RANKS = 96;
 
 // A fourth round doubles the matches in the first column, so its rows are
 // tighter.
@@ -128,6 +129,7 @@ function Rounds({
               {champion && column === columns.length - 1 && (
                 <Champion
                   champion={champion}
+                  left={inset}
                   palette={palette}
                   sizes={sizes}
                   top={top(0) + matchHeight + sizes.gap + 16}
@@ -311,11 +313,13 @@ function PlayerText({
 
 function Champion({
   champion,
+  left,
   palette,
   sizes,
   top,
 }: {
   champion: NonNullable<Bracket["champion"]>;
+  left: number;
   palette: Palette;
   sizes: Sizes;
   top: number;
@@ -325,7 +329,7 @@ function Champion({
       style={{
         position: "absolute",
         top,
-        left: 0,
+        left,
         right: 0,
         border: `1px solid ${palette.accent}`,
         background: palette.raised,

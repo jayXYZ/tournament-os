@@ -29,11 +29,13 @@ export function ScreenControls({ screen }: { screen: Screen }) {
   const setPage = useMutation(api.broadcasts.desk.setPage)
   const setShowDecks = useMutation(api.broadcasts.desk.setShowDecks)
   const { busy, run } = useBusyAction()
-  const now = useClientClock({ resolutionMs: 1000, enabled: !!timed })
+  // As often as the overlay checks.
+  const now = useClientClock({ resolutionMs: 250, enabled: !!timed })
   const pageCount = showing?.pageCount ?? 1
-  const page = timed
-    ? timedPage(timed, Math.min(timed.pages, pageCount), now) + 1
-    : screen.page
+  const timedPages = Math.min(timed?.pages ?? 1, pageCount)
+  const pageAt = (time: number) =>
+    timed ? timedPage(timed, timedPages, time) + 1 : screen.page
+  const page = pageAt(now)
   const show = (next: number) =>
     void run(
       () => setPage({ ...target, page: next }),
@@ -61,9 +63,9 @@ export function ScreenControls({ screen }: { screen: Screen }) {
       </div>
       {showing?.unreleased && (
         <Notice>
-          Not released yet. Players cannot see{' '}
-          {kind === 'standings' ? 'these standings' : 'these pairings'}, and the
-          overlay shows them now.
+          Not released yet. The overlay shows{' '}
+          {kind === 'standings' ? 'standings' : 'pairings or ranks'} that
+          players cannot see.
         </Notice>
       )}
       {showing?.decksOutdated && showDecks !== false && (
@@ -71,50 +73,49 @@ export function ScreenControls({ screen }: { screen: Screen }) {
           Decks are hidden because the lists are from an earlier draft.
         </Notice>
       )}
-      {timed ? (
+      {pageCount > 1 && timed && (
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm">
-            Pages 1 to {timed.pages}, {timed.seconds} seconds each
+            Pages 1 to {timedPages}, {timed.seconds} seconds each
           </p>
           <Button
             type="button"
             size="lg"
             variant="outline"
             disabled={busy}
-            onClick={() => show(page)}
+            onClick={() => show(pageAt(Date.now()))}
           >
             Stay on this page
           </Button>
         </div>
-      ) : (
-        pageCount > 1 && (
-          <>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                size="lg"
-                variant="outline"
-                disabled={busy || page === 1}
-                onClick={() => show(page - 1)}
-              >
-                Previous page
-              </Button>
-              <Button
-                type="button"
-                size="lg"
-                variant="outline"
-                disabled={busy || page === pageCount}
-                onClick={() => show(page + 1)}
-              >
-                Next page
-              </Button>
-            </div>
-            <TimedPages
-              pageCount={Math.min(pageCount, MAX_TIMED_PAGES)}
-              target={target}
-            />
-          </>
-        )
+      )}
+      {pageCount > 1 && !timed && (
+        <>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="lg"
+              variant="outline"
+              disabled={busy || page === 1}
+              onClick={() => show(page - 1)}
+            >
+              Previous page
+            </Button>
+            <Button
+              type="button"
+              size="lg"
+              variant="outline"
+              disabled={busy || page === pageCount}
+              onClick={() => show(page + 1)}
+            >
+              Next page
+            </Button>
+          </div>
+          <TimedPages
+            pageCount={Math.min(pageCount, MAX_TIMED_PAGES)}
+            target={target}
+          />
+        </>
       )}
       {showDecks !== null && (
         <label className="flex items-center gap-3 self-start text-sm">

@@ -74,7 +74,7 @@ const standings = (pages, rest) => ({
   },
 });
 // A bracket whose first `played` rounds have results and whose next is paired.
-const bracket = (columns, played, { byes = 0, ranks = true, ...rest } = {}) => {
+const bracket = (columns, played, { byes = 0, ranks = 1, ...rest } = {}) => {
   const names = ["Round of 16", "Quarterfinals", "Semifinals", "Finals"];
   let seats = Array.from({ length: 2 ** columns }, (_, seat) =>
     seat % 2 && seat < byes * 2 ? null : seat,
@@ -93,7 +93,7 @@ const bracket = (columns, played, { byes = 0, ranks = true, ...rest } = {}) => {
             : {
                 name: id === 5 ? null : people[id % people.length],
                 deck: id % 7 === 3 ? null : id === 4 ? long : "Izzet Phoenix",
-                rank: ranks && column === 0 ? id + 1 : null,
+                rank: ranks && column === 0 ? ranks + id : null,
                 gamesWon: column < played && !bye ? (side ? 1 : 2) : null,
                 won: bye || (column < played ? side === 0 : null),
               },
@@ -135,11 +135,15 @@ const cases = {
   ),
   "standings-empty": standings([], { standings: null, event: null }),
   "bracket-2": bracket(1, 1, { palette: "maroon" }),
-  "bracket-4": bracket(2, 2),
+  "bracket-4": bracket(2, 2, { ranks: 2045 }),
   "bracket-8": bracket(3, 3, { byes: 2 }),
-  "bracket-8-paired": bracket(3, 0, { ranks: false }),
+  "bracket-8-paired": bracket(3, 0, { ranks: 0 }),
   "bracket-16": bracket(4, 4),
-  "bracket-16-part": bracket(4, 1, { palette: "maroon", byes: 3 }),
+  "bracket-16-part": bracket(4, 1, {
+    palette: "maroon",
+    byes: 3,
+    ranks: 2033,
+  }),
   dark: match("dark", [
     player("Ada Lovelace", "Izzet Phoenix", "5-1", 17, 1),
     player("Grace Hopper", "Golgari Midrange", "5-0-1", 20, 0),
@@ -285,6 +289,19 @@ try {
         .map((node) => node.textContent),
     );
     assert.deepEqual(spill, [], `${name}: text leaves its box`);
+    // Text that sits directly in a box, which the check above cannot see.
+    const wide = await page.evaluate(() =>
+      [...document.querySelectorAll("#root *")]
+        .filter(
+          (node) =>
+            node.children.length === 0 &&
+            getComputedStyle(node).display !== "inline" &&
+            getComputedStyle(node).textOverflow !== "ellipsis" &&
+            node.scrollWidth > node.clientWidth + 1,
+        )
+        .map((node) => node.textContent),
+    );
+    assert.deepEqual(wide, [], `${name}: text is wider than its box`);
     assert.deepEqual(errors, [], `${name}: page errors`);
 
     if (name === "standings-timed") {
