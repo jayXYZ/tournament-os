@@ -74,6 +74,7 @@ const privateFields = new Set([
   "claimedGuestSeat",
   "organizerLabel",
   "organizerNamed",
+  "organizerSettledFeeCents",
   "seed",
   "tiebreakRandom",
   "participationCounts",

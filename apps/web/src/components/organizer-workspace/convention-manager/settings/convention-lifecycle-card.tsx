@@ -74,7 +74,7 @@ export function ConventionLifecycleCard({
             }
             icon={<Flag />}
             title={`Complete ${convention.name}?`}
-            description="Marks the convention over and closes ticket sales. If it sold paid tickets, the payout to the organization starts now. Events keep their own lifecycles."
+            description="Marks the convention over and closes ticket sales. If it sold paid tickets in the app, the payout to the organization starts now. Events keep their own lifecycles."
             actionLabel="Complete"
             failureMessage="Could not complete convention."
             onConfirm={async () => {

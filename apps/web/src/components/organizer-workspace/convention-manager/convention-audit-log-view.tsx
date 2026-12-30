@@ -45,6 +45,12 @@ function describeEvent(row: ConventionAuditRow): string {
   switch (event.type) {
     case 'badge_registered':
       return `${player} registered for the convention`
+    case 'badge_enrolled':
+      return `${player} was added as a guest · ${event.ticketTypeName}${
+        event.organizerSettledFeeCents === undefined
+          ? ''
+          : ` · ${formatCents(event.organizerSettledFeeCents)} to settle outside the app`
+      }`
     case 'badge_cancelled':
       return `${player} cancelled their badge`
     case 'badge_removed':

@@ -205,10 +205,10 @@ convention journal in the same mutation as the status change.
 
 Convention lifecycle (`publishConvention`, `completeConvention`,
 `cancelConvention`), the badge roster (`registerSelfForConvention`,
-`cancelMyBadge`, `removeBadge`), badge review (`approveBadge`,
-`rejectBadge`, `waitlistBadge`), and child attachment (`attachTournament`,
-`detachTournament`, `createTournamentForConvention`) log their
-`conventionAuditEvents`: the roster and attachment verbs from
+`cancelMyBadge`, `addGuestBadge`, `removeBadge`), badge review
+(`approveBadge`, `rejectBadge`, `waitlistBadge`), and child attachment
+(`attachTournament`, `detachTournament`, `createTournamentForConvention`) log
+their `conventionAuditEvents`: the roster and attachment verbs from
 model/conventions, badge review from model/badgeReview, the lifecycle
 transitions still from their handlers in `conventions/lifecycle.ts` (the one
 remaining handler-level write-and-log site, left for a convention-side pass).
@@ -216,6 +216,10 @@ A badge request logs `badge_requested`. Approving a paid badge logs
 `badge_approved` and `payment_requested`; approving a free one logs
 `badge_approved` alone. `badge_approved` and `badge_rejected` record the
 status they replaced.
+`addGuestBadge` writes `badge_enrolled` with the organizer, the guest's
+name and the ticket name. For a paid ticket it adds
+`organizerSettledFeeCents`, the price the organizer settles outside the app.
+It never means the fee was collected.
 Convention setup, details, visibility, ticket types, and invite links
 (`conventions/invites.ts`) are silent configuration; `deleteConvention` /
 `continueDeleteConvention` purge their journal and detach children, subject

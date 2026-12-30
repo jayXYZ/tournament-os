@@ -1158,7 +1158,8 @@ registration, the organizer convention workspace, and the public landing page.
         Covered by `conventionInvites.convex.spec.ts` and the paid case in
         `conventionPayments.convex.spec.ts`. No browser run against a
         deployment yet
-  - [ ] Guest badge enrollment
+  - [x] Guest badge enrollment by name, with any fee settled outside the app
+        (PR #194, [guide](docs/convention-guests.md))
   - [ ] Multiple passes per participant, pass upgrades, and per-type refund
         deadlines, if needed; the current model allows one badge per participant
         ([proposal](docs/plans/advanced-convention-passes.md))

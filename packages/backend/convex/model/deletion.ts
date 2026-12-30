@@ -448,8 +448,24 @@ export async function deleteConventionOperationalDataBatch(
       q.eq("conventionId", conventionId),
     )
     .take(512);
-  if (!(await drainPage(ctx, pass, "conventionRegistrations", badges, 512))) {
-    return false;
+  pass.sawFullPage ||= badges.length === 512;
+  for (const badge of badges) {
+    if (pass.budget < 2) {
+      return false;
+    }
+    const participant = await ctx.db.get("participants", badge.participantId);
+    await ctx.db.delete("conventionRegistrations", badge._id);
+    pass.budget -= 1;
+    // A Guest added by name belongs to this convention alone, so the typed
+    // name goes with its badge. An account's participant stays.
+    if (
+      participant &&
+      participant.userId === undefined &&
+      participant.contactEmail === undefined
+    ) {
+      await ctx.db.delete("participants", participant._id);
+      pass.budget -= 1;
+    }
   }
 
   // Ticket types die with their convention (the money and badge rows that

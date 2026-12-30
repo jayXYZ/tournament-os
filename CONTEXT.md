@@ -367,6 +367,14 @@ after a Claim, until the player re-enters on their own. The name an
 organizer types labels that event's entry only; it never renames a reused
 Guest in other events.
 
+A convention has only the "Add guest" form: a name and one Ticket Type give
+a new Guest a confirmed Badge. The ticket must be on sale, with room in both
+the ticket's and the convention's capacity. Visibility does not apply to
+this organizer verb. A paid ticket creates no order. The badge records the
+ticket price as the organizer's fee to settle outside the app, and never
+whether it was paid. The Guest is not entered in any Child Event. See
+[Guest badges](docs/convention-guests.md).
+
 **CSV import** batches Enrollment for one tournament or open
 Registration-only Event. Before play, a row with both a name and an email enrolls by
 email and immediately names the entry for this event through Continue as
@@ -848,6 +856,10 @@ waitlisted badge holds no place and owes nothing. Approving a free badge
 confirms it; approving a paid one asks for payment, and only a completed
 payment confirms it. A rejected badge stays rejected until an organizer
 approves it. See the [badge approval guide](docs/convention-badge-approval.md).
+An organizer can give a Guest a badge by name (see Enrollment). Adding one is
+the organizer's own decision, so it is confirmed even in Approval Mode, and
+it is only ever removed, never reviewed. A removed Guest badge is not
+restored: adding the person again makes a new Guest.
 When a convention requires badges, a
 confirmed badge whose admission window covers the Child Event's start is
 the admission gate for self-serve registration. The gate holds even when the

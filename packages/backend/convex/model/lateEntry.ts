@@ -5,6 +5,7 @@ import { v, type Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { userError } from "./errors";
+import { requireEnrollmentName } from "./nameStamps";
 import { createGuestParticipant, requireParticipant } from "./participants";
 import { isOpenOrderStatus, ordersForRegistration } from "./payments";
 import { MAX_ROUNDS, swissPhaseByOrder } from "./phases";
@@ -15,7 +16,6 @@ import {
 } from "./registrations";
 import {
   requireEnrollmentEmail,
-  requireEnrollmentName,
   resolveEnrollmentEmail,
   seatEnrolledEntry,
 } from "./roster";

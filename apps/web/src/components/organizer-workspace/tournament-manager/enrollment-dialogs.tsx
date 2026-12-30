@@ -42,7 +42,7 @@ import { useBusyAction } from '@/hooks/use-busy-action'
 // lands in the same state, by design.
 
 // Longest name the enrollment accepts; mirrors MAX_ENROLLMENT_NAME_LENGTH in
-// the backend's model/roster.ts, which is what actually refuses a longer one.
+// the backend's model/nameStamps.ts, which is what actually refuses a longer one.
 export const ENROLLMENT_NAME_MAX_LENGTH = 80
 
 // Whether the server would accept an enrollment right now: it takes a seat,
@@ -56,11 +56,12 @@ export function canEnroll(tournament: Doc<'tournaments'> | undefined) {
   )
 }
 
-// The shared enrollment dialog: one submit, locked while the
+// The shared enrollment dialog (a convention's Guest badges use it too,
+// convention-manager/add-guest-badge-dialog.tsx): one submit, locked while the
 // mutation runs. The form's `required` and type attributes are the first
 // line of validation; the server's refusal (toasted by useBusyAction) is
 // the final word.
-function EnrollmentDialog({
+export function EnrollmentDialog({
   open,
   onOpenChange,
   trigger,
@@ -68,6 +69,7 @@ function EnrollmentDialog({
   description,
   input,
   submitLabel,
+  submitDisabled = false,
   busy,
   onSubmit,
 }: {
@@ -78,6 +80,7 @@ function EnrollmentDialog({
   description: string
   input: ReactNode
   submitLabel: string
+  submitDisabled?: boolean
   busy: boolean
   onSubmit: (event: FormEvent<HTMLFormElement>) => void
 }) {
@@ -99,7 +102,7 @@ function EnrollmentDialog({
           </DialogHeader>
           <FieldGroup>{input}</FieldGroup>
           <DialogFooter>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy || submitDisabled}>
               {busy ? <Spinner data-icon="inline-start" /> : null}
               {submitLabel}
             </Button>

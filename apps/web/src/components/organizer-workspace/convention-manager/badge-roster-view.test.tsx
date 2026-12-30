@@ -13,14 +13,21 @@ vi.mock('convex/react', () => ({
   useMutation:
     (ref: Parameters<typeof getFunctionName>[0]) => (args: unknown) =>
       mutate(getFunctionName(ref), args),
-  useQuery: () => undefined,
+  useQuery: (ref: Parameters<typeof getFunctionName>[0]) =>
+    getFunctionName(ref) === 'conventions/lifecycle:getManagedConvention'
+      ? { convention: { lifecycle: 'registration' } }
+      : undefined,
   usePaginatedQuery: roster,
+}))
+vi.mock('./convention-manager-context', () => ({
+  useManagedConvention: () => ({ publicCode: 'CONV01' }),
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const direct = {
   registration: { _id: 'badge', entryStatus: 'confirmed' },
   playerName: 'Bo',
+  isGuest: false,
   ticketTypeName: 'Weekend',
   paymentStatus: null,
   approveEffect: null,

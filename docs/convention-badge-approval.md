@@ -44,6 +44,9 @@ page.
 If the page says the registration changed, the player or another organizer
 acted first. Review the current badge before trying again.
 
+A [Guest badge](convention-guests.md) you add yourself is confirmed without
+review, and its only action is **Remove**.
+
 ## Capacity and the waitlist
 
 A request, a waitlisted badge and an unpaid approval hold no place. The

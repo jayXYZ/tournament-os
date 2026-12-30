@@ -14,6 +14,7 @@ import {
 } from "../model/badgeReview";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "../model/batching";
 import {
+  addGuestBadge as addGuestBadgeVerb,
   badgeForUser,
   cancelBadge,
   registerBadge,
@@ -30,6 +31,7 @@ import {
   requireCancellationQuote,
   playerEntryOrder,
 } from "../model/payments";
+import { isGuestParticipant } from "../model/participants";
 import { registrationOrganizerLabel } from "../model/registrations";
 import {
   isPaidTicketType,
@@ -55,6 +57,7 @@ const managedBadge = storedDoc("conventionRegistrations").pick(
   "admissionRevision",
   "playerName",
   "organizerLabel",
+  "organizerSettledFeeCents",
   "createdAt",
   "updatedAt",
 );
@@ -71,6 +74,8 @@ const myBadge = managedBadge.pick(
 const badgeRow = v.object({
   registration: managedBadge,
   playerName: v.optional(v.string()),
+  // Tells an organizer's name-only Guest from an account of the same name.
+  isGuest: v.boolean(),
   ticketTypeName: v.union(v.string(), v.null()),
   paymentStatus: v.union(paymentOrderStatusValidator, v.null()),
   // What each review action would do right now, or null when it is not
@@ -94,8 +99,8 @@ const badgeRow = v.object({
 // The badge registration surface, mirroring tournaments/registrations.ts in
 // miniature: badges have no competitive state, so the roster machinery
 // reduces to register (or apply) / cancel / remove plus the organizer's
-// paginated roster reads. The organizer's decisions on applications are in
-// conventions/badgeReview.ts.
+// name-only Guest enrollment and paginated roster reads. The organizer's
+// decisions on applications are in conventions/badgeReview.ts.
 
 async function badgeRows(
   ctx: QueryCtx,
@@ -118,18 +123,23 @@ async function badgeRows(
     badges,
     DATABASE_IO_BATCH_SIZE,
     async (badge) => {
+      const isGuest = await isGuestParticipant(ctx, badge.participantId);
       return {
         registration: project(managedBadge, badge),
         // Organizer-only roster: a badge whose account has no name is
         // labelled by its email, straight off the row's stamp.
         playerName: registrationOrganizerLabel(badge),
+        isGuest,
         ticketTypeName: ticketTypes.get(badge.ticketTypeId)?.name ?? null,
         ...badgeReviewActions(
           convention,
           ticketTypes.get(badge.ticketTypeId) ?? null,
           badge,
+          isGuest,
         ),
         // A free badge simply has no orders; no per-event paid flag needed.
+        // Nor has a Guest's: a paid ticket's fee is on the row instead
+        // (organizerSettledFeeCents).
         // An undecided or waitlisted badge owes nothing, and a confirmed one
         // shows only the order that seated it: any other order belongs to an
         // earlier badge and would misread as payment for this one.
@@ -288,6 +298,40 @@ export const searchBadges = query({
       .take(ORGANIZER_LIST_PAGE_SIZE);
 
     return await badgeRows(ctx, convention, matches);
+  },
+});
+
+// "Add guest": the organizer admits a person to the convention by name alone,
+// on a named ticket type (model/conventions.ts addGuestBadge). Shares the
+// enrollment budget with the tournament's addGuest: each call mints a guest.
+export const addGuestBadge = mutation({
+  args: {
+    conventionId: v.id("conventions"),
+    ticketTypeId: v.id("conventionTicketTypes"),
+    displayName: v.string(),
+    // The ticket price the organizer reviewed, theirs to settle with the
+    // guest. 0 for a free ticket.
+    expectedFeeCents: v.number(),
+  },
+  returns: v.id("conventionRegistrations"),
+  handler: async (ctx, args) => {
+    await enforceRateLimit(ctx, "enrollPlayer");
+    const { convention, user } = await requireConventionOrganizerAccess(
+      ctx,
+      args.conventionId,
+    );
+    const badge = await addGuestBadgeVerb(ctx, {
+      convention,
+      ticketType: await requireTicketTypeForConvention(
+        ctx,
+        convention,
+        args.ticketTypeId,
+      ),
+      actor: user,
+      displayName: args.displayName,
+      expectedFeeCents: args.expectedFeeCents,
+    });
+    return badge._id;
   },
 });
 

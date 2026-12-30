@@ -7,6 +7,7 @@ import { validateAnswers } from "./registrationFields";
 import { enforceRateLimit } from "../rateLimits";
 import { parseEntrants, type CsvRecord } from "./entrantCsv";
 import { UserError, userError } from "./errors";
+import { requireEnrollmentName } from "./nameStamps";
 import {
   latePreview,
   lateTerms,
@@ -27,7 +28,6 @@ import {
   EnrollmentConflict,
   priorRosterEnrollment,
   requiresEmailReview,
-  requireEnrollmentName,
   resolveEnrollmentEmail,
 } from "./roster";
 import type { TournamentAccess } from "./tournaments";
