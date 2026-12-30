@@ -73,7 +73,8 @@ for performance traces. Sentry reports the slowest interaction separately,
 with the control's `aria-label` or `title`, and `data-sentry-block` does not
 hide those. The shared `beforeSendSpan` in `src/lib/redact-invite-codes.ts`
 masks invite codes in them. Without it these reports would also carry the page
-URL.
+URL. As in Sentry 10, the report's trace header repeats the control's name
+unmasked, so never put an invite link in a control's `aria-label` or `title`.
 
 Both runtimes set `traceLifecycle: 'static'` to keep Sentry 10's tracing. Each
 page load, navigation or server request sends one transaction. Redirects and
@@ -83,7 +84,7 @@ streaming, would report all of these. Sentry plans to remove the static mode in
 a later major version, so review what streaming sends before that upgrade. With
 static mode, a `beforeSendSpan` callback must be wrapped in
 `Sentry.withStaticSpan`, or Sentry ignores it and invite codes are no longer
-masked in spans.
+masked in interaction reports.
 
 As in Sentry 10, Sentry adds no stack to messages or captured strings. The
 server now drops an error that repeats the one before it, even from another

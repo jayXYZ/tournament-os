@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net'
 
 // Kept away from the request code. Reports quote source around each frame.
 const privateRequest = {
+  invitePath: '/conventions/7K3M9Q?invite=invite-value',
   query: '?email=query-value',
   init: {
     method: 'POST',
@@ -24,7 +25,7 @@ const privateRequest = {
 // Requests the test makes are otherwise left out of the trace sample.
 const sampled = { 'sentry-trace': `${'a'.repeat(32)}-${'b'.repeat(16)}-1` }
 const privateValues =
-  /query-value|body-value|cookie-value|referer-value|203\.0\.113/
+  /invite-value|query-value|body-value|cookie-value|referer-value|203\.0\.113/
 
 afterEach(() => {
   vi.doUnmock('@sentry/tanstackstart-react')
@@ -50,7 +51,7 @@ test('server reports omit addresses, bodies, cookies and queries', async () => {
       sent.push((zipped ? gunzipSync(body) : body).toString())
     } else if (status) response.statusCode = Number(status)
     else {
-      Sentry.captureException(new Error('refused'))
+      Sentry.captureException(new Error(`refused ${privateRequest.invitePath}`))
       Sentry.captureMessage('plain message')
     }
     response.end('{}')
@@ -79,13 +80,14 @@ test('server reports omit addresses, bodies, cookies and queries', async () => {
   const reports = sent.join('\n')
   const lines = reports.split('\n')
   // The error and the trace each carried the request's ordinary header.
-  const error = lines.find((line) => line.includes('"value":"refused"'))
+  const error = lines.find((line) => line.includes('"value":"refused '))
   const trace = lines.find(
     (line) =>
       line.includes('"type":"transaction"') &&
       line.includes('"transaction":"POST /tournaments/demo"'),
   )
   expect(error).toContain('text/x-ordinary')
+  expect(error).toContain('/conventions/7K3M9Q?invite=[redacted]')
   expect(trace).toContain('text/x-ordinary')
   expect(reports.match(privateValues)).toBeNull()
   // Redirected, refused and missing requests send no trace.
@@ -107,6 +109,7 @@ test('the browser uses the same collection settings', async () => {
   vi.stubGlobal('window', { location: { pathname: '/', hash: '' } })
   await import('../instrument.client')
   const { dataCollection } = await import('./sentry-data-collection')
+  const { inviteCodeRedaction } = await import('./redact-invite-codes')
   expect(init).toHaveBeenCalledOnce()
   expect(init.mock.calls[0][0]).toMatchObject({
     dataCollection,
@@ -114,4 +117,6 @@ test('the browser uses the same collection settings', async () => {
     traceLifecycle: 'static',
     beforeSendSpan: { staticCallback: expect.any(Function) },
   })
+  for (const [name, callback] of Object.entries(inviteCodeRedaction))
+    expect(init.mock.calls[0][0][name]).toBe(callback)
 })
