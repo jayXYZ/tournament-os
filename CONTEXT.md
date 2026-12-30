@@ -269,8 +269,8 @@ flag. Staff history stays with the original match and round.
 Pairing the final Swiss round of a phase within each match-point bracket in
 tiebreaker order instead of randomly. A deliberate MTR deviation; on by
 default and set per phase before play. The 2-Day structure turns it off for
-its first phase, which cuts on points. Limited events (sealed and draft) never
-use it and have no such setting.
+its first phase, which cuts on points. Draft events never use it and have no
+such setting.
 
 **Player Meeting**:
 An optional seated gathering an organizer holds before pairing a phase's

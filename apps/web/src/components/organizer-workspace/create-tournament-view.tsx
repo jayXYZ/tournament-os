@@ -4,7 +4,6 @@ import { useMutation, useQuery } from 'convex/react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { isConstructed } from '@paper-pairings/shared/decklist-coverage'
 import {
   competitiveFormats,
   toTournamentCreationPhasePayload,
@@ -542,9 +541,7 @@ function StructureField({
       <FieldDescription id="tournament-structure-note">
         {selected
           ? selected.description +
-            (isConstructed(format)
-              ? ' The last Swiss round is power paired.'
-              : '')
+            (format !== 'draft' ? ' The last Swiss round is power paired.' : '')
           : 'Uses your setup from Advanced. Choosing a structure replaces its rounds and playoffs.'}
       </FieldDescription>
     </Field>

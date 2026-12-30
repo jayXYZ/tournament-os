@@ -227,18 +227,19 @@ test("toTournamentCreationPhasePayload leaves out what the format doesn't use", 
     ["playerMeeting", "powerPairFinalRound"],
     ["playerMeeting", "powerPairFinalRound"],
   ]);
-  assert.deepEqual(sent("sealed"), [["playerMeeting"], ["playerMeeting"]]);
+  assert.deepEqual(sent("sealed"), sent("modern"));
   // The first phase always drafts. The second keeps its decks, so it can meet.
   assert.deepEqual(sent("draft"), [[], ["playerMeeting", "keepDecks"]]);
 });
 
-test("only constructed events power-pair, on by default", () => {
-  assert.equal(powerPairsFinalRound({ format: "modern" }, {}), true);
+test("every event but a draft power-pairs, on by default", () => {
   const off = { powerPairFinalRound: false };
-  assert.equal(powerPairsFinalRound({ format: "modern" }, off), false);
+  for (const format of ["modern", "sealed"] as const) {
+    assert.equal(powerPairsFinalRound({ format }, {}), true);
+    assert.equal(powerPairsFinalRound({ format }, off), false);
+  }
   const on = { powerPairFinalRound: true };
-  for (const format of ["sealed", "draft"] as const)
-    assert.equal(powerPairsFinalRound({ format }, on), false);
+  assert.equal(powerPairsFinalRound({ format: "draft" }, on), false);
 });
 
 test("toTournamentCreationPhasePayload emits a cutoff only where one can apply", () => {

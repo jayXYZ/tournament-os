@@ -1,4 +1,3 @@
-import { isConstructed } from "./decklist-coverage";
 import { phaseDrafts } from "./draft";
 import { DEFAULT_BEST_OF, isBestOf, type BestOf } from "./match-structure";
 
@@ -38,7 +37,7 @@ export type TournamentCreationPhaseForm = {
   bestOf: string;
   phaseCutoffKind: TournamentCreationPhaseCutoffKind;
   phaseCutoffValue: string;
-  // Swiss phases of constructed events only (CONTEXT.md "Power Pairing").
+  // Swiss phases only, and never in a draft event (CONTEXT.md "Power Pairing").
   powerPairFinalRound: boolean;
   playerMeeting: boolean;
   // Draft events only: play this phase with the decks from the last draft.
@@ -265,15 +264,13 @@ export function removeTournamentCreationPhase(
   );
 }
 
-// Whether a phase power-pairs its final round. Limited events never do. The
+// Whether a phase power-pairs its final round. Draft events never do. The
 // format decides it, so changing the format never has to rewrite its phases.
 export function powerPairsFinalRound(
   tournament: { format: TournamentFormat },
   phase: { powerPairFinalRound?: boolean },
 ): boolean {
-  return (
-    isConstructed(tournament.format) && phase.powerPairFinalRound !== false
-  );
+  return tournament.format !== "draft" && phase.powerPairFinalRound !== false;
 }
 
 // The form keeps every value while the format hides its field, so switching
@@ -292,7 +289,7 @@ export function toTournamentCreationPhasePayload(
         : {};
     // On unless stated otherwise, so only turning it off is sent.
     const powerPairing =
-      isConstructed(format) && !phase.powerPairFinalRound
+      format !== "draft" && !phase.powerPairFinalRound
         ? { powerPairFinalRound: false as const }
         : {};
     const keepDecks =

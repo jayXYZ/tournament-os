@@ -1,6 +1,5 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 
-import { isConstructed } from '@paper-pairings/shared/decklist-coverage'
 import { phaseDrafts } from '@paper-pairings/shared/draft'
 import { bestOfOptions } from '@paper-pairings/shared/match-structure'
 import {
@@ -360,7 +359,7 @@ function TournamentPhaseField({
         </FieldGroup>
       ) : null}
 
-      {!isSingleElimination && isConstructed(format) && (
+      {!isSingleElimination && format !== 'draft' && (
         <Field orientation="horizontal" data-disabled={disabled}>
           <Checkbox
             id={`${phase.id}-power-pairing`}
