@@ -439,12 +439,9 @@ function LiveJoin({
               The organizer approves each registration.
             </Text>
           ) : null}
-          {event.seriesCode && (
+          {event.series && (
             <SeriesLink
-              code={
-                (tournament.visibility === "private" && inviteCode) ||
-                event.seriesCode
-              }
+              code={event.series.inviteCode ?? event.series.publicCode}
             />
           )}
         </View>

@@ -27,12 +27,6 @@ export function useSeriesPage(
   return page ? { state: "ready", page } : unopened(page, gate);
 }
 
-const entryNotes = {
-  confirmed: "You’re registered",
-  pending: "Application sent",
-  waitlisted: "On the waitlist",
-} as const;
-
 // A session as one viewer sees it: theirs, one with room, or another. The
 // note says what its lifecycle alone doesn't.
 export function describeSession(
@@ -43,16 +37,24 @@ export function describeSession(
   const live = lifecycle === "registration" || lifecycle === "in_progress";
   if (live && session.canClaim)
     return { group: "mine", note: "A seat is saved for you" };
-  if (live && entryStatus && entryStatus in entryNotes)
+  if (live && entryStatus === "confirmed")
+    return { group: "mine", note: "You’re registered" };
+  if (live && entryStatus === "waitlisted")
+    return { group: "mine", note: "On the waitlist" };
+  if (live && entryStatus === "pending")
     return {
       group: "mine",
-      note: entryNotes[entryStatus as keyof typeof entryNotes],
+      note: session.awaitingReview ? "Application sent" : "Payment needed",
     };
   if (hasOpenSeat(session, session.registeredCount, now))
-    return { group: "open", note: null };
+    return session.inviteOnly
+      ? { group: "other", note: "Invitation only" }
+      : { group: "open", note: null };
   if (lifecycle !== "registration" || session.draftStarted)
     return { group: "other", note: null };
   const day = onDemandRegistration(session, now);
+  if (day === "open" && session.automaticWaitlist && !session.inviteOnly)
+    return { group: "open", note: "Waitlist open" };
   return {
     group: "other",
     note:

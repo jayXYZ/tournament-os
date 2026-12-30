@@ -8,13 +8,19 @@ import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { Root } from 'react-dom/client'
 
 const state = vi.hoisted(() => ({
-  series: { name: 'Pod', publicCode: 'PDS234', repeats: false },
+  series: {
+    name: 'Pod',
+    publicCode: 'PDS234',
+    repeats: false,
+    newest: {},
+  },
   setRepeats: vi.fn(() => Promise.resolve()),
 }))
 vi.mock('convex/react', () => ({
   useQuery: () => state.series,
   useMutation: () => state.setRepeats,
 }))
+vi.mock('@/hooks/use-client-clock', () => ({ useClientClock: () => 1500 }))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
 }))
@@ -33,8 +39,14 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function render(repeats: boolean, onDemand = true) {
-  state.series = { ...state.series, repeats }
+function render(
+  repeats: boolean,
+  onDemand: { opensAt: number; closesAt: number } | undefined = {
+    opensAt: 1000,
+    closesAt: 2000,
+  },
+) {
+  state.series = { ...state.series, repeats, newest: { onDemand } }
   act(() =>
     root.render(
       <KeepRunningCard
@@ -43,7 +55,6 @@ function render(repeats: boolean, onDemand = true) {
             _id: 'session',
             seriesId: 'series',
             lifecycle: 'in_progress',
-            onDemand: onDemand ? { opensAt: 0, closesAt: 1 } : undefined,
           } as Doc<'tournaments'>
         }
       />,
@@ -65,7 +76,7 @@ test('a session under way can still turn its series on or off', async () => {
   })
 })
 
-test('a session with a set start offers it only to stop the others', () => {
-  expect(render(false, false)).toBeNull()
-  expect(render(true, false)).not.toBeNull()
+test('it ends with the newest session’s day', () => {
+  expect(render(true, { opensAt: 100, closesAt: 200 })).toBeNull()
+  expect(container.textContent).toContain('Every session of Pod')
 })

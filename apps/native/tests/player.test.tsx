@@ -1302,7 +1302,7 @@ test("an unresolved event link offers sign-in without disclosing a private close
       joinAccess: { invited: false, canClaim: false },
       registeredCount: 1,
       publication: { pairings: false, standings: false },
-      seriesCode: null,
+      series: null,
       badgeGate: null,
       tournament: {
         ...access.event.tournament,
@@ -1418,24 +1418,27 @@ test("a private decklist link survives sign-in and clears on dismissal", async (
   );
 });
 
-test("signed-out spectators get the event reader only after release", () => {
+test("signed-out visitors read an event while it registers, then once its lists are released", () => {
   mocks.auth.mockReturnValue({ userId: null });
   mocks.appAuth.mockReturnValue({ user: null, loading: false });
-  mocks.access.mockReturnValue({ state: "signedOut", event: access.event });
-  render();
-  expect(document.body.textContent).toContain("Sign in to view this event");
-  mocks.access.mockReturnValue({
-    state: "signedOut",
-    event: {
-      ...access.event,
-      publication: {
-        ...access.event.publication,
-        decklists: { ...access.event.publication.decklists, canView: true },
+  const show = (lifecycle: "registration" | "in_progress", canView = false) => {
+    mocks.access.mockReturnValue({
+      state: "signedOut",
+      event: {
+        ...access.event,
+        tournament: { ...access.event.tournament, lifecycle },
+        publication: {
+          ...access.event.publication,
+          decklists: { ...access.event.publication.decklists, canView },
+        },
       },
-    },
-  });
-  render();
-  expect(document.body.textContent).toContain("Join");
+    });
+    render();
+    return document.body.textContent;
+  };
+  expect(show("registration")).toContain("Join");
+  expect(show("in_progress")).toContain("Sign in to view this event");
+  expect(show("in_progress", true)).toContain("Join");
 });
 
 test("a notification opens only its resolved match, without inheriting a decklist link", async () => {
@@ -1516,7 +1519,7 @@ test("registration-only links stay on the roster after sign-up and close, includ
     joinAccess: { invited: false, canClaim: false },
     registeredCount: 1,
     publication: { pairings: false, standings: false },
-    seriesCode: null,
+    series: null,
     badgeGate: null,
     tournament: {
       ...access.event.tournament,

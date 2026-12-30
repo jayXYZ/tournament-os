@@ -113,7 +113,7 @@ const event: PlayerTournamentEvent = {
   joinAccess: { invited: false, canClaim: false },
   organizationName: null,
   convention: null,
-  seriesCode: null,
+  series: null,
   badgeGate: null,
 };
 let root: Root;

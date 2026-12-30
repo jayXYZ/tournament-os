@@ -68,7 +68,7 @@ const event: PlayerTournamentEvent = {
   registeredCount: 1,
   organizationName: null,
   convention: null,
-  seriesCode: null,
+  series: null,
   badgeGate: null,
   joinAccess: { invited: false, canClaim: false },
 };
@@ -182,7 +182,7 @@ test.each(["closed", "full", "badge"])(
         lifecycle: gate === "closed" ? "in_progress" : "registration",
       },
       registeredCount: gate === "full" ? 8 : 1,
-      seriesCode: null,
+      series: null,
       badgeGate: gate === "badge" ? "missing" : null,
       joinAccess: { invited: true, canClaim: true },
     });

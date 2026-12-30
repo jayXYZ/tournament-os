@@ -166,7 +166,7 @@ const event = {
   publication: {},
   joinAccess: { invited: true, canClaim: false },
   registeredCount: 0,
-  seriesCode: null,
+  series: null,
   badgeGate: null,
   convention: null,
 } as unknown as PlayerTournamentEvent;
@@ -1059,7 +1059,7 @@ test.each(["full", "closed", "missing", "wrong_day"] as const)(
     showPendingEntry(undefined, {
       ...event,
       registeredCount: block === "full" ? event.tournament.playerCapacity : 0,
-      seriesCode: null,
+      series: null,
       badgeGate: block === "missing" || block === "wrong_day" ? block : null,
       tournament: {
         ...event.tournament,

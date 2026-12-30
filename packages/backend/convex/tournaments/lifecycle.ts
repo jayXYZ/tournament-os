@@ -85,9 +85,9 @@ import {
 import {
   deleteEmptySeries,
   editedSeries,
-  sharedSeriesCode,
   stopRepeatingWithout,
 } from "../model/series";
+import { linkToSeries, seriesLink } from "../model/seriesSessions";
 import { enforceRateLimit } from "../rateLimits";
 import {
   requireCompetition,
@@ -157,8 +157,8 @@ const tournamentPageView = v.object({
   ...eventSummaryFields,
   convention: parentConvention,
   // The page of the series this event is a session of (CONTEXT.md "Series"),
-  // once the series has another session to show.
-  seriesCode: v.union(v.null(), v.string()),
+  // once it has another session to show this viewer.
+  series: seriesLink,
   joinAccess: v.object({
     invited: v.boolean(),
     canClaim: v.boolean(),
@@ -172,7 +172,7 @@ export const getPublicTournament = query({
   returns: v.union(v.null(), tournamentPageView),
   handler: async (ctx, args) => {
     const access = await eventPublication(ctx, args);
-    return access ? tournamentDetails(ctx, access) : null;
+    return access ? tournamentDetails(ctx, access, args.inviteCode) : null;
   },
 });
 
@@ -199,6 +199,7 @@ export const openPersonalInvitation = mutation({
 async function tournamentDetails(
   ctx: QueryCtx,
   access: Awaited<ReturnType<typeof publicationForViewer>>,
+  inviteCode?: string,
 ) {
   const { tournament, publication } = access;
 
@@ -216,7 +217,7 @@ async function tournamentDetails(
     },
     publication,
     organizationName: organization?.name ?? null,
-    seriesCode: await sharedSeriesCode(ctx, tournament.seriesId),
+    series: await linkToSeries(ctx, tournament, inviteCode),
     registeredCount: tournament.confirmedRegistrationCount,
     joinAccess: {
       invited: access.invited,

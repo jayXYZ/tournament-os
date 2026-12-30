@@ -8,6 +8,7 @@ import { SectionHeader } from '@/components/shared/section-header'
 import { KeepRunningDescription } from '@/components/tournaments'
 import { Field, FieldContent, FieldLabel } from '@/components/ui/field'
 import { Switch } from '@/components/ui/switch'
+import { useClientClock } from '@/hooks/use-client-clock'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 // Belongs to the series, not this session, so it saves on its own and stays
@@ -20,7 +21,11 @@ export function KeepRunningCard({
   const series = useEventSeries(tournament)
   const setRepeats = useMutation(api.series.setRepeats)
   const { busy, run } = useBusyAction()
-  if (!series || (!tournament.onDemand && !series.repeats)) return null
+  const now = useClientClock()
+  if (!series) return null
+  // It ends with the day of the newest session, which the next one copies.
+  const { onDemand } = series.newest
+  const canRun = onDemand !== undefined && now <= onDemand.closesAt
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader
@@ -39,22 +44,24 @@ export function KeepRunningCard({
           </>
         }
       />
-      <Field orientation="horizontal" data-disabled={busy}>
-        <FieldContent>
-          <FieldLabel htmlFor="keep-running">Keep running</FieldLabel>
-          <KeepRunningDescription />
-        </FieldContent>
-        <Switch
-          id="keep-running"
-          checked={series.repeats}
-          disabled={busy}
-          onCheckedChange={(repeats) =>
-            void run(async () => {
-              await setRepeats({ tournamentId: tournament._id, repeats })
-            }, 'Could not change Keep running.')
-          }
-        />
-      </Field>
+      {canRun && (
+        <Field orientation="horizontal" data-disabled={busy}>
+          <FieldContent>
+            <FieldLabel htmlFor="keep-running">Keep running</FieldLabel>
+            <KeepRunningDescription />
+          </FieldContent>
+          <Switch
+            id="keep-running"
+            checked={series.repeats}
+            disabled={busy}
+            onCheckedChange={(repeats) =>
+              void run(async () => {
+                await setRepeats({ tournamentId: tournament._id, repeats })
+              }, 'Could not change Keep running.')
+            }
+          />
+        </Field>
+      )}
     </section>
   )
 }

@@ -29,7 +29,18 @@ vi.mock('qrcode.react', () => ({
 // The private event's invite, as getInviteLink would return it.
 const invite = { code: 'ABCDEFGHJK' }
 // The series, as forTournament would return it.
-const series = { name: 'Friday Pod', publicCode: 'PDS234', repeats: true }
+const series = () => ({
+  name: 'Friday Pod',
+  publicCode: 'PDS234',
+  repeats: true,
+  newest: {
+    ...tournament('public'),
+    name: 'Friday Pod #3',
+    seriesId: 'series' as Id<'eventSeries'>,
+    startDate: 86_399_999,
+    onDemand: { opensAt: 0, closesAt: 86_399_999 },
+  },
+})
 vi.mock('convex/react', async () => {
   const { getFunctionName } = await import('convex/server')
   return {
@@ -37,7 +48,7 @@ vi.mock('convex/react', async () => {
       args === 'skip'
         ? undefined
         : getFunctionName(query) === 'series:forTournament'
-          ? series
+          ? series()
           : invite,
     useMutation: () => vi.fn(),
   }
@@ -163,11 +174,11 @@ test('an invalid canonical origin leaves no printable or copyable preview URL', 
 })
 
 test('a session prints its series’ code and name, even once it has started', () => {
-  render('public', {
-    name: 'Friday Pod #3',
+  // Started and since made private. The open session decides what is shared.
+  render('private', {
+    name: 'Friday Pod',
     lifecycle: 'in_progress',
     seriesId: 'series' as Id<'eventSeries'>,
-    onDemand: { opensAt: 0, closesAt: 86_399_999 },
   })
   openQrDialog()
   const url = 'https://events.example.test/join/PDS234'

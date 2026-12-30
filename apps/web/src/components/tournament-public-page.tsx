@@ -178,7 +178,7 @@ export function TournamentPublicPageContent({
       organizationName={event.organizationName}
       registeredCount={event.registeredCount}
       convention={event.convention}
-      seriesCode={event.seriesCode}
+      series={event.series}
       badgeGate={event.badgeGate}
       joinAccess={event.joinAccess}
       inviteCode={inviteCode}
@@ -229,7 +229,7 @@ function TournamentDetails({
   organizationName,
   registeredCount,
   convention: summary,
-  seriesCode,
+  series,
   badgeGate,
   joinAccess,
   inviteCode,
@@ -247,7 +247,7 @@ function TournamentDetails({
   // open (getPublicTournament): its name and code must not leak here.
   convention: ConventionSummary | null
   // Set when the event has other sessions to choose from.
-  seriesCode: string | null
+  series: PlayerTournamentEvent['series']
   // The server's badge-gate verdict, independent of whether the convention
   // summary is shown. The notice and the registration panel both read it,
   // except when the viewer can claim an already admitted seat.
@@ -299,11 +299,11 @@ function TournamentDetails({
             </>
           ) : null}
         </p>
-        {seriesCode && (
+        {series && (
           <Link
             to="/series/$code"
-            params={{ code: seriesCode }}
-            search={{ invite: inviteCode }}
+            params={{ code: series.publicCode }}
+            search={{ invite: series.inviteCode }}
             className="text-sm underline underline-offset-4"
           >
             See all sessions of this event

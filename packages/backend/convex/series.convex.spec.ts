@@ -5,6 +5,7 @@ import type { Id } from "./_generated/dataModel";
 import {
   organizerIdentity,
   playerIdentity,
+  rawSeed,
   seedOrganizer,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
@@ -32,6 +33,7 @@ async function setup(
     repeats?: boolean;
     startDate?: number;
     name?: string;
+    draft?: boolean;
     isTestEvent?: boolean;
     publish?: boolean;
   } = {},
@@ -50,7 +52,7 @@ async function setup(
       onDemand,
       repeats: onDemand ? (options.repeats ?? true) : undefined,
       playerCapacity: 2,
-      format: "standard",
+      format: options.draft ? "draft" : "standard",
       phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
     },
   );
@@ -341,7 +343,7 @@ describe("a series that keeps running", () => {
     expect((await series())!.repeats).toBe(false);
     await expect(
       owner.mutation(api.series.setRepeats, { ...event, repeats: true }),
-    ).rejects.toThrow("Only on-demand events");
+    ).rejects.toThrow("Pod isn't on demand");
 
     await owner.mutation(lifecycle.updateTournamentSetup, {
       ...event,
@@ -351,13 +353,144 @@ describe("a series that keeps running", () => {
     });
     await expect(
       owner.mutation(api.series.setRepeats, { ...event, repeats: true }),
-    ).rejects.toThrow("Turn off Keep running first");
+    ).rejects.toThrow("for Pod first");
     await owner.mutation(lifecycle.updateTournamentSetup, {
       ...event,
       inviteOnly: false,
     });
     await join(tournamentId, 1, 2);
     expect(await sessions()).toHaveLength(1);
+  });
+
+  test("the newest session decides, whichever one the organizer is on", async () => {
+    const { owner, event, tournamentId, join, series, sessions, settle } =
+      await setup();
+    await join(tournamentId, 1, 2);
+    const next = { tournamentId: (await sessions())[1]._id };
+    const setRepeats = (repeats: boolean) =>
+      owner.mutation(api.series.setRepeats, { ...event, repeats });
+    await setRepeats(false);
+    for (const limit of ["inviteOnly", "automaticWaitlist"]) {
+      await owner.mutation(lifecycle.updateTournamentSetup, {
+        ...next,
+        [limit]: true,
+      });
+      await expect(setRepeats(true)).rejects.toThrow("for Pod #2 first");
+      await owner.mutation(lifecycle.updateTournamentSetup, {
+        ...next,
+        [limit]: false,
+      });
+    }
+
+    // A dated session is never skipped to copy an older one again.
+    await setRepeats(true);
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...next,
+      onDemand: false,
+      startDate: nextWeek,
+    });
+    expect((await series())!.repeats).toBe(false);
+    await expect(setRepeats(true)).rejects.toThrow("Pod #2 isn't on demand");
+    await settle();
+    expect(await sessions()).toHaveLength(2);
+
+    // Shared links follow it too.
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...next,
+      name: "Evening pod",
+    });
+    await owner.mutation(lifecycle.updateTournamentVisibility, {
+      ...next,
+      visibility: "private",
+    });
+    expect(await owner.query(api.series.forTournament, event)).toMatchObject({
+      name: "Evening pod",
+      newest: { _id: next.tournamentId, visibility: "private" },
+    });
+  });
+
+  test("a series moves to another day with its newest session", async () => {
+    const { t, owner, event, tournamentId, join, series, sessions, settle } =
+      await setup();
+    await join(tournamentId, 1, 2);
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      tournamentId: (await sessions())[1]._id,
+      startDate: nextWeek,
+      onDemand: true,
+    });
+    await owner.mutation(api.series.setRepeats, { ...event, repeats: true });
+    await settle();
+    expect(await sessions()).toHaveLength(2);
+    expect((await series())!.repeats).toBe(true);
+    vi.setSystemTime(nextWeek);
+    await join((await sessions())[1]._id, 3, 4);
+    expect((await sessions()).map((row) => row.name)).toEqual([
+      "Pod",
+      "Pod #2",
+      "Pod #3",
+    ]);
+    await t.finishInProgressScheduledFunctions();
+  });
+
+  test("seating a draft opens the next one", async () => {
+    const { tournamentId, join, read, sessions } = await setup({ draft: true });
+    await join(tournamentId, 1, 2);
+    expect((await read()).draftStarted).toBe(true);
+    expect((await sessions())[1]).toMatchObject({
+      name: "Pod #2",
+      format: "draft",
+      lifecycle: "registration",
+    });
+    expect((await sessions())[1].draftStarted).toBeUndefined();
+  });
+
+  test("a paid session is followed only while the organization can be paid", async () => {
+    const {
+      t,
+      owner,
+      organizationId,
+      event,
+      addGuest,
+      read,
+      sessions,
+      settle,
+    } = await setup();
+    const { createdBy } = await read();
+    const account = await rawSeed(t, "payouts without Stripe", (ctx) =>
+      ctx.db.insert("organizationStripeAccounts", {
+        organizationId,
+        stripeAccountId: "acct_test_series",
+        country: "us",
+        transfersCapabilityStatus: "active",
+        payoutsReady: true,
+        createdBy,
+        updatedAt: Date.now(),
+      }),
+    );
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      entryFeeCents: 1500,
+    });
+    const fill = async (session: Id<"tournaments">, players: number[]) => {
+      for (const n of players) await addGuest(session, n);
+    };
+    await fill(event.tournamentId, [1, 2]);
+    const [, second] = await sessions();
+    expect(second.entryFeeCents).toBe(1500);
+    const setReady = (payoutsReady: boolean) =>
+      rawSeed(t, "change payouts", (ctx) =>
+        ctx.db.patch("organizationStripeAccounts", account, { payoutsReady }),
+      );
+    await setReady(false);
+    await fill(second._id, [3, 4]);
+    expect(await sessions()).toHaveLength(2);
+    const restart = () =>
+      owner.mutation(api.series.setRepeats, { ...event, repeats: true });
+    await expect(restart()).rejects.toThrow("Stripe account");
+    await setReady(true);
+    await restart();
+    await settle();
+    expect(await sessions()).toHaveLength(3);
   });
 
   test("moving the open session to a set date keeps another one running", async () => {
@@ -459,7 +592,7 @@ describe("a series' own link", () => {
     const page = await t.query(lifecycle.getPublicTournament, {
       publicCode: first.publicCode,
     });
-    expect(page?.seriesCode).toBe(parent.publicCode);
+    expect(page?.series).toEqual({ publicCode: parent.publicCode });
   });
 
   test("the page shows a player's seats and the session with room", async () => {
@@ -494,6 +627,57 @@ describe("a series' own link", () => {
     ]);
   });
 
+  test("a session links to its series only when it lists another", async () => {
+    const { owner, as, t, event, tournamentId, join, read, series, sessions } =
+      await setup();
+    const { publicCode } = await read();
+    const parent = (await series())!.publicCode;
+    const link = async (n?: number, inviteCode?: string) =>
+      (
+        await (n ? as(n) : t).query(lifecycle.getPublicTournament, {
+          publicCode,
+          inviteCode,
+        })
+      )?.series;
+    expect(await link()).toBeNull();
+    await join(tournamentId, 1, 2);
+    expect(await link()).toEqual({ publicCode: parent });
+    await owner.mutation(lifecycle.updateTournamentVisibility, {
+      tournamentId: (await sessions())[1]._id,
+      visibility: "private",
+    });
+    expect(await link(1)).toBeNull();
+    const code = await owner.mutation(invites.createInviteLink, event);
+    expect(await link(1, code)).toEqual({
+      publicCode: parent,
+      inviteCode: code,
+    });
+    await owner.mutation(invites.regenerateInviteLink, event);
+    expect(await link(1, code)).toBeNull();
+  });
+
+  test("a player's own session stays listed however many follow it", async () => {
+    const { t, as, tournamentId, join, series, sessions } = await setup();
+    const { publicCode } = (await series())!;
+    await join(tournamentId, 1, 2);
+    const [first] = await sessions();
+    await rawSeed(t, "a long day of private sessions", async (ctx) => {
+      const { _id, _creationTime, ...copy } = first;
+      for (let i = 0; i < 60; i++)
+        await ctx.db.insert("tournaments", {
+          ...copy,
+          publicCode: `X${i}`,
+          visibility: "private",
+        });
+      await ctx.db.patch("tournaments", _id, { visibility: "private" });
+    });
+    const page = await as(1).query(api.series.get, { publicCode });
+    expect(page?.sessions.map((row) => row._id)).toContain(tournamentId);
+    expect(
+      await as(1).query(invites.resolveJoinCode, { code: publicCode }),
+    ).toEqual({ seriesCode: publicCode });
+  });
+
   test("a draft or unknown series opens nothing", async () => {
     const { t, owner, event, series } = await setup({ publish: false });
     const { publicCode } = (await series())!;
@@ -502,7 +686,7 @@ describe("a series' own link", () => {
       await t.query(invites.resolveJoinCode, { code: publicCode }),
     ).toBeNull();
     expect(await t.query(api.series.get, { publicCode: "ZZZZZZ" })).toBeNull();
-    expect(await owner.query(api.series.forTournament, event)).toEqual({
+    expect(await owner.query(api.series.forTournament, event)).toMatchObject({
       name: "Pod",
       publicCode,
       repeats: true,

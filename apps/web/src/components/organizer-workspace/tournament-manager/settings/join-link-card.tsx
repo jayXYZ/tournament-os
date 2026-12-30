@@ -6,6 +6,7 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { JoinQrDialog, JoinQrTrigger } from '../join-qr-dialog'
 import { joinUrl, missingJoinOrigin } from '../join-link'
 import { useEventSeries } from '../use-event-series'
+import type { EventSeries } from '../use-event-series'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import {
   CopyLinkButton,
@@ -28,12 +29,15 @@ export function JoinLinkCard({
 }: {
   tournament: Doc<'tournaments'>
 }) {
+  // A series shares one link, which follows its newest session.
+  const series = useEventSeries(tournament)
+  const shared = series?.newest ?? tournament
   return (
     <JoinQrDialog tournament={tournament}>
-      {tournament.visibility === 'private' ? (
-        <InviteLinkSection tournament={tournament} />
+      {series === undefined ? null : shared.visibility === 'private' ? (
+        <InviteLinkSection tournament={shared} />
       ) : (
-        <PublicJoinLinkSection tournament={tournament} />
+        <PublicJoinLinkSection tournament={shared} series={series} />
       )}
     </JoinQrDialog>
   )
@@ -41,29 +45,28 @@ export function JoinLinkCard({
 
 function PublicJoinLinkSection({
   tournament,
+  series,
 }: {
   tournament: Doc<'tournaments'>
+  series: EventSeries | null
 }) {
-  const series = useEventSeries(tournament)
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader
         title="Join link"
         description={
           tournament.inviteOnly
-            ? 'This link opens the event page. Players need a personal invitation email to register.'
+            ? `This link opens ${series ? 'the list of sessions' : 'the event page'}. Players need a personal invitation email to register.`
             : series
               ? 'This link lists every session of this event, with the one that has room and any seat the player holds. It stays the same for printed copies, whichever session is open.'
               : 'Anyone with the link or code can register while registration is open. The link stays the same for printed copies. If you switch to private, any active invite link still works.'
         }
       />
       <div className="flex flex-wrap items-center gap-2">
-        {series !== undefined && (
-          <ShareLink
-            code={series?.publicCode ?? tournament.publicCode}
-            label="Join link"
-          />
-        )}
+        <ShareLink
+          code={series?.publicCode ?? tournament.publicCode}
+          label="Join link"
+        />
       </div>
       <UnpublishedNote tournament={tournament} />
     </section>
@@ -82,6 +85,9 @@ function InviteLinkSection({ tournament }: { tournament: Doc<'tournaments'> }) {
     api.tournaments.invites.disableInviteLink,
   )
   const { busy, run } = useBusyAction()
+  const everySession = tournament.seriesId
+    ? ' for every session of this event'
+    : ''
   const disabled =
     busy || invite === undefined || tournament.lifecycle === 'cancelled'
 
@@ -105,7 +111,11 @@ function InviteLinkSection({ tournament }: { tournament: Doc<'tournaments'> }) {
             ? 'Registration is closed. Existing links can still open the event page.'
             : tournament.inviteOnly
               ? 'This link lets anyone view the private event. Players still need a personal invitation email to register.'
-              : 'Anyone with the link (or its code) can view this event and register, even while the event is private. Regenerating or disabling it kills every previously shared link.'
+              : `Anyone with the link (or its code) can view this event and register, even while the event is private. ${
+                  tournament.seriesId
+                    ? 'It opens every session of the event. '
+                    : ''
+                }Regenerating or disabling it kills every previously shared link.`
         }
       />
       <div>
@@ -124,7 +134,7 @@ function InviteLinkSection({ tournament }: { tournament: Doc<'tournaments'> }) {
               }
               icon={<RefreshCw />}
               title="Regenerate the invite link?"
-              description="The current link stops working, along with every copy you've shared and every printed QR code. Players it already admitted keep their spots."
+              description={`The current link stops working${everySession}, along with every copy you've shared and every printed QR code. Players it already admitted keep their spots.`}
               actionLabel="Regenerate"
               failureMessage="Could not create an invite link."
               onConfirm={async () => {
@@ -144,7 +154,7 @@ function InviteLinkSection({ tournament }: { tournament: Doc<'tournaments'> }) {
               icon={<Link2Off />}
               destructive
               title="Disable the invite link?"
-              description="The link stops working, along with every copy you've shared and every printed QR code, but personal invitations keep working. Players it already admitted keep their spots."
+              description={`The link stops working${everySession}, along with every copy you've shared and every printed QR code, but personal invitations keep working. Players it already admitted keep their spots.`}
               actionLabel="Disable link"
               failureMessage="Could not disable the invite link."
               onConfirm={async () => {

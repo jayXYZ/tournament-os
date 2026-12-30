@@ -15,6 +15,7 @@ import {
   requireOrganizerAccess,
   requireTournament,
 } from "./tournaments";
+import { limitsAdmission } from "./series";
 import { project, storedDoc } from "./views";
 
 // Allowlist only configuration. In particular, a running clock, attendance
@@ -277,6 +278,7 @@ export async function cloneTournament(
     onDemand: tournament.onDemand !== undefined,
     repeats:
       tournament.onDemand &&
+      !limitsAdmission(tournament) &&
       tournament.seriesId &&
       (await ctx.db.get("eventSeries", tournament.seriesId))?.repeats,
     venue: tournament.venueId,

@@ -161,6 +161,7 @@ const session = {
   playerCapacity: 8,
   registeredCount: 3,
   entryFeeCents: 1500,
+  awaitingReview: false,
   canClaim: false,
 }
 const registration = {
@@ -189,7 +190,7 @@ const event = {
         }
       : null,
   badgeGate: null,
-  seriesCode: null,
+  series: null,
   joinAccess: { invited: false, canClaim: false },
 }
 const late = params.has('late')
@@ -293,6 +294,7 @@ const answers: Record<string, unknown> = {
     name: 'Friday Pod',
     publicCode: 'LOCAL',
     repeats: true,
+    newest: tournament,
   },
   'series:get': {
     name: 'Friday Pod',

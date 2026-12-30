@@ -56,6 +56,7 @@ const session = (
   playerCapacity: 8,
   registeredCount: 3,
   entryStatus: undefined,
+  awaitingReview: false,
   canClaim: false,
   ...change,
 })

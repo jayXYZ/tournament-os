@@ -15,6 +15,7 @@ const session: SeriesSession = {
   playerCapacity: 8,
   registeredCount: 3,
   entryStatus: undefined,
+  awaitingReview: false,
   canClaim: false,
 };
 
@@ -42,11 +43,26 @@ describe("describeSession", () => {
     ],
     [
       "has the viewer's application",
-      { entryStatus: "pending" },
+      { entryStatus: "pending", awaitingReview: true },
       1500,
       "mine",
       "Application sent",
     ],
+    [
+      "waits on the viewer's payment",
+      { entryStatus: "pending" },
+      1500,
+      "mine",
+      "Payment needed",
+    ],
+    [
+      "queues players once full",
+      { registeredCount: 8, automaticWaitlist: true },
+      1500,
+      "open",
+      "Waitlist open",
+    ],
+    ["is invite only", { inviteOnly: true }, 1500, "other", "Invitation only"],
     [
       "has a seat to claim",
       { canClaim: true, registeredCount: 8 },

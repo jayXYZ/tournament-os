@@ -217,7 +217,7 @@ type Scenario = {
   feePreview?: 'loaded' | 'loading'
   convention?: Convention | null
   badgeGate?: BadgeGate
-  seriesCode?: string
+  series?: Core.PlayerTournamentEvent['series']
   onDemand?: Doc<'tournaments'>['onDemand']
 }
 
@@ -263,7 +263,7 @@ function setScenario(scenario: Scenario) {
     registeredCount: capacity - (scenario.spotsLeft ?? 10),
     convention: scenario.convention ?? null,
     badgeGate: scenario.badgeGate ?? null,
-    seriesCode: scenario.seriesCode ?? null,
+    series: scenario.series ?? null,
     joinAccess: scenario.joinAccess ?? { invited: false, canClaim: false },
   }
   state.answers.viewer = scenario.viewer ?? 'ready'
@@ -394,14 +394,14 @@ async function click(label: string) {
   })
 }
 
-test('a session with others links to all of them, keeping its invite', () => {
+test('a session with others links to all of them', () => {
   const link = () =>
     Array.from(container.querySelectorAll('a')).find((a) =>
       a.textContent.includes('See all sessions'),
     )
   render({})
   expect(link()).toBeUndefined()
-  render({ seriesCode: 'PDS234' })
+  render({ series: { publicCode: 'PDS234' } })
   expect(link()?.getAttribute('href')).toContain('/series/')
 })
 

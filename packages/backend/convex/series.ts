@@ -3,9 +3,11 @@ import { v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { userError } from "./model/errors";
 import { requireDayAhead } from "./model/onDemand";
+import { requireTournamentFee } from "./model/payments";
 import {
+  limitsAdmission,
+  newestSession,
   requestNextSession,
-  requireRepeatable,
   seriesByPublicCode,
   splitSessionName,
 } from "./model/series";
@@ -15,6 +17,7 @@ import {
   viewSeries,
 } from "./model/seriesSessions";
 import { requireOrganizerAccess } from "./model/tournaments";
+import { managedTournament, project } from "./model/views";
 
 // The page a series link opens (CONTEXT.md "Series"). Unknown and hidden
 // series answer alike.
@@ -27,7 +30,8 @@ export const get = query({
   },
 });
 
-// The series an organizer's session belongs to.
+// The series an organizer's session belongs to. Whatever is shared for the
+// series follows its newest session, whichever one the organizer is looking at.
 export const forTournament = query({
   args: { tournamentId: v.id("tournaments") },
   returns: v.union(
@@ -36,6 +40,7 @@ export const forTournament = query({
       name: v.string(),
       publicCode: v.string(),
       repeats: v.boolean(),
+      newest: managedTournament,
     }),
   ),
   handler: async (ctx, { tournamentId }) => {
@@ -43,13 +48,14 @@ export const forTournament = query({
     const series =
       tournament.seriesId &&
       (await ctx.db.get("eventSeries", tournament.seriesId));
-    return series
-      ? {
-          name: splitSessionName(tournament.name).base,
-          publicCode: series.publicCode,
-          repeats: series.repeats,
-        }
-      : null;
+    if (!series) return null;
+    const newest = (await newestSession(ctx, series._id)) ?? tournament;
+    return {
+      name: splitSessionName(newest.name).base,
+      publicCode: series.publicCode,
+      repeats: series.repeats,
+      newest: project(managedTournament, newest),
+    };
   },
 });
 
@@ -58,13 +64,24 @@ export const setRepeats = mutation({
   returns: v.null(),
   handler: async (ctx, { tournamentId, repeats }) => {
     const { tournament } = await requireOrganizerAccess(ctx, tournamentId);
-    if (!tournament.seriesId)
-      throw userError("Only on-demand events can repeat.");
+    const { seriesId } = tournament;
+    if (!seriesId) throw userError("Only on-demand events can keep running.");
     if (repeats) {
-      requireRepeatable(tournament);
-      requireDayAhead(tournament.onDemand!);
+      // The next session copies this one, whichever the organizer is on.
+      const newest = (await newestSession(ctx, seriesId)) ?? tournament;
+      if (!newest.onDemand)
+        throw userError(
+          `${newest.name} isn't on demand, so there is nothing to keep running.`,
+        );
+      requireDayAhead(newest.onDemand);
+      if (limitsAdmission(newest))
+        throw userError(
+          `Turn off Invite only and Automatic waitlist for ${newest.name} first.`,
+        );
+      if (newest.entryFeeCents)
+        await requireTournamentFee(ctx, newest, newest.entryFeeCents);
     }
-    await ctx.db.patch("eventSeries", tournament.seriesId, {
+    await ctx.db.patch("eventSeries", seriesId, {
       repeats,
       updatedAt: Date.now(),
     });

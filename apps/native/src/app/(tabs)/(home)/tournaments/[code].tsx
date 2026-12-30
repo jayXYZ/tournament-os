@@ -192,7 +192,9 @@ function EventBody({
   if (access.state === "signedOut") {
     if (
       access.event.tournament.format === "registration only" ||
-      access.event.publication.decklists?.canView
+      access.event.publication.decklists?.canView ||
+      // Chosen from a series' list, which anyone can read before signing in.
+      access.event.tournament.lifecycle === "registration"
     ) {
       return (
         <JoinEventView

@@ -43,15 +43,15 @@ export function seriesSessions(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
     .order("desc");
 }
 
-// The code of a series with more than one session. Until then its page has
-// nothing a session's own page doesn't.
-export async function sharedSeriesCode(
+// The session a series takes its name, settings and day from. Its sharing and
+// admission settings are the ones a printed code has to match.
+export async function newestSession(
   ctx: QueryCtx,
-  seriesId: Id<"eventSeries"> | undefined,
+  seriesId: Id<"eventSeries">,
 ) {
-  if (!seriesId || (await seriesSessions(ctx, seriesId).take(2)).length < 2)
-    return null;
-  return (await ctx.db.get("eventSeries", seriesId))?.publicCode ?? null;
+  for await (const event of seriesSessions(ctx, seriesId))
+    if (event.pendingCleanup === undefined) return event;
+  return null;
 }
 
 // "Friday draft" is followed by "Friday draft #2", then "Friday draft #3".
@@ -62,17 +62,19 @@ export function splitSessionName(name: string) {
     : { base: name, number: 1 };
 }
 
-// Whether a player could take a seat in this on-demand session right now.
-export function takesPlayers(event: Tournament, now: number) {
+// Whether anyone could take a seat in this on-demand session right now.
+function takesPlayers(event: Tournament, now: number) {
   return (
     event.pendingCleanup === undefined &&
     event.onDemand !== undefined &&
+    !event.inviteOnly &&
     hasOpenSeat(event, event.confirmedRegistrationCount, now)
   );
 }
 
 // Several sessions can be registering at once: full ones that check-in still
-// holds, and one a cancellation reopened.
+// holds, and one a cancellation reopened. Newest first, so the one opened last
+// is always among them.
 const MAX_REGISTERING = 200;
 
 export async function openSession(
@@ -86,6 +88,7 @@ export async function openSession(
     .withIndex("by_seriesId_and_lifecycle", (q) =>
       q.eq("seriesId", seriesId).eq("lifecycle", "registration"),
     )
+    .order("desc")
     .take(MAX_REGISTERING);
   return (
     registering.find(
@@ -94,16 +97,12 @@ export async function openSession(
   );
 }
 
-// Latecomers go to the next session, so a repeating one can neither queue them
-// nor admit only people invited to it.
-export function requireRepeatable(
-  event: Pick<Tournament, "onDemand" | "inviteOnly" | "automaticWaitlist">,
+// Latecomers go to the next session, so one that repeats can neither queue
+// them nor admit only people invited to it.
+export function limitsAdmission(
+  event: Pick<Tournament, "inviteOnly" | "automaticWaitlist">,
 ) {
-  if (!event.onDemand) throw userError("Only on-demand events can repeat.");
-  if (event.inviteOnly || event.automaticWaitlist)
-    throw userError(
-      "An event that keeps running can't use personal invitations or an automatic waitlist. Turn off Keep running first.",
-    );
+  return !!event.inviteOnly || !!event.automaticWaitlist;
 }
 
 // Asks for the next session. It opens in its own transaction, so a failure
@@ -132,9 +131,13 @@ export async function stopRepeatingWithout(
     (await openSession(ctx, tournament.seriesId, tournament._id))
   )
     return;
-  const series = await ctx.db.get("eventSeries", tournament.seriesId);
+  await stopRepeating(ctx, tournament.seriesId);
+}
+
+async function stopRepeating(ctx: MutationCtx, seriesId: Id<"eventSeries">) {
+  const series = await ctx.db.get("eventSeries", seriesId);
   if (series?.repeats)
-    await ctx.db.patch("eventSeries", series._id, {
+    await ctx.db.patch("eventSeries", seriesId, {
       repeats: false,
       updatedAt: Date.now(),
     });
@@ -147,14 +150,24 @@ export async function editedSeries(
   before: Tournament,
   after: Tournament,
 ): Promise<Id<"eventSeries"> | undefined> {
+  const { seriesId: current } = before;
   if (!after.onDemand) {
-    if (before.onDemand) await stopRepeatingWithout(ctx, before);
-    return before.seriesId;
+    // A series follows its newest session, so it can't repeat a dated one.
+    if (current && (await newestSession(ctx, current))?._id === before._id)
+      await stopRepeating(ctx, current);
+    else if (before.onDemand) await stopRepeatingWithout(ctx, before);
+    return current;
   }
-  if (before.seriesId) {
-    const series = await ctx.db.get("eventSeries", before.seriesId);
-    if (series?.repeats) requireRepeatable(after);
-    return before.seriesId;
+  if (current) {
+    const series = await ctx.db.get("eventSeries", current);
+    if (series?.repeats && limitsAdmission(after) && !limitsAdmission(before))
+      throw userError(
+        "An event that keeps running can't use personal invitations or an automatic waitlist. Turn off Keep running first.",
+      );
+    // Moving a session to another day can leave this one with none open.
+    if (before.onDemand?.opensAt !== after.onDemand.opensAt)
+      await requestNextSession(ctx, before);
+    return current;
   }
   const seriesId = await createSeries(ctx, {
     organizationId: before.organizationId,

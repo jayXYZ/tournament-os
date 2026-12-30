@@ -34,7 +34,9 @@ export function CancelTournamentButton({
         tournament.format === 'registration only'
           ? 'Registration ends and downloads stop. The roster remains in your workspace. This cannot be undone.'
           : `The event ends immediately and no further rounds can be played. Registered players will see the event as cancelled. This cannot be undone.${
-              series?.repeats
+              series?.repeats &&
+              tournament.lifecycle !== 'in_progress' &&
+              !tournament.draftStarted
                 ? ' If no other session is open, Keep running turns off too.'
                 : ''
             }`

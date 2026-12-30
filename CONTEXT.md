@@ -576,12 +576,12 @@ shows, downloads, or prints (conventions have no join route or QR code). A
 printed poster uses the configured site for the event and shows the selected venue
 and start in the tournament's IANA time zone. A public or unlisted event's QR code encodes its Public Code; a private
 event's encodes its Invite Link. A session of a Series uses the Series' code
-or Invite Link instead, so one poster serves every session. An event gets
-one only while registration is open, or while its Series keeps running:
-before publication its code opens
+or Invite Link instead, following the newest session's settings, so one poster
+serves every session. An event gets
+one only while registration is open: before publication its code opens
 nothing, and once registration closes there is nothing left to join.
 Revoking one depends on which code it carries: going private revokes a
-public poster, and rotating or disabling the invite revokes a private one.
+public poster (for a Series, once no session is public or unlisted), and rotating or disabling the invite revokes a private one.
 
 **Entry Status**:
 A registration's admission state (pending, waitlisted, confirmed, cancelled,
@@ -889,10 +889,12 @@ While a Series **keeps running**, another session opens on the same day
 whenever the last one with room fills or starts, even if check-in still holds
 the full one. It copies the newest session and takes the next number (“Pod
 #2”). Players can enter more than one. It stops when the day ends. An
-organizer who turns it off, or who cancels or dates the only session with
-room, stops it until they turn it on again. A Series that keeps running can't
-use an automatic waitlist or Invite Only. It opens nothing for an archived
-organization or a finished convention.
+organizer who turns it off, cancels the only session with room, or gives the
+newest session a set start stops it until they turn it on again. Moving the
+newest session to another day moves the Series there. A Series that keeps
+running can't use an automatic waitlist or Invite Only. It opens nothing for
+an archived organization or a finished convention, or a paid session while
+the organization can't be paid.
 _Avoid_: run, recurring event, Child Event (a tournament at a convention)
 
 **Card Hold**:

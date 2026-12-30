@@ -495,6 +495,14 @@ export async function createTournament(
 ) {
   const { user } = await requireActiveMembership(ctx, args.organizationId);
   const now = Date.now();
+  // First, so the event's code is checked against its series' code too.
+  const seriesId = args.onDemand
+    ? await createSeries(ctx, {
+        organizationId: args.organizationId,
+        createdBy: user._id,
+        repeats: args.repeats ?? false,
+      })
+    : undefined;
   const publicCode = await mintUniquePublicCode(ctx, "tournaments");
   const venue = await venuePatch(ctx, args.organizationId, args);
   const startDate = validStartDate(args.startDate);
@@ -507,14 +515,7 @@ export async function createTournament(
     visibility: args.visibility ?? "public",
     lifecycle: "setup",
     ...(args.onDemand
-      ? {
-          ...onDemandStart(startDate, venue.timeZone),
-          seriesId: await createSeries(ctx, {
-            organizationId: args.organizationId,
-            createdBy: user._id,
-            repeats: args.repeats ?? false,
-          }),
-        }
+      ? { ...onDemandStart(startDate, venue.timeZone), seriesId }
       : { startDate }),
     playerCapacity: validCapacity(args.playerCapacity),
     format: args.format,
