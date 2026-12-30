@@ -4,10 +4,11 @@
 [ManaStream](https://github.com/jayXYZ/manastream) inside Paper Pairings. The
 owner settled the [decisions](#decisions) on 2026-12-29.
 
-I read Paper Pairings at `964c5969` and ManaStream at `cafa933`, which is the
-`melee-real-player-names` branch. I ran neither app for this proposal. File
-paths in the [last section](#what-i-would-change-from-the-original) refer to
-the ManaStream repository.
+I read Paper Pairings at `964c5969`, checked it again at `f3fa2b8c`, and read
+ManaStream at `cafa933`. I ran neither app for this proposal. File paths in the
+[last section](#what-i-would-change-from-the-original) refer to the ManaStream
+repository. Its `canvas-editor` and `dev-svg-renderer` branches exist only on the
+owner's computer.
 
 ## Recommendation
 
@@ -36,7 +37,7 @@ remains is a small live-game model, a desk and a set of renderers.
 | Concern    | Route inside `apps/web`                                                                                                                                                                             | `apps/broadcast`                                    |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
 | Page load  | [The root route](../../../apps/web/src/routes/__root.tsx) calls Clerk on navigation and wraps every page in auth, theme and safe-area providers. Its error pages print text, which would go on air. | A blank transparent page and one Convex connection. |
-| Size       | Entry JS is 1,133,127 of 1,200,000 bytes. All client code is 2,539,552 of 2,700,000 ([budgets](../../performance.md)). Broadcast fonts and layouts would use up the remaining room.                 | Its own, much smaller budget.                       |
+| Size       | Entry CSS is 193,247 of 195,000 bytes. All client code is 2,659,389 of 2,780,000 ([budgets](../../performance.md#budgets)). Broadcast fonts and layouts would use up the remaining room.            | Its own, much smaller budget.                       |
 | Styling    | Global CSS sets a body background and theme.                                                                                                                                                        | No global styles beyond a transparent body.         |
 | Releases   | Every web release also ships the overlays.                                                                                                                                                          | A producer can hold overlay releases during a show. |
 | Operations | Nothing new.                                                                                                                                                                                        | One more Vercel project, domain and CI job.         |
@@ -63,7 +64,7 @@ Clerk setup and copies of the organizer components.
 ```text
  apps/web (Clerk)            apps/native (Clerk)       apps/broadcast (no sign-in)
  ┌─────────────────────┐     ┌──────────────────┐      ┌────────────────────┐
- │ Broadcast desk      │     │ Life tracker,    │      │ /o/<output code>   │──▶ OBS
+ │ Broadcast desk      │     │ Life tracker,    │      │ /o/<kind>/<code>   │──▶ OBS
  │ matches, cards,     │     │ connected to a   │      │ read-only          │
  │ outputs, themes     │     │ Feature Table    │      │                    │
  └──────────┬──────────┘     └────────┬─────────┘      └─────────┬──────────┘
@@ -76,7 +77,9 @@ Clerk setup and copies of the organizer components.
       └──────────────────────────────────────────────────────────────┘
 ```
 
-### Terms to add to CONTEXT.md
+### Terms
+
+These are defined in [CONTEXT.md](../../../CONTEXT.md#broadcast).
 
 - **Broadcast.** An organization's stream setup. It holds outputs, feature
   tables and commentators, and points at one tournament at a time.
@@ -133,7 +136,7 @@ liveGames: {                                 // one per feature table
   featureTableId, assignmentRevision,
   gameNumber, startingLife,
   players: { registrationId, life, gamesWon }[],
-  tracker: null | { userId, sessionId, lastSequence },
+  tracker: null | { userId, sessionId, lastSequence },  // survives a new match
 }
 
 broadcastConnections: {                      // last contact from OBS or a tracker
@@ -156,33 +159,46 @@ Five choices matter here.
    rerun the overlay's own query.
 
 The app is pre-production, so this needs no migration. Event deletion and reset
-must clear assignments and live games for that tournament. The
-Broadcast and its outputs survive, which keeps OBS working. Organization
-cleanup and `maintenance:wipeAll` must cover every new table.
+must clear assignments and live games for that tournament. Deletion also clears
+`broadcasts.tournamentId`. Both need an index by tournament. The Broadcast and
+its outputs survive, which keeps OBS working. `maintenance:wipeAll` covers new
+tables by itself.
 
 ### Data we already have
 
-| Overlay needs             | Source in Paper Pairings                                                                                                        |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Round clock and extension | `tournaments.roundTimer`, `match.timeExtension` and [`useRoundTimer`](../../../packages/tournament-core/src/use-round-timer.ts) |
-| Names                     | The match's stored names through [`publicPlayerName`](../../../packages/backend/convex/model/publicResults.ts)                  |
-| Archetype                 | `deckName` on the registration                                                                                                  |
-| Record, rank, points      | `roundStandings` for the latest completed round                                                                                 |
-| Best-of and round name    | The phase and round                                                                                                             |
-| Bracket                   | `bracketSeat` on elimination matches, for any cut size                                                                          |
-| Decklists                 | `tournamentDecklists`                                                                                                           |
-| Card names for search     | The compressed card catalog already cached by the web app                                                                       |
+| Overlay needs             | Source in Paper Pairings                                                                                                                              |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Round clock and extension | `tournaments.roundTimer`, `match.timeExtension` and [`useRoundTimer`](../../../packages/tournament-core/src/use-round-timer.ts). See the limits below |
+| Names                     | The match's stored names through [`publicPlayerName`](../../../packages/backend/convex/model/publicResults.ts)                                        |
+| Archetype                 | `deckName` on the registration, unless outdated                                                                                                       |
+| Record, rank, points      | `roundStandings` for the latest completed round                                                                                                       |
+| Best-of and round name    | The phase and round                                                                                                                                   |
+| Bracket                   | `bracketSeat` on elimination matches, for any cut size                                                                                                |
+| Decklists                 | `tournamentDecklists`, unless outdated                                                                                                                |
+| Card names for search     | The compressed card catalog already cached by the web app                                                                                             |
 
 Card images, type lines and mana values are missing. [Phase 4](#phase-4-cards-and-decks)
 adds them.
+
+Two of these sources can describe something other than the match on camera.
+
+- **The clock.** A tournament has one clock, which moves on to the next round or
+  to Deck Building. A match overlay shows it only while `roundTimer.roundId` is
+  its own round, and adds the extension only while the match is unfinished. The
+  separate timer output follows the tournament, so it also shows Deck Building,
+  with that label.
+- **Decks after a later draft.** Lists are collected once, before play.
+  [`listsOutdated`](../../../packages/backend/convex/model/draft.ts) says when
+  players have since drafted new decks. Overlays then leave the archetype and
+  list empty, and the desk says why. The producer can type an archetype.
 
 ## Behavior
 
 ### Output queries
 
-Write one public query per output kind. Each takes the output code and returns
-only what that kind draws. For example, the match query returns this and
-nothing else:
+Write one public query per output kind. The kind is in the URL, so the page
+knows which one to call. Each takes the output code and returns only what that
+kind draws. For example, the match query returns this and nothing else:
 
 ```ts
 {
@@ -194,11 +210,12 @@ nothing else:
 ```
 
 It returns no document IDs or account data. The deck query returns the list it
-is showing. An unknown
-or replaced code returns `null` after one index read. Every read has a fixed
-bound, because the [rate limiter](../../../packages/backend/convex/rateLimits.ts)
-cannot meter queries. Standings needs a new reader for one page of ranks. The
-existing standings readers load the whole field.
+is showing. An unknown or replaced code returns `null` after one index read. So
+does a code of another kind, or one whose organization is archived. Every read
+has a fixed bound, because the
+[rate limiter](../../../packages/backend/convex/rateLimits.ts) cannot meter
+queries. Standings needs a new reader for one page of ranks. The existing
+standings readers load the whole field.
 
 ### What may go on air
 
@@ -215,15 +232,16 @@ publication settings. There is no on-air switch and no approval step.
   display name.
 
 This applies to broadcast outputs only. The event page, Player View and the
-public results functions keep their current release rules. CONTEXT.md needs a
-sentence recording the exception.
+public results functions keep their current release rules.
 
 ### Changing matches
 
 The desk lists the current round's two-player matches, including a round staff
 are still holding. A producer assigns one to a Feature Table, checks which player is on which side and
 confirms. Assigning resets the Live Game and raises `assignmentRevision`.
-Pointing the Broadcast at another tournament clears every assignment.
+Pointing the Broadcast at another tournament clears every assignment. The
+tournament must belong to the same organization and have rounds, so
+registration-only events are not offered.
 
 When the next round is paired, the old match stays on air until the producer
 replaces it. The desk shows a prompt. Automatic switching would change the
@@ -232,8 +250,8 @@ picture during a post-match interview.
 A rewind [deletes the matches in the removed round](../../../packages/backend/convex/model/progression.ts).
 If an assigned match disappears or its players change, the overlay keeps its
 frame and event name, blanks both nameplates, and the desk shows an alert. It
-never shows an error or a stale pairing. If a rewind reopens the earlier round,
-its match can be assigned again.
+never shows an error or, while connected, a stale pairing. If a rewind reopens
+the earlier round, its match can be assigned again.
 
 ### Life totals from the native app
 
@@ -265,13 +283,18 @@ changeLife({
 });
 ```
 
-- The server ignores a sequence it has already applied, so retries are safe.
-- It refuses a change for an earlier match or game, so a delayed tap cannot
-  alter a fresh game.
+- The device sends one request at a time, in order, and groups taps made while it
+  waits. The server applies only the next sequence. It answers a repeat without
+  applying it and refuses a gap, so the device resends from the right place.
+- The connection and its sequence carry on through a new match, a new game and an
+  app restart. The unsent changes and the sequence are saved together.
+- The server drops a change for an earlier match or game and moves past its
+  sequence. A delayed tap cannot alter a fresh game or block later taps.
 - Unsent changes stay on the device through a restart or dropped connection.
 - The desk can correct life and games. The correction reaches the tracker and
   appears in its history as a correction.
 - One device controls a table. Connecting another takes over, after a warning.
+  The server then refuses changes from the first.
 - **Reset** asks who won the game, or whether it was drawn. The request names
   the game number, so a double tap records one win.
 
@@ -301,21 +324,31 @@ so.
 - On a dropped connection it keeps the last picture. The timer continues from
   its stored deadline.
 - It survives a refresh with no internet. A service worker saves the page, and
-  the browser saves the last data for each output. Data older than ten minutes
-  stays hidden, so an earlier match cannot reappear. The [OBS trial](../../obs-trial.md)
+  the browser saves the last data under each output code. The [OBS trial](../../obs-trial.md)
   showed why. Without this, a source refreshed offline goes blank and can stay
-  blank after the network returns.
+  blank after the network returns. With it, an offline refresh was blank for about
+  a second and a half.
+- Saved data stays hidden once the page has been offline for ten minutes. The
+  page renews the saved time while it is connected, because an unchanged overlay
+  receives nothing new. When the server sends `null` or clears a match, the saved
+  copy goes too.
+- An offline page cannot hear about a new match, a rewind or a replaced code. It
+  keeps its last picture until it reconnects. A producer can hide the source in
+  OBS.
 - The clock is calculated from the deadline on every tick. OBS slows timers in
   hidden sources, so counting ticks would drift.
-- Each page reports that it is connected, at most once a minute. The desk shows
-  this per output without any OBS integration.
+- Each page reports that it is connected, at most once a minute. The server
+  ignores extra reports for the same output, because these calls have no signed-in
+  user to limit. The desk compares the saved time with its own clock and shows the
+  state per output, without any OBS integration.
 - Fonts, logos and textures come from the app or Convex storage. Text waits for
   its font before appearing.
 - Camera areas are transparent. `?guides=1` draws their outlines and pixel
   positions for setup.
 - A new card image or deck loads fully before it replaces the old one.
 - A failed renderer clears itself and reports to Sentry. It must not leave an
-  error message on stream.
+  error message on stream. Output codes are removed from reports first, as
+  [invite codes](../../../apps/web/src/lib/redact-invite-codes.ts) are.
 - OBS animates between scenes. Overlays animate only their own changes, such as
   a life total or a new card.
 - The page uses [`obsSourceActiveChanged`](https://github.com/obsproject/obs-browser#available-events)
@@ -326,7 +359,10 @@ so.
 Only active members of the organization. Owners, Admins and Staff can all run
 the desk and connect a tracker. Put this in one `canRunBroadcast(role)` check
 beside the [other role checks](../../../packages/shared/src/organizer-utils.ts),
-so tightening it later is one edit.
+so tightening it later is one edit. Every desk and tracker call starts with
+[`requireActiveMembership`](../../../packages/backend/convex/model/access.ts),
+which also refuses an archived organization. It then checks that the tournament,
+match, output and Feature Table all belong to that Broadcast's organization.
 
 [Visiting Coverage](../../event-staff.md) is an existing role for a helper
 outside the organization who is assigned to one event. It stays read-only and
@@ -407,10 +443,12 @@ disconnected network without showing text or a background.
 
 1. Add the tables, access rules and tests.
 2. Create `apps/broadcast` with the match and timer outputs in Braun Dark.
-3. Add a **Broadcast** page at `/admin/tournaments/$tournamentId/broadcast`.
-   It covers setup, output URLs, match assignment, side swap, life, games and
-   display names. Support two Feature Tables from the start, because larger
-   shows film two matches at once.
+3. Add the desk in two places. `/admin/broadcasts` lists the organization's
+   Broadcasts and covers setup, output URLs and which tournament each one
+   follows. `/admin/tournaments/$tournamentId/broadcast` runs the Broadcasts
+   following that event, with match assignment, side swap, life, games and
+   display names. Support two Feature Tables from the start, because larger shows
+   film two matches at once.
 4. Add the Vercel project, subdomain, CI job and size budget.
 
 **Done when** a producer can run three rounds of a test event from the desk,
@@ -460,8 +498,8 @@ final.
 
 Follow [Scryfall's image rules](https://scryfall.com/docs/api/images). Show the
 whole card, including the artist and copyright line, without stretching,
-recoloring or adding a logo. Requests from the server need a generic
-`User-Agent`.
+recoloring or adding a logo. Send the same `User-Agent` as the
+[catalog refresh](../../../packages/backend/convex/catalogRefresh.ts).
 
 **Done when** a double-faced card, a split card and an 80-card deck with a
 companion render correctly with Scryfall's API blocked.
@@ -470,7 +508,8 @@ companion render correctly with Scryfall's API blocked.
 
 1. Add themes and uploads for logos, sponsor images and fonts. Store files the
    way [organization images](../../../packages/shared/src/organization-profile-image.ts)
-   do, with the same type and size checks.
+   do. Fonts need their own type and size checks, because those accept images
+   only.
 2. Add image templates for the match overlay. Put the renderer in a small shared
    package so the editor and OBS draw identically.
 3. Extend templates to commentary, timer and card overlays.
@@ -499,15 +538,15 @@ fields are a public contract. Adding one is safe. Removing one needs notice.
 
 ## Testing
 
-| Risk                        | Check                                                                                                                                                                                                                                          |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Data from the wrong place   | Convex specs that a code reads only its own output, that replaced codes stop working and that email-shaped names are withheld. Compare the exact returned object. Confirm that public results still hide held rounds and unreleased standings. |
-| Wrong life or games         | Specs for repeated, reordered and late changes, desk corrections during taps, takeover by another device, side swap, game end and reassignment.                                                                                                |
-| Lost personal life game     | Native tests that connect, restart the app and disconnect without changing the personal game or its history.                                                                                                                                   |
-| Event changes during a show | Specs for rewind, drops, disqualification, reset, deletion and completion while a match is assigned.                                                                                                                                           |
-| Wrong operator              | Specs for each role, another organization, a former member, and visiting Coverage.                                                                                                                                                             |
-| Visual breakage             | Playwright screenshots at 1920×1080 from fixed data: long and non-Latin names, missing deck, three-digit life, overtime, best of five, full deck. Check that camera areas have zero alpha.                                                     |
-| Slow or heavy pages         | A bundle budget in CI and a two-hour soak in OBS with every output open.                                                                                                                                                                       |
+| Risk                        | Check                                                                                                                                                                                                                                                                                     |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Data from the wrong place   | Convex specs that a code reads only its own output, that replaced codes, other kinds and archived organizations return nothing, and that email-shaped names are withheld. Compare the exact returned object. Confirm that public results still hide held rounds and unreleased standings. |
+| Wrong life or games         | Specs for repeated, reordered and late changes, desk corrections during taps, takeover by another device, side swap, game end and reassignment.                                                                                                                                           |
+| Lost personal life game     | Native tests that connect, restart the app and disconnect without changing the personal game or its history.                                                                                                                                                                              |
+| Event changes during a show | Specs for rewind, drops, disqualification, reset, deletion and completion while a match is assigned. Include a second draft and its Deck Building clock.                                                                                                                                  |
+| Wrong operator              | Specs for each role, another organization, a former member, and visiting Coverage. Assign another organization's tournament or match and expect a refusal.                                                                                                                                |
+| Visual breakage             | Playwright screenshots at 1920×1080 from fixed data: long and non-Latin names, missing deck, three-digit life, overtime, best of five, full deck. Check that camera areas have zero alpha.                                                                                                |
+| Slow or heavy pages         | A bundle budget in CI and a two-hour soak in OBS with every output open.                                                                                                                                                                                                                  |
 
 Seed backend specs through `specHelpers.ts`. Public functions need return
 validators for the existing contract test. Record the OBS rehearsal in

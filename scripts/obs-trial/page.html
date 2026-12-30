@@ -27,6 +27,13 @@
   #right {
     right: 0;
   }
+  /* A new color on every load, so a screenshot shows which load drew it. */
+  #load {
+    position: absolute;
+    bottom: 0;
+    width: 40px;
+    height: 40px;
+  }
   [hidden] {
     display: none;
   }
@@ -34,12 +41,15 @@
 <div id="overlay" hidden>
   <div class="panel" id="left"></div>
   <div class="panel" id="right"></div>
+  <div id="load"></div>
 </div>
 <script>
   const $ = (id) => document.getElementById(id);
   const boot = Math.random().toString(36).slice(2);
   let state;
   let ticks = 0;
+  const channel = () => 60 + Math.floor(Math.random() * 190);
+  $("load").style.background = `rgb(${channel()}, ${channel()}, ${channel()})`;
 
   function log(type, detail) {
     const body = JSON.stringify({ boot, type, detail, at: Date.now() });

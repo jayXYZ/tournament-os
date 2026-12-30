@@ -795,7 +795,8 @@ entry keeps following the account after completion or cancellation. The event
 page’s matches keep the name as it stood when the round was paired.
 _Avoid_: spectator view, live results
 
-These rules do not apply to a [Broadcast](#broadcast), which shows live data.
+A [Broadcast](#broadcast) shows live data and ignores these release rules. It
+still withholds email-shaped names.
 
 **Standings CSV**:
 Organization members can download a scorekeeper’s prize sheet for a

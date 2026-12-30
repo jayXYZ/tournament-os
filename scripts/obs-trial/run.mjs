@@ -1,7 +1,7 @@
 // Drives a real OBS against page.html and reports what a browser source does.
 // OBS gets a throwaway settings folder, so it never sees your scenes or stream
-// keys. An OBS window opens and closes three times. Takes about two
-// minutes.
+// keys. An OBS window opens and closes three times. Takes about two and a half
+// minutes, most of it spent waiting with the network down.
 // macOS only. Usage: node scripts/obs-trial/run.mjs [screenshot folder]
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -18,22 +18,30 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const require = createRequire(
+const { PNG } = createRequire(import.meta.url)("pngjs");
+const web = createRequire(
   new URL("../../apps/web/package.json", import.meta.url),
 );
-const { PNG } = require("pngjs");
 
 const app = process.env.OBS_APP ?? "/Applications/OBS.app";
 const shots =
   process.argv[2] ?? mkdtempSync(join(tmpdir(), "obs-trial-shots-"));
 mkdirSync(shots, { recursive: true });
 const home = mkdtempSync(join(tmpdir(), "obs-trial-home-"));
-const pagePort = 49911;
-const obsPort = 49912;
+// Free ports, so the script never meets another program or another OBS.
+async function freePort() {
+  const probe = createServer();
+  await new Promise((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const { port } = probe.address();
+  await new Promise((resolve) => probe.close(resolve));
+  return port;
+}
+const pagePort = await freePort();
+const obsPort = await freePort();
 const origin = `http://127.0.0.1:${pagePort}`;
 const password = randomBytes(16).toString("hex");
-// How long the network stays down in the refresh checks.
-const outage = 1000 * Number(process.env.OUTAGE_SECONDS ?? 4);
+// OBS ignores arguments it does not know. This one marks the copy we started.
+const marker = `--obs-trial-${randomBytes(8).toString("hex")}`;
 const results = [];
 function check(name, ok, detail = "") {
   results.push(ok);
@@ -53,7 +61,9 @@ const files = {
   "/font.woff2": [
     "font/woff2",
     readFileSync(
-      require.resolve("@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"),
+      web.resolve(
+        "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2",
+      ),
     ),
   ],
   "/worker.js": [
@@ -175,6 +185,7 @@ async function connect() {
       ws.onmessage = ({ data }) => {
         const { op, d } = JSON.parse(data);
         if (op === 0) {
+          if (!d.authentication) return resolve(false);
           const { salt, challenge } = d.authentication;
           const authentication = sha(sha(password + salt) + challenge);
           ws.send(
@@ -210,6 +221,7 @@ function call(requestType, requestData = {}) {
   });
 }
 async function start() {
+  if (cleaning) throw new Error("Interrupted");
   // Launch through macOS, as a double-click would. "-W" keeps this process
   // alive until OBS quits.
   obs = spawn(
@@ -218,7 +230,7 @@ async function start() {
       ...["-n", "-W", "-a", app],
       ...["--env", `CFFIXED_USER_HOME=${home}`],
       ...["--args", "--multi", "--disable-updater"],
-      "--disable-missing-files-check",
+      ...["--disable-missing-files-check", marker],
     ],
     { stdio: "ignore" },
   );
@@ -228,24 +240,46 @@ async function start() {
     throw new Error("OBS opened your own scenes. Stopping.");
   await sleep(1500);
 }
-// Only the trial copy listens on obsPort.
+// Only processes carrying this run's marker: OBS and the "open" waiting on it.
 function signal(name) {
-  const { stdout } = spawnSync(
-    "lsof",
-    ["-t", "-a", "-c", "OBS", `-iTCP:${obsPort}`, "-sTCP:LISTEN"],
-    { encoding: "utf8" },
-  );
-  for (const pid of stdout.split("\n").filter(Boolean))
-    process.kill(Number(pid), name);
+  const { stdout } = spawnSync("pgrep", ["-f", "--", marker], {
+    encoding: "utf8",
+  });
+  const pids = stdout.split("\n").filter(Boolean).map(Number);
+  for (const pid of pids)
+    try {
+      process.kill(pid, name);
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  return pids.length;
 }
 async function stop() {
-  const exited = new Promise((resolve) => obs.once("exit", resolve));
-  socket.close();
-  signal("SIGTERM");
-  const timer = setTimeout(() => signal("SIGKILL"), 10_000);
-  await exited;
-  clearTimeout(timer);
+  socket?.close();
+  // macOS may still be opening OBS, so wait until it has been gone for a second.
+  let gone = 0;
+  for (let attempt = 0; gone < 3; attempt++) {
+    if (attempt === 40) throw new Error("OBS would not quit");
+    gone = signal(attempt < 20 ? "SIGTERM" : "SIGKILL") ? 0 : gone + 1;
+    await sleep(500);
+  }
 }
+let cleaning;
+const cleanUp = () =>
+  (cleaning ??= (async () => {
+    try {
+      if (obs) await stop();
+    } finally {
+      server?.closeAllConnections();
+      server?.close();
+      rmSync(home, { recursive: true, force: true });
+    }
+  })());
+for (const [name, code] of [
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+])
+  process.once(name, () => cleanUp().finally(() => process.exit(code)));
 async function shot(sourceName, file) {
   const { imageData } = await call("GetSourceScreenshot", {
     sourceName,
@@ -288,6 +322,9 @@ const configure = (inputSettings) =>
 const near = (pixel, expected) =>
   expected.every((value, i) => Math.abs(pixel[i] - value) <= 2);
 const panel = [28, 27, 25, 255];
+const drawn = (image) =>
+  near(image.pixel(100, 900), panel) && near(image.pixel(960, 540), clear);
+const load = (image) => image.pixel(20, 1060).join();
 const clear = [0, 0, 0, 0];
 
 try {
@@ -322,15 +359,15 @@ try {
     inputSettings: { url: `${origin}/page`, width: 1920, height: 1080 },
   });
   const boot = await logged("boot", 0);
-  note("page", JSON.stringify(boot?.detail));
+  check("loads while its scene is not live", !!boot);
   if (!boot) throw new Error("The page never loaded");
+  note("page", JSON.stringify(boot.detail));
   await sleep(1000);
   check(
     "transparent before data arrives",
     (await shot("Overlay", "1-before-data")).painted() === 0,
   );
-  check("loads while its scene is not live", !!boot);
-  check("bundled font loads", boot?.detail.font === true);
+  check("bundled font loads", boot.detail.font === true);
 
   publish({ life: 20, endsAt: Date.now() + 50 * 60_000 });
   await scene("Match");
@@ -351,7 +388,7 @@ try {
   await sleep(2500);
   const before = (await logged("ticks", logs.length, 5000))?.detail;
   await sleep(6000);
-  const after = logs.findLast((log) => log.type === "ticks").detail;
+  const after = logs.findLast((log) => log.type === "ticks")?.detail;
   note(
     "timer ticks while hidden",
     `${after - before} in about 6 s, 12 expected`,
@@ -389,45 +426,70 @@ try {
   since = logs.length;
   state = { ...state, life: 13 };
   await online();
-  await logged("connected", since);
+  const reconnected = await logged("connected", since);
   await sleep(1000);
   const recovered = await shot("Overlay", "6-network-back");
-  check("shows new data after reconnecting", !recovered.same(steady, 0, 420));
+  check(
+    "shows new data after reconnecting",
+    !!reconnected &&
+      drawn(recovered) &&
+      load(recovered) === load(steady) &&
+      !recovered.same(steady, 0, 420),
+  );
 
-  for (const [name, url] of [
-    ["plain page", `${origin}/page`],
-    ["cached page", `${origin}/page?cached`],
+  for (const [id, seconds] of [
+    ["plain", 8],
+    ["plain", 16],
+    ["cached", 16],
   ]) {
-    const id = name.split(" ")[0];
+    const cached = id === "cached";
+    const file = `7-${id}-${seconds}s`;
     since = logs.length;
-    await configure({ url });
-    await logged(id === "cached" ? "cached" : "connected", since);
+    await configure({ url: `${origin}/page?${cached ? "cached" : seconds}` });
+    const ready = await logged(cached ? "cached" : "connected", since);
     await sleep(1500);
+    const loaded = await shot("Overlay", `${file}-loaded`);
     await offline();
+    const down = Date.now();
     await refresh();
-    await sleep(4000);
-    const down = await shot("Overlay", `7-${id}-refreshed-offline`);
-    const painted = `${(down.painted() * 100).toFixed(1)}% of the canvas painted`;
-    if (id === "cached")
+    let blank = 0;
+    let samples = 0;
+    let offlineShot;
+    for (; Date.now() - down < 6000; await sleep(100)) {
+      offlineShot = await shot("Overlay", `${file}-refreshed-offline`);
+      samples++;
+      if (offlineShot.painted() === 0) blank++;
+    }
+    const seen = `blank in ${blank} of ${samples} screenshots over 6 s`;
+    if (cached)
       check(
         "a saved copy survives a refresh while offline",
-        near(down.pixel(100, 900), panel) && near(down.pixel(960, 540), clear),
-        painted,
+        !!ready && drawn(offlineShot) && load(offlineShot) !== load(loaded),
+        seen,
       );
-    else note("plain page, refreshed offline", painted);
+    else note(`plain page, refreshed offline`, seen);
     // Chromium retries a failed page less often as time passes.
-    await sleep(outage);
+    await sleep(Math.max(0, down + seconds * 1000 - Date.now()));
     since = logs.length;
+    state = { ...state, life: state.life - 1 };
     const returned = Date.now();
     await online();
     const back = await logged("connected", since, 20_000);
-    note(
-      `${name}, after the network returns`,
-      back
-        ? `connected after ${((back.at - returned) / 1000).toFixed(1)} s`
-        : "still not connected after 20 s",
-    );
     await sleep(1000);
+    const backShot = await shot("Overlay", `${file}-network-back`);
+    const detail = back
+      ? `connected after ${((back.at - returned) / 1000).toFixed(1)} s`
+      : "still not connected after 20 s";
+    if (cached)
+      check(
+        "a saved copy shows new data once the network returns",
+        !!back &&
+          drawn(backShot) &&
+          load(backShot) === load(offlineShot) &&
+          !backShot.same(offlineShot, 0, 420),
+        detail,
+      );
+    else note(`plain page, network back after ${seconds} s`, detail);
   }
 
   for (const [setting, label] of [
@@ -473,10 +535,7 @@ try {
   );
   await stop();
 } finally {
-  if (obs?.exitCode === null) signal("SIGKILL");
-  server?.closeAllConnections();
-  server?.close();
-  rmSync(home, { recursive: true, force: true });
+  await cleanUp();
 }
 console.log(`Screenshots: ${shots}`);
 process.exitCode = results.every(Boolean) ? 0 : 1;
