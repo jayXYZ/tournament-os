@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   connection: vi.fn(),
   notificationCode: vi.fn(),
   joinCode: vi.fn(),
+  series: vi.fn(),
+  push: vi.fn(),
   syncDevice: vi.fn(),
   viewer: vi.fn(),
   write: vi.fn(),
@@ -40,7 +42,11 @@ vi.mock("@/lib/notification-device", () => ({
 }));
 vi.mock("expo-router", () => ({
   useIsFocused: () => true,
-  useRouter: () => ({ dismissTo: mocks.dismissTo, replace: mocks.open }),
+  useRouter: () => ({
+    dismissTo: mocks.dismissTo,
+    replace: mocks.open,
+    push: mocks.push,
+  }),
   useNavigation: () => ({
     getState: () => undefined,
     setOptions: mocks.setOptions,
@@ -82,6 +88,7 @@ vi.mock("@paper-pairings/core", async (original) => ({
   useViewerAuthGate: () => "ready",
   usePlayerTournamentAccess: mocks.access,
   useJoinCode: mocks.joinCode,
+  useSeriesPage: mocks.series,
   useLivePlayerWrite: () => mocks.write,
   useMyEntryOrder: () => null,
   useFeePreview: () => null,
@@ -108,6 +115,7 @@ const event: PlayerTournamentEvent = {
   organizerReviewed: true,
   suspended: false,
   convention: null,
+  series: null,
   badgeGate: null,
 };
 let root: Root;
@@ -234,6 +242,78 @@ test("event notification edits survive a gap and refusal but end at loss of acce
   mocks.access.mockReturnValue(seat);
   show();
   expect(toggle().checked).toBe(true);
+});
+
+test("a series code lists its sessions and opens the one chosen", () => {
+  mocks.joinCode.mockReturnValue({
+    state: "series",
+    seriesCode: "PDS234",
+    inviteCode: "ABCDEFGHJK",
+  });
+  const session = {
+    _id: "one",
+    name: "Pod",
+    publicCode: "AAA234",
+    format: "draft",
+    lifecycle: "in_progress",
+    startDate: 1,
+    timeZone: "UTC",
+    playerCapacity: 8,
+    registeredCount: 8,
+    canClaim: false,
+    entryStatus: "confirmed",
+  };
+  const page = {
+    name: "Pod",
+    publicCode: "PDS234",
+    organizationName: "Shop",
+    organizerReviewed: true,
+    suspended: false,
+    sessions: [
+      {
+        ...session,
+        _id: "two",
+        name: "Pod #2",
+        publicCode: "BBB234",
+        lifecycle: "registration",
+        registeredCount: 3,
+        entryStatus: undefined,
+      },
+      session,
+    ],
+  };
+  mocks.series.mockReturnValue({ state: "ready", page });
+  const show = () => act(() => root.render(<JoinScreen />));
+  show();
+  expect(document.body.textContent).toMatch(
+    /Your sessions.*You’re registered.*Open now.*Pod #2.*3 of 8 players/,
+  );
+  const next = [
+    ...document.querySelectorAll<HTMLElement>("[role=button]"),
+  ].find((el) => el.textContent?.startsWith("Pod #2"))!;
+  act(() => next.click());
+  expect(mocks.push).toHaveBeenCalledWith({
+    pathname: "/tournaments/[code]",
+    params: { code: "BBB234", invite: "ABCDEFGHJK" },
+  });
+  mocks.series.mockReturnValue({
+    state: "ready",
+    page: {
+      ...page,
+      organizationName: null,
+      organizerReviewed: false,
+      suspended: true,
+      sessions: [session],
+    },
+  });
+  show();
+  expect(document.body.textContent).toMatch(
+    /PodUnreviewed organizerYour sessions.*Suspended.*This event is suspended/,
+  );
+  mocks.series.mockReturnValue({ state: "ready", page });
+  network(false);
+  show();
+  expect(document.body.textContent).not.toContain("Pod #2");
 });
 
 test("failed join reads recover on retry or a new code without registering", () => {

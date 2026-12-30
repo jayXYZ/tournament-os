@@ -312,7 +312,7 @@ test("full, badge-gated and rejected entries keep the usual decisions", async ()
   await expect(register()).rejects.toThrow(/declined/i);
 });
 
-test("the private preview updates as badge rules, a badge and pass benefits change", async () => {
+test("the private preview updates as badge rules and a badge change", async () => {
   const { t, owner, player, tournamentId, organizationId, send } =
     await fixture();
   const { reference } = await send();
@@ -357,13 +357,6 @@ test("the private preview updates as badge rules, a badge and pass benefits chan
   const admitted = await state();
   expect(admitted).not.toEqual(gated);
   expect((await preview())?.event.badgeGate).toBeNull();
-  await rawSeed(t, "Include the event in the pass", (ctx) =>
-    ctx.db.patch("conventionTicketTypes", pass._id, {
-      includedTournamentIds: [tournamentId],
-    }),
-  );
-  expect(await state()).not.toEqual(admitted);
-  expect((await preview())?.event.convention?.myBadgeCompsThisEvent).toBe(true);
 });
 
 test("a pre-existing Guest seat is claimed, never duplicated", async () => {
@@ -992,7 +985,7 @@ test("paid personal template includes approval and fee requirements without pric
   );
   for (const body of [request.html, request.text]) {
     expect(body).toContain("Organizer approval is required.");
-    expect(body).toContain("An entry fee applies");
+    expect(body).toContain("An entry fee applies.");
     expect(body).toContain(new Date(invitation.expiresAt).toUTCString());
     expect(body).toContain(origin + "/invitation#" + reference);
     expect(body).not.toContain("$25");

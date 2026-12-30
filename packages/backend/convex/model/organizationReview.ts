@@ -170,13 +170,20 @@ export function publishRefusal(
     : "Your organization is awaiting review. Set this event to private to publish it now, or wait for approval.";
 }
 
-export async function requirePublishable(
+export async function publishRefusalFor(
   ctx: QueryCtx,
   event: { organizationId: Id<"organizations">; visibility: Visibility },
 ) {
   const organization = await ctx.db.get("organizations", event.organizationId);
   if (!organization) throw new Error("Organization not found");
-  const refusal = publishRefusal(organization, event.visibility);
+  return publishRefusal(organization, event.visibility);
+}
+
+export async function requirePublishable(
+  ctx: QueryCtx,
+  event: { organizationId: Id<"organizations">; visibility: Visibility },
+) {
+  const refusal = await publishRefusalFor(ctx, event);
   if (refusal) throw userError(refusal);
 }
 

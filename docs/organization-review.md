@@ -11,6 +11,7 @@ impersonation and offensive names off public pages without blocking setup.
 | Drafts and test events             | Yes        | Yes      | Yes      |
 | Publish a private event            | Yes        | Yes      | No       |
 | Publish a public or unlisted event | No         | Yes      | No       |
+| Open the next session of a series  | If private | Yes      | No       |
 | Staff and player invitations       | No         | Yes      | No       |
 | Start Stripe onboarding            | No         | Yes      | No       |
 
@@ -26,6 +27,8 @@ impersonation and offensive names off public pages without blocking setup.
   the email show the last rejection.
 - Renaming an approved organization keeps the approved name in place until the
   new one is approved. Saving the approved name again withdraws the request.
+- A series that keeps running opens nothing after a rejection. Once a new name
+  is approved, turning **Keep running** off and on opens the next session.
 - A test event created with automatic start needs what publishing needs. It is
   private if created before approval and stays private. One created after
   approval is unlisted.
@@ -90,9 +93,14 @@ Run `organizationReviews:suspend`. Every member sees the `reason`.
 - Its events leave public listings within seconds. Their pages, join codes and
   invite links stop working for everyone who has not entered.
 - Nobody can enter, buy a badge or start a checkout. A payment already under
-  way is refunded when it arrives. Automatic waitlists stop moving. An
-  unpaid waitlist offer still lapses after 24 hours, and that player must join
-  the waitlist again.
+  way is refunded when it arrives, or its card hold is released. Automatic
+  waitlists stop moving. An unpaid waitlist offer still lapses, and that player
+  must join the waitlist again.
+- On-demand events don't start and a series opens no more sessions, so no held
+  card is charged. An event that hasn't filled is still cancelled when its day
+  ends, which releases its card holds. A full one keeps them until its players
+  withdraw or their banks drop the hold. An event that started before the
+  suspension still charges its cards, but the money can't be paid out.
 - Players who entered still see the event, marked **Suspended** without the
   organizer's name. They can withdraw. The event's normal refund deadline
   applies.
@@ -104,7 +112,8 @@ decklists, and pairing alerts and reminders stop. To refund everyone, reinstate 
 organization and have an Owner cancel its events.
 
 `organizationReviews:reinstate` takes `organizationId` and `reviewer` and
-lifts all of this. An Owner or Admin must retry any blocked payout and resend
+lifts all of this. On the same day, a full on-demand event starts and a series
+that keeps running opens its next session. An Owner or Admin must retry any blocked payout and resend
 any invitation email that was still waiting to go out. Alerts and reminders
 missed during the suspension are not sent later. Both decisions are kept in the
 `organizationReviews` table. Suspending again replaces the reason.

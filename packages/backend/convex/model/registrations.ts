@@ -1,3 +1,4 @@
+import { requestOnDemandClose, requestOnDemandStart } from "./onDemand";
 import type {
   IndexRangeBuilder,
   OrderedQuery,
@@ -478,19 +479,6 @@ export function registrationWaitlistEffect(
     : null;
 }
 
-// Converting an existing offer to a badge-covered seat consumes no
-// additional place. Approval rechecks its order, deadline and generation.
-export function holdsPaymentOffer(
-  registration: Doc<"tournamentRegistrations">,
-) {
-  return (
-    registration.entryStatus === "pending" &&
-    !registration.awaitingReview &&
-    (registration.paymentStatus === "requires_payment" ||
-      registration.paymentStatus === "awaiting_payment")
-  );
-}
-
 // The entry-review actions available on a registration row right now, as the
 // organizer roster ships them to the client: the same projections the verbs
 // enforce, with the approve arm additionally composed with the capacity rule
@@ -509,7 +497,7 @@ export function entryReviewActions(
     approveEffect:
       approveEffect !== null &&
       hasCapacityAvailable(tournament) &&
-      (!busy || holdsPaymentOffer(registration)) &&
+      !busy &&
       !registration.waitlistTicket
         ? approveEffect
         : null,
@@ -968,17 +956,20 @@ export async function adjustConfirmedRegistrationCount(
   if (delta === 0) {
     return;
   }
-  const patch = {
-    confirmedRegistrationCount: Math.max(
-      0,
-      event.confirmedRegistrationCount + delta,
-    ),
-    updatedAt: now,
-  };
+  const confirmedRegistrationCount = Math.max(
+    0,
+    event.confirmedRegistrationCount + delta,
+  );
+  const patch = { confirmedRegistrationCount, updatedAt: now };
   const tournamentId = ctx.db.normalizeId("tournaments", event._id);
   if (tournamentId) {
     await ctx.db.patch("tournaments", tournamentId, patch);
   } else {
     await ctx.db.patch("conventions", event._id as Id<"conventions">, patch);
   }
+  if ("onDemand" in event)
+    await (delta > 0 ? requestOnDemandStart : requestOnDemandClose)(ctx, {
+      ...event,
+      confirmedRegistrationCount,
+    });
 }

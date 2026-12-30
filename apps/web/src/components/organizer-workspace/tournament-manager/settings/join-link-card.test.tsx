@@ -8,6 +8,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { FunctionReference } from 'convex/server'
 import type { Root } from 'react-dom/client'
 import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
@@ -27,10 +28,34 @@ vi.mock('qrcode.react', () => ({
 
 // The private event's invite, as getInviteLink would return it.
 const invite = { code: 'ABCDEFGHJK' }
-vi.mock('convex/react', () => ({
-  useQuery: () => invite,
-  useMutation: () => vi.fn(),
-}))
+// The series, as forTournament would return it.
+const openSession = () => ({
+  ...tournament('public'),
+  name: 'Friday Pod #3',
+  seriesId: 'series' as Id<'eventSeries'>,
+  startDate: 86_399_999,
+  onDemand: { opensAt: 0, closesAt: 86_399_999 },
+})
+const series = (newest: Partial<Doc<'tournaments'>> = {}) => ({
+  name: 'Friday Pod',
+  publicCode: 'PDS234',
+  repeats: true,
+  newest: { ...openSession(), ...newest },
+  registering: openSession(),
+})
+let newest: Partial<Doc<'tournaments'>> = {}
+vi.mock('convex/react', async () => {
+  const { getFunctionName } = await import('convex/server')
+  return {
+    useQuery: (query: FunctionReference<'query'>, args: unknown) =>
+      args === 'skip'
+        ? undefined
+        : getFunctionName(query) === 'series:forTournament'
+          ? series(newest)
+          : invite,
+    useMutation: () => vi.fn(),
+  }
+})
 
 function tournament(
   visibility: Doc<'tournaments'>['visibility'],
@@ -65,6 +90,7 @@ let container: HTMLDivElement
 beforeEach(() => {
   vi.stubEnv('VITE_WEB_APP_ORIGIN', 'https://events.example.test/')
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  newest = {}
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -77,9 +103,14 @@ afterEach(async () => {
   vi.unstubAllEnvs()
 })
 
-function render(visibility: Doc<'tournaments'>['visibility']) {
+function render(
+  visibility: Doc<'tournaments'>['visibility'],
+  change: Partial<Doc<'tournaments'>> = {},
+) {
   act(() => {
-    root.render(<JoinLinkCard tournament={tournament(visibility)} />)
+    root.render(
+      <JoinLinkCard tournament={{ ...tournament(visibility), ...change }} />,
+    )
   })
 }
 
@@ -144,4 +175,53 @@ test('an invalid canonical origin leaves no printable or copyable preview URL', 
   expect(container.textContent).toContain('configure the public join address')
   expect(container.querySelector('input')).toBeNull()
   expect(container.textContent).not.toContain('Show QR code')
+})
+
+test('a session prints its series’ code and name, even once it has started', () => {
+  // Started and since made private. The open session decides what is shared.
+  render('private', {
+    name: 'Friday Pod',
+    lifecycle: 'in_progress',
+    seriesId: 'series' as Id<'eventSeries'>,
+  })
+  openQrDialog()
+  const url = 'https://events.example.test/join/PDS234'
+  expect(encodedValues().map(([, value]) => value)).toEqual([url, url, url])
+  const sheet = document.querySelector('[data-print-sheet]')!.textContent
+  expect(sheet).toContain('Friday Pod')
+  expect(sheet).not.toContain('#3')
+  expect(sheet).toContain('On demand · Thursday, January 1, 1970')
+})
+
+const session = {
+  name: 'Friday Pod',
+  seriesId: 'series' as Id<'eventSeries'>,
+}
+const buttons = () =>
+  [...container.querySelectorAll('button')].map((button) => [
+    button.textContent,
+    button.disabled,
+  ])
+
+test('a private series’ invite can be replaced after its newest session is cancelled', () => {
+  newest = { visibility: 'private', lifecycle: 'cancelled' }
+  render('private', session)
+  expect(buttons()).toContainEqual(['Regenerate', false])
+  expect(buttons()).toContainEqual(['Disable', false])
+  // An earlier session still has room, so there is something to scan.
+  openQrDialog()
+  const url = 'https://events.example.test/join/ABCDEFGHJK'
+  expect(encodedValues().map(([, value]) => value)).toEqual([url, url, url])
+  expect(document.querySelector('[data-print-sheet]')!.textContent).toContain(
+    'On demand · Thursday, January 1, 1970',
+  )
+})
+
+test('a public series still shows an invite link left from a private session', () => {
+  render('public', session)
+  expect(container.textContent).toContain('Invite link')
+  expect(buttons()).toContainEqual(['Disable', false])
+  expect(buttons().filter(([label]) => label === 'Show QR code')).toHaveLength(
+    1,
+  )
 })

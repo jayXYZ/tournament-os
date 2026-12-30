@@ -225,9 +225,7 @@ export async function checkMail(
     tournament.registrationRequiresApproval
       ? "Organizer approval is required."
       : "",
-    isPaidEvent(tournament)
-      ? "An entry fee applies unless your badge covers it."
-      : "",
+    isPaidEvent(tournament) ? "An entry fee applies." : "",
     "The link expires on " +
       new Date(row.expiresAt).toUTCString() +
       " or when registration closes, whichever comes first.",

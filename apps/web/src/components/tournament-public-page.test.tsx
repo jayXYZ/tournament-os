@@ -184,12 +184,16 @@ type Order = {
   orderId: string
   status: string
   purpose: 'registration' | 'post_approval'
-  cancelOutcome: 'full_refund' | 'entry_only_refund' | 'no_refund' | null
+  cancelOutcome:
+    | 'hold_released'
+    | 'full_refund'
+    | 'entry_only_refund'
+    | 'no_refund'
+    | null
 }
 type Convention = {
   name: string
   publicCode: string
-  myBadgeCompsThisEvent: boolean
 }
 type BadgeGate = 'missing' | 'wrong_day' | null
 
@@ -213,6 +217,8 @@ type Scenario = {
   feePreview?: 'loaded' | 'loading'
   convention?: Convention | null
   badgeGate?: BadgeGate
+  series?: Core.PlayerTournamentEvent['series']
+  onDemand?: Doc<'tournaments'>['onDemand']
 }
 
 function tournament(scenario: Scenario): Doc<'tournaments'> {
@@ -228,6 +234,7 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
     draftStarted: scenario.draftStarted,
     startDate: 0,
     timeZone: 'America/New_York',
+    onDemand: scenario.onDemand,
     playerCapacity: capacity,
     format: scenario.registrationOnly ? 'registration only' : 'standard',
     isTestEvent: false,
@@ -258,6 +265,7 @@ function setScenario(scenario: Scenario) {
     registeredCount: capacity - (scenario.spotsLeft ?? 10),
     convention: scenario.convention ?? null,
     badgeGate: scenario.badgeGate ?? null,
+    series: scenario.series ?? null,
     joinAccess: scenario.joinAccess ?? { invited: false, canClaim: false },
   }
   state.answers.viewer = scenario.viewer ?? 'ready'
@@ -298,15 +306,10 @@ const order = (
 const summerCon: Convention = {
   name: 'Summer Con',
   publicCode: 'SUMCON',
-  myBadgeCompsThisEvent: false,
 }
 const noBadge = { convention: summerCon, badgeGate: 'missing' } as const
 const wrongDayBadge = { convention: summerCon, badgeGate: 'wrong_day' } as const
 const admittingBadge = { convention: summerCon, badgeGate: null } as const
-const compingBadge = {
-  convention: { ...summerCon, myBadgeCompsThisEvent: true },
-  badgeGate: null,
-} as const
 // A badge-gated parent the viewer may not open: no summary, still gated.
 const hiddenNoBadge = { convention: null, badgeGate: 'missing' } as const
 const hiddenWrongDay = { convention: null, badgeGate: 'wrong_day' } as const
@@ -392,6 +395,17 @@ async function click(label: string) {
     await Promise.resolve()
   })
 }
+
+test('a session with others links to all of them', () => {
+  const link = () =>
+    Array.from(container.querySelectorAll('a')).find((a) =>
+      a.textContent.includes('See all sessions'),
+    )
+  render({})
+  expect(link()).toBeUndefined()
+  render({ series: { publicCode: 'PDS234' } })
+  expect(link()?.getAttribute('href')).toContain('/series/')
+})
 
 describe('Open in the app', () => {
   const appLink = () => container.querySelector('a[href^="paperpairings:"]')
@@ -617,6 +631,7 @@ const hiddenMissingNotice =
   'note: This event requires a confirmed convention badge.'
 const missingBadgeButton = 'button(disabled): Convention badge required'
 const wrongDayButton = 'button(disabled): Your badge does not cover this date'
+const chargedNow = 'note: Your card is charged when you pay.'
 const repeatCancellationNote =
   'note: If you pay and cancel again by the refund deadline, only the entry cost is refundable.'
 const fullRefundNote = 'note: Cancelling refunds your payment in full.'
@@ -728,19 +743,14 @@ const rows: Array<[string, Scenario, Array<string>]> = [
     [registered, cancel, noRefundNote],
   ],
   [
+    'active on a paid event with no order, as staff enroll a player',
+    { paid: true, registration: confirmed('active'), order: null },
+    [registered, cancel],
+  ],
+  [
     'active on a paid event while the order loads',
     { paid: true, registration: confirmed('active'), order: undefined },
     [registered, 'button(disabled): Checking refund terms'],
-  ],
-  [
-    'active on a comped paid event (no order)',
-    {
-      paid: true,
-      registration: confirmed('active'),
-      order: null,
-      ...compingBadge,
-    },
-    [registered, cancel],
   ],
   [
     'active while the event runs',
@@ -880,7 +890,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
       paid: true,
       order: order('requires_payment', 'post_approval'),
     },
-    [approvedBadge, 'button: Complete payment — $16.52', withdraw],
+    [approvedBadge, 'button: Complete payment — $16.52', withdraw, chargedNow],
   ],
   [
     'an approved application with a repeat cancellation warning',
@@ -895,6 +905,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
       approvedBadge,
       'button: Complete payment — $16.52',
       withdraw,
+      chargedNow,
       repeatCancellationNote,
     ],
   ],
@@ -907,7 +918,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
       order: order('requires_payment', 'post_approval'),
       feePreview: 'loading',
     },
-    [approvedBadge, 'button: Complete payment', withdraw],
+    [approvedBadge, 'button: Complete payment', withdraw, chargedNow],
   ],
   [
     'an approved application mid-checkout',
@@ -917,7 +928,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
       paid: true,
       order: order('awaiting_payment', 'post_approval'),
     },
-    [approvedBadge, 'button: Complete payment — $16.52', withdraw],
+    [approvedBadge, 'button: Complete payment — $16.52', withdraw, chargedNow],
   ],
   [
     'an unfinished direct checkout',
@@ -926,7 +937,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
       paid: true,
       order: order('awaiting_payment', 'registration'),
     },
-    [directDueBadge, 'button: Complete payment — $16.52', withdraw],
+    [directDueBadge, 'button: Complete payment — $16.52', withdraw, chargedNow],
   ],
   [
     'an unfinished direct checkout with a repeat cancellation warning',
@@ -940,6 +951,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
       directDueBadge,
       'button: Complete payment — $16.52',
       withdraw,
+      chargedNow,
       repeatCancellationNote,
     ],
   ],
@@ -987,33 +999,6 @@ const rows: Array<[string, Scenario, Array<string>]> = [
       spotsLeft: 0,
     },
     [approvedBadge, 'button(disabled): Tournament is full', withdraw],
-  ],
-  [
-    // Checkout refuses a comped viewer; registerSelf seats the entry free.
-    'an approved application owing payment the badge now comps',
-    {
-      registration: pending(),
-      approval: true,
-      paid: true,
-      order: order('requires_payment', 'post_approval'),
-      ...compingBadge,
-    },
-    [
-      'button: Register for this event',
-      'note: 10 spots left · included with your convention badge',
-      withdraw,
-    ],
-  ],
-  [
-    'an unfinished direct checkout the badge now comps, on a full event',
-    {
-      registration: pending(),
-      paid: true,
-      order: order('awaiting_payment', 'registration'),
-      ...compingBadge,
-      spotsLeft: 0,
-    },
-    [directDueBadge, 'button(disabled): Tournament is full', withdraw],
   ],
   [
     'an approved application owing payment behind a wrong-day badge',
@@ -1187,27 +1172,6 @@ const rows: Array<[string, Scenario, Array<string>]> = [
     ],
   ],
   [
-    'a paid event the badge comps',
-    { paid: true, ...compingBadge, refundFlag: { repeatDropFeesKept: true } },
-    [
-      'button: Register for this event',
-      'note: 10 spots left · included with your convention badge',
-    ],
-  ],
-  [
-    'a paid event in approval mode the badge comps',
-    { paid: true, approval: true, ...compingBadge },
-    [
-      'button: Request to register',
-      'note: 10 spots left · included with your convention badge',
-    ],
-  ],
-  [
-    'a free event the badge would comp',
-    { ...compingBadge },
-    ['button: Register for this event', spots],
-  ],
-  [
     'a badge-gated event the badge admits',
     { ...admittingBadge },
     ['button: Register for this event', spots],
@@ -1224,11 +1188,6 @@ const rows: Array<[string, Scenario, Array<string>]> = [
   [
     'a full event in approval mode',
     { spotsLeft: 0, approval: true },
-    ['button(disabled): Tournament is full'],
-  ],
-  [
-    'a full paid event the badge comps',
-    { spotsLeft: 0, paid: true, ...compingBadge },
     ['button(disabled): Tournament is full'],
   ],
   [
@@ -1373,6 +1332,44 @@ describe('RegistrationPanel actions', () => {
     },
   )
 
+  test('an on-demand event takes players on its day and says when the card is charged', async () => {
+    const day = 24 * 60 * 60_000
+    render({ paid: true, onDemand: { opensAt: 0, closesAt: 1 } })
+    expect(panel()).toEqual(['note: Registration is closed for this event.'])
+    render({
+      paid: true,
+      onDemand: {
+        opensAt: Date.parse('2099-03-06T05:00Z'),
+        closesAt: Date.parse('2099-03-07T04:59Z'),
+      },
+    })
+    expect(panel()).toEqual([
+      'note: Registration opens on Friday, March 6, 2099.',
+    ])
+    const today = { opensAt: Date.now() - day, closesAt: Date.now() + day }
+    render({ paid: true, onDemand: today })
+    expect(panel()).toContain(
+      'note: Your card is held now and charged when play starts. Cancel before then and you won’t be charged.',
+    )
+    // Checkout refuses if those terms have changed since.
+    state.createEntryCheckout.mockResolvedValue({ kind: 'registered' })
+    await click('Register — $16.52')
+    expect(state.createEntryCheckout).toHaveBeenCalledWith({
+      expectedHoldDay: today.closesAt,
+      tournamentId,
+      inviteCode,
+    })
+    render({
+      paid: true,
+      onDemand: today,
+      registration: confirmed('active'),
+      order: order('authorized', 'registration', 'hold_released'),
+    })
+    expect(panel()).toContain(
+      'note: Your card is on hold until play starts. Cancelling releases it, or refunds you in full if you were just charged.',
+    )
+  })
+
   test.each([true, false])(
     'a personal invitation follows the normal payment decision (paid %s)',
     async (paid) => {
@@ -1404,6 +1401,7 @@ describe('RegistrationPanel actions', () => {
       expect(
         paid ? state.createEntryCheckout : state.registerSelf,
       ).toHaveBeenCalledWith({
+        ...(paid && { expectedHoldDay: null }),
         tournamentId,
         personalInvitation: 'reference',
         inviteCode: undefined,
@@ -1437,6 +1435,13 @@ describe('RegistrationPanel actions', () => {
     })
     expect(state.createEntryCheckout).not.toHaveBeenCalled()
     expect(container.textContent).toContain('24 hours')
+    render({
+      automaticWaitlist: true,
+      paid: true,
+      spotsLeft: 0,
+      onDemand: { opensAt: 0, closesAt: Number.MAX_SAFE_INTEGER },
+    })
+    expect(container.textContent).toContain('pay before the day ends')
   })
 
   test('a free registration calls registerSelf with the invite code', async () => {
@@ -1466,37 +1471,6 @@ describe('RegistrationPanel actions', () => {
     )
   })
 
-  test('a comped viewer registers directly, never through Checkout', async () => {
-    state.registerSelf.mockResolvedValue('registration-1')
-    render({ paid: true, ...compingBadge })
-    await click('Register for this event')
-    expect(state.registerSelf).toHaveBeenCalledWith({
-      tournamentId,
-      inviteCode,
-    })
-    expect(state.createEntryCheckout).not.toHaveBeenCalled()
-  })
-
-  test('an entry owing payment the badge now comps registers through registerSelf', async () => {
-    state.registerSelf.mockResolvedValue('registration-1')
-    render({
-      registration: pending(),
-      approval: true,
-      paid: true,
-      order: order('requires_payment', 'post_approval'),
-      ...compingBadge,
-    })
-    await click('Register for this event')
-    expect(state.registerSelf).toHaveBeenCalledWith({
-      tournamentId,
-      inviteCode,
-    })
-    expect(state.toast.success).toHaveBeenCalledWith(
-      "You're registered. See you at the event!",
-    )
-    expect(state.createEntryCheckout).not.toHaveBeenCalled()
-  })
-
   test('a failed registration toasts the error', async () => {
     state.registerSelf.mockRejectedValue(new Error('boom'))
     render({})
@@ -1515,6 +1489,7 @@ describe('RegistrationPanel actions', () => {
     render({ paid: true })
     await click('Register — $16.52')
     expect(state.createEntryCheckout).toHaveBeenCalledWith({
+      expectedHoldDay: null,
       tournamentId,
       inviteCode,
     })
@@ -1555,6 +1530,7 @@ describe('RegistrationPanel actions', () => {
     })
     await click('Complete payment — $16.52')
     expect(state.createEntryCheckout).toHaveBeenCalledWith({
+      expectedHoldDay: null,
       tournamentId,
       inviteCode,
     })
@@ -1832,6 +1808,7 @@ describe('qualifier registration', () => {
       expect(
         paid ? state.createEntryCheckout : state.registerSelf,
       ).toHaveBeenCalledWith({
+        ...(paid && { expectedHoldDay: null }),
         tournamentId,
         inviteCode,
         answers: { publisherId: 'SYN-123', eligible: true },
@@ -1880,6 +1857,7 @@ describe('qualifier registration', () => {
       expect(
         automaticWaitlist ? state.registerSelf : state.createEntryCheckout,
       ).toHaveBeenCalledWith({
+        ...(!automaticWaitlist && { expectedHoldDay: null }),
         tournamentId,
         personalInvitation: 'link',
         expectedRevision: 'current',

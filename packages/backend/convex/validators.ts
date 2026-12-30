@@ -360,6 +360,11 @@ export const scheduleWarningValidator = v.optional(
 export const tournamentCreationArgs = {
   name: v.string(),
   startDate: v.number(),
+  // Starts when it fills instead of at a set time. startDate is then any
+  // instant within the day it runs.
+  onDemand: v.optional(v.boolean()),
+  // On demand only: keep opening sessions (CONTEXT.md "Series").
+  repeats: v.optional(v.boolean()),
   timeZone: v.optional(v.string()),
   venue: v.optional(venueChoice),
   playerCapacity: v.number(),
@@ -486,15 +491,23 @@ export const auditActorRoleValidator = v.union(
   v.literal("system"),
 );
 
+export const onDemandDayValidator = v.object({
+  opensAt: v.number(),
+  closesAt: v.number(),
+});
+
 // Payment order lifecycle. "requires_payment" is an order with no open
 // Checkout Session (a post-approval order before the player clicks pay, or
 // after a session expired); "awaiting_payment" has a live session;
+// "authorized" holds the player's card without charging it, for a confirmed
+// seat in an on-demand event that has not started (payments/holds.ts);
 // "canceled" closed unpaid (withdrawal/rejection/start). The money-holding
 // states are paid, refunded ("full" refund), partially_refunded (entry-only
 // refund kept the fees), and disputed.
 export const paymentOrderStatusValidator = v.union(
   v.literal("requires_payment"),
   v.literal("awaiting_payment"),
+  v.literal("authorized"),
   v.literal("paid"),
   v.literal("expired"),
   v.literal("failed"),
@@ -800,10 +813,6 @@ export const tournamentAuditEventValidator = v.union(
   v.object({
     type: v.literal("player_registered"),
     player: auditPlayerRefValidator,
-    // Set when a paid event admitted the player free because their
-    // convention pass comps it (ADR 0004) — the comped-entry audit trail.
-    // Absent on free events and ordinary paid registrations.
-    compedByBadge: v.optional(v.boolean()),
   }),
   v.object({
     // registerSelf under organizer approval: the player filed a "pending"
@@ -900,10 +909,6 @@ export const tournamentAuditEventValidator = v.union(
       v.literal("waitlisted"),
       v.literal("rejected"),
     ),
-    // Set when the approval seated the player free on a paid event because
-    // their convention pass comps it (ADR 0004) — instead of requesting the
-    // entry payment.
-    compedByBadge: v.optional(v.boolean()),
   }),
   v.object({
     type: v.literal("registration_rejected"),
@@ -949,10 +954,6 @@ export const tournamentAuditEventValidator = v.union(
   v.object({
     type: v.literal("player_reinstated"),
     player: auditPlayerRefValidator,
-    // Set when the restore reseated the player free on a paid event because
-    // their convention pass comps it (ADR 0004) — instead of requesting a
-    // new entry payment.
-    compedByBadge: v.optional(v.boolean()),
   }),
   v.object({ type: v.literal("tournament_published") }),
   v.object({
@@ -1097,6 +1098,17 @@ export const tournamentAuditEventValidator = v.union(
   v.object({ type: v.literal("roster_exported"), count: v.number() }),
   v.object({ type: v.literal("tournament_completed") }),
   v.object({ type: v.literal("tournament_cancelled") }),
+  v.object({
+    // The player's card is held for an on-demand event and charged when it
+    // starts (payment_completed). hold_released is the other way it ends.
+    type: v.literal("payment_authorized"),
+    player: auditPlayerRefValidator,
+    totalCents: v.number(),
+  }),
+  v.object({
+    type: v.literal("hold_released"),
+    player: auditPlayerRefValidator,
+  }),
   v.object({
     // A player's entry-fee payment completed (fulfilled by webhook). Whether
     // it seated them is the accompanying event: player_registered when it

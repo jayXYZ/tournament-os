@@ -529,49 +529,6 @@ async function seed(player, newcomer) {
         tournamentId: ids.registered,
       });
     },
-    // A paid child event the convention's free pass includes, and a player
-    // holding that pass: the badge comps the entry fee.
-    async () => {
-      const conventionId = await asOrganizer(
-        "conventions/lifecycle:createConvention",
-        {
-          organizationId,
-          name: "E2E Comp Convention",
-          startDate: conventionStart,
-          endDate: conventionStart + 2 * DAY,
-          playerCapacity: 50,
-        },
-      );
-      ids.comped = await asOrganizer(
-        "conventions/events:createTournamentForConvention",
-        {
-          conventionId,
-          name: "E2E Comped Event",
-          startDate: conventionStart + 2 * 60 * 60 * 1000,
-          playerCapacity: 8,
-          format: "modern",
-          phases,
-        },
-      );
-      await configure(ids.comped, { feeCents: 1500 });
-      const [pass] = await asOrganizer(
-        "conventions/ticketTypes:listTicketTypesForOrganizer",
-        { conventionId, now: Date.now() },
-      );
-      await asOrganizer("conventions/ticketTypes:updateTicketType", {
-        ticketTypeId: pass._id,
-        name: pass.name,
-        priceCents: 0,
-        includedTournamentIds: [ids.comped],
-      });
-      await asOrganizer("conventions/lifecycle:publishConvention", {
-        conventionId,
-      });
-      await asPlayer("conventions/registrations:registerSelfForConvention", {
-        conventionId,
-        ticketTypeId: pass._id,
-      });
-    },
     // A child event of a convention that requires a badge, which the player
     // does not hold.
     async () => {
@@ -626,7 +583,6 @@ async function seed(player, newcomer) {
     CODE_APPROVAL: codes.approval,
     CODE_PAID: codes.paid,
     CODE_PAID_APPROVAL: codes.paidApproval,
-    CODE_COMPED: codes.comped,
     CODE_GATED: codes.gated,
     CODE_UNLISTED: codes.unlisted,
     CODE_WENT_PRIVATE: codes.wentPrivate,

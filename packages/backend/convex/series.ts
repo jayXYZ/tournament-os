@@ -1,0 +1,113 @@
+import { v } from "convex/values";
+
+import { internalMutation, mutation, query } from "./_generated/server";
+import { userError } from "./model/errors";
+import { requireDayAhead } from "./model/onDemand";
+import { requirePublishable } from "./model/organizationReview";
+import { requireTournamentFee } from "./model/payments";
+import {
+  limitsAdmission,
+  newestSession,
+  registeringSession,
+  requestNextSession,
+  seriesByPublicCode,
+  splitSessionName,
+} from "./model/series";
+import {
+  conventionEnded,
+  openNextSession,
+  seriesPage,
+  viewSeries,
+} from "./model/seriesSessions";
+import { requireOrganizerAccess } from "./model/tournaments";
+import { managedTournament, project } from "./model/views";
+
+// The page a series link opens (CONTEXT.md "Series"). Unknown and hidden
+// series answer alike.
+export const get = query({
+  args: { publicCode: v.string(), inviteCode: v.optional(v.string()) },
+  returns: v.union(v.null(), seriesPage),
+  handler: async (ctx, { publicCode, inviteCode }) => {
+    const series = await seriesByPublicCode(ctx, publicCode);
+    return series && (await viewSeries(ctx, series, inviteCode));
+  },
+});
+
+// The series an organizer's session belongs to. Whatever is shared for the
+// series follows its newest session, whichever one the organizer is looking at.
+export const forTournament = query({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.union(
+    v.null(),
+    v.object({
+      name: v.string(),
+      publicCode: v.string(),
+      repeats: v.boolean(),
+      newest: managedTournament,
+      // The one whose day and price a printed code shows, if any can be joined.
+      registering: v.union(v.null(), managedTournament),
+    }),
+  ),
+  handler: async (ctx, { tournamentId }) => {
+    const { tournament } = await requireOrganizerAccess(ctx, tournamentId);
+    const series =
+      tournament.seriesId &&
+      (await ctx.db.get("eventSeries", tournament.seriesId));
+    if (!series) return null;
+    const newest = (await newestSession(ctx, series._id)) ?? tournament;
+    const registering = await registeringSession(ctx, newest);
+    return {
+      name: splitSessionName(newest.name).base,
+      publicCode: series.publicCode,
+      repeats: series.repeats,
+      newest: project(managedTournament, newest),
+      registering: registering ? project(managedTournament, registering) : null,
+    };
+  },
+});
+
+export const setRepeats = mutation({
+  args: { tournamentId: v.id("tournaments"), repeats: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, { tournamentId, repeats }) => {
+    const { tournament } = await requireOrganizerAccess(ctx, tournamentId);
+    const { seriesId } = tournament;
+    if (!seriesId) throw userError("Only on-demand events can keep running.");
+    if (repeats) {
+      // The next session copies this one, whichever the organizer is on.
+      const newest = (await newestSession(ctx, seriesId)) ?? tournament;
+      if (!newest.onDemand)
+        throw userError(
+          `${newest.name} isn't on demand, so there is nothing to keep running.`,
+        );
+      requireDayAhead(newest.onDemand);
+      if (newest.lifecycle !== "setup") await requirePublishable(ctx, newest);
+      if (await conventionEnded(ctx, newest))
+        throw userError(
+          `The convention ${newest.name} belongs to is over, so no more sessions can open.`,
+        );
+      if (limitsAdmission(newest))
+        throw userError(
+          `Turn off Invite only and Automatic waitlist for ${newest.name} first.`,
+        );
+      if (newest.entryFeeCents)
+        await requireTournamentFee(ctx, newest, newest.entryFeeCents);
+    }
+    await ctx.db.patch("eventSeries", seriesId, {
+      repeats,
+      updatedAt: Date.now(),
+    });
+    // Nothing may be open: the last session filled, or was cancelled.
+    if (repeats) await requestNextSession(ctx, tournament);
+    return null;
+  },
+});
+
+export const openNext = internalMutation({
+  args: { seriesId: v.id("eventSeries") },
+  returns: v.null(),
+  handler: async (ctx, { seriesId }) => {
+    await openNextSession(ctx, seriesId);
+    return null;
+  },
+});

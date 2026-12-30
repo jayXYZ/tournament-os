@@ -1,3 +1,4 @@
+import { onDemandStartLabel } from '@paper-pairings/shared/event-start'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 
 import type { StatusTone } from '@/components/shared/status-dot'
@@ -83,6 +84,26 @@ export function formatTournamentDateLong(timestamp: number, timeZone: string) {
     timeZoneName: 'short',
   }).format(timestamp)
   return `${date} (${timeZone})`
+}
+
+type TournamentStart = Pick<
+  Doc<'tournaments'>,
+  'startDate' | 'timeZone' | 'onDemand'
+>
+
+// When a tournament starts: its time, or the day of one waiting to fill.
+export function formatTournamentStartShort(tournament: TournamentStart) {
+  return (
+    onDemandStartLabel(tournament, 'short') ??
+    formatTournamentDateShort(tournament.startDate, tournament.timeZone)
+  )
+}
+
+export function formatTournamentStartLong(tournament: TournamentStart) {
+  return (
+    onDemandStartLabel(tournament, 'long') ??
+    formatTournamentDateLong(tournament.startDate, tournament.timeZone)
+  )
 }
 
 export function toDatetimeLocalValue(timestamp: number) {

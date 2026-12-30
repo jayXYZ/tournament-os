@@ -1,5 +1,5 @@
 import type { Doc, Id } from "../_generated/dataModel";
-import type { QueryCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { requireIdentity } from "../auth";
 import {
   canArchiveOrganization,
@@ -88,6 +88,22 @@ export async function canOperate(
   organizationId: Id<"organizations">,
 ) {
   return isOperating(await ctx.db.get("organizations", organizationId));
+}
+
+// Whether an event may act on its own: start itself, open the next session of
+// its series or move its waitlist. While the organization is suspended this
+// also marks the event, in case the organization is reinstated before the sweep
+// gets here. Reinstating resumes marked events (model/suspension.ts).
+export async function mayActAlone(
+  ctx: MutationCtx,
+  event: Pick<Doc<"tournaments">, "_id" | "organizationId">,
+) {
+  const organization = await ctx.db.get("organizations", event.organizationId);
+  if (organization?.suspensionReason !== undefined) {
+    await ctx.db.patch("tournaments", event._id, { suspended: true });
+    return false;
+  }
+  return isOperating(organization);
 }
 
 // Managed routes must unmount their child subscriptions on loss of access.

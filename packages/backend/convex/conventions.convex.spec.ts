@@ -573,7 +573,7 @@ test("a private parent convention never leaks through its public child's page", 
 });
 
 // The page's badge gate (getPublicTournament badgeGate), as
-// resolveChildEventAdmission would refuse.
+// requireChildEventBadge would refuse.
 test.each([
   ["a convention that doesn't require badges", false, null, true, null],
   ["no badge", true, null, false, "missing"],

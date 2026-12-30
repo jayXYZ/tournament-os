@@ -90,12 +90,12 @@ test.each([
       organizationName: null,
       organizerReviewed: true,
       suspended: false,
+      series: null,
       badgeGate: null,
       joinAccess: { invited: false, canClaim: false },
       convention: {
         publicCode: "SUMCON",
         name: "Weekend",
-        myBadgeCompsThisEvent: false,
         scheduleWarning: "same_start",
       },
     };

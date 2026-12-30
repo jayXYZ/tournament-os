@@ -60,7 +60,7 @@ function derive(setup: Setup, scenario: Scenario = {}): JoinAction {
     order: null,
     badgeGate: null,
     joinAccess: { invited: false, canClaim: false },
-    badgeCompsThisEvent: false,
+    now: 0,
     spotsLeft: 10,
     suspended: false,
     ...rest,
@@ -74,7 +74,7 @@ describe("viewer-specific admission", () => {
     registration: null,
     order: null,
     badgeGate: null,
-    badgeCompsThisEvent: false,
+    now: 0,
     spotsLeft: 1,
     suspended: false,
   };
@@ -92,6 +92,51 @@ describe("viewer-specific admission", () => {
     both(base, "inviteRequired");
     both({ ...base, joinAccess: { invited: true, canClaim: false } }, "pay");
     both({ ...base, registration: row("cancelled") }, "pay");
+  });
+  it("takes on-demand entries only on the event's day", () => {
+    const onDemand = { opensAt: 1000, closesAt: 1999 };
+    const event = {
+      ...base,
+      tournament: { ...tournaments.paid, onDemand },
+    };
+    const owing = {
+      ...event,
+      registration: row("pending"),
+      order: {
+        purpose: "registration" as const,
+        status: "requires_payment" as const,
+      },
+    };
+    both({ ...event, now: 999 }, "opensLater");
+    both({ ...event, now: 1000 }, "pay");
+    both({ ...event, now: 2000 }, "closed");
+    both({ ...owing, now: 1000 }, "completePayment");
+    expect(deriveJoinAction({ ...owing, now: 999, signedIn: true })).toEqual({
+      kind: "opensLater",
+      day: onDemand,
+      canWithdraw: true,
+    });
+    expect(deriveJoinAction({ ...owing, now: 2000, signedIn: true }).kind).toBe(
+      "closed",
+    );
+    for (const [now, kind] of [
+      [999, "opensLater"],
+      [1000, "signIn"],
+      [2000, "closed"],
+    ] as const)
+      expect(deriveJoinAction({ ...event, now, signedIn: false }).kind).toBe(
+        kind,
+      );
+    // A seat is held whatever the hour, and a finished event is just closed.
+    both({ ...event, now: 2000, registration: row("confirmed") }, "registered");
+    both(
+      {
+        ...event,
+        now: 999,
+        tournament: { ...event.tournament, lifecycle: "cancelled" },
+      },
+      "closed",
+    );
   });
   it("ends outstanding reviews on cancelled standalone rosters only", () => {
     const tournament = {
@@ -183,20 +228,20 @@ const matrix: Array<[string, Scenario, Record<Setup, JoinAction>]> = [
     "no registration row",
     {},
     {
-      free: { kind: "register", comped: false, canWithdraw: false },
-      approval: { kind: "requestToRegister", comped: false },
+      free: { kind: "register" },
+      approval: { kind: "requestToRegister" },
       paid: { kind: "pay" },
-      paidApproval: { kind: "requestToRegister", comped: false },
+      paidApproval: { kind: "requestToRegister" },
     },
   ],
   [
     "a cancelled row re-registers like a fresh one",
     { registration: row("cancelled") },
     {
-      free: { kind: "register", comped: false, canWithdraw: false },
-      approval: { kind: "requestToRegister", comped: false },
+      free: { kind: "register" },
+      approval: { kind: "requestToRegister" },
       paid: { kind: "pay" },
-      paidApproval: { kind: "requestToRegister", comped: false },
+      paidApproval: { kind: "requestToRegister" },
     },
   ],
   [
@@ -353,28 +398,6 @@ const matrix: Array<[string, Scenario, Record<Setup, JoinAction>]> = [
       },
     },
   ],
-  [
-    // ADR 0004: a comped viewer is never sent to Checkout.
-    "a convention badge that comps this event",
-    { badgeCompsThisEvent: true },
-    {
-      // Nothing to comp on a free event.
-      free: { kind: "register", comped: false, canWithdraw: false },
-      approval: { kind: "requestToRegister", comped: false },
-      paid: { kind: "register", comped: true, canWithdraw: false },
-      paidApproval: { kind: "requestToRegister", comped: true },
-    },
-  ],
-  [
-    "a comped viewer on a full event",
-    { badgeCompsThisEvent: true, spotsLeft: 0 },
-    {
-      free: { kind: "full", canWithdraw: false },
-      approval: { kind: "full", canWithdraw: false },
-      paid: { kind: "full", canWithdraw: false },
-      paidApproval: { kind: "full", canWithdraw: false },
-    },
-  ],
 ];
 
 describe("deriveJoinAction", () => {
@@ -484,24 +507,6 @@ describe("deriveJoinAction", () => {
       },
     );
 
-    // A badge that comps the event cannot seat the entry past capacity
-    // either (registerSelf's comp arm checks it), so the comped viewer with
-    // a payable order on a full event is left Withdraw, not Register.
-    it.each(paidSetups)(
-      "%s: a comped viewer's payable order on a full event is full but can be withdrawn",
-      (setup) => {
-        expect(
-          derive(setup, {
-            registration: row("pending"),
-            order: { status: "awaiting_payment", purpose: "registration" },
-            badgeCompsThisEvent: true,
-            spotsLeft: 0,
-            suspended: false,
-          }),
-        ).toEqual({ kind: "full", canWithdraw: true });
-      },
-    );
-
     it.each(paidSetups)(
       "%s: a payable order after registration closed has nothing left to do",
       (setup) => {
@@ -549,7 +554,7 @@ describe("deriveRegistrationAction", () => {
       refundFlag: { repeatDropFeesKept: false },
       badgeGate: null,
       joinAccess: { invited: false, canClaim: false },
-      badgeCompsThisEvent: false,
+      now: 0,
       spotsLeft: 10,
       suspended: false,
       ...rest,
@@ -616,20 +621,20 @@ describe("deriveRegistrationAction", () => {
       "no registration row",
       {},
       {
-        free: { kind: "register", comped: false, canWithdraw: false },
-        approval: { kind: "requestToRegister", comped: false },
+        free: { kind: "register" },
+        approval: { kind: "requestToRegister" },
         paid: { kind: "pay", repeatDropFeesKept: false },
-        paidApproval: { kind: "requestToRegister", comped: false },
+        paidApproval: { kind: "requestToRegister" },
       },
     ],
     [
       "a cancelled row re-registers like a fresh one",
       { registration: row("cancelled") },
       {
-        free: { kind: "register", comped: false, canWithdraw: false },
-        approval: { kind: "requestToRegister", comped: false },
+        free: { kind: "register" },
+        approval: { kind: "requestToRegister" },
         paid: { kind: "pay", repeatDropFeesKept: false },
-        paidApproval: { kind: "requestToRegister", comped: false },
+        paidApproval: { kind: "requestToRegister" },
       },
     ],
     [
@@ -639,30 +644,20 @@ describe("deriveRegistrationAction", () => {
       "an earlier full refund for this event",
       { refundFlag: { repeatDropFeesKept: true } },
       {
-        free: { kind: "register", comped: false, canWithdraw: false },
-        approval: { kind: "requestToRegister", comped: false },
+        free: { kind: "register" },
+        approval: { kind: "requestToRegister" },
         paid: { kind: "pay", repeatDropFeesKept: true },
-        paidApproval: { kind: "requestToRegister", comped: false },
+        paidApproval: { kind: "requestToRegister" },
       },
     ],
     [
       "the refund flag still loading",
       { refundFlag: undefined },
       {
-        free: { kind: "register", comped: false, canWithdraw: false },
-        approval: { kind: "requestToRegister", comped: false },
+        free: { kind: "register" },
+        approval: { kind: "requestToRegister" },
         paid: { kind: "pay", repeatDropFeesKept: false },
-        paidApproval: { kind: "requestToRegister", comped: false },
-      },
-    ],
-    [
-      "a convention badge that comps this event",
-      { badgeCompsThisEvent: true, refundFlag: { repeatDropFeesKept: true } },
-      {
-        free: { kind: "register", comped: false, canWithdraw: false },
-        approval: { kind: "requestToRegister", comped: false },
-        paid: { kind: "register", comped: true, canWithdraw: false },
-        paidApproval: { kind: "requestToRegister", comped: true },
+        paidApproval: { kind: "requestToRegister" },
       },
     ],
     [
@@ -711,7 +706,7 @@ describe("deriveRegistrationAction", () => {
     ],
     [
       "a full event",
-      { spotsLeft: 0, badgeGate: "missing", badgeCompsThisEvent: true },
+      { spotsLeft: 0, badgeGate: "missing" },
       everySetup({ kind: "full" }),
     ],
     [
@@ -828,7 +823,7 @@ describe("deriveRegistrationAction", () => {
       });
     });
 
-    // A seat outranks every admission check: full, gated, or comped.
+    // A seat outranks every admission check: full or gated.
     it("holds on a full, badge-gated event", () => {
       expect(
         deriveFull("paid", {
@@ -1005,97 +1000,6 @@ describe("deriveRegistrationAction", () => {
       });
     }
 
-    // A pass that started comping the event after the entry came to owe
-    // payment: Checkout refuses a comped viewer, and registerSelf seats the
-    // entry free and closes the order (model/roster.ts registerEntry).
-    describe("once the viewer's badge comps the event", () => {
-      for (const order of orders) {
-        it.each(paidSetups)(
-          `%s: ${order.status} (${order.purpose}) registers free`,
-          (setup) => {
-            expect(
-              deriveFull(setup, {
-                registration: row("pending"),
-                order,
-                badgeCompsThisEvent: true,
-              }),
-            ).toEqual({ kind: "register", comped: true, canWithdraw: true });
-          },
-        );
-
-        // registerSelf checks capacity before seating the comped entry,
-        // whatever the order's purpose.
-        it.each(paidSetups)(
-          `%s: ${order.status} (${order.purpose}) on a full event`,
-          (setup) => {
-            expect(
-              deriveFull(setup, {
-                registration: row("pending"),
-                order,
-                badgeCompsThisEvent: true,
-                spotsLeft: 0,
-                suspended: false,
-              }),
-            ).toEqual({
-              kind: "completePayment",
-              purpose: order.purpose,
-              blocked: "full",
-            });
-          },
-        );
-
-        it.each(paidSetups)(
-          `%s: ${order.status} (${order.purpose}) after registration closed`,
-          (setup) => {
-            expect(
-              deriveFull(setup, {
-                registration: row("pending"),
-                order,
-                badgeCompsThisEvent: true,
-                lifecycle: "in_progress",
-              }),
-            ).toEqual({
-              kind: "completePayment",
-              purpose: order.purpose,
-              blocked: "closed",
-            });
-          },
-        );
-
-        // A pass that comps the event but not its day: the gate refuses
-        // first (model/conventions.ts resolveChildEventAdmission).
-        it.each(paidSetups)(
-          `%s: ${order.status} (${order.purpose}) behind the badge gate`,
-          (setup) => {
-            expect(
-              deriveFull(setup, {
-                registration: row("pending"),
-                order,
-                badgeCompsThisEvent: true,
-                badgeGate: "wrong_day",
-              }),
-            ).toEqual({
-              kind: "completePayment",
-              purpose: order.purpose,
-              blocked: "wrong_day",
-            });
-          },
-        );
-      }
-
-      // An application still under review has no order: the comp waits for
-      // the organizer's decision, which seats it free (approveEntry).
-      it.each(paidSetups)("%s: an application under review", (setup) => {
-        expect(
-          deriveFull(setup, {
-            registration: row("pending"),
-            order: null,
-            badgeCompsThisEvent: true,
-          }),
-        ).toEqual({ kind: "pendingReview", canWithdraw: true });
-      });
-    });
-
     // No payable order: the newest order belongs to an earlier attempt. A
     // live application under a refunded order is one real case
     // (paymentsRefunds.convex.spec.ts); every such row reads as pending
@@ -1132,7 +1036,7 @@ it("web and native agree on shared-link restrictions, review, badge gates and au
     registration: null,
     order: null,
     badgeGate: null,
-    badgeCompsThisEvent: false,
+    now: 0,
     spotsLeft: 0,
     suspended: false,
   };
@@ -1230,8 +1134,8 @@ describe("a seated first draft", () => {
       registration,
       order: null,
       badgeGate: null,
+      now: 0,
       joinAccess: { invited: false, canClaim: false },
-      badgeCompsThisEvent: false,
       spotsLeft: 10,
       suspended: false,
     });

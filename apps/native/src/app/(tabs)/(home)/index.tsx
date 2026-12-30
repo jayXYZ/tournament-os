@@ -2,7 +2,7 @@ import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
 import { Action, RetryBoundary, ui } from "@/components/player/controls";
 import { formatVenue } from "@paper-pairings/shared";
-import { formatEventDate } from "@/lib/format";
+import { formatEventStart } from "@/lib/format";
 import { useMyTournaments, useViewerAuthGate } from "@paper-pairings/core";
 import { useRouter } from "expo-router";
 import { ControlSymbol } from "@/components/control-symbol";
@@ -222,10 +222,7 @@ function TournamentList({ openScanner }: { openScanner: () => void }) {
         >
           <Text style={styles.cardTitle}>{item.tournament.name}</Text>
           <Text style={styles.cardOrg}>
-            {formatEventDate(
-              item.tournament.startDate,
-              item.tournament.timeZone,
-            )}
+            {formatEventStart(item.tournament)}
           </Text>
           {item.tournament.venue && (
             <Text style={styles.cardOrg}>

@@ -1,6 +1,8 @@
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { requestOnDemandStart } from "./onDemand";
+import { requestNextSession } from "./series";
 import { requestPromotion } from "./waitlist";
 
 // Suspension stops an organization that was approved by mistake or turned
@@ -78,11 +80,16 @@ export async function copySuspension(
         q.eq("organizationId", organizationId).eq("suspended", from),
       )
       .take(BATCH);
+    const series = new Set<Id<"eventSeries">>();
     for (const event of events) {
       await ctx.db.patch("tournaments", event._id, { suspended: to });
-      // The waitlist stopped moving with the event.
-      if (!to) await requestPromotion(ctx, event);
+      if (to) continue;
+      // What the event does on its own stopped with it.
+      await requestPromotion(ctx, event);
+      await requestOnDemandStart(ctx, event);
+      if (event.seriesId) series.add(event.seriesId);
     }
+    for (const seriesId of series) await requestNextSession(ctx, { seriesId });
     copied = events.length;
   } else {
     const events = await ctx.db

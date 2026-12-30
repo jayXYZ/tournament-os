@@ -855,134 +855,39 @@ test("a copy preserves admission and qualifier policies without invitations, fil
   ).toBeNull();
 });
 
-test.each(["live", "at capacity", "expired"])(
-  "organizer approval converts only an existing live offer when a badge starts covering it (%s)",
-  async (scenario) => {
-    const {
-      t,
-      owner,
-      player,
-      event,
-      entry,
-      fee,
-      register,
-      order,
-      revision,
-      tournament,
-    } = await fixture();
-    const conventionId = await owner.mutation(
-      api.conventions.lifecycle.createConvention,
-      {
-        organizationId: (await tournament())!.organizationId,
-        name: "Comp",
-        startDate: Date.now(),
-        endDate: Date.now() + 16 * 86400000,
-        playerCapacity: 20,
-      },
-    );
-    await owner.mutation(api.conventions.lifecycle.publishConvention, {
-      conventionId,
-    });
-    const [pass] = await owner.query(
-      api.conventions.ticketTypes.listTicketTypesForOrganizer,
-      { conventionId, now: Date.now() },
-    );
-    await player(1).mutation(
-      api.conventions.registrations.registerSelfForConvention,
-      { conventionId, ticketTypeId: pass._id },
-    );
-    await rawSeed(
-      t,
-      "Link the paid fixture to the convention before issuing a local offer",
-      (ctx) =>
-        ctx.db.patch("tournaments", event.tournamentId, { conventionId }),
-    );
-    await fee();
-    await register(1);
-    const sessionId = "offline-comp";
-    const begin = await player(1).mutation(checkout.beginEntryCheckout, {
-      ...event,
-      ...(await revision(1)),
-    });
-    if (begin.kind !== "checkout") throw new Error("Missing checkout");
-    await t.mutation(checkout.attachCheckoutSession, {
-      orderId: begin.orderId,
-      checkoutAttempt: begin.checkoutAttempt,
-      stripeCheckoutSessionId: sessionId,
-    });
-    await owner.mutation(api.conventions.ticketTypes.updateTicketType, {
-      ticketTypeId: pass._id,
-      name: "Admission",
-      priceCents: 0,
-      includedTournamentIds: [event.tournamentId],
-    });
-    const full = scenario === "at capacity";
-    if (full) {
-      await register(2);
-      await register(3);
-      expect((await entry(3))?.waitlistTicket).toBe(1);
-      const target = (await entry(1))!._id;
-      const list = await owner.query(registrations.listRegistrationPage, {
-        ...event,
-        paginationOpts,
-      });
-      expect(
-        list.page.find((r) => r.registration._id === target)?.approveEffect,
-      ).toBe("pending");
-    }
-    if (scenario === "expired") {
-      vi.setSystemTime((await order(1))!.offerExpiresAt!);
-      await expect(
-        owner.mutation(registrations.approveRegistration, {
-          registrationId: (await entry(1))!._id,
-          ...(await revision(1)),
-        }),
-      ).rejects.toThrow("offer expired");
-      await expect(register(1)).rejects.toThrow("offer expired");
-      await t.mutation(workers.expireOffer, { orderId: begin.orderId });
-      expect(await tournament()).toMatchObject({
-        confirmedRegistrationCount: 0,
-        openOffers: 0,
-      });
-      return;
-    }
+test("approving a live payment offer changes nothing, and an expired one is refused", async () => {
+  const { t, owner, event, entry, fee, register, order, revision, tournament } =
+    await fixture();
+  await fee();
+  await register(1);
+  const offer = (await order(1))!;
+  const approve = async () =>
     await owner.mutation(registrations.approveRegistration, {
       registrationId: (await entry(1))!._id,
       ...(await revision(1)),
     });
-    expect(await tournament()).toMatchObject({
-      confirmedRegistrationCount: 1,
-      openOffers: full ? 1 : 0,
-    });
-    expect(
-      (await t.run((ctx) => ctx.db.get("paymentOrders", begin.orderId)))
-        ?.status,
-    ).toBe("canceled");
-    expect(await order(1)).toBeNull();
-    if (!full) await register(2);
-    else {
-      await t.mutation(workers.advanceWaitlist, event);
-      expect((await entry(3))?.waitlistTicket).toBe(1);
-      expect(await order(3)).toBeNull();
-    }
-    expect((await order(2))?.status).toBe("requires_payment");
-    await t.mutation(internal.payments.webhooks.handleCheckoutCompleted, {
-      orderId: begin.orderId,
-      sessionId,
-      stripeEventId: "evt_comp",
-      stripePaymentIntentId: "pi_comp",
-      stripeChargeId: "ch_comp",
-    });
-    expect(await tournament()).toMatchObject({
-      confirmedRegistrationCount: 1,
-      openOffers: 1,
-    });
-    expect((await entry(1))?.entryStatus).toBe("confirmed");
-    expect(
-      await t.run((ctx) => ctx.db.query("paymentRefunds").unique()),
-    ).toMatchObject({ orderId: begin.orderId, reason: "seat_unavailable" });
-  },
-);
+  const list = await owner.query(registrations.listRegistrationPage, {
+    ...event,
+    paginationOpts,
+  });
+  expect(list.page[0]?.approveEffect).toBe("pending");
+  await approve();
+  expect(await order(1)).toEqual(offer);
+  expect((await entry(1))?.entryStatus).toBe("pending");
+  expect(await tournament()).toMatchObject({
+    confirmedRegistrationCount: 0,
+    openOffers: 1,
+  });
+
+  vi.setSystemTime(offer.offerExpiresAt!);
+  await expect(approve()).rejects.toThrow("offer expired");
+  await expect(register(1)).rejects.toThrow("offer expired");
+  await t.mutation(workers.expireOffer, { orderId: offer.orderId });
+  expect(await tournament()).toMatchObject({
+    confirmedRegistrationCount: 0,
+    openOffers: 0,
+  });
+});
 
 test.each([false, true])(
   "an optional invitation still tracks re-entry after cancellation, paid %s",

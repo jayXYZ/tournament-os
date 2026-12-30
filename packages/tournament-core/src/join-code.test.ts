@@ -16,7 +16,10 @@ vi.mock("./auth-readiness", () => ({
   useViewerAuthGate: mocks.useViewerAuthGate,
 }));
 
-type Resolved = { publicCode: string; inviteCode?: string } | null;
+type Resolved =
+  | { publicCode: string; inviteCode?: string }
+  | { seriesCode: string; inviteCode?: string }
+  | null;
 
 // The gate is mocked, so the snapshot only carries what the hook reads
 // directly: whether the provider is still loading.
@@ -93,6 +96,19 @@ describe("useJoinCode", () => {
     expect(
       run({ gate: "unverified", resolved: { publicCode: "7KQ2MX" } }),
     ).toEqual({ state: "resolved", publicCode: "7KQ2MX" });
+  });
+
+  it("tells a series from an event", () => {
+    expect(
+      run({
+        gate: "signedOut",
+        resolved: { seriesCode: "PDS234", inviteCode: "AB12CD34EF" },
+      }),
+    ).toEqual({
+      state: "series",
+      seriesCode: "PDS234",
+      inviteCode: "AB12CD34EF",
+    });
   });
 
   it("carries the invite code through", () => {

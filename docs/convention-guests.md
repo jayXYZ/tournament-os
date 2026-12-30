@@ -44,7 +44,7 @@ badge. Remove one.
 A Guest badge does not enter anyone in an event. Add the guest to each
 tournament from that tournament's **Registrations**. Organizer enrollment is
 not subject to the convention's badge requirement. The tournament entry is a
-separate Guest, and included events do not carry over to it.
+separate Guest.
 
 ## Removing a guest
 
