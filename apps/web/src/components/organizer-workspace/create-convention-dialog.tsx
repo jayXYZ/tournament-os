@@ -140,6 +140,7 @@ export function CreateConventionDialog() {
               <FieldLabel htmlFor="convention-start">Starts</FieldLabel>
               <Input
                 id="convention-start"
+                aria-describedby="convention-zone-note"
                 type="datetime-local"
                 value={startDateTime}
                 onChange={(event) => setStartDateTime(event.target.value)}
@@ -151,6 +152,7 @@ export function CreateConventionDialog() {
               <FieldLabel htmlFor="convention-end">Ends</FieldLabel>
               <Input
                 id="convention-end"
+                aria-describedby="convention-zone-note"
                 type="datetime-local"
                 value={endDateTime}
                 onChange={(event) => setEndDateTime(event.target.value)}
@@ -168,6 +170,7 @@ export function CreateConventionDialog() {
             </div>
             <VenueFields
               organizationId={selectedOrganizationId}
+              defaultTimeZone={initialVenue().timeZone}
               value={place}
               onChange={setPlace}
               disabled={disabled}

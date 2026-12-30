@@ -106,6 +106,7 @@ export function ConventionSettingsCard({
               <VenueFields
                 organizationId={convention.organizationId}
                 current={convention.venue}
+                defaultTimeZone={convention.timeZone}
                 value={place}
                 onChange={setPlace}
                 disabled={disabled}
@@ -128,6 +129,7 @@ export function ConventionSettingsCard({
                 </FieldLabel>
                 <Input
                   id="convention-settings-start"
+                  aria-describedby="convention-settings-zone-note"
                   type="datetime-local"
                   value={startDateTime}
                   onChange={(event) => setStartDateTime(event.target.value)}
@@ -139,6 +141,7 @@ export function ConventionSettingsCard({
                 <FieldLabel htmlFor="convention-settings-end">Ends</FieldLabel>
                 <Input
                   id="convention-settings-end"
+                  aria-describedby="convention-settings-zone-note"
                   type="datetime-local"
                   value={endDateTime}
                   onChange={(event) => setEndDateTime(event.target.value)}

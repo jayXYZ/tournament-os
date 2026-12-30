@@ -51,7 +51,8 @@ export function viewFromPathname(pathname: string): AdminView {
 }
 
 export function AdminBreadcrumb() {
-  const pathname = useLocation().pathname
+  // A directly loaded URL can keep its trailing slash.
+  const pathname = useLocation().pathname.replace(/\/+$/, '')
 
   if (pathname === '/admin/tournaments/new') {
     return (

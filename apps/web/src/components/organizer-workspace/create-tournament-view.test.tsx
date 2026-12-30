@@ -8,18 +8,21 @@ import {
 } from './create-tournament-view'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 
-const { create, error, managed, navigate, blocker } = vi.hoisted(() => ({
-  navigate: vi.fn(),
-  blocker: vi.fn(),
-  create: vi.fn(),
-  managed: vi.fn(),
-  error: vi.fn(),
-}))
+const { create, error, managed, navigate, blocker, venues } = vi.hoisted(
+  () => ({
+    venues: { results: [] as Array<unknown> },
+    navigate: vi.fn(),
+    blocker: vi.fn(),
+    create: vi.fn(),
+    managed: vi.fn(),
+    error: vi.fn(),
+  }),
+)
 vi.mock('convex/react', () => ({
   useQuery: (_: unknown, args: unknown) =>
     args === 'skip' ? undefined : managed(),
   useMutation: () => create,
-  usePaginatedQuery: () => ({ results: [], status: 'Exhausted' }),
+  usePaginatedQuery: () => ({ ...venues, status: 'Exhausted' }),
 }))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
@@ -32,6 +35,7 @@ vi.mock('./convention-manager/convention-manager-context', () => ({
 vi.mock('./organization-context', () => ({
   useOrganization: () => ({
     selectedOrganization: { organization: { _id: 'org' } },
+    guardOrganizationSwitch: () => () => {},
   }),
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error } }))
@@ -64,6 +68,7 @@ beforeEach(() => {
     },
   )
   vi.clearAllMocks()
+  venues.results = []
   container = document.body.appendChild(document.createElement('div'))
   root = createRoot(container)
 })
@@ -182,6 +187,40 @@ test('a new venue asks for the zone it is saved with', async () => {
       startDate: Date.parse('2027-11-08T00:45Z'),
     }),
   )
+})
+test('leaving a saved venue drops its zone', async () => {
+  const { timeZone } = Intl.DateTimeFormat().resolvedOptions()
+  const other = timeZone === 'Asia/Tokyo' ? 'Europe/London' : 'Asia/Tokyo'
+  venues.results = [{ _id: 'away', timeZone: other, address: convention.venue }]
+  await open()
+  choose('venue', 'away')
+  expect(document.body.textContent).toContain(`Times are in ${other},`)
+  choose('venue', 'new')
+  expect(input('zone').value).toBe(timeZone)
+  choose('venue', 'away')
+  choose('venue', '')
+  change('start', '2027-05-10T10:00')
+  const note = document.getElementById(
+    input('start').getAttribute('aria-describedby')!,
+  )
+  expect(note?.textContent).toBe(`Times are in ${timeZone}.`)
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      venue: null,
+      timeZone,
+      startDate: new Date('2027-05-10T10:00').getTime(),
+    }),
+  )
+})
+test('a convention event returns to the convention zone without its venue', async () => {
+  venues.results = [
+    { _id: 'away', timeZone: 'Asia/Tokyo', address: convention.venue },
+  ]
+  await open(convention)
+  choose('venue', 'away')
+  choose('venue', 'new')
+  expect(input('zone').value).toBe(convention.timeZone)
 })
 test('standalone creation still requires the organizer to enter a start', async () => {
   await open()

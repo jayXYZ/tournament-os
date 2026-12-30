@@ -234,6 +234,7 @@ function SettingsForm({
             <TournamentBasicsFields
               organizationId={tournament.organizationId}
               current={tournament.venue}
+              defaultTimeZone={tournament.timeZone}
               disabled={disabled}
               idPrefix="settings"
               competition={

@@ -46,6 +46,7 @@ type DetailsProps = BasicsProps & {
 type ScheduleProps = BasicsProps & {
   organizationId: Id<'organizations'> | null | undefined
   current?: Doc<'venues'>['address']
+  defaultTimeZone: string
 }
 
 export function TournamentBasicsFields(props: DetailsProps & ScheduleProps) {
@@ -132,6 +133,7 @@ export function TournamentDetailsFields({
 export function TournamentScheduleFields({
   organizationId,
   current,
+  defaultTimeZone,
   disabled,
   idPrefix,
   onChange,
@@ -150,6 +152,7 @@ export function TournamentScheduleFields({
             onChange({ ...value, startDateTime: event.target.value })
           }
           type="datetime-local"
+          aria-describedby={`${idPrefix}-zone-note`}
           disabled={disabled}
           required
         />
@@ -163,6 +166,7 @@ export function TournamentScheduleFields({
       <VenueFields
         organizationId={organizationId}
         current={current}
+        defaultTimeZone={defaultTimeZone}
         value={value}
         disabled={disabled}
         idPrefix={idPrefix}

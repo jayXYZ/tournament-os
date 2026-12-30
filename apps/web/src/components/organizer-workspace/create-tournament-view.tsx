@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQuery } from 'convex/react'
 import { toast } from 'sonner'
@@ -156,13 +156,20 @@ function CreateTournamentForm({
   const { format, decklistRequired, enforce, isTestEvent, phases } = settings
 
   const dirty = Object.keys(draft).length > 0 || settings !== initialSettings
+  // Stay until a submission settles, so its outcome is never missed.
+  const mayLeave = () =>
+    !busy &&
+    window.confirm('This event hasn’t been created. Leave and discard it?')
   useBlocker({
-    // Stay until a submission settles, so its outcome is never missed.
-    shouldBlockFn: () =>
-      busy ||
-      !window.confirm('This event hasn’t been created. Leave and discard it?'),
+    shouldBlockFn: () => !mayLeave(),
     enableBeforeUnload: () => dirty,
     disabled: !dirty,
+  })
+  // A convention's organization is fixed, so only a standalone draft is
+  // discarded by switching.
+  const { guardOrganizationSwitch } = useOrganization()
+  useEffect(() => {
+    if (dirty && !convention) return guardOrganizationSwitch(mayLeave)
   })
 
   const list = convention
@@ -250,6 +257,7 @@ function CreateTournamentForm({
             <TournamentScheduleFields
               organizationId={organizationId}
               current={current}
+              defaultTimeZone={defaults.timeZone}
               disabled={busy}
               idPrefix="tournament"
               value={basics}
@@ -329,9 +337,15 @@ function CreateTournamentForm({
       </SectionStack>
 
       <div className="sticky bottom-0 z-10 flex items-center justify-end gap-2 border-t bg-background py-3">
-        <Button asChild variant="ghost">
-          <Link {...list}>Cancel</Link>
-        </Button>
+        {busy ? (
+          <Button type="button" variant="ghost" disabled>
+            Cancel
+          </Button>
+        ) : (
+          <Button asChild variant="ghost">
+            <Link {...list}>Cancel</Link>
+          </Button>
+        )}
         <Button type="submit" variant="brand" disabled={busy}>
           {busy && <Spinner data-icon="inline-start" />}
           Create

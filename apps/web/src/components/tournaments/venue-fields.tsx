@@ -42,6 +42,7 @@ export function VenueFields({
   organizationId,
   value,
   current,
+  defaultTimeZone,
   onChange,
   disabled,
   idPrefix,
@@ -49,6 +50,8 @@ export function VenueFields({
   organizationId: Id<'organizations'> | null | undefined
   value: VenueValue
   current?: Address
+  // The form's own zone, before any venue was picked.
+  defaultTimeZone: string
   onChange: (value: VenueValue) => void
   disabled: boolean
   idPrefix: string
@@ -89,7 +92,9 @@ export function VenueFields({
                         country: '',
                       }
                     : null,
-                timeZone,
+                // A saved venue's zone belongs to that venue alone.
+                timeZone:
+                  typeof venue === 'string' ? defaultTimeZone : timeZone,
               })
           }}
         >
@@ -145,7 +150,7 @@ export function VenueFields({
               />
             </Field>
           ))}
-          <Field>
+          <Field data-disabled={disabled || undefined}>
             <FieldLabel htmlFor={idPrefix + '-zone'}>Time zone</FieldLabel>
             <ZoneSelect
               id={idPrefix + '-zone'}
@@ -154,7 +159,7 @@ export function VenueFields({
               onChange={(zone) => onChange({ venue, timeZone: zone })}
             />
             <FieldDescription>
-              Saved with the venue. Check it if the venue isn’t near you.
+              Saved with the venue. Check that it matches the address.
             </FieldDescription>
           </Field>
         </>
@@ -196,13 +201,13 @@ type EventTimeZoneProps = {
   idPrefix: string
 }
 
-// Sits with the date inputs. The venue decides the zone, so it is only
+// Sits with the date inputs, which it describes by id. The venue decides the zone, so it is only
 // editable here for an event without one.
 export function EventTimeZone(props: EventTimeZoneProps) {
   const { venue, timeZone } = props.value
   if (venue === null) return <ZoneOverride {...props} />
   return (
-    <FieldDescription>
+    <FieldDescription id={props.idPrefix + '-zone-note'}>
       Times are in {timeZone}, the venue’s time zone.
     </FieldDescription>
   )
@@ -215,10 +220,15 @@ function ZoneOverride({
   idPrefix,
 }: EventTimeZoneProps) {
   const [open, setOpen] = useState(false)
+  const note = (
+    <span id={idPrefix + '-zone-note'} className={cn(open && 'sr-only')}>
+      Times are in {timeZone}.
+    </span>
+  )
   if (!open)
     return (
       <FieldDescription>
-        Times are in {timeZone}.{' '}
+        {note}{' '}
         <Button
           type="button"
           variant="link"
@@ -232,7 +242,7 @@ function ZoneOverride({
       </FieldDescription>
     )
   return (
-    <Field>
+    <Field data-disabled={disabled || undefined}>
       <FieldLabel htmlFor={idPrefix + '-zone'}>Time zone</FieldLabel>
       <ZoneSelect
         id={idPrefix + '-zone'}
@@ -242,6 +252,7 @@ function ZoneOverride({
         autoFocus
         onChange={(zone) => onChange({ venue, timeZone: zone })}
       />
+      {note}
     </Field>
   )
 }
