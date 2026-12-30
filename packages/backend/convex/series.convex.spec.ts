@@ -280,6 +280,69 @@ describe("a series that keeps running", () => {
     expect((await series())!.repeats).toBe(false);
   });
 
+  test("a session cancelled as it fills is still followed", async () => {
+    const { owner, event, tournamentId, as, series, sessions, settle } =
+      await setup();
+    for (const n of [1, 2])
+      await as(n).mutation(registrations.registerSelf, { tournamentId });
+    // Before its own start could ask for the next one.
+    await owner.mutation(lifecycle.cancelTournament, event);
+    await settle();
+    expect((await series())!.repeats).toBe(true);
+    expect((await sessions()).map((row) => row.lifecycle)).toEqual([
+      "cancelled",
+      "registration",
+    ]);
+  });
+
+  test.each([
+    ["an older session moved to a later day", 0, 1],
+    ["an older session with room today", 1, 1],
+  ])("cancelling the newest stops it despite %s", async (_, moved, gone) => {
+    const { owner, event, tournamentId, as, join, series, sessions, settle } =
+      await setup();
+    await owner.mutation(registrations.setCheckInEnabled, {
+      ...event,
+      enabled: true,
+    });
+    await join(tournamentId, 1, 2);
+    await as(1).mutation(registrations.cancelMyRegistration, event);
+    const ids = (await sessions()).map((row) => row._id);
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      tournamentId: ids[moved],
+      startDate: nextWeek,
+      onDemand: true,
+    });
+    await settle();
+    await owner.mutation(lifecycle.cancelTournament, {
+      tournamentId: ids[gone],
+    });
+    await settle();
+    expect((await series())!.repeats).toBe(false);
+    expect(await sessions()).toHaveLength(2);
+  });
+
+  test("undoing the newest session's start turns it off", async () => {
+    const { owner, event, tournamentId, as, join, series, sessions } =
+      await setup();
+    await owner.mutation(registrations.setCheckInEnabled, {
+      ...event,
+      enabled: true,
+    });
+    await join(tournamentId, 1, 2);
+    await as(1).mutation(registrations.cancelMyRegistration, event);
+    // The first has room again, so nothing follows the second.
+    const second = (await sessions())[1]._id;
+    await owner.mutation(registrations.setCheckInEnabled, {
+      tournamentId: second,
+      enabled: false,
+    });
+    await join(second, 3, 4);
+    expect(await sessions()).toHaveLength(2);
+    await owner.mutation(rounds.rewindLatestRound, { tournamentId: second });
+    expect((await series())!.repeats).toBe(false);
+  });
+
   test("an earlier session with room stays shared after the newest is cancelled", async () => {
     const { owner, event, tournamentId, as, join, series, sessions } =
       await setup();
@@ -295,6 +358,14 @@ describe("a series that keeps running", () => {
     expect(await owner.query(api.series.forTournament, next)).toMatchObject({
       newest: { _id: next.tournamentId, lifecycle: "cancelled" },
       registering: { _id: tournamentId },
+    });
+    // The public code of the newest session opens no private one.
+    await owner.mutation(lifecycle.updateTournamentVisibility, {
+      ...event,
+      visibility: "private",
+    });
+    expect(await owner.query(api.series.forTournament, next)).toMatchObject({
+      registering: null,
     });
   });
 
@@ -626,6 +697,12 @@ describe("a series that keeps running", () => {
       "organizer",
       "system",
     ]);
+    await t.run((ctx) =>
+      ctx.db.patch("conventions", conventionId, { lifecycle: "completed" }),
+    );
+    await expect(
+      owner.mutation(api.series.setRepeats, { tournamentId, repeats: true }),
+    ).rejects.toThrow("is over");
   });
 });
 

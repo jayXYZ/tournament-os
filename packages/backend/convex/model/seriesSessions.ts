@@ -2,6 +2,7 @@ import { v, type Infer } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { internal } from "../_generated/api";
 import { currentUserOrNull } from "./access";
 import { logAuditEvent, logConventionAuditEvent } from "./auditLog";
 import {
@@ -29,13 +30,28 @@ import { stripeAccountForOrganization } from "./stripeAccounts";
 import { canViewTournament, MAX_LISTING_NAME_LENGTH } from "./tournaments";
 import { project, storedDoc } from "./views";
 import { queueBusy } from "./waitlist";
-import { tournamentEntryStatusValidator } from "../validators";
+import {
+  tournamentEntryStatusValidator,
+  tournamentParticipationStatusValidator,
+} from "../validators";
 
 const venueFields = storedDoc("tournaments").pick(
   "venueId",
   "venue",
   "cityKey",
 );
+
+export async function conventionEnded(
+  ctx: QueryCtx,
+  { conventionId }: Doc<"tournaments">,
+) {
+  const convention =
+    conventionId && (await ctx.db.get("conventions", conventionId));
+  return (
+    convention?.lifecycle === "completed" ||
+    convention?.lifecycle === "cancelled"
+  );
+}
 
 // Opens the next session of a repeating series when none is taking players.
 // Requests can repeat and arrive late, so everything is checked again here.
@@ -49,10 +65,18 @@ export async function openNextSession(
   if (organization?.status !== "active") return;
   const source = await newestSession(ctx, seriesId);
   const now = Date.now();
+  if (!source?.onDemand) return;
+  // Asked for ahead of its day, so look again when it begins.
+  if (now < source.onDemand.opensAt) {
+    await ctx.scheduler.runAt(
+      source.onDemand.opensAt,
+      internal.series.openNext,
+      { seriesId },
+    );
+    return;
+  }
   if (
-    !source?.onDemand ||
     source.lifecycle === "setup" ||
-    now < source.onDemand.opensAt ||
     now > source.onDemand.closesAt ||
     limitsAdmission(source) ||
     (await openSession(ctx, seriesId))
@@ -65,14 +89,7 @@ export async function openNextSession(
       ?.payoutsReady
   )
     return;
-  const convention =
-    source.conventionId &&
-    (await ctx.db.get("conventions", source.conventionId));
-  if (
-    convention?.lifecycle === "completed" ||
-    convention?.lifecycle === "cancelled"
-  )
-    return;
+  if (await conventionEnded(ctx, source)) return;
 
   const { base, number } = splitSessionName(source.name);
   const suffix = ` #${number + 1}`;
@@ -142,11 +159,13 @@ const session = storedDoc("tournaments")
     "entryFeeCents",
     "inviteOnly",
     "automaticWaitlist",
+    "registrationRequiresApproval",
   )
   .extend({
     registeredCount: v.number(),
     // The viewer's own entry, including a seat they have yet to claim.
     entryStatus: v.optional(tournamentEntryStatusValidator),
+    participationStatus: v.optional(tournamentParticipationStatusValidator),
     // Their application is with the organizer. Otherwise a pending entry waits
     // on a payment.
     awaitingReview: v.boolean(),
@@ -321,6 +340,7 @@ export async function viewSeries(
             session.omit(
               "registeredCount",
               "entryStatus",
+              "participationStatus",
               "awaitingReview",
               "canClaim",
               "queueBusy",
@@ -329,6 +349,7 @@ export async function viewSeries(
           ),
           registeredCount: event.confirmedRegistrationCount,
           entryStatus: entry?.entryStatus,
+          participationStatus: entry?.participationStatus,
           awaitingReview: !!entry?.awaitingReview,
           canClaim:
             !entry &&

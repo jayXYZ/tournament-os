@@ -99,15 +99,20 @@ export async function openSession(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
   );
 }
 
-// The newest session a printed code could still bring players to, full or not.
-export async function registeringSession(
-  ctx: QueryCtx,
-  seriesId: Id<"eventSeries">,
-) {
-  return await findRegistering(
-    ctx,
-    seriesId,
-    (event) => event.pendingCleanup === undefined && !event.draftStarted,
+// The newest session the shared code could still bring players to, full or
+// not. While the newest is public that is its Public Code, which opens no
+// private session.
+export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
+  return (
+    newest.seriesId &&
+    (await findRegistering(
+      ctx,
+      newest.seriesId,
+      (event) =>
+        event.pendingCleanup === undefined &&
+        !event.draftStarted &&
+        (newest.visibility === "private" || event.visibility !== "private"),
+    ))
   );
 }
 
@@ -124,40 +129,51 @@ export function limitsAdmission(
 export async function requestNextSession(
   ctx: MutationCtx,
   tournament: Pick<Tournament, "seriesId">,
-  from = 0,
 ) {
   if (tournament.seriesId)
-    await ctx.scheduler.runAt(
-      Math.max(Date.now(), from),
-      internal.series.openNext,
-      {
-        seriesId: tournament.seriesId,
-      },
-    );
+    await ctx.scheduler.runAfter(0, internal.series.openNext, {
+      seriesId: tournament.seriesId,
+    });
 }
 
-// The organizer took away the last session players could have joined, today or
-// once its day begins. Opening another would undo that, so the series stops
-// until they turn it on again. A full session was no such thing: the next one
-// is open, or about to be.
-export async function stopRepeatingWithout(
+// The organizer cancelled, dated or deleted a session. If it was the last one
+// with room on the day the series runs, opening another would undo that, so
+// the series stops until they turn it on again. A full one was not: another
+// may have to open, and its own start no longer asks for it.
+export async function sessionTakenAway(
   ctx: MutationCtx,
   tournament: Tournament,
 ) {
-  const now = Date.now();
+  const { seriesId } = tournament;
+  if (!seriesId) return;
+  const day = (await newestSession(ctx, seriesId))?.onDemand?.opensAt ?? 0;
+  const when = Math.max(Date.now(), day);
   const hasRoom = (event: Tournament) =>
-    takesPlayers(event, Math.max(now, event.onDemand?.opensAt ?? now));
-  if (
-    !tournament.seriesId ||
-    (tournament.lifecycle !== "setup" && !hasRoom(tournament)) ||
-    (await findRegistering(
-      ctx,
-      tournament.seriesId,
-      (event) => event._id !== tournament._id && hasRoom(event),
-    ))
-  )
-    return;
-  await stopRepeating(ctx, tournament.seriesId);
+    event.onDemand?.opensAt === day && takesPlayers(event, when);
+  const tookLastRoom =
+    tournament.lifecycle === "setup" ||
+    (hasRoom(tournament) &&
+      !(await findRegistering(
+        ctx,
+        seriesId,
+        (event) => event._id !== tournament._id && hasRoom(event),
+      )));
+  if (tookLastRoom) await stopRepeating(ctx, seriesId);
+  else await requestNextSession(ctx, tournament);
+}
+
+// A series follows its newest session, so it can't repeat one that no longer
+// waits for its day.
+export async function stopRepeatingDated(
+  ctx: MutationCtx,
+  tournament: Tournament,
+) {
+  const { seriesId } = tournament;
+  if (!seriesId) return false;
+  if ((await newestSession(ctx, seriesId))?._id !== tournament._id)
+    return false;
+  await stopRepeating(ctx, seriesId);
+  return true;
 }
 
 async function stopRepeating(ctx: MutationCtx, seriesId: Id<"eventSeries">) {
@@ -178,10 +194,8 @@ export async function editedSeries(
 ): Promise<Id<"eventSeries"> | undefined> {
   const { seriesId: current } = before;
   if (!after.onDemand) {
-    // A series follows its newest session, so it can't repeat a dated one.
-    if (current && (await newestSession(ctx, current))?._id === before._id)
-      await stopRepeating(ctx, current);
-    else if (before.onDemand) await stopRepeatingWithout(ctx, before);
+    if (!(await stopRepeatingDated(ctx, before)) && before.onDemand)
+      await sessionTakenAway(ctx, before);
     return current;
   }
   if (current) {

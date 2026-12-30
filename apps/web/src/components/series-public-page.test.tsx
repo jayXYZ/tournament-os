@@ -56,9 +56,11 @@ const session = (
   playerCapacity: 8,
   registeredCount: 3,
   entryStatus: undefined,
+  participationStatus: undefined,
   awaitingReview: false,
   canClaim: false,
   queueBusy: false,
+  registrationRequiresApproval: false,
   ...change,
 })
 

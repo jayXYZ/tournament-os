@@ -15,9 +15,11 @@ const session: SeriesSession = {
   playerCapacity: 8,
   registeredCount: 3,
   entryStatus: undefined,
+  participationStatus: undefined,
   awaitingReview: false,
   canClaim: false,
   queueBusy: false,
+  registrationRequiresApproval: false,
 };
 
 describe("describeSession", () => {
@@ -76,6 +78,28 @@ describe("describeSession", () => {
       1500,
       "other",
       "Your registration was declined",
+    ],
+    [
+      "takes applications once full",
+      {
+        registeredCount: 8,
+        automaticWaitlist: true,
+        registrationRequiresApproval: true,
+      },
+      1500,
+      "open",
+      "Applications open",
+    ],
+    [
+      "the viewer dropped from",
+      {
+        entryStatus: "confirmed",
+        participationStatus: "dropped",
+        lifecycle: "in_progress",
+      },
+      1500,
+      "other",
+      "You’re no longer playing",
     ],
     ["is invite only", { inviteOnly: true }, 1500, "other", "Invitation only"],
     [

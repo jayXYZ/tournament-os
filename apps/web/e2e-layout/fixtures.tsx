@@ -164,6 +164,7 @@ const session = {
   awaitingReview: false,
   canClaim: false,
   queueBusy: false,
+  registrationRequiresApproval: false,
 }
 const registration = {
   _id: 'reg',
@@ -420,6 +421,7 @@ const answers: Record<string, unknown> = {
     visibility: tournament.visibility,
     start: '2030-01-11T18:00',
     revision: 'local',
+    repeats: false,
     decklistRequired: true,
   },
   'tournaments/rounds:getRoundPrint': location.pathname.endsWith('/standings')

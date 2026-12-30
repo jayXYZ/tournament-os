@@ -38,7 +38,9 @@ export function describeSession(
   if (live && session.canClaim)
     return { group: "mine", note: "A seat is saved for you" };
   if (live && entryStatus === "confirmed")
-    return { group: "mine", note: "You’re registered" };
+    return (session.participationStatus ?? "active") === "active"
+      ? { group: "mine", note: "You’re registered" }
+      : { group: "other", note: "You’re no longer playing" };
   if (live && entryStatus === "waitlisted")
     return { group: "mine", note: "On the waitlist" };
   if (live && entryStatus === "pending")
@@ -56,7 +58,12 @@ export function describeSession(
     return { group: "other", note: null };
   const day = onDemandRegistration(session, now);
   if (day === "open" && session.automaticWaitlist && !session.inviteOnly)
-    return { group: "open", note: "Waitlist open" };
+    return {
+      group: "open",
+      note: session.registrationRequiresApproval
+        ? "Applications open"
+        : "Waitlist open",
+    };
   return {
     group: "other",
     note:

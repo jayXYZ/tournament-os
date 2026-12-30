@@ -13,6 +13,7 @@ import {
   splitSessionName,
 } from "./model/series";
 import {
+  conventionEnded,
   openNextSession,
   seriesPage,
   viewSeries,
@@ -53,14 +54,13 @@ export const forTournament = query({
       (await ctx.db.get("eventSeries", tournament.seriesId));
     if (!series) return null;
     const newest = (await newestSession(ctx, series._id)) ?? tournament;
-    const registering = await registeringSession(ctx, series._id);
+    const registering = await registeringSession(ctx, newest);
     return {
       name: splitSessionName(newest.name).base,
       publicCode: series.publicCode,
-      // Rewinding the first round leaves the newest session with a set start.
-      repeats: series.repeats && newest.onDemand !== undefined,
+      repeats: series.repeats,
       newest: project(managedTournament, newest),
-      registering: registering && project(managedTournament, registering),
+      registering: registering ? project(managedTournament, registering) : null,
     };
   },
 });
@@ -72,7 +72,6 @@ export const setRepeats = mutation({
     const { tournament } = await requireOrganizerAccess(ctx, tournamentId);
     const { seriesId } = tournament;
     if (!seriesId) throw userError("Only on-demand events can keep running.");
-    let from: number | undefined;
     if (repeats) {
       // The next session copies this one, whichever the organizer is on.
       const newest = (await newestSession(ctx, seriesId)) ?? tournament;
@@ -81,7 +80,10 @@ export const setRepeats = mutation({
           `${newest.name} isn't on demand, so there is nothing to keep running.`,
         );
       requireDayAhead(newest.onDemand);
-      from = newest.onDemand.opensAt;
+      if (await conventionEnded(ctx, newest))
+        throw userError(
+          `The convention ${newest.name} belongs to is over, so no more sessions can open.`,
+        );
       if (limitsAdmission(newest))
         throw userError(
           `Turn off Invite only and Automatic waitlist for ${newest.name} first.`,
@@ -94,7 +96,7 @@ export const setRepeats = mutation({
       updatedAt: Date.now(),
     });
     // Nothing may be open: the last session filled, or was cancelled.
-    if (repeats) await requestNextSession(ctx, tournament, from);
+    if (repeats) await requestNextSession(ctx, tournament);
     return null;
   },
 });

@@ -85,7 +85,7 @@ import {
 import {
   deleteEmptySeries,
   editedSeries,
-  stopRepeatingWithout,
+  sessionTakenAway,
 } from "../model/series";
 import { linkToSeries, seriesLink } from "../model/seriesSessions";
 import { enforceRateLimit } from "../rateLimits";
@@ -899,7 +899,7 @@ export const cancelTournament = mutation({
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     await cancelTournamentTransition(ctx, access);
-    await stopRepeatingWithout(ctx, access.tournament);
+    await sessionTakenAway(ctx, access.tournament);
     return args.tournamentId;
   },
 });
@@ -933,7 +933,7 @@ export const deleteTournament = mutation({
       kind: "tournament",
       event: tournament,
     });
-    await stopRepeatingWithout(ctx, tournament);
+    await sessionTakenAway(ctx, tournament);
     await ctx.db.patch("tournaments", args.tournamentId, {
       lifecycle: "cancelled",
       pendingCleanup: "delete",

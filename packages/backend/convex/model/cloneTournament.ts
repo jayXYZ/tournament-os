@@ -181,6 +181,7 @@ const preview = storedDoc("tournaments").pick(
 );
 export const clonePreview = preview.extend({
   revision: v.string(),
+  repeats: v.boolean(),
   // For an on-demand event, only the date matters: the copy waits too.
   start: v.string(),
   decklistDeadline: v.union(v.string(), v.null()),
@@ -191,12 +192,16 @@ export async function previewClone(
   ctx: QueryCtx,
   { tournamentId }: { tournamentId: Id<"tournaments"> },
 ) {
-  const { tournament, revision } = await sourceSettings(ctx, tournamentId);
+  const { tournament, repeats, revision } = await sourceSettings(
+    ctx,
+    tournamentId,
+  );
   const local = (instant?: number) =>
     instant === undefined ? null : wallTime(instant, tournament.timeZone);
   return {
     ...project(preview, tournament),
     revision,
+    repeats,
     start: wallTime(
       tournament.onDemand?.opensAt ?? tournament.startDate,
       tournament.timeZone,

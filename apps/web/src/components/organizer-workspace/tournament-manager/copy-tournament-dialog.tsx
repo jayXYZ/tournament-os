@@ -169,6 +169,9 @@ function SourceSummary({ source, when }: { source: Preview; when: string }) {
       )}
       {source.venue && <span>{formatVenue(source.venue)}</span>}
       {source.conventionId && <span>Stays in the same convention.</span>}
+      {source.repeats && (
+        <span>Keeps running, opening another session each time one fills.</span>
+      )}
     </div>
   )
 }

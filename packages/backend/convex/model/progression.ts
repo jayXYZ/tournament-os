@@ -28,7 +28,7 @@ import {
   scheduleOnDemandDay,
 } from "./onDemand";
 import { recordFact, recordPairing } from "./outbox";
-import { requestNextSession } from "./series";
+import { requestNextSession, stopRepeatingDated } from "./series";
 import { closeConductHistory } from "./conductRetention";
 import { phaseDrafts } from "@paper-pairings/shared/draft";
 import { internal } from "../_generated/api";
@@ -2015,6 +2015,7 @@ export async function rewindLatestRound(
     // Round one rewound: no round remains, so the phase's start unwinds and
     // the tournament reopens registration.
     await unwindPhaseStart(ctx, phase);
+    await stopRepeatingDated(ctx, tournament);
   }
   await ctx.db.patch("tournaments", tournament._id, {
     ...(!previousRound && {
@@ -2270,6 +2271,7 @@ export async function undoDraft(
       event: { type: "draft_undone", phaseOrder: undone.phaseOrder },
     });
   }
+  if (phase.phaseOrder === 1) await stopRepeatingDated(ctx, tournament);
   await ctx.db.patch("tournaments", tournament._id, {
     ...(phase.phaseOrder === 1 && {
       draftStarted: undefined,
