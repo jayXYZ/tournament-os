@@ -2,11 +2,16 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkNative, checkShell, checkWeb } from "./budgets.mjs";
+import {
+  checkBroadcast,
+  checkNative,
+  checkShell,
+  checkWeb,
+} from "./budgets.mjs";
 
 const target = process.argv[2];
-if (!["web", "native"].includes(target))
-  throw new Error("Expected web or native");
+if (!["web", "broadcast", "native"].includes(target))
+  throw new Error("Expected web, broadcast or native");
 const root = join(import.meta.dirname, "../..");
 
 // Ignore local app configuration both during compilation and at SSR runtime.
@@ -18,7 +23,7 @@ for (const key of Object.keys(process.env)) {
 }
 delete process.env.NODE_ENV;
 delete process.env.BABEL_ENV;
-const prefix = target === "web" ? "VITE" : "EXPO_PUBLIC";
+const prefix = target === "native" ? "EXPO_PUBLIC" : "VITE";
 Object.assign(process.env, {
   PP_BUNDLE_CHECK: "1",
   CI: "true",
@@ -48,6 +53,16 @@ if (target === "native") {
     process.env.EXPO_PUBLIC_CONVEX_URL,
     process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY,
   ]);
+} else if (target === "broadcast") {
+  execFileSync("pnpm", ["run", "build:broadcast"], {
+    cwd: root,
+    stdio: "inherit",
+  });
+  checkBroadcast(join(root, "apps/broadcast/dist"));
+  execFileSync(process.execPath, ["check-layout.mjs"], {
+    cwd: join(root, "apps/broadcast"),
+    stdio: "inherit",
+  });
 } else {
   execFileSync("pnpm", ["run", "build:web"], { cwd: root, stdio: "inherit" });
   const routes = checkWeb(join(root, "apps/web/dist/client"));

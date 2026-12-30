@@ -70,6 +70,24 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm perf:web
 
+  # Builds the static OBS app, checks its size, then opens it in Chromium with
+  # saved data: camera areas must be see-through and an offline refresh must
+  # keep the picture. Needs no backend.
+  broadcast-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # pnpm/action-setup reads the pinned version from the root
+      # package.json "packageManager" field.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm perf:broadcast
+
   # The test job runs the native Vitest suite through `pnpm test`. This job
   # checks that Expo can export the iOS and Android bundles. The separate
   # expo-drift.yml workflow runs `expo install --check` weekly because its
