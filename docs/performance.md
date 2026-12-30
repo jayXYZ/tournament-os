@@ -9,8 +9,10 @@ pnpm check
 pnpm check:performance
 ```
 
-The last command runs the same two checks as the [build jobs](../.github/workflows/test.yml).
-Use `pnpm perf:web` or `pnpm perf:native` to repeat just one. Each rebuilds
+The last command runs the same three checks as the [build jobs](../.github/workflows/test.yml).
+Use `pnpm perf:web`, `pnpm perf:broadcast` or `pnpm perf:native` to repeat just
+one. The broadcast check also opens the build in Chromium, so install it once
+with `pnpm exec playwright install chromium`. Each rebuilds
 the corresponding app through its normal build script and replaces its local
 `dist`. Never deploy these artifacts. The [runner](../scripts/performance/run.mjs)
 uses a loopback Convex URL and dummy Clerk values for `clerk.invalid`,

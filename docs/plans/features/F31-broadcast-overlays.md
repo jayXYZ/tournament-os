@@ -1,6 +1,6 @@
 # F31 · Broadcast overlays for OBS
 
-**Proposal. Nothing here is built.** It rebuilds
+**Phase 1 is built. The later phases are proposals.** It rebuilds
 [ManaStream](https://github.com/jayXYZ/manastream) inside Paper Pairings. The
 owner settled the [decisions](#decisions) on 2026-12-29.
 
@@ -98,49 +98,51 @@ separate scenes.
 
 ## Data model
 
-New tables in [schema.ts](../../../packages/backend/convex/schema.ts), with
+The tables are in [schema.ts](../../../packages/backend/convex/schema.ts), with
 logic in `model/broadcasts.ts`, `model/featureTables.ts` and
-`model/broadcastOutputs.ts`. Names can change in review. The separation should
-not.
+`model/broadcastOutputs.ts`. Lines marked with a phase are not built yet.
 
 ```ts
 broadcasts: {
   organizationId, name,
   tournamentId?: Id<"tournaments">,          // what the stream covers now
-  commentators: { name, detail? }[],         // at most 4
+  commentators: string[],                    // at most 4
 }
 
 broadcastOutputs: {
   broadcastId, label,
   code: string,                              // secret, unique, replaceable
-  look,                                      // built-in palette, later a theme or template
+  palette: "dark" | "maroon",                // phase 5 adds themes and templates
   content:                                   // discriminated by kind
     | { kind: "match", featureTableId }
+    | { kind: "timer" }
+    // Phases 3 and 4
     | { kind: "deck", featureTableId, side: "left" | "right" }
     | { kind: "card", card: { printingId, face } | null }
     | { kind: "standings", page, showDecks }
-    | { kind: "bracket" | "commentary" | "timer" },
+    | { kind: "bracket" | "commentary" },
 }
 
 featureTables: {
   broadcastId, label,                        // "Table A"
   assignment: null | {
-    tournamentId, roundId, matchId,
-    seats: [registrationId, registrationId], // left, right on camera
+    matchId,
+    seats: {                                 // left, then right on camera
+      registrationId,
+      display: { name?, deck?, record? },    // typed over the live value
+    }[],
   },
   assignmentRevision: number,
-  overrides: { registrationId, name?, deck?, record? }[],
 }
 
 liveGames: {                                 // one per feature table
-  featureTableId, assignmentRevision,
-  gameNumber, startingLife,
+  featureTableId, gameNumber,
   players: { registrationId, life, gamesWon }[],
-  tracker: null | { userId, sessionId, lastSequence },  // survives a new match
+  tracker: null | { userId, sessionId, lastSequence },  // phase 2, survives a new match
 }
 
-broadcastConnections: {                      // last contact from OBS or a tracker
-  broadcastId, source: Id<"broadcastOutputs"> | Id<"featureTables">, seenAt,
+broadcastConnections: {                      // last contact from OBS, later a tracker
+  outputId, seenAt,
 }
 ```
 
@@ -153,8 +155,9 @@ Five choices matter here.
 3. **Secrets stay out of the tournament document.** Player and public queries
    return parts of that document. [Invite links](../../../packages/backend/convex/model/invites.ts)
    already use a separate table for this reason.
-4. **Overrides are per field.** A missing override means "use the live value".
-   A blank one hides that field.
+4. **Typed text is per field.** A missing field means "use the live value". A
+   blank one hides that field. It belongs to the assignment, so the next match
+   starts from live values.
 5. **Connection times have their own table.** Otherwise each check-in would
    rerun the overlay's own query.
 
@@ -202,10 +205,11 @@ kind draws. For example, the match query returns this and nothing else:
 
 ```ts
 {
-  event, round, bestOf,
-  timer, extension,
-  players: [{ name, deck, record, life, gamesWon }, …],  // left, right
-  theme,
+  palette, event, commentators,
+  match: null | {
+    round, bestOf, clock, extensionMs,
+    players: [{ name, deck, record, life, gamesWon }, …],  // left, right
+  },
 }
 ```
 
@@ -331,8 +335,8 @@ so.
   to one and a half seconds.
 - When a page loads, it ignores saved data if it was last connected more than ten
   minutes ago. A picture already showing stays. The page renews the saved time
-  while it is connected, because an unchanged overlay receives nothing new. When the server sends `null` or clears a match, the saved
-  copy goes too.
+  while it is connected, because an unchanged overlay receives nothing new. When
+  the server sends `null` or clears a match, the saved copy goes too.
 - An offline page cannot hear about a new match, a rewind or a replaced code. It
   keeps its last picture until it reconnects. A producer can hide the source in
   OBS.
@@ -352,8 +356,8 @@ so.
   [invite codes](../../../apps/web/src/lib/redact-invite-codes.ts) are.
 - OBS animates between scenes. Overlays animate only their own changes, such as
   a life total or a new card.
-- The page uses [`obsSourceActiveChanged`](https://github.com/obsproject/obs-browser#available-events)
-  to replay an entrance when a source goes live. It works without it.
+- A later entrance animation can use [`obsSourceActiveChanged`](https://github.com/obsproject/obs-browser#available-events)
+  to replay when a source goes live. Phase 1 has none.
 
 ### Who can operate it
 
@@ -441,6 +445,10 @@ run in the phase 1 rehearsal.
 disconnected network without showing text or a background.
 
 ### Phase 1: one live match
+
+Built. See the [setup guide](../../broadcast.md) and
+[delivery record](../../delivery-status.md). The Vercel project, the subdomain and
+the first Windows run are still to do.
 
 1. Add the tables, access rules and tests.
 2. Create `apps/broadcast` with the match and timer outputs in Braun Dark.
@@ -561,8 +569,8 @@ validators for the existing contract test. Record the OBS rehearsal in
 - It needs `VITE_CONVEX_URL` and optional Sentry settings. The web app needs
   `VITE_BROADCAST_ORIGIN` to build output links. Add these to
   [environment.md](../../environment.md).
-- Send `noindex` and `Referrer-Policy: no-referrer`. Allow framing by the web
-  origin only, for thumbnails on the desk.
+- Send `noindex` and `Referrer-Policy: no-referrer`. Refuse framing, and allow it
+  for the web origin only if the desk gains thumbnails.
 - OBS keeps a page open for days, so an old overlay can talk to a new backend.
   Add fields to output queries before removing any, ship the backend before the
   renderer, and do not deploy either during a show. Pre-production status does

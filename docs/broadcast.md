@@ -1,0 +1,77 @@
+# Running a broadcast
+
+Shows live tournament data in OBS. This covers setup, running a match and
+deploying the overlay site. The reasons behind it are in
+[ADR 0005](adr/0005-broadcast-app-reads-live-data.md), and what comes next is in
+the [F31 plan](plans/features/F31-broadcast-overlays.md).
+
+## Set up once
+
+1. In Admin, open **Broadcasts** and create one for each stream you run at the
+   same time. It comes with two feature tables and a round clock.
+2. In OBS, add a Browser source for each link. Match overlays are 1920 × 1080
+   and the clock is 640 × 240.
+3. Put the match overlay above your cameras. **Camera positions** opens the
+   overlay with the exact position and size of each camera area.
+4. Leave **Shutdown source when not visible** and **Refresh browser when scene
+   becomes active** off. The [OBS trial](obs-trial.md) shows what they do.
+
+The links stay the same between events. Anyone who has one can see what it
+shows, including pairings you have not published. **Replace link** makes the old
+one go blank.
+
+Use OBS 33.0.3 or later on every overlay computer. Restart a newly installed OBS
+once before adding sources.
+
+## Run an event
+
+Open the event and choose **Broadcast**. The tab appears once the organization
+has a broadcast. Only members of the organization can.
+Visiting staff cannot.
+
+1. Choose **Use for this event**. A broadcast shows one event at a time.
+2. **Choose match** lists the current round, including pairings players cannot
+   see yet. The overlay shows the match at once.
+3. Check who sits on the left on camera and use **Swap sides** if needed.
+4. Change life as it happens. **Won game** or **Drawn game** starts the next game
+   at 20 life. After the deciding game, the final life totals stay up.
+5. When the next round is paired, the old match stays until you change it.
+
+The pencil beside a player changes their name, deck or record on the overlay for
+this match only. An empty box hides that field.
+
+What to expect:
+
+- The desk never writes a match result. Once the match has an official one, the
+  overlay shows its games, and the desk says so if they differ.
+- If a rewind or a pairing change removes the match, the overlay keeps its frame
+  without players and the desk shows an alert.
+- The clock shows on a match overlay only while it is timing that match's round.
+- After a later draft in the same event, decks are hidden, because the lists on
+  file are from the earlier one.
+- **Connected** means OBS has reported in the last two and a half minutes.
+
+If the internet drops, the overlay keeps its last picture and the clock keeps
+counting. It also survives a refresh for up to ten minutes. It cannot hear about
+a new match until the connection returns, so hide the source in OBS if it is
+wrong.
+
+## Deploy the overlay site
+
+Create a second Vercel project from this repository with `apps/broadcast` as its
+root directory, and give it a subdomain. Set the variables in
+[environment.md](environment.md#broadcast-overlays-appsbroadcast), then set
+`VITE_BROADCAST_ORIGIN` on the web project to the subdomain and rebuild it.
+
+OBS can keep a page open for days, so an old overlay may talk to a newer backend.
+Add output fields before removing any, deploy the backend first, and deploy
+neither during a show.
+
+## Check a change
+
+- `pnpm perf:broadcast` builds the site, checks its size, and opens it in
+  Chromium. It fails if a camera area is not see-through, text leaves its box, or
+  an offline refresh loses the picture. Run
+  `node apps/broadcast/check-layout.mjs <folder>` after a build to keep the
+  screenshots.
+- `pnpm dev:broadcast` serves it at `http://localhost:3001`.
