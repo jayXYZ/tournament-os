@@ -13,18 +13,18 @@ Apple M4 Pro. Every check passed on the working tree that added this page, based
 on `f3fa2b8c`. A run on December 29 used weaker checks. This table notes where it
 differed.
 
-| Question                                | Result                                                                                                                      |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Is the background transparent?          | Yes. The canvas was fully transparent before data arrived, and so was the camera area after                                 |
-| Does a bundled font load?               | Yes                                                                                                                         |
-| Does a page load before its scene airs? | Yes                                                                                                                         |
-| Does changing scenes reload it?         | No. `obsSourceActiveChanged` fired in both directions                                                                       |
-| Do timers run while hidden?             | At half speed. A 500 ms timer fired about once a second                                                                     |
-| What happens when the network drops?    | The picture stayed, the clock kept running, and new data appeared on reconnection                                           |
-| What if it is refreshed while offline?  | It went blank                                                                                                               |
-| Does it then recover by itself?         | Not within 20 s of the network returning, after 8 s or 16 s offline. On December 29 it recovered once, after about 8 s      |
-| Does a saved copy fix that?             | Mostly. It was blank for about a second and a half, then showed its last data until the network returned, and then new data |
-| Does it survive an OBS restart?         | Yes                                                                                                                         |
+| Question                                | Result                                                                                                                          |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Is the background transparent?          | Yes. The canvas was fully transparent before data arrived, and so was the camera area after                                     |
+| Does a bundled font load?               | Yes                                                                                                                             |
+| Does a page load before its scene airs? | Yes                                                                                                                             |
+| Does changing scenes reload it?         | No. `obsSourceActiveChanged` fired in both directions                                                                           |
+| Do timers run while hidden?             | At half speed or slower. A 500 ms timer fired about once a second                                                               |
+| What happens when the network drops?    | The picture stayed, the clock kept running, and new data appeared on reconnection                                               |
+| What if it is refreshed while offline?  | It went blank                                                                                                                   |
+| Does it then recover by itself?         | Not within 20 s of the network returning, after 8 s or 16 s offline. On December 29 it recovered once, after about 8 s          |
+| Does a saved copy fix that?             | Mostly. It was blank for one to one and a half seconds, then showed its last data until the network returned, and then new data |
+| Does it survive an OBS restart?         | Yes                                                                                                                             |
 
 This Mac's clock was within about 25 ms of Apple's time server. A computer with
 the wrong time will show the wrong round clock.

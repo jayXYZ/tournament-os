@@ -92,6 +92,7 @@
       font: faces.length === 1 && document.fonts.check("600 64px Trial"),
       size: [innerWidth, innerHeight, devicePixelRatio],
     });
+    draw();
     // EventSource reconnects on its own, as the Convex client does.
     const source = new EventSource("/state");
     source.onmessage = (event) => {

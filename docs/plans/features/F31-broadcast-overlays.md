@@ -296,7 +296,8 @@ changeLife({
 - One device controls a table. Connecting another takes over, after a warning.
   The server then refuses changes from the first.
 - **Reset** asks who won the game, or whether it was drawn. The request names
-  the game number, so a double tap records one win.
+  the game number, so a double tap records one win. It uses the same queue and
+  sequence as life changes, so taps for the next game cannot arrive first.
 
 History stays on the device. The server keeps only the current totals, and
 there is no undo button. The opposite tap already does that.
@@ -326,11 +327,11 @@ so.
 - It survives a refresh with no internet. A service worker saves the page, and
   the browser saves the last data under each output code. The [OBS trial](../../obs-trial.md)
   showed why. Without this, a source refreshed offline goes blank and can stay
-  blank after the network returns. With it, an offline refresh was blank for about
-  a second and a half.
-- Saved data stays hidden once the page has been offline for ten minutes. The
-  page renews the saved time while it is connected, because an unchanged overlay
-  receives nothing new. When the server sends `null` or clears a match, the saved
+  blank after the network returns. With it, an offline refresh was blank for one
+  to one and a half seconds.
+- When a page loads, it ignores saved data if it was last connected more than ten
+  minutes ago. A picture already showing stays. The page renews the saved time
+  while it is connected, because an unchanged overlay receives nothing new. When the server sends `null` or clears a match, the saved
   copy goes too.
 - An offline page cannot hear about a new match, a rewind or a replaced code. It
   keeps its last picture until it reconnects. A producer can hide the source in

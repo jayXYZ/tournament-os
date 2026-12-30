@@ -181,7 +181,12 @@ async function connect() {
     const ws = new WebSocket(`ws://127.0.0.1:${obsPort}`);
     const ready = await new Promise((resolve) => {
       ws.onerror = () => resolve(false);
-      ws.onclose = () => resolve(false);
+      ws.onclose = () => {
+        resolve(false);
+        for (const { reject } of pending.values())
+          reject(new Error("OBS closed its control port"));
+        pending.clear();
+      };
       ws.onmessage = ({ data }) => {
         const { op, d } = JSON.parse(data);
         if (op === 0) {
@@ -276,10 +281,11 @@ const cleanUp = () =>
     }
   })());
 for (const [name, code] of [
+  ["SIGHUP", 129],
   ["SIGINT", 130],
   ["SIGTERM", 143],
 ])
-  process.once(name, () => cleanUp().finally(() => process.exit(code)));
+  process.on(name, () => cleanUp().finally(() => process.exit(code)));
 async function shot(sourceName, file) {
   const { imageData } = await call("GetSourceScreenshot", {
     sourceName,
@@ -449,6 +455,8 @@ try {
     const ready = await logged(cached ? "cached" : "connected", since);
     await sleep(1500);
     const loaded = await shot("Overlay", `${file}-loaded`);
+    if (!ready || !drawn(loaded))
+      throw new Error(`The ${id} page did not load before the outage`);
     await offline();
     const down = Date.now();
     await refresh();
@@ -464,7 +472,7 @@ try {
     if (cached)
       check(
         "a saved copy survives a refresh while offline",
-        !!ready && drawn(offlineShot) && load(offlineShot) !== load(loaded),
+        drawn(offlineShot) && load(offlineShot) !== load(loaded),
         seen,
       );
     else note(`plain page, refreshed offline`, seen);
