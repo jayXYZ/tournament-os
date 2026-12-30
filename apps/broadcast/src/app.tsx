@@ -7,7 +7,6 @@ import {
   StandingsOverlay,
   TemplateOverlay,
   TimerOverlay,
-  isWhole,
   palettes,
   themePalette,
   useLook,
@@ -51,8 +50,7 @@ export function App({
   }, [client, route]);
   const look = useLook(opened?.look ?? null);
   useEffect(() => {
-    if (look && isWhole(look.value, look.loaded))
-      output.current?.keepLook(look.value);
+    if (look) output.current?.keepLook(look.value);
   }, [look]);
   if (!opened || !look)
     return guides ? (

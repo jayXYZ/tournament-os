@@ -46,7 +46,7 @@ export function writeSaved(route: OutputRoute, opened: Opened | null) {
 
 // Calls onUpdate with the saved copy, if it is recent enough, and then with
 // every live update. A dropped connection calls nothing, so the last picture
-// stays up. The page calls keepLook once a look is drawn with all its files.
+// stays up. The page calls keepLook with each look it draws.
 export function openOutput(
   client: ConvexClient,
   route: OutputRoute,
@@ -57,14 +57,14 @@ export function openOutput(
 
   let live: OutputData | null | undefined;
   let look = saved?.look;
-  // A new design may never finish loading. Until it has, a refresh without
-  // internet goes back to the last one that did.
-  let whole = look;
+  // A new design is drawn once its files are here. Until then, a refresh
+  // without internet goes back to the one that is up.
+  let drawn = look ?? BUILT_IN;
   // Before its first look arrives, a source has nothing right to draw.
   const opened = () => (live && look ? { data: live, look } : null);
   const save = () => {
     const next = opened();
-    writeSaved(route, next && { ...next, look: whole ?? next.look });
+    writeSaved(route, next && { ...next, look: drawn });
   };
   const changed = () => {
     const next = opened();
@@ -124,8 +124,8 @@ export function openOutput(
   const reports = setInterval(report, REPORT_INTERVAL_MS);
 
   return {
-    keepLook: (drawn: Look) => {
-      whole = drawn;
+    keepLook: (shown: Look) => {
+      drawn = shown;
       if (live && look) save();
     },
     close: () => {

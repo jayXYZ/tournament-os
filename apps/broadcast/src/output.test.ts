@@ -154,6 +154,7 @@ test("a source draws nothing until it knows its look, and keeps the last one", (
   first.look(template);
   const styled = { data: match, look: template };
   expect(first.shown).toEqual([styled]);
+  first.keepLook(template);
   first.failLook();
   first.close();
   // Offline, the design comes back with the match.
@@ -182,7 +183,7 @@ test("a design that never finished loading does not replace the saved one", () =
   first.push(match);
   first.keepLook(BUILT_IN);
   first.look(template);
-  // It goes up, and the match keeps being saved, but its files are not here.
+  // Its files are not here yet, and the match goes on.
   const later = { ...match, event: "Open" };
   first.push(later);
   vi.advanceTimersByTime(60_000);

@@ -136,12 +136,12 @@ positions** describes the built-in match layout only. A link whose template has
 nothing in it yet keeps the built-in layout.
 
 A save changes every overlay that uses the design at once. During a show, edit a
-copy, then switch the link to it. An overlay keeps its old look until the new
-files have loaded, for at most ten seconds, and scores keep moving meanwhile. A
-source refreshed without internet comes back in the last look that loaded
-completely. If
-someone else saved first, yours is refused so nothing is lost without you
-knowing. A design or file in use cannot be deleted.
+copy, then switch the link to it. An overlay keeps its old look until every new
+file has loaded, and scores keep moving meanwhile. A download that fails is tried
+again every 15 seconds. A source with no earlier look shows the built-in one if
+its files take more than ten seconds. A source refreshed without internet comes
+back in the last look it drew. If someone else saved first, yours is refused so
+nothing is lost without you knowing. A design or file in use cannot be deleted.
 
 Images can be PNG, JPEG or WebP, up to 10 MB and 4096 pixels a side. Fonts can be
 WOFF2, WOFF, TTF or OTF, up to 5 MB. Use only fonts whose license covers

@@ -168,3 +168,38 @@ test("a new look waits for its font behind the last one", async () => {
   expect(fonts).toHaveLength(1);
   expect(box.textContent).toContain("null");
 });
+
+test("a look with a missing file never replaces one that is whole", async () => {
+  const frame = (file: string): Look => ({
+    kind: "template",
+    layers: [{ type: "image", file, box: { x: 0, y: 0, w: 1, h: 1 } }],
+  });
+  function Worn({ look }: { look: Look | null }) {
+    const shown = useLook(look);
+    return (
+      <p>
+        {shown?.value.kind === "template"
+          ? [...shown.loaded.keys()].join()
+          : shown?.value.kind}
+      </p>
+    );
+  }
+  const wear = (look: Look | null) =>
+    act(() => root.render(<Worn look={look} />));
+  wear(frame("first"));
+  expect(box.textContent).toBe("");
+  await settle("first", "fail");
+  expect(box.textContent).toBe("palette");
+  await act(() => vi.advanceTimersByTimeAsync(15_000));
+  await settle("first");
+  expect(box.textContent).toBe("first");
+  wear(frame("second"));
+  await settle("second", "fail");
+  expect(box.textContent).toBe("first");
+  await act(() => vi.advanceTimersByTimeAsync(15_000));
+  expect(box.textContent).toBe("first");
+  await settle("second");
+  expect(box.textContent).toBe("second");
+  wear(null);
+  expect(box.textContent).toBe("");
+});

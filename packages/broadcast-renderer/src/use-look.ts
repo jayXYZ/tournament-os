@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { layerFiles } from "@paper-pairings/shared/broadcast-look";
 import { usePictures } from "./use-pictures";
 import type { Look } from "./data";
@@ -11,17 +12,25 @@ const files = (look: Look) => {
   return { images: [background, logo, ...sponsors], fonts: [font] };
 };
 
-// Whether every file of a look is here, so it can be drawn again offline.
-export const isWhole = (look: Look, loaded: ReadonlyMap<string, unknown>) => {
-  const { fonts, images } = files(look);
+type Shown = { value: Look; loaded: ReadonlyMap<string, unknown> };
+const PLAIN: Shown = { value: BUILT_IN, loaded: new Map() };
+
+const isWhole = ({ loaded, value }: Shown) => {
+  const { fonts, images } = files(value);
   return [...fonts, ...images].every((url) => url === null || loaded.has(url));
 };
 
-// The look to draw. A new one waits for its files behind the last one, and the
-// match, clock and life totals keep moving meanwhile.
-export const useLook = (look: Look | null) =>
-  usePictures(
+// The look to draw. A new one goes up only with all its files, and a missing
+// one is tried again behind the last look, so a failed download never leaves a
+// hole on stream. Without a last look, the built-in one stands in.
+export function useLook(look: Look | null): Shown | null {
+  const next = usePictures(
     look,
-    (next) => files(next).images,
-    (next) => files(next).fonts,
+    (value) => files(value).images,
+    (value) => files(value).fonts,
   );
+  const [last, setLast] = useState<Shown | null>(null);
+  const whole = look && (next && isWhole(next) ? next : last);
+  if (whole !== last) setLast(whole);
+  return whole ?? (next && PLAIN);
+}
