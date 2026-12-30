@@ -24,19 +24,19 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version-file: ".nvmrc"
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+          persist-credentials: false
+      - uses: ./.github/actions/setup
       - name: Check Expo dependency versions
         id: expo
         continue-on-error: true
@@ -53,6 +53,7 @@ jobs:
           gh label create expo-drift --force \
             --description "apps/native Expo pins trail the newest SDK patches" \
             --color "0E8A16"
+          # shellcheck disable=SC2016 # The backticks are Markdown.
           body="$(printf '`expo install --check` on `%s` reports:\n\n```\n%s\n```\n\nSee the header comment in `.github/workflows/expo-drift.yml` for the bump procedure.' \
             "${GITHUB_REF_NAME}" "$(cat expo-check.log)")"
           existing="$(gh issue list --label expo-drift --state open --json number --jq '.[0].number')"

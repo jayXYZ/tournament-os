@@ -6,43 +6,55 @@ name: test
 # the base has moved. The push run on main then confirms what actually landed.
 # `edited` is included because retargeting a PR to a new base (how a stacked
 # PR is landed) rebuilds the merge ref without firing `synchronize`.
+#
+# Nothing here needs credentials or a deployment. See docs/ci.md.
 on:
   push:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, edited]
 
+permissions:
+  contents: read
+
+# A new push to a PR replaces its run. Every commit on main keeps its own.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      # pnpm/action-setup reads the pinned version from the root
-      # package.json "packageManager" field.
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version-file: ".nvmrc"
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Together with the field-size job this is everything in `pnpm test`.
+      - run: pnpm test:scripts
+      - run: pnpm -r --filter '!@paper-pairings/backend' test
+      - run: pnpm --filter @paper-pairings/backend test --exclude convex/fieldSize.convex.spec.ts
+
+  # One file of 2,048-player events takes longer than every other test.
+  field-size:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @paper-pairings/backend test convex/fieldSize.convex.spec.ts
 
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      # pnpm/action-setup reads the pinned version from the root
-      # package.json "packageManager" field.
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version-file: ".nvmrc"
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+          persist-credentials: false
+      - uses: ./.github/actions/setup
       # Two copies of react / react-dom / react-native / convex split React
       # context between module instances under the hoisted linker. The script
       # reads the lockfile only, so it is safe to run beside other steps
@@ -52,39 +64,136 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm format:check
 
+  # Checks the workflows themselves. Both tools run offline, so the result
+  # depends only on the commit.
+  workflows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/actionlint.tar.gz" \
+            "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
+        env:
+          ACTIONLINT_VERSION: "1.7.12"
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+      - name: zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: "1.33.1"
+          online-audits: false
+          advanced-security: false
+
   # Runs pnpm build:web (Vite + tsc) with offline placeholders, then
   # checks the client graph and renders signed-out routes in process.
   # Budget mode emits the client manifest and ignores dotenv files.
   # Without a Convex URL Vite can eliminate most of the app.
   web-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      # pnpm/action-setup reads the pinned version from the root
-      # package.json "packageManager" field.
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version-file: ".nvmrc"
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+          persist-credentials: false
+      - uses: ./.github/actions/setup
       - run: pnpm perf:web
 
-  # The test job runs the native Vitest suite through `pnpm test`. This job
-  # checks that Expo can export the iOS and Android bundles. The separate
-  # expo-drift.yml workflow runs `expo install --check` weekly because its
-  # result depends on the latest published patches.
+  # The test job runs the native Vitest suite. This job checks that Expo can
+  # export the iOS and Android bundles. The separate expo-drift.yml workflow
+  # runs `expo install --check` weekly because its result depends on the
+  # latest published patches.
   native-smoke:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      # pnpm/action-setup reads the pinned version from the root
-      # package.json "packageManager" field.
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version-file: ".nvmrc"
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+          persist-credentials: false
+      - uses: ./.github/actions/setup
       # Runs pnpm build:native and checks both fresh Expo exports.
       - run: pnpm perf:native
+
+  # Real pages in real browsers, with synthetic data and every request
+  # answered in memory (apps/web/e2e-layout, scripts/standings-keyboard).
+  browser:
+    name: browser (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: layout
+            run: pnpm --filter @paper-pairings/web test:layout
+          - suite: keyboard
+            run: |
+              pnpm --filter @paper-pairings/web test:layout --focus
+              node scripts/standings-keyboard/run.mjs
+          - suite: motion
+            run: pnpm --filter @paper-pairings/web test:motion
+          - suite: accessibility pages
+            run: pnpm --filter @paper-pairings/web test:accessibility --only=pages
+          - suite: accessibility states
+            run: pnpm --filter @paper-pairings/web test:accessibility --only=states
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @paper-pairings/web exec playwright install --with-deps chromium webkit
+      - run: ${{ matrix.run }}
+
+  # Whole events through the real web app and a disposable Convex backend on
+  # loopback. See docs/rehearsals.md#combined-local-rehearsal.
+  rehearsals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @paper-pairings/web exec playwright install --with-deps chromium
+      # pdftotext reads the printed sheets back.
+      - run: sudo apt-get update -q && sudo apt-get install -yq poppler-utils
+      - name: Install the local Convex backend
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/backend.zip" \
+            "https://github.com/get-convex/convex-backend/releases/download/$BACKEND_VERSION/convex-local-backend-x86_64-unknown-linux-gnu.zip"
+          echo "$BACKEND_SHA256  $RUNNER_TEMP/backend.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/backend.zip" -d "$RUNNER_TEMP/backend"
+          chmod +x "$RUNNER_TEMP/backend/convex-local-backend"
+          echo "FIELD_BACKEND=$RUNNER_TEMP/backend/convex-local-backend" >> "$GITHUB_ENV"
+        env:
+          BACKEND_VERSION: precompiled-2026-12-21-26984c6
+          BACKEND_SHA256: 8020335d94d53b349d02deacf1e1e40e8789609f8daf8454822f5e5cfd61773e
+      - name: Play the Standard, two-staff and adjudication events
+        run: node scripts/pilot/run.mjs
+      - name: Repeat a weekly event across both clock changes
+        run: node scripts/pilot/weekly.mjs
+
+  # The one check the main ruleset requires, so adding or renaming a job above
+  # never needs a settings change. List every job here.
+  ci:
+    if: always()
+    needs:
+      - test
+      - field-size
+      - checks
+      - workflows
+      - web-build
+      - native-smoke
+      - browser
+      - rehearsals
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every job passed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
