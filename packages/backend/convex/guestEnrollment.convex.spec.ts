@@ -7,8 +7,8 @@
 // mode, the entry fee), and what follows an email enrollment: the entry
 // awaits player details (CONTEXT.md "Awaiting Player Details") in one state
 // whether or not the address has an account, the Claim names it when its
-// holder next uses the app, "Continue as guest" names it for one event, and
-// play cannot start while any entrant has no name.
+// holder next uses the app, "Continue as guest" names it for one event
+// until then, and play cannot start while any entrant has no name.
 
 import type { TestConvex } from "convex-test";
 import { expect, test } from "vitest";
@@ -70,7 +70,6 @@ test("adding a guest by name seats a ready Guest: participant, confirmed row, se
     // The typed name, trimmed, is this event's name for the entry.
     playerName: "Walk-up Wanda",
     organizerLabel: "Walk-up Wanda",
-    organizerNamed: true,
   });
   expect(registration?.awaitingReview).toBeUndefined();
   const participant = await t.run(
@@ -142,7 +141,6 @@ test("enrolling by email seats one and the same awaiting state whether or not th
     // No name yet, and no account linked — not even the one that exists:
     // linking it would show the organizer the account's name.
     expect(registration.playerName).toBeUndefined();
-    expect(registration.organizerNamed).toBeUndefined();
     expect(participant.userId).toBeUndefined();
     expect(participant.displayName).toBeUndefined();
     expect(participant.contactEmail).toBe(email);
@@ -218,7 +216,6 @@ test("the account holder's next authenticated action claims the entry and gives 
       playerName: "Player 1",
       organizerLabel: "Player 1",
     });
-    expect(registration?.organizerNamed).toBeUndefined();
     // The guest that carried the email is gone: one participant, the account's.
     expect(await ctx.db.query("participants").collect()).toHaveLength(1);
   });
@@ -356,7 +353,7 @@ test("an email enrollment is claimed only by a sign-in that carries a name", asy
   });
 });
 
-test("Continue as guest names the entry for this event only, keeping its row, email, and fee treatment", async () => {
+test("Continue as guest names the entry for this event until the Claim, keeping its row, email, and fee treatment", async () => {
   const t = createConvexTest();
   const { tournamentId: first, organizationId } = await seedOpenTournament(t, {
     entryFeeCents: 2000,
@@ -388,7 +385,6 @@ test("Continue as guest names the entry for this event only, keeping its row, em
     entryFeeExempt: true,
     playerName: "Gary G.",
     organizerLabel: "Gary G.",
-    organizerNamed: true,
   });
   await t.run(async (ctx) => {
     const guest = await ctx.db.get("participants", guestId);
@@ -426,8 +422,8 @@ test("Continue as guest names the entry for this event only, keeping its row, em
   );
 
   const beforeClaim = await reviewOrganizerDrop(organizer, firstId);
-  // Gary signs in: the Claim takes both entries. The organizer's name stays
-  // on the event it was given for; the unnamed entry takes the account's.
+  // Gary signs in: the Claim takes both entries, and both take the
+  // account's name. The organizer's stood in until now.
   const gary = t.withIdentity(guestIdentity("gary@example.test", "Gary Guest"));
   await gary.mutation(api.users.upsertMe, {});
   await expect(
@@ -442,33 +438,31 @@ test("Continue as guest names the entry for this event only, keeping its row, em
     const secondRow = await ctx.db.get("tournamentRegistrations", secondId);
     expect(firstRow?.participantId).toBe(secondRow?.participantId);
     expect(firstRow).toMatchObject({
-      playerName: "Gary G.",
-      organizerLabel: "Gary G.",
-      organizerNamed: true,
+      playerName: "Gary Guest",
+      organizerLabel: "Gary Guest",
       entryFeeExempt: true,
     });
     expect(secondRow).toMatchObject({
       playerName: "Gary Guest",
       organizerLabel: "Gary Guest",
     });
-    expect(secondRow?.organizerNamed).toBeUndefined();
-    // Other players still see the event's name, not the account profile.
     expect(await publicIdentityForRegistration(ctx, firstId)).toEqual({
-      name: "Gary G.",
+      name: "Gary Guest",
       avatarUrl: null,
     });
   });
-  // A later profile change leaves the event's name alone too.
+  // The record of the naming keeps the name staff typed.
+  expect((await auditEventsOfType(t, first, "player_named"))[0].event).toEqual(
+    named[0].event,
+  );
+  // A later profile change reaches both.
   await t
     .withIdentity(guestIdentity("gary@example.test", "Garrett"))
     .mutation(api.users.upsertMe, {});
-  expect((await getRegistration(t, firstId))?.playerName).toBe("Gary G.");
+  expect((await getRegistration(t, firstId))?.playerName).toBe("Garrett");
   expect((await getRegistration(t, secondId))?.playerName).toBe("Garrett");
 
-  // The claimed entry still reseats free on the paid event. The event's
-  // name ended with the entry, though: cancelling an account holder's entry
-  // drops the organizer's label for the account's own name (organizers
-  // name guests, not account holders), so it comes back as Garrett.
+  // The claimed entry still reseats free on the paid event.
   await organizerDrop(organizer, firstId);
   await organizer.mutation(
     api.tournaments.registrations.reinstateRegistration,
@@ -476,13 +470,11 @@ test("Continue as guest names the entry for this event only, keeping its row, em
       registrationId: firstId,
     },
   );
-  const reseated = await getRegistration(t, firstId);
-  expect(reseated).toMatchObject({
+  expect(await getRegistration(t, firstId)).toMatchObject({
     entryStatus: "confirmed",
     entryFeeExempt: true,
     playerName: "Garrett",
   });
-  expect(reseated?.organizerNamed).toBeUndefined();
   expect(await orderCount(t)).toBe(0);
 });
 
@@ -1205,7 +1197,7 @@ test("an email two cached accounts still share refuses to enroll beside a row on
   });
 });
 
-test("an organizer's name ends with a rejected entry too: claimed and re-admitted, it carries the account's name", async () => {
+test("a rejected entry keeps an organizer's name until it is claimed, then carries the account's when re-admitted", async () => {
   const t = createConvexTest();
   const { tournamentId } = await seedOpenTournament(t);
   const organizer = t.withIdentity(organizerIdentity);
@@ -1224,20 +1216,17 @@ test("an organizer's name ends with a rejected entry too: claimed and re-admitte
   expect(await getRegistration(t, registrationId)).toMatchObject({
     entryStatus: "rejected",
     playerName: "Alias",
-    organizerNamed: true,
   });
 
   // The Claim hands the rejected row to the account; the organizer's name
-  // does not come with it, exactly as for a cancelled row.
+  // does not come with it, exactly as for a live or cancelled row.
   await t
     .withIdentity(guestIdentity("alias@example.test", "Alicia Real"))
     .mutation(api.users.upsertMe, {});
-  const claimed = await getRegistration(t, registrationId);
-  expect(claimed).toMatchObject({
+  expect(await getRegistration(t, registrationId)).toMatchObject({
     entryStatus: "rejected",
     playerName: "Alicia Real",
   });
-  expect(claimed?.organizerNamed).toBeUndefined();
 
   // Re-admitted, the account plays under its own name, and a rename at a
   // later sign-in still reaches the row.
@@ -1631,7 +1620,6 @@ async function exerciseTargetedClaim(automaticWaitlist: boolean) {
     organizerLabel: "Player 1",
   });
   expect(reentered?.entryFeeExempt).toBeUndefined();
-  expect(reentered?.organizerNamed).toBeUndefined();
   expect(reentered?.participantId).toBe(claimedSeat?.participantId);
   if (automaticWaitlist) {
     expect(reentered?.admissionRevision).toBeTruthy();
@@ -1657,7 +1645,7 @@ async function exerciseTargetedClaim(automaticWaitlist: boolean) {
   });
 }
 
-test("an organizer's name for an entry ends with the entry: an account holder's cancellation or re-entry drops it for the account's name", async () => {
+test("a claimed entry carries the account's name through cancellation, re-entry and reinstatement", async () => {
   const t = createConvexTest();
   const { tournamentId, organizationId } = await seedOpenTournament(t);
   const organizer = t.withIdentity(organizerIdentity);
@@ -1672,34 +1660,28 @@ test("an organizer's name for an entry ends with the entry: an account holder's 
   const player = t.withIdentity(playerIdentity(1));
   await player.mutation(api.users.upsertMe, {});
   expect(await getRegistration(t, registrationId)).toMatchObject({
-    playerName: "Event Alias",
-    organizerNamed: true,
+    playerName: "Player 1",
+    organizerLabel: "Player 1",
   });
 
-  // Cancelling the claimed entry drops the event's label: the entry is an
-  // account holder's now, labelled by the account.
   await player.mutation(api.tournaments.registrations.cancelMyRegistration, {
     tournamentId,
   });
-  const cancelled = await getRegistration(t, registrationId);
-  expect(cancelled).toMatchObject({
+  expect(await getRegistration(t, registrationId)).toMatchObject({
     entryStatus: "cancelled",
     playerName: "Player 1",
     organizerLabel: "Player 1",
   });
-  expect(cancelled?.organizerNamed).toBeUndefined();
 
   // Re-entering keeps it that way, and the account's later rename reaches
-  // the entry like any of the account's rows — it is no longer frozen.
+  // the entry like any of the account's rows.
   await player.mutation(api.tournaments.registrations.registerSelf, {
     tournamentId,
   });
-  const reentered = await getRegistration(t, registrationId);
-  expect(reentered).toMatchObject({
+  expect(await getRegistration(t, registrationId)).toMatchObject({
     entryStatus: "confirmed",
     playerName: "Player 1",
   });
-  expect(reentered?.organizerNamed).toBeUndefined();
   const renamed = t.withIdentity({
     ...playerIdentity(1),
     name: "Updated Profile Name",
@@ -1710,8 +1692,8 @@ test("an organizer's name for an entry ends with the entry: an account holder's 
     organizerLabel: "Updated Profile Name",
   });
 
-  // The organizer's own removal of an account holder's named entry drops
-  // the label the same way, so reinstating seats the account under its name.
+  // The organizer's own removal and reinstatement of a claimed entry keep
+  // the account's name too.
   const second = await createOpenTournament(t, organizationId, "Second");
   const secondId = await organizer.mutation(
     api.tournaments.registrations.enrollPlayer,
@@ -1722,13 +1704,14 @@ test("an organizer's name for an entry ends with the entry: an account holder's 
     displayName: "Second Alias",
   });
   await renamed.mutation(api.users.upsertMe, {});
-  expect((await getRegistration(t, secondId))?.playerName).toBe("Second Alias");
+  expect((await getRegistration(t, secondId))?.playerName).toBe(
+    "Updated Profile Name",
+  );
   await organizerDrop(organizer, secondId);
   expect(await getRegistration(t, secondId)).toMatchObject({
     entryStatus: "cancelled",
     playerName: "Updated Profile Name",
   });
-  expect((await getRegistration(t, secondId))?.organizerNamed).toBeUndefined();
   await organizer.mutation(
     api.tournaments.registrations.reinstateRegistration,
     { registrationId: secondId },
@@ -1754,18 +1737,15 @@ test("an organizer's name for an entry ends with the entry: an account holder's 
   expect(await getRegistration(t, thirdId)).toMatchObject({
     entryStatus: "cancelled",
     playerName: "Gary G.",
-    organizerNamed: true,
   });
   await t
     .withIdentity(guestIdentity("gary@example.test", "Garrett"))
     .mutation(api.users.upsertMe, {});
-  const claimedCancelled = await getRegistration(t, thirdId);
-  expect(claimedCancelled).toMatchObject({
+  expect(await getRegistration(t, thirdId)).toMatchObject({
     entryStatus: "cancelled",
     playerName: "Garrett",
     organizerLabel: "Garrett",
   });
-  expect(claimedCancelled?.organizerNamed).toBeUndefined();
 });
 
 async function seedOpenTournament(

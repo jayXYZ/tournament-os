@@ -130,7 +130,6 @@ const registrationRow = v.object({
     "awaitingReview",
     "eliminatedByRoundId",
     "playerName",
-    "organizerNamed",
     "organizerLabel",
     "decklistId",
     "deckName",

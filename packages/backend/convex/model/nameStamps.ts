@@ -22,22 +22,8 @@ export type RegistrationNameStamp = {
 };
 
 // The private label of an account: its real name, then a distinct listed one.
-export function accountLabel(realName: string, listed: string | undefined) {
+function accountLabel(realName: string, listed: string | undefined) {
   return listed && listed !== realName ? `${realName} (${listed})` : realName;
-}
-
-function nameStamp(
-  playerName: string | undefined,
-  accountRealName?: string,
-  email?: string,
-): RegistrationNameStamp {
-  return {
-    playerName,
-    accountRealName,
-    organizerLabel: accountRealName
-      ? accountLabel(accountRealName, playerName)
-      : (playerName ?? presentText(email)),
-  };
 }
 
 export function registrationNameStamp(identity: {
@@ -45,11 +31,16 @@ export function registrationNameStamp(identity: {
   email?: string;
   playerNames?: PlayerNames;
 }): RegistrationNameStamp {
-  return nameStamp(
-    presentText(identity.name),
-    identity.playerNames && realName(identity.playerNames),
-    identity.email,
-  );
+  const playerName = presentText(identity.name);
+  const accountRealName =
+    identity.playerNames && realName(identity.playerNames);
+  return {
+    playerName,
+    accountRealName,
+    organizerLabel: accountRealName
+      ? accountLabel(accountRealName, playerName)
+      : (playerName ?? presentText(identity.email)),
+  };
 }
 
 // A file may list either the public name or the real name.
@@ -127,24 +118,16 @@ export function nameStampIsStale(
 // the meeting seated. A row whose stamps already match is skipped.
 // Shared by the sign-in re-stamp, the Claim (which stamps a claimed entry
 // from the account it now belongs to), and the organizer's naming of an
-// entry for its event. `fields` rides along on the registration patch for
-// the one caller that sets a flag beside the stamps (organizerNamed).
+// entry nobody has claimed.
 export async function restampRegistrationRow(
   ctx: MutationCtx,
   registration: Doc<"tournamentRegistrations">,
   stamp: RegistrationNameStamp,
   now: number,
-  fields: Partial<Pick<Doc<"tournamentRegistrations">, "organizerNamed">> = {},
 ): Promise<void> {
-  // A claimed guest keeps the event's public name, while the private
-  // label follows the account. Cancellation can explicitly clear the alias.
-  if (registration.organizerNamed && !Object.hasOwn(fields, "organizerNamed")) {
-    stamp = nameStamp(registration.playerName, stamp.accountRealName);
-  }
-  if (nameStampIsStale(registration, stamp) || Object.keys(fields).length > 0) {
+  if (nameStampIsStale(registration, stamp)) {
     await ctx.db.patch("tournamentRegistrations", registration._id, {
       ...stamp,
-      ...fields,
       updatedAt: now,
     });
   }

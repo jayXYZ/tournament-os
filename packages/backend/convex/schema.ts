@@ -1093,7 +1093,7 @@ export default defineSchema({
     // (CONTEXT.md "Enrollment": "Add guest"), whose one registration carries
     // the same name; a guest enrolled by email has none — the name an
     // organizer later gives it belongs to that event's registration
-    // (tournamentRegistrations.organizerNamed), never to the shared guest,
+    // (tournamentRegistrations.playerName), never to the shared guest,
     // so naming a regular in one event never renames them in another. The
     // normalized contact email keys the Claim. A user-linked participant
     // reads name and avatar through its user instead and leaves both unset.
@@ -1201,18 +1201,12 @@ export default defineSchema({
     // email alone (CONTEXT.md "Awaiting Player Details"): player-facing
     // readers show nothing for such a row, and play cannot start while one
     // is in the field (model/registrations.ts registrationHasUsableName).
+    // An organizer-typed name lasts only while a guest holds the entry: the
+    // Claim replaces it with the account's.
     // Kept current as the account signs in or saves its names
     // (syncRegistrationNameStamps in model/registrations.ts).
     // model/nameStamps.ts documents the fields.
     playerName: v.optional(v.string()),
-    // Present (true) when an organizer supplied this entry's playerName for
-    // this event ("Add guest", "Continue as guest" in model/roster.ts, or a
-    // late entry with no email in model/lateEntry.ts). The name is the
-    // event's label for the entrant, not the account's: the sign-in re-stamp
-    // and the Claim keep the public name, and player-facing surfaces show
-    // this name rather than a linked account's profile
-    // (publicIdentityForRegistration).
-    organizerNamed: v.optional(v.literal(true)),
     // The organizer label: real name first, then a distinct listed name
     // in parentheses, or the enrollment email for an entry
     // enrolled by email that nobody has named yet (an account always has a

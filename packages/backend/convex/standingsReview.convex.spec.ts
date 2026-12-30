@@ -427,15 +427,19 @@ test("reviewed standings read name stamps without subscribing to the whole roste
   ).toHaveLength(2);
 });
 
-test("rewind skips held rounds and preserves approved values with current names and event aliases", async () => {
+test("rewind skips held rounds and preserves approved values with current names, a claimed guest's included", async () => {
   const f = await field({ totalRounds: 4, withAlias: true });
   await f.finish();
   await f.release(f.first);
   const approved = (await f.mine())!;
+  expect(approved.rows.some((row) => row.name === "Player 4")).toBe(true);
   const renamed = approved.rows.map((row) =>
-    row.isMe ? { ...row, name: "New name" } : row,
+    row.isMe
+      ? { ...row, name: "New name" }
+      : row.name === "Player 4"
+        ? { ...row, name: "New account name" }
+        : row,
   );
-  expect(renamed.some((row) => row.name === "Desk alias")).toBe(true);
   const second = await f.next();
   await f.finish();
   const stale = (await f.preview(second))!;
@@ -473,7 +477,7 @@ test("rewind skips held rounds and preserves approved values with current names 
   await checkFirst();
   const promoted = (await f.preview(second))!;
   expect(promoted.rows.map((row) => row.name).sort()).toEqual([
-    "Desk alias",
+    "New account name",
     "New name",
     "Player 2",
     "Player 3",

@@ -612,7 +612,7 @@ test("closed roster Claim never transfers a guest star, CSV answers or sharing",
     await owner.query(registrationFields.shared, { registrationId }),
   ).toBeNull();
   expect(await owner.mutation(roster.exportRoster, event)).toBe(
-    'Row,Display name\r\n1,"Alias"\r\n',
+    'Row,Display name\r\n1,"Player 9"\r\n',
   );
 });
 

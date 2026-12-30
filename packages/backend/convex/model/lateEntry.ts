@@ -248,7 +248,6 @@ export async function seatLatePlayer(
     // An account lists its own name. An email lets the player claim the seat,
     // so the typed name stands in only until then. With no email it is final.
     nameStamp: registrationNameStamp(account ?? { name }),
-    organizerNamed: email ? undefined : true,
     tiebreakKey: String(entrant._id),
     by: email ? "email" : "name",
     late: {
