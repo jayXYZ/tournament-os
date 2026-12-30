@@ -40,10 +40,18 @@ export async function cancelledFiling(
 }
 
 // Registration and badge rows one re-stamp rewrites when an account's name
-// changes (syncRegistrationNameStamps): one prefix range per table over the
-// participant's rows. Far above any real player's history; a history past
+// changes (syncRegistrationNameStamps), per table, over the participant's
+// rows. Far above any real player's history; a history past
 // the bound keeps its old labels on rows beyond it.
 const NAME_RESTAMP_BOUND = 1024;
+// Every entry status, those that hold or await a seat first.
+const NAME_RESTAMP_ORDER = [
+  "confirmed",
+  "pending",
+  "waitlisted",
+  "rejected",
+  "cancelled",
+] as const;
 
 // Write budget per transaction when re-syncing the denormalized
 // tournamentStartDate after a reschedule, matching DELETE_BATCH_SIZE in
@@ -118,9 +126,9 @@ export {
 // through restampRegistrationRow. A registration an organizer named for its event
 // (organizerNamed) keeps that name: it labels the entrant in that event
 // whatever the account's profile says. Rows whose stamps already match are
-// skipped, so an unchanged sign-in writes nothing. Each range is read from
-// its end, so cancelled rows come last: past the bound, those keep a stale
-// name until staff restore them (refreshAccountNames).
+// skipped, so an unchanged sign-in writes nothing. Live entries come first,
+// newest events before older ones. Past the bound, rejected and cancelled
+// rows keep a stale name until staff bring them back (refreshAccountNames).
 export async function syncRegistrationNameStamps(
   ctx: MutationCtx,
   userId: Id<"users">,
@@ -132,31 +140,38 @@ export async function syncRegistrationNameStamps(
     return;
   }
 
-  const registrations = await ctx.db
-    .query("tournamentRegistrations")
-    .withIndex(
-      "by_participantId_and_entryStatus_and_tournamentStartDate",
-      (q) => q.eq("participantId", participant._id),
-    )
-    .order("desc")
-    .take(NAME_RESTAMP_BOUND);
-  for (const registration of registrations) {
-    await restampRegistrationRow(ctx, registration, stamp, now);
-  }
+  let registrationsLeft = NAME_RESTAMP_BOUND;
+  let badgesLeft = NAME_RESTAMP_BOUND;
+  for (const entryStatus of NAME_RESTAMP_ORDER) {
+    const registrations = await ctx.db
+      .query("tournamentRegistrations")
+      .withIndex(
+        "by_participantId_and_entryStatus_and_tournamentStartDate",
+        (q) =>
+          q.eq("participantId", participant._id).eq("entryStatus", entryStatus),
+      )
+      .order("desc")
+      .take(registrationsLeft);
+    registrationsLeft -= registrations.length;
+    for (const registration of registrations) {
+      await restampRegistrationRow(ctx, registration, stamp, now);
+    }
 
-  const badges = await ctx.db
-    .query("conventionRegistrations")
-    .withIndex("by_participantId_and_entryStatus", (q) =>
-      q.eq("participantId", participant._id),
-    )
-    .order("desc")
-    .take(NAME_RESTAMP_BOUND);
-  for (const badge of badges) {
-    if (nameStampIsStale(badge, stamp)) {
-      await ctx.db.patch("conventionRegistrations", badge._id, {
-        ...stamp,
-        updatedAt: now,
-      });
+    const badges = await ctx.db
+      .query("conventionRegistrations")
+      .withIndex("by_participantId_and_entryStatus", (q) =>
+        q.eq("participantId", participant._id).eq("entryStatus", entryStatus),
+      )
+      .order("desc")
+      .take(badgesLeft);
+    badgesLeft -= badges.length;
+    for (const badge of badges) {
+      if (nameStampIsStale(badge, stamp)) {
+        await ctx.db.patch("conventionRegistrations", badge._id, {
+          ...stamp,
+          updatedAt: now,
+        });
+      }
     }
   }
 }

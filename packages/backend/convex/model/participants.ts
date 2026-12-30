@@ -428,8 +428,8 @@ async function moveRegistrationToClaimer(
   );
 }
 
-// Brings a cancelled entry's stamps up to its account before staff put it
-// back in play: a rename stops at a bound that leaves cancelled history for
+// Brings a cancelled or rejected entry's stamps up to its account before
+// staff put it back in play: a rename stops at a bound that leaves those for
 // last (syncRegistrationNameStamps). A guest's entry is left alone, and so is
 // a name an organizer gave the entry for its event.
 export async function refreshAccountNames(

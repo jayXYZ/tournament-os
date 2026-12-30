@@ -592,6 +592,8 @@ export async function approveEntry(
     requireIntake(tournament, registration);
   }
   const now = Date.now();
+  if (approveEffect === "rejected")
+    registration = await refreshAccountNames(ctx, registration, now);
   // On a paid event, approval requests payment instead of seating: the entry
   // (re)enters "pending" — no seat, no participation status — alongside a
   // payable order, and the Checkout webhook confirms the seat when the

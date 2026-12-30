@@ -330,7 +330,7 @@ test("an organizer sees the account behind a claimed event name on the seating c
 });
 
 // Each completed event costs the re-stamp its own standings lookup.
-test.each(["cancelled", "completed"] as const)(
+test.each(["cancelled", "rejected", "completed"] as const)(
   "a long %s history leaves no live entry under the old name",
   async (history) => {
     const t = createConvexTest(true);
@@ -372,8 +372,8 @@ test.each(["cancelled", "completed"] as const)(
           ...entry,
           tournamentId: past,
           tournamentStartDate: entry.tournamentStartDate - i,
-          ...(history === "cancelled" && {
-            entryStatus: "cancelled" as const,
+          ...(history !== "completed" && {
+            entryStatus: history,
             participationStatus: undefined,
           }),
         });
@@ -498,7 +498,7 @@ test("private CSVs check each name for an address before joining them", async ()
   ).toBe('Row,Display name\r\n1,"Jane Doe (@night)"\r\n2,"Jane Roe"\r\n');
 });
 
-test.each(["restored", "re-enrolled"] as const)(
+test.each(["restored", "re-enrolled", "approved"] as const)(
   "a cancelled entry a rename did not reach is %s under the current name",
   async (path) => {
     const t = createConvexTest(true);
@@ -531,12 +531,22 @@ test.each(["restored", "re-enrolled"] as const)(
         accountRealName,
       }),
     );
-    await (path === "restored"
-      ? owner.mutation(registrations.reinstateRegistration, { registrationId })
-      : owner.mutation(registrations.enrollPlayer, {
-          tournamentId,
-          email: identity.email,
-        }));
+    if (path === "approved") {
+      await owner.mutation(registrations.rejectRegistration, {
+        registrationId,
+      });
+      await owner.mutation(registrations.approveRegistration, {
+        registrationId,
+      });
+    } else
+      await (path === "restored"
+        ? owner.mutation(registrations.reinstateRegistration, {
+            registrationId,
+          })
+        : owner.mutation(registrations.enrollPlayer, {
+            tournamentId,
+            email: identity.email,
+          }));
     const label = "Jane Doe (Nightfall)";
     expect(await entry()).toMatchObject({
       entryStatus: "confirmed",
