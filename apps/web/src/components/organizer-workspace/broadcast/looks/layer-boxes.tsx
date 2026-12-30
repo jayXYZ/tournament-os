@@ -40,6 +40,8 @@ export function LayerBoxes({
   selected: number | null
 }) {
   const drag = useRef<{
+    // A handle outlives its layer when another one is selected.
+    id: number
     element: HTMLElement
     pointer: number
     x: number
@@ -66,6 +68,7 @@ export function LayerBoxes({
         currentTarget.setPointerCapture(pointerId)
         onSelect(id)
         drag.current = {
+          id,
           element: currentTarget,
           pointer: pointerId,
           x,
@@ -81,7 +84,7 @@ export function LayerBoxes({
         const dy = event.clientY - from.y
         if (!from.moving && Math.hypot(dx, dy) < STILL) return
         from.moving = true
-        onChange(id, { box: place(from.box, dx / scale, dy / scale) })
+        onChange(from.id, { box: place(from.box, dx / scale, dy / scale) })
       },
       onPointerUp: stop,
       onPointerCancel: stop,

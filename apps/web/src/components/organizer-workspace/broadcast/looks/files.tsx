@@ -55,12 +55,15 @@ export function UploadButton({
   disabled,
   label,
   kind,
+  onBusy,
   onUploaded,
   organizationId,
 }: {
   disabled?: boolean
   label: string
   kind: BroadcastFileKind
+  // For a form that must not be sent without the file.
+  onBusy?: (busy: boolean) => void
   onUploaded?: (fileId: FileId) => void
   organizationId: Id<'organizations'>
 }) {
@@ -70,6 +73,7 @@ export function UploadButton({
   const { busy, run } = useBusyAction()
 
   function upload(file: File) {
+    onBusy?.(true)
     void run(async () => {
       const type = uploadType(kind, file)
       const problem =
@@ -88,7 +92,7 @@ export function UploadButton({
       const name = file.name.slice(0, 100)
       const fileId = await addFile({ organizationId, kind, name, storageId })
       onUploaded?.(fileId)
-    }, 'Could not upload the file.')
+    }, 'Could not upload the file.').finally(() => onBusy?.(false))
   }
 
   return (
@@ -125,6 +129,7 @@ export function FileSelect({
   kind,
   library: { files, organizationId },
   none,
+  onBusy,
   onChange,
   value,
 }: {
@@ -133,6 +138,7 @@ export function FileSelect({
   library: Library
   // What it is called when no file is chosen. Without it, one is required.
   none?: string
+  onBusy?: (busy: boolean) => void
   onChange: (fileId: FileId | null) => void
   value: FileId | null
 }) {
@@ -165,6 +171,7 @@ export function FileSelect({
       <UploadButton
         label="Upload"
         kind={kind}
+        onBusy={onBusy}
         onUploaded={onChange}
         organizationId={organizationId}
       />

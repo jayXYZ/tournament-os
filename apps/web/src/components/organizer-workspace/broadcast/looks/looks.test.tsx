@@ -12,6 +12,7 @@ import { UploadButton } from './files'
 import { LayerBoxes, handlePlace } from './layer-boxes'
 import { moved, newLayer, resized, withId } from './layers'
 import { TemplateEditor } from './template-editor'
+import { ThemeDialog } from './theme-dialog'
 import type { FileId } from './files'
 import type { ChangeLayer, Corner } from './layers'
 import type { Layer } from '@paper-pairings/shared/broadcast-look'
@@ -108,6 +109,12 @@ test('a layer moves by keyboard and each save builds on the one before', async (
   await press('ArrowRight', true)
   expect(left()?.value).toBe('31')
   expect(db.blocking).toBe(true)
+  // Back where it was, there is nothing to save.
+  await press('ArrowLeft', true)
+  await press('ArrowLeft')
+  expect(db.blocking).toBe(false)
+  await press('ArrowRight')
+  await press('ArrowRight', true)
   await click('Save')
   expect(db.blocking).toBe(false)
   await press('ArrowLeft')
@@ -263,6 +270,36 @@ test('a file uploaded to the library is kept', async () => {
   ])
 })
 
+test('a theme is not saved before its upload has joined it', async () => {
+  const library = { organizationId: 'org' as never, files: [] }
+  act(() =>
+    root.render(
+      <ThemeDialog library={library} onClose={vi.fn()} theme={null} />,
+    ),
+  )
+  // The dialog is outside the page's own tree.
+  const find = (label: string) =>
+    [...document.querySelectorAll('button')].find(
+      (node) => node.textContent === label,
+    )
+  const [, logo] =
+    document.querySelectorAll<HTMLInputElement>('input[type=file]')
+  const finish = await chooseFile(logo)
+  expect(find('Save theme')).toBeUndefined()
+  expect(
+    document.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled,
+  ).toBe(true)
+  await finish()
+  await act(async () => {
+    document
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await Promise.resolve()
+  })
+  expect(find('Save theme')).toBeDefined()
+  expect(db.calls.at(-1)).toMatchObject(['createTheme', { logoId: 'new-file' }])
+})
+
 test('the keyboard stays with a layer that is moved, copied or deleted', async () => {
   await show(1, 20, [newLayer('text', 'match', null)!])
   const focused = () =>
@@ -279,6 +316,16 @@ test('the keyboard stays with a layer that is moved, copied or deleted', async (
   button('Delete Box').focus()
   await click('Delete Box')
   expect(focused()).toBe('Box')
+  await click('Box')
+  button('Send Box back').focus()
+  await click('Send Box back')
+  expect(focused()).toBe('Box')
+  for (const name of ['Box', 'Text']) {
+    await click(name)
+    button(`Delete ${name}`).focus()
+    await click(`Delete ${name}`)
+  }
+  expect(focused()).toBe('Add layer')
 })
 
 test('a second finger never moves or ends a drag', () => {

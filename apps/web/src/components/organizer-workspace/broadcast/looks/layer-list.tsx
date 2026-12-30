@@ -40,9 +40,11 @@ export function LayerList({
   selected: number | null
 }) {
   const list = useRef<HTMLOListElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
   // Set by a control that is about to go, so a keyboard stays in the list.
   const focusSelected = useRef(false)
   const full = layers.length >= MAX_LAYERS
+  const place = layers.findIndex(({ id }) => id === selected)
   // Only the list. Scrolling the page would move the overlay under a finger.
   useEffect(() => {
     const row = list.current?.querySelector<HTMLElement>('[data-selected]')
@@ -54,7 +56,7 @@ export function LayerList({
     if (above < box.scrollTop) box.scrollTop = above
     else if (above + row.offsetHeight > box.scrollTop + box.clientHeight)
       box.scrollTop = above + row.offsetHeight - box.clientHeight
-  }, [selected])
+  }, [selected, place])
   const images = library.files.filter((file) => file.kind === 'image')
 
   function add(type: DraftLayer['type'], file: FileId | null = null) {
@@ -83,7 +85,12 @@ export function LayerList({
       <div className="flex flex-wrap gap-2">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button type="button" variant="outline" disabled={full}>
+            <Button
+              ref={addButton}
+              type="button"
+              variant="outline"
+              disabled={full}
+            >
               Add layer
             </Button>
           </DropdownMenuTrigger>
@@ -210,10 +217,12 @@ export function LayerList({
                         aria-label={`Delete ${name}`}
                         onClick={(event) => {
                           const row = event.currentTarget.closest('li')!
-                          focusName(
-                            row.nextElementSibling ??
-                              row.previousElementSibling,
-                          )
+                          if (layers.length === 1) addButton.current?.focus()
+                          else
+                            focusName(
+                              row.nextElementSibling ??
+                                row.previousElementSibling,
+                            )
                           onChange((now) => now.filter((old) => old.id !== id))
                           onSelect(null)
                         }}

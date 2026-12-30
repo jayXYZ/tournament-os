@@ -74,6 +74,9 @@ export function ThemeDialog({
       return fields
     },
   )
+  const [uploads, setUploads] = useState(0)
+  const onBusy = (uploading: boolean) =>
+    setUploads((count) => count + (uploading ? 1 : -1))
   const { busy, run } = useBusyAction()
   const change = (changes: Partial<typeof draft>) =>
     setDraft((current) => ({ ...current, ...changes }))
@@ -101,6 +104,7 @@ export function ThemeDialog({
         library={library}
         none={key === 'fontId' ? 'Built-in font' : 'None'}
         value={draft[key]}
+        onBusy={onBusy}
         onChange={(fileId) => change({ [key]: fileId })}
       />
     </Field>
@@ -117,7 +121,7 @@ export function ThemeDialog({
             </DialogDescription>
           </DialogHeader>
           <div className="grid min-w-0 gap-6 lg:grid-cols-[20rem_minmax(0,1fr)]">
-            <div className="flex min-w-0 flex-col gap-4">
+            <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
               <Field>
                 <FieldLabel htmlFor="theme-name">Name</FieldLabel>
                 <Input
@@ -145,6 +149,7 @@ export function ThemeDialog({
               <Sponsors
                 library={library}
                 sponsorIds={draft.sponsorIds}
+                onBusy={onBusy}
                 onChange={(next) =>
                   setDraft((current) => ({
                     ...current,
@@ -153,15 +158,15 @@ export function ThemeDialog({
                 }
               />
               {file('backgroundId', 'Background for full-screen overlays')}
-            </div>
+            </fieldset>
             <Preview draft={draft} library={library} />
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={busy}>
-              Save theme
+            <Button type="submit" disabled={busy || uploads > 0}>
+              {uploads > 0 ? 'Uploading…' : 'Save theme'}
             </Button>
           </DialogFooter>
         </form>
@@ -172,10 +177,12 @@ export function ThemeDialog({
 
 function Sponsors({
   library,
+  onBusy,
   onChange,
   sponsorIds,
 }: {
   library: Library
+  onBusy: (busy: boolean) => void
   onChange: (change: (sponsorIds: Array<FileId>) => Array<FileId>) => void
   sponsorIds: Array<FileId>
 }) {
@@ -218,6 +225,7 @@ function Sponsors({
             ),
           }}
           none="Add a sponsor"
+          onBusy={onBusy}
           value={null}
           onChange={(id) =>
             id && onChange((now) => [...now, id].slice(0, MAX_SPONSORS))

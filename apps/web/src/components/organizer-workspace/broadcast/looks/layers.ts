@@ -46,16 +46,12 @@ const limit = (value: number, least: number, most: number) =>
   Math.round(Math.max(least, Math.min(most, value)))
 
 // Whole pixels inside the overlay, at least one pixel large.
-export function moved(
-  { h, w, x, y }: Box,
-  kind: TemplateKind,
-  dx: number,
-  dy: number,
-) {
+export function moved(box: Box, kind: TemplateKind, dx: number, dy: number) {
   const { height, width } = TEMPLATE_SIZES[kind]
+  const { h, w, x, y } = box
   return {
-    w,
-    h,
+    // First, so a layer put back where it was compares as unchanged.
+    ...box,
     x: limit(x + dx, 0, width - w),
     y: limit(y + dy, 0, height - h),
   }
@@ -65,18 +61,19 @@ export type Corner = { left: boolean; top: boolean }
 
 // The opposite corner stays where it is.
 export function resized(
-  { h, w, x, y }: Box,
+  box: Box,
   kind: TemplateKind,
   { left, top }: Corner,
   dx: number,
   dy: number,
 ): Box {
   const { height, width } = TEMPLATE_SIZES[kind]
+  const { h, w, x, y } = box
   const x1 = left ? limit(x + dx, 0, x + w - 1) : x
   const y1 = top ? limit(y + dy, 0, y + h - 1) : y
   const x2 = left ? x + w : limit(x + w + dx, x + 1, width)
   const y2 = top ? y + h : limit(y + h + dy, y + 1, height)
-  return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 }
+  return { ...box, x: x1, y: y1, w: x2 - x1, h: y2 - y1 }
 }
 
 export function newLayer(
