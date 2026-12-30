@@ -5,7 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { AuditActorRole } from "./auditLog";
 import {
-  auditMatchPlayerRef,
+  auditMatchPlayerRefs,
   auditPlayerRef,
   auditResultLine,
   existingResultLines,
@@ -44,7 +44,7 @@ export async function deleteResultRevisionsForMatch(
 ) {
   const revision = await resultRevisionsForMatch(ctx, matchId).unique();
   if (revision) {
-    await ctx.db.delete(revision._id);
+    await ctx.db.delete("matchResultRevisions", revision._id);
   }
 }
 
@@ -187,8 +187,11 @@ export async function applyMatchResult(
   // The log's reference for each row, built once and shared by every line
   // the row appears in — the result an organizer replaced and the one
   // recorded.
-  const playerOneRef = auditMatchPlayerRef(playerOne);
-  const playerTwoRef = auditMatchPlayerRef(playerTwo);
+  const [playerOneRef, playerTwoRef] = await auditMatchPlayerRefs(
+    ctx,
+    match,
+    players,
+  );
   // Captured before the patches below overwrite the rows: a non-null value
   // means an organizer edited an existing result, which the log must preserve.
   const previousResult =
@@ -302,10 +305,11 @@ export async function applyAwardedMatchLoss(
       gameDraws: 0,
     };
   };
-  const seats = players.map((row) => ({
+  const refs = await auditMatchPlayerRefs(ctx, match, players);
+  const seats = players.map((row, index) => ({
     row,
     line: lineFor(row),
-    ref: auditMatchPlayerRef(row),
+    ref: refs[index],
   }));
   // Captured before the write below overwrites the rows.
   const previousResult = existingResultLines(
@@ -405,7 +409,7 @@ async function recordCurrentResult(
     ...(args.note !== undefined ? { note: args.note } : {}),
   });
   for (const { rowId, line } of args.seats) {
-    await ctx.db.patch(rowId, {
+    await ctx.db.patch("tournamentMatchPlayers", rowId, {
       matchPointsEarned: line.matchPointsEarned,
       gameWins: line.gameWins,
       gameLosses: line.gameLosses,
@@ -413,7 +417,7 @@ async function recordCurrentResult(
       updatedAt: args.now,
     });
   }
-  await ctx.db.patch(args.match._id, {
+  await ctx.db.patch("tournamentMatches", args.match._id, {
     matchStatus: "completed",
     // Every result retires a Ghost Match, including awards and corrections.
     tableEmpty: undefined,
@@ -509,7 +513,10 @@ export async function storedOutcomeForPlayer(
   if (!match.currentResultRevisionId) {
     return null;
   }
-  const revision = await ctx.db.get(match.currentResultRevisionId);
+  const revision = await ctx.db.get(
+    "matchResultRevisions",
+    match.currentResultRevisionId,
+  );
   return (
     revision?.lines.find((line) => line.registrationId === registrationId)
       ?.outcome ?? null
@@ -548,7 +555,7 @@ export async function unfinishedMatchForDrop(
   if (!phase?.phaseCurrentRound) {
     return null;
   }
-  const round = await ctx.db.get(phase.phaseCurrentRound);
+  const round = await ctx.db.get("tournamentRounds", phase.phaseCurrentRound);
   if (!round) {
     return null;
   }
@@ -616,7 +623,7 @@ export async function registrationsConcededByDrop(
   if (!phase?.phaseCurrentRound) {
     return concedeable;
   }
-  const round = await ctx.db.get(phase.phaseCurrentRound);
+  const round = await ctx.db.get("tournamentRounds", phase.phaseCurrentRound);
   if (!round || round.roundStatus !== "in_progress") {
     return concedeable;
   }

@@ -396,7 +396,10 @@ test("reviewed standings read name stamps without subscribing to the whole roste
   await f.release(f.first);
   const ranges = () =>
     f.t.run(async (ctx) => {
-      const tournament = (await ctx.db.get(f.args.tournamentId))!;
+      const tournament = (await ctx.db.get(
+        "tournaments",
+        f.args.tournamentId,
+      ))!;
       const query = vi.spyOn(ctx.db, "query");
       try {
         const standings = await releasedStandings(ctx, tournament);
@@ -424,15 +427,19 @@ test("reviewed standings read name stamps without subscribing to the whole roste
   ).toHaveLength(2);
 });
 
-test("rewind skips held rounds and preserves approved values with current names and event aliases", async () => {
+test("rewind skips held rounds and preserves approved values with current names, a claimed guest's included", async () => {
   const f = await field({ totalRounds: 4, withAlias: true });
   await f.finish();
   await f.release(f.first);
   const approved = (await f.mine())!;
+  expect(approved.rows.some((row) => row.name === "Player 4")).toBe(true);
   const renamed = approved.rows.map((row) =>
-    row.isMe ? { ...row, name: "New name" } : row,
+    row.isMe
+      ? { ...row, name: "New name" }
+      : row.name === "Player 4"
+        ? { ...row, name: "New account name" }
+        : row,
   );
-  expect(renamed.some((row) => row.name === "Desk alias")).toBe(true);
   const second = await f.next();
   await f.finish();
   const stale = (await f.preview(second))!;
@@ -464,12 +471,13 @@ test("rewind skips held rounds and preserves approved values with current names 
   await f.next();
   expect(await f.rewind()).toBe(third);
   expect(
-    (await f.t.run((ctx) => ctx.db.get(third)))?.standingsRelease,
+    (await f.t.run((ctx) => ctx.db.get("tournamentRounds", third)))
+      ?.standingsRelease,
   ).toBeUndefined();
   await checkFirst();
   const promoted = (await f.preview(second))!;
   expect(promoted.rows.map((row) => row.name).sort()).toEqual([
-    "Desk alias",
+    "New account name",
     "New name",
     "Player 2",
     "Player 3",
@@ -629,4 +637,28 @@ test("a reinstated player outside a no-cut bracket stays dropped until staff rel
     playoffStatus: "eliminated",
     eliminatedInRoundNumber: null,
   });
+});
+
+test("the approval dialog identifies the player privately and releases only the listed name", async () => {
+  const f = await field();
+  const names = {
+    username: "Nightfall",
+    firstName: "Jane",
+    lastName: "Doe",
+    listedAs: "username" as const,
+  };
+  await f.entrant.mutation(api.users.savePlayerNames, names);
+  await f.finish();
+  const review = (await f.preview(f.first))!;
+  expect(review.rows.map((r) => r.name)).toContain("Jane Doe (Nightfall)");
+  await f.entrant.mutation(api.users.savePlayerNames, {
+    ...names,
+    lastName: "Roe",
+  });
+  await expect(f.release(f.first, review.token)).rejects.toThrow(/changed/);
+  await f.release(f.first);
+  for (const result of [await f.standings(), await f.mine()]) {
+    expect(result?.rows.map((r) => r.name)).toContain("Nightfall");
+    expect(JSON.stringify(result)).not.toContain("Jane");
+  }
 });

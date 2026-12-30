@@ -259,7 +259,10 @@ function TournamentDetails({
           <h1 className="text-2xl font-semibold tracking-tight">
             {tournament.name}
           </h1>
-          <TournamentLifecycleBadge lifecycle={tournament.lifecycle} />
+          <TournamentLifecycleBadge
+            lifecycle={tournament.lifecycle}
+            draftStarted={tournament.draftStarted}
+          />
           {viewer !== 'pending' && (
             <RoundTimerIndicator timer={tournament.roundTimer} />
           )}
@@ -365,6 +368,7 @@ function TournamentDetails({
         {badgeGate !== null &&
         !joinAccess.canClaim &&
         tournament.lifecycle === 'registration' &&
+        !tournament.draftStarted &&
         (viewer === 'ready' || viewer === 'signedOut') ? (
           <p className="rounded-md border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
             {convention === null ? (
@@ -373,7 +377,7 @@ function TournamentDetails({
               badgeGate === 'missing' ? (
                 'This event requires a confirmed convention badge.'
               ) : (
-                "Your convention badge does not cover this event's date."
+                "Your convention badge does not cover this event's date. Contact the organizer for help."
               )
             ) : badgeGate === 'missing' ? (
               <>
@@ -390,15 +394,15 @@ function TournamentDetails({
             ) : (
               <>
                 Your {convention.name} badge does not cover this event&apos;s
-                date —{' '}
+                date.{' '}
                 <Link
                   to="/conventions/$conventionId"
                   params={{ conventionId: convention.publicCode }}
                   className="underline underline-offset-4"
                 >
-                  upgrade your badge
+                  Review the convention
                 </Link>{' '}
-                first.
+                or contact the organizer.
               </>
             )}
           </p>

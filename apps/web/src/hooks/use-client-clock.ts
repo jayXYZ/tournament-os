@@ -1,4 +1,7 @@
-import { useClientClock as useSharedClientClock } from '@paper-pairings/core'
+import {
+  useClientClock as useSharedClientClock,
+  useDeckClock as useSharedDeckClock,
+} from '@paper-pairings/core'
 import type { ClientClockOptions, SubscribeToWake } from '@paper-pairings/core'
 
 // Browsers throttle timers in background tabs, so the clock re-reads the
@@ -22,6 +25,19 @@ const subscribeToBrowserWake: SubscribeToWake = (refresh) => {
 export function useClientClock(options: ClientClockOptions = {}) {
   return useSharedClientClock({
     ...options,
+    subscribeToWake: subscribeToBrowserWake,
+  })
+}
+
+// The clock for anything judged against the card catalog. It also changes
+// at a release's export time and at its nine-day limit.
+export function useDeckClock({
+  enabled = true,
+  updatedAt,
+}: { enabled?: boolean; updatedAt?: number } = {}) {
+  return useSharedDeckClock(useClientClock({ enabled }), {
+    enabled,
+    updatedAt,
     subscribeToWake: subscribeToBrowserWake,
   })
 }

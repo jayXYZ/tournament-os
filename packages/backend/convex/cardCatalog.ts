@@ -57,7 +57,9 @@ export const setDelayed = internalMutation({
       row.contentHash === contentHash &&
       !!row.delayed !== delayed
     )
-      await ctx.db.patch(row._id, { delayed: delayed || undefined });
+      await ctx.db.patch("cardReleases", row._id, {
+        delayed: delayed || undefined,
+      });
     return null;
   },
 });
@@ -94,7 +96,7 @@ export const publish = internalMutation({
     if (previous?.contentHash !== next.contentHash) {
       const preview = await ctx.db.query("cardPreviews").unique();
       const data = { contentHash: next.contentHash, gzip };
-      if (preview) await ctx.db.replace(preview._id, data);
+      if (preview) await ctx.db.replace("cardPreviews", preview._id, data);
       else await ctx.db.insert("cardPreviews", data);
       const existing = await ctx.db
         .query("cardBuckets")
@@ -105,10 +107,10 @@ export const publish = internalMutation({
         const old = byNumber.get(number);
         if (!old) await ctx.db.insert("cardBuckets", { number, contents });
         else if (old.contents !== contents)
-          await ctx.db.patch(old._id, { contents });
+          await ctx.db.patch("cardBuckets", old._id, { contents });
       }
     }
-    if (previous) await ctx.db.replace(previous._id, next);
+    if (previous) await ctx.db.replace("cardReleases", previous._id, next);
     else await ctx.db.insert("cardReleases", next);
     return next.version;
   },

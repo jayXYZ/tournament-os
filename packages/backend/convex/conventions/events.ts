@@ -62,19 +62,21 @@ export const listChildEvents = query({
 // viewer could open themselves, paginated like the organizer list. Direct
 // tournament URLs and standalone discovery stay untouched — this is one
 // more way in, not the only one. Follows the convention page's own access
-// rule (canViewConvention), so the organizing team and badge holders keep
-// their child-event list on a private convention. Non-public children are
+// rule (canViewConvention), so the organizing team, badge holders, and
+// invite-link visitors get the child-event list on a private convention. The
+// convention's invite opens no child of its own: non-public children are
 // filtered from each page after the read, so a page may come back short;
 // the cursor still advances.
 export const listPublicChildEvents = query({
   args: {
     conventionId: v.id("conventions"),
+    inviteCode: v.optional(v.string()),
     paginationOpts: paginationOptsValidator,
   },
   returns: publicTournamentPage,
   handler: async (ctx, args) => {
     const convention = await requireConvention(ctx, args.conventionId);
-    if (!(await canViewConvention(ctx, convention))) {
+    if (!(await canViewConvention(ctx, convention, args.inviteCode))) {
       return { page: [], isDone: true, continueCursor: "" };
     }
     const result = await ctx.db
@@ -84,7 +86,10 @@ export const listPublicChildEvents = query({
       )
       .order("asc")
       .paginate(args.paginationOpts);
-    const organization = await ctx.db.get(convention.organizationId);
+    const organization = await ctx.db.get(
+      "organizations",
+      convention.organizationId,
+    );
     return {
       ...result,
       page: result.page

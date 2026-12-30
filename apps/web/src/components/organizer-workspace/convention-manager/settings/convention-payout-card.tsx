@@ -8,7 +8,7 @@ import { useClientClock } from '@/hooks/use-client-clock'
 const copy: PaidEventPayoutCopy = {
   title: 'Badge fee payout',
   description:
-    "Badge fees are transferred to the organization's Stripe account when the convention completes.",
+    "Badge fees paid in the app are transferred to the organization's Stripe account when the convention completes. Guest fees are not included.",
   pendingMessage:
     'The payout runs automatically once the convention is completed.',
   feesLabel: 'badge fees',

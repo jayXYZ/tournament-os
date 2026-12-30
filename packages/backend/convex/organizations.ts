@@ -85,7 +85,10 @@ export const listMine = query({
       memberships,
       DATABASE_IO_BATCH_SIZE,
       async (membership) => {
-        const organization = await ctx.db.get(membership.organizationId);
+        const organization = await ctx.db.get(
+          "organizations",
+          membership.organizationId,
+        );
         if (!organization || organization.status !== "active") {
           return [];
         }
@@ -149,7 +152,7 @@ export const listMembers = query({
         _id: membership._id,
         email:
           membership.status === "active"
-            ? (await ctx.db.get(membership.userId))?.email
+            ? (await ctx.db.get("users", membership.userId))?.email
             : membership.email,
         role: membership.role,
         status: membership.status,
@@ -286,14 +289,17 @@ export const inviteMember = mutation({
       .unique();
 
     if (pending && pending.invitationEpoch !== organization.invitationEpoch) {
-      await ctx.db.patch(pending._id, { status: "expired", updatedAt: now });
+      await ctx.db.patch("organizationInvitations", pending._id, {
+        status: "expired",
+        updatedAt: now,
+      });
     } else if (pending) {
       if (pending.role === args.role) return { invitationId: pending._id };
       await recordFact(ctx, organization._id, {
         kind: "invitation_role_changed",
         invitationId: pending._id,
       });
-      await ctx.db.patch(pending._id, {
+      await ctx.db.patch("organizationInvitations", pending._id, {
         deliveryId: undefined,
         role: args.role,
         invitedBy: user._id,
@@ -313,7 +319,7 @@ export const inviteMember = mutation({
       updatedAt: now,
     });
 
-    await ctx.db.patch(invitationId, {
+    await ctx.db.patch("organizationInvitations", invitationId, {
       deliveryId: await queueInvitation(
         ctx,
         organization,
@@ -334,7 +340,7 @@ export const resendInvitation = mutation({
   returns: v.null(),
   handler: async (ctx, { invitationId, role }) => {
     await enforceRateLimit(ctx, "inviteMember");
-    const row = await ctx.db.get(invitationId);
+    const row = await ctx.db.get("organizationInvitations", invitationId);
     if (!row) throw new Error("Invitation not found");
     const { organization } = await requireInvitePermission(
       ctx,
@@ -348,7 +354,7 @@ export const resendInvitation = mutation({
       throw userError("This invitation has changed.");
     if (mailMode() === "off")
       throw userError("Invitation email is not enabled.");
-    await ctx.db.patch(invitationId, {
+    await ctx.db.patch("organizationInvitations", invitationId, {
       requiresVerifiedEmail: true,
       deliveryId: await queueInvitation(
         ctx,
@@ -367,7 +373,10 @@ export const revokeInvitation = mutation({
   returns: v.object({ invitationId: v.id("organizationInvitations") }),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "inviteMember");
-    const invitation = await ctx.db.get(args.invitationId);
+    const invitation = await ctx.db.get(
+      "organizationInvitations",
+      args.invitationId,
+    );
     if (!invitation) {
       throw new Error("Invitation not found");
     }
@@ -388,7 +397,7 @@ export const revokeInvitation = mutation({
       kind: "invitation_revoked",
       invitationId: invitation._id,
     });
-    await ctx.db.patch(invitation._id, {
+    await ctx.db.patch("organizationInvitations", invitation._id, {
       status: "revoked",
       updatedAt: Date.now(),
     });
@@ -433,7 +442,7 @@ export const updateProfileImage = mutation({
       throw userError(validationMessage);
     }
 
-    await ctx.db.patch(args.organizationId, {
+    await ctx.db.patch("organizations", args.organizationId, {
       profileImageStorageId: args.profileImageStorageId,
       updatedAt: Date.now(),
     });
@@ -453,7 +462,7 @@ export const updateProfile = mutation({
 
     await requireProfilePermission(ctx, args.organizationId);
 
-    await ctx.db.patch(args.organizationId, {
+    await ctx.db.patch("organizations", args.organizationId, {
       name,
       slug: slugifyOrganizationName(name),
       updatedAt: Date.now(),
@@ -501,7 +510,7 @@ export const archiveOrganization = mutation({
     if (blocker) {
       throw userError(blocker.message);
     }
-    await ctx.db.patch(args.organizationId, {
+    await ctx.db.patch("organizations", args.organizationId, {
       status: "archived",
       invitationEpoch: (organization.invitationEpoch ?? 0) + 1,
       updatedAt: Date.now(),

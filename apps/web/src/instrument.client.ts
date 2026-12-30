@@ -2,6 +2,7 @@ import * as Sentry from '@sentry/tanstackstart-react'
 
 import { clientBreadcrumb } from './lib/client-breadcrumb'
 import { rememberInvitation } from './lib/personal-invitation'
+import { inviteCodeRedaction } from './lib/redact-invite-codes'
 import { dataCollection } from './lib/sentry-data-collection'
 
 rememberInvitation()
@@ -20,9 +21,7 @@ if (dsn) {
     // Streaming also reports requests and layout shifts after page load. Those
     // can carry session IDs and player names.
     traceLifecycle: 'static',
-    // With any static callback, Sentry leaves the page URL off interaction
-    // reports. Those can also name a control.
-    beforeSendSpan: Sentry.withStaticSpan((span) => span),
     beforeBreadcrumb: clientBreadcrumb,
+    ...inviteCodeRedaction,
   })
 }

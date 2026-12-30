@@ -25,7 +25,9 @@ do not start reporting yet, even with it set, as explained below.
 - `src/instrument.client.ts` / `src/instrument.server.ts` — `Sentry.init`
   for the browser and the SSR server. Loaded first by the custom entries
   `src/client.tsx` and `src/server.ts`; the server entry also wraps the
-  request handler with `wrapFetchWithSentry`.
+  request handler with `wrapFetchWithSentry`. Both mask `?invite=` codes in
+  every error, breadcrumb and trace (`src/lib/redact-invite-codes.ts`),
+  because the code admits its holder to a private event.
 - `src/lib/sentry-data-collection.ts` — what both runtimes may collect. See
   [what web reports contain](#what-web-reports-contain).
 - `src/start.ts` — `sentryGlobalRequestMiddleware` (before Clerk, so auth
@@ -47,7 +49,8 @@ do not start reporting yet, even with it set, as explained below.
 sets `"sideEffects": false`, so Vite drops the bare imports of both
 `instrument` files even when `VITE_SENTRY_DSN` is set. Builds with
 `@sentry/tanstackstart-react` 10.69.0 and 11.29.0 both do this. Keeping them
-adds about 60 kB to entry JS, which exceeds its [budget](performance.md). Once
+adds about 64 kB to entry JS, which puts it slightly over
+[its limits](performance.md#sentry-11-merged-with-main-on-2026-12-30). Once
 `instrument.server.ts` is kept, Sentry 11's plugin also loads it at startup in
 Vercel builds that upload source maps. Fix this before running the checks under
 [deployment verification](#deployment-verification-still-to-record).
@@ -68,8 +71,9 @@ Join codes and staff invitation links are part of the path. Mark private
 controls with `data-sentry-block` for breadcrumbs and `data-sentry-element`
 for performance traces. Sentry reports the slowest interaction separately,
 with the control's `aria-label` or `title`, and `data-sentry-block` does not
-hide those. The browser's `beforeSendSpan` changes nothing itself, but without
-it these reports would also carry the page URL.
+hide those. The shared `beforeSendSpan` in `src/lib/redact-invite-codes.ts`
+masks invite codes in them. Without it these reports would also carry the page
+URL.
 
 Both runtimes set `traceLifecycle: 'static'` to keep Sentry 10's tracing. Each
 page load, navigation or server request sends one transaction. Redirects and
@@ -78,7 +82,8 @@ shifts after a page's transaction ends are not traced. Sentry 11's default,
 streaming, would report all of these. Sentry plans to remove the static mode in
 a later major version, so review what streaming sends before that upgrade. With
 static mode, a `beforeSendSpan` callback must be wrapped in
-`Sentry.withStaticSpan`.
+`Sentry.withStaticSpan`, or Sentry ignores it and invite codes are no longer
+masked in spans.
 
 As in Sentry 10, Sentry adds no stack to messages or captured strings. The
 server now drops an error that repeats the one before it, even from another

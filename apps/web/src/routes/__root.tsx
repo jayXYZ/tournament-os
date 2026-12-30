@@ -19,6 +19,7 @@ import type { ConvexQueryClient } from '@convex-dev/react-query'
 import type { ConvexReactClient } from 'convex/react'
 import type { QueryClient } from '@tanstack/react-query'
 import { SafeAreaProvider } from '@/components/shared/safe-area'
+import { AccountSetup } from '@/components/account-setup'
 import { ThemeProvider } from '@/components/theme-provider'
 import { EnsureUserRowProvider } from '@/hooks/use-ensure-user-row'
 import appCss from '@/styles/app.css?url'
@@ -159,7 +160,10 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       </head>
       <body className="min-h-full flex flex-col">
         <ThemeProvider>
-          <SafeAreaProvider>{children}</SafeAreaProvider>
+          <SafeAreaProvider>
+            {children}
+            <AccountSetup />
+          </SafeAreaProvider>
         </ThemeProvider>
         <TanStackRouterDevtools position="bottom-right" />
         <Scripts />

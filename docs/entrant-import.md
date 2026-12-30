@@ -79,14 +79,17 @@ Jordan Hill,,SYN-0081,yes
 
 - Import uses organizer [Enrollment](../CONTEXT.md). A name alone
   adds a guest. An email alone leaves a new entry awaiting player details.
-  Supplying both also names that entry for this event. A cancelled email
+  Supplying both also names that entry for this event until the player
+  claims it. The entry then follows the name on their account. A name
+  without an email is final. A cancelled email
   registration can be reused and keeps its existing pre-start name. Import
   creates no account or payment order and sends no invitation.
   Invite-only events accept organizer enrollment. If an automatic waitlist
   has active tickets, let the queue advance before importing. A draft or
   sent invitation alone does not block import or count as acceptance.
 - Import skips repeated email addresses and possible namesakes, including
-  matches in registration history. Name comparison ignores case, extra
+  matches in registration history and the real name of a player listed by
+  username. Name comparison ignores case, extra
   spaces and equivalent Unicode forms. Review namesakes individually before
   using the single-player controls. Resolve pending, declined, dropped or
   waitlisted entries from their existing rows. Events with over 4,096
@@ -100,9 +103,13 @@ Jordan Hill,,SYN-0081,yes
   pseudonymous data. They cannot establish
   ownership. The import does not save a copy of the file.
 - When check-in is enabled, review each new active seat before play. Resolve
-  missing names through a claim or **Continue as guest**.
+  missing names through a claim or **Continue as guest**. That name also
+  lasts until the player claims the entry.
 - Once round one is paired, import is available only while another round
   remains to pair in the first Swiss phase. Every entrant needs a name.
+  With an email, that name lasts until the player claims the entry, which
+  then follows their account. A cancelled entry already tied to an account
+  uses the account's name from the start.
   Review each missed loss, including held or open rounds, and the first
   eligible round. Enter a shared reason for Activity and **Confirm losses
   and import**. Use separate batches for different reasons. Check-in stays

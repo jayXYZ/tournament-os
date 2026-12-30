@@ -19,7 +19,8 @@ treated as a scarcity gate because any account can mint its own organization.
 | `pushDevice`                          | `push.register` and `push.prefer`                                        |
 | `notifications`                       | `push.save` and `push.override`                                          |
 | `updateProfileSettings`               | `users.updateMyProfileSettings`                                          |
-| `registerSelf` / `cancelRegistration` | Tournament entries and convention badges share these two budgets         |
+| `savePlayerNames`                     | `users.savePlayerNames` (10 burst, 20/hour)                              |
+| `registerSelf` / `cancelRegistration` | Tournament and badge entries and requests share these two budgets        |
 | `shareRegistration`                   | New sharing grants only. Revocation and erasure stay available.          |
 | `dropSelf`                            | `tournaments.player.dropSelf`                                            |
 | `reportResult`                        | `tournaments.player.reportMyMatchResult`                                 |
@@ -33,6 +34,7 @@ treated as a scarcity gate because any account can mint its own organization.
 | `createConvention`                    | `conventions.lifecycle.createConvention`                                 |
 | `seedTestPlayers`                     | guest participant/registration row growth                                |
 | `enrollPlayer`                        | `enrollPlayer`, `addGuest`, `admitLatePlayer`, `entrantImport.confirm`   |
+| `enrollPlayer` (same budget)          | `conventions.registrations.addGuestBadge`                                |
 | `exportRoster`                        | Standalone roster downloads (20 burst, 60/hour)                          |
 | `stripeOnboarding`                    | Stripe Connect onboarding-link minting (strict: 8 burst, 24/day)         |
 | `refreshStripeStatus`                 | manual Stripe account-status refresh                                     |
@@ -78,8 +80,9 @@ See [Testing](#testing) for repeat Stripe sandbox runs.
   once per match, even across assignments.
 - **Invite-link management** (`createInviteLink`, `regenerateInviteLink`,
   `disableInviteLink`): organizer-gated and bounded at one `tournamentInvites`
-  row per tournament (creating returns the existing row, regenerating
-  rewrites it), so there is no write amplification to meter.
+  row per tournament or `conventionInvites` row per convention (creating
+  returns the existing row, regenerating rewrites it), so there is no write
+  amplification to meter.
 - **Queries.** Convex queries cannot write, so they cannot debit a bucket.
   The query surface is protected structurally instead: every public query
   reads through bounded `take()`s, `clampPageSize` on client-supplied page

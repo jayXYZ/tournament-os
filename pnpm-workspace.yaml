@@ -41,6 +41,11 @@ overrides:
   "@sentry/bundler-plugins@10>glob": ^14.0.6
   "@expo/fingerprint@0.22.0>minimatch": ^11.0.8
   "@typescript-eslint/typescript-estree@8>minimatch": ^11.0.8
+  # The plugin depends on TypeScript 5.9. TypeScript 6 renumbered TypeFlags, and
+  # the hoisted layout binds the shared ts-api-utils to the 5.9 copy, which
+  # crashes typescript-eslint's type-aware rules on TypeScript 6 types. Remove
+  # this once the plugin accepts the workspace's TypeScript version.
+  "@convex-dev/eslint-plugin@6>typescript": "catalog:"
 # Single declared range per shared dependency; manifests reference these via
 # the catalog: protocol so package versions cannot drift apart again. The
 # react/react-dom/react-native entries are exact and must stay in lockstep

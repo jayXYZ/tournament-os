@@ -42,7 +42,7 @@ import type { FunctionReturnType } from 'convex/server'
 
 import type { BoardId, DecklistDraft, DraftEntry } from './decklist-draft'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
-import { useClientClock } from '@/hooks/use-client-clock'
+import { useDeckClock } from '@/hooks/use-client-clock'
 import {
   decklistExceptionText,
   decklistTag,
@@ -123,7 +123,7 @@ export function DecklistEditor({
   const [submitting, setSubmitting] = useState(false)
   const flashNonce = useRef(0)
 
-  const now = useClientClock()
+  const now = useDeckClock()
   const catalog = useCardCatalog()
   const [paste, setPaste] = useState<string | null>(null)
   const [refused, setRefused] = useState<{

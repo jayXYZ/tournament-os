@@ -267,12 +267,16 @@ test("only active staff in this event's organization can preview or recheck", as
     await rawSeed(
       t,
       "Exercise membership roles independently of invitations",
-      (ctx) => ctx.db.patch(membership, { organizationId, role }),
+      (ctx) =>
+        ctx.db.patch("organizationMemberships", membership, {
+          organizationId,
+          role,
+        }),
     );
     expect(await viewer.query(rounds.getRoundPrint, args)).toEqual(expected);
   }
   await rawSeed(t, "Revoke membership between preview and printing", (ctx) =>
-    ctx.db.patch(membership, { status: "inactive" }),
+    ctx.db.patch("organizationMemberships", membership, { status: "inactive" }),
   );
   await expect(
     viewer.query(rounds.getRoundPrint, { ...args, requestKey: "recheck" }),

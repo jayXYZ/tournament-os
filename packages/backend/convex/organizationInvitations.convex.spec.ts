@@ -27,7 +27,7 @@ async function membershipOf(
   return await t.run(async (ctx) =>
     ctx.db
       .query("organizationMemberships")
-      .withIndex("by_organizationId_and_userId", (q) =>
+      .withIndex("by_organizationId_and_userId_and_status", (q) =>
         q.eq("organizationId", organizationId).eq("userId", userId),
       )
       .unique(),

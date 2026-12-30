@@ -6,8 +6,11 @@ import { internal } from "../../packages/backend/convex/_generated/api.js";
 const issuer = "https://field.invalid";
 const encode = (value) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
-export async function local(run, { weekly = false, roster = false } = {}) {
-  if (weekly && roster) throw Error("Choose one pilot fixture");
+export async function local(
+  run,
+  { weekly = false, roster = false, delivery = false } = {},
+) {
+  if (weekly + roster + delivery > 1) throw Error("Choose one pilot fixture");
   const { publicKey, privateKey } = generateKeyPairSync("rsa", {
     modulusLength: 2048,
   });
@@ -37,7 +40,7 @@ export async function local(run, { weekly = false, roster = false } = {}) {
         email_verified: !unverified,
         // The disposable custom JWT provider preserves literal claim names.
         // Personal invitations check the camel-case identity field.
-        ...((weekly || roster) && { emailVerified: !unverified }),
+        ...((weekly || roster || delivery) && { emailVerified: !unverified }),
       },
     ]
       .map(encode)
@@ -80,6 +83,8 @@ export async function local(run, { weekly = false, roster = false } = {}) {
             fixture.mutation(internal.fixture.membership, args),
           counts: () => fixture.query(internal.fixture.counts, {}),
         });
+      // The delivery rehearsal calls the operator functions in outbox.ts too.
+      if (delivery) return run({ actor, url, token, system: fixture });
       await run({
         actor,
         url,
@@ -90,14 +95,16 @@ export async function local(run, { weekly = false, roster = false } = {}) {
       });
     },
     {
-      captureMail: roster,
+      captureMail: roster || delivery,
       instrument(dir) {
         copyFileSync(
           roster
             ? "scripts/pilot/roster-fixture.ts"
             : weekly
               ? "scripts/pilot/weekly-fixture.ts"
-              : "scripts/pilot/fixture.ts",
+              : delivery
+                ? "scripts/outbox/rehearsal-fixture.ts"
+                : "scripts/pilot/fixture.ts",
           dir + "/fixture.ts",
         );
         writeFileSync(

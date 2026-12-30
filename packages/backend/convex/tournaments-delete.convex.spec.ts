@@ -37,7 +37,7 @@ async function countTournamentRows(
     const testPlayers = await ctx.db.query("testTournamentPlayers").collect();
     const configs = await ctx.db.query("tournamentTestConfigs").collect();
     return {
-      tournament: await ctx.db.get(tournamentId),
+      tournament: await ctx.db.get("tournaments", tournamentId),
       phases,
       configs,
       registrations,
@@ -128,7 +128,9 @@ test.each([63, 64, 65, 128, 129])(
         lifecycle: "cancelled",
         visibility: "private",
       });
-      const match = await t.run((ctx) => ctx.db.get(matchId));
+      const match = await t.run((ctx) =>
+        ctx.db.get("tournamentMatches", matchId),
+      );
       expect(match?.currentResultRevisionId).toBe(before.revisions.at(-1)!._id);
     } else {
       expect(during.tournament).toBeNull();
@@ -347,14 +349,22 @@ test.each(["reset", "delete"])(
         tournamentId,
       });
     }
-    expect(await t.run((ctx) => ctx.db.get(registrationId))).not.toBeNull();
+    expect(
+      await t.run((ctx) =>
+        ctx.db.get("tournamentRegistrations", registrationId),
+      ),
+    ).not.toBeNull();
     await expect(
       t
         .withIdentity(guest)
         .mutation(api.tournaments.registrations.registerSelf, { tournamentId }),
     ).rejects.toThrow("not open for registration");
     await t.finishAllScheduledFunctions(vi.runAllTimers);
-    expect(await t.run((ctx) => ctx.db.get(registrationId))).toBeNull();
+    expect(
+      await t.run((ctx) =>
+        ctx.db.get("tournamentRegistrations", registrationId),
+      ),
+    ).toBeNull();
   },
 );
 
@@ -421,7 +431,7 @@ test("cancellation waits for reset before archiving the rebuilt roster", async (
     tournamentId,
   });
   expect(
-    (await t.run((ctx) => ctx.db.get(tournamentId)))?.roundTimer,
+    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))?.roundTimer,
   ).toBeUndefined();
   await expect(cancel()).rejects.toThrow("reset to finish");
   await t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -664,7 +674,7 @@ test("deleteTournament refuses a completed event", async () => {
     t,
     "completion is reached by playing out every round; the gate only reads the lifecycle",
     async (ctx) => {
-      await ctx.db.patch(tournamentId, {
+      await ctx.db.patch("tournaments", tournamentId, {
         lifecycle: "completed",
         updatedAt: Date.now(),
       });
@@ -700,7 +710,7 @@ test("deleteTournament refuses an unpublished event that already has an entry", 
     t,
     "registerSelf refuses an unpublished event; the roster check must hold on its own if a future seam enrols before publication",
     async (ctx) => {
-      const tournament = await ctx.db.get(tournamentId);
+      const tournament = await ctx.db.get("tournaments", tournamentId);
       if (!tournament) {
         throw new Error("Tournament missing");
       }

@@ -43,6 +43,14 @@ const limits = {
     period: HOUR,
     capacity: 30,
   },
+  // Each save can re-stamp the account's whole history. Refused saves (a taken
+  // username) roll back without spending a token.
+  savePlayerNames: {
+    kind: "token bucket",
+    rate: 20,
+    period: HOUR,
+    capacity: 10,
+  },
   updateProfileSettings: {
     kind: "token bucket",
     rate: 60,
@@ -153,8 +161,9 @@ const limits = {
     period: HOUR,
     capacity: 20,
   },
-  // Organizer enrollment — enrollPlayer (by email) and addGuest (by name)
-  // share this bucket — can mint a guest participant row per call (plus the
+  // Organizer enrollment — enrollPlayer (by email), addGuest (by name), and
+  // a convention's addGuestBadge (by name) share this bucket — can mint a
+  // guest participant row per call (plus the
   // registration and its audit row), so unlike the rest of roster
   // management it is row growth and gets a budget — sized for an organizer
   // keying in a walk-up field by hand at the door, which is one player

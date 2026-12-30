@@ -45,7 +45,8 @@ import {
 } from "../model/progression";
 import { rankedRows, standingsForDisplay } from "../model/standings";
 import {
-  nonActiveParticipationStatuses,
+  organizerRoundEntries,
+  organizerPlayerName,
   organizerDropToken,
   registrationOrganizerLabel,
 } from "../model/registrations";
@@ -218,7 +219,7 @@ export const listUnpairedPlayers = query({
     // is the whole answer.
     return unpaired.map((registration) => ({
       registrationId: registration._id,
-      playerName: registration.playerName,
+      playerName: registrationOrganizerLabel(registration),
     }));
   },
 });
@@ -398,7 +399,7 @@ export const getCurrentRound = query({
       return null;
     }
 
-    const round = await ctx.db.get(phase.phaseCurrentRound);
+    const round = await ctx.db.get("tournamentRounds", phase.phaseCurrentRound);
     return round && project(managedRound, round);
   },
 });
@@ -448,13 +449,16 @@ export const listRoundPairings = query({
   handler: async (ctx, args) => {
     const round = await requireRound(ctx, args.roundId);
     await requireOrganizerAccess(ctx, round.tournamentId);
-    // Names are the copy stamped on each match-player row at pairing time
-    // (every entrant in play has one), keeping this query off the per-row
-    // user join that would otherwise blow the read budget.
-    const pairings = await roundMatchesWithPlayers(ctx, args.roundId);
+    const [pairings, entries] = await Promise.all([
+      roundMatchesWithPlayers(ctx, args.roundId),
+      organizerRoundEntries(ctx, round.tournamentId),
+    ]);
     return pairings.map(({ match, players }) => ({
       match: project(managedMatch, match),
-      players: players.map((p) => project(managedMatchPlayer, p)),
+      players: players.map((p) => ({
+        ...project(managedMatchPlayer, p),
+        playerName: organizerPlayerName(entries.get(p.playerId), p.playerName),
+      })),
     }));
   },
 });
@@ -614,27 +618,22 @@ export const listRoundStandings = query({
       ctx,
       round.tournamentId,
     );
-    const standings = await standingsForDisplay(ctx, tournament, round);
-
-    // The denormalized name on the standings row avoids the per-row user
-    // join. Registration status stays live-joined here: unlike the player
-    // standings query this renders an arbitrary completed round, and only
-    // the latest round's rows carry a current denormalized copy. The scan's
-    // cost is acceptable because the audience is the event's organizers,
-    // not every player in it.
-    const nonActiveStatuses = await nonActiveParticipationStatuses(
-      ctx,
-      round.tournamentId,
-    );
+    const [standings, entries] = await Promise.all([
+      standingsForDisplay(ctx, tournament, round),
+      organizerRoundEntries(ctx, round.tournamentId),
+    ]);
     return rankedRows(
       standings,
-      (id) => nonActiveStatuses.get(id) === "disqualified",
-    ).map((standing) => ({
-      standing: project(managedStanding, standing),
-      playerName: standing.playerName,
-      registrationStatus:
-        nonActiveStatuses.get(standing.playerId) ?? ("active" as const),
-    }));
+      (id) => entries.get(id)?.participationStatus === "disqualified",
+    ).map((standing) => {
+      const entry = entries.get(standing.playerId);
+      const playerName = organizerPlayerName(entry, standing.playerName);
+      return {
+        standing: { ...project(managedStanding, standing), playerName },
+        playerName,
+        registrationStatus: entry?.participationStatus ?? ("active" as const),
+      };
+    });
   },
 });
 
@@ -691,12 +690,12 @@ export const previewStandings = query({
       token: review.token,
       final: review.final,
       roundNumber: round.roundNumber,
-      unranked: review.rows.flatMap(({ name, values }) => {
+      unranked: review.rows.flatMap(({ organizerName: name, values }) => {
         if (values.registrationStatus !== "disqualified") return [];
         const { matchWins, matchLosses, matchDraws, matchPoints } = values;
         return [{ name, matchWins, matchLosses, matchDraws, matchPoints }];
       }),
-      rows: review.rows.flatMap(({ name, values }) =>
+      rows: review.rows.flatMap(({ organizerName: name, values }) =>
         values.registrationStatus === "disqualified"
           ? []
           : [{ name, ...values }],

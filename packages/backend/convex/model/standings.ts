@@ -161,7 +161,7 @@ async function restackStandings(
       standing.playerName !== playerName ||
       standing.participationStatus !== participationStatus
     ) {
-      await ctx.db.patch(standing._id, {
+      await ctx.db.patch("roundStandings", standing._id, {
         rank: index + 1,
         sortKey: index + 1,
         playerName,
@@ -189,13 +189,13 @@ export async function moveDisqualifiedToStandingsTail(
   for (const phase of await phasesInOrder(ctx, tournamentId)) {
     const rounds = await ctx.db
       .query("tournamentRounds")
-      .withIndex("by_tournamentPhaseId", (q) =>
+      .withIndex("by_tournamentPhaseId_and_roundNumber", (q) =>
         q.eq("tournamentPhaseId", phase._id),
       )
       .take(MAX_ROUNDS);
     for (const round of rounds) {
       if (round.roundStatus === "completed")
-        await ctx.db.patch(round._id, {
+        await ctx.db.patch("tournamentRounds", round._id, {
           updatedAt: Math.max(round.updatedAt + 1, Date.now()),
         });
     }
@@ -289,7 +289,7 @@ export async function deleteStandingsForRound(
 ) {
   const standings = await standingsInRankOrder(ctx, roundId);
   for (const standing of standings) {
-    await ctx.db.delete(standing._id);
+    await ctx.db.delete("roundStandings", standing._id);
   }
   return standings;
 }
@@ -319,9 +319,11 @@ export async function invalidateReopenedStandings(
         )
         .order("desc")
         .take(MAX_TOURNAMENT_PLAYERS / 4);
-      for (const row of tail) await ctx.db.delete(row._id);
+      for (const row of tail) await ctx.db.delete("roundStandings", row._id);
     }
-    await ctx.db.patch(round._id, { retainedStandings: true });
+    await ctx.db.patch("tournamentRounds", round._id, {
+      retainedStandings: true,
+    });
   } else {
     await deleteStandingsForRound(ctx, round._id);
   }
@@ -359,7 +361,7 @@ export async function refreshSwissStandings(
   round: Doc<"tournamentRounds">,
 ) {
   await replaceStandingsForRound(ctx, tournament, phase, round);
-  await ctx.db.patch(round._id, {
+  await ctx.db.patch("tournamentRounds", round._id, {
     updatedAt: Math.max(round.updatedAt + 1, Date.now()),
   });
 }
@@ -384,7 +386,9 @@ export async function replaceStandingsForRound(
       ? new Map(replaced.map((row) => [row.playerId, row.released]))
       : undefined;
   if (round.retainedStandings)
-    await ctx.db.patch(round._id, { retainedStandings: undefined });
+    await ctx.db.patch("tournamentRounds", round._id, {
+      retainedStandings: undefined,
+    });
 
   const matchesWithPlayers =
     prefetchedMatches ?? (await roundMatchesWithPlayers(ctx, round._id));
@@ -740,7 +744,7 @@ export async function accumulatePlayerHistory(
     if (match.matchStatus !== "completed") {
       continue;
     }
-    const round = await ctx.db.get(match.tournamentRoundId);
+    const round = await ctx.db.get("tournamentRounds", match.tournamentRoundId);
     if (!round || round.roundNumber > throughRoundNumber) {
       continue;
     }

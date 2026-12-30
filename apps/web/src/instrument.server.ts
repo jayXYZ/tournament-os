@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/tanstackstart-react'
 
+import { inviteCodeRedaction } from './lib/redact-invite-codes'
 import { dataCollection } from './lib/sentry-data-collection'
 
 // No-ops when VITE_SENTRY_DSN is unset (local dev without monitoring).
@@ -18,5 +19,6 @@ if (dsn) {
     // Streamed spans are sent before the response status is known. Static
     // traces leave out redirects, 401s, 403s and 404s, as Sentry 10 did.
     traceLifecycle: 'static',
+    ...inviteCodeRedaction,
   })
 }

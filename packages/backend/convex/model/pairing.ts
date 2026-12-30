@@ -3,7 +3,12 @@ import { planTables } from "./fixedTables";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { materializeAwardedByeMatch } from "./matchResults";
-import { requireResolvedPhaseTotalRounds, roundNumberInPhase } from "./phases";
+import { type DraftSeat, draftSeats, podDraft } from "./draft";
+import {
+  phasesInOrder,
+  requireResolvedPhaseTotalRounds,
+  roundNumberInPhase,
+} from "./phases";
 import { createSeededRandom, pairingSeed, seededShuffle } from "./random";
 import {
   compareStandingRows,
@@ -21,6 +26,12 @@ export type PairingOptions = {
   // When true, the final round power-pairs (orders brackets by tiebreakers)
   // instead of randomizing within each bracket.
   powerPairFinalRound: boolean;
+  // Set when pairing one draft pod. Its first two rounds pair by seat.
+  draft?: {
+    roundInDraft: number;
+    podSize: number;
+    seatOf: ReadonlyMap<Id<"tournamentRegistrations">, number>;
+  };
 };
 
 export type RankedRegistration = {
@@ -111,6 +122,46 @@ export function buildSingleEliminationPairings(
     );
   }
   return pairings;
+}
+
+// Whether a drafted field plays its bracket by seat (MTR 10.4): one pod that
+// fills a bracket exactly. Any other field uses the seeded bracket above,
+// because its byes have to go somewhere and seats do not rank anyone.
+export function draftSeatsFormBracket(seats: DraftSeat[]) {
+  return (
+    seats.length >= 2 &&
+    seats.at(-1)?.podNumber === 1 &&
+    Number.isInteger(Math.log2(seats.length))
+  );
+}
+
+// The MTR 10.4 draft playoff: seat 1 plays seat 5, 2 plays 6, 3 plays 7 and 4
+// plays 8, then the 1/5 winner meets the 3/7 winner and the 2/6 winner meets
+// the 4/8 winner. Neighbours, who passed each other cards, meet last. An empty
+// seat is a walkover for the player across from it.
+export function buildDraftBracketPairings(
+  seats: DraftSeat[],
+  field: Doc<"tournamentRegistrations">[],
+): Pairing[] {
+  const entrants = new Map(field.map((player) => [player._id, player]));
+  const half = seats.length / 2;
+  let order = [0];
+  while (order.length < half) {
+    order = [
+      ...order.map((pair) => pair * 2),
+      ...order.map((pair) => pair * 2 + 1),
+    ];
+  }
+  return order.flatMap((pair, index): Pairing[] => {
+    const [playerOne, playerTwo] = [seats[pair], seats[pair + half]].flatMap(
+      (seat) => entrants.get(seat.registrationId) ?? [],
+    );
+    if (!playerOne) return [];
+    const bracketSeat = index + 1;
+    return playerTwo
+      ? [{ playerOne, playerTwo, isBye: false, bracketSeat }]
+      : [{ playerOne, isBye: true, bracketSeat }];
+  });
 }
 
 // Materializes a bracket round from an already-built pairing plan: the seeded
@@ -242,11 +293,11 @@ export async function createRoundWithPairings(
   // phase so every caller gets the same answer. Computed before the insert
   // so the phase's first existing round is still the true first round.
   const phaseTotalRounds = requireResolvedPhaseTotalRounds(args.phase);
-  const finalRound =
-    (await roundNumberInPhase(ctx, {
-      tournamentPhaseId: args.phase._id,
-      roundNumber: args.roundNumber,
-    })) >= phaseTotalRounds;
+  const roundInPhase = await roundNumberInPhase(ctx, {
+    tournamentPhaseId: args.phase._id,
+    roundNumber: args.roundNumber,
+  });
+  const finalRound = roundInPhase >= phaseTotalRounds;
 
   const now = Date.now();
   const roundId = await ctx.db.insert("tournamentRounds", {
@@ -262,16 +313,31 @@ export async function createRoundWithPairings(
     pairingsPublishedAt: args.tournament.autoPublishPairings ? now : undefined,
     updatedAt: now,
   });
+  const phases = await phasesInOrder(ctx, args.tournament._id);
+  const drafted = podDraft(phases, args.phase);
+  const beforeDraftId = phases.find(
+    ({ phaseOrder }) => drafted && phaseOrder === drafted.phaseOrder - 1,
+  )?.phaseCurrentRound;
+  const beforeDraft = beforeDraftId
+    ? await ctx.db.get("tournamentRounds", beforeDraftId)
+    : null;
   const ranked = await rankedRegistrationsForPairing(ctx, {
     registrations: args.registrations,
     previousRoundId: args.previousRoundId,
+    sinceRoundId: beforeDraft?._id,
   });
-  const pairings = buildSwissPairings(ranked, {
+  const options = {
     seed: args.tournament.seed,
     roundNumber: args.roundNumber,
     finalRound,
     powerPairFinalRound: args.phase.powerPairFinalRound ?? true,
-  });
+  };
+  const pairings = drafted
+    ? buildPodPairings(ranked, await draftSeats(ctx, drafted._id), {
+        ...options,
+        roundInDraft: args.roundNumber - (beforeDraft?.roundNumber ?? 0),
+      })
+    : buildSwissPairings(ranked, options);
 
   const tables = planTables(pairings, args.startingTable);
   for (const [seatIndex, pairing] of pairings.entries()) {
@@ -307,6 +373,10 @@ export async function rankedRegistrationsForPairing(
   args: {
     registrations: Doc<"tournamentRegistrations">[];
     previousRoundId?: Id<"tournamentRounds">;
+    // Count records and opponents only from after this round. A later draft
+    // is a pod of its own: its winners play its winners whatever they did
+    // before it, and rematches from earlier phases are allowed.
+    sinceRoundId?: Id<"tournamentRounds">;
   },
 ): Promise<RankedRegistration[]> {
   if (!args.previousRoundId) {
@@ -329,14 +399,24 @@ export async function rankedRegistrationsForPairing(
   const standingByPlayer = new Map(
     standings.map((standing) => [standing.playerId, standing]),
   );
+  const earlierByPlayer = new Map(
+    (args.sinceRoundId
+      ? await standingsInRankOrder(ctx, args.sinceRoundId)
+      : []
+    ).map((standing) => [standing.playerId, standing]),
+  );
 
   const ranked: RankedRegistration[] = [];
   for (const registration of args.registrations) {
     const standing = standingByPlayer.get(registration._id);
+    const earlier = earlierByPlayer.get(registration._id);
     const history =
       standing && hasCumulativeTotals(standing)
         ? {
-            opponentIds: new Set(standing.opponentIds ?? []),
+            // One entry per round in play order, so earlier rounds lead.
+            opponentIds: new Set(
+              standing.opponentIds?.slice(earlier?.opponentIds?.length ?? 0),
+            ),
             byeCount: standing.byeCount ?? 0,
           }
         : await playerPairingHistory(ctx, registration);
@@ -344,7 +424,7 @@ export async function rankedRegistrationsForPairing(
     ranked.push({
       registration,
       standingRank: standing?.rank,
-      matchPoints: standing?.matchPoints ?? 0,
+      matchPoints: (standing?.matchPoints ?? 0) - (earlier?.matchPoints ?? 0),
       opponentMatchWinPct: standing?.opponentMatchWinPct ?? 0,
       gameWinPct: standing?.gameWinPct ?? 0,
       opponentGameWinPct: standing?.opponentGameWinPct ?? 0,
@@ -354,7 +434,12 @@ export async function rankedRegistrationsForPairing(
     });
   }
 
-  return ranked.sort(comparePairingRank);
+  ranked.sort(comparePairingRank);
+  if (args.sinceRoundId === undefined) return ranked;
+  // Rank on the points that count here, then on the overall standings.
+  return ranked
+    .sort((left, right) => right.matchPoints - left.matchPoints)
+    .map((player, index) => ({ ...player, standingRank: index + 1 }));
 }
 
 // Preserve the exact standings order through bye selection and power pairing.
@@ -367,6 +452,38 @@ function comparePairingRank(
   return (
     (left.standingRank ?? Infinity) - (right.standingRank ?? Infinity) ||
     compareStandingRows(left, right)
+  );
+}
+
+// A drafted phase pairs each pod on its own: players in a pod play only each
+// other (MTR 7.6). Pods stay in order, which gives each one a run of
+// neighbouring tables.
+export function buildPodPairings(
+  rankedRegistrations: RankedRegistration[],
+  seats: DraftSeat[],
+  { roundInDraft, ...options }: PairingOptions & { roundInDraft: number },
+): Pairing[] {
+  const podOf = new Map(
+    seats.map((seat) => [seat.registrationId, seat.podNumber]),
+  );
+  const seatOf = new Map(
+    seats.map((seat) => [seat.registrationId, seat.seatNumber]),
+  );
+  const pods = [...new Set(seats.map((seat) => seat.podNumber))];
+  return pods.flatMap((pod) =>
+    buildSwissPairings(
+      rankedRegistrations.filter(
+        (player) => podOf.get(player.registration._id) === pod,
+      ),
+      {
+        ...options,
+        draft: {
+          roundInDraft,
+          podSize: seats.filter((seat) => seat.podNumber === pod).length,
+          seatOf,
+        },
+      },
+    ),
   );
 }
 
@@ -390,6 +507,27 @@ export function buildSwissPairings(
     }
     const bye = standingsSorted.splice(byeIndex, 1)[0];
     pairings.push({ playerOne: bye.registration, isBye: true });
+  }
+
+  // A pod's first round pairs across the table (seat 1 plays seat 5 in a pod
+  // of eight), so nobody starts against a neighbour they passed cards to. It
+  // counts only the players still in, so an empty seat shifts who is across.
+  if (options.draft?.roundInDraft === 1) {
+    const { seatOf } = options.draft;
+    const seated = standingsSorted.sort(
+      (left, right) =>
+        seatOf.get(left.registration._id)! -
+        seatOf.get(right.registration._id)!,
+    );
+    const half = seated.length / 2;
+    for (const [index, { registration }] of seated.slice(0, half).entries()) {
+      pairings.push({
+        playerOne: registration,
+        playerTwo: seated[index + half].registration,
+        isBye: false,
+      });
+    }
+    return pairings;
   }
 
   const ordered = orderForPairing(standingsSorted, options);
@@ -427,7 +565,18 @@ function orderForPairing(
   const ordered: RankedRegistration[] = [];
   for (const points of [...brackets.keys()].sort((a, b) => b - a)) {
     const group = brackets.get(points) ?? [];
-    if (options.finalRound && options.powerPairFinalRound) {
+    if (options.draft?.roundInDraft === 2) {
+      // Second round: the 1/5 winner meets the 3/7 winner and 2/6 meets 4/8,
+      // as in MTR 10.4. Pods of other sizes, and pods with an empty seat,
+      // follow the same order, where neighbours can still meet.
+      const { seatOf, podSize } = options.draft;
+      const table = (player: RankedRegistration) =>
+        (seatOf.get(player.registration._id)! - 1) % Math.ceil(podSize / 2);
+      group.sort(
+        (left, right) =>
+          (table(left) % 2) - (table(right) % 2) || table(left) - table(right),
+      );
+    } else if (options.finalRound && options.powerPairFinalRound) {
       group.sort(comparePairingRank);
     } else {
       seededShuffle(

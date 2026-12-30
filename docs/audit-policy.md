@@ -36,8 +36,8 @@ This is an event history for organizers, not an organization security log:
 - **Configuration is silent except for decklist collection and check-in changes.** Setup, details, phases, visibility,
   publication audiences, decklist sharing time, automatic pairing release,
   starting table, ticket types, and invite-link administration change how an
-  event is set up, not what happened in it. Invite links are also secrets the
-  journal must never copy.
+  event is set up, not what happened in it. Tournament and convention invite
+  links are also secrets the journal must never copy.
 - **Hard deletion leaves no record.** Deleting an event purges its rows and
   its journal together. Tournament deletion requires a test event or an
   unpublished event with no enrolled players (`requireTournamentDeletable`);
@@ -64,8 +64,10 @@ table records a reopen action. Routine in-person judge calls have no entry.
 Event payloads are defined once, in `tournamentAuditEventValidator` /
 `conventionAuditEventValidator` (`packages/backend/convex/validators.ts`).
 Player references are built only through `model/auditLog.ts`
-(`auditPlayerRef`, `auditPlayerRefForUser`, `auditMatchPlayerRef`), which
-stamp the organizer label at append time.
+(`auditPlayerRef`, `auditPlayerRefForUser`, `auditPlayerRefForStamp`,
+`auditMatchPlayerRefs`), which stamp the organizer label at append time.
+Match references read each player's entry for the account's current real
+name and fall back to the name on the seat.
 
 A Late Entry preview, cancellation of the form or a stale confirmation
 creates no journal entry. The original admission record survives a rewind.
@@ -116,8 +118,10 @@ decisions write nothing. These actions require no separate conduct record.
 | registrations | enrollPlayer, addGuest, continueAsGuest                                                                                             | model/roster enrollment: `player_enrolled` (`by: "email"`, labelled by the enrollment email until the entry has a name, or `by: "name"`), `player_named` with the label it replaced.                                                                |
 | player        | reportMyMatchResult, dropSelf                                                                                                       | model/matchResults `match_result_reported`; model/roster `player_dropped` (+ `match_conceded`).                                                                                                                                                     |
 | playerMeeting | startPlayerMeeting                                                                                                                  | model/progression: `player_meeting_started`.                                                                                                                                                                                                        |
+| draft         | startDraft, startDeckBuilding, undoDraft                                                                                            | model/progression: `draft_started`, `deck_building_started`, `draft_undone`.                                                                                                                                                                        |
 | decklists     | submitMyDecklist, correctDecklist, setDecklistException                                                                             | model/decklists: `decklist_submitted` records card counts, update status and the reason for staff corrections. `decklist_exception` records guest or paper exceptions and their removal.                                                            |
 | timer         | setRoundDuration                                                                                                                    | model/timer: `round_duration_changed` with the old and new default, only when the value changes.                                                                                                                                                    |
+| timer         | setBuildDuration                                                                                                                    | model/timer: `build_duration_changed` with the old and new length, only when the value changes.                                                                                                                                                     |
 | timer         | startTimer, pauseTimer, resumeTimer, adjustTimer, clearTimer                                                                        | model/timer: `round_timer_changed` with the operation and the stored timer before and after. Clearing an absent timer appends nothing.                                                                                                              |
 | timer         | setMatchTimeExtension, clearMatchTimeExtension                                                                                      | model/timer: `match_time_extension_changed` with the match's round, table, players, the extension before and after (null where none), and the reason. Re-saving the same value or clearing an absent extension appends nothing.                     |
 | invites       | createInviteLink, regenerateInviteLink, disableInviteLink                                                                           | Silent access-link administration; join secrets never enter the journal.                                                                                                                                                                            |
@@ -203,16 +207,25 @@ convention journal in the same mutation as the status change.
 
 Convention lifecycle (`publishConvention`, `completeConvention`,
 `cancelConvention`), the badge roster (`registerSelfForConvention`,
-`cancelMyBadge`, `removeBadge`), and child attachment (`attachTournament`,
-`detachTournament`, `createTournamentForConvention`) log their
-`conventionAuditEvents`: the roster and attachment verbs from
-model/conventions, the lifecycle transitions still from their handlers in
-`conventions/lifecycle.ts` (the one remaining handler-level write-and-log
-site, left for a convention-side pass).
-Convention setup, details, visibility, and ticket types are silent
-configuration; `deleteConvention` / `continueDeleteConvention` purge their
-journal and detach children, subject to the convention-specific deletion
-rules above.
+`cancelMyBadge`, `addGuestBadge`, `removeBadge`), badge review
+(`approveBadge`, `rejectBadge`, `waitlistBadge`), and child attachment
+(`attachTournament`, `detachTournament`, `createTournamentForConvention`) log
+their `conventionAuditEvents`: the roster and attachment verbs from
+model/conventions, badge review from model/badgeReview, the lifecycle
+transitions still from their handlers in `conventions/lifecycle.ts` (the one
+remaining handler-level write-and-log site, left for a convention-side pass).
+A badge request logs `badge_requested`. Approving a paid badge logs
+`badge_approved` and `payment_requested`; approving a free one logs
+`badge_approved` alone. `badge_approved` and `badge_rejected` record the
+status they replaced.
+`addGuestBadge` writes `badge_enrolled` with the organizer, the guest's
+name and the ticket name. For a paid ticket it adds
+`organizerSettledFeeCents`, the price the organizer settles outside the app.
+It never means the fee was collected.
+Convention setup, details, visibility, ticket types, and invite links
+(`conventions/invites.ts`) are silent configuration; `deleteConvention` /
+`continueDeleteConvention` purge their journal and detach children, subject
+to the convention-specific deletion rules above.
 
 `organizations.ts` and `users.ts` (organization setup, membership invites,
 profiles) belong to no event and write no journal.

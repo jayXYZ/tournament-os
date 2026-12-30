@@ -388,7 +388,7 @@ export async function qualifyingCompletedTournament(
   if (registration.entryStatus !== "confirmed") {
     return null;
   }
-  const tournament = await ctx.db.get(registration.tournamentId);
+  const tournament = await ctx.db.get("tournaments", registration.tournamentId);
   if (
     !tournament ||
     tournament.format === "registration only" ||
@@ -465,7 +465,10 @@ export async function matchLogForRegistration(
     playerRows,
     DATABASE_IO_BATCH_SIZE,
     async ({ playerRow, match }) => {
-      const round = await ctx.db.get(match.tournamentRoundId);
+      const round = await ctx.db.get(
+        "tournamentRounds",
+        match.tournamentRoundId,
+      );
       if (!round || !isPairingsVisibleToPlayers(round)) {
         return null;
       }
@@ -495,10 +498,13 @@ export async function matchLogForRegistration(
     NonNullable<(typeof historyRows)[number]> & { missedRound?: true }
   > = historyRows.filter((row): row is NonNullable<typeof row> => row !== null);
 
-  const registration = await ctx.db.get(registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    registrationId,
+  );
   if (registration?.tournamentId === tournamentId && registration.lateEntry) {
     for (const roundId of registration.lateEntry.roundIds) {
-      const round = await ctx.db.get(roundId);
+      const round = await ctx.db.get("tournamentRounds", roundId);
       if (!round || !isPairingsVisibleToPlayers(round)) continue;
       history.push({
         roundNumber: round.roundNumber,

@@ -149,6 +149,12 @@ Maestro binary other than `~/.maestro/bin/maestro`, and `JAVA_HOME` a JDK
 other than one under `~/.maestro/jdk/`. Usage and prerequisites:
 `apps/native/README.md`, "Device E2E (Maestro)".
 
+Two more settings serve [CI](native-e2e-ci.md), which has no Convex login.
+`E2E_CONVEX_DEPLOY_KEY` replaces that login for the Convex CLI. The runner
+accepts it only if it is the key of the `dev:` deployment above, and it still
+ignores `CONVEX_DEPLOY_KEY`. `E2E_JUNIT_REPORT` is a path for Maestro's JUnit
+report. Treat that file as private, because failure messages can quote codes.
+
 ## Native push (F16)
 
 The default is capture. No provider is needed for the web app, Player View,

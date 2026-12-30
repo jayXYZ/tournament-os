@@ -6,7 +6,11 @@ import {
 } from "./fixedTables";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { auditMatchPlayerRef, auditPlayerRef, logAuditEvent } from "./auditLog";
+import {
+  auditMatchPlayerRefs,
+  auditPlayerRef,
+  logAuditEvent,
+} from "./auditLog";
 import { userError } from "./errors";
 import {
   deleteResultRevisionsForMatch,
@@ -89,7 +93,7 @@ async function markPairingsEdited(
   ctx: MutationCtx,
   round: Doc<"tournamentRounds">,
 ) {
-  await ctx.db.patch(round._id, {
+  await ctx.db.patch("tournamentRounds", round._id, {
     pairingRevision: (round.pairingRevision ?? 0) + 1,
   });
 }
@@ -117,10 +121,10 @@ export async function breakPairing(
 
   const players = await matchPlayers(ctx, match._id);
   for (const player of players) {
-    await ctx.db.delete(player._id);
+    await ctx.db.delete("tournamentMatchPlayers", player._id);
   }
   await deleteResultRevisionsForMatch(ctx, match._id);
-  await ctx.db.delete(match._id);
+  await ctx.db.delete("tournamentMatches", match._id);
 
   await markPairingsEdited(ctx, round);
   await logAuditEvent(ctx, {
@@ -132,7 +136,7 @@ export async function breakPairing(
       roundId: round._id,
       roundNumber: round.roundNumber,
       tableNumber: match.tableNumber ?? null,
-      players: players.map((player) => auditMatchPlayerRef(player)),
+      players: await auditMatchPlayerRefs(ctx, match, players),
       wasBye: players.some((player) => player.isBye),
     },
   });
@@ -296,7 +300,10 @@ async function requireUnpairedActivePlayer(
   round: Doc<"tournamentRounds">,
   registrationId: Id<"tournamentRegistrations">,
 ): Promise<Doc<"tournamentRegistrations">> {
-  const registration = await ctx.db.get(registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    registrationId,
+  );
   if (
     !registration ||
     registration.tournamentId !== tournament._id ||

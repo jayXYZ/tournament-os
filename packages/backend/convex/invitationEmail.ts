@@ -145,7 +145,7 @@ export const receipt = internalMutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const id = ctx.db.normalizeId("deliveries", args.key);
-    const d = id && (await ctx.db.get(id));
+    const d = id && (await ctx.db.get("deliveries", id));
     if (
       !d ||
       d.channel !== "email" ||

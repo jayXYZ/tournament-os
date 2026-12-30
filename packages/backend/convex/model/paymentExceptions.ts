@@ -169,10 +169,10 @@ async function exceptionDetails(
         transfer && sameEvent(row, transfer) ? transfer.status : null,
     };
   }
-  const order = await ctx.db.get(row.orderId);
+  const order = await ctx.db.get("paymentOrders", row.orderId);
   if (!order || !sameEvent(row, order)) return null;
   if ("payoutId" in row) {
-    const payout = await ctx.db.get(row.payoutId);
+    const payout = await ctx.db.get("eventPayouts", row.payoutId);
     if (!payout || !sameEvent(row, payout)) return null;
     return {
       kind: "transfer",
