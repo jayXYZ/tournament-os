@@ -75,14 +75,13 @@ function takesPlayers(event: Tournament, now: number) {
 // Several sessions can be registering at once: full ones that check-in still
 // holds, and one a cancellation reopened. Newest first, so the one opened last
 // is always among them.
-const MAX_REGISTERING = 200;
+export const MAX_REGISTERING = 200;
 
-export async function openSession(
+async function findRegistering(
   ctx: QueryCtx,
   seriesId: Id<"eventSeries">,
-  except?: Id<"tournaments">,
+  matches: (event: Tournament) => boolean,
 ) {
-  const now = Date.now();
   const registering = await ctx.db
     .query("tournaments")
     .withIndex("by_seriesId_and_lifecycle", (q) =>
@@ -90,10 +89,25 @@ export async function openSession(
     )
     .order("desc")
     .take(MAX_REGISTERING);
-  return (
-    registering.find(
-      (event) => event._id !== except && takesPlayers(event, now),
-    ) ?? null
+  return registering.find(matches) ?? null;
+}
+
+export async function openSession(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
+  const now = Date.now();
+  return await findRegistering(ctx, seriesId, (event) =>
+    takesPlayers(event, now),
+  );
+}
+
+// The newest session a printed code could still bring players to, full or not.
+export async function registeringSession(
+  ctx: QueryCtx,
+  seriesId: Id<"eventSeries">,
+) {
+  return await findRegistering(
+    ctx,
+    seriesId,
+    (event) => event.pendingCleanup === undefined && !event.draftStarted,
   );
 }
 
@@ -110,25 +124,37 @@ export function limitsAdmission(
 export async function requestNextSession(
   ctx: MutationCtx,
   tournament: Pick<Tournament, "seriesId">,
+  from = 0,
 ) {
   if (tournament.seriesId)
-    await ctx.scheduler.runAfter(0, internal.series.openNext, {
-      seriesId: tournament.seriesId,
-    });
+    await ctx.scheduler.runAt(
+      Math.max(Date.now(), from),
+      internal.series.openNext,
+      {
+        seriesId: tournament.seriesId,
+      },
+    );
 }
 
-// The organizer took away a session players could have joined. Opening
-// another would undo that, so the series stops until they turn it on again.
+// The organizer took away the last session players could have joined, today or
+// once its day begins. Opening another would undo that, so the series stops
+// until they turn it on again. A full session was no such thing: the next one
+// is open, or about to be.
 export async function stopRepeatingWithout(
   ctx: MutationCtx,
   tournament: Tournament,
 ) {
+  const now = Date.now();
+  const hasRoom = (event: Tournament) =>
+    takesPlayers(event, Math.max(now, event.onDemand?.opensAt ?? now));
   if (
     !tournament.seriesId ||
-    tournament.draftStarted ||
-    (tournament.lifecycle !== "setup" &&
-      tournament.lifecycle !== "registration") ||
-    (await openSession(ctx, tournament.seriesId, tournament._id))
+    (tournament.lifecycle !== "setup" && !hasRoom(tournament)) ||
+    (await findRegistering(
+      ctx,
+      tournament.seriesId,
+      (event) => event._id !== tournament._id && hasRoom(event),
+    ))
   )
     return;
   await stopRepeating(ctx, tournament.seriesId);

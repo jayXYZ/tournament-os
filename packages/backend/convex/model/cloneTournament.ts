@@ -103,6 +103,11 @@ async function sourceSettings(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
   const phases = await copiedPhases(ctx, tournamentId);
   const settings = project(basics, tournament);
   const options = project(policies, tournament);
+  const series =
+    tournament.onDemand && tournament.seriesId && !limitsAdmission(tournament)
+      ? await ctx.db.get("eventSeries", tournament.seriesId)
+      : null;
+  const repeats = !!series?.repeats;
   // Compare exactly the settings reviewed, even for two edits in one ms.
   // Registrations, timers and play progressing don't invalidate the form.
   const snapshot = JSON.stringify([
@@ -118,13 +123,14 @@ async function sourceSettings(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
     tournament.onDemand?.opensAt ?? tournament.startDate,
     tournament.decklistDeadline,
     tournament.refundDeadline,
+    repeats,
   ]);
   const digest = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(snapshot),
   );
   const revision = btoa(String.fromCharCode(...new Uint8Array(digest)));
-  return { tournament, user, settings, options, phases, revision };
+  return { tournament, user, settings, options, phases, repeats, revision };
 }
 
 const localFormat = "YYYY-MM-DDTHH:mm:ss.SSS";
@@ -215,7 +221,7 @@ export async function cloneTournament(
   ctx: MutationCtx,
   args: Infer<typeof cloneArgs>,
 ) {
-  const { tournament, user, settings, options, phases, revision } =
+  const { tournament, user, settings, options, phases, repeats, revision } =
     await sourceSettings(ctx, args.tournamentId);
   if (revision !== args.revision)
     throw userError(
@@ -276,11 +282,7 @@ export async function cloneTournament(
     ...settings,
     startDate,
     onDemand: tournament.onDemand !== undefined,
-    repeats:
-      tournament.onDemand &&
-      !limitsAdmission(tournament) &&
-      tournament.seriesId &&
-      (await ctx.db.get("eventSeries", tournament.seriesId))?.repeats,
+    repeats,
     venue: tournament.venueId,
     phases,
   });

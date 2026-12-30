@@ -163,6 +163,7 @@ const session = {
   entryFeeCents: 1500,
   awaitingReview: false,
   canClaim: false,
+  queueBusy: false,
 }
 const registration = {
   _id: 'reg',
@@ -290,11 +291,13 @@ const answers: Record<string, unknown> = {
     },
   },
   'tournaments/invites:resolveJoinCode': null,
+  'tournaments/invites:getInviteLink': { code: 'ABCDEFGHJK' },
   'series:forTournament': {
     name: 'Friday Pod',
     publicCode: 'LOCAL',
     repeats: true,
     newest: tournament,
+    registering: tournament,
   },
   'series:get': {
     name: 'Friday Pod',

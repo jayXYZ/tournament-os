@@ -37,7 +37,11 @@ export function JoinLinkCard({
       {series === undefined ? null : shared.visibility === 'private' ? (
         <InviteLinkSection tournament={shared} />
       ) : (
-        <PublicJoinLinkSection tournament={shared} series={series} />
+        <>
+          <PublicJoinLinkSection tournament={shared} series={series} />
+          {/* It still admits players to the sessions left private. */}
+          {series && <InviteLinkSection tournament={shared} leftOver />}
+        </>
       )}
     </JoinQrDialog>
   )
@@ -73,7 +77,15 @@ function PublicJoinLinkSection({
   )
 }
 
-function InviteLinkSection({ tournament }: { tournament: Doc<'tournaments'> }) {
+// `leftOver` shows the link of an event that is no longer private, if it has
+// one, so it can still be replaced or turned off.
+function InviteLinkSection({
+  tournament,
+  leftOver,
+}: {
+  tournament: Doc<'tournaments'>
+  leftOver?: boolean
+}) {
   const invite = useQuery(api.tournaments.invites.getInviteLink, {
     tournamentId: tournament._id,
   })
@@ -88,8 +100,11 @@ function InviteLinkSection({ tournament }: { tournament: Doc<'tournaments'> }) {
   const everySession = tournament.seriesId
     ? ' for every session of this event'
     : ''
+  // The link of a series still opens its other sessions.
   const disabled =
-    busy || invite === undefined || tournament.lifecycle === 'cancelled'
+    busy ||
+    invite === undefined ||
+    (tournament.lifecycle === 'cancelled' && !tournament.seriesId)
 
   // Create answers an existing link rather than rotating it, so two
   // organizers creating at once cannot kill each other's copies.
@@ -100,6 +115,7 @@ function InviteLinkSection({ tournament }: { tournament: Doc<'tournaments'> }) {
     }, 'Could not create an invite link.')
   }
 
+  if (leftOver && !invite) return null
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader
@@ -121,7 +137,11 @@ function InviteLinkSection({ tournament }: { tournament: Doc<'tournaments'> }) {
       <div>
         {invite ? (
           <div className="flex flex-wrap items-center gap-2">
-            <ShareLink code={invite.code} label="Invite link" />
+            <ShareLink
+              code={invite.code}
+              label="Invite link"
+              withQr={!leftOver}
+            />
             {/* Rotation is the only way to revoke an invite, and it kills
                 every shared and printed copy at once, so neither action runs
                 on a single click. */}
@@ -177,7 +197,15 @@ function InviteLinkSection({ tournament }: { tournament: Doc<'tournaments'> }) {
   )
 }
 
-function ShareLink({ code, label }: { code: string; label: string }) {
+function ShareLink({
+  code,
+  label,
+  withQr = true,
+}: {
+  code: string
+  label: string
+  withQr?: boolean
+}) {
   const url = joinUrl(code)
   if (!url)
     return <p className="text-sm text-muted-foreground">{missingJoinOrigin}</p>
@@ -185,7 +213,7 @@ function ShareLink({ code, label }: { code: string; label: string }) {
     <>
       <LinkField label={label} value={url} />
       <CopyLinkButton url={url} copiedMessage={`${label} copied.`} />
-      <ShowQrButton />
+      {withQr && <ShowQrButton />}
     </>
   )
 }

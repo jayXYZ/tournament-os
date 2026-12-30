@@ -45,8 +45,9 @@ function render(
     opensAt: 1000,
     closesAt: 2000,
   },
+  lifecycle = 'in_progress',
 ) {
-  state.series = { ...state.series, repeats, newest: { onDemand } }
+  state.series = { ...state.series, repeats, newest: { onDemand, lifecycle } }
   act(() =>
     root.render(
       <KeepRunningCard
@@ -74,6 +75,12 @@ test('a session under way can still turn its series on or off', async () => {
     tournamentId: 'session',
     repeats: true,
   })
+})
+
+test('a series has no page to open before it is published', () => {
+  render(false, undefined, 'setup')
+  expect(container.textContent).toContain('Once published')
+  expect(container.querySelector('a')).toBeNull()
 })
 
 test('it ends with the newest session’s day', () => {

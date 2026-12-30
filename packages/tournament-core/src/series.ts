@@ -46,7 +46,9 @@ export function describeSession(
       group: "mine",
       note: session.awaitingReview ? "Application sent" : "Payment needed",
     };
-  if (hasOpenSeat(session, session.registeredCount, now))
+  if (live && entryStatus === "rejected")
+    return { group: "other", note: "Your registration was declined" };
+  if (hasOpenSeat(session, session.registeredCount, now) && !session.queueBusy)
     return session.inviteOnly
       ? { group: "other", note: "Invitation only" }
       : { group: "open", note: null };

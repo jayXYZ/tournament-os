@@ -31,17 +31,21 @@ export function KeepRunningCard({
       <SectionHeader
         title="Sessions"
         description={
-          <>
-            Every session of {series.name} is listed on{' '}
-            <Link
-              to="/series/$code"
-              params={{ code: series.publicCode }}
-              className="underline underline-offset-4"
-            >
-              one page
-            </Link>
-            .
-          </>
+          series.newest.lifecycle === 'setup' ? (
+            `Once published, every session of ${series.name} is listed on one page.`
+          ) : (
+            <>
+              Every session of {series.name} is listed on{' '}
+              <Link
+                to="/series/$code"
+                params={{ code: series.publicCode }}
+                className="underline underline-offset-4"
+              >
+                one page
+              </Link>
+              .
+            </>
+          )
         }
       />
       {canRun && (

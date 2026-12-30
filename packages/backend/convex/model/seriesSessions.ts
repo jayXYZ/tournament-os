@@ -19,6 +19,7 @@ import { registrationForUser } from "./registrations";
 import { guestJoinAccess } from "./roster";
 import {
   limitsAdmission,
+  MAX_REGISTERING,
   newestSession,
   openSession,
   seriesSessions,
@@ -27,6 +28,7 @@ import {
 import { stripeAccountForOrganization } from "./stripeAccounts";
 import { canViewTournament, MAX_LISTING_NAME_LENGTH } from "./tournaments";
 import { project, storedDoc } from "./views";
+import { queueBusy } from "./waitlist";
 import { tournamentEntryStatusValidator } from "../validators";
 
 const venueFields = storedDoc("tournaments").pick(
@@ -149,6 +151,8 @@ const session = storedDoc("tournaments")
     // on a payment.
     awaitingReview: v.boolean(),
     canClaim: v.boolean(),
+    // A free seat already belongs to the queue.
+    queueBusy: v.boolean(),
   });
 
 export const seriesPage = v.object({
@@ -160,7 +164,8 @@ export const seriesPage = v.object({
 
 const MAX_LIVE = 50;
 const MAX_FINISHED = 10;
-const MAX_OWN = 20;
+const MAX_OWN = 50;
+const MAX_LINKED = 10;
 
 async function openedByInvite(
   ctx: QueryCtx,
@@ -168,7 +173,9 @@ async function openedByInvite(
   rawInvite: string | undefined,
 ) {
   const code = rawInvite === undefined ? null : normalizeInviteCode(rawInvite);
-  return code !== null && (await inviteForSeries(ctx, seriesId))?.code === code;
+  const works =
+    code !== null && (await inviteForSeries(ctx, seriesId))?.code === code;
+  return works ? code : null;
 }
 
 // The sessions a viewer may open, newest first: the live ones, the last few to
@@ -181,7 +188,7 @@ async function visibleSessions(
   const listed = await Promise.all(
     (
       [
-        ["registration", MAX_LIVE],
+        ["registration", MAX_REGISTERING],
         ["in_progress", MAX_LIVE],
         ["completed", MAX_FINISHED],
         ["cancelled", MAX_FINISHED],
@@ -195,6 +202,13 @@ async function visibleSessions(
         .order("desc")
         .take(limit),
     ),
+  );
+  // Check-in can hold more full sessions than the page has room for. One with
+  // a free seat is never among those left out.
+  listed[0] = listed[0].filter(
+    (event, index) =>
+      index < MAX_LIVE ||
+      event.confirmedRegistrationCount < event.playerCapacity,
   );
   const sessions = [
     ...new Map(
@@ -217,28 +231,22 @@ async function visibleSessions(
 async function ownSessions(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
   const viewer = await currentUserOrNull(ctx);
   const participant = viewer && (await participantForUser(ctx, viewer._id));
-  const newest = participant && (await newestSession(ctx, seriesId));
-  if (!newest) return [];
-  const latest = newest.onDemand?.closesAt ?? newest.startDate;
-  const entries = await Promise.all(
-    (["confirmed", "pending", "waitlisted"] as const).map((entryStatus) =>
-      ctx.db
-        .query("tournamentRegistrations")
-        .withIndex(
-          "by_participantId_and_entryStatus_and_tournamentStartDate",
-          (q) =>
-            q
-              .eq("participantId", participant._id)
-              .eq("entryStatus", entryStatus)
-              .lte("tournamentStartDate", latest),
-        )
-        .order("desc")
-        .take(MAX_OWN),
-    ),
-  );
+  if (!participant) return [];
+  // Events that haven't ended, as on the player's own list.
+  const entries = await ctx.db
+    .query("tournamentRegistrations")
+    .withIndex(
+      "by_participantId_and_tournamentEnded_and_tournamentStartDate",
+      (q) =>
+        q.eq("participantId", participant._id).eq("tournamentEnded", undefined),
+    )
+    .take(MAX_OWN);
   const events = await Promise.all(
     entries
-      .flat()
+      .filter(
+        ({ entryStatus }) =>
+          entryStatus !== "cancelled" && entryStatus !== "rejected",
+      )
       .map((entry) => ctx.db.get("tournaments", entry.tournamentId)),
   );
   return events.filter(
@@ -263,19 +271,22 @@ export async function linkToSeries(
   const { seriesId } = tournament;
   const series = seriesId && (await ctx.db.get("eventSeries", seriesId));
   if (!series) return null;
-  const others = (await seriesSessions(ctx, series._id).take(3)).filter(
-    (event) =>
-      event._id !== tournament._id &&
-      event.lifecycle !== "setup" &&
-      event.pendingCleanup !== "delete",
-  );
+  const { publicCode } = series;
+  const isAnother = (event: Doc<"tournaments">) =>
+    event._id !== tournament._id &&
+    event.lifecycle !== "setup" &&
+    event.pendingCleanup !== "delete";
+  const others = (
+    await seriesSessions(ctx, series._id).take(MAX_LINKED)
+  ).filter(isAnother);
   if (!others.length) return null;
-  if (await openedByInvite(ctx, series._id, rawInvite))
-    return { publicCode: series.publicCode, inviteCode: rawInvite };
+  const inviteCode = await openedByInvite(ctx, series._id, rawInvite);
+  if (inviteCode) return { publicCode, inviteCode };
   for (const event of others)
-    if (await canViewTournament(ctx, event, undefined))
-      return { publicCode: series.publicCode };
-  return null;
+    if (await canViewTournament(ctx, event, undefined)) return { publicCode };
+  return (await ownSessions(ctx, series._id)).some(isAnother)
+    ? { publicCode }
+    : null;
 }
 
 // Whether a series' code opens anything for the caller, so /join never says
@@ -312,6 +323,7 @@ export async function viewSeries(
               "entryStatus",
               "awaitingReview",
               "canClaim",
+              "queueBusy",
             ),
             event,
           ),
@@ -323,6 +335,8 @@ export async function viewSeries(
             (event.lifecycle === "in_progress" ||
               event.lifecycle === "registration") &&
             (await guestJoinAccess(ctx, event, viewer)).canClaim,
+          queueBusy:
+            event.lifecycle === "registration" && (await queueBusy(ctx, event)),
         };
       }),
     ),

@@ -36,7 +36,8 @@ export function CancelTournamentButton({
           : `The event ends immediately and no further rounds can be played. Registered players will see the event as cancelled. This cannot be undone.${
               series?.repeats &&
               tournament.lifecycle !== 'in_progress' &&
-              !tournament.draftStarted
+              !tournament.draftStarted &&
+              tournament.confirmedRegistrationCount < tournament.playerCapacity
                 ? ' If no other session is open, Keep running turns off too.'
                 : ''
             }`

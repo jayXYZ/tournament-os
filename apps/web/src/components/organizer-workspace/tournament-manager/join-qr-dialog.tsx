@@ -49,6 +49,7 @@ export function JoinQrDialog({
   tournament: Doc<'tournaments'>
   children: ReactNode
 }) {
+  const series = useEventSeries(tournament)
   return (
     <Dialog>
       {children}
@@ -57,7 +58,9 @@ export function JoinQrDialog({
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Join QR code</DialogTitle>
-          <DialogDescription>{tournament.name}</DialogDescription>
+          <DialogDescription>
+            {series?.name ?? tournament.name}
+          </DialogDescription>
         </DialogHeader>
         <JoinQrBody tournament={tournament} />
       </DialogContent>
@@ -72,9 +75,17 @@ function JoinQrBody({ tournament: event }: { tournament: Doc<'tournaments'> }) {
   if (series === undefined) {
     return <Skeleton className="mx-auto aspect-square w-full max-w-64" />
   }
-  // A series has one code, so it follows the newest session's settings
-  // whichever session it is printed from.
-  const tournament = series ? { ...series.newest, name: series.name } : event
+  // A series has one code, whichever session it is printed from. It follows
+  // the newest session's sharing settings, and is worth printing while any
+  // session is registering.
+  const tournament = series
+    ? {
+        ...(series.registering ?? series.newest),
+        name: series.name,
+        visibility: series.newest.visibility,
+        inviteOnly: series.newest.inviteOnly,
+      }
+    : event
   // Only an event open for registration gets a code to print. Before
   // publication the code opens nothing, so a printed one would scan as "Code
   // not found" and look broken; once registration closes, registerSelf

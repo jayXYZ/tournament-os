@@ -17,6 +17,7 @@ const session: SeriesSession = {
   entryStatus: undefined,
   awaitingReview: false,
   canClaim: false,
+  queueBusy: false,
 };
 
 describe("describeSession", () => {
@@ -61,6 +62,20 @@ describe("describeSession", () => {
       1500,
       "open",
       "Waitlist open",
+    ],
+    [
+      "holds its free seat for the queue",
+      { automaticWaitlist: true, queueBusy: true },
+      1500,
+      "open",
+      "Waitlist open",
+    ],
+    [
+      "declined the viewer",
+      { entryStatus: "rejected" },
+      1500,
+      "other",
+      "Your registration was declined",
     ],
     ["is invite only", { inviteOnly: true }, 1500, "other", "Invitation only"],
     [

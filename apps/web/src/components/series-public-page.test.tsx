@@ -58,6 +58,7 @@ const session = (
   entryStatus: undefined,
   awaitingReview: false,
   canClaim: false,
+  queueBusy: false,
   ...change,
 })
 
