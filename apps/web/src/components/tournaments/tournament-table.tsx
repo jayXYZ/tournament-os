@@ -399,12 +399,14 @@ function buildRows(
   conventions: Array<TournamentTableConvention>,
   variant: TournamentTableVariant,
 ): Array<TournamentTableRow> {
-  const direction = variant === 'manage' ? -1 : 1
   return nestRows(
     items,
     conventions,
     (events) => events.map((item) => ({ kind: 'tournament', ...item })),
-    (left, right) => direction * compareStarts(left, right),
+    // An organizer's list runs latest first, as its pages load.
+    variant === 'manage'
+      ? (left, right) => storedStart(right) - storedStart(left)
+      : compareStarts,
   )
 }
 
@@ -496,9 +498,7 @@ function groupSessions(
         // Its sessions can be listed under more than one convention.
         key: `series:${next.series.publicCode}:${conventionId}`,
         series: next.series,
-        sessions: sessions.sort(
-          (left, right) => rowStartDate(left) - rowStartDate(right),
-        ),
+        sessions: sessions.sort(compareStarts),
       })
   }
   return rows
@@ -548,10 +548,16 @@ const startsInRange: NonNullable<
     range,
   )
 
+function storedStart(row: TournamentTableRow) {
+  return row.kind === 'convention'
+    ? row.convention.startDate
+    : row.tournament.startDate
+}
+
 function rowStartDate(row: TournamentTableRow) {
   return row.kind === 'convention'
     ? row.convention.startDate
-    : (onDemandDay(row.tournament)?.opensAt ?? row.tournament.startDate)
+    : (onDemandDay(row.tournament)?.opensAt ?? storedStart(row))
 }
 
 // Each variant's default heading. The public and manage tables usually sit
@@ -654,7 +660,11 @@ function buildTournamentColumns(
     {
       id: 'tournament',
       accessorFn: (row) =>
-        row.kind === 'convention' ? row.convention.name : row.tournament.name,
+        row.kind === 'convention'
+          ? row.convention.name
+          : row.kind === 'series'
+            ? row.series.name
+            : row.tournament.name,
       header: ({ column }) => (
         <DataTableColumnHeader
           column={column}

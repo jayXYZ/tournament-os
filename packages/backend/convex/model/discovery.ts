@@ -145,8 +145,11 @@ function matchesTournament(event: Doc<"tournaments">, args: Search) {
 // A reactive endCursor can cover more rows than the initial target.
 // Preserve cursor/split metadata and any stricter client read budget.
 // Cap the range before joining organizations or registrations.
-function pageOptions({ paginationOpts }: Search) {
-  requirePageSize(paginationOpts.numItems, 25);
+export function pageOptions(
+  { paginationOpts }: Pick<Search, "paginationOpts">,
+  largest = 25,
+) {
+  requirePageSize(paginationOpts.numItems, largest);
   return {
     ...paginationOpts,
     maximumRowsRead: Math.min(64, paginationOpts.maximumRowsRead ?? 64),
@@ -289,6 +292,7 @@ async function publicRows(
           matchesTournament(event, args) &&
           (args.view === "upcoming" ||
             (admissionOpen(event) &&
+              !event.inviteOnly &&
               hasCapacityAvailable(event) &&
               onDemandRegistration(event, args.now) === "open")),
       )

@@ -619,6 +619,19 @@ test("the on-demand list holds only events still waiting, named for their series
   // Even under a day of the viewer's that is over, if the event began in it.
   const noon = today.opensAt + 12 * 3_600_000;
   expect(await list({ view: "open", to: noon }, noon + 1)).toHaveLength(1);
+  // Nor is one that only invited players can enter.
+  const { seriesId: listed } = await read();
+  await owner.mutation(api.series.setRepeats, { ...event, repeats: false });
+  await rawSeed(t, "make the open session invitation only", async (ctx) => {
+    const open = await ctx.db
+      .query("tournaments")
+      .withIndex("by_seriesId", (q) => q.eq("seriesId", listed))
+      .order("desc")
+      .first();
+    await ctx.db.patch("tournaments", open!._id, { inviteOnly: true });
+  });
+  expect(await list({ view: "open" })).toHaveLength(0);
+  expect(await list()).toMatchObject([{ inviteOnly: true }]);
 });
 
 test("a player's day filter finds an on-demand event whose day ends after it", async () => {

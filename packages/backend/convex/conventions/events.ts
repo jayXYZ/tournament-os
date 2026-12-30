@@ -20,12 +20,12 @@ import {
 } from "../model/tournaments";
 import {
   conventionOnDemand,
+  pageOptions,
   publicListing,
   publicTournamentPage,
 } from "../model/discovery";
 import { enforceRateLimit } from "../rateLimits";
 import { tournamentCreationArgs } from "../validators";
-import { requirePageSize } from "../model/pagination";
 import { managedTournament, project } from "../model/views";
 
 const childEvent = managedTournament.extend({ registeredCount: v.number() });
@@ -79,7 +79,6 @@ export const listPublicChildEvents = query({
   },
   returns: publicTournamentPage,
   handler: async (ctx, args) => {
-    requirePageSize(args.paginationOpts.numItems, 50);
     const convention = await requireConvention(ctx, args.conventionId);
     if (!(await canViewConvention(ctx, convention, args.inviteCode))) {
       return { page: [], isDone: true, continueCursor: "" };
@@ -90,7 +89,7 @@ export const listPublicChildEvents = query({
         q.eq("conventionId", args.conventionId),
       )
       .order("asc")
-      .paginate(args.paginationOpts);
+      .paginate(pageOptions(args, 50));
     const organization = await ctx.db.get(
       "organizations",
       convention.organizationId,

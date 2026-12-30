@@ -559,3 +559,48 @@ test("a player's own list keeps each of their seats", () => {
   })
   expect(nameCells()).toHaveLength(2)
 })
+
+test("an organizer's list keeps an on-demand event at the head of its day", () => {
+  render({
+    variant: 'manage',
+    items: [
+      item('Morning', 'modern', NOON - 2 * HOUR),
+      session(1, waiting),
+      item('Evening', 'modern', NOON + 7 * HOUR),
+    ],
+  })
+  expect(nameCells()).toEqual(['Pod #1', 'Evening', 'Morning'])
+})
+
+test("sessions open on their series' page of the table", () => {
+  render({
+    now: NOON,
+    items: [
+      ...Array.from({ length: 24 }, (_, n) =>
+        item(`Event ${n}`, 'modern', NOON + n),
+      ),
+      session(1, { startDate: NOON + HOUR }),
+      session(2, { startDate: NOON + 2 * HOUR }),
+      item('Last', 'modern', NOON + 3 * HOUR),
+    ],
+  })
+  expect(nameCells()).toHaveLength(25)
+  toggle('Expand Pod sessions')
+  expect(nameCells().slice(24)).toEqual([
+    'Pod2 sessions loaded',
+    'Pod #1',
+    'Pod #2',
+  ])
+  expect(container.textContent).toContain('Page 1 of 2')
+})
+
+test('a few folded sessions bring up no page controls', () => {
+  render({
+    now: NOON,
+    items: Array.from({ length: 12 }, (_, n) =>
+      session(n + 1, { startDate: NOON + n * HOUR }),
+    ),
+  })
+  expect(nameCells()).toEqual(['Pod12 sessions loaded'])
+  expect(container.textContent).not.toContain('Rows per page')
+})
