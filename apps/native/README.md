@@ -256,7 +256,7 @@ and invite codes.
 ```sh
 pnpm dev:native                                  # Metro, in its own terminal
 pnpm --filter @paper-pairings/native e2e:ios     # every flow
-pnpm --filter @paper-pairings/native e2e:ios 05-comped.yaml 14-signed-out-then-sign-in.yaml
+pnpm --filter @paper-pairings/native e2e:ios 06-badge-gated.yaml 14-signed-out-then-sign-in.yaml
 pnpm --filter @paper-pairings/native e2e:ios 10-private-invite.yaml 21-scan-typed.yaml
 
 # Android example with an installed development build and Metro on port 8081
@@ -355,7 +355,7 @@ physical phone. The Stripe round trip is separate. Results are recorded in
 
 Use the dedicated development setup above. The runner still seeds events
 and signs in test players. For a focused run, select
-`03-paid.yaml 04-paid-approval.yaml 05-comped.yaml 24-scan-paid.yaml 25-payment-return.yaml`.
+`03-paid.yaml 04-paid-approval.yaml 24-scan-paid.yaml 25-payment-return.yaml`.
 Keep the backend switch `NATIVE_ENTRY_CHECKOUT` unset throughout.
 
 - Leave the app switch unset for the default run. With a web origin,
@@ -365,7 +365,7 @@ Keep the backend switch `NATIVE_ENTRY_CHECKOUT` unset throughout.
   Restart Metro with a fresh cache (`pnpm --filter @paper-pairings/native exec expo start --clear`)
   whenever the switch changes, including when you unset it afterward.
   Expect the priced Stripe button alongside any configured web handoff.
-  Approval and badge-included entry must still offer no payment.
+  Approval must still offer no payment.
 
 Flow 24 types the paid Public Code with camera access denied. Without an
 open checkout, ordinary and cancellation links must leave Join on top.

@@ -107,6 +107,30 @@ test('reviews a week later in event time, edits a deadline, clears the other and
   })
 })
 
+test('copies an on-demand event to another day without asking for deadlines', async () => {
+  query.mockReturnValue({
+    ...preview,
+    onDemand: true,
+    start: '2027-03-05T00:00:00',
+    decklistDeadline: null,
+    refundDeadline: null,
+  })
+  await render()
+  expect(document.body.textContent).toContain(
+    'On demand · 2027-03-05 · private',
+  )
+  expect(input('date').value).toBe('2027-03-12')
+  change('date', '2027-03-05')
+  await act(() => submit().click())
+  expect(clone).toHaveBeenCalledWith({
+    tournamentId: 'source',
+    revision: 'reviewed',
+    date: '2027-03-05',
+    decklistDeadline: null,
+    refundDeadline: null,
+  })
+})
+
 test('resets proposals and confirmation on date change and stops a stale review', async () => {
   change('refund', '')
   await act(() => input('reviewed').click())

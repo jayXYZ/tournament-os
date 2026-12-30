@@ -333,6 +333,7 @@ test("one private join tap owns the iOS browser, duplicate and late links cannot
   expect(mock.start).toHaveBeenCalledTimes(1);
   expect(mock.start).toHaveBeenCalledWith({
     tournamentId: "event",
+    expectedHoldDay: null,
     expectedSubject: "p1",
     returnTo: "app",
     inviteCode: "PRIVATE123",
@@ -369,6 +370,7 @@ test("one private join tap owns the iOS browser, duplicate and late links cannot
   await act(async () => click("Retry payment"));
   expect(mock.start).toHaveBeenLastCalledWith({
     tournamentId: "event",
+    expectedHoldDay: null,
     expectedSubject: "p1",
     expectedOrderId: "order",
     returnTo: "app",
@@ -676,6 +678,7 @@ test("sandbox direct entry keeps required answers on the filing, never on naviga
   await act(async () => click("with Stripe"));
   expect(mock.start).toHaveBeenCalledExactlyOnceWith({
     tournamentId: "event",
+    expectedHoldDay: null,
     expectedSubject: "p1",
     returnTo: "app",
     inviteCode: "PRIVATE123",
@@ -753,6 +756,7 @@ test("cold offer return shows the server warnings and submits only the current o
     tournamentId: "event",
     expectedOrderId: "offer",
     expectedRevision: "current",
+    expectedHoldDay: null,
     expectedSubject: "p1",
     returnTo: "app",
   });
@@ -823,6 +827,7 @@ test("a paid queue waits for an offer, then pays the observed admission without 
     tournamentId: "event",
     expectedOrderId: "offer",
     expectedRevision: "offer-revision",
+    expectedHoldDay: null,
     expectedSubject: "p1",
     returnTo: "app",
   });
@@ -1407,5 +1412,55 @@ test("recovering a failed read after offer expiry cannot hand off a pending chec
     expect(mock.push).not.toHaveBeenCalled();
   } finally {
     quiet.mockRestore();
+  }
+});
+
+test("offers no retry outside an on-demand event's day", () => {
+  for (const [opensAt, closesAt, message] of [
+    [1, 2, "isn’t open yet"],
+    [-2, -1, "Registration is closed."],
+  ] as const) {
+    mock.query.mockReturnValue({
+      tournamentId: "event",
+      name: "Cup",
+      confirmed: false,
+      onDemandDay: { opensAt, closesAt },
+      order: {
+        status: "requires_payment",
+        orderId: "order",
+        totalCents: 2194,
+      },
+    });
+    render();
+    expect(text()).toContain(message);
+    expect(text()).not.toContain("Retry payment");
+  }
+});
+
+test("a retry says when the card is charged, as the event stands now", async () => {
+  const today = { opensAt: 0, closesAt: Number.MAX_SAFE_INTEGER };
+  for (const [onDemandDay, terms] of [
+    [today, "held now and charged when play starts"],
+    [undefined, "Your card is charged when you pay."],
+    [today, "held now and charged when play starts"],
+  ] as const) {
+    mock.query.mockReturnValue({
+      tournamentId: "event",
+      name: "Cup",
+      confirmed: false,
+      onDemandDay,
+      order: {
+        status: "requires_payment",
+        orderId: "order",
+        totalCents: 2194,
+      },
+    });
+    render();
+    expect(text()).toContain(terms);
+    mock.start.mockResolvedValueOnce({ kind: "registered" });
+    await act(async () => click("Retry payment"));
+    expect(mock.start.mock.lastCall![0].expectedHoldDay).toBe(
+      onDemandDay?.closesAt ?? null,
+    );
   }
 });

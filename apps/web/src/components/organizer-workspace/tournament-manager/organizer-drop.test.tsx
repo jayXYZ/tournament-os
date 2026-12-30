@@ -265,6 +265,20 @@ test('waits for refundable orders and dismisses a changed refund on the same sea
   })
 })
 
+test('removing a player whose card is on hold says the hold ends', async () => {
+  refundReview.mockReturnValue({
+    dropToken: 'held',
+    refundCount: 0,
+    cardHeld: true,
+  })
+  await render(cancel)
+  await selectAction('Drop player')
+  expect(dialog()?.textContent).toContain(
+    'The hold on their card will be released, or they’ll be refunded in full if they were just charged.',
+  )
+  expect(dialog()?.textContent).not.toContain('A full refund will be requested')
+})
+
 test('the unnamed-entry shortcut drops a stale removal review and requires fresh consent', async () => {
   const registrationId = seat._id as Id<'tournamentRegistrations'>
   const label = 'guest@example.test'

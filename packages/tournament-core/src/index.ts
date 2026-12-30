@@ -148,5 +148,6 @@ export {
 export {
   paymentReturnState,
   unconfirmedEntryPayment,
+  unpaidEntry,
   paymentAppLink,
 } from "./payment-return";

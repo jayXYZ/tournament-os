@@ -32,7 +32,7 @@ import { SectionHeader } from '@/components/shared/section-header'
 import {
   TournamentLifecycleBadge,
   TournamentVisibilityBadge,
-  formatTournamentDateLong,
+  formatTournamentStartLong,
 } from '@/components/tournaments'
 import { Button } from '@/components/ui/button'
 import {
@@ -398,9 +398,7 @@ function EventDetails({ board }: { board: PairingsBoard | undefined }) {
       orientation="vertical"
       className="grid grid-cols-2 gap-x-6 gap-y-4 border-t border-border pt-5 wrap-anywhere sm:grid-cols-3 lg:grid-cols-4 [&>div:first-child]:col-span-2"
     >
-      <Detail label="Starts">
-        {formatTournamentDateLong(tournament.startDate, tournament.timeZone)}
-      </Detail>
+      <Detail label="Starts">{formatTournamentStartLong(tournament)}</Detail>
       {tournament.venue && (
         <Detail label="Venue">{formatVenue(tournament.venue)}</Detail>
       )}

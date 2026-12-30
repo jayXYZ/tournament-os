@@ -33,10 +33,6 @@ export function useLiveConvention(
     result.data !== expected
   )
     return null
-  if (
-    result.data === null &&
-    (summary?.scheduleWarning || summary?.myBadgeCompsThisEvent)
-  )
-    return null
+  if (result.data === null && summary?.scheduleWarning) return null
   return summary
 }

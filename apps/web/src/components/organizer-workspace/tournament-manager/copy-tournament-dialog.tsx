@@ -30,6 +30,17 @@ import { formatCents } from '@/lib/money'
 const lifecycle = api.tournaments.lifecycle
 type Preview = FunctionReturnType<typeof lifecycle.previewTournamentCopy>
 type Props = { tournamentId: Id<'tournaments'> }
+type CopyArgs = {
+  revision: string
+  date: string
+  decklistDeadline: string | null
+  refundDeadline: string | null
+}
+type CopyFormProps = {
+  preview: Preview
+  busy: boolean
+  onSubmit: (args: CopyArgs) => Promise<void>
+}
 
 export function CopyTournamentDialog({ tournamentId }: Props) {
   const [open, setOpen] = useState(false)
@@ -40,6 +51,20 @@ export function CopyTournamentDialog({ tournamentId }: Props) {
   )
   const clone = useMutation(lifecycle.cloneTournament)
   const navigate = useNavigate()
+  const submit = (args: CopyArgs) =>
+    run(async () => {
+      const { publicCode } = await clone({ tournamentId, ...args })
+      setOpen(false)
+      toast.success('Draft created.')
+      try {
+        await navigate({
+          to: '/admin/tournaments/$tournamentId/settings',
+          params: { tournamentId: publicCode },
+        })
+      } catch {
+        toast.error('Open the new draft from your tournament list.')
+      }
+    }, 'Could not copy event.')
   return (
     <Dialog
       open={open}
@@ -70,26 +95,10 @@ export function CopyTournamentDialog({ tournamentId }: Props) {
             The source start is outside the supported date range. Choose an
             event with a start year from 0001 to 9999.
           </p>
+        ) : preview?.onDemand ? (
+          <OnDemandCopyForm preview={preview} busy={busy} onSubmit={submit} />
         ) : preview ? (
-          <CopyForm
-            preview={preview}
-            busy={busy}
-            onSubmit={(args) =>
-              run(async () => {
-                const { publicCode } = await clone({ tournamentId, ...args })
-                setOpen(false)
-                toast.success('Draft created.')
-                try {
-                  await navigate({
-                    to: '/admin/tournaments/$tournamentId/settings',
-                    params: { tournamentId: publicCode },
-                  })
-                } catch {
-                  toast.error('Open the new draft from your tournament list.')
-                }
-              }, 'Could not copy event.')
-            }
-          />
+          <CopyForm preview={preview} busy={busy} onSubmit={submit} />
         ) : (
           <Spinner />
         )}
@@ -135,20 +144,103 @@ function asWallTime(value: string | null, days = 0) {
   }
 }
 
-function CopyForm({
-  preview,
+function SourceSummary({ source, when }: { source: Preview; when: string }) {
+  return (
+    <div className="grid gap-1 text-sm">
+      <strong className="wrap-anywhere">{source.name}</strong>
+      <span>
+        {when} · {source.visibility} ·{' '}
+        {source.entryFeeCents ? formatCents(source.entryFeeCents) : 'Free'}
+        {source.isTestEvent && ' · Test event'}
+      </span>
+      {source.format !== 'registration only' && (
+        <span>
+          Starting table{' '}
+          {source.startingTable ?? (source.conventionId ? 'automatic' : 1)}.
+          Fixed requests and table moves stay with the original.
+        </span>
+      )}
+      {source.registrationFields && (
+        <span>
+          Publisher ID {source.registrationFields.publisher} · Eligibility{' '}
+          {source.registrationFields.eligibility}. The copy excludes answers and
+          sharing choices.
+        </span>
+      )}
+      {source.venue && <span>{formatVenue(source.venue)}</span>}
+      {source.conventionId && <span>Stays in the same convention.</span>}
+    </div>
+  )
+}
+
+// Only the day moves: the copy waits for its own field and has no deadlines.
+function OnDemandCopyForm({ preview, busy, onSubmit }: CopyFormProps) {
+  const [source] = useState(preview)
+  const original = Temporal.PlainDateTime.from(source.start).toPlainDate()
+  const [date, setDate] = useState(() => original.add({ days: 7 }).toString())
+  const stale = source.revision !== preview.revision
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (busy || stale || !event.currentTarget.reportValidity()) return
+        void onSubmit({
+          revision: source.revision,
+          date,
+          decklistDeadline: null,
+          refundDeadline: null,
+        })
+      }}
+      className="flex flex-col gap-4"
+    >
+      <SourceSummary source={source} when={`On demand · ${original}`} />
+      <Field>
+        <FieldLabel htmlFor="copy-date">Day</FieldLabel>
+        <Input
+          id="copy-date"
+          type="date"
+          required
+          max="9999-12-31"
+          disabled={busy}
+          value={date}
+          onChange={(event) => setDate(event.target.value)}
+        />
+        <FieldDescription>
+          In {source.timeZone}. The copy also starts when it fills. It has no
+          decklist deadline.
+        </FieldDescription>
+      </Field>
+      <CopyFooter busy={busy} stale={stale} disabled={busy || stale} />
+    </form>
+  )
+}
+
+function CopyFooter({
   busy,
-  onSubmit,
+  stale,
+  disabled,
 }: {
-  preview: Preview
   busy: boolean
-  onSubmit: (args: {
-    revision: string
-    date: string
-    decklistDeadline: string | null
-    refundDeadline: string | null
-  }) => Promise<void>
+  stale: boolean
+  disabled: boolean
 }) {
+  return (
+    <>
+      {stale && (
+        <p role="alert">
+          The source settings changed. Reopen this dialog to review them.
+        </p>
+      )}
+      <DialogFooter>
+        <Button type="submit" disabled={disabled}>
+          {busy && <Spinner />}Create draft
+        </Button>
+      </DialogFooter>
+    </>
+  )
+}
+
+function CopyForm({ preview, busy, onSubmit }: CopyFormProps) {
   const [source] = useState(preview)
   const start = Temporal.PlainDateTime.from(source.start)
   const original = start.toPlainDate()
@@ -190,30 +282,7 @@ function CopyForm({
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
-      <div className="grid gap-1 text-sm">
-        <strong className="wrap-anywhere">{source.name}</strong>
-        <span>
-          {original.toString()} · {source.visibility} ·{' '}
-          {source.entryFeeCents ? formatCents(source.entryFeeCents) : 'Free'}
-          {source.isTestEvent && ' · Test event'}
-        </span>
-        {source.format !== 'registration only' && (
-          <span>
-            Starting table{' '}
-            {source.startingTable ?? (source.conventionId ? 'automatic' : 1)}.
-            Fixed requests and table moves stay with the original.
-          </span>
-        )}
-        {source.registrationFields && (
-          <span>
-            Publisher ID {source.registrationFields.publisher} · Eligibility{' '}
-            {source.registrationFields.eligibility}. The copy excludes answers
-            and sharing choices.
-          </span>
-        )}
-        {source.venue && <span>{formatVenue(source.venue)}</span>}
-        {source.conventionId && <span>Stays in the same convention.</span>}
-      </div>
+      <SourceSummary source={source} when={original.toString()} />
       <Field>
         <FieldLabel htmlFor="copy-date">New date</FieldLabel>
         <Input
@@ -328,16 +397,7 @@ function CopyForm({
           </Field>
         </>
       )}
-      {stale && (
-        <p role="alert">
-          The source settings changed. Reopen this dialog to review them.
-        </p>
-      )}
-      <DialogFooter>
-        <Button type="submit" disabled={disabled}>
-          {busy && <Spinner />}Create draft
-        </Button>
-      </DialogFooter>
+      <CopyFooter busy={busy} stale={stale} disabled={disabled} />
     </form>
   )
 }

@@ -33,7 +33,12 @@ import {
   FieldLabel,
 } from '@/components/ui/field'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { editedTimestamp, venueInput } from '@/lib/venue-time'
+import {
+  editedTimestamp,
+  venueDay,
+  venueDayTimestamp,
+  venueInput,
+} from '@/lib/venue-time'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 // With a `conventionId`, the dialog creates the tournament as a child of
@@ -53,6 +58,8 @@ export function CreateTournamentDialog({
     startDateTime: convention
       ? venueInput(convention.startDate, convention.timeZone)
       : '',
+    onDemand: false,
+    day: convention ? venueDay(convention.startDate, convention.timeZone) : '',
   }
   const { selectedOrganizationId } = useOrganization()
   const createTournament = useMutation(
@@ -78,15 +85,18 @@ export function CreateTournamentDialog({
   // A live convention reschedule should refresh an untouched start without
   // closing the dialog or replacing an organizer's override.
   function changeBasics(next: TournamentBasicsValue) {
-    const { startDateTime, venue, timeZone, ...fields } = next
+    const { startDateTime, day, venue, timeZone, ...fields } = next
     // Record edits as they happen. A later parent update can happen to
     // match the draft without making the child inherit again.
     const changedStart = startDateTime !== basics.startDateTime
+    const changedDay = day !== basics.day
     setDraft({
       ...draft,
       ...fields,
       ...(changedStart && { startDateTime }),
+      ...(changedDay && { day }),
       ...((changedStart ||
+        changedDay ||
         venue !== basics.venue ||
         timeZone !== basics.timeZone) && {
         venue,
@@ -129,15 +139,20 @@ export function CreateTournamentDialog({
     const failureMessage = registrationOnly
       ? 'Could not create registration event.'
       : 'Could not create tournament.'
+    const onDemand = basics.onDemand && !registrationOnly
     await run(async () => {
       const details = {
         name: basics.name,
-        startDate: editedTimestamp(
-          basics.startDateTime,
-          basics.timeZone,
-          draft.startDateTime === undefined ? convention?.startDate : undefined,
-          convention?.timeZone,
-        ),
+        startDate: onDemand
+          ? venueDayTimestamp(basics.day, basics.timeZone)
+          : editedTimestamp(
+              basics.startDateTime,
+              basics.timeZone,
+              draft.startDateTime === undefined
+                ? convention?.startDate
+                : undefined,
+              convention?.timeZone,
+            ),
         timeZone: basics.timeZone,
         venue: basics.venue,
         playerCapacity: Number.parseInt(basics.playerCapacity, 10),
@@ -150,6 +165,7 @@ export function CreateTournamentDialog({
       } else {
         const shared = {
           ...details,
+          ...(onDemand && { onDemand }),
           format,
           decklistRequired,
           enforceDecklistLegality: decklistRequired ? enforce : true,
@@ -260,6 +276,7 @@ export function CreateTournamentDialog({
             organizationId={
               convention?.organizationId ?? selectedOrganizationId
             }
+            allowOnDemand={!registrationOnly}
             current={current}
             disabled={disabled}
             idPrefix="tournament"

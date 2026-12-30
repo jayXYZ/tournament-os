@@ -294,7 +294,8 @@ unless it is set to keep decks. Sources and gaps are in
   Any other field uses the seeded Bracket.
 - **Field.** The seats fix who is in the phase. The first draft closes
   registration, Personal Invitations, the Automatic Waitlist and unpaid
-  checkouts, and rules out Late Entry. Applications and manual waitlist entries
+  checkouts, and rules out Late Entry. An On-demand Event seats it by itself
+  once full. Applications and manual waitlist entries
   stay on file, but nobody can be let in while the draft stands.
   Leaving is a Drop from then on, even before round one: the entry and its
   empty seat are kept, nothing is refunded automatically, and staff can
@@ -556,6 +557,9 @@ requests, rounds, table moves, counters, lists, payments, results and clocks
 stay with the original. Organization roles still apply. Copies do not create
 a recurring series.
 
+A copy of an On-demand Event is also on demand. It takes a day, which can be
+the original's, and starts without a decklist deadline.
+
 A Registration-only Event copy stays free and standalone. It keeps only
 the name, local time and zone, venue, capacity, visibility, approval,
 invitation and waitlist settings and registration field rules. The organizer
@@ -816,6 +820,61 @@ conventions can sell entries. The paid-event rules (fee presence, capacity, refu
 apply to both; everything competitive belongs to tournaments alone.
 _Avoid_: event as a synonym for tournament specifically
 
+**On-demand Event**:
+A tournament with a day but no set start. It starts itself once confirmed
+entries fill its player capacity: registration closes and round one is paired
+in one step, recorded in the audit log as automatic. Applications, waitlist
+entries and unpaid orders hold no seat and never count. Only the start is
+automatic. The organizer still runs the clock, results and later rounds.
+A draft event starts by seating its first Draft instead, which also closes
+registration. The organizer then runs Deck Building and pairs round one.
+
+Its day is one calendar date in the event's time zone. Every seat is taken on
+that day, by a player or by staff, so there is no pre-registration. An event
+that hasn't filled when the day ends is cancelled. A full one that something
+still holds back stays for the organizer to start or cancel, and so does one
+whose Player Meeting is under way.
+
+An event starts itself only on its day, and an organizer can't start one
+before then. A full event left past its day ends if it loses a seat, and can't
+be started short. An automatic waitlist promotes players only on the day, and
+its payment offers lapse when the day ends.
+
+Once play starts, the ordinary Late Entry rules apply, after the day as well.
+
+The start obeys the ordinary rules. Unfinished check-in, or an entry Awaiting
+Player Details, holds a full event until the last one is resolved. An event
+with a Player Meeting always leaves the start to the organizer, as does a
+fixed table conflict. The organizer can start early with two or more players.
+New on-demand events release pairings automatically unless that setting is
+turned off.
+
+The event shows “On demand” and its day in place of a start time. Starting
+gives it that moment as its start date. An organizer can switch between a
+start time and on demand before play. Switching a full event starts it if its
+day has begun. Rewinding round one, or undoing the first Draft, makes it an
+ordinary dated event, so it never restarts by itself. A badge admits to an on-demand Child Event when the
+Ticket Type's admission window overlaps the event's day.
+
+A paid On-demand Event takes a **Card Hold** at signup and charges it when
+play starts, which for a draft event is when the pods are seated. It has no
+refund deadline, and switching to on demand removes one: anyone who leaves
+before the start pays nothing, even if they paid while the event still had a
+start time. The day cannot change while cards are on hold. Changing the day,
+or switching to or from on demand, closes checkouts already open, and has to
+wait while a waitlisted player holds a payment offer. A payment that lands
+after the switch to on demand is refunded and takes no seat. A player who reviewed
+the old terms has to review the new ones before Checkout opens.
+_Avoid_: queue, pickup event, side event
+
+**Card Hold**:
+The authorization a player's bank places on their card when they join a paid
+On-demand Event. It takes the seat without moving money. It ends in a charge
+when play starts, or in a release when the player leaves, is removed, or the
+event is cancelled. A release is not a refund and never counts toward the
+repeat-cancellation rule.
+_Avoid_: deposit, pending payment
+
 **Registration-only Event**:
 A free, standalone event for collecting a roster. It uses tournament
 registration and visibility rules. It has no convention, phases, play or
@@ -900,10 +959,10 @@ _Avoid_: convention registration (in UI copy), ticket
 
 **Ticket Type**:
 A convention's badge offering, with its own price, optional capacity, sale
-and admission windows, and included Child Events. An included child event
-admits the badge holder without an entry fee. Sale windows determine when
-the type can be requested, approved and paid for; admission windows
-determine which dates it covers.
+and admission windows. It never covers a Child Event's entry fee: to admit
+someone to a paid event free, staff enroll them from its Registrations. Sale
+windows determine when the type can be requested, approved and paid for;
+admission windows determine which dates it covers.
 Each missing admission bound is open-ended, even for child events outside
 the convention dates. Types share the convention's visibility and overall attendee capacity.
 

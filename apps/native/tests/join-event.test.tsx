@@ -108,6 +108,25 @@ test("staff viewing a private event need a live invite to register", () => {
   ).toBe("Register for this event");
 });
 
+test("an on-demand event waits for its day, then takes entries", () => {
+  const opened = {
+    ...event,
+    joinAccess: { invited: true, canClaim: false },
+  };
+  const on = (opensAt: number, closesAt: number) =>
+    render({
+      ...opened,
+      tournament: { ...event.tournament, onDemand: { opensAt, closesAt } },
+    });
+  expect(on(Date.UTC(2099, 2, 6), Date.UTC(2099, 2, 7) - 1)).toBeNull();
+  expect(document.body.textContent).toContain(
+    "Registration opens on Friday, March 6, 2099.",
+  );
+  expect(on(0, Date.UTC(2099, 0, 1))?.textContent).toBe(
+    "Register for this event",
+  );
+});
+
 const wrongDay = (convention: PlayerTournamentEvent["convention"]) => ({
   ...event,
   tournament: { ...event.tournament, visibility: "public" as const },
@@ -117,7 +136,6 @@ const wrongDay = (convention: PlayerTournamentEvent["convention"]) => ({
 const summerCon = {
   name: "Summer Con",
   publicCode: "SUMCON",
-  myBadgeCompsThisEvent: false,
   scheduleWarning: undefined,
 };
 
@@ -183,7 +201,6 @@ test("a guest seat replaces a qualifier form without carrying its draft into Cla
     convention: {
       name: "Weekend",
       publicCode: "SUMCON",
-      myBadgeCompsThisEvent: false,
       scheduleWarning: "same_start",
     },
     tournament: {

@@ -164,7 +164,6 @@ const event = {
       ? {
           publicCode: convention.publicCode,
           name: convention.name,
-          myBadgeCompsThisEvent: false,
           scheduleWarning: 'both_live',
         }
       : null,
@@ -338,7 +337,6 @@ const answers: Record<string, unknown> = {
           name: 'Weekend badge',
           priceCents: 1500,
           confirmedCount: 24,
-          includedTournamentIds: [],
         },
       ]
     : [],

@@ -8,7 +8,7 @@ import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
 import { RegistrationPrivacy } from "@/components/registration-fields";
 import { formatVenue } from "@paper-pairings/shared";
-import { formatEventDate } from "@/lib/format";
+import { formatEventStart } from "@/lib/format";
 import { observePlayerView } from "@/lib/foreground";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import { useConvexConnectionState } from "convex/react";
@@ -590,11 +590,7 @@ function Play({
             {event.tournament.lifecycle === "registration" && (
               <View>
                 <Text style={ui.muted}>
-                  Starts ·{" "}
-                  {formatEventDate(
-                    event.tournament.startDate,
-                    event.tournament.timeZone,
-                  )}
+                  Starts · {formatEventStart(event.tournament)}
                 </Text>
                 {event.tournament.venue && (
                   <Text style={ui.muted}>
