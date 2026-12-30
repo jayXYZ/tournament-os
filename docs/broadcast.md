@@ -66,9 +66,11 @@ they are paired. Up to a top 16 fits on one screen. A larger playoff shows eight
 matches to a page, with the same page controls, until its round of 16.
 
 Both follow the event by themselves, so results, corrections and rewinds appear
-as they happen. The desk says **Not released yet** when viewers can see something
-players cannot, and names it. With staff review on, that includes the champion
-until final standings are released. It never blocks anything.
+as they happen. The desk says **Not released yet** when viewers can see
+something players cannot, and names it. With staff review on, that includes the
+champion until final standings are released. It never blocks anything. It does
+not mention deck names, which the app never shows to other players. They go on
+air even while decklists are private.
 
 ### Count life on a tablet
 

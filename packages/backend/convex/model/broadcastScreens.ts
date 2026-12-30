@@ -7,6 +7,7 @@ import { type Infer, v } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
 import { broadcastOutputs, MOVED, requireOutput } from "./broadcasts";
 import { listsOutdated } from "./draft";
 import { userError } from "./errors";
@@ -240,7 +241,9 @@ async function swissFinish(
     .take(MAX_TOURNAMENT_PLAYERS);
   const disqualified = new Set(removed.map(({ _id }) => _id));
   const gaps = (
-    await Promise.all(removed.map(({ _id }) => standingOf(_id)))
+    await mapAsyncInBatches(removed, DATABASE_IO_BATCH_SIZE, ({ _id }) =>
+      standingOf(_id),
+    )
   ).flatMap((row) => (row && isRanked(row) ? row.rank : []));
   return {
     disqualified,
