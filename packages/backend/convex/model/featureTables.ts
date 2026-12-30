@@ -8,7 +8,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
   tournamentPhaseBestOfValidator,
-  type playerDisplayValidator,
+  type playerDisplayChangesValidator,
 } from "../validators";
 import {
   broadcastsForTournament,
@@ -39,8 +39,6 @@ const MAX_LIFE = 999;
 const MAX_DISPLAY_LENGTH = 80;
 
 const STALE = "The match on this table changed. Check it and try again.";
-
-type Display = Infer<typeof playerDisplayValidator>;
 
 // The table's match while it is still the one that was assigned. A rewind
 // deletes matches and a manual edit can reseat one, and then nobody should be
@@ -93,13 +91,17 @@ export async function featureMatch(
   // Lists are collected once, so after a later draft they name old decks.
   const decksOutdated = listsOutdated(phases, phase);
   const players = [];
-  let recordRoundId: Id<"tournamentRounds"> | undefined;
+  let recordUnreleased = false;
   for (const { display, player, registrationId } of seats) {
     const registration = decksOutdated
       ? null
       : await ctx.db.get("tournamentRegistrations", registrationId);
     const standing = await latestStandingsRowFor(ctx, registrationId);
-    recordRoundId ??= standing?.tournamentRoundId;
+    // Late entrants and corrections change a round that is already released.
+    if (standing)
+      recordUnreleased ||=
+        !standing.released ||
+        recordText(standing.released) !== recordText(standing);
     const line = game?.players.find(
       (row) => row.registrationId === registrationId,
     );
@@ -123,7 +125,7 @@ export async function featureMatch(
     round,
     phase,
     decksOutdated,
-    recordRoundId,
+    recordUnreleased,
     gameNumber: game?.gameNumber ?? 1,
     players,
   };
@@ -133,7 +135,7 @@ function recordText({
   matchWins,
   matchLosses,
   matchDraws,
-}: Doc<"roundStandings">) {
+}: Pick<Doc<"roundStandings">, "matchWins" | "matchLosses" | "matchDraws">) {
   return [matchWins, matchLosses, ...(matchDraws ? [matchDraws] : [])].join(
     "-",
   );
@@ -257,7 +259,7 @@ export async function setPlayerDisplay(
     featureTableId: Id<"featureTables">;
     assignmentRevision: number;
     registrationId: Id<"tournamentRegistrations">;
-    display: Display;
+    changes: Infer<typeof playerDisplayChangesValidator>;
   },
 ) {
   const { assignment, table } = await requireAssigned(
@@ -265,16 +267,17 @@ export async function setPlayerDisplay(
     args.featureTableId,
     args.assignmentRevision,
   );
-  if (
-    !assignment.seats.some(
-      ({ registrationId }) => registrationId === args.registrationId,
-    )
-  )
-    throw userError(STALE);
-  const display: Display = {};
+  const edited = assignment.seats.find(
+    ({ registrationId }) => registrationId === args.registrationId,
+  );
+  if (!edited) throw userError(STALE);
+  const display = { ...edited.display };
   for (const field of ["name", "deck", "record"] as const) {
-    const text = args.display[field]?.trim();
-    if (text === undefined) continue;
+    const text = args.changes[field]?.trim();
+    if (text === undefined) {
+      if (args.changes[field] === null) delete display[field];
+      continue;
+    }
     if (text.length > MAX_DISPLAY_LENGTH)
       throw userError(
         `Overlay text must be ${MAX_DISPLAY_LENGTH} characters or fewer`,
@@ -285,9 +288,7 @@ export async function setPlayerDisplay(
     assignment: {
       ...assignment,
       seats: assignment.seats.map((seat) =>
-        seat.registrationId === args.registrationId
-          ? { ...seat, display }
-          : seat,
+        seat === edited ? { ...seat, display } : seat,
       ),
     },
     updatedAt: Date.now(),
@@ -524,10 +525,6 @@ export async function broadcastDesk(
     const tables = [];
     for (const table of await broadcastTables(ctx, broadcast._id)) {
       const feature = await featureMatch(ctx, broadcast, table);
-      const recordRound =
-        tournament?.reviewStandings && feature?.recordRoundId
-          ? await ctx.db.get("tournamentRounds", feature.recordRoundId)
-          : null;
       tables.push({
         featureTableId: table._id,
         label: table.label,
@@ -541,7 +538,8 @@ export async function broadcastDesk(
           roundName: feature.round.roundName,
           isCurrentRound: feature.round._id === current?._id,
           held: !isPairingsVisibleToPlayers(feature.round),
-          recordsHeld: !!recordRound && !recordRound.standingsRelease,
+          recordsHeld:
+            !!tournament?.reviewStandings && feature.recordUnreleased,
           tableNumber: feature.match.tableNumber ?? null,
           bestOf: feature.phase.bestOf,
           decksOutdated: feature.decksOutdated,

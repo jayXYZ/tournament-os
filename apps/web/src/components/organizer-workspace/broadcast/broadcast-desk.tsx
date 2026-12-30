@@ -62,75 +62,77 @@ function Desks() {
           controls come back with the connection.
         </Notice>
       )}
-      <SectionStack>
-        {desks.map((desk) => (
-          <BroadcastControls
-            key={desk.broadcastId}
-            desk={desk}
-            offline={offline}
-            setup={setups.find((row) => row.broadcastId === desk.broadcastId)}
-          />
-        ))}
-        {others.map((setup) => (
-          <section key={setup.broadcastId}>
-            <SectionHeader
-              title={setup.name}
-              description={
-                setup.tournament
-                  ? `Showing ${setup.tournament.name}`
-                  : 'Not showing an event'
-              }
-              actions={
-                setup.tournament ? (
-                  <ConfirmActionDialog
-                    // Closes if another producer moves the broadcast.
-                    key={setup.tournament.tournamentId}
-                    trigger={
-                      <Button type="button" variant="outline">
-                        Use for this event
-                      </Button>
-                    }
-                    title={`Move ${setup.name} to this event?`}
-                    description={`${setup.tournament.name} disappears from its overlays. The links in OBS stay the same.`}
-                    actionLabel="Use for this event"
-                    onConfirm={async () => {
-                      await follow({
-                        broadcastId: setup.broadcastId,
-                        tournamentId,
-                        expectedTournamentId:
-                          setup.tournament?.tournamentId ?? null,
-                      })
-                    }}
-                    failureMessage="Could not move the broadcast."
-                  />
-                ) : (
-                  <FollowButton
-                    onFollow={() =>
-                      follow({
-                        broadcastId: setup.broadcastId,
-                        tournamentId,
-                        expectedTournamentId: null,
-                      })
-                    }
-                  />
-                )
+      <fieldset disabled={offline} className="min-w-0">
+        <SectionStack>
+          {desks.map((desk) => (
+            <BroadcastControls
+              key={desk.broadcastId}
+              desk={desk}
+              offline={offline}
+              setup={setups.find((row) => row.broadcastId === desk.broadcastId)}
+            />
+          ))}
+          {others.map((setup) => (
+            <section key={setup.broadcastId}>
+              <SectionHeader
+                title={setup.name}
+                description={
+                  setup.tournament
+                    ? `Showing ${setup.tournament.name}`
+                    : 'Not showing an event'
+                }
+                actions={
+                  setup.tournament ? (
+                    <ConfirmActionDialog
+                      // Closes if another producer moves the broadcast.
+                      key={`${setup.tournament.tournamentId}-${offline}`}
+                      trigger={
+                        <Button type="button" variant="outline">
+                          Use for this event
+                        </Button>
+                      }
+                      title={`Move ${setup.name} to this event?`}
+                      description={`${setup.tournament.name} disappears from its overlays. The links in OBS stay the same.`}
+                      actionLabel="Use for this event"
+                      onConfirm={async () => {
+                        await follow({
+                          broadcastId: setup.broadcastId,
+                          tournamentId,
+                          expectedTournamentId:
+                            setup.tournament?.tournamentId ?? null,
+                        })
+                      }}
+                      failureMessage="Could not move the broadcast."
+                    />
+                  ) : (
+                    <FollowButton
+                      onFollow={() =>
+                        follow({
+                          broadcastId: setup.broadcastId,
+                          tournamentId,
+                          expectedTournamentId: null,
+                        })
+                      }
+                    />
+                  )
+                }
+              />
+            </section>
+          ))}
+          {setups.length === 0 && (
+            <CreateBroadcast
+              organizationId={organizationId}
+              onCreated={(broadcastId) =>
+                follow({
+                  broadcastId,
+                  tournamentId,
+                  expectedTournamentId: null,
+                })
               }
             />
-          </section>
-        ))}
-        {setups.length === 0 && (
-          <CreateBroadcast
-            organizationId={organizationId}
-            onCreated={(broadcastId) =>
-              follow({
-                broadcastId,
-                tournamentId,
-                expectedTournamentId: null,
-              })
-            }
-          />
-        )}
-      </SectionStack>
+          )}
+        </SectionStack>
+      </fieldset>
     </div>
   )
 }
@@ -206,18 +208,20 @@ function BroadcastControls({
           </Button>
         }
       />
-      <fieldset disabled={offline} className="flex min-w-0 flex-col gap-6">
-        <div className="grid gap-4 xl:grid-cols-2">
-          {desk.tables.map((table) => (
-            <FeatureTable key={table.featureTableId} table={table} />
-          ))}
-        </div>
-        <Commentators
-          key={desk.commentators.join('\n')}
-          broadcastId={desk.broadcastId}
-          saved={desk.commentators}
-        />
-      </fieldset>
+      <div className="grid gap-4 xl:grid-cols-2">
+        {desk.tables.map((table) => (
+          <FeatureTable
+            key={table.featureTableId}
+            offline={offline}
+            table={table}
+          />
+        ))}
+      </div>
+      <Commentators
+        key={desk.commentators.join('\n')}
+        broadcastId={desk.broadcastId}
+        saved={desk.commentators}
+      />
     </section>
   )
 }

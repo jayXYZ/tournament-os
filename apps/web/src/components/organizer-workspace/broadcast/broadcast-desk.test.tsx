@@ -271,7 +271,7 @@ test('typed text hides or replaces a field and leaves the others live', async ()
         featureTableId: 'tableA',
         assignmentRevision: 7,
         registrationId: 'ada',
-        display: { deck: '' },
+        changes: { deck: '' },
       },
     ],
   ])
@@ -283,6 +283,7 @@ test('an open dialog never touches a match another producer just chose', async (
   for (const [open, dialog] of [
     ['Clear', 'Clear Table A?'],
     ['Change match', 'Match for Table A'],
+    ['Edit Player ada', 'Overlay text for'],
   ]) {
     await show(table())
     await click(open)
@@ -347,6 +348,39 @@ test('a desk that lost its connection says so and takes no presses', async () =>
   db.connection = online
   await show(table())
   expect(enabled()).toBe(true)
+
+  // Dialogs sit outside the desk in the page, so each closes itself.
+  db.answers.matchChoices = { roundName: 'Round 3', held: false, matches: [] }
+  db.answers.list = [
+    {
+      broadcastId: 'other',
+      name: 'Side stream',
+      outputs: [],
+      tournament: { tournamentId: 'one', name: 'Other event' },
+    },
+  ]
+  for (const open of [
+    'Clear',
+    'Change match',
+    'Edit Player ada',
+    'Use for this event',
+  ]) {
+    db.connection = online
+    await show(table())
+    await click(open)
+    const dialog = '[role=dialog], [role=alertdialog]'
+    expect(document.querySelector(dialog)).not.toBeNull()
+    db.connection = { ...online, isWebSocketConnected: false }
+    await show(table())
+    expect(document.querySelector(dialog)).toBeNull()
+    expect(button('Use for this event').matches(':disabled')).toBe(true)
+    if (open === 'Change match' || open === 'Edit Player ada') {
+      // It comes back where it was, so close it for the next one.
+      db.connection = online
+      await show(table())
+      await click('Close')
+    }
+  }
 })
 
 test('visiting staff cannot open the desk', async () => {

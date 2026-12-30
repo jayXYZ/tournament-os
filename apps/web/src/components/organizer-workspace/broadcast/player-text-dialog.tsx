@@ -40,17 +40,24 @@ export function PlayerTextDialog({
 }) {
   const save = useMutation(api.broadcasts.desk.setPlayerDisplay)
   // A missing field follows the live value. An empty one is hidden.
-  const [display, setDisplay] = useState(player.display)
+  const [opened] = useState(player.display)
+  const [display, setDisplay] = useState(opened)
   const { busy, run } = useBusyAction()
 
   function submit(event: FormEvent) {
     event.preventDefault()
+    // Leaves the other fields to whoever else is editing them.
+    const changes = Object.fromEntries(
+      fields
+        .filter(({ field }) => display[field] !== opened[field])
+        .map(({ field }) => [field, display[field] ?? null]),
+    )
     void run(async () => {
       await save({
         featureTableId: table.featureTableId,
         assignmentRevision: table.assignmentRevision,
         registrationId: player.registrationId,
-        display,
+        changes,
       })
       onOpenChange(false)
     }, 'Could not save the overlay text.')

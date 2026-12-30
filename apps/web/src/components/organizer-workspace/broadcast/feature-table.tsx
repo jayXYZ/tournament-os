@@ -17,7 +17,15 @@ import { Button } from '@/components/ui/button'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 // One feature table: what is on it, and the live game shown over it.
-export function FeatureTable({ table }: { table: Table }) {
+// Dialogs render outside the desk's disabled fieldset, so they close themselves
+// while it is offline.
+export function FeatureTable({
+  offline,
+  table,
+}: {
+  offline: boolean
+  table: Table
+}) {
   const { assignmentRevision, featureTableId, label, match, state } = table
   const target = { featureTableId, assignmentRevision }
   const setLeft = useMutation(api.broadcasts.desk.setLeftPlayer)
@@ -60,7 +68,7 @@ export function FeatureTable({ table }: { table: Table }) {
           {state !== 'empty' && (
             <ConfirmActionDialog
               // Closes if another producer changes the match.
-              key={assignmentRevision}
+              key={`${assignmentRevision}-${offline}`}
               trigger={
                 <Button type="button" size="lg" variant="ghost">
                   Clear
@@ -115,6 +123,7 @@ export function FeatureTable({ table }: { table: Table }) {
               <PlayerControls
                 key={player.registrationId}
                 match={match}
+                offline={offline}
                 player={player}
                 side={index === 0 ? 'Left' : 'Right'}
                 table={table}
@@ -165,7 +174,7 @@ export function FeatureTable({ table }: { table: Table }) {
       )}
       <MatchPicker
         key={assignmentRevision}
-        open={picking === assignmentRevision}
+        open={!offline && picking === assignmentRevision}
         onOpenChange={() => setPicking(null)}
         table={table}
       />
@@ -201,11 +210,13 @@ export function Notice({
 
 function PlayerControls({
   match,
+  offline,
   player,
   side,
   table,
 }: {
   match: Match
+  offline: boolean
   player: Player
   side: 'Left' | 'Right'
   table: Table
@@ -234,7 +245,7 @@ function PlayerControls({
   const finish = useMutation(api.broadcasts.desk.finishGame)
   const life = useBusyAction()
   const { busy, run } = useBusyAction()
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState<number | null>(null)
   const name = playerLabel(player)
   const details = [
     shownText(player.display.deck, player.live.deck),
@@ -308,7 +319,7 @@ function PlayerControls({
           size="icon-lg"
           variant="ghost"
           aria-label={`Edit ${name}`}
-          onClick={() => setEditing(true)}
+          onClick={() => setEditing(table.assignmentRevision)}
         >
           <Pencil />
         </Button>
@@ -356,8 +367,8 @@ function PlayerControls({
       )}
       <PlayerTextDialog
         key={`${table.assignmentRevision}-${editing}`}
-        open={editing}
-        onOpenChange={setEditing}
+        open={!offline && editing === table.assignmentRevision}
+        onOpenChange={() => setEditing(null)}
         player={player}
         table={table}
       />

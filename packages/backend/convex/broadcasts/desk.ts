@@ -4,7 +4,7 @@ import { mutation, query } from "../_generated/server";
 import { clearTable, requireBroadcastPermission } from "../model/broadcasts";
 import * as tables from "../model/featureTables";
 import { requireTournament } from "../model/tournaments";
-import { playerDisplayValidator } from "../validators";
+import { playerDisplayChangesValidator } from "../validators";
 
 // The desk that runs one event's broadcasts.
 
@@ -74,7 +74,7 @@ export const setPlayerDisplay = mutation({
   args: {
     ...tableArgs,
     registrationId: v.id("tournamentRegistrations"),
-    display: playerDisplayValidator,
+    changes: playerDisplayChangesValidator,
   },
   returns: v.null(),
   handler: async (ctx, args) => {

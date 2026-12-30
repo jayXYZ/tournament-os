@@ -682,6 +682,14 @@ export const playerDisplayValidator = v.object({
   record: v.optional(v.string()),
 });
 
+// Only what a producer changed, so two of them editing one player keep both
+// edits. Null goes back to the live value.
+export const playerDisplayChangesValidator = v.object({
+  name: v.optional(v.union(v.string(), v.null())),
+  deck: v.optional(v.union(v.string(), v.null())),
+  record: v.optional(v.union(v.string(), v.null())),
+});
+
 export const featureMatchValidator = v.object({
   matchId: v.id("tournamentMatches"),
   // Left then right, as the camera sees them.

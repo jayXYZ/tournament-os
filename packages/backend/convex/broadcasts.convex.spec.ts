@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api } from "./_generated/api";
 import {
+  currentRound,
   matchForPlayer,
   organizerDrop,
   organizerIdentity,
@@ -171,6 +172,46 @@ test("held pairings and unreleased standings go on air while public results stay
   expect(standings?.standings ?? []).toEqual([]);
 });
 
+test("the desk marks a record staff have not released, including a late entrant's", async () => {
+  const { t, owner, event, ids, assign, table } = await stream();
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    reviewStandings: true,
+  });
+  await owner.mutation(rounds.startTournament, event);
+  const { _id: roundId } = await currentRound(t, event.tournamentId);
+  await playOutCurrentRound(t, event.tournamentId);
+  const release = async () => {
+    const review = await owner.query(rounds.previewStandings, { roundId });
+    await owner.mutation(rounds.releaseStandings, {
+      roundId,
+      expectedToken: review!.token,
+    });
+  };
+  await release();
+  const late = [];
+  for (const displayName of ["Late one", "Late two"]) {
+    const args = { ...event, player: { displayName } };
+    const { registrations } = api.tournaments;
+    await owner.mutation(registrations.admitLatePlayer, {
+      ...args,
+      expected: await owner.query(registrations.previewLateEntry, args),
+      reason: "Delayed train",
+    });
+  }
+  await owner.mutation(rounds.generateNextRound, event);
+  const { matches } = (await owner.query(desk.matchChoices, event))!;
+  for (const { players } of matches)
+    for (const { name, registrationId } of players)
+      if (name?.startsWith("Late")) late.push(registrationId);
+  await assign(late[0]);
+  expect((await table()).match).toMatchObject({ recordsHeld: true });
+  await release();
+  expect((await table()).match).toMatchObject({ recordsHeld: false });
+  await assign(ids[0]);
+  expect((await table()).match).toMatchObject({ recordsHeld: false });
+});
+
 test("an email-shaped name is withheld until a producer types one", async () => {
   const { t, owner, event, ids, onAir, assign, table } = await stream();
   await owner.mutation(rounds.startTournament, event);
@@ -194,18 +235,21 @@ test("an email-shaped name is withheld until a producer types one", async () => 
   expect(await left()).toMatchObject({ name: null });
   const display = async (value: {
     name?: string;
-    deck?: string;
+    deck?: string | null;
     record?: string;
   }) =>
     await owner.mutation(desk.setPlayerDisplay, {
       ...(await table()).args,
       registrationId: ids[0],
-      display: value,
+      changes: value,
     });
   await display({ name: " Jo ", deck: "Burn" });
   expect(await left()).toMatchObject({ name: "Jo", deck: "Burn" });
-  // Blank hides a field. Leaving it out goes back to the live value.
+  // Blank hides a field. One left out keeps what another producer typed, and
+  // null goes back to the live value.
   await display({ name: "" });
+  expect(await left()).toMatchObject({ name: null, deck: "Burn" });
+  await display({ deck: null });
   expect(await left()).toMatchObject({ name: null, deck: null });
   expect(await rejection(display({ name: "x".repeat(81) }))).toMatchObject({
     data: expect.stringContaining("80 characters"),
@@ -301,7 +345,7 @@ test("a repeated or late press never changes a fresh game or another match", asy
       registrationId: ids.find(
         (id) => !players.some((player) => player.registrationId === id),
       )!,
-      display: { name: "Someone else" },
+      changes: { name: "Someone else" },
     }),
   ).rejects.toThrow("The match on this table changed");
 
@@ -611,7 +655,7 @@ test("every member role runs a broadcast and nobody else can", async () => {
       await client.mutation(desk.setPlayerDisplay, {
         ...(await table()).args,
         registrationId: ids[0],
-        display: {},
+        changes: {},
       }),
     async () =>
       await client.mutation(desk.setGamesWon, {
