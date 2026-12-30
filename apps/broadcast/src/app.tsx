@@ -62,7 +62,7 @@ export function App({
     ) : null;
   const { data } = opened;
   return (
-    <Blank opened={opened}>
+    <Blank look={look} opened={opened}>
       {look.value.kind === "template" ? (
         <TemplateOverlay
           layers={look.value.layers}
@@ -147,17 +147,19 @@ export function Notice({ children }: { children: ReactNode }) {
 }
 
 // A layout that fails goes blank rather than showing an error on stream, and
-// tries again with the next update.
+// tries again with the next update or look.
 class Blank extends Component<
-  { children: ReactNode; opened: Opened },
-  { opened: Opened | null; failed: boolean }
+  { children: ReactNode; look: unknown; opened: Opened },
+  { look: unknown; opened: Opened | null; failed: boolean }
 > {
-  state = { opened: null, failed: false };
+  state = { look: null, opened: null, failed: false };
   static getDerivedStateFromProps(
-    { opened }: { opened: Opened },
-    state: { opened: Opened | null },
+    { look, opened }: { look: unknown; opened: Opened },
+    state: { look: unknown; opened: Opened | null },
   ) {
-    return opened === state.opened ? null : { opened, failed: false };
+    return opened === state.opened && look === state.look
+      ? null
+      : { look, opened, failed: false };
   }
   static getDerivedStateFromError() {
     return { failed: true };

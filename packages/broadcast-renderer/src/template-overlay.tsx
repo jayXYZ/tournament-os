@@ -39,12 +39,14 @@ export function TemplateOverlay({
   loaded: ReadonlyMap<string, unknown>;
   shows: TemplateData;
 }) {
-  const card = usePictures(
-    shows.kind === "card" ? shows.data.card : null,
-    ({ image }) => [image],
-  );
+  // Without its picture there is nothing for the card's name to wait for.
+  const pictured =
+    shows.kind === "card" && layers.some(({ type }) => type === "card");
+  const card = usePictures(pictured ? shows.data.card : null, ({ image }) => [
+    image,
+  ]);
   const content = templateContent(
-    shows.kind === "card"
+    pictured
       ? { ...shows, data: { ...shows.data, card: card && card.value } }
       : shows,
   );
@@ -233,7 +235,8 @@ function Text({
       text.style.webkitLineClamp = String(rows);
       return (
         text.scrollWidth <= text.clientWidth &&
-        text.scrollHeight <= Math.ceil(rows * fontSize * LINE) + 1
+        // A tall font reaches past its last line, but never by a whole one.
+        text.scrollHeight < (rows + 1) * fontSize * LINE - 1
       );
     };
     // On every render, since a font can arrive after its text.

@@ -347,6 +347,7 @@ Object.assign(cases, {
   "theme-timer": themed("timer"),
   "theme-card": themed("card"),
   "template-match": drawn("dark", matchTemplate),
+  "template-match-tall": drawn("dark", matchTemplate),
   "template-match-long": drawn("long", matchTemplate),
   "template-match-typed": drawn("typed", matchTemplate),
   "template-match-empty": drawn("empty", matchTemplate),
@@ -542,6 +543,16 @@ try {
         body: uploads[new URL(route.request().url()).pathname.slice(1)],
       }),
     );
+    // Many display fonts are taller than a line. The upload plays one here.
+    if (name === "template-match-tall")
+      await context.addInitScript(() => {
+        window.FontFace = class extends FontFace {
+          constructor(family, source, rest) {
+            const tall = { ascentOverride: "120%", descentOverride: "50%" };
+            super(family, source, { ...rest, ...tall });
+          }
+        };
+      });
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -649,7 +660,7 @@ try {
       );
       assert.deepEqual(outside, [], `${name}: text is taller than its box`);
     }
-    if (name === "template-match") {
+    if (name === "template-match" || name === "template-match-tall") {
       const size = (label) =>
         page
           .getByText(label, { exact: true })
