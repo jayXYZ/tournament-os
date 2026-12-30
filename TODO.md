@@ -1751,14 +1751,12 @@ in [the design guide](docs/design/README.md).
       (`docs/rate-limiting.md`)
 - [x] Committed `.env.example` contracts and typed Convex env declarations
       via `defineApp({ env })` (`docs/environment.md`)
-- [x] CI on pull requests (against the merge ref) and pushes to `main`, with
-      four jobs: test, checks (single-copy
-      guard for react/react-dom/react-native/convex via
-      `scripts/check-single-version.js`, lint, typecheck, format), native
-      smoke export, and production web build. The local `pnpm check` runs
-      dependency, format, type, lint, and test checks; it does not build or
-      run browser E2E. The CI web artifact has no runtime credentials and
-      is not deployed. Expo's
+- [x] [CI](docs/ci.md) on pull requests (against the merge ref) and pushes
+      to `main`: tests, dependency, format, type and lint checks, the web
+      build and native exports, the offline browser suites and two local
+      event rehearsals. A ruleset keeps `main` to pull requests that pass.
+      The local `pnpm check` does not build or run browsers. The CI web
+      artifact has no runtime credentials and is not deployed. Expo's
       `expo install --check` runs weekly in `expo-drift.yml` and files an
       issue, since it tracks npm release state rather than the commit.
 - [x] Backend ESLint at zero warnings

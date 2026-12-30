@@ -1,0 +1,60 @@
+# Continuous integration
+
+The [test workflow](../.github/workflows/test.yml) runs on every pull request
+and every push to `main`. It needs no secrets, deployment or account, so it
+also works for forks.
+
+| Job            | What it catches                                                                                                        | Run it locally                                                                                 |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `test`         | Script tests and every workspace's tests except the file below                                                         | `pnpm test`                                                                                    |
+| `field-size`   | Backend tests at up to 2,048 players. One file takes longer than all the others                                        | `pnpm --filter @paper-pairings/backend test convex/fieldSize.convex.spec.ts`                   |
+| `checks`       | Duplicate React or Convex copies, lint, types and formatting                                                           | `pnpm check:deps`, `pnpm lint`, `pnpm typecheck`, `pnpm format:check`                          |
+| `workflows`    | Mistakes and unsafe patterns in the workflows, using actionlint and zizmor                                             | See [below](#changing-the-workflows)                                                           |
+| `web-build`    | Build errors, [bundle budgets](performance.md) and signed-out pages                                                    | `pnpm perf:web`                                                                                |
+| `native-smoke` | iOS and Android export errors and bundle budgets                                                                       | `pnpm perf:native`                                                                             |
+| `browser (…)`  | Overflow, [safe areas](design/web-safe-areas.md), keyboard focus, reduced motion, axe rules and contrast on real pages | `test:layout`, `test:layout --focus`, `test:motion`, `test:accessibility` in `apps/web`        |
+| `rehearsals`   | Whole events played through the web app on a disposable local Convex backend                                           | [Combined rehearsal](rehearsals.md#combined-local-rehearsal), [weekly event](weekly-venues.md) |
+| `ci`           | Fails unless every job above passed                                                                                    |                                                                                                |
+
+Checks that depend on something other than the commit don't block a pull
+request:
+
+- [Dependency advisories](dependency-advisories.md) and
+  [Expo drift](../.github/workflows/expo-drift.yml) run weekly and keep an
+  issue open while they fail.
+- [native-e2e](native-e2e-ci.md) runs the iOS suite against its own Convex
+  deployment.
+- CodeQL and Dependabot alerts report in the repository's **Security** tab.
+  Both are set up in the repository settings and have no workflow file.
+
+## How `main` is protected
+
+The `main` ruleset, under **Settings → Rules**, applies to everyone, including
+the owner:
+
+- Changes arrive by pull request. No approval is required.
+- The required checks must pass on a branch that is up to date with `main`.
+  When another pull request merges first, update the branch and let CI run
+  again. Two branches can each pass alone and still break when combined.
+- `main` can't be force-pushed or deleted.
+
+To merge past a broken check in an emergency, edit the ruleset, then restore it.
+
+## Adding a job
+
+Add the job to `needs` in the `ci` job as well. Otherwise a failure in it won't
+block a merge. Keep jobs that need credentials out of this workflow.
+
+## Changing the workflows
+
+Actions are pinned to commits, with the version in a comment. Dependabot opens
+one pull request a month to update them. Tools that a job downloads carry a
+version and a SHA-256, so change both together. The zizmor version is set
+beside its action.
+
+With [uv](https://docs.astral.sh/uv/) installed, run both linters from the root:
+
+```sh
+uvx --with shellcheck-py --from actionlint-py==1.7.12.25 actionlint
+uvx zizmor==1.33.1 --offline .
+```
