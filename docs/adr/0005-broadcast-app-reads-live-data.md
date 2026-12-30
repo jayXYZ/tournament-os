@@ -1,11 +1,11 @@
 # Broadcast overlays are a separate app that reads live tournament data
 
-Decided 2026-12-29. Not built yet. The
-[F31 plan](../plans/features/F31-broadcast-overlays.md) covers delivery.
+Decided 2026-12-29. The [F31 plan](../plans/features/F31-broadcast-overlays.md)
+covers delivery, and phase 1 is built.
 
 OBS browser sources load from `apps/broadcast`, a static client-only app on its
 own subdomain. The control desk stays in `apps/web`, and the native life tracker
-feeds life totals. All three share the Convex deployment. A route inside
+will feed life totals (phase 2). All three share the Convex deployment. A route inside
 `apps/web` would have needed exceptions to its Clerk calls, providers, global
 styles, printed error pages and bundle budgets. A second Vercel project costs
 less than keeping those exceptions working. It never runs `convex deploy`.

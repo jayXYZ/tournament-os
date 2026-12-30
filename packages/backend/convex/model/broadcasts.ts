@@ -1,0 +1,330 @@
+import { canRunBroadcast } from "@paper-pairings/shared/organizer-utils";
+
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { requireActiveMembership } from "./access";
+import { mintUniqueCode } from "./codes";
+import { userError } from "./errors";
+import { requireOrganizerAccess } from "./tournaments";
+
+// Broadcasts (CONTEXT.md "Broadcast", ADR 0005): an organization's outputs and
+// feature tables, and the one tournament they currently show.
+// model/featureTables.ts owns what happens on a table and
+// model/broadcastOutputs.ts what OBS receives.
+
+export const MAX_BROADCASTS_PER_ORGANIZATION = 10;
+const MOVED =
+  "This broadcast was just moved to another event. Check it and try again.";
+export const MAX_COMMENTATORS = 4;
+const FEATURE_TABLE_LABELS = ["Table A", "Table B"];
+// Room for later kinds. Creation is the only writer today.
+const MAX_FEATURE_TABLES = 8;
+const MAX_OUTPUTS = 32;
+
+// 100 bits. A query cannot be rate limited, so an output code must hold up
+// against unlimited guesses, unlike an invite code someone reads aloud.
+export const OUTPUT_CODE_LENGTH = 20;
+
+export async function requireBroadcastPermission(
+  ctx: QueryCtx,
+  organizationId: Id<"organizations">,
+) {
+  const access = await requireActiveMembership(ctx, organizationId);
+  if (!canRunBroadcast(access.membership.role)) throw new Error("Unauthorized");
+  return access;
+}
+
+export async function requireBroadcast(
+  ctx: QueryCtx,
+  broadcastId: Id<"broadcasts">,
+) {
+  const broadcast = await ctx.db.get("broadcasts", broadcastId);
+  if (!broadcast) throw new Error("Broadcast not found");
+  await requireBroadcastPermission(ctx, broadcast.organizationId);
+  return broadcast;
+}
+
+export async function requireOutput(
+  ctx: QueryCtx,
+  outputId: Id<"broadcastOutputs">,
+) {
+  const output = await ctx.db.get("broadcastOutputs", outputId);
+  if (!output) throw new Error("Output not found");
+  await requireBroadcast(ctx, output.broadcastId);
+  return output;
+}
+
+export async function broadcastTables(
+  ctx: QueryCtx,
+  broadcastId: Id<"broadcasts">,
+) {
+  return await ctx.db
+    .query("featureTables")
+    .withIndex("by_broadcastId", (q) => q.eq("broadcastId", broadcastId))
+    .take(MAX_FEATURE_TABLES);
+}
+
+export async function broadcastOutputs(
+  ctx: QueryCtx,
+  broadcastId: Id<"broadcasts">,
+) {
+  return await ctx.db
+    .query("broadcastOutputs")
+    .withIndex("by_broadcastId", (q) => q.eq("broadcastId", broadcastId))
+    .take(MAX_OUTPUTS);
+}
+
+export async function organizationBroadcasts(
+  ctx: QueryCtx,
+  organizationId: Id<"organizations">,
+) {
+  return await ctx.db
+    .query("broadcasts")
+    .withIndex("by_organizationId", (q) =>
+      q.eq("organizationId", organizationId),
+    )
+    .take(MAX_BROADCASTS_PER_ORGANIZATION);
+}
+
+export async function broadcastsForTournament(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  return await ctx.db
+    .query("broadcasts")
+    .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+    .take(MAX_BROADCASTS_PER_ORGANIZATION);
+}
+
+export function cleanLabel(value: string, label: string, max = 60) {
+  const text = value.trim();
+  if (!text) throw userError(`${label} cannot be blank`);
+  if (text.length > max)
+    throw userError(`${label} must be ${max} characters or fewer`);
+  return text;
+}
+
+async function mintOutputCode(ctx: MutationCtx) {
+  return await mintUniqueCode(OUTPUT_CODE_LENGTH, async (code) => {
+    const taken = await ctx.db
+      .query("broadcastOutputs")
+      .withIndex("by_code", (q) => q.eq("code", code))
+      .unique();
+    return taken !== null;
+  });
+}
+
+// Every broadcast starts with two feature tables, because larger shows film
+// two matches at once, and one output for each source a match needs.
+export async function createBroadcast(
+  ctx: MutationCtx,
+  organizationId: Id<"organizations">,
+  name: string,
+) {
+  const existing = await organizationBroadcasts(ctx, organizationId);
+  if (existing.length >= MAX_BROADCASTS_PER_ORGANIZATION)
+    throw userError(
+      `An organization can have ${MAX_BROADCASTS_PER_ORGANIZATION} broadcasts. Delete one first.`,
+    );
+  const updatedAt = Date.now();
+  const broadcastId = await ctx.db.insert("broadcasts", {
+    organizationId,
+    name: cleanLabel(name, "Name"),
+    commentators: [],
+    updatedAt,
+  });
+  const contents: Pick<Doc<"broadcastOutputs">, "label" | "content">[] = [];
+  for (const label of FEATURE_TABLE_LABELS) {
+    const featureTableId = await ctx.db.insert("featureTables", {
+      broadcastId,
+      label,
+      assignment: null,
+      assignmentRevision: 0,
+      updatedAt,
+    });
+    contents.push({
+      label: `${label} match`,
+      content: { kind: "match", featureTableId },
+    });
+  }
+  contents.push({ label: "Round clock", content: { kind: "timer" } });
+  for (const output of contents)
+    await ctx.db.insert("broadcastOutputs", {
+      ...output,
+      broadcastId,
+      code: await mintOutputCode(ctx),
+      palette: "dark",
+      updatedAt,
+    });
+  return broadcastId;
+}
+
+export async function renameBroadcast(
+  ctx: MutationCtx,
+  broadcast: Doc<"broadcasts">,
+  name: string,
+) {
+  await ctx.db.patch("broadcasts", broadcast._id, {
+    name: cleanLabel(name, "Name"),
+    updatedAt: Date.now(),
+  });
+}
+
+// Names the event the producer was on, so a late save never lands on the
+// broadcast's next event.
+export async function setCommentators(
+  ctx: MutationCtx,
+  broadcast: Doc<"broadcasts">,
+  tournamentId: Id<"tournaments">,
+  names: string[],
+) {
+  if (broadcast.tournamentId !== tournamentId) throw userError(MOVED);
+  const commentators = names
+    .map((name) => name.trim())
+    .filter(Boolean)
+    .map((name) => cleanLabel(name, "Commentator"));
+  if (commentators.length > MAX_COMMENTATORS)
+    throw userError(`Add up to ${MAX_COMMENTATORS} commentators`);
+  await ctx.db.patch("broadcasts", broadcast._id, {
+    commentators,
+    updatedAt: Date.now(),
+  });
+}
+
+export async function replaceOutputCode(
+  ctx: MutationCtx,
+  output: Doc<"broadcastOutputs">,
+  code: string,
+) {
+  // A second press would kill the link someone just pasted into OBS.
+  if (output.code !== code)
+    throw userError("This link was already replaced. Copy the new one.");
+  await ctx.db.patch("broadcastOutputs", output._id, {
+    code: await mintOutputCode(ctx),
+    updatedAt: Date.now(),
+  });
+  // The old source is still open somewhere. The new one has not connected.
+  await deleteConnection(ctx, output._id);
+}
+
+export async function liveGameFor(
+  ctx: QueryCtx,
+  featureTableId: Id<"featureTables">,
+) {
+  return await ctx.db
+    .query("liveGames")
+    .withIndex("by_featureTableId", (q) =>
+      q.eq("featureTableId", featureTableId),
+    )
+    .unique();
+}
+
+// Empties one table and returns how many documents it wrote.
+export async function clearTable(
+  ctx: MutationCtx,
+  table: Doc<"featureTables">,
+) {
+  let writes = 0;
+  const live = await liveGameFor(ctx, table._id);
+  if (live) {
+    await ctx.db.delete("liveGames", live._id);
+    writes += 1;
+  }
+  if (table.assignment) {
+    await ctx.db.patch("featureTables", table._id, {
+      assignment: null,
+      assignmentRevision: table.assignmentRevision + 1,
+      updatedAt: Date.now(),
+    });
+    writes += 1;
+  }
+  return writes;
+}
+
+async function clearTables(ctx: MutationCtx, broadcastId: Id<"broadcasts">) {
+  let writes = 0;
+  for (const table of await broadcastTables(ctx, broadcastId))
+    writes += await clearTable(ctx, table);
+  return writes;
+}
+
+// Points a broadcast at another tournament, or at none. This clears both
+// tables, so it names the tournament the producer saw. A press made before
+// someone else moved the broadcast is refused.
+export async function followTournament(
+  ctx: MutationCtx,
+  broadcast: Doc<"broadcasts">,
+  tournamentId: Id<"tournaments"> | null,
+  expectedTournamentId: Id<"tournaments"> | null,
+) {
+  const current = broadcast.tournamentId ?? null;
+  if (current === tournamentId) return;
+  if (current !== expectedTournamentId) throw userError(MOVED);
+  if (tournamentId) {
+    const { tournament } = await requireOrganizerAccess(ctx, tournamentId);
+    if (tournament.organizationId !== broadcast.organizationId)
+      throw new Error("Unauthorized");
+    if (tournament.format === "registration only")
+      throw userError("A registration-only event has no matches to show");
+  }
+  await clearTables(ctx, broadcast._id);
+  await ctx.db.patch("broadcasts", broadcast._id, {
+    tournamentId: tournamentId ?? undefined,
+    updatedAt: Date.now(),
+  });
+}
+
+// Runs before a tournament's matches are deleted. A reset keeps the broadcast
+// on the event, whose id survives. Returns the documents written, for the
+// caller's budget. Later passes find nothing left to do.
+export async function releaseBroadcasts(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  const tournament = await ctx.db.get("tournaments", tournamentId);
+  const deleting = tournament?.pendingCleanup === "delete";
+  let writes = 0;
+  for (const broadcast of await broadcastsForTournament(ctx, tournamentId)) {
+    writes += await clearTables(ctx, broadcast._id);
+    if (deleting) {
+      await ctx.db.patch("broadcasts", broadcast._id, {
+        tournamentId: undefined,
+        updatedAt: Date.now(),
+      });
+      writes += 1;
+    }
+  }
+  return writes;
+}
+
+export async function connectionFor(
+  ctx: QueryCtx,
+  outputId: Id<"broadcastOutputs">,
+) {
+  return await ctx.db
+    .query("broadcastConnections")
+    .withIndex("by_outputId", (q) => q.eq("outputId", outputId))
+    .unique();
+}
+
+async function deleteConnection(
+  ctx: MutationCtx,
+  outputId: Id<"broadcastOutputs">,
+) {
+  const connection = await connectionFor(ctx, outputId);
+  if (connection) await ctx.db.delete("broadcastConnections", connection._id);
+}
+
+export async function deleteBroadcast(
+  ctx: MutationCtx,
+  broadcast: Doc<"broadcasts">,
+) {
+  await clearTables(ctx, broadcast._id);
+  for (const table of await broadcastTables(ctx, broadcast._id))
+    await ctx.db.delete("featureTables", table._id);
+  for (const output of await broadcastOutputs(ctx, broadcast._id)) {
+    await deleteConnection(ctx, output._id);
+    await ctx.db.delete("broadcastOutputs", output._id);
+  }
+  await ctx.db.delete("broadcasts", broadcast._id);
+}

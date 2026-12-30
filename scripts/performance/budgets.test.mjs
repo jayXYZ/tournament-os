@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import {
+  checkBroadcast,
   checkNative,
   checkShell,
   checkWeb,
@@ -193,4 +194,16 @@ test("both platform exports must exist, with separate Hermes and shared asset li
   assert.throws(check, /ios assets bytes .*\nandroid assets bytes/);
   rmSync(join(dir, fileMetadata.ios.bundle));
   assert.throws(check, /ENOENT/);
+});
+
+test("the overlay build has a limit on what each OBS source downloads", (t) => {
+  const dir = fixture(t);
+  mkdirSync(join(dir, "assets"));
+  writeFileSync(join(dir, "assets/index.css"), "a{}");
+  writeFileSync(join(dir, "assets/font.woff2"), "font");
+  assert.throws(() => checkBroadcast(dir), /Missing assets for Overlay JS/);
+  writeFileSync(join(dir, "assets/index.js"), "x");
+  checkBroadcast(dir);
+  writeFileSync(join(dir, "assets/index.js"), "x".repeat(320001));
+  assert.throws(() => checkBroadcast(dir), /Overlay JS bytes 320001 > 320000/);
 });

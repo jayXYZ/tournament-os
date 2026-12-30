@@ -9,6 +9,9 @@
  */
 
 import type * as auth from "../auth.js";
+import type * as broadcasts_desk from "../broadcasts/desk.js";
+import type * as broadcasts_outputs from "../broadcasts/outputs.js";
+import type * as broadcasts_setup from "../broadcasts/setup.js";
 import type * as cardCatalog from "../cardCatalog.js";
 import type * as catalogRefresh from "../catalogRefresh.js";
 import type * as conductValues from "../conductValues.js";
@@ -30,6 +33,8 @@ import type * as model_attendance from "../model/attendance.js";
 import type * as model_auditLog from "../model/auditLog.js";
 import type * as model_badgeReview from "../model/badgeReview.js";
 import type * as model_batching from "../model/batching.js";
+import type * as model_broadcastOutputs from "../model/broadcastOutputs.js";
+import type * as model_broadcasts from "../model/broadcasts.js";
 import type * as model_chargeFees from "../model/chargeFees.js";
 import type * as model_cloneTournament from "../model/cloneTournament.js";
 import type * as model_codes from "../model/codes.js";
@@ -49,6 +54,7 @@ import type * as model_entrantImport from "../model/entrantImport.js";
 import type * as model_errors from "../model/errors.js";
 import type * as model_eventStaff from "../model/eventStaff.js";
 import type * as model_favorites from "../model/favorites.js";
+import type * as model_featureTables from "../model/featureTables.js";
 import type * as model_fixedTables from "../model/fixedTables.js";
 import type * as model_invitationMail from "../model/invitationMail.js";
 import type * as model_invites from "../model/invites.js";
@@ -147,6 +153,9 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
+  "broadcasts/desk": typeof broadcasts_desk;
+  "broadcasts/outputs": typeof broadcasts_outputs;
+  "broadcasts/setup": typeof broadcasts_setup;
   cardCatalog: typeof cardCatalog;
   catalogRefresh: typeof catalogRefresh;
   conductValues: typeof conductValues;
@@ -168,6 +177,8 @@ declare const fullApi: ApiFromModules<{
   "model/auditLog": typeof model_auditLog;
   "model/badgeReview": typeof model_badgeReview;
   "model/batching": typeof model_batching;
+  "model/broadcastOutputs": typeof model_broadcastOutputs;
+  "model/broadcasts": typeof model_broadcasts;
   "model/chargeFees": typeof model_chargeFees;
   "model/cloneTournament": typeof model_cloneTournament;
   "model/codes": typeof model_codes;
@@ -187,6 +198,7 @@ declare const fullApi: ApiFromModules<{
   "model/errors": typeof model_errors;
   "model/eventStaff": typeof model_eventStaff;
   "model/favorites": typeof model_favorites;
+  "model/featureTables": typeof model_featureTables;
   "model/fixedTables": typeof model_fixedTables;
   "model/invitationMail": typeof model_invitationMail;
   "model/invites": typeof model_invites;

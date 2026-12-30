@@ -16,6 +16,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 const viewLabels: Record<AdminView, string> = {
   tournaments: 'Tournaments',
   conventions: 'Conventions',
+  broadcasts: 'Broadcasts',
   staff: 'Staff',
   organization: 'Organization',
 }
@@ -25,6 +26,7 @@ const tournamentPageLabels: Record<string, string> = {
   pairings: 'Pairings',
   timer: 'Timer',
   standings: 'Standings',
+  broadcast: 'Broadcast',
   log: 'Activity',
   settings: 'Settings',
 }
@@ -39,6 +41,9 @@ const conventionPageLabels: Record<string, string> = {
 export function viewFromPathname(pathname: string): AdminView {
   if (pathname.startsWith('/admin/conventions')) {
     return 'conventions'
+  }
+  if (pathname.startsWith('/admin/broadcasts')) {
+    return 'broadcasts'
   }
   if (pathname.startsWith('/admin/staff')) {
     return 'staff'

@@ -45,9 +45,9 @@ the wrong time will show the wrong round clock.
 
 - Windows. This trial covers one Mac. Every computer that runs overlays at
   events needs OBS 33.0.3 or later.
-- A real Convex connection. The test page uses a local server that reconnects in
-  a similar way.
-- Hours of running. The planned two-hour soak belongs to phase 1.
+
+Phase 1 later checked a real Convex connection and
+[two hours of running](delivery-status.md#f31-broadcast-overlays-in-obs-2026-12-30).
 
 ## Repeat it
 

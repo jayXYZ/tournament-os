@@ -813,8 +813,10 @@ Rewind invalidates open export previews.
 
 ### Broadcast
 
-Planned in [F31](docs/plans/features/F31-broadcast-overlays.md) and not built
-yet. See [ADR 0005](docs/adr/0005-broadcast-app-reads-live-data.md).
+See [running a broadcast](docs/broadcast.md) and
+[ADR 0005](docs/adr/0005-broadcast-app-reads-live-data.md). Match and clock
+outputs exist. The other kinds are
+[planned](docs/plans/features/F31-broadcast-overlays.md).
 
 **Broadcast**:
 An organization's stream setup. It holds Outputs, Feature Tables and
@@ -835,7 +837,8 @@ _Avoid_: feature match (for the table)
 
 **Live Game**:
 The life totals and games won currently shown for a Feature Table. It is never
-a Reported Result and never creates one.
+a Reported Result and never creates one. Once the match has a result, the
+Output shows its games instead.
 
 ### Containers
 

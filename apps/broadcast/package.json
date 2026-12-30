@@ -1,0 +1,43 @@
+{
+  "name": "@paper-pairings/broadcast",
+  "private": true,
+  "sideEffects": [
+    "**/*.css",
+    "src/main.tsx"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run",
+    "test:layout": "node check-layout.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/instrument-sans": "^5.3.0",
+    "@paper-pairings/backend": "workspace:*",
+    "@paper-pairings/shared": "workspace:*",
+    "@sentry/browser": "^10.69.0",
+    "convex": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.62.1",
+    "@tanstack/eslint-config": "^0.4.0",
+    "@types/node": "^24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "^6.0.2",
+    "jsdom": "^30.1.3",
+    "pngjs": "^3.4.0",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

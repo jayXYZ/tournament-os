@@ -41,6 +41,13 @@ Enabled by `VITE_SENTRY_DSN` (build-time, same handling as
   instead of being logged and ignored. Pasting the DSN or the token into
   `SENTRY_PROJECT` / `SENTRY_ORG` is the usual mistake.
 
+## Broadcast overlays (`apps/broadcast`) — `@sentry/browser`
+
+Enabled by `VITE_SENTRY_DSN` in that Vercel project. The SDK loads only then.
+`src/report-error.ts` sends each distinct failure once per page load, and
+removes output codes from every event and breadcrumb. Nothing is ever printed
+on the page, because it is on air.
+
 ## Native (`apps/native`) — `@sentry/react-native`
 
 Enabled by `EXPO_PUBLIC_SENTRY_DSN`.

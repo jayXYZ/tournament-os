@@ -3,6 +3,7 @@ import {
   Building2,
   DoorOpen,
   LogOut,
+  RadioTower,
   Tent,
   Trophy,
   UserRound,
@@ -46,6 +47,12 @@ const views = [
     label: 'Conventions',
     to: '/admin/conventions',
     icon: Tent,
+  },
+  {
+    view: 'broadcasts',
+    label: 'Broadcasts',
+    to: '/admin/broadcasts',
+    icon: RadioTower,
   },
   { view: 'staff', label: 'Staff', to: '/admin/staff', icon: Users },
   {

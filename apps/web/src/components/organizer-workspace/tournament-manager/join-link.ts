@@ -27,16 +27,30 @@ export function conventionInviteUrl(publicCode: string, inviteCode: string) {
   )
 }
 
+// The page OBS loads for one broadcast output, on the broadcast site.
+export function outputUrl(kind: 'match' | 'timer', code: string) {
+  return shareUrl(
+    `/o/${kind}/${code}`,
+    // Undefined would select the web app's own origin below.
+    import.meta.env.VITE_BROADCAST_ORIGIN ?? '',
+    'http://localhost:3001',
+  )
+}
+
 // A preview host can disappear while a poster is still on the wall.
-function shareUrl(path: string) {
-  const configured = import.meta.env.VITE_WEB_APP_ORIGIN?.trim()
+function shareUrl(
+  path: string,
+  origin = import.meta.env.VITE_WEB_APP_ORIGIN,
+  localOrigin?: string,
+) {
+  const configured = origin?.trim()
   if (
     !configured &&
     import.meta.env.DEV &&
     typeof window !== 'undefined' &&
     ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
   ) {
-    return window.location.origin + path
+    return (localOrigin ?? window.location.origin) + path
   }
   if (!configured || !/^https:\/\/[^/?#@\s\\]+\/?$/i.test(configured))
     return null

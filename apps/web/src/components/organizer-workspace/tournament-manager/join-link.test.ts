@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { formatInviteCode, joinPath, joinQrCaption, joinUrl } from './join-link'
+import {
+  formatInviteCode,
+  joinPath,
+  joinQrCaption,
+  joinUrl,
+  outputUrl,
+} from './join-link'
 
 describe('join links', () => {
   afterEach(() => {
@@ -35,6 +41,19 @@ describe('join links', () => {
     vi.stubEnv('DEV', false)
     vi.stubEnv('VITE_WEB_APP_ORIGIN', origin)
     expect(joinUrl('7K3M9Q')).toBeNull()
+  })
+
+  it('builds OBS links on the broadcast site only', () => {
+    vi.stubEnv('DEV', false)
+    vi.stubEnv('VITE_WEB_APP_ORIGIN', 'https://events.example.test')
+    for (const missing of [undefined, '']) {
+      vi.stubEnv('VITE_BROADCAST_ORIGIN', missing)
+      expect(outputUrl('match', '7K3M9Q')).toBeNull()
+    }
+    vi.stubEnv('VITE_BROADCAST_ORIGIN', 'https://overlay.example.test/')
+    expect(outputUrl('match', '7K3M9Q')).toBe(
+      'https://overlay.example.test/o/match/7K3M9Q',
+    )
   })
 
   it('puts either kind of code under /join', () => {

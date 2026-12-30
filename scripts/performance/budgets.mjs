@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
@@ -199,6 +199,20 @@ export function checkShell({ path, marker, file, htmlLimit }, status, html) {
   const bytes = Buffer.byteLength(html);
   assert(bytes <= htmlLimit, `SSR ${path} HTML bytes ${bytes} > ${htmlLimit}`);
   return bytes;
+}
+
+// Everything an OBS source downloads. It has no router or split routes.
+export function checkBroadcast(dir) {
+  const { check, finish } = measure(dir);
+  const files = readdirSync(join(dir, "assets")).map(
+    (file) => "assets/" + file,
+  );
+  const ending = (pattern) =>
+    new Set(files.filter((file) => pattern.test(file)));
+  check("Overlay JS", ending(/\.js$/), 320000, 98000, 2);
+  check("Overlay CSS", ending(/\.css$/), 2000, 1000, 1);
+  check("Overlay fonts", ending(/\.woff2$/), 50000);
+  finish();
 }
 
 export function checkNative(dir, expectedStrings) {

@@ -217,6 +217,9 @@ async function connect() {
   throw new Error("OBS did not open its control port");
 }
 function call(requestType, requestData = {}) {
+  // A request sent after OBS quits would otherwise wait for ever.
+  if (socket?.readyState !== WebSocket.OPEN)
+    return Promise.reject(new Error("OBS is not connected"));
   const requestId = randomBytes(8).toString("hex");
   return new Promise((resolve, reject) => {
     pending.set(requestId, { resolve, reject });

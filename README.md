@@ -6,7 +6,8 @@ Monorepo for Paper Pairings — organizer workspaces and event operations for Ma
 
 - `apps/web` — TanStack Start web app (Clerk auth, Convex data). The primary app.
 - `apps/native` — Expo player app for iOS and Android only. See the [development build guide](apps/native/README.md).
-- `packages/backend` — Convex backend (schema, functions, generated API) shared by web and mobile.
+- `apps/broadcast` — static pages that OBS loads as browser sources. See [running a broadcast](docs/broadcast.md).
+- `packages/backend` — Convex backend (schema, functions, generated API) shared by every app.
 - `packages/tournament-core` — framework-agnostic tournament/organizer domain logic shared across apps.
 - `packages/shared` — pure utilities shared by the backend and clients (match structure, fees, formatting).
 
@@ -33,6 +34,7 @@ Or individually:
 ```bash
 pnpm dev:frontend   # apps/web (Vite, port 3000)
 pnpm dev:backend    # packages/backend (convex dev)
+pnpm dev:broadcast  # apps/broadcast (Vite, port 3001)
 pnpm dev:native     # apps/native (Metro dev server; needs a dev build first)
 ```
 
@@ -85,7 +87,7 @@ deployment readiness.
   and [organization archival](docs/organization-archive.md)
 - [Qualifier registration fields and deletion](docs/registration-fields.md)
 - [Visiting tournament staff](docs/event-staff.md)
-- [OBS browser source trial](docs/obs-trial.md)
+- [Running a broadcast in OBS](docs/broadcast.md) and the [OBS trial](docs/obs-trial.md)
 - [Pairing alerts and delivery capture](docs/outbox.md) and [invitation email](docs/invitation-email.md)
 - [Web design conventions](docs/design/README.md), [architecture decisions](docs/adr/)
   and [refactor records](docs/refactors/README.md)

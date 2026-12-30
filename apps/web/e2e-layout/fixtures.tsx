@@ -28,6 +28,7 @@ export const useConvexAuth = () => ({
 export const useConvexConnectionState = () => ({
   connectionCount: 1,
   isWebSocketConnected: true,
+  timeOfOldestInflightRequest: null,
 })
 export const createServerFn = () => ({
   handler: () => () => Promise.resolve({}),
@@ -556,6 +557,61 @@ const answers: Record<string, unknown> = {
     ],
   },
 
+  'broadcasts/setup:list': !location.pathname.includes('broadcast')
+    ? []
+    : [
+        {
+          broadcastId: 'broadcast',
+          name: 'Main stream',
+          commentators: ['Avery Player'],
+          tournament: {
+            tournamentId: 'cup',
+            publicCode: 'LOCAL',
+            name: tournament.name,
+          },
+          outputs: ['match', 'timer'].map((kind) => ({
+            outputId: kind,
+            label: kind === 'match' ? 'Table A match' : 'Round clock',
+            kind,
+            code: 'LOCALLOCALLOCALLOCAL',
+            palette: 'dark',
+          })),
+        },
+      ],
+  'broadcasts/setup:connections': [{ outputId: 'match', seenAt: Date.now() }],
+  'broadcasts/desk:get': [
+    {
+      broadcastId: 'broadcast',
+      name: 'Main stream',
+      commentators: ['Avery Player'],
+      tables: ['Table A', 'Table B'].map((label) => ({
+        featureTableId: label,
+        label,
+        assignmentRevision: 1,
+        state: 'assigned',
+        match: {
+          roundName: round.roundName,
+          isCurrentRound: false,
+          held: true,
+          recordsHeld: true,
+          tableNumber: 12,
+          bestOf: 3,
+          decksOutdated: true,
+          gameNumber: 1,
+          players: ['Casey', 'Alexandra Morgan Stephenson Ramirez'].map(
+            (name) => ({
+              registrationId: name,
+              live: { name, deck: null, record: '10-10-10' },
+              display: {},
+              life: -99,
+              gamesWon: 1,
+              officialGamesWon: 2,
+            }),
+          ),
+        },
+      })),
+    },
+  ],
   'tournaments/registrations:roundFavorites': tournament.reviewStandings
     ? rows.filter((row) => row.rank % 2 === 0).map((row) => row.playerId)
     : ['reg0'],
@@ -723,7 +779,10 @@ export function usePaginatedQuery(
     }
   return { ...empty, results }
 }
-const write = () => Promise.resolve(null)
+const write: (() => Promise<null>) & { withOptimisticUpdate: () => unknown } =
+  Object.assign(() => Promise.resolve(null), {
+    withOptimisticUpdate: () => write,
+  })
 // Let the motion check inspect pending feedback before the local write resolves.
 function advance() {
   return new Promise<void>((resolve) => {

@@ -545,6 +545,7 @@ across formats unless a separate decision reopens them.
 
 This does not block the pilot. See the
 [plan](docs/plans/features/F31-broadcast-overlays.md),
+[guide](docs/broadcast.md),
 [decisions](docs/adr/0005-broadcast-app-reads-live-data.md) and
 [OBS trial](docs/obs-trial.md).
 
@@ -553,6 +554,8 @@ This does not block the pilot. See the
   - [x] Phase 0: record decisions and try a test page in OBS on one Mac.
         Every overlay computer must run OBS 33.0.3 or later at events.
   - [ ] Phase 1: one live match overlay, run from a desk in the web app.
+        Built. Still to do: create the Vercel project and subdomain, and run
+        it once on Windows.
   - [ ] Phase 2: connect the native life tracker and support tablets.
   - [ ] Phase 3: commentary, standings and bracket.
   - [ ] Phase 4: cards and decks.

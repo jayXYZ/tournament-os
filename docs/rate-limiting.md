@@ -83,6 +83,10 @@ See [Testing](#testing) for repeat Stripe sandbox runs.
   row per tournament or `conventionInvites` row per convention (creating
   returns the existing row, regenerating rewrites it), so there is no write
   amplification to meter.
+- **Broadcasts.** Only organization members can create one, and an organization
+  can have ten. An overlay page has no account, so `outputs.reportConnected`
+  needs its secret code. It writes one row per output, at most once every 45
+  seconds.
 - **Queries.** Convex queries cannot write, so they cannot debit a bucket.
   The query surface is protected structurally instead: every public query
   reads through bounded `take()`s, `clampPageSize` on client-supplied page
