@@ -14,6 +14,7 @@ export const unpaired = [
 export const ready = [['Print', 'Print preview', 'By last name']]
 export const settings = [
   ['Link', 'Edit link', 'Link URL'],
+  ['Add start times', 'Add start times', 'Start time 1'],
   [
     'Cancel event',
     'Cancel Friday Night Championship?',
