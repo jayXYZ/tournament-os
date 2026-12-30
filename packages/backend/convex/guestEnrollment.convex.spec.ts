@@ -1512,15 +1512,16 @@ async function exerciseTargetedClaim(automaticWaitlist: boolean) {
       tournamentId: cancelledIn,
       automaticWaitlist,
     });
-  // One Guest, enrolled in three events: seated in two, and in the third
-  // named for the event and then removed.
+  // One Guest, enrolled in three events: seated in two, one of them under a
+  // name staff typed, and in the third named for the event and then removed.
   const sharedGuestRow = await enroll(shared);
   const enrolledRow = await enroll(enrolledIn);
   const cancelledRow = await enroll(cancelledIn);
-  await organizer.mutation(api.tournaments.registrations.continueAsGuest, {
-    registrationId: cancelledRow,
-    displayName: "Event Alias",
-  });
+  for (const registrationId of [enrolledRow, cancelledRow])
+    await organizer.mutation(api.tournaments.registrations.continueAsGuest, {
+      registrationId,
+      displayName: "Event Alias",
+    });
   await organizerDrop(organizer, cancelledRow);
   const guestId = (await getRegistration(t, sharedGuestRow))!.participantId;
   // The account holds its own entry in the shared event beside the guest's
@@ -1553,7 +1554,10 @@ async function exerciseTargetedClaim(automaticWaitlist: boolean) {
   );
   const player = t.withIdentity(playerIdentity(1));
   await player.mutation(api.users.upsertMe, {});
-  expect((await getRegistration(t, enrolledRow))?.participantId).toBe(guestId);
+  expect(await getRegistration(t, enrolledRow)).toMatchObject({
+    participantId: guestId,
+    playerName: "Event Alias",
+  });
 
   // Force all new admissions closed while the other event blocks a whole Claim.
   await rawSeed(
@@ -1588,6 +1592,7 @@ async function exerciseTargetedClaim(automaticWaitlist: boolean) {
     entryStatus: "confirmed",
     entryFeeExempt: true,
     playerName: "Player 1",
+    organizerLabel: "Player 1",
   });
   expect(claimedSeat?.participantId).not.toBe(guestId);
   expect(await confirmedCount(t, enrolledIn)).toBe(1);

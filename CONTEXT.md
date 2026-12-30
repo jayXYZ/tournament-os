@@ -718,9 +718,9 @@ an email address is withheld. Standings carry a player's current name,
 including when an earlier round becomes current again after a Rewind.
 Older rounds retain the names recorded at the time for printouts.
 Private organizer views still identify accounts by their current real names.
-An event-local name stays with that entry. Otherwise the name keeps
-following the account after completion or cancellation. The event page’s
-matches keep the name as it stood when the round was paired.
+A Guest's entry keeps the name staff typed until a Claim. An account's
+entry keeps following the account after completion or cancellation. The event
+page’s matches keep the name as it stood when the round was paired.
 _Avoid_: spectator view, live results
 
 **Standings CSV**:
