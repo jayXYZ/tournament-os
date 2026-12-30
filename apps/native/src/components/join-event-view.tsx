@@ -165,6 +165,7 @@ function ConnectedJoin(props: DraftProps) {
     order,
     badgeGate: event.badgeGate,
     spotsLeft: Math.max(tournament.playerCapacity - event.registeredCount, 0),
+    suspended: event.suspended,
   });
 
   if (nativeCheckoutEnabled() && wantsOrder)
@@ -246,6 +247,8 @@ function LiveJoin({
   const {
     tournament,
     organizationName,
+    organizerReviewed,
+    suspended,
     registeredCount,
     convention: summary,
   } = event;
@@ -376,10 +379,11 @@ function LiveJoin({
     <SafeAreaView style={styles.container} edges={["left", "right", "bottom"]}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.card}>
-          {organizationName || convention ? (
+          {organizationName || !organizerReviewed || convention ? (
             <Text style={styles.eyebrow}>
               {[
                 organizationName,
+                organizerReviewed ? null : "Unreviewed organizer",
                 convention ? `Part of ${convention.name}` : null,
               ]
                 .filter(Boolean)
@@ -387,6 +391,16 @@ function LiveJoin({
             </Text>
           ) : null}
           <Text style={styles.title}>{tournament.name}</Text>
+          {suspended && tournament.lifecycle === "registration" ? (
+            <Detail
+              label="Suspended"
+              value={
+                tournament.draftStarted
+                  ? "No new entries."
+                  : "No new entries. You can still withdraw while registration is open."
+              }
+            />
+          ) : null}
           <Detail label="Starts" value={formatEventStart(tournament)} />
           {tournament.venue && (
             <Detail label="Venue" value={formatVenue(tournament.venue)} />
@@ -832,6 +846,12 @@ function ActionSection({
                 : "Complete payment",
           )}
           {withdrawButton}
+        </View>
+      );
+    case "suspended":
+      return (
+        <View style={styles.section}>
+          {action.canWithdraw ? withdrawButton : closedNote}
         </View>
       );
     case "pendingReview":

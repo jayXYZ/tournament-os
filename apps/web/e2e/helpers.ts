@@ -6,6 +6,7 @@ import type { Locator, Page } from '@playwright/test'
 const ADVANCE_TIMEOUT = 30_000
 
 export const ORGANIZATION_NAME = 'E2E Test Organization'
+export const ORGANIZER_EMAIL = 'e2e-organizer@example.com'
 
 /**
  * The tournament's single advance HoldButton sits in the overview's live
@@ -77,6 +78,7 @@ export async function ensureOrganization(page: Page) {
   if (!needsOrganization) {
     await page.keyboard.press('Escape')
     await expect(menu).toBeHidden()
+    await approveOrganization()
     return
   }
 
@@ -86,6 +88,27 @@ export async function ensureOrganization(page: Page) {
   await dialog.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByText('Organizer workspace created.')).toBeVisible()
+  await approveOrganization()
+}
+
+// Specs publish public events and invite staff, which need an approved
+// organization (docs/organization-review.md).
+async function approveOrganization() {
+  // The local rehearsals load this file in plain Node, which cannot resolve
+  // the module, and have no dev deployment.
+  const { devDeployment } = await import('./dev-deployment')
+  const { cli } = devDeployment()
+  const pending = JSON.parse(
+    await cli('run', 'organizationReviews:listPending', '{}'),
+  ) as Array<{ organizationId: string; name: string; createdBy: string }>
+  for (const { organizationId, name, createdBy } of pending) {
+    if (name !== ORGANIZATION_NAME || createdBy !== ORGANIZER_EMAIL) continue
+    await cli(
+      'run',
+      'devSeed:approveOrganization',
+      JSON.stringify({ organizationId }),
+    )
+  }
 }
 
 /**

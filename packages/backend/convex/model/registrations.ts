@@ -912,8 +912,13 @@ export function hasCapacityAvailable(event: {
 export function admissionOpen(event: {
   lifecycle: Doc<"tournaments">["lifecycle"] | Doc<"conventions">["lifecycle"];
   draftStarted?: true;
+  suspended?: true;
 }) {
-  return event.lifecycle === "registration" && !event.draftStarted;
+  return (
+    event.lifecycle === "registration" &&
+    !event.draftStarted &&
+    !event.suspended
+  );
 }
 
 // The lifecycle that roster decisions follow. Once the first draft is seated the

@@ -1035,3 +1035,37 @@ test("a retry already on the new terms still leaves no old session open", async 
   await settle();
   expect(stripe.expired).toEqual(["cs_1"]);
 });
+
+test("a suspension charges no held card, and lets players take theirs back", async () => {
+  const { t, event, pay, checkout, order, read, settle } = await setup();
+  const leaver = await pay(1);
+  const late = await checkout(2);
+  const { organizationId } = await read();
+  const by = { organizationId, reviewer: "Operator" };
+  await t.mutation(internal.organizationReviews.suspend, {
+    ...by,
+    reason: "Misuse",
+  });
+
+  // This seat would have filled the event.
+  await late.complete();
+  await settle();
+  expect(await order(late.orderId)).toMatchObject({
+    status: "canceled",
+    entryStatus: "cancelled",
+  });
+  expect(await read()).toMatchObject({ lifecycle: "registration" });
+
+  await cancelRegistrationAsPlayer(
+    t.withIdentity(playerIdentity(1)),
+    event.tournamentId,
+  );
+  await settle();
+  expect(await order(leaver.orderId)).toMatchObject({
+    status: "canceled",
+    hold: "settled",
+    entryStatus: "cancelled",
+  });
+  expect(stripe.intents).toEqual({ pi_1: "released", pi_2: "released" });
+  expect(stripe.refunds).toEqual([]);
+});

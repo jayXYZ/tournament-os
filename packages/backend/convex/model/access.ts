@@ -1,11 +1,12 @@
 import type { Doc, Id } from "../_generated/dataModel";
-import type { QueryCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { requireIdentity } from "../auth";
 import {
   canArchiveOrganization,
   canInviteMembers,
   canManageOrganizationProfile,
 } from "../validators";
+import { userError } from "./errors";
 import { userByTokenIdentifier } from "./users";
 
 export async function currentUserOrNull(ctx: QueryCtx) {
@@ -63,10 +64,46 @@ async function requireActiveOrganization(
   organizationId: Id<"organizations">,
 ) {
   const organization = await ctx.db.get("organizations", organizationId);
-  if (!organization || organization.status !== "active") {
+  if (organization?.status !== "active") {
     throw new Error("Organization not found");
   }
+  if (!isOperating(organization)) {
+    throw userError("This organization is suspended.");
+  }
   return organization;
+}
+
+// Neither archived by its owner nor suspended by the platform operator.
+export function isOperating(
+  organization: Doc<"organizations"> | null,
+): organization is Doc<"organizations"> {
+  return (
+    organization?.status === "active" &&
+    organization.suspensionReason === undefined
+  );
+}
+
+export async function canOperate(
+  ctx: QueryCtx,
+  organizationId: Id<"organizations">,
+) {
+  return isOperating(await ctx.db.get("organizations", organizationId));
+}
+
+// Whether an event may act on its own: start itself, open the next session of
+// its series or move its waitlist. While the organization is suspended this
+// also marks the event, in case the organization is reinstated before the sweep
+// gets here. Reinstating resumes marked events (model/suspension.ts).
+export async function mayActAlone(
+  ctx: MutationCtx,
+  event: Pick<Doc<"tournaments">, "_id" | "organizationId">,
+) {
+  const organization = await ctx.db.get("organizations", event.organizationId);
+  if (organization?.suspensionReason !== undefined) {
+    await ctx.db.patch("tournaments", event._id, { suspended: true });
+    return false;
+  }
+  return isOperating(organization);
 }
 
 // Managed routes must unmount their child subscriptions on loss of access.
@@ -78,9 +115,7 @@ export async function canOpenWorkspace(
   const user = await currentUserOrNull(ctx);
   if (!user || !(await getActiveMembership(ctx, organizationId, user._id)))
     return false;
-  return (
-    (await ctx.db.get("organizations", organizationId))?.status === "active"
-  );
+  return await canOperate(ctx, organizationId);
 }
 
 export async function requireMembershipPermission(

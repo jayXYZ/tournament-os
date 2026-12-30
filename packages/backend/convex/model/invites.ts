@@ -114,7 +114,11 @@ export async function inviteCodeGrantsAccess(
   tournament: Doc<"tournaments">,
   rawCode: string | undefined,
 ): Promise<boolean> {
-  if (rawCode === undefined || tournament.lifecycle === "setup") {
+  if (
+    rawCode === undefined ||
+    tournament.lifecycle === "setup" ||
+    tournament.suspended
+  ) {
     return false;
   }
   const code = normalizeInviteCode(rawCode);
@@ -161,7 +165,11 @@ export async function conventionInviteGrantsAccess(
   convention: Doc<"conventions">,
   rawCode: string | undefined,
 ): Promise<boolean> {
-  if (rawCode === undefined || convention.lifecycle === "setup") {
+  if (
+    rawCode === undefined ||
+    convention.lifecycle === "setup" ||
+    convention.suspended
+  ) {
     return false;
   }
   const code = normalizeInviteCode(rawCode);

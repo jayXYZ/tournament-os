@@ -362,7 +362,7 @@ async function profileAudience(
   }
   if (!audience.pairings && !audience.standings) return null;
   if (listed) return audience;
-  if (!viewer) return null;
+  if (!viewer || tournament.suspended) return null;
 
   let isMember = membershipCache.get(tournament.organizationId);
   if (isMember === undefined) {

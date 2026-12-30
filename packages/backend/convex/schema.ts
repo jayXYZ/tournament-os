@@ -38,6 +38,7 @@ import {
   payoutTransferStatusValidator,
   tournamentPhaseBestOfValidator,
   membershipStatusValidator,
+  organizationReviewStatusValidator,
   organizationStatusValidator,
   organizerInviteRoleValidator,
   organizerRoleValidator,
@@ -322,8 +323,41 @@ export default defineSchema({
     // Restoring an archived workspace for payment recovery must not
     // resurrect invitations or their pending email.
     invitationEpoch: v.optional(v.number()),
+    // Operator review of the name (model/organizationReview.ts).
+    reviewStatus: organizationReviewStatusValidator,
+    // Counts the names this organization has requested, and never goes back,
+    // so a decision can say exactly which one it is about.
+    reviewRequest: v.optional(v.number()),
+    // Set while a name waits for a decision. Orders the queue.
+    reviewRequestedAt: v.optional(v.number()),
+    // The new name an approved organization has asked for.
+    pendingName: v.optional(v.string()),
+    // Why the last requested name was rejected. Shown to organizers.
+    reviewNote: v.optional(v.string()),
+    // Set while the operator has suspended the organization. Shown to its
+    // members.
+    suspensionReason: v.optional(v.string()),
+    // nameKey (model/nameChecks.ts) of the approved name. Finds lookalikes.
+    approvedNameKey: v.optional(v.string()),
     updatedAt: v.number(),
-  }).index("by_slug", ["slug"]),
+  })
+    .index("by_slug", ["slug"])
+    .index("by_reviewRequestedAt", ["reviewRequestedAt"])
+    .index("by_approvedNameKey", ["approvedNameKey"]),
+
+  // One row per operator decision, kept as a record of who decided and why.
+  organizationReviews: defineTable({
+    organizationId: v.id("organizations"),
+    name: v.string(),
+    decision: v.union(
+      v.literal("approved"),
+      v.literal("rejected"),
+      v.literal("suspended"),
+      v.literal("reinstated"),
+    ),
+    reviewer: v.string(),
+    reason: v.optional(v.string()),
+  }).index("by_organizationId_and_decision", ["organizationId", "decision"]),
 
   // One row per closed event with unfinished payments. Keep this separate
   // from public event documents and independent of organization history size.
@@ -735,6 +769,9 @@ export default defineSchema({
     // validators.ts. "registration" is when badge sales are open.
     visibility: tournamentVisibilityValidator,
     lifecycle: conventionLifecycleValidator,
+    // Set while the organization is suspended (model/suspension.ts). Kept here
+    // so every visibility and entry check sees it without another read.
+    suspended: v.optional(v.literal(true)),
     // A convention spans a date range (epoch ms, endDate >= startDate) —
     // the first entity to carry one. startDate keeps the tournament field
     // name so refund-window and discovery code reads it structurally.
@@ -810,6 +847,7 @@ export default defineSchema({
       "lifecycle",
       "endDate",
     ])
+    .index("by_organizationId_and_suspended", ["organizationId", "suspended"])
     .index("by_organizationId_and_lifecycle_and_startDate", [
       "organizationId",
       "lifecycle",
@@ -982,6 +1020,9 @@ export default defineSchema({
     // independent axes; see validators.ts for the semantics of each value.
     visibility: tournamentVisibilityValidator,
     lifecycle: tournamentLifecycleValidator,
+    // Set while the organization is suspended (model/suspension.ts). Kept here
+    // so every visibility and entry check sees it without another read.
+    suspended: v.optional(v.literal(true)),
     // While an on-demand event waits for players this is the end of its day
     // (shared/event-start), and the actual start once play begins.
     startDate: v.number(),
@@ -1117,6 +1158,7 @@ export default defineSchema({
       "lifecycle",
       "startDate",
     ])
+    .index("by_organizationId_and_suspended", ["organizationId", "suspended"])
     .index("by_organizationId_and_lifecycle_and_startDate", [
       "organizationId",
       "lifecycle",

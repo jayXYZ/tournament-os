@@ -49,6 +49,8 @@ const player = v.object({
   tournament: v.object({
     name: v.string(),
     lifecycle: tournamentLifecycleValidator,
+    // Players cannot report results while the organizer is suspended.
+    suspended: v.optional(v.literal(true)),
   }),
   myRegistrationStatus: v.optional(tournamentParticipationStatusValidator),
   myRegistrationId: v.id("tournamentRegistrations"),
@@ -160,6 +162,7 @@ export async function currentMatchForPlayer(
     tournament: {
       name: tournament.name,
       lifecycle: tournament.lifecycle,
+      suspended: tournament.suspended,
     },
     myRegistrationStatus: registration.participationStatus,
     myRegistrationId: registration._id,

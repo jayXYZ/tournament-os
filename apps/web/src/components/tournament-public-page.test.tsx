@@ -256,6 +256,8 @@ function setScenario(scenario: Scenario) {
     tournament: tournament(scenario),
     publication: scenario.publication ?? { pairings: true, standings: true },
     organizationName: null,
+    organizerReviewed: true,
+    suspended: false,
     registeredCount: capacity - (scenario.spotsLeft ?? 10),
     convention: scenario.convention ?? null,
     badgeGate: scenario.badgeGate ?? null,

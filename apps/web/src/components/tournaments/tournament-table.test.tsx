@@ -104,6 +104,15 @@ function type(input: HTMLInputElement, value: string) {
   })
 }
 
+test('labels only an organizer known to be unreviewed', () => {
+  render({ items: [items[0], { ...items[1], organizerReviewed: false }] })
+  const rows = [...container.querySelectorAll('tbody tr')].map(
+    (row) => row.textContent,
+  )
+  expect(rows[0]).not.toContain('Unreviewed organizer')
+  expect(rows[1]).toContain('Paper Pairings · Unreviewed organizer')
+})
+
 test('the start filter uses the labeled viewer date when the venue is across midnight', () => {
   const instant = Date.parse('2027-01-01T15:30Z')
   const event = item('Remote Cup', 'modern', instant)

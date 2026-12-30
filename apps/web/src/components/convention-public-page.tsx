@@ -18,6 +18,7 @@ import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { FunctionReturnType } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { SuspendedEventNotice } from '@/components/suspended-event-notice'
 import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
 import { Notifications } from '@/components/settings/notifications'
 import {
@@ -131,6 +132,8 @@ function ConventionPublicPageContent({
       inviteCode={inviteCode}
       invited={result.invited}
       organizationName={result.organizationName}
+      organizerReviewed={result.organizerReviewed}
+      suspended={result.suspended}
       registeredCount={result.registeredCount}
     />
   )
@@ -141,12 +144,16 @@ function ConventionDetails({
   inviteCode,
   invited,
   organizationName,
+  organizerReviewed,
+  suspended,
   registeredCount,
 }: {
   convention: Convention
   inviteCode?: string
   invited: boolean
   organizationName: string | null
+  organizerReviewed: boolean
+  suspended: boolean
   registeredCount: number
 }) {
   const badgesLeft = Math.max(convention.playerCapacity - registeredCount, 0)
@@ -175,7 +182,10 @@ function ConventionDetails({
         <CardHeader>
           <div className="flex flex-wrap items-center gap-3">
             <CardTitle className="text-2xl">{convention.name}</CardTitle>
-            <TournamentLifecycleBadge lifecycle={convention.lifecycle} />
+            <TournamentLifecycleBadge
+              lifecycle={convention.lifecycle}
+              suspended={suspended}
+            />
           </div>
           <CardDescription>
             {convention.isTestEvent
@@ -184,7 +194,12 @@ function ConventionDetails({
                 ? 'Private convention'
                 : 'Convention'}
             {organizationName ? ` hosted by ${organizationName}` : ''}
+            {organizerReviewed ? '' : ' · Unreviewed organizer'}
           </CardDescription>
+          <SuspendedEventNotice
+            suspended={suspended}
+            lifecycle={convention.lifecycle}
+          />
         </CardHeader>
         <CardContent className="grid gap-4">
           <div className="grid gap-3 text-sm sm:grid-cols-2">
@@ -238,6 +253,7 @@ function ConventionDetails({
             badgesLeft={badgesLeft}
             inviteCode={inviteCode}
             invited={invited}
+            suspended={suspended}
           />
           {convention.detailsMarkdown ? (
             <>
@@ -282,9 +298,11 @@ function BadgePanel({
   badgesLeft,
   inviteCode,
   invited,
+  suspended,
 }: {
   convention: Convention
   badgesLeft: number
+  suspended: boolean
   inviteCode?: string
   // Whether inviteCode is the convention's live one, as the server sees it.
   invited: boolean
@@ -473,8 +491,9 @@ function BadgePanel({
   // Any other pending badge is waiting for payment, which takes the badge.
   if (badge?.entryStatus === 'pending') {
     const orderOpen =
-      myOrder?.status === 'requires_payment' ||
-      myOrder?.status === 'awaiting_payment'
+      !suspended &&
+      (myOrder?.status === 'requires_payment' ||
+        myOrder?.status === 'awaiting_payment')
     // An approval holds no place, and can outlast the ticket's sale. Until
     // the tickets load, neither payment nor its absence is offered.
     const payable =
@@ -486,9 +505,11 @@ function BadgePanel({
     return (
       <div className="flex flex-wrap items-center gap-3">
         <Badge variant="outline" className={wrappingBadge}>
-          {heldTicketName
-            ? `Payment required to finish registering — ${heldTicketName}`
-            : 'Payment required to finish registering'}
+          {suspended
+            ? 'Registration not finished'
+            : heldTicketName
+              ? `Payment required to finish registering — ${heldTicketName}`
+              : 'Payment required to finish registering'}
         </Badge>
         {paymentDue && registrationOpen ? (
           <Button
@@ -522,7 +543,7 @@ function BadgePanel({
     )
   }
 
-  if (!registrationOpen) {
+  if (!registrationOpen || suspended) {
     return closedNote
   }
 

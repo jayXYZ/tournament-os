@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { api } from "../../packages/backend/convex/_generated/api.js";
-import { isolated } from "./local.mjs";
+import { approveOrganization, isolated } from "./local.mjs";
 
 // Only instrument the disposable copy. Keep argument/return validation and
 // measure the actual adapters, including their normal authorization paths.
@@ -64,6 +64,7 @@ async function readField({ client }) {
     api.organizations.createOrganizerOrganization,
     { name: "Local Field" },
   );
+  await approveOrganization(owner, organizationId);
   const tournamentId = await owner.mutation(
     lifecycle.createTournamentWithPhases,
     {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { api } from "../../packages/backend/convex/_generated/api.js";
 import { recovery } from "./recovery.mjs";
-import { isolated } from "./local.mjs";
+import { approveOrganization, isolated } from "./local.mjs";
 
 const { rounds, registrations, lifecycle, publicResults } = api.tournaments;
 const now = () => performance.now();
@@ -214,6 +214,7 @@ async function rehearse(
     api.organizations.createOrganizerOrganization,
     { name: "Local Field" },
   );
+  await approveOrganization(owner, organizationId);
   const tournamentId = await owner.mutation(
     lifecycle.createTournamentWithPhases,
     {

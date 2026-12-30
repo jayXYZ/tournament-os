@@ -14,6 +14,7 @@ import {
 } from "../_generated/server";
 import { requireActiveMembership } from "../model/access";
 import { userError } from "../model/errors";
+import { requireApproved } from "../model/organizationReview";
 import {
   applyStripeAccountStatus,
   requirePaymentsPermission,
@@ -106,6 +107,7 @@ export const beginStripeOnboarding = internalMutation({
       ctx,
       args.organizationId,
     );
+    requireApproved(organization, "connect Stripe");
     const existing = await stripeAccountForOrganization(
       ctx,
       args.organizationId,

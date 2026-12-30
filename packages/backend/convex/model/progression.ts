@@ -18,6 +18,12 @@ import {
   writeDraftSeats,
 } from "./draft";
 import {
+  publishRefusal,
+  requirePublishable,
+  visibilityOnCancel,
+} from "./organizationReview";
+import { deleteInvite } from "./invites";
+import {
   onDemandDay,
   onDemandRegistration,
 } from "@paper-pairings/shared/event-start";
@@ -27,8 +33,13 @@ import {
   requireDayAhead,
   scheduleOnDemandDay,
 } from "./onDemand";
+import { mayActAlone } from "./access";
 import { recordFact, recordPairing } from "./outbox";
-import { requestNextSession, stopRepeatingDated } from "./series";
+import {
+  deleteEmptySeries,
+  requestNextSession,
+  stopRepeatingDated,
+} from "./series";
 import { closeConductHistory } from "./conductRetention";
 import { phaseDrafts } from "@paper-pairings/shared/draft";
 import { internal } from "../_generated/api";
@@ -171,6 +182,9 @@ export type PhaseBoard = {
 // place the same question gets answered from fresh reads.
 export type ProgressionFacts = {
   tournament: Doc<"tournaments">;
+  // Why review of the organization's name keeps this draft from publishing.
+  // Loaded only during setup.
+  publishRefusal: string | null;
   phases: Doc<"tournamentPhases">[];
   // The phase play is anchored to (selectCurrentPhase) and its current round.
   phase: Doc<"tournamentPhases"> | null;
@@ -443,8 +457,14 @@ export async function analyzeProgression(
     undrafted = entering.filter(({ _id }) => !seated.has(_id));
   }
 
+  const organization =
+    tournament.lifecycle === "setup"
+      ? await ctx.db.get("organizations", tournament.organizationId)
+      : null;
   const facts: ProgressionFacts = {
     tournament,
+    publishRefusal:
+      organization && publishRefusal(organization, tournament.visibility),
     phases,
     phase,
     round,
@@ -954,6 +974,7 @@ export async function publishTournament(
   { tournament, user }: ProgressionActor,
 ): Promise<Id<"tournaments">> {
   requireSetupEditable(tournament);
+  await requirePublishable(ctx, tournament);
   if (tournament.format !== "registration only")
     await requireCurrentPhase(ctx, tournament._id);
   if (tournament.onDemand) {
@@ -1004,8 +1025,7 @@ export async function startOnDemand(
     // Test players can fill an event before its day, and one full past its day
     // is the organizer's to start.
     onDemandRegistration(tournament, Date.now()) !== "open" ||
-    (await ctx.db.get("organizations", tournament.organizationId))?.status !==
-      "active"
+    !(await mayActAlone(ctx, tournament))
   )
     return;
   const { actions, facts, nextStep } = await analyzeProgression(
@@ -1754,13 +1774,22 @@ export async function cancelTournament(
     }
   }
   await recordTimerClear(ctx, tournament);
+  // As for a convention, a link prepared for an unpublished draft goes too. A
+  // series' link goes with the series below, unless it has other sessions.
+  if (tournament.lifecycle === "setup" && !tournament.seriesId)
+    await deleteInvite(ctx, tournament);
   await recordFact(ctx, tournament._id, { kind: "tournament_cancelled" });
   await closeWaiting(ctx, tournament);
   await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "cancelled",
+    visibility: await visibilityOnCancel(ctx, tournament),
+    // Nothing the series opens later may lead back to an unpublished draft.
+    ...(tournament.lifecycle === "setup" && { seriesId: undefined }),
     roundTimer: undefined,
     updatedAt: Date.now(),
   });
+  if (tournament.lifecycle === "setup")
+    await deleteEmptySeries(ctx, tournament.seriesId);
   await expireStaff(ctx, tournament._id);
   await closeConductHistory(ctx, tournament._id);
   await ctx.scheduler.runAfter(

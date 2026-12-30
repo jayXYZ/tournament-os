@@ -10,7 +10,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { api } from "../packages/backend/convex/_generated/api.js";
 import { instrumentDeck, seedDeck, deckStatus } from "./native-deck.mjs";
 import { seedLife } from "./native-life.mjs";
-import { isolated } from "./field-size/local.mjs";
+import { approveOrganization, isolated } from "./field-size/local.mjs";
 
 // Use the WebSocket implementation installed with the Convex client.
 const require = createRequire(import.meta.url);
@@ -85,6 +85,7 @@ async function seed(client, url) {
     api.organizations.createOrganizerOrganization,
     { name: "Socket audit" },
   );
+  await approveOrganization(staff, organizationId);
   const tournamentId = await staff.mutation(
     lifecycle.createTournamentWithPhases,
     {

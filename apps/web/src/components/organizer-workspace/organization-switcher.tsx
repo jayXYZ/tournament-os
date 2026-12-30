@@ -149,7 +149,8 @@ export function OrganizationSwitcher() {
             <DialogTitle>Create organization</DialogTitle>
             <DialogDescription>
               Name the organizer workspace you want to use for tournaments and
-              staff.
+              staff. We review new names before public events can go live. You
+              can run private events right away.
             </DialogDescription>
           </DialogHeader>
 
