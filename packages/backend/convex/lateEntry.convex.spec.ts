@@ -270,7 +270,8 @@ test("held and published entries leave all tables, slips, manual pairing and rel
   expect(await entrant.query(roster.getMyRegistration, args)).toMatchObject({
     _id: late,
     entryFeeExempt: true,
-    playerName: arrival.displayName,
+    // The Claim replaces the typed name with the account's.
+    playerName: playerIdentity(50).name,
   });
   expect(
     JSON.stringify([
@@ -558,7 +559,7 @@ test("bracket first is never open", async () => {
   await expect(preview()).rejects.toThrow("closed");
 });
 
-test("a cancelled row re-enters with an event name without changing historical print numbers", async () => {
+test("a cancelled row re-enters under its account name without changing historical print numbers", async () => {
   const { args, t, owner, start, preview, admit, sheet, registrationIds } =
     await field(5);
   await t
@@ -581,7 +582,10 @@ test("a cancelled row re-enters with an event name without changing historical p
   });
   expect(changed).toMatchObject({
     kind: "changed",
-    preview: { reusedRegistrationId: registrationIds[0] },
+    preview: {
+      reusedRegistrationId: registrationIds[0],
+      accountName: playerIdentity(1).name,
+    },
   });
   const late = await admit(player);
   expect(late).toBe(registrationIds[0]);
@@ -589,7 +593,7 @@ test("a cancelled row re-enters with an event name without changing historical p
   expect(
     await t.run((ctx) => ctx.db.get("tournamentRegistrations", late)),
   ).toMatchObject({
-    playerName: arrival.displayName,
+    playerName: playerIdentity(1).name,
     entryFeeExempt: true,
   });
 });

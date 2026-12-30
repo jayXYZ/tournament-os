@@ -86,7 +86,8 @@ Jordan Hill,,SYN-0081,yes
   has active tickets, let the queue advance before importing. A draft or
   sent invitation alone does not block import or count as acceptance.
 - Import skips repeated email addresses and possible namesakes, including
-  matches in registration history. Name comparison ignores case, extra
+  matches in registration history and the real name of a player listed by
+  username. Name comparison ignores case, extra
   spaces and equivalent Unicode forms. Review namesakes individually before
   using the single-player controls. Resolve pending, declined, dropped or
   waitlisted entries from their existing rows. Events with over 4,096
@@ -103,6 +104,9 @@ Jordan Hill,,SYN-0081,yes
   missing names through a claim or **Continue as guest**.
 - Once round one is paired, import is available only while another round
   remains to pair in the first Swiss phase. Every entrant needs a name.
+  With an email, that name lasts until the player claims the entry, which
+  then follows their account. A cancelled entry already tied to an account
+  uses the account's name from the start.
   Review each missed loss, including held or open rounds, and the first
   eligible round. Enter a shared reason for Activity and **Confirm losses
   and import**. Use separate batches for different reasons. Check-in stays

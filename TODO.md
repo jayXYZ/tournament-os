@@ -880,6 +880,9 @@ claimed by one.
         replaces `userId` on registrations (indexes renamed to match), every
         user-keyed read hops through `participantForUser`, and seeded test
         players are now Guests — the synthetic test users are gone
+  - [x] Let players choose a username, real name and which one lists them, at
+        account setup and in settings on web and native (CONTEXT.md "Player
+        Name")
   - [x] Define how a guest participant is claimed or merged after account
         creation (ADR 0002): claiming is automatic at sign-in by
         verified-email match, mirroring invitation acceptance —

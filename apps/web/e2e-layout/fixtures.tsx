@@ -68,6 +68,12 @@ export function SignUp() {
 const player = {
   _id: 'player',
   name: 'Casey Player',
+  playerNames: {
+    username: 'casey',
+    firstName: 'Casey',
+    lastName: 'Player',
+    listedAs: 'realName',
+  },
   publicCode: 'PLAYER',
   historyVisible: true,
 }
@@ -311,6 +317,7 @@ const answers: Record<string, unknown> = {
     : [],
   'users:hasUnclaimedGuest': false,
   'users:me': player,
+  'users:needsPlayerNames': location.search.includes('setup'),
   'users:viewerSubject': signedIn ? 'fixture-player' : null,
   'users:getPublicPlayer': player,
   'organizations:listMine': [{ organization, membership: { role: 'owner' } }],

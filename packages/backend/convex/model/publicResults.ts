@@ -6,7 +6,12 @@ import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
 import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
 import { registrationByDecklistCode } from "./decklists";
-import { participantRegistrations } from "./registrations";
+import { type RegistrationNameStamp, accountLabel } from "./nameStamps";
+import {
+  organizerPlayerName,
+  organizerRoundEntries,
+  participantRegistrations,
+} from "./registrations";
 import { latestCompletedRoundContext } from "./phases";
 import { loadPhaseBoards } from "./progression";
 import {
@@ -32,7 +37,7 @@ import {
 // tournament's pairing seed, registrations' tiebreakRandom, standings rows'
 // opponent lists, and anything organizer-only stay behind the projection.
 // Names are the player-safe stamps (model/nameStamps.ts) the rows already
-// carry — the copy the player standings and the organizer pairings render —
+// carry — the copy the player standings and printed pairings render —
 // so a list costs no per-row identity join. A stamp is as old as its row:
 // standings carry the current name, a round's matches the name as it stood
 // when the round was paired.
@@ -52,6 +57,21 @@ export function publicPlayerName(
   stamp: string | null | undefined,
 ): string | null {
   return stamp == null || EMAIL_SHAPED.test(stamp) ? null : stamp;
+}
+
+// organizerPlayerName for the private CSVs, which withhold email-shaped
+// names. Each name is checked before they are joined: "Jane Doe (@handle)"
+// is no address, and an address as the event name must not hide "Jane Doe".
+export function csvPlayerName(
+  entry: Partial<RegistrationNameStamp> | undefined,
+  snapshot: string | undefined = entry?.playerName,
+): string | null {
+  return entry?.accountRealName
+    ? accountLabel(
+        entry.accountRealName,
+        publicPlayerName(entry.playerName) ?? undefined,
+      )
+    : publicPlayerName(snapshot);
 }
 
 // Play has begun at some point: before that there are no rounds or standings
@@ -151,6 +171,16 @@ export async function standingsReview(
     );
   if (!changed) return null;
 
+  // Only the private approval dialog sees these labels. Release writes
+  // the score values alone. Bind both names to the review token.
+  const entries = await organizerRoundEntries(ctx, tournament._id);
+  const reviewRows = rows.map((row) => ({
+    ...row,
+    organizerName:
+      organizerPlayerName(entries.get(row.playerId), row.name ?? undefined) ??
+      null,
+  }));
+
   // Row ids change on recompletion, even with identical scores and clock.
   // Bind the confirmation to this exact preview and prior approval.
   const bytes = new TextEncoder().encode(
@@ -161,12 +191,17 @@ export async function standingsReview(
       tournament.standingsRewindRevision,
       nextPhaseOpener?._id,
       held,
-      rows.map(({ id, name, values }) => [id, name, values]),
+      reviewRows.map(({ id, name, organizerName, values }) => [
+        id,
+        name,
+        organizerName,
+        values,
+      ]),
     ]),
   );
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   const token = btoa(String.fromCharCode(...new Uint8Array(digest)));
-  return { round, final, rows, token };
+  return { round, final, rows: reviewRows, token };
 }
 
 export async function releaseStandings(

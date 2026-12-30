@@ -415,16 +415,38 @@ async function moveRegistrationToClaimer(
     await ctx.db.patch("conductSubjects", subject._id, {
       participantId: claimer._id,
     });
-  if (!registration.organizerNamed) {
-    await restampRegistrationRow(ctx, registration, stamp, now);
-  } else if (
-    registration.entryStatus === "cancelled" ||
-    registration.entryStatus === "rejected"
-  ) {
-    await restampRegistrationRow(ctx, registration, stamp, now, {
-      organizerNamed: undefined,
-    });
-  }
+  const clearAlias =
+    registration.organizerNamed &&
+    (registration.entryStatus === "cancelled" ||
+      registration.entryStatus === "rejected");
+  await restampRegistrationRow(
+    ctx,
+    registration,
+    stamp,
+    now,
+    clearAlias ? { organizerNamed: undefined } : {},
+  );
+}
+
+// Brings a cancelled or rejected entry's stamps up to its account before
+// staff put it back in play: a rename stops at a bound that leaves those for
+// last (syncRegistrationNameStamps). A guest's entry is left alone, and so is
+// a name an organizer gave the entry for its event.
+export async function refreshAccountNames(
+  ctx: MutationCtx,
+  registration: Doc<"tournamentRegistrations">,
+  now: number,
+): Promise<Doc<"tournamentRegistrations">> {
+  const holder = await ctx.db.get("participants", registration.participantId);
+  const user = holder?.userId && (await ctx.db.get("users", holder.userId));
+  if (!user) return registration;
+  await restampRegistrationRow(
+    ctx,
+    registration,
+    registrationNameStamp(user),
+    now,
+  );
+  return await requireRegistrationRow(ctx, registration._id);
 }
 
 // Every registration a participant holds, whatever its status — the claim

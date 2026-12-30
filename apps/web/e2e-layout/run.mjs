@@ -9,6 +9,7 @@ const motion = process.argv.includes('--motion')
 const cases = {
   '/': 'Event schedule',
   '/settings': 'Profile privacy',
+  '/?setup': 'Choose your player name',
   '/staff/LOCAL': 'Record score',
   '/staff/LOCAL?guest': 'Sign in to open assignment',
   '/invitation': 'Reopen the link',

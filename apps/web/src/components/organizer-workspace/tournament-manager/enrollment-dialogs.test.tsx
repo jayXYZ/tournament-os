@@ -260,6 +260,25 @@ test('late preview shows the held loss, first pairing and list review without ta
   expect(document.querySelector('[role="dialog"]')).toBeNull()
 })
 
+test('late review names a returning account holder by their account, not the typed name', async () => {
+  mutations.preview.mockResolvedValueOnce({
+    ...firstPreview,
+    reusedRegistrationId: 'registered-1',
+    accountName: 'Jane Doe (Nightfall)',
+  })
+  await mount(
+    <LateEntryDialog tournamentId={openTournament._id} onAdmitted={vi.fn()} />,
+  )
+  await act(() => triggerButton('Admit late player').click())
+  await typeInto(dialogInputs()[0], 'Janie')
+  await act(() => dialogForm().requestSubmit())
+  expect(document.body.textContent).toContain('Jane Doe (Nightfall)')
+  expect(document.body.textContent).toContain(
+    'Listed by the name on their account.',
+  )
+  expect(document.body.textContent).not.toContain('Janie')
+})
+
 test('a changed pairing requires review, a new reason and explicit confirmation', async () => {
   const onAdmitted = vi.fn()
   await reviewLate(onAdmitted)

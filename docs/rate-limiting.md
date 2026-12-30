@@ -19,6 +19,7 @@ treated as a scarcity gate because any account can mint its own organization.
 | `pushDevice`                          | `push.register` and `push.prefer`                                        |
 | `notifications`                       | `push.save` and `push.override`                                          |
 | `updateProfileSettings`               | `users.updateMyProfileSettings`                                          |
+| `savePlayerNames`                     | `users.savePlayerNames` (10 burst, 20/hour)                              |
 | `registerSelf` / `cancelRegistration` | Tournament and badge entries and requests share these two budgets        |
 | `shareRegistration`                   | New sharing grants only. Revocation and erasure stay available.          |
 | `dropSelf`                            | `tournaments.player.dropSelf`                                            |

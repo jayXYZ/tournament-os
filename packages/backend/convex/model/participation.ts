@@ -95,6 +95,7 @@ type RegistrationStateArgs = RegistrationStateUpdate & {
   organizerNamed?: true | undefined;
   playerName?: string;
   organizerLabel?: string;
+  accountRealName?: string;
   tournamentStartDate?: number;
   updatedAt?: number;
 };

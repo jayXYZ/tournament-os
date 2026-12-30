@@ -109,6 +109,31 @@ test("only completion releases the last accepted submission by default", async (
   expect(await t.query(directory, event)).toEqual(rows);
 });
 
+test("published lists carry a username and never the real name, which organizers see", async () => {
+  const { t, staff, player, args, event, registrationIds, save } = await field({
+    decklistPublication: "start",
+  });
+  await player(1).mutation(api.users.savePlayerNames, {
+    username: "Nightfall",
+    firstName: "Jane",
+    lastName: "Doe",
+    listedAs: "username",
+  });
+  await save(1);
+  await staff.mutation(rounds.startTournament, args);
+  const rows = (await t.query(directory, event))!;
+  expect(rows).toEqual([{ code: expect.any(String), name: "Nightfall" }]);
+  expect(await t.query(detail, { ...event, code: rows[0].code })).toEqual({
+    name: "Nightfall",
+    ...boards("Island"),
+  });
+  const reviewed = await staff.query(decklists.getDecklistForRegistration, {
+    registrationId: registrationIds[0],
+    now: Date.now(),
+  });
+  expect(JSON.stringify(reviewed)).toContain("Jane Doe (Nightfall)");
+});
+
 test("held start locks edits, corrections replace what readers see and rewind revokes direct links", async () => {
   const { t, staff, player, args, event, registrationIds, save } = await field({
     decklistPublication: "start",

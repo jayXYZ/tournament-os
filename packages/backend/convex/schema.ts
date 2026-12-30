@@ -62,6 +62,7 @@ import {
   tournamentMatchStatusValidator,
   matchTimeExtensionValidator,
   userProfileVisibilityValidator,
+  playerNamesValidator,
 } from "./validators";
 
 // Only the server supplies catalog spellings, never the editor or paste.
@@ -289,18 +290,26 @@ export default defineSchema({
     // enrollment by email resolves an existing account through by_email
     // with the same normalized form invitations and guest claims match on.
     email: v.optional(v.string()),
-    // Required: an account always has a name. The provider asks for one at
-    // sign-up, and upsertUser (model/users.ts) is the backend's own
-    // guarantee — a first sign-in without a usable name is refused, and a
-    // later sign-in without one keeps the stored name — so the name an
-    // entry's stamps copy (registrationNameStamp) is never cleared from
-    // under a roster or standings.
+    // The name other players see, required so the name an entry's stamps copy
+    // (registrationNameStamp) is never cleared from under a roster or
+    // standings. Derived from playerNames once the player has chosen them
+    // (listedName), which the apps require before filing the account. An
+    // account filed any other way has the provider's name until then: a first
+    // sign-in without a usable one is refused, and a later one keeps the
+    // stored name (model/users.ts upsertUser).
     name: v.string(),
+    // The player's own choices from account setup (CONTEXT.md "Player Name").
+    // Absent until setup is finished. The real name of a player listed
+    // by username reaches that player and the organizers of their events only.
+    playerNames: v.optional(playerNamesValidator),
+    // Lowercased playerNames.username, set with it. Unique per account.
+    usernameKey: v.optional(v.string()),
     avatarUrl: v.optional(v.string()),
     updatedAt: v.number(),
   })
     .index("by_tokenIdentifier", ["tokenIdentifier"])
     .index("by_publicCode", ["publicCode"])
+    .index("by_usernameKey", ["usernameKey"])
     .index("by_email", ["email"]),
 
   organizations: defineTable({
@@ -874,6 +883,7 @@ export default defineSchema({
     // (see registrationNameStamp in model/registrations.ts).
     playerName: v.optional(v.string()),
     organizerLabel: v.optional(v.string()),
+    accountRealName: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -1238,28 +1248,31 @@ export default defineSchema({
     // no email fallback) stamped at registration time and copied onto standings
     // rows, match players, and meeting seats, so roster, standings, and
     // pairings list queries never join through to the user document per
-    // row. Absent when the entry has no usable name yet — an account with no
-    // name, or an entry enrolled by email alone (CONTEXT.md "Awaiting
-    // Player Details"): player-facing readers show nothing for such a row,
-    // and play cannot start while one is in the field
-    // (model/registrations.ts registrationHasUsableName). Kept current by
-    // the sign-in re-stamp (syncRegistrationNameStamps in
-    // model/registrations.ts, which also documents both fields).
+    // row. Absent when the entry has no usable name yet — one enrolled by
+    // email alone (CONTEXT.md "Awaiting Player Details"): player-facing
+    // readers show nothing for such a row, and play cannot start while one
+    // is in the field (model/registrations.ts registrationHasUsableName).
+    // Kept current as the account signs in or saves its names
+    // (syncRegistrationNameStamps in model/registrations.ts).
+    // model/nameStamps.ts documents the fields.
     playerName: v.optional(v.string()),
     // Present (true) when an organizer supplied this entry's playerName for
-    // this event ("Add guest", "Continue as guest" — model/roster.ts). The
-    // name is the event's label for the entrant, not the account's: the
-    // sign-in re-stamp and the Claim leave such a row's stamps alone, and
-    // player-facing surfaces show this name rather than a linked account's
-    // profile (publicIdentityForRegistration).
+    // this event ("Add guest", "Continue as guest" in model/roster.ts, or a
+    // late entry with no email in model/lateEntry.ts). The name is the
+    // event's label for the entrant, not the account's: the sign-in re-stamp
+    // and the Claim keep the public name, and player-facing surfaces show
+    // this name rather than a linked account's profile
+    // (publicIdentityForRegistration).
     organizerNamed: v.optional(v.literal(true)),
-    // The organizer label: the same name, or the enrollment email for an
-    // entry enrolled by email that nobody has named yet (an account always
-    // has a name). The roster search indexes it and the organizer readers
+    // The organizer label: real name first, then a distinct listed name
+    // in parentheses, or the enrollment email for an entry
+    // enrolled by email that nobody has named yet (an account always has a
+    // name). The roster search indexes it and the organizer readers
     // label nameless rows with it. Organizer-only by construction: the
     // registration document is returned to its holder and to organizers
     // only, so this must never be copied onto a row other players read.
     organizerLabel: v.optional(v.string()),
+    accountRealName: v.optional(v.string()),
     // Denormalized from the player's decklist at submission time (see
     // submitDecklist, the shared writer) so the organizer roster
     // shows who has submitted — and which deck — without a per-row decklist

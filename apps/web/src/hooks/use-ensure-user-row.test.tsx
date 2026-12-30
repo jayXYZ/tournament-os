@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { ConvexError } from 'convex/values'
 import { getFunctionName } from 'convex/server'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { FunctionReference } from 'convex/server'
 import type { Root } from 'react-dom/client'
 
 // useConvexAuth drives the readiness the sign-in waits on; useQuery answers
@@ -72,7 +73,10 @@ async function settle(step: () => void) {
 
 async function renderWith(state: keyof typeof authStates, signal: Signal) {
   mocks.useConvexAuth.mockReturnValue(authStates[state])
-  mocks.useQuery.mockReturnValue(signal)
+  // Account setup is finished: @paper-pairings/core covers the wait for it.
+  mocks.useQuery.mockImplementation((query: FunctionReference<'query'>) =>
+    getFunctionName(query) === 'users:needsPlayerNames' ? false : signal,
+  )
   await settle(() => {
     root.render(
       <EnsureUserRowProvider>

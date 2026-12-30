@@ -4,7 +4,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { phasesInOrder, selectCurrentPhase } from "./phases";
 import { createSeededRandom, pairingSeed, seededShuffle } from "./random";
-import { MAX_TOURNAMENT_PLAYERS } from "./registrations";
+import { MAX_TOURNAMENT_PLAYERS, organizerPlayerName } from "./registrations";
 
 // Draft pods and seats (CONTEXT.md "Draft"). Seating is the draft's whole
 // competitive footprint: the pairing engine (model/pairing.ts) reads these
@@ -202,7 +202,8 @@ export async function draftReturnRefusal(
 
 // Why a phase's next round cannot be paired yet, or null. Players without a
 // seat can only turn up after a rewind: corrected results may let in someone
-// who never drafted, and so may a later draft they were seated in.
+// who never drafted, and so may a later draft they were seated in. Only
+// organizers see the reason, so it names players as their other views do.
 export function draftRefusal(
   tournament: Doc<"tournaments">,
   phase: Doc<"tournamentPhases">,
@@ -214,7 +215,7 @@ export function draftRefusal(
   if (unseated.length === 0) return null;
   const names = unseated
     .slice(0, 3)
-    .map(({ playerName }) => playerName ?? "Unnamed player");
+    .map((entry) => organizerPlayerName(entry) ?? "Unnamed player");
   if (unseated.length > 3) names.push(`${unseated.length - 3} more`);
   const last = names.pop()!;
   const who = names.length > 0 ? `${names.join(", ")} and ${last}` : last;

@@ -1,5 +1,5 @@
 import type { TournamentAccess } from "./tournaments";
-import { publicPlayerName } from "./publicResults";
+import { csvPlayerName } from "./publicResults";
 import type { RegistrationAnswers } from "../registrationValues";
 import { fileAnswers, requireIntake } from "./registrationFields";
 import { recordFact, renewCaptureEligibility } from "./outbox";
@@ -46,6 +46,7 @@ import {
   guestParticipantForEmail,
   isGuestParticipant,
   participantForUser,
+  refreshAccountNames,
   requireParticipant,
 } from "./participants";
 import { currentMatchForPlayer } from "./playerView";
@@ -484,6 +485,7 @@ export async function restoreEntry(
     throw userError("Entry changed. Review the cancellation before restoring.");
   await fileAnswers(ctx, tournament, registration._id, "staff", answers);
   const now = Date.now();
+  registration = await refreshAccountNames(ctx, registration, now);
   if (await queueBusy(ctx, tournament))
     throw userError("Wait for automatic promotion before restoring an entry.");
   const paidOrder = isPaidEvent(tournament)
@@ -612,6 +614,8 @@ export async function approveEntry(
     requireIntake(tournament, registration);
   }
   const now = Date.now();
+  if (approveEffect === "rejected")
+    registration = await refreshAccountNames(ctx, registration, now);
   // On a paid event, approval requests payment instead of seating: the entry
   // (re)enters "pending" — no seat, no participation status — alongside a
   // payable order, and the Checkout webhook confirms the seat when the
@@ -1368,7 +1372,8 @@ async function requireEnrollmentOpen(
 // mode, and the fee exemption rides on the row (schema entryFeeExempt) so a
 // later reinstatement or re-approval keeps the enrollment's payment
 // treatment whoever then holds the entry. Ordinary re-entry retains an existing
-// stamp. Late entry always applies the name staff reviewed for this event.
+// stamp. Late entry always applies the reviewed name: the account's own when
+// there is one, otherwise the name staff typed.
 export async function seatEnrolledEntry(
   ctx: MutationCtx,
   args: {
@@ -1390,8 +1395,12 @@ export async function seatEnrolledEntry(
     };
   },
 ): Promise<Id<"tournamentRegistrations">> {
-  const { tournament, actor, participant, existing, nameStamp } = args;
+  const { tournament, actor, participant, nameStamp } = args;
   const now = Date.now();
+  const existing =
+    args.existing && !args.late
+      ? await refreshAccountNames(ctx, args.existing, now)
+      : args.existing;
   const admission = {
     entryStatus: "confirmed" as const,
     participationStatus: "active" as const,
@@ -1402,7 +1411,9 @@ export async function seatEnrolledEntry(
     registrationId = existing._id;
     await setRegistrationState(ctx, existing._id, {
       ...admission,
-      ...(args.late ? { ...nameStamp, organizerNamed: true as const } : {}),
+      ...(args.late
+        ? { ...nameStamp, organizerNamed: args.organizerNamed }
+        : {}),
       tournamentStartDate: tournament.startDate,
       updatedAt: now,
     });
@@ -1749,10 +1760,10 @@ export async function exportRoster(
       "Export requires an open or closed registration-only event.",
     );
   const entries = await participantRegistrations(ctx, tournament._id);
-  const rows = entries.map(({ playerName }, index) => {
+  const rows = entries.map((entry, index) => {
     // Strip directional overrides and invisible separators, preserving
     // joiners used in names and emoji. Format-only cells have no name.
-    const display = publicPlayerName(playerName)
+    const display = csvPlayerName(entry)
       ?.replace(/[\p{Bidi_Control}\u00ad\u200b\u2060\ufeff]/gu, "")
       .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
       .trim();

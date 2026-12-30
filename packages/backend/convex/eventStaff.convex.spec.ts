@@ -986,6 +986,27 @@ test("email-shaped names are withheld from every visiting role and require organ
   ).rejects.toThrow("Ask an organizer");
 });
 
+test("visiting roles see a player's username and never the real name behind it", async () => {
+  const { t, visit, start } = await setup();
+  await t.withIdentity(playerIdentity(1)).mutation(api.users.savePlayerNames, {
+    username: "Nightfall",
+    firstName: "Jane",
+    lastName: "Doe",
+    listedAs: "username",
+  });
+  const helpers = [
+    await visit("judge", 10),
+    await visit("scorekeeper", 11),
+    await visit("coverage", 12),
+  ];
+  await start();
+  for (const { read } of helpers) {
+    const view = JSON.stringify(await read());
+    expect(view).toContain("Nightfall");
+    expect(view).not.toContain("Jane");
+  }
+});
+
 test("all visiting roles see only the released move and cannot set or change tables", async () => {
   const { owner, event, visit } = await setup();
   const helpers = [

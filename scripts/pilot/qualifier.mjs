@@ -190,6 +190,8 @@ await local(async (env) => {
     await expect(
       applicant.getByText("You're registered", { exact: true }),
     ).toBeVisible();
+    // The app files a new account only once setup is done.
+    await visitor.mutation(api.users.upsertMe, {});
     const desk = await open("Visitor", "/settings");
     await button(desk, "Create staff code").click();
     await manager.goto(base + "/settings");

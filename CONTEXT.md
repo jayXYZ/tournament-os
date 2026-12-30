@@ -326,6 +326,25 @@ tournaments. A Participant is linked to at most one user account; one without
 an account is a Guest.
 _Avoid_: player identity, competitor record
 
+**Player Name**:
+The username, first name and last name an account holder chooses at account
+setup, with the choice of which one lists them. Setup covers the web and
+native apps after a first sign-in until it is finished, and settings can
+change any of it later. The listed name is the account's name everywhere
+other players look: pairings, standings, rosters and the public profile.
+Private organizer views and CSV downloads show the current real name
+first, followed by a distinct listed name, as in “Jane Doe (Nightfall)”.
+For a claimed guest, the event's own name takes the place of the username.
+Journals keep the organizer label at the time of each action. Public
+results, player views, round printouts and visiting
+staff use only the listed name. Usernames are unique whatever their
+capitalization, and a changed one is free for anyone. The apps file a new
+account and run its first Claim when setup is saved, so the provider's name
+is never listed ahead of the player's choice. A change reaches the account's
+entries and current standings at once. Pairings already made keep the
+earlier name, and so does an entry an organizer named for its event.
+_Avoid_: display name (for the choice), handle, nickname
+
 **Organizer favorite**:
 A private star an organizer gives a Participant within one organization.
 It follows that Participant across tournaments there. A Claim that moves
@@ -394,8 +413,9 @@ seats themself)
 **Awaiting Player Details**:
 The state of an admitted entry that has no usable name yet — one enrolled
 by email that nobody has named. (An account always has a name: a first
-sign-in without one is refused, and a later sign-in without one keeps the
-stored name, so no account-held entry is ever in this state.) Ordinary pre-start email
+sign-in without one is refused until the player finishes account setup, and
+a later sign-in without one keeps the stored name, so no account-held entry
+is ever in this state.) Ordinary pre-start email
 Enrollment starts here, identically whether or not the address has an
 account, so enrolling is not a way to learn that it does — with one
 exception the organizer can already see: an account holding an entry in
@@ -418,14 +438,16 @@ _Avoid_: unverified, pending player (it is confirmed and seated), invited
 **Claim**:
 The automatic merge, when an account holder next uses the app (every
 authenticated sign-in or mutation — and opening the app signed in is one,
-since every app runs the sign-in as soon as the viewer is verified, and
+since every app runs the sign-in as soon as the viewer is verified and has
+finished account setup (see Player Name), and
 runs it again when a Guest appears under the viewer's email while the app
 stays open), of every Guest whose contact email matches the account's
 verified email into that account holder's Participant. Each moved entry takes the account's
 name, which is how an email-enrolled entry leaves Awaiting Player Details,
 except a live entry an organizer named for its event, which keeps that
-name. A Guest whose merge would collide — both identities registered in the
-same tournament — stays unclaimed, both entries explicit and intact. A
+name. A Late Entry's typed name is only a stand-in, so it gives way to the
+account's. A Guest whose merge would collide — both identities registered in
+the same tournament — stays unclaimed, both entries explicit and intact. A
 Guest whose history is too long to merge in one transaction is merged by a
 scheduled walk under the same rule. One exception is targeted: a player's
 own registration or checkout into an event where a Guest carrying their
@@ -635,8 +657,11 @@ stays closed. A draft event has no such window either, because its field is
 fixed when the first Draft is seated.
 
 The entrant takes a confirmed, active seat under Enrollment's capacity and
-fee rules. Email is optional for a later Claim. Staff supply the event name
-even with an email and confirm the losses with a reason. Check-in stays
+fee rules. Staff supply a name so the entrant can play at once, and confirm
+the losses with a reason. Email is optional. With one, the typed name stands
+in until the Claim, then the entry follows the account's Player Name. An
+account that already holds a cancelled entry here is listed by its own name
+from the start. Without an email the typed name is final. Check-in stays
 frozen. A missing decklist goes to staff review under the existing deadline.
 A dropped player returns through reinstatement.
 
@@ -762,8 +787,8 @@ unapproved rounds. A replacement needs its own approval in review mode.
 Names are the player-safe name stamps, never an email: a stamp shaped like
 an email address is withheld. Standings carry a player's current name,
 including when an earlier round becomes current again after a Rewind.
-When staff select an older round, they see its stored standings names
-until that round becomes current again.
+Older rounds retain the names recorded at the time for printouts.
+Private organizer views still identify accounts by their current real names.
 An event-local name stays with that entry. Otherwise the name keeps
 following the account after completion or cancellation. The event page’s
 matches keep the name as it stood when the round was paired.
@@ -776,9 +801,9 @@ keeps its approved places and scores. Only the latest completed round
 can be approved again. A later disqualification can therefore leave a
 player in an earlier approved file even after a newer release excludes
 them. Automatic exports and staff printouts always remove disqualified
-players and close the gaps. Each name comes from that round's stored stamp,
-with email-shaped names withheld and the printed event-local number
-appended. A phase export uses the last round of a completed phase.
+players and close the gaps. The private CSV lists real names first where
+available, with email-shaped names withheld and the printed event-local
+number appended. A phase export uses the last round of a completed phase.
 A final export requires completed play and released final standings.
 Rewind invalidates open export previews.
 

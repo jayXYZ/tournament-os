@@ -21,6 +21,7 @@ export default function SettingsStack() {
           headerShown: false,
         }}
       />
+      <Stack.Screen name="player-name" options={{ title: "Player name" }} />
       <Stack.Screen
         name="notifications"
         options={({ route }) => {
