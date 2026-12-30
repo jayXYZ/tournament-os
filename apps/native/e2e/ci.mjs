@@ -289,12 +289,13 @@ async function convexRun(env, functionName, timeout) {
 }
 
 async function metroRunning() {
+  // The catch covers the body too. A busy hosted Mac can send the headers and
+  // then take longer than the limit to finish.
   const status = await fetch(`${metroUrl}/status`, {
     signal: AbortSignal.timeout(5000),
-  }).then(
-    (response) => response.text(),
-    () => "",
-  );
+  })
+    .then((response) => response.text())
+    .catch(() => "");
   return status.includes("packager-status:running");
 }
 
@@ -330,14 +331,35 @@ async function warmBundle() {
     headers: { "expo-platform": "ios", accept: "application/expo+json" },
     signal: AbortSignal.timeout(METRO_START_MS),
   });
+  if (!manifest.ok) {
+    throw new Error(`The manifest request returned ${manifest.status}`);
+  }
   const { launchAsset } = await manifest.json();
   const bundle = await fetch(launchAsset.url, {
     signal: AbortSignal.timeout(BUNDLE_MS),
   });
   const size = (await bundle.arrayBuffer()).byteLength;
   if (!bundle.ok || size === 0) {
-    throw new Error("No bundle");
+    throw new Error(
+      `The bundle request returned ${bundle.status} with ${size} bytes`,
+    );
   }
+}
+
+// `fetch` keeps the reason for a dropped connection in `cause`. A timeout's
+// code is a number that reads like a duration, so only named codes are shown.
+function metroFailure(error, metro) {
+  const reason = [error, error.cause]
+    .filter(Boolean)
+    .map(
+      ({ name, code, message }) =>
+        `${name}: ${message}${typeof code === "string" ? ` (${code})` : ""}`,
+    )
+    .join("; ");
+  const state =
+    metro.signalCode ??
+    (metro.exitCode === null ? "still running" : `exit ${metro.exitCode}`);
+  return `${reason}\nMetro process: ${state}`;
 }
 
 async function suite() {
@@ -392,18 +414,24 @@ async function suite() {
       try {
         const deadline = Date.now() + METRO_START_MS;
         while (!(await metroRunning())) {
-          if (metro.exitCode !== null || Date.now() > deadline) {
+          if (
+            metro.exitCode !== null ||
+            metro.signalCode !== null ||
+            Date.now() > deadline
+          ) {
             throw new Error("Metro did not start");
           }
           await sleep(1000);
         }
         await warmBundle();
-      } catch {
+      } catch (error) {
+        // Let a Metro that just died report how.
+        await sleep(500);
         // Metro gets no credentials, and no link has been opened yet.
-        const tail = readFileSync(metroLog, "utf8")
-          .trim()
-          .split("\n")
-          .slice(-60);
+        const tail = [
+          ...readFileSync(metroLog, "utf8").trim().split("\n").slice(-60),
+          ...metroFailure(error, metro).split("\n"),
+        ];
         console.error(tail.map((line) => `| ${line}`).join("\n"));
         throw new PublicError("Metro could not serve the iOS bundle.");
       }
