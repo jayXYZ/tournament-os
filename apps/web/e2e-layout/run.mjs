@@ -40,7 +40,7 @@ const cases = {
   '/admin/conventions/LOCAL/events/new': 'The start and venue follow',
   '/admin/conventions/LOCAL/registrations': 'Badge registrations',
   '/admin/conventions/LOCAL/registrations?badges': 'pending review',
-  '/admin/tournaments/new': 'Rounds and playoffs',
+  '/admin/tournaments/new': '4 Swiss rounds',
   '/admin/tournaments/LOCAL': 'QR code',
   '/admin/tournaments/LOCAL/settings': 'Phase settings',
   '/admin/tournaments/LOCAL/settings?series': 'Keep running',
@@ -556,6 +556,39 @@ async function exerciseCreation(page) {
   await page.waitForURL('**/admin/tournaments/new')
   await page.getByLabel('Name', { exact: true }).fill('Weekend challenge')
   await page.getByLabel('Start date').fill('2027-05-10T11:00')
+  const choose = async (name) => {
+    await page.getByLabel('Structure', { exact: true }).click()
+    await page.getByRole('option', { name, exact: true }).click()
+  }
+  const capacity = page.getByLabel('Capacity')
+  const format = page.getByLabel('Format', { exact: true })
+  await choose('Draft')
+  assert.equal(await capacity.inputValue(), '8')
+  assert(await capacity.isDisabled())
+  assert.equal(await format.innerText(), 'Draft')
+  assert(await format.isDisabled())
+  await choose('Swiss only')
+  assert.equal(await capacity.inputValue(), '32')
+  assert.equal(await format.innerText(), 'Standard')
+  assert(await format.isEnabled())
+  // The structure carries over, and its shared fields keep their values.
+  await page.getByRole('tab', { name: 'Advanced' }).click()
+  const rounds = page.getByLabel('Total rounds')
+  assert.equal(await rounds.inputValue(), '4')
+  // Simple can't show an invalid phase setting, so switching goes to it.
+  const simple = page.getByRole('tab', { name: 'Simple' })
+  await rounds.fill('4.5')
+  for (const leave of [() => simple.click(), () => simple.press('Enter')]) {
+    await leave()
+    await page.waitForFunction(
+      (el) => document.activeElement === el,
+      await rounds.elementHandle(),
+    )
+  }
+  await rounds.fill('4')
+  // Tabbing back past the refused mode doesn't switch to it.
+  await simple.focus()
+  assert(await rounds.isVisible())
   await button('Add playoff').click()
   const cut = page.getByLabel('Players', { exact: true })
   assert.equal(await cut.inputValue(), '8')

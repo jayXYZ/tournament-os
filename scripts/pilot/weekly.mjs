@@ -44,7 +44,15 @@ async function createSources(page, owner, organizationId) {
   const dialog = page.getByRole("dialog");
   const form = page.locator("form");
   const link = (name) => page.getByRole("link", { name, exact: true });
+  // Copying must keep a dynamic phase unresolved, which no Swiss-only
+  // structure has.
+  const dynamicRounds = async () => {
+    await form.getByRole("tab", { name: "Advanced" }).click();
+    await form.getByLabel("Rounds", { exact: true }).click();
+    await page.getByRole("option", { name: "Dynamic rounds" }).click();
+  };
   await link("Create new tournament").click();
+  await dynamicRounds();
   await form.locator("#tournament-name").fill(spring.name);
   await form.locator("#tournament-venue").selectOption("new");
   await form.locator("#tournament-zone").selectOption(zone);
@@ -86,6 +94,7 @@ async function createSources(page, owner, organizationId) {
   } = await owner.query(api.conventions.lifecycle.listForOrganization, list);
   await page.goto("/admin/conventions/" + parent.publicCode + "/events");
   await link("Create event").click();
+  await dynamicRounds();
   await expect(form.locator("#tournament-venue")).toHaveValue(venue._id);
   await expect(form).toContainText("Times are in " + zone);
   await expect(form.locator("#tournament-start")).toHaveValue(

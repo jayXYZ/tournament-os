@@ -92,8 +92,10 @@ function input(id: string) {
   return document.querySelector<HTMLInputElement>('#tournament-' + id)!
 }
 function change(id: string, value: string) {
+  changeField(input(id), value)
+}
+function changeField(field: HTMLInputElement, value: string) {
   act(() => {
-    const field = input(id)
     Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
       'value',
@@ -124,6 +126,31 @@ async function render(parent?: Doc<'conventions'>) {
 async function open(parent?: Doc<'conventions'>) {
   await render(parent)
   change('name', 'Modern')
+}
+function press(label: string) {
+  const button = Array.from(container.querySelectorAll('button')).find(
+    (node) => node.textContent.trim() === label,
+  )!
+  // Radix tabs switch on mouse down, everything else on click.
+  act(() => {
+    button.dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true, button: 0 }),
+    )
+    button.click()
+  })
+}
+// Radix mirrors a Select in a form with a native one.
+function structures() {
+  return input('structure').parentElement!.querySelector('select')!
+}
+function pick(structure: string) {
+  act(() => {
+    structures().value = structure
+    structures().dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+function picked() {
+  return input('structure').textContent
 }
 async function submit() {
   await act(() =>
@@ -355,6 +382,7 @@ test('a typed start never picks up seconds from a later parent reschedule', asyn
 
 test('adds a seeded playoff in one action and submits the displayed cut', async () => {
   await open()
+  press('Advanced')
   change('start', '2027-05-10T10:00')
   const button = (label: string) =>
     Array.from(container.querySelectorAll('button')).find(
@@ -485,6 +513,7 @@ test('only an edited form asks before leaving, and never mid-submission', async 
   vi.stubGlobal('confirm', confirm)
   const guard = () => blocker.mock.lastCall![0]
   await render()
+  press('Advanced')
   expect(guard().disabled).toBe(true)
   act(() =>
     document
@@ -508,4 +537,288 @@ test('only an edited form asks before leaving, and never mid-submission', async 
     finish()
     await Promise.resolve()
   })
+})
+
+const swiss = { phaseType: 'swiss', bestOf: 3 }
+const topEight = { kind: 'top_X_players', playerCount: 8 }
+const playoff = {
+  phaseType: 'single_elimination',
+  phaseRoundMode: 'dynamic',
+  bestOf: 3,
+}
+test.each([
+  [
+    'Draft',
+    'draft',
+    { format: 'draft', playerCapacity: 8 },
+    [{ ...swiss, phaseRoundMode: 'dynamic' }],
+  ],
+  [
+    'Swiss only',
+    'swiss',
+    { format: 'standard', playerCapacity: 32 },
+    [{ ...swiss, phaseRoundMode: 'fixed', phaseTotalRounds: 4 }],
+  ],
+  [
+    'Swiss + Top 8',
+    'swiss_top_8',
+    { format: 'standard', playerCapacity: 32 },
+    [{ ...swiss, phaseRoundMode: 'dynamic', phaseCutoff: topEight }, playoff],
+  ],
+  [
+    '2-Day event',
+    'two_day',
+    { format: 'standard', playerCapacity: 512 },
+    [
+      {
+        ...swiss,
+        phaseRoundMode: 'fixed',
+        phaseTotalRounds: 9,
+        phaseCutoff: { kind: 'X_points_or_more', matchPoints: 18 },
+        powerPairFinalRound: false,
+      },
+      {
+        ...swiss,
+        phaseRoundMode: 'fixed',
+        phaseTotalRounds: 6,
+        phaseCutoff: topEight,
+      },
+      playoff,
+    ],
+  ],
+])('the %s structure creates its event', async (name, id, event, phases) => {
+  await open()
+  change('start', '2027-05-10T10:00')
+  expect(picked()).toBe('Swiss only')
+  pick(id)
+  expect(picked()).toBe(name)
+  await submit()
+  // Exact phases: power pairing is on unless the payload turns it off.
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      ...event,
+      phases: phases.map((phase, index) => ({
+        phaseOrder: index + 1,
+        ...phase,
+      })),
+    }),
+  )
+})
+
+function pickOption(id: string, value: string) {
+  const native = document
+    .getElementById(id)!
+    .parentElement!.querySelector('select')!
+  act(() => {
+    native.value = value
+    native.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+function pickFormat(format: string) {
+  pickOption('tournament-format', format)
+}
+
+test('Draft fixes the format and size, then gives back the organizer’s own', async () => {
+  await open()
+  pick('two_day')
+  expect(input('capacity').value).toBe('512')
+  change('capacity', '64')
+  pickFormat('modern')
+  pick('draft')
+  expect(input('capacity').value).toBe('8')
+  expect(input('capacity').disabled).toBe(true)
+  expect(input('format').textContent).toBe('draft')
+  expect(input('format').disabled).toBe(true)
+  pick('swiss_top_8')
+  expect(input('capacity').value).toBe('64')
+  expect(input('capacity').disabled).toBe(false)
+  expect(input('format').textContent).toBe('modern')
+  expect(input('format').disabled).toBe(false)
+
+  // The same after customizing Draft, or choosing its format, in Advanced.
+  pick('draft')
+  press('Advanced')
+  pickOption('phase-1-match-structure', '1')
+  press('Simple')
+  expect(picked()).toBe('Custom')
+  pick('swiss')
+  expect(input('capacity').value).toBe('64')
+  expect(input('format').textContent).toBe('modern')
+  press('Advanced')
+  pickFormat('draft')
+  press('Simple')
+  pick('swiss_top_8')
+  expect(input('format').textContent).toBe('modern')
+})
+
+test('a Draft can start on demand from Simple, and keeps that in Advanced', async () => {
+  await open()
+  pick('draft')
+  change('start', '2027-05-10T10:00')
+  act(() => input('on-demand').click())
+  expect(container.textContent).toContain('Players needed to start')
+  expect(input('capacity').disabled).toBe(true)
+  act(() => input('keep-running').click())
+  press('Advanced')
+  expect(input('day').value).toBe('2027-05-10')
+  press('Simple')
+  expect(picked()).toBe('Draft')
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      format: 'draft',
+      playerCapacity: 8,
+      onDemand: true,
+      repeats: false,
+    }),
+  )
+})
+
+test('a cleared capacity takes the next structure’s suggestion', async () => {
+  await open()
+  change('capacity', '64')
+  pick('draft')
+  pick('swiss')
+  expect(input('capacity').value).toBe('64')
+  change('capacity', '')
+  pick('two_day')
+  expect(input('capacity').value).toBe('512')
+})
+
+test('settings the format hides never make a structure Custom', async () => {
+  await open()
+  change('start', '2027-05-10T10:00')
+  const toggle = (id: string) => act(() => document.getElementById(id)!.click())
+  pick('swiss_top_8')
+  press('Advanced')
+  toggle('phase-1-player-meeting')
+  pickFormat('draft')
+  toggle('phase-2-draft')
+  pickFormat('modern')
+  // The meeting is in view again, and the decks setting isn't.
+  toggle('phase-1-player-meeting')
+  expect(document.getElementById('phase-2-draft')).toBeNull()
+  press('Simple')
+  expect(picked()).toBe('Swiss + Top 8')
+  await submit()
+  expect(create.mock.lastCall![0].phases[1]).not.toHaveProperty('keepDecks')
+})
+
+test('a drafting phase ignores the meeting it can’t show', async () => {
+  await open()
+  pick('draft')
+  press('Advanced')
+  pickFormat('modern')
+  act(() => document.getElementById('phase-1-player-meeting')!.click())
+  pickFormat('draft')
+  expect(document.getElementById('phase-1-player-meeting')).toBeNull()
+  press('Simple')
+  expect(picked()).toBe('Draft')
+})
+
+test('every format but draft offers power pairing', async () => {
+  await open()
+  change('start', '2027-05-10T10:00')
+  pick('draft')
+  expect(container.textContent).not.toContain('power paired')
+  pick('two_day')
+  pickFormat('sealed')
+  expect(picked()).toBe('2-Day event')
+  expect(container.textContent).toContain('last Swiss round is power paired')
+  press('Advanced')
+  const boxes = () => container.querySelectorAll('[id$="-power-pairing"]')
+  expect(boxes()).toHaveLength(2)
+  pickFormat('draft')
+  expect(boxes()).toHaveLength(0)
+  await submit()
+  for (const phase of create.mock.lastCall![0].phases)
+    expect(phase).not.toHaveProperty('powerPairFinalRound')
+})
+
+test('typing a custom draft’s capacity through 8 never locks the field', async () => {
+  await open()
+  pick('draft')
+  press('Advanced')
+  change('capacity', '16')
+  press('Simple')
+  expect(picked()).toBe('Custom')
+  change('capacity', '8')
+  expect(picked()).toBe('Draft')
+  expect(input('capacity').disabled).toBe(false)
+  change('capacity', '80')
+  expect(picked()).toBe('Custom')
+})
+
+test('an invalid phase setting keeps Advanced open until it is fixed', async () => {
+  await open()
+  press('Advanced')
+  const rounds = () =>
+    container.querySelector<HTMLInputElement>('#phase-1-total-rounds')
+  for (const value of ['4.5', '']) {
+    changeField(rounds()!, value)
+    press('Simple')
+    expect(rounds()?.value).toBe(value)
+  }
+  changeField(rounds()!, '5')
+  press('Simple')
+  expect(rounds()).toBeNull()
+  expect(picked()).toBe('Custom')
+
+  // The backend refuses a cut to more players than a tournament holds.
+  pick('swiss_top_8')
+  press('Advanced')
+  const cut = () =>
+    container.querySelector<HTMLInputElement>('#phase-1-cutoff-value')
+  changeField(cut()!, '2049')
+  press('Simple')
+  expect(cut()?.value).toBe('2049')
+})
+
+test('each mode tab controls a panel on the page', async () => {
+  await open()
+  const tabs = Array.from(container.querySelectorAll('[role=tab]'))
+  expect(tabs).toHaveLength(2)
+  for (const tab of tabs)
+    expect(
+      document.getElementById(tab.getAttribute('aria-controls')!),
+    ).not.toBeNull()
+})
+
+test('Advanced starts from the structure, and Simple keeps what it changed', async () => {
+  await open()
+  change('start', '2027-05-10T10:00')
+  pick('two_day')
+  press('Advanced')
+  expect(input('name').value).toBe('Modern')
+  const power = () =>
+    Array.from(
+      container.querySelectorAll('[id$="-power-pairing"]'),
+      (box) => box.getAttribute('aria-checked') === 'true',
+    )
+  expect(power()).toEqual([false, true])
+  // A round trip without edits is still the structure.
+  press('Simple')
+  expect(picked()).toBe('2-Day event')
+
+  press('Advanced')
+  act(() =>
+    container
+      .querySelector<HTMLButtonElement>('#phase-1-power-pairing')!
+      .click(),
+  )
+  act(() => input('test-event').click())
+  press('Simple')
+  expect(picked()).toBe('Custom')
+  expect(container.textContent).toContain('Uses your setup from Advanced')
+  expect(container.textContent).toContain(
+    'Also set in Advanced: mark as test event.',
+  )
+  await submit()
+  const [{ phases, isTestEvent }] = create.mock.lastCall!
+  expect(isTestEvent).toBe(true)
+  expect(phases).toHaveLength(3)
+  expect(phases[0]).not.toHaveProperty('powerPairFinalRound')
+  pick('swiss')
+  expect(picked()).toBe('Swiss only')
+  expect(container.textContent).not.toContain('Uses your setup from Advanced')
 })

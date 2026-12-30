@@ -50,6 +50,7 @@ export function PhaseSettingsCard({
                 ? phase.phaseCutoff.playerCount
                 : phase.phaseCutoff.matchPoints,
             ),
+      powerPairFinalRound: phase.powerPairFinalRound ?? true,
       playerMeeting: phase.playerMeeting ?? false,
       keepDecks: phase.keepDecks ?? false,
     })),
@@ -62,7 +63,10 @@ export function PhaseSettingsCard({
     event.preventDefault()
     await run(async () => {
       const existingPhaseIds = new Set(phases.map((phase) => phase._id))
-      const phasePayloads = toTournamentCreationPhasePayload(phaseForms)
+      const phasePayloads = toTournamentCreationPhasePayload(
+        phaseForms,
+        tournament.format,
+      )
       await updateTournamentPhases({
         tournamentId: tournament._id,
         phases: phasePayloads.map((phase, index) => {

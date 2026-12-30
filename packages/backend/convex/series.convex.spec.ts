@@ -171,6 +171,32 @@ describe("a series that keeps running", () => {
     expect(audit.map((row) => row.actorRole)).toEqual(["system", "system"]);
   });
 
+  test("the next session keeps power pairing off", async () => {
+    const { t, owner, event, tournamentId, join, sessions } = await setup();
+    await owner.mutation(lifecycle.updateTournamentPhases, {
+      ...event,
+      phases: [
+        {
+          phaseOrder: 1,
+          phaseType: "swiss",
+          phaseRoundMode: "dynamic",
+          powerPairFinalRound: false,
+        },
+      ],
+    });
+    await join(tournamentId, 1, 2);
+    const [, second] = await sessions();
+    const phases = await t.run((ctx) =>
+      ctx.db
+        .query("tournamentPhases")
+        .withIndex("by_tournamentId_and_phaseOrder", (q) =>
+          q.eq("tournamentId", second._id),
+        )
+        .take(5),
+    );
+    expect(phases.map((phase) => phase.powerPairFinalRound)).toEqual([false]);
+  });
+
   test("changing the open session changes the ones after it", async () => {
     const { owner, tournamentId, join, sessions } = await setup();
     await join(tournamentId, 1, 2);

@@ -105,6 +105,7 @@ export async function createTestTournament(
   await page.getByRole('link', { name: 'Create new tournament' }).click()
   await page.waitForURL('**/admin/tournaments/new')
   const form = page.locator('form')
+  await form.getByRole('tab', { name: 'Advanced' }).click()
   await form.getByRole('textbox', { name: 'Name' }).fill(options.name)
   await form.getByLabel('Start date').fill(tomorrowAtSixPm())
   await form.getByLabel('Capacity').fill(String(options.playerCount))
@@ -113,8 +114,6 @@ export async function createTestTournament(
     await form.getByLabel('Collect decklists').check()
     await expect(form.getByLabel('Enforce format legality')).toBeChecked()
   }
-  await form.getByRole('combobox').filter({ hasText: 'Dynamic rounds' }).click()
-  await page.getByRole('option', { name: 'Fixed rounds' }).click()
   await form.getByLabel('Total rounds').fill(String(options.roundCount))
   await form.getByRole('button', { name: 'Create', exact: true }).click()
   await page.waitForURL(/\/admin\/?$/)

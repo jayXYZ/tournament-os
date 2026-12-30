@@ -1507,7 +1507,8 @@ export default defineSchema({
     phaseCurrentRound: v.optional(v.id("tournamentRounds")),
     phaseCutoff: tournamentPhaseCutoffValidator,
     // When set, the final round power-pairs (orders brackets by tiebreakers)
-    // instead of random-within-bracket. Optional; readers default to true.
+    // instead of random-within-bracket. Optional; readers default to true and
+    // ignore it for draft events (shared powerPairsFinalRound).
     powerPairFinalRound: v.optional(v.boolean()),
     // When set, the organizer holds a seated player meeting (attendance,
     // announcements) before this phase's first round is paired. Optional;
