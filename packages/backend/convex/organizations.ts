@@ -139,7 +139,8 @@ export const listSuspended = query({
         await ctx.db.get("organizations", organizationId),
     );
     return organizations.flatMap((organization) =>
-      organization?.suspensionReason === undefined
+      organization?.status !== "active" ||
+      organization.suspensionReason === undefined
         ? []
         : [{ name: organization.name, reason: organization.suspensionReason }],
     );

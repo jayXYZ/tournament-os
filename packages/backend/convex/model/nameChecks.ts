@@ -85,7 +85,7 @@ const leetSpeak = resolveLeetSpeakTransformer();
 // punctuation, spacing, repeated letters, lookalike characters and digits
 // used as letters are all ignored.
 export function nameKey(name: string) {
-  return [...name.normalize("NFKD")]
+  return [...visibleText(name)]
     .map((character) => {
       const plain = confusables.transform(character.codePointAt(0)!);
       if (plain === undefined) return "";

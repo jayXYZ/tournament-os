@@ -272,7 +272,10 @@ export function describeDropConfirmation(
   if (currentMatch.kind === "pairings_pending") {
     return "This round already includes a match for you — dropping now concedes it, and your opponent takes the win. Dropping cannot be undone from here; the organizer can reinstate you.";
   }
-  return "Your current match has no result yet — dropping now concedes it, and your opponent takes the win. If you actually finished the match, report the real result first. Dropping cannot be undone from here; the organizer can reinstate you.";
+  const played = currentMatch.tournament.suspended
+    ? "Results cannot be reported while the event is suspended."
+    : "If you actually finished the match, report the real result first.";
+  return `Your current match has no result yet — dropping now concedes it, and your opponent takes the win. ${played} Dropping cannot be undone from here; the organizer can reinstate you.`;
 }
 
 // The compact status badge for a header or app bar. A drop outranks

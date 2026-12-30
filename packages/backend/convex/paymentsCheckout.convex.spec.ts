@@ -611,6 +611,33 @@ test("a checkout already opening when the organization is suspended never become
   ).toBe(false);
 });
 
+test("closing old orders spares a newer checkout when the reopened event is suspended", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  await insertPlayerUser(t, 1);
+  const closedAt = Date.now() - 1000;
+  await t
+    .withIdentity(playerIdentity(1))
+    .action(api.payments.checkout.createEntryCheckout, { tournamentId });
+  await t.mutation(internal.organizationReviews.suspend, {
+    organizationId,
+    reviewer: "Operator",
+    reason: "Impersonation",
+  });
+  await t.mutation(internal.organizationReviews.copySuspension, {
+    organizationId,
+    table: "tournaments",
+  });
+  await t.mutation(internal.payments.refunds.closeOpenOrdersSweep, {
+    tournamentId,
+    closedAt,
+  });
+  expect(await latestOrderFor(t, tournamentId, 1)).toMatchObject({
+    status: "awaiting_payment",
+  });
+});
+
 test("a payment that lands after suspension is refunded, and no new checkout starts", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);

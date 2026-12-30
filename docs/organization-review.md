@@ -86,7 +86,7 @@ Run `organizationReviews:suspend`. Every member sees the `reason`.
 ```
 
 - Members and visiting staff lose access to the organization and its events at
-  once. The Admin page shows them the reason.
+  once. The Admin page shows members the reason.
 - Its events leave public listings within seconds. Their pages, join codes and
   invite links stop working for everyone who has not entered.
 - Nobody can enter, buy a badge or start a checkout. A payment already under
@@ -104,10 +104,10 @@ decklists, and pairing alerts and reminders stop. To refund everyone, reinstate 
 organization and have an Owner cancel its events.
 
 `organizationReviews:reinstate` takes `organizationId` and `reviewer` and
-lifts all of this. An Owner or Admin must retry any blocked payout and resend any
-invitation email that was still waiting to go out. Both decisions
-are kept in the `organizationReviews` table. Suspending again replaces the
-reason.
+lifts all of this. An Owner or Admin must retry any blocked payout and resend
+any invitation email that was still waiting to go out. Alerts and reminders
+missed during the suspension are not sent later. Both decisions are kept in the
+`organizationReviews` table. Suspending again replaces the reason.
 
 ## Notification
 

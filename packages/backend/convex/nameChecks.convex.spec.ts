@@ -65,6 +65,7 @@ test("lookalike names share a key and different names do not", () => {
     "Wіzаrds of the Cоast", // Cyrillic і, а and о
     "Wizzards of the Coast",
     "Wízards-of-the-Coast",
+    "Wizards of the Coast™",
   ])
     expect(nameKey(lookalike)).toBe(key);
   expect(nameKey("Wizards of the Post")).not.toBe(key);
