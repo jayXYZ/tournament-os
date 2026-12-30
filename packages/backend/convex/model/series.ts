@@ -9,8 +9,9 @@ import { mintUniquePublicCode, parsePublicCode } from "./publicCodes";
 // A Series (CONTEXT.md "Series") is the parent of an event that runs more than
 // once. Each run is a Session: an ordinary tournament with its own players,
 // rounds, payments and code. The series holds only what they share, a code, an
-// invite link and whether it repeats. Its name and settings are the newest
-// session's, so changing the open session changes the ones after it.
+// invite link and whether it repeats. Its name and sharing are the newest
+// session's. The next on-demand session copies the newest too, so changing the
+// open one changes the ones after it. Scheduled ones keep their own settings.
 
 type Tournament = Doc<"tournaments">;
 

@@ -159,6 +159,29 @@ describe("a scheduled series", () => {
     ]);
   });
 
+  test("the progress bar's publish step publishes the whole timetable too", async () => {
+    const { owner, event, addTimes, sessions } = await setup();
+    await addTimes(noon, two);
+    const board = await owner.query(
+      api.tournaments.rounds.getPairingsBoard,
+      event,
+    );
+    await owner.mutation(api.tournaments.rounds.advance, {
+      ...event,
+      expectedTarget: board!.advanceTarget!,
+    });
+    expect(
+      (await sessions()).every((row) => row.lifecycle === "registration"),
+    ).toBe(true);
+  });
+
+  test("a finished event takes no place among those waiting", async () => {
+    const { addTimes, sessions, patch } = await setup({ publish: true });
+    await patch({ lifecycle: "completed" });
+    await addTimes(...Array.from({ length: 50 }, (_, i) => noon + i * HOUR));
+    expect(await sessions()).toHaveLength(51);
+  });
+
   test("times added to a published event open at once, in time order", async () => {
     const { t, owner, event, addTimes, sessions, patch } = await setup({
       publish: true,

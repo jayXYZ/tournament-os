@@ -27,11 +27,16 @@ import { venueInput, venueTimestamp } from '@/lib/venue-time'
 export function followingTime(times: Array<string>) {
   const [previous, last] = times.slice(-2)
   if (!previous || !last) return ''
-  const from = Temporal.PlainDateTime.from(previous)
-  const to = Temporal.PlainDateTime.from(last)
-  return Temporal.PlainDateTime.compare(from, to) < 0
-    ? to.add(from.until(to)).toString({ smallestUnit: 'minute' })
-    : ''
+  try {
+    const from = Temporal.PlainDateTime.from(previous)
+    const to = Temporal.PlainDateTime.from(last)
+    return Temporal.PlainDateTime.compare(from, to) < 0
+      ? to.add(from.until(to)).toString({ smallestUnit: 'minute' })
+      : ''
+  } catch {
+    // A year still being typed can be out of range.
+    return ''
+  }
 }
 
 export function AddTimesDialog({

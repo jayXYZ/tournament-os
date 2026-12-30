@@ -101,7 +101,13 @@ function JoinQrBody({ tournament: event }: { tournament: Doc<'tournaments'> }) {
   }
   // One start would be wrong for the rest.
   const start =
-    series && !tournament.onDemand && series.upcoming.length > 1
+    series &&
+    !tournament.onDemand &&
+    series.upcoming.filter(
+      ({ lifecycle, visibility }) =>
+        lifecycle === 'registration' &&
+        (visibility !== 'private' || tournament.visibility === 'private'),
+    ).length > 1
       ? 'Several start times'
       : formatTournamentStartLong(tournament)
   if (tournament.visibility === 'private') {

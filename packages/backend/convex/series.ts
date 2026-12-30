@@ -29,6 +29,7 @@ const upcomingSession = storedDoc("tournaments").pick(
   "name",
   "publicCode",
   "lifecycle",
+  "visibility",
   "startDate",
   "onDemand",
   "timeZone",

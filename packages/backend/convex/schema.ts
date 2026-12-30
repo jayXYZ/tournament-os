@@ -990,7 +990,7 @@ export default defineSchema({
     // too. Rewinding round one clears it: the organizer then runs the start.
     // Holds the one day it takes players and can start, in its time zone.
     onDemand: v.optional(onDemandDayValidator),
-    // Set once the event has been on demand, and kept if it takes a set start.
+    // Set once the event goes on demand or gets more start times, then kept.
     seriesId: v.optional(v.id("eventSeries")),
     ...eventVenue,
     playerCapacity: v.number(),

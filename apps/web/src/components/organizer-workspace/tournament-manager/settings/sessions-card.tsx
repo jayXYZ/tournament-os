@@ -28,11 +28,16 @@ export function SessionsCard({
 }) {
   const series = useEventSeries(tournament)
   const now = useClientClock()
-  if (series === undefined) return null
   const scheduled = !tournament.onDemand
+  // Adding the first times gives the event a series, which then loads. The
+  // dialog that added them stays mounted meanwhile.
+  if (series === undefined && !scheduled) return null
   // It ends with the day of the newest session, which the next one copies.
   const day = series?.newest.onDemand
-  const canRun = day !== undefined && now <= day.closesAt
+  // A scheduled session can still turn it off after that day, to add times.
+  const canRun =
+    day !== undefined &&
+    (now <= day.closesAt || (scheduled && !!series?.repeats))
   const canAdd =
     scheduled && tournament.lifecycle !== 'cancelled' && !series?.repeats
   if (!series && !canAdd) return null
@@ -41,7 +46,9 @@ export function SessionsCard({
       <SectionHeader
         title="Sessions"
         description={
-          !series ? (
+          series === undefined ? (
+            'Loading sessions.'
+          ) : series === null ? (
             'Run this event again at other times. Each session has its own players, rounds and payments, and lists show them as one event.'
           ) : series.newest.lifecycle === 'setup' ? (
             `Once published, every session of ${series.name} is listed on one page.`

@@ -188,6 +188,14 @@ async function copySession(
 // Few enough that the series' page and the organizer's settings list them all.
 const MAX_UPCOMING = 50;
 
+function waitsToStart(event: Doc<"tournaments">) {
+  return (
+    (event.lifecycle === "setup" || event.lifecycle === "registration") &&
+    event.pendingCleanup === undefined &&
+    !event.draftStarted
+  );
+}
+
 // The sessions of a series that have not started, soonest first.
 export async function upcomingSessions(
   ctx: QueryCtx,
@@ -206,9 +214,7 @@ export async function upcomingSessions(
   );
   return upcoming
     .flat()
-    .filter(
-      (event) => event.pendingCleanup === undefined && !event.draftStarted,
-    )
+    .filter(waitsToStart)
     .sort((a, b) => a.startDate - b.startDate);
 }
 
@@ -250,7 +256,9 @@ export async function addSessionTimes(
   if (source.entryFeeCents)
     await requireTournamentFee(ctx, source, source.entryFeeCents);
 
-  const upcoming = series ? await upcomingSessions(ctx, series._id) : [source];
+  const upcoming = series
+    ? await upcomingSessions(ctx, series._id)
+    : [source].filter(waitsToStart);
   if (!startDates.length) throw userError("Add a start time.");
   if (upcoming.length + startDates.length > MAX_UPCOMING)
     throw userError(
@@ -276,7 +284,7 @@ export async function addSessionTimes(
     await moveInviteToSeries(ctx, source._id, seriesId);
     await ctx.db.patch("tournaments", source._id, { seriesId, updatedAt: now });
   }
-  // Numbers follow the last one given out, so none is used twice.
+  // On from the highest number still waiting, and the last session added.
   const newest = await newestSession(ctx, seriesId);
   let number = Math.max(
     ...[source, ...upcoming, ...(newest ? [newest] : [])].map(
@@ -306,14 +314,15 @@ function shiftedDeadlines(
   startDate: number,
   now: number,
 ) {
-  const minute = 60_000;
-  const shift = Math.floor((startDate - source.startDate) / minute) * minute;
-  const { decklistDeadline, refundDeadline } = source;
+  const shift = startDate - source.startDate;
+  const { refundDeadline } = source;
+  // Decklist deadlines fall on a minute.
+  const decklistDeadline =
+    source.decklistDeadline &&
+    Math.floor((source.decklistDeadline + shift) / 60_000) * 60_000;
   return {
     decklistDeadline:
-      decklistDeadline !== undefined && decklistDeadline + shift > now
-        ? decklistDeadline + shift
-        : undefined,
+      decklistDeadline && decklistDeadline > now ? decklistDeadline : undefined,
     refundDeadline:
       refundDeadline === undefined ? undefined : refundDeadline + shift,
   };

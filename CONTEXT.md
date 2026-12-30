@@ -574,7 +574,8 @@ The draft has no entries, invitations, visiting staff, deadlines or phases.
 The QR form of a tournament's join URL, `/join/<code>`, which an organizer
 shows, downloads, or prints (conventions have no join route or QR code). A
 printed poster uses the configured site for the event and shows the selected venue
-and start in the tournament's IANA time zone. A public or unlisted event's QR code encodes its Public Code; a private
+and start in the tournament's IANA time zone, or “Several start times” while
+more than one session it opens is waiting to start. A public or unlisted event's QR code encodes its Public Code; a private
 event's encodes its Invite Link. A session of a Series uses the Series' code
 or Invite Link instead, following the newest session's settings, so one poster
 serves every session. An event gets one only while registration is open, for
@@ -878,8 +879,9 @@ one when it goes on demand and keeps it, even if it later takes a set start. A
 scheduled event gets one when its organizer adds start times.
 Each run is a **Session**: an ordinary tournament with its own players,
 rounds, payments and Public Code. The Series holds a Public Code, an Invite
-Link and whether it keeps running. Its name and settings are those of its
-newest session, so changing the open session changes the ones after it.
+Link and whether it keeps running. Its name and sharing are those of its newest
+session. One that keeps running copies that session's settings too, so changing
+the open session changes the ones after it.
 
 A Series' code always opens the page that lists its sessions: the viewer's
 own seats, those with room, then the rest. Scheduled sessions run soonest first
@@ -899,8 +901,8 @@ its own day touches; an organizer's, on the day its own ends.
 An organizer repeats a scheduled event by picking its other start times. Each
 time copies the settings of the session it was added from and takes the next
 number in the order added. Its deadlines keep their distance from its start, but a
-decklist deadline that would already be over is dropped. Two waiting sessions
-can't share a start, and up to 50 can wait at once. Publishing one scheduled
+decklist deadline that would already be over is dropped. A time can't be
+added if a waiting session already has it, or once 50 are waiting. Publishing one scheduled
 session publishes every one, and a time added to a published event opens for
 registration at once. Each starts by hand, takes payment at signup and keeps
 its own settings from then on. A Series that keeps running can't take start

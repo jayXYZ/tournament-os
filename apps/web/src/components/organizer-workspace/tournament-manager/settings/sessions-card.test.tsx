@@ -164,6 +164,28 @@ test('a scheduled event lists its other start times and offers more', async () =
   })
 })
 
+test('adding the first times keeps the card while its series loads', () => {
+  const { series } = state
+  renderScheduled()
+  const add = button('Add start times')
+  state.series = undefined as never
+  renderScheduled({ seriesId: 'series' })
+  expect(button('Add start times')).toBe(add)
+  state.series = series
+})
+
+test('a scheduled session can stop a series whose day is over', () => {
+  state.series = {
+    ...state.series,
+    repeats: true,
+    newest: { lifecycle: 'cancelled', onDemand: { opensAt: 1, closesAt: 2 } },
+    upcoming: [],
+  }
+  renderScheduled({ seriesId: 'series' })
+  expect(container.querySelector('#keep-running')).not.toBeNull()
+  expect(button('Add start times')).toBeUndefined()
+})
+
 test('an event without a series can be repeated until it is cancelled', () => {
   renderScheduled()
   expect(container.textContent).toContain('Run this event again')
@@ -176,6 +198,7 @@ test('a time follows on only when there is a gap to keep', () => {
   expect(followingTime(['2027-03-06T10:00'])).toBe('')
   expect(followingTime(['2027-03-06T10:00', ''])).toBe('')
   expect(followingTime(['2027-03-06T10:00', '2027-03-06T10:00'])).toBe('')
+  expect(followingTime(['2027-03-06T10:00', '20277-03-06T10:00'])).toBe('')
   expect(followingTime(['2027-03-06T22:00', '2027-03-07T00:30'])).toBe(
     '2027-03-07T03:00',
   )

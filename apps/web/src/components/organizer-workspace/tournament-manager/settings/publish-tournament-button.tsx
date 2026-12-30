@@ -33,7 +33,7 @@ export function PublishTournamentButton({
   return (
     <ConfirmActionDialog
       trigger={
-        <Button type="button" variant="outline">
+        <Button type="button" variant="outline" disabled={series === undefined}>
           <Globe data-icon="inline-start" />
           Publish
         </Button>

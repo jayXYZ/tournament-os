@@ -29,6 +29,7 @@ import {
 } from "./onDemand";
 import { recordFact, recordPairing } from "./outbox";
 import { requestNextSession, stopRepeatingDated } from "./series";
+import { unpublishedTimes } from "./seriesSessions";
 import { closeConductHistory } from "./conductRetention";
 import { phaseDrafts } from "@paper-pairings/shared/draft";
 import { internal } from "../_generated/api";
@@ -949,10 +950,21 @@ export async function closeRegistration(
   });
 }
 
+// Publishing one session of a scheduled series publishes them all.
 export async function publishTournament(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
 ): Promise<Id<"tournaments">> {
+  const others = await unpublishedTimes(ctx, tournament);
+  for (const session of [tournament, ...others])
+    await publishOne(ctx, { tournament: session, user });
+  return tournament._id;
+}
+
+async function publishOne(
+  ctx: MutationCtx,
+  { tournament, user }: ProgressionActor,
+) {
   requireSetupEditable(tournament);
   if (tournament.format !== "registration only")
     await requireCurrentPhase(ctx, tournament._id);
@@ -972,7 +984,6 @@ export async function publishTournament(
   });
   // Test players seeded into the draft can already fill the field.
   await requestOnDemandStart(ctx, { ...tournament, lifecycle: "registration" });
-  return tournament._id;
 }
 
 export async function startTournament(

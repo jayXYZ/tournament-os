@@ -90,7 +90,9 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
         reviewLabel: 'Publish and open registration',
         successLabel: 'Registration opened',
         hint: step.ready
-          ? 'Nobody can register until the event is published.'
+          ? tournament.seriesId && !tournament.onDemand
+            ? 'Publishes every start time of this event at once.'
+            : 'Nobody can register until the event is published.'
           : step.reason,
         body: 'setup',
       }
