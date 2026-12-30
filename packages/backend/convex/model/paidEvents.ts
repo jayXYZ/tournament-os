@@ -199,6 +199,7 @@ export async function releaseLapsedSeat(
     actorRole: "system",
     event: {
       type: "registration_cancelled",
+      voidedAttendance: registration.attendance?.kind,
       player: auditPlayerRef(registration),
     },
   });

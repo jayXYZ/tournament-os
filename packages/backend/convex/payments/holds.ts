@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 
-import { onDemandDay } from "@paper-pairings/shared/event-start";
+import { awaitsOnDemandStart } from "@paper-pairings/shared/event-start";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import {
@@ -16,7 +16,6 @@ import {
 } from "../model/paidEvents";
 import { ownerOrdersQuery } from "../model/paidEventOwner";
 import { patchOrder } from "../model/payments";
-import { admissionOpen } from "../model/registrations";
 import { getStripeGateway } from "../stripe/client";
 import { requireStripeSecretKey } from "../stripe/config";
 import { queueRefund } from "./refunds";
@@ -43,7 +42,7 @@ async function holdGoal(ctx: MutationCtx, order: Doc<"paymentOrders">) {
   if (order.status !== "authorized") return "release" as const;
   const ref = await paidEventForOrder(ctx, order);
   if (!ref || ref.event.lifecycle === "cancelled") return "release" as const;
-  return ref.kind === "tournament" && onDemandDay(ref.event)
+  return ref.kind === "tournament" && awaitsOnDemandStart(ref.event)
     ? null
     : ("capture" as const);
 }
@@ -189,9 +188,10 @@ async function recordCapture(
 }
 
 // Stripe no longer holds the card. That is expected for an order this app
-// released. An authorized one lapsed or was cancelled in Stripe: before play
-// the player loses the seat it paid for, and once play has begun they keep it
-// and the order reads failed for the organizer to follow up.
+// released. An authorized one lapsed or was cancelled in Stripe: while the
+// event waits the player loses the seat it paid for. Once it has started, even
+// if that was since undone, they keep the seat and the order reads failed for
+// the organizer to follow up.
 export async function recordRelease(
   ctx: MutationCtx,
   order: Doc<"paymentOrders">,
@@ -203,10 +203,10 @@ export async function recordRelease(
   }
   const entry = await registrationForOrder(ctx, order);
   const ref = await paidEventForOrder(ctx, order);
-  const open = !!ref && admissionOpen(ref.event);
+  const waiting = ref?.kind === "tournament" && awaitsOnDemandStart(ref.event);
   const cancelled = ref?.event.lifecycle === "cancelled";
   await patchOrder(ctx, order, {
-    status: open ? "expired" : cancelled ? "canceled" : "failed",
+    status: waiting ? "expired" : cancelled ? "canceled" : "failed",
     hold: "settled",
     updatedAt: now,
   });
@@ -216,11 +216,11 @@ export async function recordRelease(
     registration: entry.registration,
     actorRole: "system",
     event:
-      open || cancelled
+      waiting || cancelled
         ? { type: "hold_released" }
         : { type: "payment_failed" },
   });
-  if (open && ref.kind === "tournament" && entry.kind === "tournament")
+  if (waiting && entry.kind === "tournament")
     await releaseLapsedSeat(ctx, ref.event, entry.registration, order._id);
 }
 

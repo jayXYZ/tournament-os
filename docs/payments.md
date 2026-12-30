@@ -341,7 +341,8 @@ life of a hold. Conventions and events with a start time charge at Checkout.
 - **A hold that lapses.** Banks usually keep a hold for seven days, and
   registration opens only on the event's day, so this should be rare. Before
   play the order reads `expired` and the seat is freed. After the start the
-  order reads `failed` and the player keeps the seat. The roster shows
+  order reads `failed` and the player keeps the seat, even if the start has
+  since been undone. The roster shows
   **Failed**, and the organizer collects the entry or removes the player.
 - **A dispute that beats the capture's answer** is matched by PaymentIntent. It
   settles the hold, and the order reads `disputed`.

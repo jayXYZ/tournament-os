@@ -276,6 +276,22 @@ test("a draft event seats its pods when it fills, and undoing that hands it over
       startDate: today.closesAt + 1,
     }),
   ).rejects.toThrow("its start can't change");
+  // A copy still offers the day it ran on after its zone is corrected.
+  const copiedFrom = async () =>
+    (await owner.query(lifecycle.previewTournamentCopy, event)).start;
+  const day = await copiedFrom();
+  const { timeZone } = seated;
+  for (const zone of ["America/Chicago", timeZone]) {
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      timeZone: zone,
+    });
+    expect(await copiedFrom()).toBe(day);
+  }
+  expect(await read()).toMatchObject({
+    startDate: seated.startDate,
+    onDemand: today,
+  });
   vi.setSystemTime(today.closesAt + 1);
   await t.mutation(internal.tournaments.lifecycle.closeOnDemandDay, event);
   expect((await read()).lifecycle).toBe("registration");
@@ -427,7 +443,7 @@ test("an event switches between a date and on demand before play", async () => {
 });
 
 test("a refund deadline and an on-demand start exclude each other", async () => {
-  const { t, owner, event, tournamentId } = await setup({
+  const { t, owner, event, tournamentId, read } = await setup({
     startDate: Date.parse("2027-03-08T15:30Z"),
   });
   await rawSeed(t, "a fee requires a connected Stripe account", async (ctx) => {
@@ -440,13 +456,15 @@ test("a refund deadline and an on-demand start exclude each other", async () => 
     owner.mutation(lifecycle.updateTournamentSetup, {
       ...event,
       onDemand: true,
+      refundDeadline: Date.now(),
     }),
   ).rejects.toThrow("Remove the refund deadline");
+  // Removed for the organizer, who can't edit it once anyone has paid.
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
     onDemand: true,
-    refundDeadline: null,
   });
+  expect((await read()).refundDeadline).toBeUndefined();
   await expect(
     owner.mutation(lifecycle.updateTournamentSetup, {
       ...event,

@@ -433,8 +433,19 @@ test("a capture is retried until Stripe answers, and a payout waits for it", asy
 });
 
 test("a hold that lapses before play gives up its seat", async () => {
-  const { deliver, pay, order, read, settle } = await setup();
+  const { t, owner, event, deliver, pay, order, read, settle } = await setup();
   const { orderId, paymentIntent } = await pay(1);
+  await owner.mutation(registrations.setCheckInEnabled, {
+    ...event,
+    enabled: true,
+  });
+  await owner.mutation(registrations.setAttendance, {
+    ...event,
+    registrationId: (await order(orderId))
+      .registrationId as Id<"tournamentRegistrations">,
+    expectedRevision: 0,
+    decision: { kind: "checked_in" },
+  });
   stripe.intents[paymentIntent] = "released";
   await deliver("payment_intent.canceled", {
     id: paymentIntent,
@@ -447,6 +458,15 @@ test("a hold that lapses before play gives up its seat", async () => {
     entryStatus: "cancelled",
   });
   expect((await read()).confirmedRegistrationCount).toBe(0);
+  const journal = await t.run((ctx) =>
+    ctx.db.query("tournamentAuditEvents").take(50),
+  );
+  expect(
+    journal.find((row) => row.event.type === "registration_cancelled"),
+  ).toMatchObject({
+    actorRole: "system",
+    event: { voidedAttendance: "checked_in" },
+  });
 });
 
 test("a card that can't be charged at the start keeps its seat and reads failed", async () => {
@@ -538,6 +558,28 @@ test("undoing a seated draft keeps the charge, and leaving then refunds it", asy
   await settle();
   expect((await order(orderId)).status).toBe("refunded");
   expect((await read()).confirmedRegistrationCount).toBe(1);
+});
+
+test("a card that fails after the draft is undone keeps its seat too", async () => {
+  const { owner, event, pay, order, read, settle } = await setup({
+    draft: true,
+  });
+  const { orderId, paymentIntent } = await pay(1);
+  await pay(2);
+  stripe.outage = 2;
+  await settle();
+  const board = await owner.query(rounds.getPairingsBoard, event);
+  await owner.mutation(api.tournaments.draft.undoDraft, {
+    phaseId: board.phases[0].phase._id,
+    expectedRevision: board.tournament.progressionRevision ?? 0,
+  });
+  stripe.intents[paymentIntent] = "released";
+  await settle(60_000);
+  expect(await order(orderId)).toMatchObject({
+    status: "failed",
+    entryStatus: "confirmed",
+  });
+  expect((await read()).confirmedRegistrationCount).toBe(2);
 });
 
 test("a checkout keeps to the terms its player saw", async () => {

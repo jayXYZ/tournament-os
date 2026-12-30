@@ -40,13 +40,18 @@ export function onDemandStart(instant: number, timeZone: string) {
   return { onDemand, startDate: onDemand.closesAt };
 }
 
-// The same calendar day after the event moves to another time zone.
+// The same calendar day in another time zone.
+export function dayInZone(day: OnDemandDay, from: string, to: string) {
+  return dayOn(dateOf(day.opensAt, from), to);
+}
+
+// The start fields after a waiting event moves to another time zone.
 export function onDemandStartInZone(
   day: OnDemandDay,
   from: string,
   to: string,
 ) {
-  const onDemand = dayOn(dateOf(day.opensAt, from), to);
+  const onDemand = dayInZone(day, from, to);
   requireDayAhead(onDemand);
   return { onDemand, startDate: onDemand.closesAt };
 }

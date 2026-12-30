@@ -43,6 +43,7 @@ import {
 } from "../model/publication";
 import { decklistSettingsPatch } from "../model/decklists";
 import {
+  dayInZone,
   onDemandFieldComplete,
   onDemandStart,
   onDemandStartInZone,
@@ -459,6 +460,9 @@ export const updateTournamentSetup = mutation({
             { tournamentId: tournament._id },
           );
         patch.onDemand = onDemand;
+        // Nobody is charged before the start, so a deadline has nothing to
+        // limit. Players who paid under one only gain from losing it.
+        if (onDemand) patch.refundDeadline = undefined;
         if (!onDemand) await requestPromotion(ctx, tournament);
         if (onDemand && tournament.lifecycle === "registration")
           await scheduleOnDemandDay(ctx, tournament._id, onDemand);
@@ -488,6 +492,13 @@ export const updateTournamentSetup = mutation({
         }
       }
     }
+    // Once the draft is seated only a copy uses the day.
+    if (tournament.draftStarted && tournament.onDemand && patch.timeZone)
+      patch.onDemand = dayInZone(
+        tournament.onDemand,
+        tournament.timeZone,
+        patch.timeZone,
+      );
     if (args.playerCapacity !== undefined) {
       const playerCapacity = validCapacity(args.playerCapacity);
       if (playerCapacity < tournament.confirmedRegistrationCount) {

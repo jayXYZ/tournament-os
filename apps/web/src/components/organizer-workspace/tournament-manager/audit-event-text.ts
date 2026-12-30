@@ -109,7 +109,9 @@ export function describeAuditEvent(row: AuditEventRow): string {
     case 'registration_cancelled':
       return row.actorRole === 'organizer'
         ? `Cancelled ${displayPlayerName(event.player.playerName)}'s registration${invalidated}`
-        : `${displayPlayerName(event.player.playerName)} cancelled their registration${invalidated}`
+        : row.actorRole === 'system'
+          ? `${displayPlayerName(event.player.playerName)}'s registration was cancelled${invalidated}`
+          : `${displayPlayerName(event.player.playerName)} cancelled their registration${invalidated}`
     case 'registration_approved':
       // previousEntryStatus says which decision the approval was — see the
       // audit event validator.
@@ -207,7 +209,7 @@ export function describeAuditEvent(row: AuditEventRow): string {
     case 'payment_authorized':
       return `${displayPlayerName(event.player.playerName)}'s card is on hold for ${formatCents(event.totalCents)} until play starts`
     case 'hold_released':
-      return `Released the hold on ${displayPlayerName(event.player.playerName)}'s card without charging it`
+      return `Ended the hold on ${displayPlayerName(event.player.playerName)}'s card`
     case 'payment_completed':
       return `${displayPlayerName(event.player.playerName)}'s entry payment of ${formatCents(event.totalCents)} completed`
     case 'payment_failed':
