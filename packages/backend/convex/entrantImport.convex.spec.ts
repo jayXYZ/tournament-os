@@ -180,7 +180,7 @@ test("pre-start enrollment preserves privacy, names, fee exemption and check-in 
   await t.withIdentity(playerIdentity(3)).mutation(api.users.upsertMe, {});
   expect((await field()).map((p) => p.playerName)).toEqual([
     "Jo  Lee",
-    "Kelly, Ren",
+    "Player 3",
     "Player 4",
   ]);
   await expect(owner.mutation(rounds.startTournament, args)).rejects.toThrow(

@@ -123,9 +123,7 @@ export {
 // Rewrites the name stamps on every row an account holds after its name
 // changed (upsertUser, the only writer of users.name): its
 // tournament registrations and convention badges in every entry status,
-// through restampRegistrationRow. A registration an organizer named for its event
-// (organizerNamed) keeps that name: it labels the entrant in that event
-// whatever the account's profile says. Rows whose stamps already match are
+// through restampRegistrationRow. Rows whose stamps already match are
 // skipped, so an unchanged sign-in writes nothing. Live entries come first,
 // newest events before older ones. Past the bound, rejected and cancelled
 // rows keep a stale name until staff bring them back (refreshAccountNames).

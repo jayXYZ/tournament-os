@@ -323,6 +323,36 @@ test("signing in claims a guest whose history outgrew the inline claim", async (
   });
 });
 
+test("the scheduled claim walk replaces a name staff typed for a live entry", async () => {
+  vi.useFakeTimers();
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const weekly = await createOpenTournament(t, organizationId, "Weekly");
+  const current = await createOpenTournament(t, organizationId, "Current");
+  await seedLongGuestHistory(t, weekly, LONG_HISTORY);
+  const organizer = t.withIdentity(organizerIdentity);
+  const registrationId = await organizer.mutation(
+    api.tournaments.registrations.enrollPlayer,
+    { tournamentId: current, email: playerIdentity.email },
+  );
+  await organizer.mutation(api.tournaments.registrations.continueAsGuest, {
+    registrationId,
+    displayName: "Desk alias",
+  });
+  const entry = () =>
+    t.run((ctx) => ctx.db.get("tournamentRegistrations", registrationId));
+
+  // Too long to merge at sign-in, so the name stands until the walk runs.
+  await t.withIdentity(playerIdentity).mutation(api.users.upsertMe, {});
+  expect((await entry())?.playerName).toBe("Desk alias");
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await entry()).toMatchObject({
+    entryStatus: "confirmed",
+    playerName: "Gary",
+    organizerLabel: "Gary",
+  });
+});
+
 test("a collision anywhere in a long history leaves the guest fully unclaimed", async () => {
   vi.useFakeTimers();
   const t = createConvexTest();

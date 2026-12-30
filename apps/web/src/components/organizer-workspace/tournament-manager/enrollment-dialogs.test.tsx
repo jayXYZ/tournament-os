@@ -174,7 +174,7 @@ test('both enrollments are offered only while a seat can be taken', async () => 
   expect(triggerButton('Add guest').disabled).toBe(true)
 })
 
-test('Continue as guest names one registration for this event', async () => {
+test('Continue as guest names one registration and says how long the name lasts', async () => {
   const onOpenChange = vi.fn()
   await mount(
     <ContinueAsGuestDialog
@@ -187,6 +187,9 @@ test('Continue as guest names one registration for this event', async () => {
   // The organizer sees who they are naming, identified by the email.
   expect(document.body.textContent).toContain(
     'Continue jordan@example.com as a guest',
+  )
+  expect(document.body.textContent).toContain(
+    'Once the player claims the entry, it follows the name on their account.',
   )
   const inputs = dialogInputs()
   expect(inputs).toHaveLength(1)

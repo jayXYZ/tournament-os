@@ -1073,9 +1073,8 @@ claimed by one.
       `claimGuestEntryInTournament`), never a second seat, and a confirmed
       entry handed over that way is answered as the registration by both
       — the checkout reports `registered` and takes no payment. "Continue as guest" names an unresolved entry for one event
-      (`organizerNamed`, honored by the re-stamp and by the Claim on a live
-      entry; dropped for the account's name once an account holder's entry
-      is cancelled or re-entered), keeping its seat, history, fee treatment,
+      until the Claim replaces the name with the account's (since
+      2026-12-29), keeping its seat, history, fee treatment,
       and contact email. Starting
       the event and seating a player meeting refuse while any active entrant
       has no name; the organizer board lists them with the resolutions. An

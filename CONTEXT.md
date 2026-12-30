@@ -334,7 +334,6 @@ change any of it later. The listed name is the account's name everywhere
 other players look: pairings, standings, rosters and the public profile.
 Private organizer views and CSV downloads show the current real name
 first, followed by a distinct listed name, as in “Jane Doe (Nightfall)”.
-For a claimed guest, the event's own name takes the place of the username.
 Journals keep the organizer label at the time of each action. Public
 results, player views, round printouts and visiting
 staff use only the listed name. Usernames are unique whatever their
@@ -342,7 +341,8 @@ capitalization, and a changed one is free for anyone. The apps file a new
 account and run its first Claim when setup is saved, so the provider's name
 is never listed ahead of the player's choice. A change reaches the account's
 entries and current standings at once. Pairings already made keep the
-earlier name, and so does an entry an organizer named for its event.
+earlier name. An entry staff named follows this name once the player
+claims it.
 _Avoid_: display name (for the choice), handle, nickname
 
 **Organizer favorite**:
@@ -383,8 +383,8 @@ address; the account is consulted only to keep one registration per person
 per event. Enrollment never creates a login account. The fee exemption
 belongs to the entry: reinstating or re-approving it never bills it, even
 after a Claim, until the player re-enters on their own. The name an
-organizer types labels that event's entry only; it never renames a reused
-Guest in other events.
+organizer types labels that event's entry only, and only until a Claim; it
+never renames a reused Guest in other events.
 
 A convention has only the "Add guest" form: a name and one Ticket Type give
 a new Guest a confirmed Badge. The ticket must be on sale, with room in both
@@ -397,7 +397,7 @@ whether it was paid. The Guest is not entered in any Child Event. See
 **CSV import** batches Enrollment for one tournament or open
 Registration-only Event. Before play, a row with both a name and an email enrolls by
 email and immediately names the entry for this event through Continue as
-guest if it needs a name. A batch never checks
+guest if it needs a name. That name too lasts until the Claim. A batch never checks
 anyone in. During play, every imported row follows Late Entry, including
 its reviewed losses and reason. Import skips possible name collisions for
 individual review. A matching name alone never links identities. Optional
@@ -425,7 +425,9 @@ resolves when the player next uses the app signed in with that email (the
 Claim stamps the account's name onto the entry) or when an organizer names
 the entry for this event with "Continue as guest" —
 the same registration, seat, history, and fee treatment, the contact email
-kept for a later Claim, and no other event's entry renamed. It never
+kept for a later Claim, and no other event's entry renamed. That name
+stands in until the Claim, then the entry follows the account's Player
+Name. An entry nobody claims keeps it. It never
 resolves merely because an account exists or another event has a name for
 the person. Organizer views identify such an entry by its email; no
 player-facing surface ever shows the email as a name. Play preparation —
@@ -443,10 +445,11 @@ finished account setup (see Player Name), and
 runs it again when a Guest appears under the viewer's email while the app
 stays open), of every Guest whose contact email matches the account's
 verified email into that account holder's Participant. Each moved entry takes the account's
-name, which is how an email-enrolled entry leaves Awaiting Player Details,
-except a live entry an organizer named for its event, which keeps that
-name. A Late Entry's typed name is only a stand-in, so it gives way to the
-account's. A Guest whose merge would collide — both identities registered in
+name, whatever its status, which is how an email-enrolled entry leaves
+Awaiting Player Details. A name staff typed for it, through Continue as
+guest, a CSV import or a Late Entry, was only a stand-in and gives way,
+publicly and in private organizer views. Pairings already published and
+audit entries keep the name they recorded. A Guest whose merge would collide — both identities registered in
 the same tournament — stays unclaimed, both entries explicit and intact. A
 Guest whose history is too long to merge in one transaction is merged by a
 scheduled walk under the same rule. One exception is targeted: a player's
@@ -458,10 +461,8 @@ for the registration. This also holds if a separate sign-in already claimed
 that seat. Releasing it ends that guarantee. On an event page the player
 can already open, “Claim your seat” links an existing confirmed seat even
 when registration is full, closed or badge-gated. A Claim changes neither
-admission nor fee treatment. An organizer's name for an entry
-labels a Guest's entry: it ends when an account holder's entry is cancelled
-or re-entered by the player, and a cancelled entry handed to an account
-takes the account's name — organizers name guests, not account holders.
+admission nor fee treatment. Organizers name guests, not account
+holders: no entry an account holds carries a name staff typed.
 
 **Formal Ruling**:
 A staff decision to issue a warning or penalty during play. A warning has
@@ -789,9 +790,9 @@ an email address is withheld. Standings carry a player's current name,
 including when an earlier round becomes current again after a Rewind.
 Older rounds retain the names recorded at the time for printouts.
 Private organizer views still identify accounts by their current real names.
-An event-local name stays with that entry. Otherwise the name keeps
-following the account after completion or cancellation. The event page’s
-matches keep the name as it stood when the round was paired.
+A Guest's entry keeps the name staff typed until a Claim. An account's
+entry keeps following the account after completion or cancellation. The event
+page’s matches keep the name as it stood when the round was paired.
 _Avoid_: spectator view, live results
 
 **Standings CSV**:

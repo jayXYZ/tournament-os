@@ -79,7 +79,9 @@ Jordan Hill,,SYN-0081,yes
 
 - Import uses organizer [Enrollment](../CONTEXT.md). A name alone
   adds a guest. An email alone leaves a new entry awaiting player details.
-  Supplying both also names that entry for this event. A cancelled email
+  Supplying both also names that entry for this event until the player
+  claims it. The entry then follows the name on their account. A name
+  without an email is final. A cancelled email
   registration can be reused and keeps its existing pre-start name. Import
   creates no account or payment order and sends no invitation.
   Invite-only events accept organizer enrollment. If an automatic waitlist
@@ -101,7 +103,8 @@ Jordan Hill,,SYN-0081,yes
   pseudonymous data. They cannot establish
   ownership. The import does not save a copy of the file.
 - When check-in is enabled, review each new active seat before play. Resolve
-  missing names through a claim or **Continue as guest**.
+  missing names through a claim or **Continue as guest**. That name also
+  lasts until the player claims the entry.
 - Once round one is paired, import is available only while another round
   remains to pair in the first Swiss phase. Every entrant needs a name.
   With an email, that name lasts until the player claims the entry, which

@@ -1575,8 +1575,10 @@ test("required CSV answers stay private through Claim, explicit sharing, downloa
     }),
   ).toBe(2);
   const csv = () => owner.mutation(registrations.exportRoster, event);
-  const names = 'Row,Display name\r\n1,"Alias"\r\n2,"Name withheld"\r\n';
-  expect(await csv()).toBe(names);
+  const imported = 'Row,Display name\r\n1,"Alias"\r\n2,"Name withheld"\r\n';
+  expect(await csv()).toBe(imported);
+  // The Claim below replaces the imported name with the account's.
+  const names = imported.replace("Alias", "Player 1");
   expect(
     (await player.query(lifecycle.getPublicTournament, code))?.joinAccess
       .canClaim,

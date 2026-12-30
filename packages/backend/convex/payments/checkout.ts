@@ -280,12 +280,9 @@ export const beginEntryCheckout = internalMutation({
           ...(invitation && !registration.admissionRevision
             ? { admissionRevision: crypto.randomUUID() }
             : {}),
-          // Paying their own way back in, under their own name: an earlier
-          // enrollment's fee exemption does not carry over (schema
-          // entryFeeExempt), nor does a name an organizer gave the entry
-          // (schema organizerNamed) — the account's is stamped above.
+          // Paying their own way back in: an earlier enrollment's fee
+          // exemption does not carry over (schema entryFeeExempt).
           entryFeeExempt: undefined,
-          organizerNamed: undefined,
           tournamentStartDate: tournament.startDate,
           updatedAt: Date.now(),
         });

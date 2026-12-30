@@ -1140,7 +1140,7 @@ test("approved standings keep ranks private until release while CSV claims, name
       ]);
     }
     expect(JSON.stringify([preview, result])).not.toMatch(
-      /SYN-|publisherId|eligible"|staffFiled|staffFilingToken|answerId|intakeChecked|shared"|@example.test|Late alias|Hidden by alias/,
+      /SYN-|publisherId|eligible"|staffFiled|staffFilingToken|answerId|intakeChecked|shared"|@example.test|Late alias|Event alias/,
     );
     return result!;
   };
@@ -1163,16 +1163,24 @@ test("approved standings keep ranks private until release while CSV claims, name
   expect(
     await owner.query(privacy.shared, { registrationId: two.registrationId }),
   ).toBeNull();
-  await release(first, held.token);
+  // The Claim replaced the imported name staff had reviewed.
+  await expect(release(first, held.token)).rejects.toThrow("changed");
+  const claimed = (await preview(first))!;
+  expect(claimed.rows).toEqual(
+    held.rows.map((row) =>
+      row.name === "Event alias" ? { ...row, name: "Player 2" } : row,
+    ),
+  );
+  await release(first, claimed.token);
   const initialSheet = await download(first, 4);
   expect(await owner.query(privacy.shared, target)).toEqual(one.answers);
   const approved = (await standings())!;
-  expect(approved.rows).toEqual(held.rows);
+  expect(approved.rows).toEqual(claimed.rows);
   expect(
     (await other.query(entrant.getLatestStandings, event))?.rows.find(
       (r) => r.isMe,
     )?.name,
-  ).toBe("Event alias");
+  ).toBe("Player 2");
 
   // Importing two late rows must leave the published four-player table intact.
   const second = await owner.mutation(rounds.generateNextRound, event);
@@ -1199,8 +1207,8 @@ test("approved standings keep ranks private until release while CSV claims, name
   expect(frozen?.rows).toHaveLength(4);
   expect(frozen?.rows.some((r) => r.isMe)).toBe(false);
 
-  // Account names follow sign-in, a claimed late entry included. A name
-  // assigned for this event before play wins.
+  // Account names follow sign-in, whether staff named the claimed entry
+  // before play or during it.
   const beforeRename = (await preview(second))!;
   const renamed = t.withIdentity({
     ...playerIdentity(1),
@@ -1208,22 +1216,27 @@ test("approved standings keep ranks private until release while CSV claims, name
   });
   await renamed.mutation(api.users.upsertMe, {});
   await t
-    .withIdentity({ ...playerIdentity(2), name: "Hidden by alias" })
+    .withIdentity({ ...playerIdentity(2), name: "Second name" })
     .mutation(api.users.upsertMe, {});
   await expect(release(second, beforeRename.token)).rejects.toThrow("changed");
-  const expected = approved.rows.map((row) =>
-    row.name === "Player 1" ? { ...row, name: "Current name" } : row,
-  );
+  const current: Record<string, string> = {
+    "Player 1": "Current name",
+    "Player 2": "Second name",
+  };
+  const expected = approved.rows.map((row) => ({
+    ...row,
+    name: current[row.name!] ?? row.name,
+  }));
   expect((await standings())?.rows).toEqual(expected);
   const revised = (await preview(second))!;
   expect(revised.rows).toHaveLength(6);
   expect(revised.rows.map((row) => row.name).sort()).toEqual([
     "Current name",
-    "Event alias",
     "Lane",
     "Late account",
     "Morgan",
     "River",
+    "Second name",
   ]);
   await release(second, revised.token);
   const releasedSheet = await download(second, 6);
@@ -1257,7 +1270,7 @@ test("approved standings keep ranks private until release while CSV claims, name
   expect(earlier.rows).toEqual(
     historicalSheet.rows!.map((row) => ({
       ...row,
-      player: row.player.replace(/^Player 1 #/, "Current name #"),
+      player: row.player.replace(/^Player [12](?= #)/, (n) => current[n]),
     })),
   );
   expect(earlier.rows!.map((row) => row.player)).toContainEqual(
@@ -1350,7 +1363,7 @@ test("approved standings keep ranks private until release while CSV claims, name
     await t.run((ctx) => ctx.db.query("domainEvents").take(60)),
   ];
   expect(JSON.stringify(surfaces)).not.toMatch(
-    /SYN-|publisherId|eligible"|staffFiled|answerId|intakeChecked|@example.test|Late alias|Hidden by alias/,
+    /SYN-|publisherId|eligible"|staffFiled|answerId|intakeChecked|@example.test|Late alias/,
   );
   expect(await sheet(finalRound, "final")).toBeNull();
   const finalReview = (await preview(finalRound))!;

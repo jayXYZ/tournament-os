@@ -156,7 +156,13 @@ await local(async (env) => {
     const manager = await open("Owner", base + "/registrations");
     await importFile(manager, roster);
     const ace = env.actor("Ace");
-    await ace.mutation(api.users.upsertMe, {});
+    // The Claim lists the account's name, so give it the one in the file.
+    await ace.mutation(api.users.savePlayerNames, {
+      username: "ace",
+      firstName: "Zoë,",
+      lastName: '"Ace"',
+      listedAs: "realName",
+    });
     const checkFiling = async (client, name, publisherId) => {
       const { registration } = (await roster()).find(
         (r) => r.registration.playerName === name,

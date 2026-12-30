@@ -318,7 +318,8 @@ export function AddGuestDialog({
   )
 }
 
-// "Continue as guest": name an entry awaiting player details, for this event.
+// "Continue as guest": name an entry awaiting player details, for this event
+// and until the player claims it.
 // Controlled by the caller (a dropdown item or a list row opens it), since a
 // menu item unmounts on select.
 export function ContinueAsGuestDialog({
@@ -357,7 +358,7 @@ export function ContinueAsGuestDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={`Continue ${currentLabel} as a guest`}
-      description="Give this entry its name for this event. The seat, history, and fee treatment stay as they are, and the email stays on file so the player can still claim the entry by signing in later."
+      description="Give this entry a name to use until the player claims it by signing in with their email. The seat, history, and fee treatment stay as they are."
       input={
         <Field>
           <FieldLabel htmlFor="continue-as-guest-name">Name</FieldLabel>
@@ -375,7 +376,8 @@ export function ContinueAsGuestDialog({
             {registrationOnly
               ? 'Use a display name suitable for the roster download.'
               : 'Shown on pairings and standings for this event only.'}{' '}
-            If the player later signs in, the name stays for this event only.
+            Once the player claims the entry, it follows the name on their
+            account.
           </FieldDescription>
         </Field>
       }

@@ -104,9 +104,9 @@ Releasing standings never shares registration answers. Keep private values
 out of names and printed materials. With **After staff review** enabled, an
 import can change the staff standings while players still see the earlier
 approved field. A later Claim does not publish the new entrant's ranking.
-A change to an account name updates displayed standings unless the entry
-has its own event name. Check the latest preview again after an import
-or a rename. A rewind revokes the reopened round's approval. Review and
+A change to an account name updates displayed standings. So does a Claim,
+which replaces any name staff gave the entry. Check the latest preview
+again after an import, a Claim or a rename. A rewind revokes the reopened round's approval. Review and
 release its replacement separately.
 
 ## Data lifetime and limits
