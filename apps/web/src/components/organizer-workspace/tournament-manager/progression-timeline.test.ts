@@ -4,6 +4,7 @@ import {
   advanceAction,
   betweenRoundTarget,
   describeAdvanceTarget,
+  phaseOpening,
   phaseSlots,
 } from './progression-timeline'
 import type { AdvanceStep, PhaseBoard, Round } from './progression-timeline'
@@ -199,6 +200,8 @@ describe('activeRoundProgress', () => {
   test.each([
     { kind: 'generateNextRound', ready: true, reason: null },
     { kind: 'startPlayerMeeting', ready: true, reason: null, phaseId: topId },
+    { kind: 'startDraft', ready: true, reason: null, phaseId: topId },
+    { kind: 'startDeckBuilding', ready: true, reason: null, phaseId: topId },
     { kind: 'completeTournament', ready: true, reason: null },
     { kind: 'tournamentCompleted' },
     { kind: 'tournamentCancelled' },
@@ -445,6 +448,60 @@ describe('advanceAction', () => {
       expect(advanceAction(board({ kind }, phases), 'compact')).toEqual({
         kind,
       })
+    },
+  )
+})
+
+describe('phaseOpening', () => {
+  const opening = (
+    format: string,
+    fields: Partial<PhaseBoard['phase']> = {},
+  ) => {
+    const base = board({ kind: 'startTimer', ready: true, reason: null })
+    const target = phase({ startRoundNumber: 1, plannedRoundCount: 3 }).phase
+    return phaseOpening(
+      { ...base, tournament: { ...base.tournament, format } } as PairingsBoard,
+      { ...target, ...fields },
+    )
+  }
+  test.each([
+    ['standard', {}, null],
+    ['standard', { playerMeeting: true }, ['Meeting', 'pending']],
+    [
+      'standard',
+      { playerMeeting: true, playerMeetingStatus: 'superseded' },
+      ['Meeting', 'done'],
+    ],
+    ['draft', {}, ['Draft', 'pending']],
+    ['draft', { playerMeeting: true }, ['Draft', 'pending']],
+    ['draft', { draftStatus: 'building' }, ['Draft', 'live']],
+    ['draft', { draftStatus: 'completed' }, ['Draft', 'done']],
+    ['draft', { phaseOrder: 2, keepDecks: true }, null],
+  ] as const)('%s with %o opens with %o', (format, fields, expected) => {
+    const result = opening(format, fields)
+    expect(result && [result.label, result.state]).toEqual(expected)
+  })
+  test.each([
+    ['building', 'Ended'],
+    ['completed', 'Completed'],
+  ] as const)(
+    'a %s draft on a finished event reads %s',
+    (draftStatus, status) => {
+      const base = board({ kind: 'tournamentCompleted' })
+      const target = phase({ startRoundNumber: 1, plannedRoundCount: 3 }).phase
+      expect(
+        phaseOpening(
+          {
+            ...base,
+            tournament: {
+              ...base.tournament,
+              format: 'draft',
+              lifecycle: 'completed',
+            },
+          },
+          { ...target, draftStatus },
+        ),
+      ).toMatchObject({ state: 'done', status })
     },
   )
 })

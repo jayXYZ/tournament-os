@@ -42,6 +42,12 @@ const cases = {
   '/admin/tournaments/LOCAL/standings?review': 'Review standings',
   '/admin/tournaments/LOCAL/registrations?roster': 'Waitlist ticket 9',
   '/admin/tournaments/LOCAL/timer': 'Pause',
+  '/tournaments/LOCAL/play?draft=drafting': 'Pod 1 · Seat 3',
+  '/tournaments/LOCAL/play?draft=building': 'Deck building',
+  '/admin/tournaments/LOCAL?draft=drafting': 'Players are drafting',
+  '/admin/tournaments/LOCAL?draft=building': 'Players are building decks',
+  '/admin/tournaments/LOCAL/pairings?draft=drafting': 'Draft seats',
+  '/admin/tournaments/LOCAL/timer?draft=building': 'Deck building length',
   '/?guest': 'Sign in',
   '/admin?guest': 'Sign in to manage',
   '/tournaments/LOCAL?guest': 'Friday Night Championship',
@@ -174,7 +180,7 @@ function checkLayout([width, height, top, right, bottom, left]) {
     if (width >= 1280) check(group.top < row.bottom, 'unnecessary second row')
     if (width <= 390) check(group.top >= row.bottom, 'controls must wrap')
     const advance = controls.querySelector('button[data-phase]')
-    const timer = controls.querySelector('a[aria-label^="Round timer:"]')
+    const timer = controls.querySelector('a[aria-label*=" timer:"]')
     if (timer)
       check(
         timer.getBoundingClientRect().right <=
@@ -225,7 +231,11 @@ function checkLayout([width, height, top, right, bottom, left]) {
       }
   }
   const app = /\/(play|decklist)$/.test(location.pathname)
-  if (app) check(!!bar === !location.search, 'unexpected footer state')
+  if (app)
+    check(
+      !!bar === !/guest|closed/.test(location.search),
+      'unexpected footer state',
+    )
   if (bar) {
     const visible = location.pathname.endsWith('/decklist') || width < 1024
     check(!!bar.offsetHeight === visible, 'footer breakpoint')

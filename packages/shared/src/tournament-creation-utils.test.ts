@@ -34,6 +34,7 @@ test("createDefaultTournamentCreationPhase creates a dynamic Swiss phase", () =>
     phaseCutoffKind: "none",
     phaseCutoffValue: "8",
     playerMeeting: false,
+    keepDecks: false,
   });
 });
 
@@ -328,4 +329,21 @@ test("toTournamentCreationPhasePayload sends a single-elimination phase as dynam
       bestOf: 3,
     },
   ]);
+});
+
+test("toTournamentCreationPhasePayload sends keepDecks only for a later phase", () => {
+  const keep = { keepDecks: true };
+  const phases = [
+    { ...createDefaultTournamentCreationPhase("phase-1"), ...keep },
+    { ...createDefaultTournamentCreationPhase("phase-2"), ...keep },
+    {
+      ...createDefaultTournamentCreationPhase("phase-3"),
+      phaseType: "single_elimination" as const,
+      ...keep,
+    },
+  ];
+  assert.deepEqual(
+    toTournamentCreationPhasePayload(phases).map((phase) => phase.keepDecks),
+    [undefined, true, true],
+  );
 });

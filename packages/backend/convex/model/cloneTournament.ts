@@ -33,6 +33,7 @@ const policies = storedDoc("tournaments").pick(
   "decklistAudience",
   "decklistPublication",
   "roundDurationMs",
+  "buildDurationMs",
   "reminderMinutes",
   "entryFeeCents",
   "detailsMarkdown",
@@ -55,6 +56,7 @@ const phaseSettings = storedDoc("tournamentPhases").pick(
   "bestOf",
   "phaseCutoff",
   "playerMeeting",
+  "keepDecks",
   "phaseName",
   "powerPairFinalRound",
 );

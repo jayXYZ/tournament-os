@@ -11,9 +11,10 @@ import {
   selectCurrentPhase,
 } from "./phases";
 import { dropConcedesMatch, storedOutcomeForPlayer } from "./matchResults";
+import { listsOutdated, draftIsLive, draftSeatFor, podSeats } from "./draft";
 import { publicIdentityForRegistration } from "./participants";
 import { currentUserOrNull } from "./access";
-import { registrationForUser } from "./registrations";
+import { registrationForUser, rosterLifecycle } from "./registrations";
 import { listsReleased } from "./publication";
 import { decklistPlayer, publishedDecklist } from "./publicResults";
 import { isMatchFinished } from "./timer";
@@ -87,6 +88,24 @@ export const playerViewValidator = v.union(
       seatmateName: v.union(v.string(), v.null()),
     }),
   }),
+  player.extend({
+    kind: v.literal("draft"),
+    draft: v.object({
+      stage: v.union(v.literal("drafting"), v.literal("building")),
+      phaseName: v.string(),
+      podNumber: v.number(),
+      seatNumber: v.number(),
+      // The whole pod in seat order. Seats run clockwise.
+      seats: v.array(
+        v.object({
+          seatNumber: v.number(),
+          name: v.union(v.string(), v.null()),
+          // The player left the event. Their seat stays empty.
+          left: v.boolean(),
+        }),
+      ),
+    }),
+  }),
   inRound.extend({ kind: v.literal("between_rounds") }),
   inRound.extend({
     kind: v.literal("no_match"),
@@ -156,7 +175,7 @@ export async function currentMatchForPlayer(
     wouldConcede = false,
   ) {
     if (
-      tournament.lifecycle !== "in_progress" ||
+      rosterLifecycle(tournament) !== "in_progress" ||
       registration.entryStatus !== "confirmed" ||
       registration.participationStatus !== "active"
     )
@@ -240,6 +259,51 @@ export async function currentMatchForPlayer(
         },
       };
     }
+  }
+
+  // A live draft does the same until its first round is paired: where the
+  // player sits decides who they play. Someone without a seat missed the cut
+  // and stays on the last round, as does a player who has left.
+  const draftPhase =
+    (tournament.lifecycle === "registration" ||
+      tournament.lifecycle === "in_progress") &&
+    registration.entryStatus === "confirmed" &&
+    registration.participationStatus === "active"
+      ? phases.find(draftIsLive)
+      : undefined;
+  const mySeat =
+    draftPhase && (await draftSeatFor(ctx, draftPhase._id, registration._id));
+  if (draftPhase && mySeat) {
+    const seats = await podSeats(ctx, draftPhase._id, mySeat.podNumber);
+    return {
+      kind: "draft" as const,
+      ...base,
+      // The seat, not the phase: undoing the draft and seating it again keeps
+      // the phase, but the player reviewed a draft that no longer exists.
+      ...(await dropReview(mySeat._id)),
+      draft: {
+        stage: draftPhase.draftStatus === "building" ? "building" : "drafting",
+        phaseName: draftPhase.phaseName ?? `Phase ${draftPhase.phaseOrder}`,
+        podNumber: mySeat.podNumber,
+        seatNumber: mySeat.seatNumber,
+        seats: await Promise.all(
+          seats.map(async ({ registrationId, seatNumber }) => {
+            const seated = await ctx.db.get(
+              "tournamentRegistrations",
+              registrationId,
+            );
+            return {
+              seatNumber,
+              // The player-safe name only, never an enrollment email.
+              name: seated?.playerName ?? null,
+              left:
+                seated?.entryStatus !== "confirmed" ||
+                seated.participationStatus !== "active",
+            };
+          }),
+        ),
+      },
+    };
   }
 
   if (
@@ -430,6 +494,8 @@ async function matchDecklistLink(
     opponentId: Id<"tournamentRegistrations">;
   },
 ) {
+  if (listsOutdated(await phasesInOrder(ctx, tournament._id), phase))
+    return undefined;
   if (
     tournament.lifecycle !== "in_progress" ||
     tournament.pendingCleanup ||

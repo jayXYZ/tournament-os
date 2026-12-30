@@ -4,7 +4,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { normalizeEmail } from "../validators";
 import { userByTokenIdentifier } from "./users";
 import { eventConventionDetails } from "./conventions";
-import { registrationForUser } from "./registrations";
+import { registrationForUser, admissionOpen } from "./registrations";
 import { userError } from "./errors";
 import { recordFact } from "./outbox";
 import { mailMode, queueInvitation, recipient } from "./invitationMail";
@@ -35,9 +35,10 @@ export async function isCurrent(
   return (
     invitation.status === "pending" &&
     invitation.ownerId === tournament._id &&
-    tournament.lifecycle === "registration" &&
+    admissionOpen(tournament) &&
     !tournament.pendingCleanup &&
     invitation.lastStart === (await lastStart(ctx, tournament._id)) &&
+    invitation.draftsSeated === tournament.draftsSeated &&
     (await ctx.db.get("organizations", tournament.organizationId))?.status ===
       "active"
   );
@@ -182,8 +183,7 @@ async function issue(
   operation: "issue" | "resend" | "replace",
   names?: { listName?: string; inviteeName?: string },
 ) {
-  if (tournament.lifecycle !== "registration")
-    throw userError("Registration is closed.");
+  if (!admissionOpen(tournament)) throw userError("Registration is closed.");
   if (mailMode() === "off")
     throw userError(
       tournament.inviteOnly
@@ -204,6 +204,7 @@ async function issue(
     status: "pending" as const,
     reference: crypto.randomUUID(),
     lastStart: await lastStart(ctx, ownerId),
+    draftsSeated: tournament.draftsSeated,
   };
   const id = prior?._id ?? (await ctx.db.insert("personalInvitations", fields));
   const deliveryId = await queueInvitation(
@@ -251,7 +252,7 @@ export async function invitePlayer(
       "Already on the invitation list. Send or remove the saved invitation.",
     );
   if (options.draft) {
-    if (!listName || tournament.lifecycle !== "registration")
+    if (!listName || !admissionOpen(tournament))
       throw userError("Enter a list name during registration.");
     const row = {
       ownerId: tournamentId,

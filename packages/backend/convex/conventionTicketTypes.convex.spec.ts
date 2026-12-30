@@ -944,7 +944,7 @@ test("the badge gate requires the pass's admission window to cover the child eve
   // Once the player may not open the convention, the refusal keeps the
   // pass name out too: it can identify the convention.
   await t.run(async (ctx) => {
-    await ctx.db.patch(conventionId, { lifecycle: "setup" });
+    await ctx.db.patch("conventions", conventionId, { lifecycle: "setup" });
   });
   const hidden = await player.query(
     api.tournaments.lifecycle.getPublicTournament,

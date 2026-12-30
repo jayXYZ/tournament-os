@@ -5,6 +5,7 @@ import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
   cancelRegistrationAsPlayer,
+  organizerDrop,
   organizerIdentity,
   paymentReturnForPlayer,
   rawSeed,
@@ -266,6 +267,20 @@ async function countAuditEvents(
   ).length;
 }
 
+async function undoDraft(
+  organizer: Pick<TestConvex<typeof schema>, "query" | "mutation">,
+  tournamentId: Id<"tournaments">,
+) {
+  const { tournament, phases } = await organizer.query(
+    api.tournaments.rounds.getPairingsBoard,
+    { tournamentId },
+  );
+  return await organizer.mutation(api.tournaments.draft.undoDraft, {
+    phaseId: phases[0].phase._id,
+    expectedRevision: tournament.progressionRevision ?? 0,
+  });
+}
+
 async function drainScheduler(t: TestConvex<typeof schema>) {
   await t.finishAllScheduledFunctions(vi.runAllTimers);
 }
@@ -487,6 +502,102 @@ test("starting a paid tournament lapses open checkouts without touching paid sea
   expect((await registrationForOrder(t, paidTwo)).entryStatus).toBe(
     "confirmed",
   );
+});
+
+test("seating a paid draft lapses open checkouts before it can be undone, and a player who leaves is not refunded", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const asOwner = t.withIdentity(organizerIdentity);
+  await asOwner.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+    tournamentId,
+    format: "draft",
+  });
+  const paid = await payAsPlayer(t, tournamentId, 1);
+  await payAsPlayer(t, tournamentId, 2);
+  const openOrder = await beginCheckout(t, tournamentId, 3);
+  const phaseId = (
+    await asOwner.query(api.tournaments.lifecycle.getTournamentSetup, {
+      tournamentId,
+    })
+  ).phases[0]._id;
+
+  await asOwner.mutation(api.tournaments.draft.startDraft, { phaseId });
+  const undo = () => undoDraft(asOwner, tournamentId);
+  await expect(undo()).rejects.toThrow("still closing");
+  await drainScheduler(t);
+  expect((await orderById(t, openOrder._id)).status).toBe("canceled");
+
+  await expect(
+    cancelRegistrationAsPlayer(t.withIdentity(playerIdentity(1)), tournamentId),
+  ).rejects.toThrow("The draft has started");
+  await organizerDrop(asOwner, (await registrationForOrder(t, paid))._id);
+  await drainScheduler(t);
+  expect(gatewayState.refunds).toEqual([]);
+  expect((await orderById(t, paid)).status).toBe("paid");
+
+  await undo();
+  const fresh = await beginCheckout(t, tournamentId, 4);
+  await drainScheduler(t);
+  expect((await orderById(t, fresh._id)).status).toBe("awaiting_payment");
+});
+
+test("a sweep left over from an undone draft spares checkouts opened since", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const asOwner = t.withIdentity(organizerIdentity);
+  await asOwner.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+    tournamentId,
+    format: "draft",
+  });
+  await payAsPlayer(t, tournamentId, 1);
+  await payAsPlayer(t, tournamentId, 2);
+  await drainScheduler(t);
+  const phaseId = (
+    await asOwner.query(api.tournaments.lifecycle.getTournamentSetup, {
+      tournamentId,
+    })
+  ).phases[0]._id;
+
+  // Nothing was open to sweep, so the undo goes through before it runs.
+  await asOwner.mutation(api.tournaments.draft.startDraft, { phaseId });
+  await undoDraft(asOwner, tournamentId);
+  const fresh = await beginCheckout(t, tournamentId, 3);
+  await drainScheduler(t);
+
+  expect((await orderById(t, fresh._id)).status).toBe("awaiting_payment");
+  expect((await registrationForOrder(t, fresh._id)).entryStatus).toBe(
+    "pending",
+  );
+});
+
+test("rewinding before the start sweep runs still lapses the old checkout and spares a new one", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const asOwner = t.withIdentity(organizerIdentity);
+  await payAsPlayer(t, tournamentId, 1);
+  await payAsPlayer(t, tournamentId, 2);
+  const old = await beginCheckout(t, tournamentId, 3);
+  // The fake clock stands still. This moves it without running the sweep.
+  const pass = () => vi.setSystemTime(Date.now() + 1000);
+  pass();
+  await asOwner.mutation(api.tournaments.rounds.startTournament, {
+    tournamentId,
+  });
+  await asOwner.mutation(api.tournaments.rounds.rewindLatestRound, {
+    tournamentId,
+  });
+  pass();
+  const fresh = await beginCheckout(t, tournamentId, 4);
+  await drainScheduler(t);
+
+  expect((await orderById(t, old._id)).status).toBe("canceled");
+  expect((await registrationForOrder(t, old._id)).entryStatus).toBe(
+    "cancelled",
+  );
+  expect((await orderById(t, fresh._id)).status).toBe("awaiting_payment");
 });
 
 test("starting an approval-mode tournament lapses an approved-but-unpaid entry and leaves undecided applications in the queue", async () => {

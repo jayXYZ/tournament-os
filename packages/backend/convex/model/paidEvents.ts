@@ -14,6 +14,7 @@ import type { PaidEventRef } from "./payments";
 import {
   adjustConfirmedRegistrationCount,
   hasCapacityAvailable,
+  admissionOpen,
 } from "./registrations";
 import {
   adjustTicketTypeConfirmedCount,
@@ -83,7 +84,7 @@ export async function isEntrySeatable(
   entry: PaidEntryRef,
 ) {
   if (
-    owner.event.lifecycle !== "registration" ||
+    !admissionOpen(owner.event) ||
     (owner.kind === "tournament" &&
       entry.kind === "tournament" &&
       !intakeComplete(owner.event, entry.registration)) ||

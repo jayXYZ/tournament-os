@@ -200,6 +200,7 @@ type Scenario = {
   joinAccess?: Core.PlayerTournamentEvent['joinAccess']
   publication?: Core.PlayerTournamentEvent['publication']
   lifecycle?: Lifecycle
+  draftStarted?: true
   paid?: boolean
   approval?: boolean
   automaticWaitlist?: boolean
@@ -224,6 +225,7 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
     createdBy: 'user' as Id<'users'>,
     visibility: scenario.visibility ?? 'public',
     lifecycle: scenario.lifecycle ?? 'registration',
+    draftStarted: scenario.draftStarted,
     startDate: 0,
     timeZone: 'America/New_York',
     playerCapacity: capacity,
@@ -1209,6 +1211,11 @@ const rows: Array<[string, Scenario, Array<string>]> = [
     ['button: Register for this event', spots],
   ],
   ['registration closed', { lifecycle: 'in_progress' }, [closedNote]],
+  [
+    'a seated draft on a badge-gated event without a badge',
+    { draftStarted: true, ...noBadge },
+    [closedNote],
+  ],
   ['a completed event', { lifecycle: 'completed' }, [closedNote]],
   ['a cancelled event', { lifecycle: 'cancelled' }, [closedNote]],
   ['a full event', { spotsLeft: 0 }, ['button(disabled): Tournament is full']],

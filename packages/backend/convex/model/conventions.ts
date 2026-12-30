@@ -19,6 +19,7 @@ import {
   hasCapacityAvailable,
   registrationNameStamp,
   registrationForParticipant,
+  rosterLifecycle,
 } from "./registrations";
 import {
   adjustTicketTypeConfirmedCount,
@@ -699,7 +700,7 @@ async function activeEntry(
     return false;
   if (entry.entryStatus === "confirmed")
     return entry.participationStatus === "active";
-  if (tournament.lifecycle !== "registration") return false;
+  if (rosterLifecycle(tournament) !== "registration") return false;
   if (entry.entryStatus !== "pending")
     return entry.entryStatus === "waitlisted";
   // Starting retires automatic offers immediately. After a rewind the
@@ -733,7 +734,7 @@ async function scheduleWarning(
   // An open event can be joined for the first time or rejoined after
   // cancellation. Once play starts only an active seat can conflict.
   if (!mine || mine.entryStatus === "cancelled") {
-    if (target.lifecycle !== "registration") return;
+    if (rosterLifecycle(target) !== "registration") return;
   } else if (!(await activeEntry(ctx, mine, target))) return;
 
   // Start near the target for large accounts. Read BOTH sides: batch
@@ -786,8 +787,8 @@ async function scheduleWarning(
       )
         return;
       if (
-        target.lifecycle === "in_progress" &&
-        other.lifecycle === "in_progress"
+        rosterLifecycle(target) === "in_progress" &&
+        rosterLifecycle(other) === "in_progress"
       )
         return "both_live";
       if (other.startDate === target.startDate) return "same_start";
