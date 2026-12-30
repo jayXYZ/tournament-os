@@ -9,6 +9,7 @@ import {
   checkShell,
   checkWeb,
   graph,
+  lazyCode,
   measure,
   routes,
 } from "./budgets.mjs";
@@ -82,7 +83,7 @@ test("a tree-shaken build with no lazy routes fails even when tiny", (t) => {
   assert.throws(() => checkWeb(dir), /Expected lazy chunk src\/routes\/index/);
 });
 
-test("organizer pages include both layouts and route chunks must remain lazy", (t) => {
+function routeBuild(t) {
   const dir = fixture(t);
   mkdirSync(join(dir, ".vite"));
   const entry = {
@@ -107,16 +108,44 @@ test("organizer pages include both layouts and route chunks must remain lazy", (
   for (const { file } of Object.values(manifest))
     writeFileSync(join(dir, file), "x");
   for (const file of entry.assets) writeFileSync(join(dir, file), "x");
+  for (const [name, text] of lazyCode)
+    writeFileSync(join(dir, name + ".js"), text);
   const run = () => {
     writeFileSync(join(dir, ".vite/manifest.json"), JSON.stringify(manifest));
     return checkWeb(dir);
   };
+  return { dir, entry, manifest, layouts, run };
+}
+
+test("organizer pages include both layouts and route chunks must remain lazy", (t) => {
+  const { dir, entry, layouts, run } = routeBuild(t);
   assert.equal(run().length, routes.length);
   for (const name of layouts)
-    writeFileSync(join(dir, name + ".js"), Buffer.alloc(60000));
-  assert.throws(run, /pairings bytes 120001 > 112000/);
+    writeFileSync(join(dir, name + ".js"), "sidebar-wrapper".padEnd(240000));
+  assert.throws(run, /pairings bytes 480001 > 464000/);
   entry.imports = ["src/routes/index.tsx?tsr-split=component"];
   assert.throws(run, /Expected lazy chunk src\/routes\/index/);
+});
+
+test("organizer view code fails the check in any entry chunk, or when its marker text is gone", (t) => {
+  const { dir, entry, manifest, run } = routeBuild(t);
+  run();
+  // The route chunk stays lazy when a helper import pulls its view into the
+  // entry, so only the text shows where the code went.
+  manifest._shared = { file: "shared.js" };
+  entry.imports = ["_shared"];
+  for (const [name, text] of lazyCode) {
+    writeFileSync(join(dir, "shared.js"), text);
+    assert.throws(
+      run,
+      new RegExp(`${RegExp.escape(name)} code is in the entry`),
+    );
+    writeFileSync(join(dir, "shared.js"), "x");
+    run();
+    writeFileSync(join(dir, name + ".js"), "x");
+    assert.throws(run, new RegExp(`Missing "${RegExp.escape(text)}" in the`));
+    writeFileSync(join(dir, name + ".js"), text);
+  }
 });
 
 test("SSR requires a successful shell, its module preload and a UTF-8 byte budget", () => {

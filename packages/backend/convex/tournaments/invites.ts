@@ -79,7 +79,7 @@ export const resolveJoinCode = query({
     if (!invite) {
       return null;
     }
-    const tournament = await ctx.db.get(invite.tournamentId);
+    const tournament = await ctx.db.get("tournaments", invite.tournamentId);
     if (
       !tournament ||
       tournament.lifecycle === "setup" ||
@@ -106,7 +106,10 @@ export const regenerateInviteLink = mutation({
     const existing = await inviteForTournament(ctx, tournament._id);
     const now = Date.now();
     if (existing) {
-      await ctx.db.patch(existing._id, { code, updatedAt: now });
+      await ctx.db.patch("tournamentInvites", existing._id, {
+        code,
+        updatedAt: now,
+      });
     } else {
       await ctx.db.insert("tournamentInvites", {
         tournamentId: tournament._id,
@@ -154,7 +157,7 @@ export const disableInviteLink = mutation({
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     const existing = await inviteForTournament(ctx, tournament._id);
     if (existing) {
-      await ctx.db.delete(existing._id);
+      await ctx.db.delete("tournamentInvites", existing._id);
     }
     return tournament._id;
   },

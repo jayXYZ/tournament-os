@@ -87,7 +87,7 @@ export async function syncRegistrationStartDatesBatch(
     );
   }
   for (const registration of stale) {
-    await ctx.db.patch(registration._id, {
+    await ctx.db.patch("tournamentRegistrations", registration._id, {
       tournamentStartDate: startDate,
       updatedAt: now,
     });
@@ -150,7 +150,10 @@ export async function syncRegistrationNameStamps(
     .take(NAME_RESTAMP_BOUND);
   for (const badge of badges) {
     if (nameStampIsStale(badge, stamp)) {
-      await ctx.db.patch(badge._id, { ...stamp, updatedAt: now });
+      await ctx.db.patch("conventionRegistrations", badge._id, {
+        ...stamp,
+        updatedAt: now,
+      });
     }
   }
 }
@@ -173,7 +176,10 @@ export async function requireRegistration(
   ctx: QueryCtx,
   registrationId: Id<"tournamentRegistrations">,
 ) {
-  const registration = await ctx.db.get(registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    registrationId,
+  );
   if (!registration) {
     throw new Error("Registration not found");
   }
@@ -267,7 +273,10 @@ export async function organizerDropToken(
   concessionMatchId?: Id<"tournamentMatches">,
   refundOrderIds?: Id<"paymentOrders">[],
 ) {
-  const effect = registrationDropEffect(tournament.lifecycle, registration);
+  const effect = registrationDropEffect(
+    rosterLifecycle(tournament),
+    registration,
+  );
   if (!effect) return null;
   const bytes = new TextEncoder().encode(
     JSON.stringify([
@@ -279,6 +288,8 @@ export async function organizerDropToken(
       registration.playerName,
       registration.organizerLabel,
       registration.participationStatus,
+      // A draft seated since the review may have given the player a new seat.
+      tournament.draftsSeated,
       effect,
       effect === "cancel" ? tournament.entryFeeCents : null,
       effect === "cancel" ? registration.paymentStatus : null,
@@ -476,10 +487,8 @@ export function entryReviewActions(
   registration: Doc<"tournamentRegistrations">,
   busy = false,
 ) {
-  const approveEffect = registrationApproveEffect(
-    tournament.lifecycle,
-    registration,
-  );
+  const lifecycle = rosterLifecycle(tournament);
+  const approveEffect = registrationApproveEffect(lifecycle, registration);
   return {
     approveEffect:
       approveEffect !== null &&
@@ -488,11 +497,11 @@ export function entryReviewActions(
       !registration.waitlistTicket
         ? approveEffect
         : null,
-    rejectEffect: registrationRejectEffect(tournament.lifecycle, registration),
+    rejectEffect: registrationRejectEffect(lifecycle, registration),
     waitlistEffect:
       tournament.automaticWaitlist && (!busy || !registration.awaitingReview)
         ? null
-        : registrationWaitlistEffect(tournament.lifecycle, registration),
+        : registrationWaitlistEffect(lifecycle, registration),
   };
 }
 
@@ -705,6 +714,9 @@ export async function paginateRegistrationHistory(
     return await walk.paginate(paginationOpts);
   }
   return await walk
+    // Bounded by maximumRowsRead below, and one page may combine statuses
+    // that no single index range covers.
+    // eslint-disable-next-line @convex-dev/no-filter-in-query
     .filter((q) =>
       q.or(...payment.map((status) => q.eq(q.field("paymentStatus"), status))),
     )
@@ -790,7 +802,7 @@ export async function pendingReviewCount(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
 ): Promise<{ count: number; capped: boolean }> {
-  if (tournament.lifecycle !== "registration") {
+  if (!admissionOpen(tournament)) {
     return { count: 0, capped: false };
   }
   const rows = await ctx.db
@@ -922,6 +934,35 @@ export function hasCapacityAvailable(event: {
   return event.confirmedRegistrationCount < event.playerCapacity;
 }
 
+// Whether players can still join. The first draft closes the field while the
+// event is still in its "registration" lifecycle (CONTEXT.md "Draft"), and
+// its pods stay set until an organizer undoes it. Structural over tournaments
+// and conventions, which never draft.
+export function admissionOpen(event: {
+  lifecycle: Doc<"tournaments">["lifecycle"] | Doc<"conventions">["lifecycle"];
+  draftStarted?: true;
+}) {
+  return event.lifecycle === "registration" && !event.draftStarted;
+}
+
+// The lifecycle that roster decisions follow. Once the first draft is seated the
+// field is fixed and product is open, so leaving is a Drop that keeps the seat
+// and the entry, and nobody is admitted, exactly as in play. The tournament's
+// own lifecycle only moves when round one is paired.
+export function rosterLifecycle(
+  tournament: Pick<Doc<"tournaments">, "lifecycle" | "draftStarted">,
+): Doc<"tournaments">["lifecycle"] {
+  return tournament.lifecycle === "registration" && tournament.draftStarted
+    ? "in_progress"
+    : tournament.lifecycle;
+}
+
+export function requireNoDraft(tournament: Doc<"tournaments">, before: string) {
+  if (tournament.draftStarted) {
+    throw userError(`The draft has started. Undo it before ${before}.`);
+  }
+}
+
 export function requireCapacityAvailable(tournament: Doc<"tournaments">) {
   if (!hasCapacityAvailable(tournament)) {
     throw userError("Tournament is at capacity");
@@ -939,11 +980,17 @@ export async function adjustConfirmedRegistrationCount(
   if (delta === 0) {
     return;
   }
-  await ctx.db.patch(event._id, {
+  const patch = {
     confirmedRegistrationCount: Math.max(
       0,
       event.confirmedRegistrationCount + delta,
     ),
     updatedAt: now,
-  });
+  };
+  const tournamentId = ctx.db.normalizeId("tournaments", event._id);
+  if (tournamentId) {
+    await ctx.db.patch("tournaments", tournamentId, patch);
+  } else {
+    await ctx.db.patch("conventions", event._id as Id<"conventions">, patch);
+  }
 }

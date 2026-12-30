@@ -183,7 +183,10 @@ async function setup(
     },
     counts: async () => {
       const [convention, type] = await t.run((ctx) =>
-        Promise.all([ctx.db.get(conventionId), ctx.db.get(ticketTypeId)]),
+        Promise.all([
+          ctx.db.get("conventions", conventionId),
+          ctx.db.get("conventionTicketTypes", ticketTypeId),
+        ]),
       );
       return [convention!.confirmedRegistrationCount, type!.confirmedCount];
     },
@@ -396,7 +399,9 @@ test("only active members of the organization can review badges", async () => {
     .player(2)
     .query(api.organizations.getById, { organizationId: c.organizationId });
   await rawSeed(c.t, "Removed member", (ctx) =>
-    ctx.db.patch(membership._id, { status: "inactive" }),
+    ctx.db.patch("organizationMemberships", membership._id, {
+      status: "inactive",
+    }),
   );
   await refused(c.player(2));
   expect((await c.badge(1)).entryStatus).toBe("waitlisted");
@@ -435,9 +440,10 @@ test("a pending or waitlisted badge gives no entry to child events", async () =>
   const entry = await enter();
   // Rejecting the badge later never takes the event entry away.
   await c.decide(1, "rejectBadge");
-  expect((await c.t.run((ctx) => ctx.db.get(entry)))?.entryStatus).toBe(
-    "confirmed",
-  );
+  expect(
+    (await c.t.run((ctx) => ctx.db.get("tournamentRegistrations", entry)))
+      ?.entryStatus,
+  ).toBe("confirmed");
 });
 
 test("a private convention takes no first application, and an applicant keeps access", async () => {
@@ -448,7 +454,9 @@ test("a private convention takes no first application, and an applicant keeps ac
     conventionId: c.conventionId,
     visibility: "private",
   });
-  const { publicCode } = (await c.t.run((ctx) => ctx.db.get(c.conventionId)))!;
+  const { publicCode } = (await c.t.run((ctx) =>
+    ctx.db.get("conventions", c.conventionId),
+  ))!;
   const page = (n: number) =>
     c.player(n).query(lifecycle.getPublicConvention, { publicCode });
   await expect(c.apply(2)).rejects.toThrow("not open");

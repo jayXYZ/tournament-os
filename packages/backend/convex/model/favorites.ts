@@ -39,7 +39,10 @@ export async function setFavorite(
     favorite: boolean;
   },
 ) {
-  const registration = await ctx.db.get(args.registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    args.registrationId,
+  );
   // Both ids are stale-view guards only. Never take either side of the
   // relationship from a client, even when a guest still has the same seat.
   if (
@@ -61,7 +64,7 @@ export async function setFavorite(
       participantId,
     });
   } else if (!args.favorite && existing) {
-    await ctx.db.delete(existing._id);
+    await ctx.db.delete("organizerFavorites", existing._id);
   }
 }
 

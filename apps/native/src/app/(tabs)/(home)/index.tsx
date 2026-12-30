@@ -238,7 +238,9 @@ function TournamentList({ openScanner }: { openScanner: () => void }) {
           <Badge tone="outline" style={styles.cardStatus}>
             {item.tournament.lifecycle === "in_progress"
               ? "In progress"
-              : "Registration"}
+              : item.tournament.draftStarted
+                ? "Draft underway"
+                : "Registration"}
           </Badge>
         </Pressable>
       )}

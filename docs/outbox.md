@@ -33,7 +33,9 @@ minute suppresses the attempt.
 
 ## Rehearse without sending
 
-Use synthetic entries in an isolated test event. All functions below are
+The [local rehearsal](rehearsals.md#milestone-3-rehearsal) runs these steps
+on a disposable backend. To run them by hand, use synthetic entries in an
+isolated test event. All functions below are
 [internal](../packages/backend/convex/outbox.ts). The default is capture. A synthetic route takes precedence over a real installation for that registration’s pairing.
 
 1. Before release, call `configureCapture` for each chosen registration with
@@ -146,9 +148,10 @@ The controlled provider test simulates 250 ms per successful request with
 64 push leases. A full field of 2,048 takes eight seconds of virtual time
 and two full fields take 16 seconds. The separate queue test holds all
 email leases while a pairing is dispatched. Neither measures production
-scheduler, database or network latency. The [pilot rerun through #152](delivery-status.md#timed-capture-through-152)
-records measured handoffs and the command to repeat them on loopback.
-See also the [17 December baseline](delivery-status.md#timed-outbox-capture).
+scheduler, database or network latency. The [29 December capture](outbox-capture-2026-12-29.md)
+records measured handoffs on merged main and the command to repeat them
+on loopback. Earlier runs are the [pilot rerun through #152](delivery-status.md#timed-capture-through-152)
+and the [17 December baseline](delivery-status.md#timed-outbox-capture).
 Measure end to end before rollout.
 Physical iOS and Android permission prompts, revocation,
 background arrival, lock-screen privacy, cold-start/sign-in routing,

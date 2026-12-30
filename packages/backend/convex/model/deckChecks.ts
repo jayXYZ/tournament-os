@@ -11,7 +11,9 @@ import {
   projectedBoards,
   submittedDecklist,
 } from "./decklists";
+import { listsOutdated } from "./draft";
 import { UserError, userError } from "./errors";
+import { phasesInOrder } from "./phases";
 import {
   matchPlayers,
   requirePublishedCurrentRound,
@@ -32,6 +34,8 @@ export const expectedDeckCheck = deckCheckPairing.extend({
 
 export const deckCheckView = v.object({
   collecting: v.boolean(),
+  // Players have drafted again since lists were collected, so none is sent.
+  outdated: v.boolean(),
   players: v.array(
     v.object({
       registrationId: v.id("tournamentRegistrations"),
@@ -108,9 +112,9 @@ export async function getDeckCheck(
   ctx: QueryCtx,
   pairing: Infer<typeof deckCheckPairing>,
 ) {
-  const match = await ctx.db.get(pairing.matchId);
+  const match = await ctx.db.get("tournamentMatches", pairing.matchId);
   if (!match) return null;
-  const tournament = await ctx.db.get(match.tournamentId);
+  const tournament = await ctx.db.get("tournaments", match.tournamentId);
   if (
     !tournament ||
     tournament.pendingCleanup ||
@@ -123,6 +127,9 @@ export async function getDeckCheck(
     const round = await requirePublishedCurrentRound(ctx, tournament);
     const seats = await matchPlayers(ctx, match._id);
     const entries = await checkDeckPairing(ctx, match, round, seats, pairing);
+    const phases = await phasesInOrder(ctx, tournament._id);
+    const phase = phases.find(({ _id }) => _id === match.tournamentPhaseId);
+    const outdated = !!phase && listsOutdated(phases, phase);
     const players = await Promise.all(
       entries.map(async (entry, i) => {
         const list = await decklistForRegistration(ctx, entry._id);
@@ -140,18 +147,20 @@ export async function getDeckCheck(
           playerName: seats[i].playerName,
           revision: entry.decklistRevision ?? 0,
           exception: entry.decklistException,
-          list: list && {
-            ...projectedBoards(list),
-            corrected: list.corrected,
-            companion: list.companion,
-            companionInfo: list.companion
-              ? await companionInfo(ctx, list.companion)
-              : undefined,
-          },
+          list: outdated
+            ? null
+            : list && {
+                ...projectedBoards(list),
+                corrected: list.corrected,
+                companion: list.companion,
+                companionInfo: list.companion
+                  ? await companionInfo(ctx, list.companion)
+                  : undefined,
+              },
         };
       }),
     );
-    return { collecting: tournament.decklistRequired, players };
+    return { collecting: tournament.decklistRequired, outdated, players };
   } catch (error) {
     if (error instanceof UserError) return null;
     throw error;

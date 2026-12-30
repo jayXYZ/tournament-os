@@ -36,11 +36,15 @@ export async function configureCapture(
   response: Outcome,
   retryAfterMs?: number,
 ) {
-  const registration = await ctx.db.get(registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    registrationId,
+  );
   if (!registration) throw new Error("Missing registration");
   const ownerId = registration.tournamentId;
-  const userId = (await ctx.db.get(registration.participantId))?.userId;
-  const tournament = await ctx.db.get(ownerId);
+  const userId = (await ctx.db.get("participants", registration.participantId))
+    ?.userId;
+  const tournament = await ctx.db.get("tournaments", ownerId);
   if (!userId || !tournament || tournament.pendingCleanup)
     throw new Error("Capture requires an account and tournament");
   if (
@@ -57,7 +61,10 @@ export async function configureCapture(
     existing.userId === userId &&
     existing.participantId === registration.participantId
   ) {
-    await ctx.db.patch(existing._id, { response, retryAfterMs });
+    await ctx.db.patch("captureRoutes", existing._id, {
+      response,
+      retryAfterMs,
+    });
     return existing._id;
   }
   const route = {
@@ -72,7 +79,7 @@ export async function configureCapture(
     afterPublication: await latestVersion(ctx, ownerId),
   };
   if (existing) {
-    await ctx.db.replace(existing._id, route);
+    await ctx.db.replace("captureRoutes", existing._id, route);
     return existing._id;
   }
   return ctx.db.insert("captureRoutes", route);
@@ -105,7 +112,8 @@ async function enqueue(
   key?: string,
 ) {
   const registrationId = registration._id;
-  const userId = (await ctx.db.get(registration.participantId))?.userId;
+  const userId = (await ctx.db.get("participants", registration.participantId))
+    ?.userId;
   if (
     !userId ||
     registration.entryStatus !== "confirmed" ||
@@ -201,7 +209,7 @@ async function enqueue(
     if (existing.state === "sending") {
       // Preserve the active lease and its token. A definite refusal may use
       // the new deadline. Accepted and uncertain outcomes still stop here.
-      await ctx.db.patch(existing._id, {
+      await ctx.db.patch("deliveries", existing._id, {
         eventId: event._id,
         schedule: key,
         expiresAt: values.expiresAt,
@@ -211,7 +219,7 @@ async function enqueue(
     if (existing.state === "leased") {
       const row = await currentAttempt(ctx, existing);
       if (row)
-        await ctx.db.patch(row._id, {
+        await ctx.db.patch("deliveryAttempts", row._id, {
           outcome: "abandoned",
           finishedAt: Date.now(),
         });
@@ -222,7 +230,7 @@ async function enqueue(
       existing.dueAt && existing.state === "ready" ? existing.dueAt : 0,
     );
     if (dueAt >= values.expiresAt) return;
-    await ctx.db.patch(existing._id, { ...values, dueAt });
+    await ctx.db.patch("deliveries", existing._id, { ...values, dueAt });
     if (dueAt > Date.now()) {
       await ctx.scheduler.runAt(dueAt, internal.outbox.pump, {
         channel: "push",
@@ -245,14 +253,14 @@ export async function checkDeadline(
   matchId: Id<"tournamentMatches">,
   expected?: string,
 ) {
-  const match = await ctx.db.get(matchId);
+  const match = await ctx.db.get("tournamentMatches", matchId);
   if (!match) return;
-  const tournament = await ctx.db.get(match.tournamentId);
+  const tournament = await ctx.db.get("tournaments", match.tournamentId);
   if (!tournament) return;
   const plan = schedule(tournament, match);
   if (!plan || (expected && expected !== plan.key)) return;
   const roundId = match.tournamentRoundId;
-  const round = await ctx.db.get(roundId);
+  const round = await ctx.db.get("tournamentRounds", roundId);
   if (
     !round ||
     round.alertsRetired ||
@@ -288,7 +296,7 @@ export async function checkDeadline(
     schedule: plan.key,
   });
   if (rehearsal) return;
-  const event = await ctx.db.get(eventId);
+  const event = await ctx.db.get("domainEvents", eventId);
   if (!event) return;
   const players = await matchPlayers(ctx, matchId);
   if (
@@ -301,7 +309,7 @@ export async function checkDeadline(
   let queued = false;
   const recipients = [...(match.inAppReminders ?? [])];
   for (const seat of players) {
-    const reg = await ctx.db.get(seat.playerId);
+    const reg = await ctx.db.get("tournamentRegistrations", seat.playerId);
     if (
       !reg ||
       reg.entryStatus !== "confirmed" ||
@@ -309,7 +317,7 @@ export async function checkDeadline(
       reg.lateEntry?.roundIds.includes(roundId)
     )
       continue;
-    const user = (await ctx.db.get(reg.participantId))?.userId;
+    const user = (await ctx.db.get("participants", reg.participantId))?.userId;
     if (!user) continue;
     const { effective, settings } = await choices(ctx, user, tournament._id);
     if (
@@ -334,19 +342,19 @@ export async function checkDeadline(
     }
   }
   if (recipients.length !== (match.inAppReminders?.length ?? 0))
-    await ctx.db.patch(matchId, {
+    await ctx.db.patch("tournamentMatches", matchId, {
       inAppReminders: recipients,
     });
   return queued;
 }
 
 export async function fanOutPage(ctx: MutationCtx, id: Id<"outboxConsumers">) {
-  const job = await ctx.db.get(id);
+  const job = await ctx.db.get("outboxConsumers", id);
   if (!job || job.dueAt === undefined || job.dueAt > Date.now()) return;
-  const event = await ctx.db.get(job.eventId);
-  const tournament = await ctx.db.get(job.ownerId);
+  const event = await ctx.db.get("domainEvents", job.eventId);
+  const tournament = await ctx.db.get("tournaments", job.ownerId);
   const roundId = event && "roundId" in event.fact && event.fact.roundId;
-  const round = roundId && (await ctx.db.get(roundId));
+  const round = roundId && (await ctx.db.get("tournamentRounds", roundId));
   if (
     !event ||
     !tournament ||
@@ -358,7 +366,7 @@ export async function fanOutPage(ctx: MutationCtx, id: Id<"outboxConsumers">) {
     (job.consumer === "result_deadline" &&
       tournament.reminderClock !== event._id)
   ) {
-    await ctx.db.patch(id, { dueAt: undefined });
+    await ctx.db.patch("outboxConsumers", id, { dueAt: undefined });
     return;
   }
   const options = { cursor: job.cursor, numItems: pageSize };
@@ -394,7 +402,7 @@ export async function fanOutPage(ctx: MutationCtx, id: Id<"outboxConsumers">) {
         continue;
       }
       for (const seat of await matchPlayers(ctx, match._id)) {
-        const reg = await ctx.db.get(seat.playerId);
+        const reg = await ctx.db.get("tournamentRegistrations", seat.playerId);
         if (
           reg &&
           (await enqueue(
@@ -411,7 +419,7 @@ export async function fanOutPage(ctx: MutationCtx, id: Id<"outboxConsumers">) {
       }
     }
   }
-  await ctx.db.patch(id, {
+  await ctx.db.patch("outboxConsumers", id, {
     cursor: page.continueCursor,
     dueAt: page.isDone ? undefined : Date.now(),
   });
@@ -469,12 +477,12 @@ async function pumpChannel(ctx: MutationCtx, channel: Delivery["channel"]) {
       // A lost worker before handoff is safe to replace. After the boundary
       // we cannot tell whether the provider already accepted the request.
       const uncertain = state === "sending";
-      await ctx.db.patch(attempt._id, {
+      await ctx.db.patch("deliveryAttempts", attempt._id, {
         finishedAt: now,
         outcome: uncertain ? "uncertain" : "abandoned",
         retryAt: uncertain ? undefined : now,
       });
-      await ctx.db.patch(d._id, {
+      await ctx.db.patch("deliveries", d._id, {
         state: uncertain ? "parked" : "ready",
         dueAt: uncertain ? undefined : now,
       });
@@ -492,17 +500,20 @@ async function pumpChannel(ctx: MutationCtx, channel: Delivery["channel"]) {
   for (const d of due) {
     if (now >= d.expiresAt) {
       skipped = true;
-      await ctx.db.patch(d._id, {
+      await ctx.db.patch("deliveries", d._id, {
         state: "suppressed",
         suppression: "expired",
         dueAt: undefined,
       });
       continue;
     }
-    const owner = await ctx.db.get(d.ownerId);
+    const tournamentId = ctx.db.normalizeId("tournaments", d.ownerId);
+    const owner = tournamentId
+      ? await ctx.db.get("tournaments", tournamentId)
+      : await ctx.db.get("organizations", d.ownerId as Id<"organizations">);
     if (!owner || ("pendingCleanup" in owner && owner.pendingCleanup)) {
       skipped = true;
-      await ctx.db.patch(d._id, {
+      await ctx.db.patch("deliveries", d._id, {
         state: "suppressed",
         suppression: "access",
         dueAt: undefined,
@@ -510,7 +521,7 @@ async function pumpChannel(ctx: MutationCtx, channel: Delivery["channel"]) {
       continue;
     }
     const attempt = d.attempt + 1;
-    await ctx.db.patch(d._id, {
+    await ctx.db.patch("deliveries", d._id, {
       state: "leased",
       attempt,
       dueAt: now + leaseMs,
@@ -555,14 +566,14 @@ async function check(
   d: PushDelivery,
 ): Promise<Suppression | Handoff> {
   if (Date.now() >= d.expiresAt) return "expired";
-  const tournament = await ctx.db.get(d.ownerId);
+  const tournament = await ctx.db.get("tournaments", d.ownerId);
   if (
     !tournament ||
     tournament.pendingCleanup ||
     tournament.lifecycle !== "in_progress"
   )
     return "access";
-  const event = await ctx.db.get(d.eventId);
+  const event = await ctx.db.get("domainEvents", d.eventId);
   const registration = await registrationForUser(ctx, d.ownerId, d.userId);
   if (
     !event ||
@@ -571,10 +582,10 @@ async function check(
     registration.entryStatus !== "confirmed" ||
     registration.participationStatus !== "active" ||
     (registration.alertsAfter ?? 0) >= event._creationTime ||
-    !(await ctx.db.get(d.userId))
+    !(await ctx.db.get("users", d.userId))
   )
     return "access";
-  const round = await ctx.db.get(d.roundId);
+  const round = await ctx.db.get("tournamentRounds", d.roundId);
   if (
     !round ||
     round.alertsRetired ||
@@ -584,7 +595,7 @@ async function check(
     return "assignment";
   const synthetic = ctx.db.normalizeId("captureRoutes", d.installationId);
   const route = synthetic
-    ? await ctx.db.get(synthetic)
+    ? await ctx.db.get("captureRoutes", synthetic)
     : await preferred(ctx, d.userId, event._creationTime);
   if (!route || route.userId !== d.userId) return "destination";
   if (
@@ -614,7 +625,7 @@ async function check(
     )
       return "assignment";
     if (d.notice === "reminder") {
-      const match = await ctx.db.get(assignment.match._id);
+      const match = await ctx.db.get("tournamentMatches", assignment.match._id);
       const plan = match && schedule(tournament, match);
       if (
         !plan ||
@@ -694,7 +705,7 @@ export async function handoff(
   attempt: number,
   { wake = true } = {},
 ) {
-  const d = await ctx.db.get(id);
+  const d = await ctx.db.get("deliveries", id);
   if (
     !d ||
     d.state !== "leased" ||
@@ -707,12 +718,12 @@ export async function handoff(
   const result =
     d.channel === "email" ? await checkMail(ctx, d) : await check(ctx, d);
   if (typeof result === "string") {
-    await ctx.db.patch(id, {
+    await ctx.db.patch("deliveries", id, {
       state: "suppressed",
       suppression: result,
       dueAt: undefined,
     });
-    await ctx.db.patch(row._id, {
+    await ctx.db.patch("deliveryAttempts", row._id, {
       outcome: "suppressed",
       finishedAt: Date.now(),
     });
@@ -729,18 +740,18 @@ export async function handoff(
   };
   const handoffAt = Date.now();
   if ("to" in result) {
-    await ctx.db.patch(id, sending);
-    await ctx.db.patch(row._id, { handoffAt });
+    await ctx.db.patch("deliveries", id, sending);
+    await ctx.db.patch("deliveryAttempts", row._id, { handoffAt });
     return { ...result, key: id };
   }
   const { installationId, tokenVersion, renderedNotice } = result;
-  await ctx.db.patch(id, {
+  await ctx.db.patch("deliveries", id, {
     ...sending,
     installationId,
     tokenVersion,
     renderedNotice,
   });
-  await ctx.db.patch(row._id, {
+  await ctx.db.patch("deliveryAttempts", row._id, {
     handoffAt,
     installationId,
     tokenVersion,
@@ -789,7 +800,7 @@ export async function finish(
   { wake = true } = {},
 ) {
   const { id, attempt, response, retryAfterMs, providerRef, invalid } = result;
-  const d = await ctx.db.get(id);
+  const d = await ctx.db.get("deliveries", id);
   if (!d || d.attempt !== attempt) return;
   // A late acceptance ticket can safely resolve this exact parked attempt.
   // A late refusal must never release its lease or restart delivery.
@@ -825,7 +836,7 @@ export async function finish(
         : dueAt !== undefined
           ? "ready"
           : "failed";
-  await ctx.db.patch(row._id, {
+  await ctx.db.patch("deliveryAttempts", row._id, {
     finishedAt: now,
     outcome: response,
     providerRef: response === "accepted" ? (providerRef ?? id) : undefined,
@@ -833,7 +844,7 @@ export async function finish(
   });
   const retryFloorMs =
     d.channel === "push" ? Math.max(10_000, retryAfterMs ?? 0) : retryAfterMs;
-  await ctx.db.patch(id, {
+  await ctx.db.patch("deliveries", id, {
     state,
     dueAt,
     ...(d.channel === "push" && result.retryIndividually
@@ -869,7 +880,7 @@ export async function reconcile(
   confirmation: Infer<typeof confirmationValidator>,
   { providerRef, invalid }: { providerRef?: string; invalid?: boolean } = {},
 ) {
-  const d = await ctx.db.get(id);
+  const d = await ctx.db.get("deliveries", id);
   if (
     !d ||
     d.attempt !== attempt ||
@@ -880,14 +891,18 @@ export async function reconcile(
     return;
   const row = await currentAttempt(ctx, d);
   if (!row || row.handoffAt === undefined) return;
-  await ctx.db.patch(row._id, {
+  await ctx.db.patch("deliveryAttempts", row._id, {
     providerRef: providerRef ?? row.providerRef ?? id,
     confirmation,
     finishedAt: row.finishedAt ?? Date.now(),
     outcome: row.outcome ?? "accepted",
   });
   if (d.channel === "push" && invalid) await retire(ctx, row);
-  await ctx.db.patch(id, { state: "accepted", confirmation, dueAt: undefined });
+  await ctx.db.patch("deliveries", id, {
+    state: "accepted",
+    confirmation,
+    dueAt: undefined,
+  });
   if (d.state === "sending")
     await ctx.scheduler.runAfter(0, internal.outbox.pump, {
       channel: d.channel,
@@ -895,19 +910,22 @@ export async function reconcile(
 }
 
 export async function requeue(ctx: MutationCtx, id: Delivery["_id"]) {
-  const d = await ctx.db.get(id);
+  const d = await ctx.db.get("deliveries", id);
   if (!d || d.state !== "failed" || Date.now() >= d.expiresAt) return false;
   const result =
     d.channel === "email" ? await checkMail(ctx, d) : await check(ctx, d);
   if (typeof result === "string") {
     if (d.channel === "email")
-      await ctx.db.patch(id, { state: "suppressed", suppression: result });
+      await ctx.db.patch("deliveries", id, {
+        state: "suppressed",
+        suppression: result,
+      });
     // Leave a refused push failed so a clock change cannot re-arm it.
     return false;
   }
   if (d.retryNotBefore !== undefined && d.retryNotBefore > Date.now())
     return false;
-  await ctx.db.patch(id, { state: "ready", dueAt: Date.now() });
+  await ctx.db.patch("deliveries", id, { state: "ready", dueAt: Date.now() });
   await ctx.scheduler.runAfter(0, internal.outbox.pump, { channel: d.channel });
   return true;
 }

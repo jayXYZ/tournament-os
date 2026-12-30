@@ -109,7 +109,8 @@ async function badgeRows(
   const ticketTypes = new Map(
     await Promise.all(
       typeIds.map(
-        async (typeId) => [typeId, await ctx.db.get(typeId)] as const,
+        async (typeId) =>
+          [typeId, await ctx.db.get("conventionTicketTypes", typeId)] as const,
       ),
     ),
   );

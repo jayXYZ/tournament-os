@@ -16,10 +16,10 @@ import { ManageMatchMenu } from './manage-match-menu'
 import { MatchResultCell } from './match-result-cell'
 import { TableDetails } from './table-details'
 import { toScoreSlip } from './pairing-row'
-import type { ColumnDef } from '@tanstack/react-table'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
 import type { PairingRow } from './pairing-row'
+import type { DataTableColumnDef } from '@/components/ui/data-table'
 import {
   ScoreSlipPlayers,
   ScoreSlipTable,
@@ -42,7 +42,7 @@ function buildPairingColumns(
   canEditPairings: boolean,
   canEnterResults: boolean,
   isPublishedLiveRound: boolean,
-): Array<ColumnDef<PairingRow>> {
+): Array<DataTableColumnDef<PairingRow>> {
   return [
     {
       id: 'table',

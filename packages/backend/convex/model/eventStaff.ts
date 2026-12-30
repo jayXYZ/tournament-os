@@ -37,7 +37,7 @@ export async function issueCode(ctx: MutationCtx) {
     CODE_LENGTH,
     async (candidate) => !!(await byCode(ctx, candidate)),
   );
-  if (previous) await ctx.db.delete(previous._id);
+  if (previous) await ctx.db.delete("eventStaffCodes", previous._id);
   await ctx.db.insert("eventStaffCodes", {
     userId: user._id,
     code,
@@ -60,7 +60,7 @@ export async function expireStaff(
   tournamentId: Id<"tournaments">,
 ) {
   const rows = await assignments(ctx, tournamentId);
-  for (const row of rows) await ctx.db.delete(row._id);
+  for (const row of rows) await ctx.db.delete("eventStaff", row._id);
   return rows.length;
 }
 
@@ -84,7 +84,7 @@ export async function manage(
   if (!canInviteMembers(membership.role) || !open(tournament)) return null;
   return Promise.all(
     (await assignments(ctx, tournamentId)).map(async (row) => {
-      const staff = await ctx.db.get(row.userId);
+      const staff = await ctx.db.get("users", row.userId);
       return {
         assignmentId: row._id,
         role: row.role,
@@ -127,7 +127,7 @@ export async function assign(
   const { user, tournament } = await manager(ctx, tournamentId);
   const key = normalizeCode(code, CODE_LENGTH);
   const request = key && (await byCode(ctx, key));
-  const staff = request && (await ctx.db.get(request.userId));
+  const staff = request && (await ctx.db.get("users", request.userId));
   if (!request || request.expiresAt <= Date.now() || !staff)
     throw userError("Ask for a new staff code.");
   if (await getActiveMembership(ctx, tournament.organizationId, staff._id))
@@ -149,7 +149,7 @@ export async function assign(
     role,
     link,
   });
-  await ctx.db.delete(request._id);
+  await ctx.db.delete("eventStaffCodes", request._id);
   await logAuditEvent(ctx, {
     tournamentId,
     actor: user,
@@ -174,11 +174,11 @@ export async function revoke(
   }: { tournamentId: Id<"tournaments">; assignmentId: Id<"eventStaff"> },
 ) {
   const { user } = await manager(ctx, tournamentId);
-  const row = await ctx.db.get(assignmentId);
+  const row = await ctx.db.get("eventStaff", assignmentId);
   if (!row || row.tournamentId !== tournamentId)
     throw userError("This assignment is no longer available.");
-  const staff = await ctx.db.get(row.userId);
-  await ctx.db.delete(assignmentId);
+  const staff = await ctx.db.get("users", row.userId);
+  await ctx.db.delete("eventStaff", assignmentId);
   await logAuditEvent(ctx, {
     tournamentId,
     actor: user,
@@ -207,11 +207,12 @@ async function competing(
 }
 
 async function activeTournament(ctx: QueryCtx, row: Assignment) {
-  const event = await ctx.db.get(row.tournamentId);
+  const event = await ctx.db.get("tournaments", row.tournamentId);
   if (
     !event ||
     !open(event) ||
-    (await ctx.db.get(event.organizationId))?.status !== "active" ||
+    (await ctx.db.get("organizations", event.organizationId))?.status !==
+      "active" ||
     (await competing(ctx, event._id, row.userId))
   )
     return null;

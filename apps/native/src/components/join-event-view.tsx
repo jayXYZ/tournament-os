@@ -869,10 +869,10 @@ function ActionSection({
             {conventionName === null
               ? action.reason === "missing"
                 ? "This event requires a confirmed convention badge."
-                : "Your convention badge does not cover this event’s date."
+                : "Your convention badge does not cover this event’s date. Contact the organizer for help."
               : action.reason === "missing"
                 ? `This event requires a confirmed ${conventionName} badge — register for the convention first.`
-                : `Your ${conventionName} badge does not cover this event’s date — upgrade your badge first.`}
+                : `Your ${conventionName} badge does not cover this event’s date. ${conventionUrl ? "Review the convention or contact the organizer." : "Contact the organizer for help."}`}
           </Text>
           {conventionName !== null && conventionUrl ? (
             <Button

@@ -77,7 +77,10 @@ test.each(["owner", "admin", "staff"] as const)(
       await rawSeed(
         t,
         "Simulate loss of active membership with settings open",
-        (ctx) => ctx.db.patch(membership._id, { status: "inactive" }),
+        (ctx) =>
+          ctx.db.patch("organizationMemberships", membership._id, {
+            status: "inactive",
+          }),
       );
       await expect(update()).rejects.toThrow();
       await expect(

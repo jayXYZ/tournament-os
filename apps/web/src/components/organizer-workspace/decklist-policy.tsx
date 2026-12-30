@@ -12,7 +12,7 @@ import {
   FieldLabel,
 } from '@/components/ui/field'
 import { Switch } from '@/components/ui/switch'
-import { useClientClock } from '@/hooks/use-client-clock'
+import { useDeckClock } from '@/hooks/use-client-clock'
 
 export function DecklistPolicyField({
   format,
@@ -27,7 +27,7 @@ export function DecklistPolicyField({
 }) {
   const automatic = checked && isConstructed(format)
   const release = useQuery(api.cardCatalog.latest, automatic ? {} : 'skip')
-  const now = useClientClock({ enabled: automatic })
+  const now = useDeckClock({ enabled: automatic })
   const delayed =
     release === null ||
     (release && (release.delayed || now - release.updatedAt >= reviewAfter))

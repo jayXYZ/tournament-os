@@ -48,6 +48,7 @@ import {
   cancelledFiling,
   registrationNameStamp,
   requireCapacityAvailable,
+  admissionOpen,
 } from "../model/registrations";
 import {
   admissionContext,
@@ -142,7 +143,7 @@ export const beginEntryCheckout = internalMutation({
     // event admits a first-time payer through either invitation. An
     // existing row is the standing re-admission for a player already let in.
     if (
-      tournament.lifecycle !== "registration" ||
+      !admissionOpen(tournament) ||
       (tournament.visibility === "private" &&
         existing === null &&
         args.personalInvitation === undefined &&
@@ -267,7 +268,10 @@ export const beginEntryCheckout = internalMutation({
           ),
           updatedAt: now,
         });
-        registration = (await ctx.db.get(registrationId))!;
+        registration = (await ctx.db.get(
+          "tournamentRegistrations",
+          registrationId,
+        ))!;
       } else if (registration.entryStatus === "cancelled") {
         await setRegistrationState(ctx, registration._id, {
           entryStatus: "pending",
@@ -285,7 +289,10 @@ export const beginEntryCheckout = internalMutation({
           tournamentStartDate: tournament.startDate,
           updatedAt: Date.now(),
         });
-        registration = (await ctx.db.get(registration._id))!;
+        registration = (await ctx.db.get(
+          "tournamentRegistrations",
+          registration._id,
+        ))!;
       }
     }
 
@@ -503,7 +510,7 @@ export const attachCheckoutSession = internalMutation({
     checkoutAttempt: v.number(),
   },
   handler: async (ctx, args) => {
-    const order = await ctx.db.get(args.orderId);
+    const order = await ctx.db.get("paymentOrders", args.orderId);
     if (!order) {
       throw new Error("Order not found");
     }
@@ -513,10 +520,10 @@ export const attachCheckoutSession = internalMutation({
       return false;
     }
     if (order.offerExpiresAt && order.tournamentId) {
-      const t = await ctx.db.get(order.tournamentId);
+      const t = await ctx.db.get("tournaments", order.tournamentId);
       if (
         !t ||
-        t.lifecycle !== "registration" ||
+        !admissionOpen(t) ||
         (t.offerGeneration ?? 0) !== order.offerGeneration ||
         order.offerExpiresAt <= Date.now()
       )

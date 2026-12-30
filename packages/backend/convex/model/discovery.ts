@@ -15,7 +15,7 @@ import {
 import { currentUserOrNull } from "./access";
 import { requirePageSize } from "./pagination";
 import { participantForUser } from "./participants";
-import { hasCapacityAvailable } from "./registrations";
+import { admissionOpen, hasCapacityAvailable } from "./registrations";
 import { MAX_LISTING_NAME_LENGTH, tournamentSummary } from "./tournaments";
 import { isTicketTypeOnSale } from "./ticketTypes";
 
@@ -56,7 +56,7 @@ const eventFields = [
   "isTestEvent",
 ] as const;
 const tournamentRow = schema.tables.tournaments.validator
-  .pick(...eventFields, "format", "conventionId")
+  .pick(...eventFields, "format", "conventionId", "draftStarted")
   .extend({ _id: v.id("tournaments"), registeredCount: v.number() });
 const conventionRow = schema.tables.conventions.validator
   .pick(...eventFields, "endDate")
@@ -112,7 +112,7 @@ function conventionSummary(event: Doc<"conventions">) {
 }
 
 async function organizationName(ctx: QueryCtx, id: Id<"organizations">) {
-  return (await ctx.db.get(id))?.name ?? null;
+  return (await ctx.db.get("organizations", id))?.name ?? null;
 }
 
 // A single-format chip selects a contiguous index range. A union of
@@ -214,13 +214,14 @@ export async function publicTournaments(
       .filter(
         (event) =>
           matchesTournament(event, args) &&
-          (args.view === "upcoming" || hasCapacityAvailable(event)),
+          (args.view === "upcoming" ||
+            (admissionOpen(event) && hasCapacityAvailable(event))),
       )
       .map(async (event) => {
         // A public child stays discoverable on its own without disclosing
         // the identity of a private, unlisted or unpublished parent.
         const parent = event.conventionId
-          ? await ctx.db.get(event.conventionId)
+          ? await ctx.db.get("conventions", event.conventionId)
           : null;
         return {
           ...tournamentRowSummary(event),
@@ -447,7 +448,7 @@ export async function playerTournaments(
       if (entryStatus === "cancelled" || entryStatus === "rejected") {
         return null;
       }
-      const event = await ctx.db.get(registration.tournamentId);
+      const event = await ctx.db.get("tournaments", registration.tournamentId);
       if (
         !event ||
         (event.lifecycle !== "registration" &&

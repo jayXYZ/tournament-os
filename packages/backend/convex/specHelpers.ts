@@ -7,8 +7,9 @@ import type { FunctionArgs } from "convex/server";
 import { requiredGameWins } from "@paper-pairings/shared/match-structure";
 
 import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
+import { registrationForOrder } from "./model/paidEvents";
 import { nextUserPublicCode } from "./model/users";
 import { PUBLIC_CODE_LENGTH } from "./model/publicCodes";
 import type schema from "./schema";
@@ -215,6 +216,7 @@ export async function seedTournamentWithPlayers(
   options: {
     name: string;
     playerCount: number;
+    format?: "standard" | "draft";
     phases?: TournamentPhaseInputs;
     autoPublishPairings?: boolean;
     tiebreak?: "ascending" | "descending";
@@ -224,6 +226,7 @@ export async function seedTournamentWithPlayers(
   const {
     name,
     playerCount,
+    format = "standard",
     phases = [{ phaseOrder: 1, phaseRoundMode: "fixed", phaseTotalRounds: 3 }],
     autoPublishPairings = true,
     tiebreak = "ascending",
@@ -238,7 +241,7 @@ export async function seedTournamentWithPlayers(
       name,
       startDate: Date.now(),
       playerCapacity: Math.max(16, playerCount),
-      format: "standard",
+      format,
       phases,
     },
   );
@@ -301,7 +304,7 @@ export async function registerPlayers(
     "registerSelf hashes the tournament seed with each player's code into tiebreakRandom; the scenario pins it so equal records rank in a chosen order",
     async (ctx) => {
       for (const [index, registrationId] of registrationIds.entries()) {
-        await ctx.db.patch(registrationId, {
+        await ctx.db.patch("tournamentRegistrations", registrationId, {
           tiebreakRandom: tiebreakFor(index + 1),
         });
       }
@@ -320,14 +323,22 @@ export async function matchForPlayer(
   return await t.run(async (ctx) => {
     const playerRows = await ctx.db
       .query("tournamentMatchPlayers")
-      .withIndex("by_playerId", (q) => q.eq("playerId", registrationId))
+      .withIndex("by_playerId_and_tournamentRoundId", (q) =>
+        q.eq("playerId", registrationId),
+      )
       .take(16);
     for (const playerRow of playerRows) {
-      const match = await ctx.db.get(playerRow.tournamentMatchId);
+      const match = await ctx.db.get(
+        "tournamentMatches",
+        playerRow.tournamentMatchId,
+      );
       if (!match || match.tournamentId !== tournamentId) {
         continue;
       }
-      const round = await ctx.db.get(match.tournamentRoundId);
+      const round = await ctx.db.get(
+        "tournamentRounds",
+        match.tournamentRoundId,
+      );
       if (round?.roundNumber === roundNumber) {
         return match;
       }
@@ -398,7 +409,10 @@ export async function currentRound(
         q.eq("tournamentId", tournamentId).eq("phaseOrder", 1),
       )
       .unique();
-    const round = await ctx.db.get(phase!.phaseCurrentRound!);
+    const round = await ctx.db.get(
+      "tournamentRounds",
+      phase!.phaseCurrentRound!,
+    );
     if (!round) {
       throw new Error("Current round missing in test setup");
     }
@@ -412,7 +426,9 @@ async function reviewRosterRow(
   registrationId: Id<"tournamentRegistrations">,
 ) {
   const tournamentId = await organizer.query(
-    async (ctx) => (await ctx.db.get(registrationId))!.tournamentId,
+    async (ctx) =>
+      (await ctx.db.get("tournamentRegistrations", registrationId))!
+        .tournamentId,
   );
   const readPage = (cursor: string | null) =>
     organizer.query(api.tournaments.registrations.listRegistrationPage, {
@@ -548,6 +564,19 @@ type PaymentEvent =
   | { tournamentId: Id<"tournaments"> }
   | { conventionId: Id<"conventions"> };
 
+// The entry an order or refund pays for, from whichever table its owner names.
+export async function registrationOf(
+  t: TestConvex<typeof schema>,
+  row: Pick<
+    Doc<"paymentOrders">,
+    "tournamentId" | "conventionId" | "registrationId"
+  >,
+) {
+  const entry = await t.run((ctx) => registrationForOrder(ctx, row));
+  if (!entry) throw new Error("Registration missing for the money row");
+  return entry.registration;
+}
+
 // Read the return page as the payer, including the public event lookup.
 // A stored order alone doesn't prove that the page can display it.
 export async function paymentReturnForPlayer(
@@ -556,7 +585,10 @@ export async function paymentReturnForPlayer(
 ) {
   const id = "tournamentId" in event ? event.tournamentId : event.conventionId;
   const publicCode = await player.run(
-    async (ctx) => (await ctx.db.get(id))!.publicCode,
+    async (ctx) =>
+      ("tournamentId" in event
+        ? await ctx.db.get("tournaments", event.tournamentId)
+        : await ctx.db.get("conventions", event.conventionId))!.publicCode,
   );
   const now = Date.now();
   if ("tournamentId" in event) {

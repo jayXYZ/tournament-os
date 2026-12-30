@@ -44,6 +44,7 @@ export function TournamentSettingsView({
               </h1>
               <TournamentLifecycleBadge
                 lifecycle={setup.tournament.lifecycle}
+                draftStarted={setup.tournament.draftStarted}
               />
               <TournamentVisibilityBadge
                 visibility={setup.tournament.visibility}

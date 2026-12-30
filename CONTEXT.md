@@ -60,7 +60,8 @@ the number of fresh opponents before considering score proximity. It tries
 opponents in bracket order and repairs pairings from the lower tables first.
 It then brings opponents closer in that order where a two-table swap
 preserves the minimum and keeps both pairings free of repeats.
-Pod-play phases (draft pods, not Swiss) are exempt.
+In a drafted phase only opponents met since that phase's Draft count: a new pod
+may repeat a pairing from an earlier one.
 (Our rule — the MTR is silent on rematches.)
 
 **Reported Result**:
@@ -88,7 +89,7 @@ in best-of-3); a double loss records zero wins for both players.
 
 **Phase**:
 One stage of a tournament with its own pairing structure (Swiss or single
-elimination today; pod play later). A tournament is a short ordered list of
+elimination). In a draft event a phase can start with a **Draft**. A tournament is a short ordered list of
 phases; a single-elimination phase is always the last, because it ends with
 one player.
 
@@ -134,7 +135,8 @@ registration. A contested match uses that table after Swiss opponents or bracket
 are decided. Both opponents may request the same table. Different tables
 for one match or the same table for separate matches block the draw or
 edit until staff resolve the requests. A Bye, Walkover or missed round
-uses no table. Player Meeting seats are separate.
+uses no table. Player Meeting seats ignore these requests, and Draft seats
+are numbered within their pod.
 
 Requests survive pairing edits, cuts and Rewind. A change can move held
 matches and invalidate printed sheets. Organization members may erase a
@@ -143,8 +145,38 @@ the request. Visiting event staff, players and spectators see only released
 assignments. Printed sheets show the ordinary match assignment.
 
 **Table numbering and moves**:
-Each Swiss or bracket draw starts numbering at the event's starting table
-(default 1). Numbers are whole numbers from 1 to 9999. Reserve fixed tables
+Each Swiss or bracket draw starts numbering at the event's starting table.
+Unless staff set one, that is 1 for a standalone event. A convention event
+starts at the lowest run of numbers that fits its field around the tables
+other running events at the convention are using. It takes that number
+when its opening Player Meeting is seated, or when play starts if it has
+none, and keeps it as other events start and finish. Rewinding round one
+releases it.
+
+A running event uses enough consecutive tables for its active field,
+counting a table for the bye, plus any other table in its current round.
+It uses none once its final round is complete. An open Player Meeting uses
+its seats' tables, plus the tables for round one if staff entered a
+number. Events with an open meeting count as running. If no run fits, or
+more than 200 events are running, staff must enter a number before the
+event can seat its meeting or start.
+
+A Player Meeting seats two players per table from the event's starting
+table, and seats already given out never move. Meetings ignore fixed
+requests. Round one starts at the same number unless staff change it or
+the field, counting a table for the bye, no longer fits there around other
+events. It then takes the next run that fits. A meeting before a later
+phase uses the event's current number. If another event is using any of
+those tables, counting its table for a bye, staff must enter a number first.
+
+New manual pairings in a round numbered automatically also skip tables other
+events are using, even if staff have since set a number for later rounds.
+They are refused while more than 200 events are running. Later draws do not
+skip tables. A field that grows by more than
+the bye's table, through late entries or reinstatements, can reach the next
+event's tables. Fixed requests do not avoid other events' tables.
+
+Numbers are whole numbers from 1 to 9999. Reserve fixed tables
 at their absolute numbers first, then count up past occupied numbers.
 If there is too little space, refuse the draw. Each round keeps its starting
 number for held edits. New manual Swiss pairings start at that number plus
@@ -180,7 +212,8 @@ tournament is final.
 **Advancing play**:
 Staff can hold the progress button or activate it once to review the action
 and target, then confirm or cancel. A change of event, phase, round or action
-cancels a hold or closes an open review. Changing the starting table or
+cancels a hold or closes an open review. A change to the starting table,
+including to an automatic number as other convention events change, or to
 automatic publication also invalidates a draw review. Moving a held table
 invalidates the release review. If another organizer advances play
 before the command arrives, review the new step and confirm again. Rewinding a
@@ -192,7 +225,8 @@ A shared informational clock for a round. Staff can generate pairings,
 publish them so players can find their tables, then start the round by
 starting the clock. Resuming or restarting it does not start a new round.
 Rounds can run without a timer. Expiry never changes a result or blocks
-reporting.
+reporting. During Deck Building the same clock counts down to its end, with
+the same controls, and belongs to no round.
 
 **Outstanding Result Reminder**:
 An optional prompt to report a still-unresolved match. Staff set a whole
@@ -232,9 +266,57 @@ default.
 **Player Meeting**:
 An optional seated gathering an organizer holds before pairing a phase's
 first round: the phase's player pool is seated in alphabetical display-name
-order, and players see their seat only while the meeting is live. Pairing the
+order from the event's starting table (see "Table numbering and moves"), and
+players see their seat only while the meeting is live. Pairing the
 first round completes the meeting; rewinding that round supersedes the seat
 snapshot (the cut boundary is re-drawn rather than read from the seats).
+A phase that starts with a Draft has no Player Meeting.
+
+**Draft**:
+How a phase of a draft event starts. The organizer seats the field in **pods**,
+starts Deck Building when every pod has finished, then pairs the first round.
+The first phase always drafts. A later phase, playoff included, drafts again
+unless it is set to keep decks. Sources and gaps are in
+[the draft research](docs/research/mtr-draft-seating.md).
+
+- **Pods and seats.** Pods aim for eight players and range from six to ten where
+  the field allows, with at most one odd pod. Seats are random from the
+  tournament's seed and run clockwise. A later draft first groups pods by
+  standing. (Pod sizes and grouping are our rules.)
+- **Swiss.** Automatic pairings stay inside the pod (MTR 7.6). Round one pairs
+  across the table: seat 1 plays 5 in a pod of eight. Round two brings the 1/5
+  winner to the 3/7 winner. Later rounds pair normally on the points earned
+  since this draft. The largest pod sets a dynamic phase's round count. A later
+  Swiss phase that keeps decks stays in the same pods, unless a cut comes
+  between them: then the field pairs together. Staff can still pair across
+  pods by hand.
+- **Playoff.** One pod that fills a bracket exactly plays it by seat (MTR 10.4).
+  Any other field uses the seeded Bracket.
+- **Field.** The seats fix who is in the phase. The first draft closes
+  registration, Personal Invitations, the Automatic Waitlist and unpaid
+  checkouts, and rules out Late Entry. Applications and manual waitlist entries
+  stay on file, but nobody can be let in while the draft stands.
+  Leaving is a Drop from then on, even before round one: the entry and its
+  empty seat are kept, nothing is refunded automatically, and staff can
+  reinstate the player. Nobody without a seat can be reinstated into the phase,
+  or into a later one that keeps its decks. If rewinding leaves an active
+  player without a seat, no round is paired until they are dropped. A
+  Disqualification waits until round one is paired: drop the player first.
+- **Decklists.** Lists are collected once, before play. After a later draft the
+  match screen no longer links to an opponent's list and a table's deck check
+  no longer shows either, because the decks have changed. A shared decklist
+  directory still shows the lists as submitted.
+- **Undo.** Before the first round is paired, undoing a draft removes its seats,
+  and those of any later draft that rewinding left behind. Undoing the first
+  one reopens registration, but what it closed stays closed.
+  Rewinding the first round keeps the seats.
+
+_Avoid_: draft for an unpublished event or an unsent decklist
+
+**Deck Building**:
+The timed period between a Draft and its first round, 25 minutes by default
+(MTR Appendix B). Staff can change the length. Like the Round Timer it is
+informational: pairing the first round ends it, early or late.
 
 ### Participation
 
@@ -421,6 +503,7 @@ City matches the full city name ignoring case and differences in spacing.
 An active organizer can copy one event to a different date in its own
 organization. The draft keeps the venue, local start time, visibility,
 test status, entry fee, starting table, policies and phase configuration.
+An automatic starting table stays automatic.
 A child stays under its convention, subject to the usual attachment rules. Dynamic
 round counts resolve again from the new field. The organizer reviews
 decklist and refund deadlines in the event zone. Suggestions move by
@@ -531,7 +614,8 @@ An organizer admits a named entrant after round one is paired and before
 the final round of the first Swiss phase is paired. The window includes
 held pairings and the interval between rounds. A bracket or a later phase
 has no such window. The planned round count stays fixed. Self-registration
-stays closed.
+stays closed. A draft event has no such window either, because its field is
+fixed when the first Draft is seated.
 
 The entrant takes a confirmed, active seat under Enrollment's capacity and
 fee rules. Email is optional for a later Claim. Staff supply the event name
@@ -579,8 +663,10 @@ _Avoid_: ban
 
 **Player View**:
 What a player faces in a tournament right now, always exactly one state: the
-tournament not yet started, their meeting seat, a wait for pairings or the
-next round, no match this round, or their live match.
+tournament not yet started, their meeting seat, their draft seat, a wait for
+pairings or the next round, no match this round, or their live match. A draft
+seat shows a diagram of the pod's table with the player's own seat nearest,
+through the Draft and Deck Building.
 During a hold, entrants can see their own eligibility in their registration
 and Player View, including whether dropping would concede. They can see
 that a round is pending, but its opponents and tables stay hidden. Their
@@ -756,6 +842,9 @@ confirmed badge whose admission window covers the Child Event's start is
 the admission gate for self-serve registration. The gate holds even when the
 viewer may not see the convention (private or unpublished): the Child Event's
 page and the refusal say a badge is required without naming the convention.
+A badge for other dates has no in-app upgrade (ADR 0004). The page and the
+refusal say it doesn't cover the event's date and point to the organizer, and
+also to the convention page when the viewer may open it.
 Cancelling a badge never revokes event registrations already made, and
 organizer actions bypass the gate.
 _Avoid_: convention registration (in UI copy), ticket

@@ -34,6 +34,43 @@ is still suitable if the convention has already begun.
   their own start, cannot be attached and never generate a convention
   warning.
 
+## Number tables across events
+
+Convention events share one set of table numbers. An event takes the
+first free run of tables that fits its field, around the tables other
+running events are using. The number is chosen when the Player Meeting
+is seated, or when play starts if there is no meeting. Round one and
+later rounds keep it. The review before each of those steps shows it. If
+another event starts first, review the new number and confirm again.
+
+To choose the number yourself, open the event's **Settings**, then
+**Rounds**, and enter a **Starting table**. Clear it to return to automatic.
+If the review says no free run of tables fits, mark finished events
+complete or enter a number.
+
+Each event leaves room for one late entry at most. After several late
+entries or reinstatements, check its next pairings against the event that
+follows it. Turn off automatic publication to move matches before release.
+
+Meeting seats stay where they are once given out. If you change the
+starting table during a meeting, only round one moves. Round one also
+moves if players join during the meeting and the field no longer fits
+before the next event. One extra player can be enough. The start review
+shows the new number.
+
+A meeting before a later phase may be refused because late entries grew
+this event or the one next to it. Check the hall, then enter a starting
+table. You can enter the event's current number if its tables are free.
+
+Set numbers by hand when events use separate rooms with their own
+numbering. Do not attach or detach an event while its meeting is open,
+since that changes which tables it holds. See [table
+numbering](../CONTEXT.md#structure) for the exact rules.
+
+A draft doesn't hold any of these numbers while its players are drafting and
+building, because seats are numbered within a pod. Its tables are chosen when
+round one is paired. Keep room for the pods when you start other events.
+
 ## Check your own schedule
 
 Open an event while signed in. Look above the registration or payment
@@ -53,6 +90,7 @@ handoff still opens Checkout on the web.
 - **Both underway** means you have active confirmed seats in two live
   tournaments. Their scheduled starts can differ. Organizers should mark
   finished tournaments complete so they stop appearing as live conflicts.
+  An event whose first draft is seated counts as live.
 - **Incomplete check** means the lookup reached its limit without finding a
   conflict. Review your entries manually.
 
