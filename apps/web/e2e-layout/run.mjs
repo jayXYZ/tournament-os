@@ -571,7 +571,22 @@ async function exerciseCreation(page) {
   assert(await format.isEnabled())
   // The structure carries over, and its shared fields keep their values.
   await page.getByRole('tab', { name: 'Advanced' }).click()
-  assert.equal(await page.getByLabel('Total rounds').inputValue(), '4')
+  const rounds = page.getByLabel('Total rounds')
+  assert.equal(await rounds.inputValue(), '4')
+  // Simple can't show an invalid phase setting, so switching goes to it.
+  const simple = page.getByRole('tab', { name: 'Simple' })
+  await rounds.fill('4.5')
+  for (const leave of [() => simple.click(), () => simple.press('Enter')]) {
+    await leave()
+    await page.waitForFunction(
+      (el) => document.activeElement === el,
+      await rounds.elementHandle(),
+    )
+  }
+  await rounds.fill('4')
+  // Tabbing back past the refused mode doesn't switch to it.
+  await simple.focus()
+  assert(await rounds.isVisible())
   await button('Add playoff').click()
   const cut = page.getByLabel('Players', { exact: true })
   assert.equal(await cut.inputValue(), '8')

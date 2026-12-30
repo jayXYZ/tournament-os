@@ -582,6 +582,17 @@ test('Draft fixes the format and size, then gives back the organizer’s own', a
   expect(input('format').textContent).toBe('modern')
 })
 
+test('a cleared capacity takes the next structure’s suggestion', async () => {
+  await open()
+  change('capacity', '64')
+  pick('draft')
+  pick('swiss')
+  expect(input('capacity').value).toBe('64')
+  change('capacity', '')
+  pick('two_day')
+  expect(input('capacity').value).toBe('512')
+})
+
 test('typing a custom draft’s capacity through 8 never locks the field', async () => {
   await open()
   pick('draft')
@@ -610,6 +621,15 @@ test('an invalid phase setting keeps Advanced open until it is fixed', async () 
   press('Simple')
   expect(rounds()).toBeNull()
   expect(picked()).toBe('Custom')
+
+  // The backend refuses a cut to more players than a tournament holds.
+  pick('swiss_top_8')
+  press('Advanced')
+  const cut = () =>
+    container.querySelector<HTMLInputElement>('#phase-1-cutoff-value')
+  changeField(cut()!, '2049')
+  press('Simple')
+  expect(cut()?.value).toBe('2049')
 })
 
 test('each mode tab controls a panel on the page', async () => {

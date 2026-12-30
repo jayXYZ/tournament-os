@@ -165,7 +165,8 @@ function CreateTournamentForm({
     // Simple has no phase fields, so the browser can't check them there.
     const invalid =
       phaseFields.current?.querySelector<HTMLInputElement>('input:invalid')
-    if (invalid) invalid.reportValidity()
+    // Wait for the click or key press to finish, or it takes the focus back.
+    if (invalid) setTimeout(() => invalid.reportValidity())
     else setMode(next)
   }
   const simple = mode === 'simple'
@@ -193,7 +194,9 @@ function CreateTournamentForm({
     change({ format: next })
   }
   function chooseStructure(next: TournamentStructure) {
-    const { playerCapacity = own.playerCapacity, ...rest } = draft
+    const { playerCapacity: entered = own.playerCapacity, ...rest } = draft
+    // A cleared field takes the structure's suggestion.
+    const playerCapacity = entered || undefined
     const drafts = next.id === 'draft'
     setOwn({ ...own, playerCapacity })
     setDraft(
@@ -288,7 +291,13 @@ function CreateTournamentForm({
         'flex flex-col gap-6 [&_:is(button,input,select)]:scroll-mb-20',
       )}
     >
-      <Tabs className="gap-6" value={mode} onValueChange={changeMode}>
+      {/* Manual, so tabbing back to a refused mode doesn't switch to it. */}
+      <Tabs
+        className="gap-6"
+        activationMode="manual"
+        value={mode}
+        onValueChange={changeMode}
+      >
         <div className="flex flex-col gap-2">
           <WorkspacePageHeader
             title={convention ? 'Create event' : 'Create tournament'}

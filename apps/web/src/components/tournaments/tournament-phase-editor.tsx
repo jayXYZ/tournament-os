@@ -343,6 +343,11 @@ function TournamentPhaseField({
                 }
                 type="number"
                 min={phase.phaseCutoffKind === 'X_points_or_more' ? 1 : 2}
+                max={
+                  phase.phaseCutoffKind === 'X_points_or_more'
+                    ? undefined
+                    : 2048
+                }
                 disabled={disabled}
                 required
               />
