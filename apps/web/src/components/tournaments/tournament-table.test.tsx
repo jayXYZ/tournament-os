@@ -315,3 +315,189 @@ test('sends a player to their seat once the first draft is under way', () => {
   })
   expect(container.textContent).toContain('View event')
 })
+
+const HOUR = 3_600_000
+const NOON = Date.parse('2027-03-06T12:00Z')
+const DAY = {
+  opensAt: Date.parse('2027-03-06T00:00Z'),
+  closesAt: Date.parse('2027-03-07T00:00Z') - 1,
+}
+
+function session(
+  number: number,
+  tournament: Partial<TournamentTableItem['tournament']>,
+  registeredCount = 0,
+): TournamentTableItem {
+  const base = item(`Pod #${number}`, 'draft', NOON)
+  return {
+    ...base,
+    registeredCount,
+    series: { publicCode: 'PODPOD', name: 'Pod' },
+    tournament: { ...base.tournament, playerCapacity: 8, ...tournament },
+  }
+}
+
+const waiting = { onDemand: DAY, startDate: DAY.closesAt }
+
+function nameCells() {
+  return [...container.querySelectorAll('td[data-column="tournament"]')].map(
+    (cell) => cell.textContent,
+  )
+}
+
+function toggle(label: string) {
+  const button = container.querySelector<HTMLButtonElement>(
+    `button[aria-label="${label}"]`,
+  )
+  if (!button) throw new Error(`no ${label} button`)
+  act(() => button.click())
+}
+
+test("today's on-demand events lead a public list, each as one event", () => {
+  const tomorrow = {
+    opensAt: DAY.closesAt + 1,
+    closesAt: DAY.closesAt + 24 * HOUR,
+  }
+  const later = session(4, { onDemand: tomorrow, startDate: tomorrow.closesAt })
+  render({
+    now: NOON,
+    publicView: 'upcoming',
+    items: [
+      item('Already running', 'modern', NOON - 2 * HOUR),
+      item('Tonight', 'modern', NOON + HOUR),
+      item('Tomorrow', 'modern', tomorrow.opensAt + HOUR),
+      session(3, waiting, 2),
+      {
+        ...later,
+        key: 'later',
+        series: { publicCode: 'LATER', name: 'Sunday' },
+      },
+    ],
+  })
+  expect(nameCells()).toEqual([
+    'Pod',
+    'Already running',
+    'Tonight',
+    'Sunday',
+    'Tomorrow',
+  ])
+  expect(
+    [...container.querySelectorAll('td[data-column="status"]')].map(
+      (cell) => cell.textContent,
+    ),
+  ).toEqual(['Open now', ...Array(4).fill('Upcoming')])
+})
+
+test('sessions of a series share one row and twirl down in order', () => {
+  render({
+    now: NOON,
+    items: [
+      session(1, { startDate: NOON - HOUR, lifecycle: 'completed' }, 8),
+      session(4, { startDate: NOON + 3 * HOUR }, 2),
+      session(2, { startDate: NOON + HOUR }, 8),
+      session(3, { startDate: NOON + 2 * HOUR }, 5),
+      item('Later', 'modern', NOON + 4 * HOUR),
+      item('Soon', 'modern', NOON + 1.5 * HOUR),
+    ],
+  })
+  // Shown by its next session with room, and sorted by it.
+  expect(nameCells()).toEqual(['Soon', 'Pod4 sessions loaded', 'Later'])
+  expect(container.textContent).toContain('5/ 8')
+  toggle('Expand Pod sessions')
+  expect(nameCells()).toEqual([
+    'Soon',
+    'Pod4 sessions loaded',
+    'Pod #1',
+    'Pod #2',
+    'Pod #3',
+    'Pod #4',
+    'Later',
+  ])
+  toggle('Collapse Pod sessions')
+  expect(nameCells()).toHaveLength(3)
+})
+
+test('a series with nothing left to join shows its latest session', () => {
+  render({
+    now: NOON,
+    items: [
+      session(1, { startDate: NOON - 3 * HOUR, lifecycle: 'completed' }, 8),
+      session(2, { startDate: NOON - HOUR, lifecycle: 'in_progress' }, 7),
+      session(3, { ...waiting, lifecycle: 'cancelled' }, 1),
+    ],
+  })
+  expect(container.textContent).toContain('7/ 8')
+})
+
+test('a filter shows a series by the sessions that match it', () => {
+  render({
+    now: NOON,
+    items: [
+      session(1, { startDate: NOON + HOUR }, 1),
+      session(2, { startDate: NOON + 24 * HOUR }, 6),
+      item('Other', 'modern', NOON + HOUR),
+    ],
+    search: { from: NOON + 20 * HOUR, to: NOON + 30 * HOUR },
+    onSearchChange: vi.fn(),
+  })
+  expect(nameCells()).toEqual(['Pod1 of 2 sessions loaded'])
+  expect(container.textContent).toContain('6/ 8')
+})
+
+test("the date filter finds an on-demand event by any of the viewer's days it touches", () => {
+  const filtered = (from: number, to: number) => {
+    render({
+      now: NOON,
+      items: [session(1, waiting)],
+      search: { from, to },
+      onSearchChange: vi.fn(),
+    })
+    return nameCells()
+  }
+  expect(filtered(DAY.opensAt - 12 * HOUR, DAY.opensAt + HOUR)).toEqual(['Pod'])
+  expect(filtered(DAY.closesAt, DAY.closesAt + HOUR)).toEqual(['Pod'])
+  expect(filtered(DAY.closesAt + 1, DAY.closesAt + HOUR)).toEqual([])
+})
+
+test('a series inside a convention twirls down on its own', () => {
+  const conventionId = 'con' as Id<'conventions'>
+  render({
+    now: NOON,
+    conventions: [
+      {
+        key: 'con',
+        convention: {
+          _id: conventionId,
+          name: 'Con',
+          publicCode: 'CONCON',
+          lifecycle: 'registration',
+          startDate: DAY.opensAt,
+          endDate: DAY.closesAt,
+          timeZone: 'UTC',
+          playerCapacity: 100,
+          isTestEvent: false,
+        },
+      },
+    ],
+    items: [
+      session(1, { ...waiting, conventionId }, 8),
+      session(2, { ...waiting, conventionId }, 3),
+    ],
+  })
+  expect(nameCells()).toEqual(['Con1 event loaded', 'Pod2 sessions loaded'])
+  toggle('Expand Pod sessions')
+  expect(nameCells()).toEqual([
+    'Con1 event loaded',
+    'Pod2 sessions loaded',
+    'Pod #1',
+    'Pod #2',
+  ])
+})
+
+test("a player's own list keeps each of their seats", () => {
+  render({
+    variant: 'registered',
+    items: [session(1, waiting), session(2, waiting)],
+  })
+  expect(nameCells()).toHaveLength(2)
+})

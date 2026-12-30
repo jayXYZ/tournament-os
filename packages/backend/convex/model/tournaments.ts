@@ -461,18 +461,6 @@ export function tournamentSummary(tournament: Doc<"tournaments">) {
   };
 }
 
-export function publicTournamentListing(
-  tournament: Doc<"tournaments">,
-  organizationName: string | null,
-) {
-  return {
-    ...tournamentSummary(tournament),
-    conventionId: tournament.conventionId,
-    organizationName,
-    registeredCount: tournament.confirmedRegistrationCount,
-  };
-}
-
 export async function createTournament(
   ctx: MutationCtx,
   args: VenueSelection & {

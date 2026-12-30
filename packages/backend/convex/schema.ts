@@ -1137,6 +1137,17 @@ export default defineSchema({
     // A convention's child events, schedule-ordered. Rows without a
     // conventionId never appear when querying a concrete convention.
     .index("by_conventionId_and_startDate", ["conventionId", "startDate"])
+    // Both hold events that have been on demand. The rest have no closesAt.
+    .index("by_visibility_and_lifecycle_and_onDemand_closesAt", [
+      "visibility",
+      "lifecycle",
+      "onDemand.closesAt",
+    ])
+    .index("by_conventionId_and_lifecycle_and_onDemand_closesAt", [
+      "conventionId",
+      "lifecycle",
+      "onDemand.closesAt",
+    ])
     // Sorts a series' sessions by age.
     // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_seriesId", ["seriesId"])

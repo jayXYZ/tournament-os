@@ -16,10 +16,13 @@ import {
 import {
   createTournament as createTournamentModel,
   isPubliclyViewable,
-  publicTournamentListing,
   requireTournament,
 } from "../model/tournaments";
-import { publicTournamentPage } from "../model/discovery";
+import {
+  conventionOnDemand,
+  publicListing,
+  publicTournamentPage,
+} from "../model/discovery";
 import { enforceRateLimit } from "../rateLimits";
 import { tournamentCreationArgs } from "../validators";
 import { managedTournament, project } from "../model/views";
@@ -92,12 +95,41 @@ export const listPublicChildEvents = query({
     );
     return {
       ...result,
-      page: result.page
+      page: await Promise.all(
+        result.page
+          .filter((tournament) => isPubliclyViewable(tournament))
+          .map((tournament) =>
+            publicListing(ctx, tournament, organization?.name ?? null),
+          ),
+      ),
+    };
+  },
+});
+
+// The same page's on-demand events still to come, which belong at the top of
+// the list however far down it their day ends.
+export const listPublicOnDemandEvents = query({
+  args: {
+    conventionId: v.id("conventions"),
+    inviteCode: v.optional(v.string()),
+    now: v.number(),
+  },
+  returns: v.array(publicTournamentPage.fields.page.element),
+  handler: async (ctx, args) => {
+    const convention = await requireConvention(ctx, args.conventionId);
+    if (!(await canViewConvention(ctx, convention, args.inviteCode))) return [];
+    const organization = await ctx.db.get(
+      "organizations",
+      convention.organizationId,
+    );
+    const events = await conventionOnDemand(ctx, convention._id, args.now);
+    return await Promise.all(
+      events
         .filter((tournament) => isPubliclyViewable(tournament))
         .map((tournament) =>
-          publicTournamentListing(tournament, organization?.name ?? null),
+          publicListing(ctx, tournament, organization?.name ?? null),
         ),
-    };
+    );
   },
 });
 

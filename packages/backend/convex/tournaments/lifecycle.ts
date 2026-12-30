@@ -30,6 +30,7 @@ import {
   publicWindow,
   publicTournamentPage,
   tournamentPage,
+  publicOnDemand,
   publicTournaments,
   organizationTournaments,
 } from "../model/discovery";
@@ -127,6 +128,12 @@ export const listPublic = query({
   args: { ...tournamentSearch.fields, ...publicWindow },
   returns: publicTournamentPage,
   handler: publicTournaments,
+});
+
+export const listPublicOnDemand = query({
+  args: { ...tournamentSearch.fields, ...publicWindow },
+  returns: publicTournamentPage,
+  handler: publicOnDemand,
 });
 
 export const listForOrganization = query({

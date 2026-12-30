@@ -885,6 +885,13 @@ own seats, those with room, then the rest. A session's code always opens that
 session. Neither forwards to another. The page lists only sessions the viewer
 could open.
 
+A public list shows a Series once, however many of its sessions it holds, as
+its next session: the soonest still to come, with room if any has, or else the
+latest to start. The others twirl down beneath it. A list of a player's own
+seats, or of an organizer's events, shows every session. On-demand events lead
+their day, and lead a public list once their day begins. A date filter finds
+one that hasn't started on every day of the viewer's that its own day touches.
+
 While a Series **keeps running**, another session opens on the same day
 whenever the last one with room fills or starts, even if check-in still holds
 the full one. It copies the newest session and takes the next number (“Pod

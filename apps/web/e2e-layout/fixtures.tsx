@@ -166,6 +166,18 @@ const session = {
   queueBusy: false,
   registrationRequiresApproval: false,
 }
+// Two sessions of one series in a public list, on their own or at a convention.
+const listedSessions = (conventionId?: string) =>
+  [3, 2].map((number) => ({
+    ...session,
+    _id: `session-${number}-${conventionId}`,
+    name: `Friday Pod #${number}`,
+    registeredCount: number === 3 ? 3 : 8,
+    isTestEvent: false,
+    conventionId,
+    organizationName: 'Local Games',
+    series: { publicCode: conventionId ?? 'LOCAL', name: 'Friday Pod' },
+  }))
 const registration = {
   _id: 'reg',
   entryStatus: 'confirmed',
@@ -414,6 +426,7 @@ const answers: Record<string, unknown> = {
             admissionEndDate: null,
           },
         ],
+  'conventions/events:listPublicOnDemandEvents': listedSessions(),
   'conventions/events:countChildEvents': { count: 0, hasMore: false },
   'tournaments/lifecycle:previewTournamentCopy': {
     name: tournament.name,
@@ -720,6 +733,13 @@ const pages: Record<string, Array<unknown>> = {
         country: 'US',
       },
     },
+  ],
+  'tournaments/lifecycle:listPublicOnDemand': [
+    ...listedSessions(),
+    ...listedSessions('con'),
+  ],
+  'conventions/lifecycle:listPublic': [
+    { ...convention, registeredCount: 12, organizationName: organization.name },
   ],
   'tournaments/lifecycle:listForOrganization': [
     { ...tournament, registeredCount: 24 },

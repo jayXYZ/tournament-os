@@ -38,6 +38,7 @@ vi.mock('@/components/shared/site-shell', () => ({
 vi.mock('@/components/tournaments', () => ({
   TournamentLifecycleBadge: () => null,
   TournamentTable: () => null,
+  publicItems: () => [],
 }))
 vi.mock('@/lib/use-app-auth', () => ({
   useAppAuth: () => ({ refreshAuth: queries.signIn }),

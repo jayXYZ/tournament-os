@@ -1,4 +1,9 @@
-import { onDemandRegistration } from "@paper-pairings/shared/event-start";
+import {
+  LONGEST_DAY_MS,
+  onDemandDay,
+  onDemandRegistration,
+  startsWithin,
+} from "@paper-pairings/shared/event-start";
 import { normalizeCity as cityKey } from "@paper-pairings/shared/venue";
 import {
   paginationOptsValidator,
@@ -17,6 +22,7 @@ import { currentUserOrNull } from "./access";
 import { requirePageSize } from "./pagination";
 import { participantForUser } from "./participants";
 import { admissionOpen, hasCapacityAvailable } from "./registrations";
+import { splitSessionName } from "./series";
 import { MAX_LISTING_NAME_LENGTH, tournamentSummary } from "./tournaments";
 import { isTicketTypeOnSale } from "./ticketTypes";
 
@@ -66,7 +72,11 @@ const organizer = { organizationName: v.union(v.string(), v.null()) };
 export const tournamentPage = paginationResultValidator(tournamentRow);
 export const conventionPage = paginationResultValidator(conventionRow);
 export const publicTournamentPage = paginationResultValidator(
-  tournamentRow.extend(organizer),
+  tournamentRow.extend({
+    ...organizer,
+    // What a list groups an event's sessions by, and calls the group.
+    series: v.optional(v.object({ publicCode: v.string(), name: v.string() })),
+  }),
 );
 export const publicConventionPage = paginationResultValidator(
   conventionRow.extend(organizer),
@@ -210,8 +220,51 @@ export async function publicTournaments(
             .lte("startDate", to),
         );
   const result = await range.paginate(pageOptions(args));
-  const page = await Promise.all(
-    result.page
+  return { ...result, page: await publicRows(ctx, result.page, args) };
+}
+
+// Every event still waiting for its on-demand day to fill or end. The dated
+// list holds these too, but under the end of their day, behind everything else
+// that day. This one lets a schedule put them first.
+export async function publicOnDemand(
+  ctx: QueryCtx,
+  args: Search & PublicWindow,
+) {
+  const { from, to } = bounds(args, args.now);
+  if (noMatches(args, from, to)) return emptyPage();
+  const city = cityKey(args.city ?? "");
+  const result = await ctx.db
+    .query("tournaments")
+    .withIndex("by_visibility_and_lifecycle_and_onDemand_closesAt", (q) =>
+      q
+        .eq("visibility", "public")
+        .eq("lifecycle", "registration")
+        .gte("onDemand.closesAt", from)
+        .lte("onDemand.closesAt", to + LONGEST_DAY_MS),
+    )
+    .paginate(pageOptions(args));
+  return {
+    ...result,
+    page: await publicRows(
+      ctx,
+      result.page.filter(
+        (event) =>
+          onDemandDay(event) !== null &&
+          startsWithin(event, { from, to }) &&
+          (!city || event.cityKey === city),
+      ),
+      args,
+    ),
+  };
+}
+
+async function publicRows(
+  ctx: QueryCtx,
+  events: Doc<"tournaments">[],
+  args: Search & PublicWindow,
+) {
+  return await Promise.all(
+    events
       .filter(
         (event) =>
           matchesTournament(event, args) &&
@@ -227,17 +280,60 @@ export async function publicTournaments(
           ? await ctx.db.get("conventions", event.conventionId)
           : null;
         return {
-          ...tournamentRowSummary(event),
+          ...(await publicListing(
+            ctx,
+            event,
+            await organizationName(ctx, event.organizationId),
+          )),
           conventionId:
             parent?.visibility === "public" &&
             parent.lifecycle === "registration"
               ? parent._id
               : undefined,
-          organizationName: await organizationName(ctx, event.organizationId),
         };
       }),
   );
-  return { ...result, page };
+}
+
+export async function publicListing(
+  ctx: QueryCtx,
+  event: Doc<"tournaments">,
+  organizer: string | null,
+) {
+  const series =
+    event.seriesId && (await ctx.db.get("eventSeries", event.seriesId));
+  return {
+    ...tournamentRowSummary(event),
+    conventionId: event.conventionId,
+    organizationName: organizer,
+    series: series
+      ? {
+          publicCode: series.publicCode,
+          name: splitSessionName(event.name).base,
+        }
+      : undefined,
+  };
+}
+
+const MAX_CONVENTION_ON_DEMAND = 100;
+
+// As publicOnDemand, for one convention's page. Any past the limit are still
+// in the page's own list, under the end of their day.
+export async function conventionOnDemand(
+  ctx: QueryCtx,
+  conventionId: Id<"conventions">,
+  now: number,
+) {
+  const events = await ctx.db
+    .query("tournaments")
+    .withIndex("by_conventionId_and_lifecycle_and_onDemand_closesAt", (q) =>
+      q
+        .eq("conventionId", conventionId)
+        .eq("lifecycle", "registration")
+        .gte("onDemand.closesAt", now),
+    )
+    .take(MAX_CONVENTION_ON_DEMAND);
+  return events.filter((event) => onDemandDay(event) !== null);
 }
 
 export async function publicConventions(
@@ -327,6 +423,9 @@ export async function organizationTournaments(
 ) {
   const { from, to } = bounds(args);
   if (noMatches(args, from, to)) return emptyPage();
+  // Starts are ordered by the end of an on-demand event's day, which can fall
+  // after a range its day begins in.
+  const last = to + LONGEST_DAY_MS;
   const format = args.formats?.length === 1 ? args.formats[0] : undefined;
   const events = ctx.db.query("tournaments");
   const city = cityKey(args.city ?? "");
@@ -339,7 +438,7 @@ export async function organizationTournaments(
             .eq("lifecycle", args.lifecycle)
             .eq("cityKey", city)
             .gte("startDate", from)
-            .lte("startDate", to),
+            .lte("startDate", last),
       )
     : format
       ? events.withIndex(
@@ -350,20 +449,23 @@ export async function organizationTournaments(
               .eq("lifecycle", args.lifecycle)
               .eq("format", format)
               .gte("startDate", from)
-              .lte("startDate", to),
+              .lte("startDate", last),
         )
       : events.withIndex("by_organizationId_and_lifecycle_and_startDate", (q) =>
           q
             .eq("organizationId", args.organizationId)
             .eq("lifecycle", args.lifecycle)
             .gte("startDate", from)
-            .lte("startDate", to),
+            .lte("startDate", last),
         );
   const result = await range.order("desc").paginate(pageOptions(args));
   return {
     ...result,
     page: result.page
-      .filter((event) => matchesTournament(event, args))
+      .filter(
+        (event) =>
+          startsWithin(event, { from, to }) && matchesTournament(event, args),
+      )
       .map((event) => ({
         ...tournamentRowSummary(event),
         conventionId: event.conventionId,
@@ -458,8 +560,7 @@ export async function playerTournaments(
           event.lifecycle !== "in_progress") ||
         (args.lifecycles?.length &&
           !args.lifecycles.includes(event.lifecycle)) ||
-        event.startDate < from ||
-        event.startDate > to ||
+        !startsWithin(event, { from, to }) ||
         (args.city?.trim() && event.cityKey !== cityKey(args.city)) ||
         !matchesTournament(event, args)
       ) {

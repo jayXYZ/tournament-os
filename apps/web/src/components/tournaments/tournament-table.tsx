@@ -10,7 +10,12 @@ import {
   Ticket,
   UserRound,
 } from 'lucide-react'
-import { onDemandStartLabel } from '@paper-pairings/shared/event-start'
+import {
+  onDemandDay,
+  onDemandRegistration,
+  onDemandStartLabel,
+  startsWithin,
+} from '@paper-pairings/shared/event-start'
 import { tournamentFormats } from '@paper-pairings/shared/tournament-creation-utils'
 import {
   TournamentLifecycleBadge,
@@ -27,6 +32,7 @@ import type {
   DataTableColumnDef,
   DataTableInstance,
   DataTableRow,
+  DateRangeFilterValue,
 } from '@/components/ui/data-table'
 import type {
   DataTableFilterDef,
@@ -45,7 +51,6 @@ import { Button } from '@/components/ui/button'
 import {
   DataTable,
   DataTableColumnHeader,
-  dateRangeFilter,
   oneOfFilter,
 } from '@/components/ui/data-table'
 import {
@@ -80,6 +85,26 @@ export type TournamentTableItem = {
   registeredCount?: number
   registration?: Pick<Doc<'tournamentRegistrations'>, 'entryStatus'>
   tournament: TournamentTableTournament
+  // The Series the event is a session of, in lists that group by it.
+  series?: { publicCode: string; name: string }
+}
+
+type PublicTournament = Omit<TournamentTableItem, 'key' | 'tournament'> &
+  TournamentTableTournament
+
+// A public list's items: the pages loaded so far and the on-demand events,
+// which can also be on one of them.
+export function publicItems(
+  ...lists: Array<Array<PublicTournament>>
+): Array<TournamentTableItem> {
+  const byId = new Map(lists.flat().map((row) => [row._id, row]))
+  return [...byId.values()].map((row) => ({
+    key: row._id,
+    organizationName: row.organizationName,
+    registeredCount: row.registeredCount,
+    series: row.series,
+    tournament: row,
+  }))
 }
 
 // A convention listed in the same table as tournaments. Its child events
@@ -105,11 +130,19 @@ export type TournamentTableConvention = {
 }
 
 type TournamentRow = { kind: 'tournament' } & TournamentTableItem
+// Several sessions of one Series. The row stands for the one a player would
+// want next and carries its details; the rest twirl down beneath it.
+type SeriesRow = {
+  kind: 'series'
+  series: NonNullable<TournamentTableItem['series']>
+  sessions: Array<TournamentRow>
+} & TournamentTableItem
+type EventRow = TournamentRow | SeriesRow
 type ConventionRow = {
   kind: 'convention'
-  events: Array<TournamentRow>
+  events: Array<EventRow>
 } & TournamentTableConvention
-type TournamentTableRow = TournamentRow | ConventionRow
+type TournamentTableRow = EventRow | ConventionRow
 
 export function TournamentTable({
   items,
@@ -120,6 +153,7 @@ export function TournamentTable({
   onSearchChange,
   paging,
   publicView,
+  now = 0,
   hasUnloadedItems = false,
 }: {
   items: Array<TournamentTableItem> | undefined
@@ -139,6 +173,9 @@ export function TournamentTable({
   // loading windows, including while a debounced search has focus.
   paging?: EventPaging
   publicView?: 'upcoming' | 'open'
+  // The public list's clock: on-demand events whose day has begun go first,
+  // and a series is shown by its next session.
+  now?: number
   // Set while `items` is the loaded prefix of a paginated list with pages
   // still to come. The toolbar filters on the client, so it is withheld
   // until the list is whole rather than report "no matches" over rows not
@@ -149,14 +186,15 @@ export function TournamentTable({
 }) {
   const navigate = useNavigate()
   const grouped = conventions !== undefined
-  const hasParents = !!conventions?.length
-  const columns = React.useMemo(
-    () => buildTournamentColumns(variant, grouped, hasParents, publicView),
-    [variant, grouped, hasParents, publicView],
-  )
   const rows = React.useMemo(
-    () => (items ? buildRows(items, conventions ?? [], variant) : undefined),
-    [items, conventions, variant],
+    () =>
+      items ? buildRows(items, conventions ?? [], variant, now) : undefined,
+    [items, conventions, variant, now],
+  )
+  const hasParents = !!rows?.some(({ kind }) => kind !== 'tournament')
+  const columns = React.useMemo(
+    () => buildTournamentColumns(variant, grouped, hasParents, now, publicView),
+    [variant, grouped, hasParents, now, publicView],
   )
   // The manage list opens narrowed to the events still in play; widening
   // the Status chip reaches completed and cancelled ones, which the admin
@@ -216,8 +254,13 @@ export function TournamentTable({
         data={rows}
         getRowId={(row) => row.key}
         getSubRows={(row) =>
-          row.kind === 'convention' ? row.events : undefined
+          row.kind === 'convention'
+            ? row.events
+            : row.kind === 'series'
+              ? row.sessions
+              : undefined
         }
+        startsCollapsed={(row) => row.kind === 'series'}
         size="lg"
         className={cn('event-table', !isManage && 'event-table-with-organizer')}
         noResultsLabel={emptyMessage()}
@@ -344,11 +387,14 @@ const formatFilterOptions: Array<DataTableFilterOption> = tournamentFormats.map(
 )
 
 // Conventions and standalone tournaments share the top level, merged in the
-// order the table presents across all loaded pages and lifecycles.
+// order the table presents across all loaded pages and lifecycles. Only public
+// lists group sessions: a player's own list shows each seat they hold, and an
+// organizer runs each session.
 function buildRows(
   items: Array<TournamentTableItem>,
   conventions: Array<TournamentTableConvention>,
   variant: TournamentTableVariant,
+  now: number,
 ): Array<TournamentTableRow> {
   const parents = new Map<string, ConventionRow>(
     conventions.map((entry) => [
@@ -356,11 +402,14 @@ function buildRows(
       { kind: 'convention', events: [], ...entry },
     ]),
   )
-  const standalone: Array<TournamentRow> = []
-  for (const item of items) {
-    const row: TournamentRow = { kind: 'tournament', ...item }
-    const parent = item.tournament.conventionId
-      ? parents.get(item.tournament.conventionId)
+  const standalone: Array<EventRow> = []
+  const events =
+    variant === 'public'
+      ? groupSessions(items, now)
+      : items.map((item): EventRow => ({ kind: 'tournament', ...item }))
+  for (const row of events) {
+    const parent = row.tournament.conventionId
+      ? parents.get(row.tournament.conventionId)
       : undefined
     if (parent) {
       parent.events.push(row)
@@ -369,20 +418,112 @@ function buildRows(
     }
   }
   const direction = variant === 'manage' ? -1 : 1
+  const order = (left: TournamentTableRow, right: TournamentTableRow) =>
+    direction * compareStarts(left, right, now)
   for (const parent of parents.values()) {
-    parent.events.sort(
-      (left, right) => direction * (rowStartDate(left) - rowStartDate(right)),
-    )
+    parent.events.sort(order)
   }
-  return [...parents.values(), ...standalone].sort(
-    (left, right) => direction * (rowStartDate(left) - rowStartDate(right)),
+  return [...parents.values(), ...standalone].sort(order)
+}
+
+// One row for each series, however many of its sessions are loaded.
+function groupSessions(
+  items: Array<TournamentTableItem>,
+  now: number,
+): Array<EventRow> {
+  const rows: Array<EventRow> = []
+  const bySeries = new Map<string, Array<TournamentRow>>()
+  for (const item of items) {
+    const row: TournamentRow = { kind: 'tournament', ...item }
+    const code = item.series?.publicCode
+    const sessions = code === undefined ? undefined : bySeries.get(code)
+    if (sessions) sessions.push(row)
+    else if (code !== undefined) bySeries.set(code, [row])
+    else rows.push(row)
+  }
+  for (const [code, sessions] of bySeries) {
+    const next = nextSession(sessions, now)
+    if (sessions.length === 1 || !next.series) rows.push(next)
+    else
+      rows.push({
+        ...next,
+        kind: 'series',
+        key: `series:${code}`,
+        series: next.series,
+        sessions: sessions.sort((left, right) =>
+          compareStarts(left, right, now),
+        ),
+      })
+  }
+  return rows
+}
+
+// The session a player would want: the soonest still to come, with room if any
+// has, or else the latest to start.
+function nextSession(sessions: Array<TournamentRow>, now: number) {
+  const rank = ({ tournament, registeredCount = 0 }: TournamentRow) =>
+    tournament.lifecycle === 'registration' &&
+    !tournament.draftStarted &&
+    startsWithin(tournament, { from: now })
+      ? registeredCount < tournament.playerCapacity
+        ? 0
+        : 1
+      : tournament.lifecycle === 'cancelled'
+        ? 3
+        : 2
+  return sessions.reduce((best, session) => {
+    const [held, other] = [rank(best), rank(session)]
+    if (held !== other) return other < held ? session : best
+    const later = compareStarts(session, best, now)
+    return (held < 2 ? later <= 0 : later >= 0) ? session : best
+  })
+}
+
+// The session a series row describes. A filter can leave only some of them.
+function shownItem(row: DataTableRow<TournamentTableRow>, now: number) {
+  return row.original.kind === 'series' && row.subRows.length
+    ? nextSession(
+        row.subRows.map(({ original }) => original as TournamentRow),
+        now,
+      )
+    : row.original
+}
+
+// An on-demand event can start at any point in its day, so it leads that day,
+// and on the day itself it leads the list.
+function compareStarts(
+  left: TournamentTableRow,
+  right: TournamentTableRow,
+  now: number,
+) {
+  return (
+    Number(startsAnyTime(right, now)) - Number(startsAnyTime(left, now)) ||
+    rowStartDate(left) - rowStartDate(right)
   )
 }
+
+function startsAnyTime(row: TournamentTableRow, now: number) {
+  return (
+    row.kind !== 'convention' &&
+    onDemandDay(row.tournament) !== null &&
+    onDemandRegistration(row.tournament, now) === 'open'
+  )
+}
+
+const startsInRange: NonNullable<
+  DataTableColumnDef<TournamentTableRow>['filterFn']
+> = (row: DataTableRow<TournamentTableRow>, _id, range: DateRangeFilterValue) =>
+  startsWithin(
+    row.original.kind === 'convention'
+      ? { startDate: row.original.convention.startDate }
+      : row.original.tournament,
+    range,
+  )
 
 function rowStartDate(row: TournamentTableRow) {
   return row.kind === 'convention'
     ? row.convention.startDate
-    : row.tournament.startDate
+    : (onDemandDay(row.tournament)?.opensAt ?? row.tournament.startDate)
 }
 
 // Each variant's default heading. The public and manage tables usually sit
@@ -477,6 +618,7 @@ function buildTournamentColumns(
   variant: TournamentTableVariant,
   grouped: boolean,
   hasParents: boolean,
+  now: number,
   publicView?: 'upcoming' | 'open',
 ): Array<DataTableColumnDef<TournamentTableRow>> {
   const showOrganizer = variant !== 'manage'
@@ -500,6 +642,8 @@ function buildTournamentColumns(
       cell: ({ row, table }) =>
         row.original.kind === 'convention' ? (
           <ConventionNameCell row={row} />
+        ) : row.original.kind === 'series' ? (
+          <SeriesNameCell row={row} table={table} item={row.original} />
         ) : (
           <TournamentNameCell
             row={row}
@@ -538,16 +682,19 @@ function buildTournamentColumns(
         <DataTableColumnHeader column={column} title="Format" />
       ),
       meta: { className: 'capitalize' },
-      cell: ({ row }) => (
-        <>
-          <span className="event-cell-label sr-only hidden">Format </span>
-          {row.original.kind === 'convention' ? (
-            <span className="text-muted-foreground">Convention</span>
-          ) : (
-            row.original.tournament.format
-          )}
-        </>
-      ),
+      cell: ({ row }) => {
+        const item = shownItem(row, now)
+        return (
+          <>
+            <span className="event-cell-label sr-only hidden">Format </span>
+            {item.kind === 'convention' ? (
+              <span className="text-muted-foreground">Convention</span>
+            ) : (
+              item.tournament.format
+            )}
+          </>
+        )
+      },
     },
     {
       id: 'city',
@@ -559,10 +706,9 @@ function buildTournamentColumns(
         !value.trim() ||
         normalizeCity(row.getValue<string>(id)) === normalizeCity(value),
       cell: ({ row }) => {
+        const item = shownItem(row, now)
         const event =
-          row.original.kind === 'convention'
-            ? row.original.convention
-            : row.original.tournament
+          item.kind === 'convention' ? item.convention : item.tournament
         return event.venue ? (
           <span className="block w-40 whitespace-normal wrap-anywhere">
             <span className="event-cell-label sr-only hidden">Venue </span>
@@ -576,16 +722,18 @@ function buildTournamentColumns(
     {
       id: 'startDate',
       accessorFn: rowStartDate,
-      filterFn: dateRangeFilter,
+      filterFn: startsInRange,
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Start date" />
       ),
-      cell: ({ row }) =>
-        row.original.kind === 'convention' ? (
-          <ConventionStartCell convention={row.original.convention} />
+      cell: ({ row }) => {
+        const item = shownItem(row, now)
+        return item.kind === 'convention' ? (
+          <ConventionStartCell convention={item.convention} />
         ) : (
-          <TournamentStartCell tournament={row.original.tournament} />
-        ),
+          <TournamentStartCell tournament={item.tournament} />
+        )
+      },
     },
     {
       id: 'players',
@@ -594,23 +742,22 @@ function buildTournamentColumns(
         <DataTableColumnHeader column={column} title="Players" />
       ),
       cell: ({ row }) => {
-        const capacity =
-          row.original.kind === 'convention'
-            ? row.original.convention.playerCapacity
-            : row.original.tournament.playerCapacity
+        const item = shownItem(row, now)
+        const { playerCapacity } =
+          item.kind === 'convention' ? item.convention : item.tournament
         return (
           <span className="inline-flex items-center gap-1 tabular-nums">
             {/* A convention's count is badges sold, not seated players. */}
-            {row.original.kind === 'convention' ? (
+            {item.kind === 'convention' ? (
               <Ticket
                 className="size-3 text-muted-foreground"
                 aria-label="Badges"
               />
             ) : null}
-            {row.original.registeredCount ?? 0}
-            <span className="text-muted-foreground">/ {capacity}</span>
+            {item.registeredCount ?? 0}
+            <span className="text-muted-foreground">/ {playerCapacity}</span>
             <span className="event-capacity-label hidden">
-              {row.original.kind === 'convention' ? 'badges' : 'players'}
+              {item.kind === 'convention' ? 'badges' : 'players'}
             </span>
           </span>
         )
@@ -626,28 +773,33 @@ function buildTournamentColumns(
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Status" />
       ),
-      cell: ({ row }) =>
-        publicView ? (
+      cell: ({ row }) => {
+        const item = shownItem(row, now)
+        return publicView ? (
           <Badge variant="outline">
             {publicView === 'upcoming'
-              ? 'Upcoming'
-              : row.original.kind === 'convention'
+              ? item.kind !== 'convention' &&
+                startsAnyTime(item, now) &&
+                (item.registeredCount ?? 0) < item.tournament.playerCapacity
+                ? 'Open now'
+                : 'Upcoming'
+              : item.kind === 'convention'
                 ? 'Badges on sale'
                 : 'Open for registration'}
           </Badge>
         ) : (
           <TournamentLifecycleBadge
             lifecycle={
-              row.original.kind === 'convention'
-                ? row.original.convention.lifecycle
-                : row.original.tournament.lifecycle
+              item.kind === 'convention'
+                ? item.convention.lifecycle
+                : item.tournament.lifecycle
             }
             draftStarted={
-              row.original.kind !== 'convention' &&
-              row.original.tournament.draftStarted
+              item.kind !== 'convention' && item.tournament.draftStarted
             }
           />
-        ),
+        )
+      },
     },
     {
       id: 'actions',
@@ -664,6 +816,15 @@ function buildTournamentColumns(
             publicCode={row.original.convention.publicCode}
             variant={variant}
           />
+        ) : row.original.kind === 'series' ? (
+          <Button asChild type="button" variant="outline">
+            <Link
+              to="/series/$code"
+              params={{ code: row.original.series.publicCode }}
+            >
+              View sessions
+            </Link>
+          </Button>
         ) : (
           <TournamentTableAction
             publicCode={row.original.tournament.publicCode}
@@ -707,44 +868,88 @@ function ConventionNameCell({
   row: DataTableRow<TournamentTableRow>
 }) {
   const { convention, events } = row.original as ConventionRow
-  const expanded = row.getIsExpanded()
-  // The table filters from leaf rows, so a convention can stay listed with
-  // some or none of its events matching. `row.subRows` is the filtered set:
-  // the count and the chevron describe what expanding will actually show,
-  // with the total alongside once a filter has hidden any.
-  const visible = row.subRows.length
-  const total = events.length
-  const count =
-    visible === total
-      ? total === 1
-        ? '1 event'
-        : `${total} events`
-      : `${visible} of ${total} events`
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        className="-ml-1.5 text-muted-foreground"
-        aria-expanded={expanded}
-        aria-label={
-          expanded
-            ? `Collapse ${convention.name} events`
-            : `Expand ${convention.name} events`
-        }
-        disabled={visible === 0}
-        onClick={(event) => {
-          event.stopPropagation()
-          row.toggleExpanded()
-        }}
-      >
-        {expanded ? <ChevronDown /> : <ChevronRight />}
-      </Button>
+      <ExpandButton row={row} label={`${convention.name} events`} />
       <p className="font-medium text-foreground">{convention.name}</p>
-      <span className="text-muted-foreground">{count} loaded</span>
+      <LoadedCount row={row} total={events.length} noun="event" />
       {convention.isTestEvent ? <Badge variant="outline">Test</Badge> : null}
     </div>
+  )
+}
+
+function SeriesNameCell({
+  row,
+  table,
+  item,
+}: {
+  row: DataTableRow<TournamentTableRow>
+  table: Pick<DataTableInstance<TournamentTableRow>, 'getRowModel'>
+  item: SeriesRow
+}) {
+  const { series, sessions, tournament } = item
+  return (
+    <>
+      <TreeConnector row={row} table={table} />
+      <div
+        className="flex min-w-0 flex-wrap items-center gap-2"
+        style={{ paddingLeft: row.depth * NEST_WIDTH }}
+      >
+        <ExpandButton row={row} label={`${series.name} sessions`} />
+        <p className="font-medium text-foreground">{series.name}</p>
+        <LoadedCount row={row} total={sessions.length} noun="session" />
+        {tournament.isTestEvent ? <Badge variant="outline">Test</Badge> : null}
+      </div>
+    </>
+  )
+}
+
+function ExpandButton({
+  row,
+  label,
+}: {
+  row: DataTableRow<TournamentTableRow>
+  label: string
+}) {
+  const expanded = row.getIsExpanded()
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      className="-ml-1.5 text-muted-foreground"
+      aria-expanded={expanded}
+      aria-label={`${expanded ? 'Collapse' : 'Expand'} ${label}`}
+      disabled={row.subRows.length === 0}
+      onClick={(event) => {
+        event.stopPropagation()
+        row.toggleExpanded()
+      }}
+    >
+      {expanded ? <ChevronDown /> : <ChevronRight />}
+    </Button>
+  )
+}
+
+// The table filters from leaf rows, so a parent can stay listed with some or
+// none of its children matching. `row.subRows` is the filtered set: the count
+// and the chevron describe what expanding will actually show, with the total
+// alongside once a filter has hidden any.
+function LoadedCount({
+  row,
+  total,
+  noun,
+}: {
+  row: DataTableRow<TournamentTableRow>
+  total: number
+  noun: string
+}) {
+  const visible = row.subRows.length
+  return (
+    <span className="text-muted-foreground">
+      {visible === total ? '' : `${visible} of `}
+      {total} {total === 1 ? noun : `${noun}s`} loaded
+    </span>
   )
 }
 
@@ -759,20 +964,26 @@ function TournamentNameCell({
   item: TournamentRow
   grouped: boolean
 }) {
-  const { registration, tournament } = item
-  const nested = row.depth > 0
+  const { registration, tournament, series } = item
+  // On its own, a session is simply the event. Beside others it needs its
+  // number.
+  const name =
+    series && row.getParentRow()?.original.kind !== 'series'
+      ? series.name
+      : tournament.name
   return (
     <>
-      {nested ? <TreeConnector last={isLastVisibleChild(row, table)} /> : null}
+      <TreeConnector row={row} table={table} />
       <div
         className={cn(
           'flex min-w-0 flex-wrap items-center gap-2',
-          // Nested events sit past the connector; top-level events in a
-          // grouped table skip the chevron slot so names line up.
-          nested ? 'pl-10' : grouped && 'pl-6',
+          // Top-level events in a grouped table skip the chevron slot so
+          // names line up. Nested events sit past the connector.
+          grouped && row.depth === 0 && 'pl-6',
         )}
+        style={row.depth ? { paddingLeft: row.depth * NEST_WIDTH } : undefined}
       >
-        <p className="font-medium text-foreground">{tournament.name}</p>
+        <p className="font-medium text-foreground">{name}</p>
         {tournament.isTestEvent ? <Badge variant="outline">Test</Badge> : null}
         {/* Only the registered variant carries a registration; an entry
             still under organizer review is flagged so the listing never
@@ -808,36 +1019,66 @@ function isLastVisibleChild(
     return cached.has(row.id)
   }
   const ids = new Set<string>()
-  rows.forEach((candidate, index) => {
-    const next = rows.at(index + 1)
-    if (
-      candidate.depth > 0 &&
-      (next === undefined || next.depth < candidate.depth)
-    ) {
-      ids.add(candidate.id)
-    }
-  })
+  // From the bottom up, the depths at which a later sibling was seen. A
+  // shallower row ends the group of everything deeper.
+  let followed: Array<boolean> = []
+  for (const candidate of [...rows].reverse()) {
+    if (!followed[candidate.depth]) ids.add(candidate.id)
+    followed = followed.slice(0, candidate.depth)
+    followed[candidate.depth] = true
+  }
   lastVisibleChildIds.set(rows, ids)
   return ids.has(row.id)
 }
 
-// The ├─ / └─ lines that tie a nested event to its convention. Positioned
-// against the cell (which is `relative`) so the vertical rule spans the full
-// row height, including the row border, and chains into the next sibling.
-// The rule sits under the centre of the convention's chevron: the cell's
-// padding (read from the table's size variable so both table sizes line up),
-// less the chevron button's 6px negative margin, plus half the 24px button.
-// Painted with the opaque gray step rather than the alpha border token: the
-// segments and the row border overlap by a pixel, and alpha paint would stack
-// darker where they meet.
-function TreeConnector({ last }: { last: boolean }) {
+// How far each level of nesting moves a name, in pixels: past the connector.
+const NEST_WIDTH = 40
+
+// The ├─ / └─ lines that tie a nested row to its parent, with a rule for each
+// outer level that carries on below. Positioned against the cell (which is
+// `relative`) so a vertical rule spans the full row height, including the row
+// border, and chains into the next sibling. A rule sits under the centre of
+// the parent's chevron: the cell's padding (read from the table's size
+// variable so both table sizes line up), less the chevron button's 6px
+// negative margin, plus half the 24px button. Painted with the opaque gray
+// step rather than the alpha border token: the segments and the row border
+// overlap by a pixel, and alpha paint would stack darker where they meet.
+function TreeConnector({
+  row,
+  table,
+}: {
+  row: DataTableRow<TournamentTableRow>
+  table: Pick<DataTableInstance<TournamentTableRow>, 'getRowModel'>
+}) {
+  if (row.depth === 0) return null
+  const left = (depth: number) =>
+    `calc(var(--table-cell-padding) + ${6 + (depth - 1) * NEST_WIDTH}px)`
+  const outer = row
+    .getParentRows()
+    .filter((parent) => parent.depth > 0 && !isLastVisibleChild(parent, table))
   return (
     <span aria-hidden="true" className="pointer-events-none">
-      <span className="absolute top-[-1px] left-[calc(var(--table-cell-padding)+6px)] h-[calc(50%+1px)] w-px bg-gray-6" />
-      {last ? null : (
-        <span className="absolute top-1/2 bottom-[-1px] left-[calc(var(--table-cell-padding)+6px)] w-px bg-gray-6" />
+      {outer.map(({ id, depth }) => (
+        <span
+          key={id}
+          className="absolute inset-y-[-1px] w-px bg-gray-6"
+          style={{ left: left(depth) }}
+        />
+      ))}
+      <span
+        className="absolute top-[-1px] h-[calc(50%+1px)] w-px bg-gray-6"
+        style={{ left: left(row.depth) }}
+      />
+      {isLastVisibleChild(row, table) ? null : (
+        <span
+          className="absolute top-1/2 bottom-[-1px] w-px bg-gray-6"
+          style={{ left: left(row.depth) }}
+        />
       )}
-      <span className="absolute top-1/2 left-[calc(var(--table-cell-padding)+6px)] h-px w-4 bg-gray-6" />
+      <span
+        className="absolute top-1/2 h-px w-4 bg-gray-6"
+        style={{ left: left(row.depth) }}
+      />
     </span>
   )
 }

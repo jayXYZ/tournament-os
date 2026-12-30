@@ -8,7 +8,11 @@ import { ToggleGroup } from 'radix-ui'
 import type { TournamentTableSearchParams } from '@/components/tournaments'
 import { SiteShell } from '@/components/shared/site-shell'
 import { eventPaging } from '@/components/tournaments/event-paging'
-import { TournamentTable, eventFilters } from '@/components/tournaments'
+import {
+  TournamentTable,
+  eventFilters,
+  publicItems,
+} from '@/components/tournaments'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useClientClock } from '@/hooks/use-client-clock'
@@ -47,12 +51,18 @@ export function PlayerHome({
     ...schedule,
     formats,
   })
+  const onDemand = useEventPages(api.tournaments.lifecycle.listPublicOnDemand, {
+    ...schedule,
+    formats,
+  })
   const conventions = useEventPages(
     api.conventions.lifecycle.listPublic,
     formats.length ? 'skip' : schedule,
   )
   const paging = eventPaging(
-    formats.length ? [tournaments] : [tournaments, conventions],
+    formats.length
+      ? [tournaments, onDemand]
+      : [tournaments, onDemand, conventions],
   )
   return (
     <SiteShell
@@ -147,12 +157,8 @@ export function PlayerHome({
         <TournamentTable
           variant="public"
           publicView={view}
-          items={tournaments.results.map((tournament) => ({
-            key: tournament._id,
-            organizationName: tournament.organizationName,
-            registeredCount: tournament.registeredCount,
-            tournament,
-          }))}
+          now={snapshot.now}
+          items={publicItems(tournaments.results, onDemand.results)}
           conventions={conventions.results.map((convention) => ({
             key: convention._id,
             organizationName: convention.organizationName,
