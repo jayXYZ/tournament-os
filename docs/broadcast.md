@@ -86,11 +86,11 @@ At events that collect decklists, the desk says when a player has no list. It
 also names any card that has no picture and shows its name instead.
 
 **Card** shows one card. Under **Find a card**, type part of a name and choose
-it. It goes on the overlay at once, so switch to its scene in OBS after that.
-**Show the back** turns over a double-faced card. **Other printings** lists the
-newest 175. If someone else changed the card first, the desk says so and leaves
-theirs up. **Clear card** empties the overlay, and so does moving the broadcast
-to another event.
+it. It goes on the overlay at once. Switch to its scene in OBS when you see the
+new card there. **Show the back** turns over a double-faced card. **Other
+printings** lists the newest 175. **Clear card** empties the overlay, and so does
+moving the broadcast to another event. If someone else chose another card before
+you press one of these, the desk says so and leaves theirs up.
 
 A new card or deck appears when all its pictures have loaded, or after ten
 seconds with names where pictures are missing.
@@ -167,16 +167,16 @@ OBS can keep a page open for days, so an old overlay may talk to a newer backend
 Add output fields before removing any, deploy the backend first, and deploy
 neither during a show.
 
-A backend that has never stored card pictures shows names in their place. Run
-the [catalog refresh](decklist-legality.md#manual-refresh) once.
+A backend that has never stored card pictures shows names in their place, and
+**Find a card** never finishes loading. Run the
+[catalog refresh](decklist-legality.md#manual-refresh) once.
 
 ## Check a change
 
 - `pnpm perf:broadcast` builds the site, checks its size, and opens it in
-  Chromium. It fails if a camera area is not see-through, text leaves its box, or
-  a full-screen
-  overlay is not opaque, a card is cut off, stretched or has its artist line
-  covered, or an offline refresh loses the picture. Run
+  Chromium. It fails if a camera area is not see-through, text leaves its box, a
+  full-screen overlay is not opaque, a card is cut off, stretched or has its
+  artist line covered, or an offline refresh loses the picture. Run
   `node apps/broadcast/check-layout.mjs <folder>` after a build to keep the
   screenshots.
 - `pnpm dev:broadcast` serves it at `http://localhost:3001`.
