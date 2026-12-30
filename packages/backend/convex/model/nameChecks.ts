@@ -1,0 +1,147 @@
+import {
+  DataSet,
+  RegExpMatcher,
+  englishRecommendedTransformers,
+  pattern,
+  resolveConfusablesTransformer,
+  resolveLeetSpeakTransformer,
+} from "obscenity";
+
+import type { Id } from "../_generated/dataModel";
+import type { QueryCtx } from "../_generated/server";
+import { userError } from "./errors";
+
+// Only words that are slurs in almost any name. Everything else is left to
+// the operator who reviews organization names, because a wrong refusal
+// blocks an organizer with no way to appeal. `|` marks a word boundary, so
+// "Spice", "Raccoon" and "Retardant" pass.
+const slurs = new DataSet<{ originalWord: string }>().addPhrase((phrase) =>
+  [
+    pattern`nigger`,
+    pattern`|nigga[s]|`,
+    pattern`|niggaz|`,
+    pattern`faggot`,
+    pattern`|fag[s]|`,
+    pattern`|kike[s]|`,
+    pattern`|chink[s]|`,
+    pattern`|gook[s]|`,
+    pattern`|spic[s]|`,
+    pattern`|paki[s]|`,
+    pattern`|wetback`,
+    pattern`|raghead`,
+    pattern`|towelhead`,
+    pattern`|trany|`,
+    pattern`|tranies|`,
+    pattern`|retard[s]|`,
+    pattern`|retarded|`,
+  ].reduce(
+    (added, word) => added.addPattern(word),
+    phrase
+      .addWhitelistedTerm("snigger")
+      .addWhitelistedTerm("spic and span")
+      .addWhitelistedTerm("chink in the"),
+  ),
+);
+const slurMatcher = new RegExpMatcher({
+  ...slurs.build(),
+  ...englishRecommendedTransformers,
+});
+// The matcher reads whole words, so check letters spaced out one by one too.
+const spacedSlur = new RegExp(
+  ["nigger", "nigga", "faggot"]
+    .map((word) => [...word].join("[^a-z]+"))
+    .join("|"),
+  "i",
+);
+
+export function requireAllowedName(name: string, label: string) {
+  if (slurMatcher.hasMatch(name) || spacedSlur.test(name))
+    throw userError(`${label} contains a word that is not allowed`);
+}
+
+const confusables = resolveConfusablesTransformer();
+const leetSpeak = resolveLeetSpeakTransformer();
+
+// Two names with the same key look alike to a player: case, accents,
+// punctuation, spacing, repeated letters, lookalike characters and digits
+// used as letters are all ignored.
+export function nameKey(name: string) {
+  return [...name.normalize("NFKD")]
+    .map((character) => {
+      const plain = confusables.transform(character.codePointAt(0)!);
+      if (plain === undefined) return "";
+      const text = String.fromCodePoint(plain);
+      // Punctuation such as "!" ends a name more often than it spells "i".
+      const letter = /[\d@$]/.test(text) ? leetSpeak.transform(plain) : plain;
+      return letter === undefined ? "" : String.fromCodePoint(letter);
+    })
+    .join("")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "")
+    .replaceAll("i", "l")
+    .replace(/(.)\1+/gu, "$1");
+}
+
+// Names an organizer is unlikely to hold. A match is a prompt to ask for
+// proof, never a refusal: "Pokémon Night at Main Street" may be fine.
+const KNOWN_NAMES = [
+  "Wizards of the Coast",
+  "Magic: The Gathering",
+  "MagicCon",
+  "Hasbro",
+  "Dungeons & Dragons",
+  "Pokémon",
+  "Play! Pokémon",
+  "Konami",
+  "Yu-Gi-Oh",
+  "Bandai",
+  "Disney",
+  "Lorcana",
+  "Ravensburger",
+  "Flesh and Blood",
+  "Legend Story Studios",
+  "Riot Games",
+  "Star Wars",
+  "Fantasy Flight",
+  "Games Workshop",
+  "Warhammer",
+  "Star City Games",
+  "ChannelFireball",
+  "Card Kingdom",
+  "TCGplayer",
+  "Cardmarket",
+  "Cool Stuff Inc",
+  "Face to Face Games",
+  "Gen Con",
+  "Paper Pairings",
+];
+// Too short to look for inside a longer word.
+const KNOWN_WORDS = ["WotC", "MTG", "SCG", "CFB", "WPN", "DCI", "PAX", "LSS"];
+
+const knownNames = KNOWN_NAMES.map((name) => ({ name, key: nameKey(name) }));
+const knownWords = new Map(KNOWN_WORDS.map((word) => [nameKey(word), word]));
+
+// What the operator should look at before approving `name`.
+export async function nameWarnings(
+  ctx: QueryCtx,
+  organizationId: Id<"organizations">,
+  name: string,
+) {
+  const key = nameKey(name);
+  const warnings = knownNames
+    .filter((known) => key.includes(known.key))
+    .map((known) => `Resembles ${known.name}`);
+  for (const word of new Set(name.split(/[^\p{L}\p{N}\p{M}]+/u).map(nameKey))) {
+    const known = knownWords.get(word);
+    if (known) warnings.push(`Contains ${known}`);
+  }
+  if (!key) return ["Has no letters or digits"];
+  const approved = await ctx.db
+    .query("organizations")
+    .withIndex("by_approvedNameKey", (q) => q.eq("approvedNameKey", key))
+    .take(2);
+  // Two rows are enough: at most one of them is this organization.
+  if (approved.some((organization) => organization._id !== organizationId))
+    warnings.push("Looks the same as an approved organization");
+  return warnings;
+}

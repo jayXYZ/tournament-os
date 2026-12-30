@@ -33,10 +33,23 @@ impersonation and offensive names off public pages without blocking setup.
 Approval means the name raised no concern. It does not verify identity. For
 a known store or brand, ask for proof such as a message from its own domain.
 
-Review covers organization names only. It does not check event names, event
+Review covers organization names only. Nobody reviews event names, event
 details or profile pictures. Profile pictures appear only to organization
 members. There is no suspension yet, so an approval cannot be reversed in
 the app.
+
+## Automatic checks
+
+Organization, event, convention and ticket names that contain a slur are
+refused when they are saved. The list in `model/nameChecks.ts` is short on
+purpose. It holds words that are slurs in almost any name, because an
+organizer cannot appeal a refusal. Reviewers must still read every
+organization name. Player names are not checked.
+
+A name that resembles a known brand or an already approved organization is not
+refused. The queue and the email list a warning, so you can ask for proof.
+The comparison ignores case, accents, spacing, repeated letters and lookalike
+characters. Add brands to `KNOWN_NAMES` in the same file.
 
 ## Reviewing a request
 

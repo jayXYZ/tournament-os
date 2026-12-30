@@ -12,6 +12,7 @@ import {
 } from "./access";
 import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
+import { requireAllowedName } from "./nameChecks";
 import {
   MAX_MATCHES_PER_PLAYER,
   MAX_ROUNDS,
@@ -732,6 +733,7 @@ export function cleanName(value: string, label: string) {
   if (trimmed.length < 2) {
     throw userError(`${label} must be at least 2 characters`);
   }
+  requireAllowedName(trimmed, label);
   return trimmed;
 }
 

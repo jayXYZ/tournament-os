@@ -8,6 +8,7 @@ import {
   internalQuery,
 } from "./_generated/server";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./model/batching";
+import { nameWarnings } from "./model/nameChecks";
 import {
   decideReview,
   decision,
@@ -31,6 +32,8 @@ export const listPending = internalQuery({
         v.object({ name: v.string(), reason: v.string() }),
         v.null(),
       ),
+      // Reasons to look closer. An empty list is not an endorsement.
+      warnings: v.array(v.string()),
       createdBy: v.union(v.string(), v.null()),
     }),
   ),
@@ -49,6 +52,11 @@ export const listPending = internalQuery({
         approvedName:
           organization.reviewStatus === "approved" ? organization.name : null,
         lastRejection: await lastRejection(ctx, organization._id),
+        warnings: await nameWarnings(
+          ctx,
+          organization._id,
+          organization.pendingName ?? organization.name,
+        ),
         createdBy:
           (await ctx.db.get("users", organization.createdBy))?.email ?? null,
       }),
@@ -84,6 +92,11 @@ export const requestText = internalQuery({
     if (organization?.reviewRequestedAt !== requestedAt) return null;
     const creator = await ctx.db.get("users", organization.createdBy);
     const rejected = await lastRejection(ctx, organizationId);
+    const warnings = await nameWarnings(
+      ctx,
+      organizationId,
+      organization.pendingName ?? organization.name,
+    );
     // Names are untrusted. Quote them so line breaks cannot imitate the rest
     // of the message, and keep them out of the arguments to copy.
     return [
@@ -95,6 +108,7 @@ export const requestText = internalQuery({
             `Last rejected: ${JSON.stringify(rejected.name)}, because ${JSON.stringify(rejected.reason)}`,
           ]
         : []),
+      ...warnings.map((warning) => `Check: ${warning}`),
       `Organization created by: ${creator?.email ?? "unknown"}`,
       "",
       "In the Convex dashboard, run organizationReviews:approve, or organizationReviews:reject with a reason to show the organizer. Use these arguments and add your name as reviewer:",

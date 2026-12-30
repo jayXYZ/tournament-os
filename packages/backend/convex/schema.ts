@@ -330,10 +330,13 @@ export default defineSchema({
     pendingName: v.optional(v.string()),
     // Why the last requested name was rejected. Shown to organizers.
     reviewNote: v.optional(v.string()),
+    // nameKey (model/nameChecks.ts) of the approved name. Finds lookalikes.
+    approvedNameKey: v.optional(v.string()),
     updatedAt: v.number(),
   })
     .index("by_slug", ["slug"])
-    .index("by_reviewRequestedAt", ["reviewRequestedAt"]),
+    .index("by_reviewRequestedAt", ["reviewRequestedAt"])
+    .index("by_approvedNameKey", ["approvedNameKey"]),
 
   // One row per operator decision, kept as a record of who decided and why.
   organizationReviews: defineTable({

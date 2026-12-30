@@ -5,6 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { env, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { slugifyOrganizationName } from "../validators";
 import { userError } from "./errors";
+import { nameKey } from "./nameChecks";
 
 // Any account can create an organization, so its name is unvetted until the
 // platform operator approves it (docs/organization-review.md). Review limits
@@ -129,6 +130,7 @@ export async function decideReview(
       ? {
           name,
           slug: slugifyOrganizationName(name),
+          approvedNameKey: nameKey(name),
           reviewStatus: "approved" as const,
         }
       : organization.reviewStatus === "approved"

@@ -1201,7 +1201,7 @@ never change a result or standings.
       reach the public.
   - [x] Hold public and unlisted events, invitations and Stripe onboarding
         until the operator approves the name. Renames need their own approval.
-  - [ ] Reject slurs and flag known brands and lookalike names on creation and
+  - [x] Reject slurs and flag known brands and lookalike names on creation and
         rename. Apply the slur check to event names too.
   - [ ] Suspend an approved organization: block management, hide its events and
         stop new entries and checkouts while refunds keep working.

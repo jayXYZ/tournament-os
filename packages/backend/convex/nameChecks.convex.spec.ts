@@ -1,0 +1,161 @@
+/// <reference types="vite/client" />
+
+import { expect, test } from "vitest";
+
+import { api, internal } from "./_generated/api";
+import { UserError } from "./model/errors";
+import { nameKey, requireAllowedName } from "./model/nameChecks";
+import {
+  approveOrganization,
+  organizerIdentity,
+  playerIdentity,
+  rejection,
+  seedOrganizer,
+} from "./specHelpers";
+import { createConvexTest } from "./specHelpers.runtime";
+
+test.each([
+  "Vintage Faggots",
+  "n1gger night",
+  "Nïggers",
+  "n.i.g.g.e.r",
+  "F A G G O T",
+  "Tranny Tuesday",
+])("the slur filter refuses %j", (name) => {
+  expect(() => requireAllowedName(name, "Name")).toThrow(UserError);
+});
+
+// A wrong refusal leaves an organizer stuck, so these matter as much.
+test.each([
+  "Spice Rack Games",
+  "Raccoon City Commander",
+  "Conspicuous Consumption",
+  "Fire Retardant League",
+  "Niger Open",
+  "Nigeria Championship",
+  "Rio Negro Games",
+  "Scunthorpe Modern",
+  "Fagin's Tavern",
+  "Van Dyke Cards",
+  "Chink in the Armor",
+  "Pakistan Nationals",
+  "Kill the Dickens",
+  "Damnation Sealed",
+])("the slur filter allows %j", (name) => {
+  expect(() => requireAllowedName(name, "Name")).not.toThrow();
+});
+
+test("lookalike names share a key and different names do not", () => {
+  const key = nameKey("Wizards of the Coast");
+  for (const lookalike of [
+    "WIZARDS  OF THE COAST!",
+    "W1zards of the C0ast",
+    "Wіzаrds of the Cоast", // Cyrillic і, а and о
+    "Wizzards of the Coast",
+    "Wízards-of-the-Coast",
+  ])
+    expect(nameKey(lookalike)).toBe(key);
+  expect(nameKey("Wizards of the Post")).not.toBe(key);
+  expect(nameKey("日本ゲーム")).not.toBe(nameKey("日本カード"));
+});
+
+test("every name an organizer publishes goes through the slur filter", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const owner = t.withIdentity(organizerIdentity);
+  const name = "Faggot Fest";
+  const startDate = Date.now() + 86_400_000;
+  const refused = async (call: Promise<unknown>) =>
+    expect(((await rejection(call)) as UserError).data).toMatch(/not allowed/);
+
+  await refused(
+    owner.mutation(api.organizations.createOrganizerOrganization, { name }),
+  );
+  await refused(
+    owner.mutation(api.organizations.updateProfile, { organizationId, name }),
+  );
+  const tournament = {
+    organizationId,
+    name: "Friday Night",
+    startDate,
+    playerCapacity: 8,
+    format: "standard" as const,
+    phases: [
+      { phaseOrder: 1, phaseRoundMode: "fixed" as const, phaseTotalRounds: 3 },
+    ],
+  };
+  await refused(
+    owner.mutation(api.tournaments.lifecycle.createTournamentWithPhases, {
+      ...tournament,
+      name,
+    }),
+  );
+  const tournamentId = await owner.mutation(
+    api.tournaments.lifecycle.createTournamentWithPhases,
+    tournament,
+  );
+  await refused(
+    owner.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+      tournamentId,
+      name,
+    }),
+  );
+  await refused(
+    owner.mutation(api.conventions.lifecycle.createConvention, {
+      organizationId,
+      name,
+      startDate,
+      endDate: startDate + 86_400_000,
+      playerCapacity: 100,
+    }),
+  );
+});
+
+test("the review queue warns about known brands and approved lookalikes", async () => {
+  const t = createConvexTest();
+  const create = async (number: number, name: string) =>
+    (
+      await t
+        .withIdentity(playerIdentity(number))
+        .mutation(api.organizations.createOrganizerOrganization, { name })
+    ).organizationId;
+  const warnings = async () =>
+    (await t.query(internal.organizationReviews.listPending, {})).map(
+      (request) => [request.name, request.warnings],
+    );
+
+  const first = await create(1, "Main Street Games");
+  await create(2, "Official W1zards of the Coast");
+  await create(3, "MTG Night");
+  await create(4, "Smtgames");
+  expect(await warnings()).toEqual([
+    ["Main Street Games", []],
+    ["Official W1zards of the Coast", ["Resembles Wizards of the Coast"]],
+    ["MTG Night", ["Contains MTG"]],
+    ["Smtgames", []],
+  ]);
+
+  const [, brand] = await t.query(internal.organizationReviews.listPending, {});
+  expect(
+    await t.query(internal.organizationReviews.requestText, {
+      organizationId: brand.organizationId,
+      requestedAt: brand.requestedAt,
+    }),
+  ).toContain("\nCheck: Resembles Wizards of the Coast\n");
+
+  await approveOrganization(t, first);
+  await create(5, "Maín Street Game5");
+  expect((await warnings()).at(-1)).toEqual([
+    "Maín Street Game5",
+    ["Looks the same as an approved organization"],
+  ]);
+
+  // Its own approved name is not a lookalike of itself.
+  await t
+    .withIdentity(playerIdentity(1))
+    .mutation(api.organizations.updateProfile, {
+      organizationId: first,
+      name: "MAIN STREET GAMES",
+    });
+  expect((await warnings()).at(-1)).toEqual(["MAIN STREET GAMES", []]);
+});
