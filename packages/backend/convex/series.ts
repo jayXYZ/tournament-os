@@ -13,13 +13,28 @@ import {
   splitSessionName,
 } from "./model/series";
 import {
+  addSessionTimes,
   conventionEnded,
   openNextSession,
   seriesPage,
+  upcomingSessions,
   viewSeries,
 } from "./model/seriesSessions";
 import { requireOrganizerAccess } from "./model/tournaments";
-import { managedTournament, project } from "./model/views";
+import { enforceRateLimit } from "./rateLimits";
+import { managedTournament, project, storedDoc } from "./model/views";
+
+const upcomingSession = storedDoc("tournaments").pick(
+  "_id",
+  "name",
+  "publicCode",
+  "lifecycle",
+  "startDate",
+  "onDemand",
+  "timeZone",
+  "playerCapacity",
+  "confirmedRegistrationCount",
+);
 
 // The page a series link opens (CONTEXT.md "Series"). Unknown and hidden
 // series answer alike.
@@ -45,6 +60,8 @@ export const forTournament = query({
       newest: managedTournament,
       // The one whose day and price a printed code shows, if any can be joined.
       registering: v.union(v.null(), managedTournament),
+      // Those that have not started, soonest first.
+      upcoming: v.array(upcomingSession),
     }),
   ),
   handler: async (ctx, { tournamentId }) => {
@@ -61,7 +78,28 @@ export const forTournament = query({
       repeats: series.repeats,
       newest: project(managedTournament, newest),
       registering: registering ? project(managedTournament, registering) : null,
+      upcoming: (await upcomingSessions(ctx, series._id)).map((event) =>
+        project(upcomingSession, event),
+      ),
     };
+  },
+});
+
+// Repeats a scheduled event at more times. The first ones give it a series.
+export const addTimes = mutation({
+  args: {
+    tournamentId: v.id("tournaments"),
+    startDates: v.array(v.number()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { tournamentId, startDates }) => {
+    await enforceRateLimit(ctx, "createTournament");
+    const { tournament, user } = await requireOrganizerAccess(
+      ctx,
+      tournamentId,
+    );
+    await addSessionTimes(ctx, tournament, user, startDates);
+    return null;
   },
 });
 

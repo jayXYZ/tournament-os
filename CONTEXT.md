@@ -482,7 +482,7 @@ It is purely an entry grant: it never overrides an entry decision (a
 rejected player stays rejected), capacity, or lifecycle gates, and it opens
 nothing before publication.
 The sessions of a Series share one Invite Link, which opens the Series' page
-and admits to every session. A tournament that goes on demand brings its link
+and admits to every session. A tournament that joins a Series brings its link
 along.
 A convention has one too, managed by its organizing team. It opens the
 convention page, its public and unlisted events, and its ticket types, and
@@ -874,14 +874,16 @@ _Avoid_: queue, pickup event, side event
 
 **Series**:
 The parent of an event that runs more than once. Every On-demand Event gets
-one when it goes on demand and keeps it, even if it later takes a set start.
+one when it goes on demand and keeps it, even if it later takes a set start. A
+scheduled event gets one when its organizer adds start times.
 Each run is a **Session**: an ordinary tournament with its own players,
 rounds, payments and Public Code. The Series holds a Public Code, an Invite
 Link and whether it keeps running. Its name and settings are those of its
 newest session, so changing the open session changes the ones after it.
 
 A Series' code always opens the page that lists its sessions: the viewer's
-own seats, those with room, then the rest. A session's code always opens that
+own seats, those with room, then the rest. Scheduled sessions run soonest first
+within each, on-demand ones newest first. A session's code always opens that
 session. Neither forwards to another. The page lists only sessions the viewer
 could open.
 
@@ -893,6 +895,16 @@ session. On-demand events lead their day, and once it begins they lead a public
 list, or their convention's events where the list shows the convention. A
 player's date filter finds one that hasn't started on every day of theirs that
 its own day touches; an organizer's, on the day its own ends.
+
+An organizer repeats a scheduled event by picking its other start times. Each
+time copies the settings of the session it was added from and takes the next
+number in the order added. Its deadlines keep their distance from its start, but a
+decklist deadline that would already be over is dropped. Two waiting sessions
+can't share a start, and up to 50 can wait at once. Publishing one scheduled
+session publishes every one, and a time added to a published event opens for
+registration at once. Each starts by hand, takes payment at signup and keeps
+its own settings from then on. A Series that keeps running can't take start
+times.
 
 While a Series **keeps running**, another session opens on the same day
 whenever the last one with room fills or starts, even if check-in still holds

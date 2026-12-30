@@ -88,6 +88,7 @@ import {
   editedSeries,
   sessionTakenAway,
 } from "../model/series";
+import { unpublishedTimes } from "../model/seriesSessions";
 import { linkToSeries, seriesLink } from "../model/seriesSessions";
 import { enforceRateLimit } from "../rateLimits";
 import {
@@ -878,6 +879,8 @@ export const publishTournament = mutation({
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
+    for (const tournament of await unpublishedTimes(ctx, access.tournament))
+      await publishTournamentTransition(ctx, { ...access, tournament });
     return await publishTournamentTransition(ctx, access);
   },
 });

@@ -64,7 +64,7 @@ function PublicJoinLinkSection({
               ? 'This link opens the list of sessions. Players need a personal invitation email to register for one that is invite only.'
               : 'This link opens the event page. Players need a personal invitation email to register.'
             : series
-              ? 'This link lists every session of this event, with the one that has room and any seat the player holds. It stays the same for printed copies, whichever session is open.'
+              ? 'This link lists every session of this event, showing which have room and any seat the player holds. It stays the same for printed copies, whichever session is open.'
               : 'Anyone with the link or code can register while registration is open. The link stays the same for printed copies. If you switch to private, any active invite link still works.'
         }
       />

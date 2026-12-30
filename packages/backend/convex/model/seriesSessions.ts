@@ -11,14 +11,21 @@ import {
   policies,
   restorePhaseOverrides,
 } from "./cloneTournament";
-import { normalizeInviteCode, inviteForSeries } from "./invites";
+import { userError } from "./errors";
+import {
+  inviteForSeries,
+  moveInviteToSeries,
+  normalizeInviteCode,
+} from "./invites";
 import { scheduleOnDemandDay } from "./onDemand";
 import { participantForUser } from "./participants";
+import { requireTournamentFee } from "./payments";
 import { writePhases } from "./phases";
 import { mintUniquePublicCode } from "./publicCodes";
 import { registrationForUser } from "./registrations";
 import { guestJoinAccess } from "./roster";
 import {
+  createSeries,
   limitsAdmission,
   MAX_REGISTERING,
   newestSession,
@@ -27,7 +34,12 @@ import {
   splitSessionName,
 } from "./series";
 import { stripeAccountForOrganization } from "./stripeAccounts";
-import { canViewTournament, MAX_LISTING_NAME_LENGTH } from "./tournaments";
+import {
+  canViewTournament,
+  MAX_LISTING_NAME_LENGTH,
+  requireCompetition,
+  validStartDate,
+} from "./tournaments";
 import { project, storedDoc } from "./views";
 import { queueBusy } from "./waitlist";
 import {
@@ -90,57 +102,221 @@ export async function openNextSession(
     return;
   if (await conventionEnded(ctx, source)) return;
 
-  const { base, number } = splitSessionName(source.name);
-  const suffix = ` #${number + 1}`;
-  const name = base.slice(0, MAX_LISTING_NAME_LENGTH - suffix.length) + suffix;
-  const nextId = await ctx.db.insert("tournaments", {
-    ...project(basics, source),
-    ...project(policies, source),
-    ...project(venueFields, source),
-    name,
-    publicCode: await mintUniquePublicCode(ctx, "tournaments"),
-    createdBy: source.createdBy,
-    conventionId: source.conventionId,
+  await copySession(ctx, source, splitSessionName(source.name).number + 1, {
     seriesId,
     lifecycle: "registration",
     startDate: source.onDemand.closesAt,
     onDemand: source.onDemand,
+  });
+}
+
+// Adds a session with the source's settings and none of its play. A session
+// the organizer adds is logged as theirs, one a series opens as the system's.
+async function copySession(
+  ctx: MutationCtx,
+  source: Doc<"tournaments">,
+  number: number,
+  run: Pick<
+    Doc<"tournaments">,
+    | "seriesId"
+    | "startDate"
+    | "onDemand"
+    | "decklistDeadline"
+    | "refundDeadline"
+  > & { lifecycle: "setup" | "registration" },
+  organizer?: Doc<"users">,
+) {
+  const now = Date.now();
+  const suffix = ` #${number}`;
+  const name =
+    splitSessionName(source.name).base.slice(
+      0,
+      MAX_LISTING_NAME_LENGTH - suffix.length,
+    ) + suffix;
+  const tournamentId = await ctx.db.insert("tournaments", {
+    ...project(basics, source),
+    ...project(policies, source),
+    ...project(venueFields, source),
+    ...run,
+    name,
+    publicCode: await mintUniquePublicCode(ctx, "tournaments"),
+    createdBy: organizer?._id ?? source.createdBy,
+    conventionId: source.conventionId,
     confirmedRegistrationCount: 0,
     seed: Math.floor(Math.random() * 0x7fffffff),
     updatedAt: now,
   });
-  await scheduleOnDemandDay(ctx, nextId, source.onDemand);
+  if (run.onDemand) await scheduleOnDemandDay(ctx, tournamentId, run.onDemand);
   const phases = await copiedPhases(ctx, source._id);
   await restorePhaseOverrides(
     ctx,
     phases,
-    await writePhases(ctx, nextId, phases, now),
+    await writePhases(ctx, tournamentId, phases, now),
   );
 
-  const system = { tournamentId: nextId, actorRole: "system" as const };
+  const actor = organizer
+    ? { actor: organizer, actorRole: "organizer" as const }
+    : { actorRole: "system" as const };
   if (!source.enforceDecklistLegality)
     await logAuditEvent(ctx, {
-      ...system,
+      tournamentId,
+      ...actor,
       event: {
         type: "decklist_policy_changed",
         enforced: false,
         format: source.format,
       },
     });
-  await logAuditEvent(ctx, {
-    ...system,
-    event: { type: "tournament_published" },
-  });
+  if (run.lifecycle === "registration")
+    await logAuditEvent(ctx, {
+      tournamentId,
+      ...actor,
+      event: { type: "tournament_published" },
+    });
   if (source.conventionId)
     await logConventionAuditEvent(ctx, {
       conventionId: source.conventionId,
-      actorRole: "system",
+      ...actor,
       event: {
         type: "tournament_attached",
-        tournamentId: nextId,
+        tournamentId,
         tournamentName: name,
       },
     });
+}
+
+// Few enough that the series' page and the organizer's settings list them all.
+const MAX_UPCOMING = 50;
+
+// The sessions of a series that have not started, soonest first.
+export async function upcomingSessions(
+  ctx: QueryCtx,
+  seriesId: Id<"eventSeries">,
+) {
+  const upcoming = await Promise.all(
+    (["setup", "registration"] as const).map((lifecycle) =>
+      ctx.db
+        .query("tournaments")
+        .withIndex("by_seriesId_and_lifecycle", (q) =>
+          q.eq("seriesId", seriesId).eq("lifecycle", lifecycle),
+        )
+        .order("desc")
+        .take(MAX_REGISTERING),
+    ),
+  );
+  return upcoming
+    .flat()
+    .filter(
+      (event) => event.pendingCleanup === undefined && !event.draftStarted,
+    )
+    .sort((a, b) => a.startDate - b.startDate);
+}
+
+// The scheduled sessions publishing one also publishes, so players see the
+// whole timetable at once.
+export async function unpublishedTimes(
+  ctx: QueryCtx,
+  { _id, seriesId, onDemand }: Doc<"tournaments">,
+) {
+  if (!seriesId || onDemand) return [];
+  return (await upcomingSessions(ctx, seriesId)).filter(
+    (event) =>
+      event._id !== _id && event.lifecycle === "setup" && !event.onDemand,
+  );
+}
+
+// Repeats a scheduled event at more times (CONTEXT.md "Series"). Each copy has
+// its own players and rounds, and is published if the event it copies is.
+export async function addSessionTimes(
+  ctx: MutationCtx,
+  source: Doc<"tournaments">,
+  organizer: Doc<"users">,
+  startDates: number[],
+) {
+  requireCompetition(source);
+  if (source.onDemand)
+    throw userError(
+      "An on-demand event has no start time to repeat. Use Keep running instead.",
+    );
+  if (source.lifecycle === "cancelled")
+    throw userError("This event has been cancelled.");
+  const series =
+    source.seriesId && (await ctx.db.get("eventSeries", source.seriesId));
+  // The next session copies the newest, which would now have a set start.
+  if (series && series.repeats)
+    throw userError("Turn off Keep running before adding start times.");
+  if (await conventionEnded(ctx, source))
+    throw userError("This event's convention is over.");
+  if (source.entryFeeCents)
+    await requireTournamentFee(ctx, source, source.entryFeeCents);
+
+  const upcoming = series ? await upcomingSessions(ctx, series._id) : [source];
+  if (!startDates.length) throw userError("Add a start time.");
+  if (upcoming.length + startDates.length > MAX_UPCOMING)
+    throw userError(
+      `An event can have up to ${MAX_UPCOMING} sessions waiting to start.`,
+    );
+  const now = Date.now();
+  const taken = new Set([source, ...upcoming].map((event) => event.startDate));
+  for (const startDate of startDates) {
+    if (validStartDate(startDate) <= now)
+      throw userError("Choose start times that are still to come.");
+    if (taken.has(startDate))
+      throw userError("Two sessions can't start at the same time.");
+    taken.add(startDate);
+  }
+
+  let seriesId = series ? series._id : undefined;
+  if (!seriesId) {
+    seriesId = await createSeries(ctx, {
+      organizationId: source.organizationId,
+      createdBy: source.createdBy,
+      repeats: false,
+    });
+    await moveInviteToSeries(ctx, source._id, seriesId);
+    await ctx.db.patch("tournaments", source._id, { seriesId, updatedAt: now });
+  }
+  // Numbers follow the last one given out, so none is used twice.
+  const newest = await newestSession(ctx, seriesId);
+  let number = Math.max(
+    ...[source, ...upcoming, ...(newest ? [newest] : [])].map(
+      (event) => splitSessionName(event.name).number,
+    ),
+  );
+  for (const startDate of [...startDates].sort((a, b) => a - b))
+    await copySession(
+      ctx,
+      source,
+      ++number,
+      {
+        seriesId,
+        lifecycle: source.lifecycle === "setup" ? "setup" : "registration",
+        startDate,
+        ...shiftedDeadlines(source, startDate, now),
+      },
+      organizer,
+    );
+}
+
+// Deadlines keep their distance from the start. A decklist deadline that would
+// already be over is dropped, since nobody could submit: the start still
+// closes submissions.
+function shiftedDeadlines(
+  source: Doc<"tournaments">,
+  startDate: number,
+  now: number,
+) {
+  const minute = 60_000;
+  const shift = Math.floor((startDate - source.startDate) / minute) * minute;
+  const { decklistDeadline, refundDeadline } = source;
+  return {
+    decklistDeadline:
+      decklistDeadline !== undefined && decklistDeadline + shift > now
+        ? decklistDeadline + shift
+        : undefined,
+    refundDeadline:
+      refundDeadline === undefined ? undefined : refundDeadline + shift,
+  };
 }
 
 const session = storedDoc("tournaments")
@@ -327,6 +503,14 @@ export async function canViewSeries(
   return (await visibleSessions(ctx, series, inviteCode)).length > 0;
 }
 
+// Scheduled sessions read as a timetable, with those already over last.
+function bySchedule(a: Doc<"tournaments">, b: Doc<"tournaments">) {
+  const over = ({ lifecycle }: Doc<"tournaments">) =>
+    lifecycle === "completed" || lifecycle === "cancelled";
+  if (over(a) !== over(b)) return over(a) ? 1 : -1;
+  return over(a) ? b.startDate - a.startDate : a.startDate - b.startDate;
+}
+
 export async function viewSeries(
   ctx: QueryCtx,
   series: Doc<"eventSeries">,
@@ -334,10 +518,12 @@ export async function viewSeries(
 ) {
   const sessions = await visibleSessions(ctx, series, inviteCode);
   if (!sessions.length) return null;
+  const { name, onDemand } = sessions[0];
+  if (!onDemand) sessions.sort(bySchedule);
   const viewer = await currentUserOrNull(ctx);
   const organization = await ctx.db.get("organizations", series.organizationId);
   return {
-    name: splitSessionName(sessions[0].name).base,
+    name: splitSessionName(name).base,
     publicCode: series.publicCode,
     organizationName: organization?.name ?? null,
     sessions: await Promise.all(

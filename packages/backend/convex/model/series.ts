@@ -35,7 +35,7 @@ export async function seriesByPublicCode(ctx: QueryCtx, rawCode: string) {
         .unique();
 }
 
-// Newest first. Every session of a series opens after the last.
+// Newest first: the order they were added in, whenever each starts.
 export function seriesSessions(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
   return ctx.db
     .query("tournaments")
@@ -104,8 +104,8 @@ export async function openSession(
   );
 }
 
-// The session a printed code describes: the newest it could bring players to,
-// with room if any has. While the newest is public the code is the Public
+// The session a printed code describes: the newest it could bring players to
+// (the soonest, once they have set starts), with room if any has. While the newest is public the code is the Public
 // Code, which opens no private session.
 export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
   const { seriesId } = newest;
@@ -116,6 +116,8 @@ export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
       !event.draftStarted &&
       (newest.visibility === "private" || event.visibility !== "private"),
   );
+  // Scheduled sessions follow one another, so the code is for the soonest.
+  if (!newest.onDemand) opened.sort((a, b) => a.startDate - b.startDate);
   return (
     opened.find(
       (event) => event.confirmedRegistrationCount < event.playerCapacity,

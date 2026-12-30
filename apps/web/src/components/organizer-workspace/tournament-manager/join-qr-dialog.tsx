@@ -99,13 +99,19 @@ function JoinQrBody({ tournament: event }: { tournament: Doc<'tournaments'> }) {
       </JoinQrNote>
     )
   }
+  // One start would be wrong for the rest.
+  const start =
+    series && !tournament.onDemand && series.upcoming.length > 1
+      ? 'Several start times'
+      : formatTournamentStartLong(tournament)
   if (tournament.visibility === 'private') {
-    return <PrivateJoinQr tournament={tournament} />
+    return <PrivateJoinQr tournament={tournament} start={start} />
   }
   const code = series?.publicCode ?? tournament.publicCode
   return (
     <JoinQrSheet
       tournament={tournament}
+      start={start}
       code={code}
       displayCode={code}
       trustNote={
@@ -121,7 +127,13 @@ function JoinQrBody({ tournament: event }: { tournament: Doc<'tournaments'> }) {
 // offers to create one; it never rotates a link that exists, since that
 // would kill every copy already shared (rotation lives on the share card,
 // behind a confirmation).
-function PrivateJoinQr({ tournament }: { tournament: Doc<'tournaments'> }) {
+function PrivateJoinQr({
+  tournament,
+  start,
+}: {
+  tournament: Doc<'tournaments'>
+  start: string
+}) {
   const invite = useQuery(api.tournaments.invites.getInviteLink, {
     tournamentId: tournament._id,
   })
@@ -157,6 +169,7 @@ function PrivateJoinQr({ tournament }: { tournament: Doc<'tournaments'> }) {
   return (
     <JoinQrSheet
       tournament={tournament}
+      start={start}
       code={invite.code}
       displayCode={formatInviteCode(invite.code)}
       trustNote="This QR code is the invite. Anyone with a photo of it can join. Regenerate the invite link to cancel it."
@@ -166,11 +179,13 @@ function PrivateJoinQr({ tournament }: { tournament: Doc<'tournaments'> }) {
 
 function JoinQrSheet({
   tournament,
+  start,
   code,
   displayCode,
   trustNote,
 }: {
   tournament: Doc<'tournaments'>
+  start: string
   code: string
   displayCode: string
   trustNote: string
@@ -246,7 +261,7 @@ function JoinQrSheet({
       <JoinQrPrintSheet
         venue={tournament.venue && formatVenue(tournament.venue)}
         name={tournament.name}
-        start={formatTournamentStartLong(tournament)}
+        start={start}
         url={url}
         caption={caption}
         displayCode={displayCode}

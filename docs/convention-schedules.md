@@ -33,6 +33,12 @@ is still suitable if the convention has already begun.
   it lists every session. Turn it off under **Sessions** in any session's
   settings. Through the API, send `repeats: true`. See
   [Series](../CONTEXT.md#containers).
+- To repeat an event at set times, open its **Settings** and choose **Add start
+  times** under **Sessions**. Each time is a session of its own, attached to
+  the convention, with the settings the event has at that moment, so finish
+  those first. Publishing one publishes them all. Lists show the event once
+  with its times beneath, and one join QR serves every session. See
+  [Series](../CONTEXT.md#containers).
 - Check badge admission windows against the child's actual start. A child
   may fall outside the convention dates. The convention end does not give
   the tournament an end time.

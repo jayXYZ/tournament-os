@@ -7,11 +7,11 @@ import { DangerZoneCard } from './danger-zone-card'
 import { EntryFeeCard } from './entry-fee-card'
 import { EventDetailsCard } from './event-details-card'
 import { JoinLinkCard } from './join-link-card'
-import { KeepRunningCard } from './keep-running-card'
 import { isPreStartLocked } from './is-pre-start-locked'
 import { PairingsPublicationCard } from './pairings-publication-card'
 import { PayoutCard } from './payout-card'
 import { PhaseSettingsCard } from './phase-settings-card'
+import { SessionsCard } from './sessions-card'
 import { SettingsSkeleton } from './settings-skeleton'
 import { TournamentSettingsCard } from './tournament-settings-card'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -78,8 +78,8 @@ export function TournamentSettingsView({
               key={setup.tournament._id}
               tournament={setup.tournament}
             />
-            {setup.tournament.seriesId && (
-              <KeepRunningCard tournament={setup.tournament} />
+            {!registrationOnly && (
+              <SessionsCard tournament={setup.tournament} />
             )}
             <SectionStack id="event-page" tabIndex={-1} className="scroll-mt-4">
               {(!registrationOnly ||

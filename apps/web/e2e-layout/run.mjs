@@ -42,6 +42,7 @@ const cases = {
   '/admin/tournaments/LOCAL': 'QR code',
   '/admin/tournaments/LOCAL/settings': 'Phase settings',
   '/admin/tournaments/LOCAL/settings?series': 'Keep running',
+  '/admin/tournaments/LOCAL/settings?times': 'Add start times',
   '/admin/tournaments/LOCAL/log': 'No activity yet',
   '/admin/tournaments/LOCAL/registrations': 'Casey Player',
   '/admin/tournaments/LOCAL/pairings': 'Avery Player',

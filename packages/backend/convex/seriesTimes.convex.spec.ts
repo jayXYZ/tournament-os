@@ -1,0 +1,280 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+import { api } from "./_generated/api";
+import {
+  organizerIdentity,
+  playerIdentity,
+  rawSeed,
+  seedOrganizer,
+} from "./specHelpers";
+import { createConvexTest } from "./specHelpers.runtime";
+
+const { invites, lifecycle, registrations } = api.tournaments;
+
+const HOUR = 60 * 60 * 1000;
+const ten = Date.parse("2027-03-06T10:00Z");
+const noon = ten + 2 * HOUR;
+const two = ten + 4 * HOUR;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(ten - 48 * HOUR);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+// A scheduled event at ten o'clock, unpublished unless told otherwise.
+async function setup(options: { publish?: boolean; onDemand?: boolean } = {}) {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const owner = t.withIdentity(organizerIdentity);
+  const tournamentId = await owner.mutation(
+    lifecycle.createTournamentWithPhases,
+    {
+      organizationId,
+      name: "Learn to Play",
+      startDate: ten,
+      onDemand: options.onDemand,
+      playerCapacity: 8,
+      format: "modern",
+      decklistRequired: true,
+      enforceDecklistLegality: false,
+      phases: [
+        {
+          phaseOrder: 1,
+          phaseRoundMode: "fixed",
+          phaseTotalRounds: 3,
+          phaseCutoff: { kind: "top_X_players", playerCount: 4 },
+        },
+        {
+          phaseOrder: 2,
+          phaseType: "single_elimination",
+          phaseRoundMode: "dynamic",
+        },
+      ],
+    },
+  );
+  const event = { tournamentId };
+  if (options.publish) await owner.mutation(lifecycle.publishTournament, event);
+  const addTimes = (...startDates: number[]) =>
+    owner.mutation(api.series.addTimes, { tournamentId, startDates });
+  const read = async (id = tournamentId) =>
+    (await t.run((ctx) => ctx.db.get("tournaments", id)))!;
+  // In the order they were added.
+  const sessions = async () => {
+    const { seriesId } = await read();
+    return await t.run((ctx) =>
+      ctx.db
+        .query("tournaments")
+        .withIndex("by_seriesId", (q) => q.eq("seriesId", seriesId!))
+        .take(100),
+    );
+  };
+  const patch = (fields: object, id = tournamentId) =>
+    rawSeed(t, "session state", (ctx) =>
+      ctx.db.patch("tournaments", id, fields),
+    );
+  return { t, owner, event, tournamentId, addTimes, read, sessions, patch };
+}
+
+describe("a scheduled series", () => {
+  test("each added time is a session with the same settings", async () => {
+    const { t, owner, event, addTimes, sessions, read } = await setup();
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      registrationRequiresApproval: true,
+      decklistDeadline: ten - HOUR,
+    });
+    await owner.mutation(lifecycle.updateTournamentDetails, {
+      ...event,
+      detailsMarkdown: "Decks provided.",
+    });
+    await addTimes(two, noon);
+    const [first, ...added] = await sessions();
+    expect(first._id).toBe(event.tournamentId);
+    expect(added.map(({ name, startDate }) => ({ name, startDate }))).toEqual([
+      { name: "Learn to Play #2", startDate: noon },
+      { name: "Learn to Play #3", startDate: two },
+    ]);
+    expect(added[0]).toMatchObject({
+      lifecycle: "setup",
+      format: "modern",
+      playerCapacity: 8,
+      decklistRequired: true,
+      enforceDecklistLegality: false,
+      registrationRequiresApproval: true,
+      detailsMarkdown: "Decks provided.",
+      decklistDeadline: noon - HOUR,
+      confirmedRegistrationCount: 0,
+      seriesId: (await read()).seriesId,
+    });
+    expect(added[0].onDemand).toBeUndefined();
+    expect(added[0].publicCode).not.toBe(first.publicCode);
+    const { phases } = await owner.query(lifecycle.getTournamentSetup, {
+      tournamentId: added[0]._id,
+    });
+    expect(phases).toMatchObject([
+      {
+        phaseType: "swiss",
+        phaseTotalRounds: 3,
+        phaseCutoff: { kind: "top_X_players", playerCount: 4 },
+      },
+      { phaseType: "single_elimination" },
+    ]);
+    const log = await t.run((ctx) =>
+      ctx.db.query("tournamentAuditEvents").take(50),
+    );
+    const own = log.filter((entry) => entry.tournamentId === added[0]._id);
+    expect(
+      own.map(({ event: { type }, actorRole }) => [type, actorRole]),
+    ).toEqual([["decklist_policy_changed", "organizer"]]);
+  });
+
+  test("publishing one session publishes the whole timetable", async () => {
+    const { t, owner, event, addTimes, sessions } = await setup();
+    await addTimes(noon, two);
+    const [, second] = await sessions();
+    await owner.mutation(lifecycle.publishTournament, {
+      tournamentId: second._id,
+    });
+    expect((await sessions()).map((row) => row.lifecycle)).toEqual([
+      "registration",
+      "registration",
+      "registration",
+    ]);
+    await expect(
+      owner.mutation(lifecycle.publishTournament, event),
+    ).rejects.toThrow("locked after publication");
+    const { publicCode } = (await owner.query(
+      api.series.forTournament,
+      event,
+    ))!;
+    const page = await t.query(api.series.get, { publicCode });
+    expect(page?.name).toBe("Learn to Play");
+    expect(page?.sessions.map((row) => row.startDate)).toEqual([
+      ten,
+      noon,
+      two,
+    ]);
+  });
+
+  test("times added to a published event open at once, in time order", async () => {
+    const { t, owner, event, addTimes, sessions, patch } = await setup({
+      publish: true,
+    });
+    await addTimes(two);
+    await addTimes(noon);
+    const [first, second, third] = await sessions();
+    expect([second, third]).toMatchObject([
+      { name: "Learn to Play #2", startDate: two, lifecycle: "registration" },
+      { name: "Learn to Play #3", startDate: noon, lifecycle: "registration" },
+    ]);
+    const series = () => owner.query(api.series.forTournament, event);
+    expect((await series())?.upcoming.map((row) => row._id)).toEqual([
+      first._id,
+      third._id,
+      second._id,
+    ]);
+    // A printed code describes the next session with room.
+    expect((await series())?.registering?._id).toBe(first._id);
+    await patch({ confirmedRegistrationCount: 8 });
+    expect((await series())?.registering?._id).toBe(third._id);
+    // Those over come last on the page.
+    await patch({ lifecycle: "completed" });
+    const page = await t.query(api.series.get, {
+      publicCode: (await series())!.publicCode,
+    });
+    expect(page?.sessions.map((row) => row._id)).toEqual([
+      third._id,
+      second._id,
+      first._id,
+    ]);
+  });
+
+  test("a session that has started can still be repeated later", async () => {
+    const { addTimes, sessions, patch } = await setup({ publish: true });
+    await patch({
+      lifecycle: "in_progress",
+      confirmedRegistrationCount: 8,
+    });
+    await addTimes(noon);
+    const [, added] = await sessions();
+    expect(added).toMatchObject({
+      lifecycle: "registration",
+      confirmedRegistrationCount: 0,
+    });
+  });
+
+  test("an invite link already shared opens every session", async () => {
+    const { t, owner, event, addTimes, sessions } = await setup({
+      publish: true,
+    });
+    await owner.mutation(lifecycle.updateTournamentVisibility, {
+      ...event,
+      visibility: "private",
+    });
+    const inviteCode = await owner.mutation(invites.createInviteLink, event);
+    await addTimes(noon);
+    const [, added] = await sessions();
+    expect(added.visibility).toBe("private");
+    const player = t.withIdentity(playerIdentity(1));
+    await player.mutation(registrations.registerSelf, {
+      tournamentId: added._id,
+      inviteCode,
+    });
+    expect(
+      await t.query(invites.resolveJoinCode, { code: inviteCode }),
+    ).toEqual(expect.objectContaining({ inviteCode }));
+  });
+
+  test("deadlines keep their distance from the start", async () => {
+    const { addTimes, sessions, patch } = await setup({ publish: true });
+    await patch({
+      decklistDeadline: ten - 60 * HOUR,
+      refundDeadline: ten - 24 * HOUR,
+    });
+    // Two days on, the first is still to come. Two hours on, it is not.
+    await addTimes(noon, ten + 48 * HOUR);
+    const [, soon, later] = await sessions();
+    expect(soon.decklistDeadline).toBeUndefined();
+    expect(soon.refundDeadline).toBe(noon - 24 * HOUR);
+    expect(later.decklistDeadline).toBe(ten - 12 * HOUR);
+    expect(later.refundDeadline).toBe(ten + 24 * HOUR);
+  });
+
+  test("it refuses times that can't work and changes nothing", async () => {
+    const { addTimes, read } = await setup();
+    await expect(addTimes()).rejects.toThrow("Add a start time");
+    await expect(addTimes(ten)).rejects.toThrow("at the same time");
+    await expect(addTimes(noon, noon)).rejects.toThrow("at the same time");
+    await expect(addTimes(Date.now())).rejects.toThrow("still to come");
+    await expect(addTimes(NaN)).rejects.toThrow("valid date");
+    await expect(
+      addTimes(...Array.from({ length: 50 }, (_, i) => noon + i * HOUR)),
+    ).rejects.toThrow("up to 50");
+    expect((await read()).seriesId).toBeUndefined();
+    await addTimes(...Array.from({ length: 49 }, (_, i) => noon + i * HOUR));
+    await expect(addTimes(noon + 99 * HOUR)).rejects.toThrow("up to 50");
+  });
+
+  test("only an organizer can add times, to an event that has a start", async () => {
+    const { t, event, addTimes, patch } = await setup();
+    await expect(
+      t.withIdentity(playerIdentity(1)).mutation(api.series.addTimes, {
+        ...event,
+        startDates: [noon],
+      }),
+    ).rejects.toThrow();
+    await patch({ lifecycle: "cancelled" });
+    await expect(addTimes(noon)).rejects.toThrow("has been cancelled");
+    const waiting = await setup({ onDemand: true });
+    await expect(waiting.addTimes(noon)).rejects.toThrow("on-demand");
+  });
+
+  test("a paid event needs payouts ready before it repeats", async () => {
+    const { addTimes, patch } = await setup({ publish: true });
+    await patch({ entryFeeCents: 500 });
+    await expect(addTimes(noon)).rejects.toThrow("Stripe account");
+  });
+});
