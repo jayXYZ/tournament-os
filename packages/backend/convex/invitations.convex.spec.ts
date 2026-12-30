@@ -3,6 +3,7 @@ import { Webhook } from "standardwebhooks";
 import { api, internal } from "./_generated/api";
 import { createConvexTest } from "./specHelpers.runtime";
 import {
+  approveOrganization,
   organizerIdentity,
   playerIdentity as testIdentity,
   playOutCurrentRound,
@@ -905,6 +906,7 @@ test("older verified-only invites cannot hide a manual one beyond the sign-in ba
           slug: "other-" + i,
           createdBy: userId,
           status: "active",
+          reviewStatus: "approved",
           updatedAt: Date.now(),
         });
         await ctx.db.insert("organizationInvitations", {
@@ -959,6 +961,7 @@ test("recipient budget covers staff and player mail within each organization ind
     staff.createOrganizerOrganization,
     { name: "Another Org" },
   );
+  await approveOrganization(t, organizationId);
   await expect(
     other.mutation(staff.inviteMember, {
       organizationId,

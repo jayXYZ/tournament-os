@@ -169,6 +169,7 @@ export function TournamentPublicPageContent({
       joinCode={joinCode}
       publication={event.publication}
       organizationName={event.organizationName}
+      organizerReviewed={event.organizerReviewed}
       registeredCount={event.registeredCount}
       convention={event.convention}
       badgeGate={event.badgeGate}
@@ -218,6 +219,7 @@ function TournamentDetails({
   publication,
   tournament,
   organizationName,
+  organizerReviewed,
   registeredCount,
   convention: summary,
   badgeGate,
@@ -232,6 +234,7 @@ function TournamentDetails({
   tournament: Tournament
   joinCode?: string
   organizationName: string | null
+  organizerReviewed: boolean
   registeredCount: number
   // Null for a standalone event, and for a convention the viewer may not
   // open (getPublicTournament): its name and code must not leak here.
@@ -274,6 +277,7 @@ function TournamentDetails({
               ? 'Private event'
               : 'Public event'}
           {organizationName ? ` hosted by ${organizationName}` : ''}
+          {organizerReviewed ? '' : ' · Unreviewed organizer'}
           {convention ? (
             <>
               {' · part of '}

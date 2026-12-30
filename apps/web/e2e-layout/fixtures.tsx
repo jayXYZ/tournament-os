@@ -81,7 +81,15 @@ const params = new URLSearchParams(location.search)
 const contrast = params.has('contrast')
 // A finished paid event whose transfer failed.
 const payout = params.has('payout')
-const organization = { _id: 'org', name: 'Local Games' }
+// An organization whose name the operator has not approved.
+const unreviewed = params.has('unreviewed')
+const organization = {
+  _id: 'org',
+  name: 'Local Games',
+  ...(unreviewed
+    ? { reviewStatus: 'unreviewed', reviewRequestedAt: 1 }
+    : { reviewStatus: 'approved' }),
+}
 const startDate = Date.now() + 86400000
 // The states of a convention that approves badges.
 const badges = params.get('badges')
@@ -151,6 +159,7 @@ const registration = {
 const event = {
   tournament,
   organizationName: organization.name,
+  organizerReviewed: !unreviewed,
   registeredCount: 24,
   publication: {
     standings: true,
@@ -327,6 +336,7 @@ const answers: Record<string, unknown> = {
     convention,
     invited: false,
     organizationName: organization.name,
+    organizerReviewed: !unreviewed,
     registeredCount: 5,
   },
   'conventions/lifecycle:getManagedConvention': { convention },

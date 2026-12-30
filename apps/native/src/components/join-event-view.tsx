@@ -237,6 +237,7 @@ function LiveJoin({
   const {
     tournament,
     organizationName,
+    organizerReviewed,
     registeredCount,
     convention: summary,
   } = event;
@@ -370,10 +371,11 @@ function LiveJoin({
     <SafeAreaView style={styles.container} edges={["left", "right", "bottom"]}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.card}>
-          {organizationName || convention ? (
+          {organizationName || !organizerReviewed || convention ? (
             <Text style={styles.eyebrow}>
               {[
                 organizationName,
+                organizerReviewed ? null : "Unreviewed organizer",
                 convention ? `Part of ${convention.name}` : null,
               ]
                 .filter(Boolean)

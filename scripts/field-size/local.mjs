@@ -12,6 +12,7 @@ import {
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ConvexClient, ConvexHttpClient } from "convex/browser";
+import { internal } from "../../packages/backend/convex/_generated/api.js";
 
 const port = Number(process.env.FIELD_PORT ?? 43781);
 if (!Number.isInteger(port) || port < 1024 || port > 65534)
@@ -20,6 +21,20 @@ if (!Number.isInteger(port) || port < 1024 || port > 65534)
   );
 const url = `http://127.0.0.1:${port}`;
 const issuer = "https://field.invalid";
+
+// Organizations start unreviewed and cannot publish openly. Rehearsals sign
+// off their own, as the platform operator does. Needs an admin client.
+export async function approveOrganization(admin, organizationId) {
+  const reviews = internal.organizationReviews;
+  const request = (await admin.query(reviews.listPending, {})).find(
+    (row) => row.organizationId === organizationId,
+  );
+  await admin.mutation(reviews.approve, {
+    organizationId,
+    requestedAt: request.requestedAt,
+    reviewer: "Rehearsal",
+  });
+}
 
 // No deployment selector, project env files, or shared database. The temporary
 // project lives under the repo so the bundler can resolve workspace dependencies.

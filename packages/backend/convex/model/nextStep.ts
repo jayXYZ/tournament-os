@@ -67,12 +67,11 @@ export function pairingsNextStep(
   }
 
   if (tournament.lifecycle === "setup") {
-    const hasPhase = facts.phases.length > 0;
-    return {
-      kind: "publishTournament",
-      ready: hasPhase,
-      reason: hasPhase ? null : "Tournament phase is not configured",
-    };
+    const reason =
+      facts.phases.length > 0
+        ? facts.publishRefusal
+        : "Tournament phase is not configured";
+    return { kind: "publishTournament", ready: reason === null, reason };
   }
 
   if (tournament.lifecycle !== "in_progress") {

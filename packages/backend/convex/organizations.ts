@@ -29,6 +29,11 @@ import {
   queueInvitation,
   recipient,
 } from "./model/invitationMail";
+import {
+  newOrganizationReview,
+  notifyOperator,
+  renameOrganization,
+} from "./model/organizationReview";
 import { recordFact } from "./model/outbox";
 import { enforceRateLimit } from "./rateLimits";
 import {
@@ -55,6 +60,10 @@ const managedOrganization = storedDoc("organizations").pick(
   "profileImageStorageId",
   "createdBy",
   "status",
+  "reviewStatus",
+  "reviewRequestedAt",
+  "pendingName",
+  "reviewNote",
   "updatedAt",
 );
 
@@ -228,8 +237,10 @@ export const createOrganizerOrganization = mutation({
       slug: slugifyOrganizationName(name),
       createdBy: user._id,
       status: "active",
+      ...newOrganizationReview(now),
       updatedAt: now,
     });
+    await notifyOperator(ctx, organizationId, now);
 
     await ctx.db.insert("organizationMemberships", {
       organizationId,
@@ -458,15 +469,14 @@ export const updateProfile = mutation({
   },
   returns: v.object({ organizationId: v.id("organizations") }),
   handler: async (ctx, args) => {
+    await enforceRateLimit(ctx, "renameOrganization");
     const name = cleanListingName(args.name, "Organization name");
 
-    await requireProfilePermission(ctx, args.organizationId);
-
-    await ctx.db.patch("organizations", args.organizationId, {
-      name,
-      slug: slugifyOrganizationName(name),
-      updatedAt: Date.now(),
-    });
+    const { organization } = await requireProfilePermission(
+      ctx,
+      args.organizationId,
+    );
+    await renameOrganization(ctx, organization, name);
 
     return { organizationId: args.organizationId };
   },
@@ -513,6 +523,9 @@ export const archiveOrganization = mutation({
     await ctx.db.patch("organizations", args.organizationId, {
       status: "archived",
       invitationEpoch: (organization.invitationEpoch ?? 0) + 1,
+      // Nothing is left to review. A restored workspace can ask again.
+      pendingName: undefined,
+      reviewRequestedAt: undefined,
       updatedAt: Date.now(),
     });
 

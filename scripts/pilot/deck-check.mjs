@@ -21,12 +21,13 @@ const button = (page, name) => page.getByRole("button", { name, exact: true });
 const body = (page) => page.locator("body");
 const paginationOpts = { cursor: null, numItems: 50 };
 
-async function setup({ actor, seed }) {
+async function setup({ actor, approve, seed }) {
   const owner = actor("Owner");
   const { organizationId } = await owner.mutation(
     api.organizations.createOrganizerOrganization,
     { name: "Local deck checks" },
   );
+  await approve(organizationId);
   await owner.mutation(api.organizations.inviteMember, {
     organizationId,
     email: "reviewer@field.invalid",

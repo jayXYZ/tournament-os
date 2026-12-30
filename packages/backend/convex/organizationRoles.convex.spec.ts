@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import {
+  approveOrganization,
   organizerDrop,
   organizerIdentity,
   playerIdentity,
@@ -248,6 +249,8 @@ test("management follows the organization, including invitation reads and revoca
   const b = await owner.mutation(organizations.createOrganizerOrganization, {
     name: "Org B",
   });
+  for (const { organizationId } of [a, b])
+    await approveOrganization(t, organizationId);
   expect((await owner.query(organizations.getById, a)).membership.role).toBe(
     "owner",
   );
@@ -263,9 +266,9 @@ test("management follows the organization, including invitation reads and revoca
   });
   await member.mutation(api.users.upsertMe, {});
   await member.mutation(organizations.updateProfile, { ...a, name: "New A" });
-  expect((await owner.query(organizations.getById, a)).organization.name).toBe(
-    "New A",
-  );
+  expect(
+    (await owner.query(organizations.getById, a)).organization,
+  ).toMatchObject({ name: "Org A", pendingName: "New A" });
   const paginationOpts = { numItems: 1, cursor: null };
   for (const role of ["admin", "staff"] as const) {
     const invite = { email: playerIdentity(2).email, role };

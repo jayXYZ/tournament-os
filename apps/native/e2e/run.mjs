@@ -370,6 +370,7 @@ async function seed(player, newcomer) {
     "organizations:createOrganizerOrganization",
     { name: `E2E Native Join ${runId}` },
   );
+  await convex("devSeed:approveOrganization", { organizationId });
   await convex("devSeed:markOrganizationPayoutsReady", { organizationId });
 
   const startDate =

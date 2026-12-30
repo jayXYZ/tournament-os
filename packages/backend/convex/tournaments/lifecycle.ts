@@ -48,6 +48,10 @@ import {
 import { setStartingTable as setStartingTableModel } from "../model/fixedTables";
 import { userError } from "../model/errors";
 import {
+  playerFacingOrganizer,
+  requireVisibilityChange,
+} from "../model/organizationReview";
+import {
   phasesInOrder,
   retirePlayerMeetings,
   writePhases,
@@ -194,7 +198,7 @@ async function tournamentDetails(
         : {}),
     },
     publication,
-    organizationName: organization?.name ?? null,
+    ...playerFacingOrganizer(organization),
     registeredCount: tournament.confirmedRegistrationCount,
     joinAccess: {
       invited: access.invited,
@@ -730,7 +734,8 @@ export const updateTournamentVisibility = mutation({
   },
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
-    await requireOrganizerAccess(ctx, args.tournamentId);
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    await requireVisibilityChange(ctx, tournament, args.visibility);
     await ctx.db.patch("tournaments", args.tournamentId, {
       visibility: args.visibility,
       updatedAt: Date.now(),

@@ -88,6 +88,7 @@ test.each([
       publication: { pairings: true, standings: true },
       registeredCount: 0,
       organizationName: null,
+      organizerReviewed: true,
       badgeGate: null,
       joinAccess: { invited: false, canClaim: false },
       convention: {

@@ -5,6 +5,8 @@ delivery. No subscription, automatic status messages, push fallback or
 mail to enrollment contacts. Sending to a player leaves admission to the
 normal web registration, approval and checkout paths. Changing a pending
 staff role retires its old email. Choose Resend to send the new role.
+The organization needs an [approved name](organization-review.md) before it
+can send either kind, including when email is off.
 Staff join at sign-in with the matching address and current role. Opening
 the email never activates a membership.
 

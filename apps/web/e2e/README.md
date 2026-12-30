@@ -194,7 +194,8 @@ Run `pnpm test:e2e:stripe` from the repository root for the separate
 deployment. The default browser suite and `pnpm check` exclude it.
 
 1. Follow the [sandbox setup](../../../docs/payments.md#local-development).
-   Keep snapshot deliveries running for the entire suite. Use a dev
+   Keep snapshot deliveries running for the entire suite. Use an
+   [approved](../../../docs/organization-review.md#development) dev
    organization whose creator can manage payments and whose connected
    account shows **Payouts ready**. The suite refreshes that status through
    Connect. It does not automate onboarding.

@@ -3,6 +3,7 @@ import { type Infer, v } from "convex/values";
 import {
   invitationStatuses,
   membershipStatuses,
+  organizationReviewStatuses,
   organizationStatuses,
   organizerInviteRoles,
   organizerRoles,
@@ -78,6 +79,12 @@ export const membershipStatusValidator = v.union(
 export const organizationStatusValidator = v.union(
   v.literal(organizationStatuses[0]),
   v.literal(organizationStatuses[1]),
+);
+
+export const organizationReviewStatusValidator = v.union(
+  v.literal(organizationReviewStatuses[0]),
+  v.literal(organizationReviewStatuses[1]),
+  v.literal(organizationReviewStatuses[2]),
 );
 
 export const invitationStatusValidator = v.union(

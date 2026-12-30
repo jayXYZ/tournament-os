@@ -120,6 +120,7 @@ export async function seedOrganizer(
       slug: "test-org",
       createdBy: userId,
       status: "active",
+      reviewStatus: "approved",
       updatedAt: now,
     });
     await ctx.db.insert("organizationMemberships", {
@@ -132,6 +133,26 @@ export async function seedOrganizer(
     });
 
     return { organizationId, userId };
+  });
+}
+
+// Approves the name an organization currently has waiting, as the platform
+// operator does. For suites that create organizations through
+// createOrganizerOrganization, which start unreviewed.
+export async function approveOrganization(
+  t: TestConvex<typeof schema>,
+  organizationId: Id<"organizations">,
+) {
+  const request = (
+    await t.query(internal.organizationReviews.listPending, {})
+  ).find((row) => row.organizationId === organizationId);
+  if (!request) {
+    throw new Error("The organization has no name awaiting review");
+  }
+  await t.mutation(internal.organizationReviews.approve, {
+    organizationId,
+    requestedAt: request.requestedAt,
+    reviewer: "Operator",
   });
 }
 

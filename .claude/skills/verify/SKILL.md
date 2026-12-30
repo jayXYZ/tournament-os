@@ -19,7 +19,7 @@ The app's Clerk sign-in is **Google OAuth only** — you cannot sign in through 
 3. In the app page: `await window.Clerk.client.signIn.create({ strategy: 'ticket', ticket })` then `await window.Clerk.setActive({ session: res.createdSessionId })` (wait for `window.Clerk?.loaded` first).
 4. A new account then gets the "Choose your player name" dialog, which blocks every page. Fill in the username, first name and last name, pick how to be listed, and press Continue (`finishAccountSetup` in `apps/web/e2e/clerk-ticket.ts` does this).
 
-A fresh user can self-serve everything: create an organization from the breadcrumb "Select organization" menu → "Create organization".
+A fresh user can self-serve everything: create an organization from the breadcrumb "Select organization" menu → "Create organization". It starts unreviewed and can publish only private events. To publish openly, invite staff or connect Stripe, run `pnpm --filter @paper-pairings/backend exec convex run devSeed:approveOrganization '{"organizationId":"…"}'`.
 
 ## Building a tournament with rounds
 

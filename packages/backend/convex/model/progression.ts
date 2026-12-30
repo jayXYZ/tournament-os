@@ -17,6 +17,7 @@ import {
   podDraft,
   writeDraftSeats,
 } from "./draft";
+import { publishRefusal, requirePublishable } from "./organizationReview";
 import { recordFact, recordPairing } from "./outbox";
 import { closeConductHistory } from "./conductRetention";
 import { phaseDrafts } from "@paper-pairings/shared/draft";
@@ -160,6 +161,9 @@ export type PhaseBoard = {
 // place the same question gets answered from fresh reads.
 export type ProgressionFacts = {
   tournament: Doc<"tournaments">;
+  // Why review of the organization's name keeps this draft from publishing.
+  // Loaded only during setup.
+  publishRefusal: string | null;
   phases: Doc<"tournamentPhases">[];
   // The phase play is anchored to (selectCurrentPhase) and its current round.
   phase: Doc<"tournamentPhases"> | null;
@@ -432,8 +436,14 @@ export async function analyzeProgression(
     undrafted = entering.filter(({ _id }) => !seated.has(_id));
   }
 
+  const organization =
+    tournament.lifecycle === "setup"
+      ? await ctx.db.get("organizations", tournament.organizationId)
+      : null;
   const facts: ProgressionFacts = {
     tournament,
+    publishRefusal:
+      organization && publishRefusal(organization, tournament.visibility),
     phases,
     phase,
     round,
@@ -943,6 +953,7 @@ export async function publishTournament(
   { tournament, user }: ProgressionActor,
 ): Promise<Id<"tournaments">> {
   requireSetupEditable(tournament);
+  await requirePublishable(ctx, tournament);
   if (tournament.format !== "registration only")
     await requireCurrentPhase(ctx, tournament._id);
   await ctx.db.patch("tournaments", tournament._id, {

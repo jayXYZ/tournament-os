@@ -20,6 +20,7 @@ import {
   requireTournament,
 } from "../model/tournaments";
 import { publicTournamentPage } from "../model/discovery";
+import { playerFacingOrganizer } from "../model/organizationReview";
 import { enforceRateLimit } from "../rateLimits";
 import { tournamentCreationArgs } from "../validators";
 import { managedTournament, project } from "../model/views";
@@ -95,7 +96,10 @@ export const listPublicChildEvents = query({
       page: result.page
         .filter((tournament) => isPubliclyViewable(tournament))
         .map((tournament) =>
-          publicTournamentListing(tournament, organization?.name ?? null),
+          publicTournamentListing(
+            tournament,
+            playerFacingOrganizer(organization).organizationName,
+          ),
         ),
     };
   },

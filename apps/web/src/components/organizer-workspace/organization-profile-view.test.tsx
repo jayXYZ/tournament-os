@@ -9,6 +9,7 @@ import { stripeOnboardingWorkspace } from './workspace-storage'
 import { StripeOnboardingNotice } from './paid-event/fee-preview'
 import { StaffView } from './staff-view'
 import { OrganizationProfileView } from './organization-profile-view'
+import { OrganizationReviewNotice } from './organization-review-notice'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 
 import type { FunctionReference } from 'convex/server'
@@ -34,6 +35,7 @@ const workspace = vi.hoisted(() => ({
   stripeConfigured: true,
   action: vi.fn(),
   blocker: null as 'convention' | 'tournament' | null,
+  review: { reviewStatus: 'approved' },
 }))
 
 vi.mock('@tanstack/react-router', async () => {
@@ -93,6 +95,7 @@ vi.mock('./organization-context', () => ({
             _id: workspace.organizationId,
             name: workspace.organizationId,
             profileImageUrl: null,
+            ...workspace.review,
           },
           membership: { role: workspace.role },
         },
@@ -224,6 +227,48 @@ test('switching organizations requires a fresh US acknowledgement', async () => 
   } finally {
     await act(() => root.unmount())
     container.remove()
+    vi.unstubAllGlobals()
+  }
+})
+
+test.each([
+  [{ reviewStatus: 'approved' }, null],
+  [
+    { reviewStatus: 'unreviewed', reviewRequestedAt: 1 },
+    'You can run private events now',
+  ],
+  [
+    { reviewStatus: 'rejected', reviewNote: 'Taken by another store.' },
+    'not approved: Taken by another store.',
+  ],
+  [
+    { reviewStatus: 'rejected', reviewRequestedAt: 1 },
+    'The new name is awaiting review',
+  ],
+  [
+    {
+      reviewStatus: 'approved',
+      reviewRequestedAt: 1,
+      pendingName: 'Side Street',
+    },
+    'The new name “Side Street” is awaiting review',
+  ],
+  [
+    { reviewStatus: 'approved', reviewNote: 'Too close to a brand.' },
+    'The new name was not approved: Too close to a brand.',
+  ],
+])('the workspace explains review state %j', async (review, message) => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  workspace.review = review
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  try {
+    await act(() => root.render(<OrganizationReviewNotice />))
+    if (message === null) expect(container.textContent).toBe('')
+    else expect(container.textContent).toContain(message)
+  } finally {
+    workspace.review = { reviewStatus: 'approved' }
+    await act(() => root.unmount())
     vi.unstubAllGlobals()
   }
 })

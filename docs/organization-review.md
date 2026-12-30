@@ -1,0 +1,75 @@
+# Reviewing organization names
+
+Any signed-in account can create an organization. The platform operator
+approves its name before the organization can reach the public. This keeps
+impersonation and offensive names off public pages without blocking setup.
+
+## What each state allows
+
+|                                    | Unreviewed | Approved | Rejected |
+| ---------------------------------- | ---------- | -------- | -------- |
+| Drafts and test events             | Yes        | Yes      | Yes      |
+| Publish a private event            | Yes        | Yes      | No       |
+| Publish a public or unlisted event | No         | Yes      | No       |
+| Staff and player invitations       | No         | Yes      | No       |
+| Start Stripe onboarding            | No         | Yes      | No       |
+
+- Event pages label the organizer **Unreviewed organizer** until approval.
+- A rejected name is hidden from players, including on private events that are
+  already published. Those events keep running.
+- After a rejection, a new name stays hidden and publishing stays closed until
+  the operator approves it.
+- Renaming an approved organization keeps the approved name in place until the
+  new one is approved. Saving the approved name again withdraws the request.
+- Test events created with automatic start are private until approval. They are
+  unlisted afterwards.
+
+Approval means the name raised no concern. It does not verify identity. For
+a known store or brand, ask for proof such as a message from its own domain.
+
+Review covers organization names only. It does not check event names, event
+details or profile pictures. Profile pictures appear only to organization
+members. There is no suspension yet, so an approval cannot be reversed in
+the app.
+
+## Reviewing a request
+
+All functions are internal. Run them from the Convex dashboard, or from the
+repository root with
+`pnpm --filter @paper-pairings/backend exec convex run <function> '<args>'`.
+Add `--prod` for production. Do not paste an organization's name into a shell
+command. The arguments never need it.
+
+1. Run `organizationReviews:listPending`. It returns the oldest 100 requests.
+   `approvedName` is set when an approved organization wants a new name.
+2. Run `organizationReviews:approve` or `organizationReviews:reject`. Copy
+   `organizationId` and `requestedAt` from the list and enter your name as
+   `reviewer`. A rejection also needs a `reason`, which the organizer sees.
+
+```json
+{ "organizationId": "…", "requestedAt": 1798632000000, "reviewer": "Sam" }
+```
+
+`requestedAt` ties the decision to the name you read. If the organizer changed
+it since, the call refuses and you list the queue again.
+
+The `organizationReviews` table keeps each decision with its name, reviewer
+and reason. Archiving an organization withdraws its request.
+
+## Notification
+
+Set `ORGANIZATION_REVIEW_EMAIL` on the Convex deployment to receive an email
+for each new organization and rename. It uses `RESEND_API_KEY` and
+`INVITATION_MAIL_FROM` from [invitation email](invitation-email.md#deployment-settings)
+and does not depend on `INVITATION_MAIL_MODE`. Failed sends retry up to five
+times over about 45 minutes, then appear as an error in the Convex logs.
+Without the variable no email is sent, so check the queue yourself.
+
+## Development
+
+`pnpm --filter @paper-pairings/backend exec convex run devSeed:approveOrganization '{"organizationId":"…"}'`
+approves an organization on a development deployment. The native E2E runner
+does this for its own organization.
+
+`reviewStatus` is a required field. Reset a pre-production database that holds
+organizations created before this change.

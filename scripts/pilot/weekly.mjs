@@ -418,6 +418,7 @@ await local(
       api.organizations.createOrganizerOrganization,
       { name: "Weekly Club" },
     );
+    await env.approve(organizationId);
     await browse(env, async (open) => {
       const page = await open("Owner", "/admin");
       const events = await createSources(page, owner, organizationId);

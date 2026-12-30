@@ -810,6 +810,13 @@ Rewind invalidates open export previews.
 
 ### Containers
 
+**Organization Review**:
+The platform operator's decision on an organization's name. An unreviewed
+organization can publish only private events, which players see marked
+“Unreviewed organizer”. Approval covers one exact name, so a rename waits for
+its own decision. See [organization review](docs/organization-review.md).
+_Avoid_: verified, verification (approval does not confirm identity)
+
 **Event**:
 A tournament, a registration-only event or a convention. Tournaments and
 conventions can sell entries. The paid-event rules (fee presence, capacity, refund window, the fee freeze)

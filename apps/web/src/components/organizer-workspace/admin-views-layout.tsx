@@ -1,3 +1,4 @@
+import { OrganizationReviewNotice } from './organization-review-notice'
 import type { ReactNode } from 'react'
 
 import { pageColumnClasses } from '@/components/shared/page-column'
@@ -15,6 +16,7 @@ export function AdminViewsLayout({ children }: { children: ReactNode }) {
           'grid grid-cols-1 gap-6 py-4 sm:py-6 lg:py-8',
         )}
       >
+        <OrganizationReviewNotice />
         {children}
       </div>
     </div>

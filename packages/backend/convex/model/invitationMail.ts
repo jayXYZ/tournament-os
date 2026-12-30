@@ -5,6 +5,7 @@ import { env, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { limitInvitationRecipient } from "../rateLimits";
 import { normalizeEmail } from "../validators";
 import { userError } from "./errors";
+import { requireApproved } from "./organizationReview";
 import { recordFact } from "./outbox";
 import { isPaidEvent } from "./payments";
 import { isCurrent } from "./personalInvitations";
@@ -67,6 +68,13 @@ export async function queueInvitation(
   expiresAt = Date.now() + 24 * 60 * 60 * 1000,
 ) {
   const ownerId = owner._id;
+  const organization =
+    "organizationId" in owner
+      ? await ctx.db.get("organizations", owner.organizationId)
+      : owner;
+  if (!organization) throw new Error("Organization not found");
+  // Checked in every mail mode, so enabling email never widens who can invite.
+  requireApproved(organization, "send invitations");
   // One recipient, so the single delivery can commit with its fact.
   const eventId = await recordFact(ctx, ownerId, {
     kind: "invitation_requested",
@@ -76,11 +84,7 @@ export async function queueInvitation(
   if (!eventId) throw new Error("Missing invitation event");
   const mode = mailMode();
   if (mode === "off") return;
-  await limitInvitationRecipient(
-    ctx,
-    "organizationId" in owner ? owner.organizationId : owner._id,
-    email,
-  );
+  await limitInvitationRecipient(ctx, organization._id, email);
   const id = await ctx.db.insert("deliveries", {
     ownerId,
     eventId,

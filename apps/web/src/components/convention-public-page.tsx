@@ -131,6 +131,7 @@ function ConventionPublicPageContent({
       inviteCode={inviteCode}
       invited={result.invited}
       organizationName={result.organizationName}
+      organizerReviewed={result.organizerReviewed}
       registeredCount={result.registeredCount}
     />
   )
@@ -141,12 +142,14 @@ function ConventionDetails({
   inviteCode,
   invited,
   organizationName,
+  organizerReviewed,
   registeredCount,
 }: {
   convention: Convention
   inviteCode?: string
   invited: boolean
   organizationName: string | null
+  organizerReviewed: boolean
   registeredCount: number
 }) {
   const badgesLeft = Math.max(convention.playerCapacity - registeredCount, 0)
@@ -184,6 +187,7 @@ function ConventionDetails({
                 ? 'Private convention'
                 : 'Convention'}
             {organizationName ? ` hosted by ${organizationName}` : ''}
+            {organizerReviewed ? '' : ' · Unreviewed organizer'}
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">

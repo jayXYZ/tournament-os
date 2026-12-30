@@ -919,6 +919,7 @@ async function rehearse(open, env) {
     api.organizations.createOrganizerOrganization,
     { name: "Local Capture" },
   );
+  await env.approve(organizationId);
   for (const [name, role] of [
     ["Admin", "admin"],
     ["Staff", "staff"],

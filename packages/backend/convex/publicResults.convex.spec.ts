@@ -715,6 +715,7 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
         registrationRequiresApproval: false,
         detailsMarkdown: "Prizes",
       },
+      organizerReviewed: true,
       organizationName: "Test Org",
       registeredCount: 4,
       badgeGate: null,

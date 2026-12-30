@@ -38,6 +38,7 @@ import {
   payoutTransferStatusValidator,
   tournamentPhaseBestOfValidator,
   membershipStatusValidator,
+  organizationReviewStatusValidator,
   organizationStatusValidator,
   organizerInviteRoleValidator,
   organizerRoleValidator,
@@ -321,8 +322,27 @@ export default defineSchema({
     // Restoring an archived workspace for payment recovery must not
     // resurrect invitations or their pending email.
     invitationEpoch: v.optional(v.number()),
+    // Operator review of the name (model/organizationReview.ts).
+    reviewStatus: organizationReviewStatusValidator,
+    // Set while a name waits for a decision.
+    reviewRequestedAt: v.optional(v.number()),
+    // The new name an approved organization has asked for.
+    pendingName: v.optional(v.string()),
+    // Why the last requested name was rejected. Shown to organizers.
+    reviewNote: v.optional(v.string()),
     updatedAt: v.number(),
-  }).index("by_slug", ["slug"]),
+  })
+    .index("by_slug", ["slug"])
+    .index("by_reviewRequestedAt", ["reviewRequestedAt"]),
+
+  // One row per operator decision, kept as a record of who decided and why.
+  organizationReviews: defineTable({
+    organizationId: v.id("organizations"),
+    name: v.string(),
+    decision: v.union(v.literal("approved"), v.literal("rejected")),
+    reviewer: v.string(),
+    reason: v.optional(v.string()),
+  }).index("by_organizationId", ["organizationId"]),
 
   // One row per closed event with unfinished payments. Keep this separate
   // from public event documents and independent of organization history size.

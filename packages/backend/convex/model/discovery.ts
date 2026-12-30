@@ -13,6 +13,7 @@ import {
   tournamentLifecycleValidator,
 } from "../validators";
 import { currentUserOrNull } from "./access";
+import { playerFacingOrganizer } from "./organizationReview";
 import { requirePageSize } from "./pagination";
 import { participantForUser } from "./participants";
 import { admissionOpen, hasCapacityAvailable } from "./registrations";
@@ -112,7 +113,8 @@ function conventionSummary(event: Doc<"conventions">) {
 }
 
 async function organizationName(ctx: QueryCtx, id: Id<"organizations">) {
-  return (await ctx.db.get("organizations", id))?.name ?? null;
+  return playerFacingOrganizer(await ctx.db.get("organizations", id))
+    .organizationName;
 }
 
 // A single-format chip selects a contiguous index range. A union of

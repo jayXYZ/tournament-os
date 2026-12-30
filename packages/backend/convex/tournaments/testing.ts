@@ -5,6 +5,7 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { internalMutation, mutation } from "../_generated/server";
+import { requireActiveMembership } from "../model/access";
 import { deleteTournamentOperationalDataBatch } from "../model/deletion";
 import { writeDraftSeats } from "../model/draft";
 import { userError } from "../model/errors";
@@ -130,6 +131,10 @@ export const createTestTournament = mutation({
       throw userError("Dummy player count cannot exceed capacity");
     }
 
+    const { organization } = await requireActiveMembership(
+      ctx,
+      args.organizationId,
+    );
     const now = Date.now();
     const roundsToGenerate = validRoundCount(
       args.roundsToGenerate ??
@@ -154,7 +159,10 @@ export const createTestTournament = mutation({
       decklistRequired: false,
       // Unlisted so a running test event is reachable by its public code (the
       // player controller uses it) without ever appearing in public listings.
-      visibility: "unlisted",
+      // autoStart never publishes, so an unreviewed organization's event must
+      // start private here. Its organizers can still open it.
+      visibility:
+        organization.reviewStatus === "approved" ? "unlisted" : "private",
       // Mirror the test-config seed so pairings are reproducible across runs.
       seed,
       phases: [testPhaseInput(roundsToGenerate)],

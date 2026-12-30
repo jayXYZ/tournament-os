@@ -188,6 +188,8 @@ export const publicConvention = managedConvention.pick(
 );
 export const eventSummaryFields = {
   organizationName: v.union(v.string(), v.null()),
+  // False until the operator approves the organization's name.
+  organizerReviewed: v.boolean(),
   registeredCount: v.number(),
 };
 

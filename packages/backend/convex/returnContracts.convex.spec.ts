@@ -177,17 +177,16 @@ test("organization writes return only the requested link or identifiers", async 
   } finally {
     imageMetadata.mockRestore();
   }
-  const name = "New Name";
   expect(
     await organizer.mutation(api.organizations.updateProfile, {
       organizationId,
-      name,
+      name: "New Name",
     }),
   ).toEqual(org);
   expect(
     await organizer.mutation(api.organizations.archiveOrganization, {
       organizationId,
-      confirmationName: name,
+      confirmationName: "Test Org",
     }),
   ).toEqual(org);
 });
