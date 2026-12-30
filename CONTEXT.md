@@ -887,9 +887,10 @@ could open.
 
 A public list shows a Series once, however many of its sessions it holds, as
 its next session: the soonest still to come, with room if any has, or else the
-latest to start. The others twirl down beneath it. A list of a player's own
+latest to start. All those listed twirl down beneath it. A list of a player's own
 seats, or of an organizer's events, shows every session. On-demand events lead
-their day, and lead a public list once their day begins. A date filter finds
+their day, and once it begins they lead a public list, or their convention's
+events where the list shows the convention. A date filter finds
 one that hasn't started on every day of the viewer's that its own day touches.
 
 While a Series **keeps running**, another session opens on the same day

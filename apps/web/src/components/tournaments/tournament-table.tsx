@@ -22,6 +22,10 @@ import {
   formatTournamentDateShort,
   tournamentLifecycleFilterOptions,
 } from './tournament-display'
+import {
+  eventFilters,
+  searchFromColumnFilters,
+} from './tournament-table-search'
 import { useTournamentTableSearch } from './use-tournament-table-search'
 import './tournament-table.css'
 import type { ColumnFiltersState } from '@tanstack/react-table'
@@ -129,14 +133,18 @@ export type TournamentTableConvention = {
   >
 }
 
-type TournamentRow = { kind: 'tournament' } & TournamentTableItem
-// Several sessions of one Series. The row stands for the one a player would
-// want next and carries its details; the rest twirl down beneath it.
+type EventFields = TournamentTableItem & {
+  // On demand, and its day has begun.
+  startsAnyTime?: boolean
+}
+type TournamentRow = { kind: 'tournament' } & EventFields
+// Several sessions of one Series. The row carries the details of the one a
+// player would want next, and they all twirl down beneath it.
 type SeriesRow = {
   kind: 'series'
   series: NonNullable<TournamentTableItem['series']>
   sessions: Array<TournamentRow>
-} & TournamentTableItem
+} & EventFields
 type EventRow = TournamentRow | SeriesRow
 type ConventionRow = {
   kind: 'convention'
@@ -186,23 +194,25 @@ export function TournamentTable({
 }) {
   const navigate = useNavigate()
   const grouped = conventions !== undefined
-  const rows = React.useMemo(
-    () =>
-      items ? buildRows(items, conventions ?? [], variant, now) : undefined,
-    [items, conventions, variant, now],
-  )
-  const hasParents = !!rows?.some(({ kind }) => kind !== 'tournament')
-  const columns = React.useMemo(
-    () => buildTournamentColumns(variant, grouped, hasParents, now, publicView),
-    [variant, grouped, hasParents, now, publicView],
-  )
   // The manage list opens narrowed to the events still in play; widening
   // the Status chip reaches completed and cancelled ones, which the admin
   // view fetches only then. The other variants already arrive scoped by
-  // the server and start unfiltered. The same codec that reads the URL
-  // supplies the uncontrolled table's starting point.
-  const { controlled, columnFilters, onColumnFiltersChange } =
+  // the server and start unfiltered.
+  const { columnFilters: heldFilters, onColumnFiltersChange } =
     useTournamentTableSearch({ search, onSearchChange, variant })
+  const columnFilters = hasUnloadedItems ? noColumnFilters : heldFilters
+  const rows = React.useMemo(
+    () =>
+      items && variant === 'public'
+        ? buildPublicRows(items, conventions ?? [], columnFilters, now)
+        : items && buildRows(items, conventions ?? [], variant),
+    [items, conventions, columnFilters, variant, now],
+  )
+  const hasParents = !!rows?.some(({ kind }) => kind !== 'tournament')
+  const columns = React.useMemo(
+    () => buildTournamentColumns(variant, grouped, hasParents, publicView),
+    [variant, grouped, hasParents, publicView],
+  )
 
   if (rows === undefined) {
     return (
@@ -212,7 +222,7 @@ export function TournamentTable({
     )
   }
 
-  if (rows.length === 0 && !paging) {
+  if (!items?.length && !conventions?.length && !paging) {
     return <TournamentTableEmpty variant={variant} title={title} />
   }
 
@@ -264,15 +274,8 @@ export function TournamentTable({
         size="lg"
         className={cn('event-table', !isManage && 'event-table-with-organizer')}
         noResultsLabel={emptyMessage()}
-        initialColumnFilters={columnFilters}
-        columnFilters={
-          hasUnloadedItems
-            ? noColumnFilters
-            : controlled
-              ? columnFilters
-              : undefined
-        }
-        onColumnFiltersChange={controlled ? onColumnFiltersChange : undefined}
+        columnFilters={columnFilters}
+        onColumnFiltersChange={onColumnFiltersChange}
         onRowClick={
           isManage
             ? (row) =>
@@ -387,43 +390,75 @@ const formatFilterOptions: Array<DataTableFilterOption> = tournamentFormats.map(
 )
 
 // Conventions and standalone tournaments share the top level, merged in the
-// order the table presents across all loaded pages and lifecycles. Only public
-// lists group sessions: a player's own list shows each seat they hold, and an
-// organizer runs each session.
+// order the table presents across all loaded pages and lifecycles. A player's
+// own list and an organizer's show each session: one is every seat they hold,
+// the other every event they run.
 function buildRows(
   items: Array<TournamentTableItem>,
   conventions: Array<TournamentTableConvention>,
   variant: TournamentTableVariant,
+): Array<TournamentTableRow> {
+  const direction = variant === 'manage' ? -1 : 1
+  return nestRows(
+    items,
+    conventions,
+    (events) => events.map((item) => ({ kind: 'tournament', ...item })),
+    (left, right) => direction * (rowStartDate(left) - rowStartDate(right)),
+  )
+}
+
+// A public list shows a series once, by its next session. The filters apply to
+// sessions before they are grouped, so a row never stands for one they hide.
+function buildPublicRows(
+  items: Array<TournamentTableItem>,
+  conventions: Array<TournamentTableConvention>,
+  filters: ColumnFiltersState,
   now: number,
 ): Array<TournamentTableRow> {
-  const parents = new Map<string, ConventionRow>(
-    conventions.map((entry) => [
-      entry.convention._id,
-      { kind: 'convention', events: [], ...entry },
-    ]),
+  const { datesAndName, formats } = eventFilters(
+    searchFromColumnFilters(filters, 'public'),
+    'public',
   )
-  const standalone: Array<EventRow> = []
-  const events =
-    variant === 'public'
-      ? groupSessions(items, now)
-      : items.map((item): EventRow => ({ kind: 'tournament', ...item }))
-  for (const row of events) {
-    const parent = row.tournament.conventionId
-      ? parents.get(row.tournament.conventionId)
-      : undefined
-    if (parent) {
-      parent.events.push(row)
-    } else {
-      standalone.push(row)
-    }
-  }
-  const direction = variant === 'manage' ? -1 : 1
-  const order = (left: TournamentTableRow, right: TournamentTableRow) =>
-    direction * compareStarts(left, right, now)
-  for (const parent of parents.values()) {
-    parent.events.sort(order)
-  }
-  return [...parents.values(), ...standalone].sort(order)
+  const q = datesAndName.q?.toLowerCase() ?? ''
+  const city = normalizeCity(datesAndName.city ?? '')
+  return nestRows(
+    items.filter(
+      ({ tournament }) =>
+        tournament.name.toLowerCase().includes(q) &&
+        (!formats.length || formats.includes(tournament.format)) &&
+        (!city || normalizeCity(tournament.venue?.city ?? '') === city) &&
+        startsWithin(tournament, datesAndName),
+    ),
+    conventions,
+    (events) => groupSessions(events, now),
+    // An on-demand event can start at any point in its day, so it leads that
+    // day, and on the day itself it leads the list.
+    (left, right) =>
+      Number(startsAnyTime(right)) - Number(startsAnyTime(left)) ||
+      rowStartDate(left) - rowStartDate(right),
+  )
+}
+
+function nestRows(
+  items: Array<TournamentTableItem>,
+  conventions: Array<TournamentTableConvention>,
+  toRows: (items: Array<TournamentTableItem>) => Array<EventRow>,
+  order: (left: TournamentTableRow, right: TournamentTableRow) => number,
+): Array<TournamentTableRow> {
+  const listed = new Map<string, Array<TournamentTableItem>>(
+    conventions.map(({ convention }) => [convention._id, []]),
+  )
+  const standalone: Array<TournamentTableItem> = []
+  for (const item of items)
+    (listed.get(item.tournament.conventionId ?? '') ?? standalone).push(item)
+  const parents = conventions.map(
+    (entry): ConventionRow => ({
+      kind: 'convention',
+      events: toRows(listed.get(entry.convention._id) ?? []).sort(order),
+      ...entry,
+    }),
+  )
+  return [...parents, ...toRows(standalone)].sort(order)
 }
 
 // One row for each series, however many of its sessions are loaded.
@@ -434,24 +469,31 @@ function groupSessions(
   const rows: Array<EventRow> = []
   const bySeries = new Map<string, Array<TournamentRow>>()
   for (const item of items) {
-    const row: TournamentRow = { kind: 'tournament', ...item }
+    const row: TournamentRow = {
+      kind: 'tournament',
+      startsAnyTime:
+        onDemandDay(item.tournament) !== null &&
+        onDemandRegistration(item.tournament, now) === 'open',
+      ...item,
+    }
     const code = item.series?.publicCode
     const sessions = code === undefined ? undefined : bySeries.get(code)
     if (sessions) sessions.push(row)
     else if (code !== undefined) bySeries.set(code, [row])
     else rows.push(row)
   }
-  for (const [code, sessions] of bySeries) {
+  for (const sessions of bySeries.values()) {
     const next = nextSession(sessions, now)
     if (sessions.length === 1 || !next.series) rows.push(next)
     else
       rows.push({
         ...next,
         kind: 'series',
-        key: `series:${code}`,
+        // Its sessions can be at more than one convention, or at none.
+        key: `series:${next.series.publicCode}:${next.tournament.conventionId}`,
         series: next.series,
-        sessions: sessions.sort((left, right) =>
-          compareStarts(left, right, now),
+        sessions: sessions.sort(
+          (left, right) => rowStartDate(left) - rowStartDate(right),
         ),
       })
   }
@@ -474,40 +516,13 @@ function nextSession(sessions: Array<TournamentRow>, now: number) {
   return sessions.reduce((best, session) => {
     const [held, other] = [rank(best), rank(session)]
     if (held !== other) return other < held ? session : best
-    const later = compareStarts(session, best, now)
+    const later = rowStartDate(session) - rowStartDate(best)
     return (held < 2 ? later <= 0 : later >= 0) ? session : best
   })
 }
 
-// The session a series row describes. A filter can leave only some of them.
-function shownItem(row: DataTableRow<TournamentTableRow>, now: number) {
-  return row.original.kind === 'series' && row.subRows.length
-    ? nextSession(
-        row.subRows.map(({ original }) => original as TournamentRow),
-        now,
-      )
-    : row.original
-}
-
-// An on-demand event can start at any point in its day, so it leads that day,
-// and on the day itself it leads the list.
-function compareStarts(
-  left: TournamentTableRow,
-  right: TournamentTableRow,
-  now: number,
-) {
-  return (
-    Number(startsAnyTime(right, now)) - Number(startsAnyTime(left, now)) ||
-    rowStartDate(left) - rowStartDate(right)
-  )
-}
-
-function startsAnyTime(row: TournamentTableRow, now: number) {
-  return (
-    row.kind !== 'convention' &&
-    onDemandDay(row.tournament) !== null &&
-    onDemandRegistration(row.tournament, now) === 'open'
-  )
+function startsAnyTime(row: TournamentTableRow) {
+  return row.kind !== 'convention' && !!row.startsAnyTime
 }
 
 const startsInRange: NonNullable<
@@ -618,7 +633,6 @@ function buildTournamentColumns(
   variant: TournamentTableVariant,
   grouped: boolean,
   hasParents: boolean,
-  now: number,
   publicView?: 'upcoming' | 'open',
 ): Array<DataTableColumnDef<TournamentTableRow>> {
   const showOrganizer = variant !== 'manage'
@@ -683,7 +697,7 @@ function buildTournamentColumns(
       ),
       meta: { className: 'capitalize' },
       cell: ({ row }) => {
-        const item = shownItem(row, now)
+        const item = row.original
         return (
           <>
             <span className="event-cell-label sr-only hidden">Format </span>
@@ -706,7 +720,7 @@ function buildTournamentColumns(
         !value.trim() ||
         normalizeCity(row.getValue<string>(id)) === normalizeCity(value),
       cell: ({ row }) => {
-        const item = shownItem(row, now)
+        const item = row.original
         const event =
           item.kind === 'convention' ? item.convention : item.tournament
         return event.venue ? (
@@ -727,7 +741,7 @@ function buildTournamentColumns(
         <DataTableColumnHeader column={column} title="Start date" />
       ),
       cell: ({ row }) => {
-        const item = shownItem(row, now)
+        const item = row.original
         return item.kind === 'convention' ? (
           <ConventionStartCell convention={item.convention} />
         ) : (
@@ -742,7 +756,7 @@ function buildTournamentColumns(
         <DataTableColumnHeader column={column} title="Players" />
       ),
       cell: ({ row }) => {
-        const item = shownItem(row, now)
+        const item = row.original
         const { playerCapacity } =
           item.kind === 'convention' ? item.convention : item.tournament
         return (
@@ -774,12 +788,12 @@ function buildTournamentColumns(
         <DataTableColumnHeader column={column} title="Status" />
       ),
       cell: ({ row }) => {
-        const item = shownItem(row, now)
+        const item = row.original
         return publicView ? (
           <Badge variant="outline">
             {publicView === 'upcoming'
               ? item.kind !== 'convention' &&
-                startsAnyTime(item, now) &&
+                startsAnyTime(item) &&
                 (item.registeredCount ?? 0) < item.tournament.playerCapacity
                 ? 'Open now'
                 : 'Upcoming'

@@ -337,6 +337,23 @@ function session(
   }
 }
 
+function convention(id: Id<'conventions'>) {
+  return {
+    key: id,
+    convention: {
+      _id: id,
+      name: 'Con',
+      publicCode: 'CONCON',
+      lifecycle: 'registration' as const,
+      startDate: DAY.opensAt,
+      endDate: DAY.closesAt,
+      timeZone: 'UTC',
+      playerCapacity: 100,
+      isTestEvent: false,
+    },
+  }
+}
+
 const waiting = { onDemand: DAY, startDate: DAY.closesAt }
 
 function nameCells() {
@@ -429,19 +446,45 @@ test('a series with nothing left to join shows its latest session', () => {
   expect(container.textContent).toContain('7/ 8')
 })
 
-test('a filter shows a series by the sessions that match it', () => {
+test('a filter shows, places and sorts a series by the sessions that match it', () => {
   render({
     now: NOON,
     items: [
       session(1, { startDate: NOON + HOUR }, 1),
-      session(2, { startDate: NOON + 24 * HOUR }, 6),
-      item('Other', 'modern', NOON + HOUR),
+      session(2, { startDate: NOON + 26 * HOUR }, 6),
+      session(3, { startDate: NOON + 27 * HOUR }, 0),
+      item('Today', 'modern', NOON + 2 * HOUR),
+      item('Tomorrow', 'modern', NOON + 24 * HOUR),
     ],
     search: { from: NOON + 20 * HOUR, to: NOON + 30 * HOUR },
     onSearchChange: vi.fn(),
   })
-  expect(nameCells()).toEqual(['Pod1 of 2 sessions loaded'])
+  expect(nameCells()).toEqual(['Tomorrow', 'Pod2 sessions loaded'])
   expect(container.textContent).toContain('6/ 8')
+  expect(container.textContent).not.toContain('1/ 8')
+})
+
+test('a list that keeps its own filters still has its toolbar when none match', () => {
+  render({ now: NOON, items: [session(1, waiting)] })
+  type(searchBox(), 'nothing')
+  expect(rowNames()).toEqual(['No tournaments match these filters.'])
+  type(searchBox(), 'pod')
+  expect(nameCells()).toEqual(['Pod'])
+})
+
+test('a clock tick keeps the focused control', () => {
+  const sessions = [
+    session(1, { startDate: NOON + HOUR }),
+    session(2, { startDate: NOON + 2 * HOUR }),
+  ]
+  render({ now: NOON, items: sessions })
+  const button = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Expand Pod sessions"]',
+  )
+  button?.focus()
+  render({ now: NOON + 60_000, items: sessions })
+  expect(button?.isConnected).toBe(true)
+  expect(document.activeElement).toBe(button)
 })
 
 test("the date filter finds an on-demand event by any of the viewer's days it touches", () => {
@@ -463,22 +506,7 @@ test('a series inside a convention twirls down on its own', () => {
   const conventionId = 'con' as Id<'conventions'>
   render({
     now: NOON,
-    conventions: [
-      {
-        key: 'con',
-        convention: {
-          _id: conventionId,
-          name: 'Con',
-          publicCode: 'CONCON',
-          lifecycle: 'registration',
-          startDate: DAY.opensAt,
-          endDate: DAY.closesAt,
-          timeZone: 'UTC',
-          playerCapacity: 100,
-          isTestEvent: false,
-        },
-      },
-    ],
+    conventions: [convention(conventionId)],
     items: [
       session(1, { ...waiting, conventionId }, 8),
       session(2, { ...waiting, conventionId }, 3),
@@ -492,6 +520,19 @@ test('a series inside a convention twirls down on its own', () => {
     'Pod #1',
     'Pod #2',
   ])
+})
+
+test('sessions stay with their own convention', () => {
+  const conventionId = 'con' as Id<'conventions'>
+  render({
+    now: NOON,
+    conventions: [convention(conventionId)],
+    items: [
+      session(1, waiting, 8),
+      session(2, { ...waiting, conventionId }, 3),
+    ],
+  })
+  expect(nameCells()).toEqual(['Pod', 'Con1 event loaded', 'Pod'])
 })
 
 test("a player's own list keeps each of their seats", () => {

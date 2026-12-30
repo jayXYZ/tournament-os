@@ -157,7 +157,7 @@ export function PlayerHome({
         <TournamentTable
           variant="public"
           publicView={view}
-          now={snapshot.now}
+          now={clock}
           items={publicItems(tournaments.results, onDemand.results)}
           conventions={conventions.results.map((convention) => ({
             key: convention._id,

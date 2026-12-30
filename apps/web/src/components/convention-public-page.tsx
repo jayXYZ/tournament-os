@@ -161,10 +161,14 @@ function ConventionDetails({
     { initialNumItems: EVENTS_PAGE_SIZE },
   )
   const now = useClientClock()
-  const onDemand = useStableQuery(
-    api.conventions.events.listPublicOnDemandEvents,
-    { conventionId: convention._id, inviteCode, now },
-  )
+  // An event leaves this list when its day ends or it starts, so the time only
+  // keeps out days already over.
+  const [openedAt] = useState(now)
+  const onDemand = useQuery(api.conventions.events.listPublicOnDemandEvents, {
+    conventionId: convention._id,
+    inviteCode,
+    now: openedAt,
+  })
   const childItems =
     childrenStatus === 'LoadingFirstPage' || onDemand === undefined
       ? undefined

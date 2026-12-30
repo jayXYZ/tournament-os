@@ -616,6 +616,9 @@ test("the on-demand list holds only events still waiting, named for their series
   // Open now means today.
   expect(await list({ view: "open" })).toHaveLength(1);
   expect(await list({ view: "open" }, early)).toHaveLength(0);
+  // Even under a day of the viewer's that is over, if the event began in it.
+  const noon = today.opensAt + 12 * 3_600_000;
+  expect(await list({ view: "open", to: noon }, noon + 1)).toHaveLength(1);
 });
 
 test("a day filter finds an on-demand event whose day ends after it", async () => {

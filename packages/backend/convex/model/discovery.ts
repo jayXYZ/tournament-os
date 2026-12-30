@@ -230,28 +230,46 @@ export async function publicOnDemand(
   ctx: QueryCtx,
   args: Search & PublicWindow,
 ) {
-  const { from, to } = bounds(args, args.now);
-  if (noMatches(args, from, to)) return emptyPage();
+  const { from, to } = bounds(
+    args,
+    args.view === "upcoming" ? args.now : undefined,
+  );
+  // A day that is over is no longer waiting, whatever dates were asked for.
+  // One that is open now ends within a day, so later ones needn't be read.
+  const first = Math.max(from, args.now);
+  const last =
+    Math.min(to, args.view === "open" ? args.now : Infinity) + LONGEST_DAY_MS;
+  if (noMatches(args, from, to) || first > last) return emptyPage();
   const city = cityKey(args.city ?? "");
-  const result = await ctx.db
-    .query("tournaments")
-    .withIndex("by_visibility_and_lifecycle_and_onDemand_closesAt", (q) =>
-      q
-        .eq("visibility", "public")
-        .eq("lifecycle", "registration")
-        .gte("onDemand.closesAt", from)
-        .lte("onDemand.closesAt", to + LONGEST_DAY_MS),
-    )
-    .paginate(pageOptions(args));
+  const events = ctx.db.query("tournaments");
+  const range = city
+    ? events.withIndex(
+        "by_visibility_and_lifecycle_and_cityKey_and_onDemand_closesAt",
+        (q) =>
+          q
+            .eq("visibility", "public")
+            .eq("lifecycle", "registration")
+            .eq("cityKey", city)
+            .gte("onDemand.closesAt", first)
+            .lte("onDemand.closesAt", last),
+      )
+    : events.withIndex(
+        "by_visibility_and_lifecycle_and_onDemand_closesAt",
+        (q) =>
+          q
+            .eq("visibility", "public")
+            .eq("lifecycle", "registration")
+            .gte("onDemand.closesAt", first)
+            .lte("onDemand.closesAt", last),
+      );
+  const result = await range.paginate(pageOptions(args));
   return {
     ...result,
     page: await publicRows(
       ctx,
       result.page.filter(
         (event) =>
-          onDemandDay(event) !== null &&
-          startsWithin(event, { from, to }) &&
-          (!city || event.cityKey === city),
+          onDemandDay(event) !== null && startsWithin(event, { from, to }),
       ),
       args,
     ),
