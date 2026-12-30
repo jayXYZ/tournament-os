@@ -570,12 +570,14 @@ async function exerciseCreation(page) {
   assert(bar.y + bar.height <= sizes[0][1] - sizes[0][4])
   await submit.click()
   assert(await cut.evaluate((el) => el.validity.rangeUnderflow))
+  // WebKit focuses the field first and scrolls to it a moment later.
   await page.waitForFunction(
-    (el) => document.activeElement === el,
-    await cut.elementHandle(),
+    ([el, bar]) => {
+      const { top, bottom } = el.getBoundingClientRect()
+      return document.activeElement === el && top >= 0 && bottom <= bar
+    },
+    [await cut.elementHandle(), bar.y],
   )
-  const field = await cut.boundingBox()
-  assert(field.y >= 0 && field.y + field.height <= bar.y, 'field behind bar')
   // Leaving with unsaved edits asks first.
   const cancel = page.getByRole('link', { name: 'Cancel', exact: true })
   page.once('dialog', (dialog) => dialog.dismiss())
