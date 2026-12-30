@@ -8,7 +8,7 @@ import type {
 import { StatusDot } from '@/components/shared/status-dot'
 import { useClientClock } from '@/hooks/use-client-clock'
 
-// Sources report once a minute. Two missed reports mean something is wrong.
+// Sources and trackers report once a minute. Two missed reports mean something is wrong.
 const CONNECTED_MS = 150_000
 
 export function useConnections(broadcastId: Id<'broadcasts'>) {
@@ -24,11 +24,26 @@ export function OutputStatus({
   connections: ReturnType<typeof useConnections>
   outputId: Doc<'broadcastOutputs'>['_id']
 }) {
-  const now = useClientClock({ resolutionMs: 15_000 })
   if (!connections) return null
   const seenAt = connections.find((row) => row.outputId === outputId)?.seenAt
   if (seenAt === undefined)
     return <StatusDot tone="muted">Not opened in OBS yet</StatusDot>
+  return <Seen at={seenAt} />
+}
+
+// The device counting life at a table. Most shows have none, so its absence
+// says nothing.
+export function TrackerStatus({ seenAt }: { seenAt: number | undefined }) {
+  return seenAt === undefined ? null : (
+    <span className="inline-flex items-center gap-2 text-sm">
+      Life tracker
+      <Seen at={seenAt} />
+    </span>
+  )
+}
+
+function Seen({ at: seenAt }: { at: number }) {
+  const now = useClientClock({ resolutionMs: 15_000 })
   if (now - seenAt < CONNECTED_MS)
     return <StatusDot tone="live">Connected</StatusDot>
   return (

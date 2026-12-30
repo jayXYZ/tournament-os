@@ -1,6 +1,7 @@
 import { userErrorMessage } from "@paper-pairings/core";
 import { Component, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { contentWidth } from "@/lib/content-width";
 import { palette } from "@/lib/palette";
 
 export function Action({
@@ -88,7 +89,7 @@ export class RetryBoundary extends Component<
 
 export const ui = StyleSheet.create({
   fill: { flex: 1 },
-  content: { padding: 16, gap: 14 },
+  content: { ...contentWidth, padding: 16, gap: 14 },
   stack: { gap: 10 },
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
   card: {

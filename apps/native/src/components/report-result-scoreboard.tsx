@@ -30,6 +30,7 @@ import {
 import { Button } from "@/components/button";
 import { HoldButton } from "@/components/hold-button";
 import { useNumeralFont } from "@/lib/typography";
+import { contentWidth } from "@/lib/content-width";
 import { palette } from "@/lib/palette";
 
 // The route owns this state above the match subscription's retry boundary.
@@ -643,6 +644,7 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.65)",
   },
   dialog: {
+    ...contentWidth,
     gap: 16,
     padding: 20,
     backgroundColor: palette.card,

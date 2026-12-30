@@ -44,6 +44,7 @@ import {
   formatEventDate,
   repeatCancellationWarning,
 } from "@/lib/format";
+import { contentWidth } from "@/lib/content-width";
 import { palette } from "@/lib/palette";
 import { webConventionUrl, webEventUrl } from "@/lib/web-links";
 
@@ -902,7 +903,7 @@ function capitalize(text: string) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: palette.background },
-  content: { padding: 20, gap: 16 },
+  content: { ...contentWidth, padding: 20, gap: 16 },
   card: {
     backgroundColor: palette.card,
     borderRadius: 14,

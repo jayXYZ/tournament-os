@@ -579,6 +579,7 @@ const answers: Record<string, unknown> = {
         },
       ],
   'broadcasts/setup:connections': [{ outputId: 'match', seenAt: Date.now() }],
+  'broadcasts/desk:trackers': [{ featureTableId: 'Table A', seenAt: 0 }],
   'broadcasts/desk:get': [
     {
       broadcastId: 'broadcast',

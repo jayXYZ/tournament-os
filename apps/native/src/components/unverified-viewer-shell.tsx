@@ -2,6 +2,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { UnverifiedViewerActions } from "@/components/unverified-viewer-actions";
+import { contentWidth } from "@/lib/content-width";
 import { palette } from "@/lib/palette";
 
 // The viewer auth gate's `unverified` state as a whole screen (see
@@ -28,6 +29,7 @@ export function UnverifiedViewerShell() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: palette.background },
   body: {
+    ...contentWidth,
     flex: 1,
     justifyContent: "center",
     paddingHorizontal: 24,

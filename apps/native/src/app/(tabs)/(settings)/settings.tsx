@@ -23,6 +23,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Action, ui } from "@/components/player/controls";
 import { SignInButton } from "@/components/sign-in-button";
+import { contentWidth } from "@/lib/content-width";
 import { palette } from "@/lib/palette";
 import { useTabTournament } from "@/lib/tab-tournament";
 import { useTabScrollInset } from "@/lib/tab-spacing";
@@ -234,7 +235,7 @@ function Accessory({ external }: { external?: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 18, gap: 24 },
+  content: { ...contentWidth, padding: 18, gap: 24 },
   title: { color: palette.foreground, fontSize: 34, fontWeight: "700" },
   group: {
     backgroundColor: palette.card,
