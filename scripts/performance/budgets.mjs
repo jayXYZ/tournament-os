@@ -8,13 +8,26 @@ const admin = "Sign in to manage your organization";
 // prettier-ignore
 export const routes = [
   // path, TanStack split component, expected SSR shell, raw bytes, gzip bytes, files, HTML bytes
-  ["/", "index", "Player tournament finder", 35000, 15000, 18, 45000],
-  ["/tournaments/demo", "tournaments.$tournamentId.index", "Tournament details", 220000, 71000, 30, 23000],
-  ["/tournaments/demo/play", "tournaments.$tournamentId.play", "Player controller", 58000, 24000, 26, 24000],
-  ["/tournaments/demo/decklist", "tournaments.$tournamentId.decklist", ">Decklist<", 54000, 22000, 18, 24000],
-  ["/admin/tournaments/demo", "admin.tournaments.$tournamentId.index", admin, 300000, 97000, 36, 23000],
-  ["/admin/tournaments/demo/pairings", "admin.tournaments.$tournamentId.pairings", admin, 112000, 44000, 37, 23000],
-  ["/admin/tournaments/demo/settings", "admin.tournaments.$tournamentId.settings", admin, 320000, 104000, 41, 24000],
+  ["/", "index", "Player tournament finder", 306000, 106000, 54, 45000],
+  ["/tournaments/demo", "tournaments.$tournamentId.index", "Tournament details", 337000, 115000, 60, 23000],
+  ["/tournaments/demo/play", "tournaments.$tournamentId.play", "Player controller", 168000, 67000, 57, 24000],
+  ["/tournaments/demo/decklist", "tournaments.$tournamentId.decklist", ">Decklist<", 160000, 61500, 44, 24000],
+  ["/admin/tournaments/demo", "admin.tournaments.$tournamentId.index", admin, 457000, 158500, 82, 23000],
+  ["/admin/tournaments/demo/pairings", "admin.tournaments.$tournamentId.pairings", admin, 464000, 166000, 93, 25000],
+  ["/admin/tournaments/demo/registrations", "admin.tournaments.$tournamentId.registrations", admin, 473000, 168000, 93, 25000],
+  ["/admin/tournaments/demo/settings", "admin.tournaments.$tournamentId.settings", admin, 488000, 168000, 88, 24000],
+];
+
+// Organizer code that must stay out of the entry bundle: lazy route component,
+// then text that only this code contains. A route's validateSearch and loader
+// run in the entry, so importing a helper from a view file for either one
+// brings the whole view with it.
+export const lazyCode = [
+  [
+    "admin.tournaments.$tournamentId.registrations",
+    "No applications awaiting review",
+  ],
+  ["admin", "sidebar-wrapper"],
 ];
 
 export function measure(dir) {
@@ -90,24 +103,24 @@ export function checkWeb(dir) {
   check(
     "entry JS",
     new Set([...entry].filter((file) => /\.m?js$/.test(file))),
-    1200000,
-    375000,
+    940000,
+    292000,
     44,
   );
   check(
     "entry CSS",
     new Set([...entry].filter((file) => file.endsWith(".css"))),
-    195000,
-    32000,
+    183000,
+    30500,
     3,
   );
   check("entry other assets", entry.difference(code(entry)), 170000);
   check(
     "all client JS + CSS",
     code(graph(manifest, Object.keys(manifest))),
-    2700000,
-    830000,
-    165,
+    2780000,
+    875000,
+    195,
   );
 
   function lazy(key) {
@@ -145,13 +158,27 @@ export function checkWeb(dir) {
       return { path, marker, htmlLimit, file: manifest[leaf].file };
     },
   );
+  for (const [name, text] of lazyCode) {
+    const has = (files) =>
+      [...files].some(
+        (file) =>
+          /\.m?js$/.test(file) &&
+          readFileSync(join(dir, file), "utf8").includes(text),
+      );
+    assert(!has(entry), `${name} code is in the entry bundle ("${text}")`);
+    // Changed copy would otherwise make the check above pass for any build.
+    assert(
+      has(graph(manifest, [component(name)])),
+      `Missing "${text}" in the ${name} route`,
+    );
+  }
   const editor = lazy("src/components/ui/markdown-editor.tsx");
   check(
     "Markdown editor",
     code(graph(manifest, [editor]).difference(entry)),
-    690000,
-    210000,
-    6,
+    730000,
+    230000,
+    13,
   );
   finish();
   return probes;

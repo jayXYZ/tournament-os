@@ -55,6 +55,14 @@ export const userProfileVisibilityValidator = v.union(
   v.literal("private"),
 );
 
+// The names a player chose at account setup (CONTEXT.md "Player Name").
+export const playerNamesValidator = v.object({
+  username: v.string(),
+  firstName: v.string(),
+  lastName: v.string(),
+  listedAs: v.union(v.literal("username"), v.literal("realName")),
+});
+
 export const organizerRoleValidator = v.union(
   v.literal(organizerRoles[0]),
   v.literal(organizerRoles[1]),
@@ -255,6 +263,16 @@ export const registrationFilterValidator = v.union(
 );
 export type RegistrationFilter = Infer<typeof registrationFilterValidator>;
 
+// The badge roster's slices, with the same meaning of "awaiting_review".
+export const badgeFilterValidator = v.union(
+  v.literal("awaiting_review"),
+  v.literal("waitlisted"),
+  v.literal("confirmed"),
+  v.literal("cancelled"),
+  v.literal("rejected"),
+);
+export type BadgeFilter = Infer<typeof badgeFilterValidator>;
+
 // A tournament's tally of confirmed entrants in each non-active status
 // (tournaments.participationCounts); "active" is confirmed minus the sum.
 export const participationCountsValidator = v.object({
@@ -335,6 +353,11 @@ export const scheduleWarningValidator = v.optional(
 export const tournamentCreationArgs = {
   name: v.string(),
   startDate: v.number(),
+  // Starts when it fills instead of at a set time. startDate is then any
+  // instant within the day it runs.
+  onDemand: v.optional(v.boolean()),
+  // On demand only: keep opening sessions (CONTEXT.md "Series").
+  repeats: v.optional(v.boolean()),
   timeZone: v.optional(v.string()),
   venue: v.optional(venueChoice),
   playerCapacity: v.number(),
@@ -349,7 +372,9 @@ export const tournamentCreationArgs = {
       phaseTotalRounds: v.optional(v.number()),
       bestOf: v.optional(tournamentPhaseBestOfValidator),
       phaseCutoff: v.optional(tournamentPhaseCutoffValidator),
+      powerPairFinalRound: v.optional(v.boolean()),
       playerMeeting: v.optional(v.boolean()),
+      keepDecks: v.optional(v.boolean()),
     }),
   ),
 };
@@ -368,6 +393,18 @@ export const tournamentCreationArgs = {
 // phase.
 export const playerMeetingStatusValidator = v.union(
   v.literal("in_progress"),
+  v.literal("completed"),
+  v.literal("superseded"),
+);
+
+// Where a drafting phase stands before its first round (CONTEXT.md "Draft").
+// Absent means the pods have not been seated. "drafting" and "building" are
+// live: the seats are the phase's entry field. Pairing the first round stamps
+// "completed", and rewinding that round stamps "superseded", with the same
+// meaning those two have on a player meeting above.
+export const draftStatusValidator = v.union(
+  v.literal("drafting"),
+  v.literal("building"),
   v.literal("completed"),
   v.literal("superseded"),
 );
@@ -448,15 +485,23 @@ export const auditActorRoleValidator = v.union(
   v.literal("system"),
 );
 
+export const onDemandDayValidator = v.object({
+  opensAt: v.number(),
+  closesAt: v.number(),
+});
+
 // Payment order lifecycle. "requires_payment" is an order with no open
 // Checkout Session (a post-approval order before the player clicks pay, or
 // after a session expired); "awaiting_payment" has a live session;
+// "authorized" holds the player's card without charging it, for a confirmed
+// seat in an on-demand event that has not started (payments/holds.ts);
 // "canceled" closed unpaid (withdrawal/rejection/start). The money-holding
 // states are paid, refunded ("full" refund), partially_refunded (entry-only
 // refund kept the fees), and disputed.
 export const paymentOrderStatusValidator = v.union(
   v.literal("requires_payment"),
   v.literal("awaiting_payment"),
+  v.literal("authorized"),
   v.literal("paid"),
   v.literal("expired"),
   v.literal("failed"),
@@ -611,7 +656,8 @@ export const matchResultLineValidator = v.object({
 export const tournamentRoundTimerValidator = v.union(
   v.object({
     kind: v.literal("running"),
-    roundId: v.id("tournamentRounds"),
+    // Absent on the deck building clock, which runs before a round exists.
+    roundId: v.optional(v.id("tournamentRounds")),
     // Epoch ms when remaining time hits zero; clients tick against this.
     endsAt: v.number(),
     // Configured length including adjustments, for "12:34 of 50:00" displays.
@@ -620,7 +666,7 @@ export const tournamentRoundTimerValidator = v.union(
   }),
   v.object({
     kind: v.literal("paused"),
-    roundId: v.id("tournamentRounds"),
+    roundId: v.optional(v.id("tournamentRounds")),
     // Frozen remainder; negative when paused while already in overtime.
     remainingMs: v.number(),
     durationMs: v.number(),
@@ -761,10 +807,6 @@ export const tournamentAuditEventValidator = v.union(
   v.object({
     type: v.literal("player_registered"),
     player: auditPlayerRefValidator,
-    // Set when a paid event admitted the player free because their
-    // convention pass comps it (ADR 0004) — the comped-entry audit trail.
-    // Absent on free events and ordinary paid registrations.
-    compedByBadge: v.optional(v.boolean()),
   }),
   v.object({
     // registerSelf under organizer approval: the player filed a "pending"
@@ -861,10 +903,6 @@ export const tournamentAuditEventValidator = v.union(
       v.literal("waitlisted"),
       v.literal("rejected"),
     ),
-    // Set when the approval seated the player free on a paid event because
-    // their convention pass comps it (ADR 0004) — instead of requesting the
-    // entry payment.
-    compedByBadge: v.optional(v.boolean()),
   }),
   v.object({
     type: v.literal("registration_rejected"),
@@ -910,16 +948,30 @@ export const tournamentAuditEventValidator = v.union(
   v.object({
     type: v.literal("player_reinstated"),
     player: auditPlayerRefValidator,
-    // Set when the restore reseated the player free on a paid event because
-    // their convention pass comps it (ADR 0004) — instead of requesting a
-    // new entry payment.
-    compedByBadge: v.optional(v.boolean()),
   }),
   v.object({ type: v.literal("tournament_published") }),
   v.object({
     type: v.literal("player_meeting_started"),
     phaseOrder: v.number(),
     playerCount: v.number(),
+  }),
+  v.object({
+    type: v.literal("draft_started"),
+    phaseOrder: v.number(),
+    playerCount: v.number(),
+    podCount: v.number(),
+  }),
+  v.object({
+    type: v.literal("deck_building_started"),
+    phaseOrder: v.number(),
+    durationMs: v.number(),
+  }),
+  v.object({ type: v.literal("draft_undone"), phaseOrder: v.number() }),
+  v.object({
+    // Null when the event had never set one (the platform default applied).
+    type: v.literal("build_duration_changed"),
+    previousDurationMs: v.union(v.number(), v.null()),
+    durationMs: v.number(),
   }),
   v.object({ type: v.literal("tournament_started"), playerCount: v.number() }),
   v.object({
@@ -1041,6 +1093,17 @@ export const tournamentAuditEventValidator = v.union(
   v.object({ type: v.literal("tournament_completed") }),
   v.object({ type: v.literal("tournament_cancelled") }),
   v.object({
+    // The player's card is held for an on-demand event and charged when it
+    // starts (payment_completed). hold_released is the other way it ends.
+    type: v.literal("payment_authorized"),
+    player: auditPlayerRefValidator,
+    totalCents: v.number(),
+  }),
+  v.object({
+    type: v.literal("hold_released"),
+    player: auditPlayerRefValidator,
+  }),
+  v.object({
     // A player's entry-fee payment completed (fulfilled by webhook). Whether
     // it seated them is the accompanying event: player_registered when it
     // did, refund_issued (seat_unavailable) when the seat was gone.
@@ -1122,6 +1185,15 @@ export const conventionAuditEventValidator = v.union(
     player: conventionAuditPlayerRefValidator,
   }),
   v.object({
+    // An organizer added a Guest. The ticket is denormalized as it stood:
+    // its name and price stay editable afterwards.
+    type: v.literal("badge_enrolled"),
+    player: conventionAuditPlayerRefValidator,
+    ticketTypeName: v.string(),
+    // Present for a paid ticket: the fee the organizer settles themself.
+    organizerSettledFeeCents: v.optional(v.number()),
+  }),
+  v.object({
     type: v.literal("badge_cancelled"),
     player: conventionAuditPlayerRefValidator,
   }),
@@ -1130,6 +1202,41 @@ export const conventionAuditEventValidator = v.union(
     // removing a confirmed player).
     type: v.literal("badge_removed"),
     player: conventionAuditPlayerRefValidator,
+  }),
+  // The review flow's lines, worded as the tournament log words them.
+  v.object({
+    type: v.literal("badge_requested"),
+    player: conventionAuditPlayerRefValidator,
+  }),
+  v.object({
+    type: v.literal("badge_waitlisted"),
+    player: conventionAuditPlayerRefValidator,
+  }),
+  v.object({
+    // On a paid ticket this asks for payment. The badge is confirmed, and
+    // badge_registered logged, when the payment lands.
+    type: v.literal("badge_approved"),
+    player: conventionAuditPlayerRefValidator,
+    previousEntryStatus: v.union(
+      v.literal("pending"),
+      v.literal("waitlisted"),
+      v.literal("rejected"),
+    ),
+  }),
+  v.object({
+    type: v.literal("badge_rejected"),
+    player: conventionAuditPlayerRefValidator,
+    previousEntryStatus: v.union(
+      v.literal("pending"),
+      v.literal("waitlisted"),
+      v.literal("confirmed"),
+      v.literal("cancelled"),
+    ),
+  }),
+  v.object({
+    type: v.literal("payment_requested"),
+    player: conventionAuditPlayerRefValidator,
+    totalCents: v.number(),
   }),
   v.object({
     type: v.literal("tournament_attached"),

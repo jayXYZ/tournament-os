@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { openDevPage } from './dev-deployment'
 import type { Page } from '@playwright/test'
 
@@ -91,4 +92,30 @@ export async function signInWithTicket(
     await clerk.setActive({ session: result.createdSessionId })
   }, ticket.token)
   await page.waitForFunction(() => window.Clerk?.user != null)
+  await finishAccountSetup(page, user.id, name)
+}
+
+// A new account chooses its names before it can use the app. Settings shows
+// either that dialog or, once names are saved, the form to change them.
+async function finishAccountSetup(
+  page: Page,
+  clerkUserId: string,
+  name: { firstName: string; lastName: string },
+) {
+  await page.goto('/settings')
+  const setup = page.getByRole('dialog', { name: 'Choose your player name' })
+  const saved = page.getByRole('button', { name: 'Save player name' })
+  await setup.or(saved).waitFor({ timeout: 30_000 })
+  if (await setup.isVisible()) {
+    const suffix = createHash('sha256').update(clerkUserId).digest('hex')
+    await setup
+      .getByRole('textbox', { name: 'Username' })
+      .fill(`e2e-${suffix.slice(0, 12)}`)
+    await setup.getByLabel('First name').fill(name.firstName)
+    await setup.getByLabel('Last name').fill(name.lastName)
+    await setup.getByRole('radio', { name: 'Real name' }).click()
+    await setup.getByRole('button', { name: 'Continue' }).click()
+    await saved.waitFor({ timeout: 30_000 })
+  }
+  await page.goto('/')
 }

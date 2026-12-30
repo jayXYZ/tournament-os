@@ -7,16 +7,37 @@ import {
   meetingRefusal,
   nextStartingTable,
 } from "./startingTable";
-import { startTimer } from "./timer";
+import { startBuildClock, startTimer } from "./timer";
+import {
+  deleteDraftSeats,
+  draftIsLive,
+  draftRefusal,
+  deckDraft,
+  draftSeats,
+  podDraft,
+  writeDraftSeats,
+} from "./draft";
+import {
+  onDemandDay,
+  onDemandRegistration,
+} from "@paper-pairings/shared/event-start";
+import {
+  onDemandFieldComplete,
+  requestOnDemandStart,
+  requireDayAhead,
+  scheduleOnDemandDay,
+} from "./onDemand";
 import { recordFact, recordPairing } from "./outbox";
+import { requestNextSession, stopRepeatingDated } from "./series";
 import { closeConductHistory } from "./conductRetention";
+import { phaseDrafts } from "@paper-pairings/shared/draft";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { attendanceRefusal, attendanceTotals } from "./attendance";
 import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
-import { syncOrganizationPaymentHold } from "./payments";
+import { OPEN_ORDER_STATUSES, syncOrganizationPaymentHold } from "./payments";
 import { deleteResultRevisionsForMatch } from "./matchResults";
 import {
   type CutoffPartition,
@@ -27,9 +48,11 @@ import {
 import { filterUnpaired } from "./manualPairing";
 import { type PairingsNextStep, pairingsNextStep } from "./nextStep";
 import {
+  buildDraftBracketPairings,
   buildSingleEliminationPairings,
   createRoundWithPairings,
   createSingleEliminationRoundWithPairings,
+  draftSeatsFormBracket,
   firstPhaseBracketSeedOrder,
 } from "./pairing";
 import {
@@ -50,6 +73,7 @@ import {
   resolvePhaseTotalRounds,
   roundNumberInPhase,
   selectCurrentPhase,
+  setDraftStatus,
   startPhase,
   swissPhaseByOrder,
   unwindPhaseStart,
@@ -194,6 +218,9 @@ export type ProgressionFacts = {
   laterUpcomingPhases: Doc<"tournamentPhases">[];
   nextPhaseCutoffPartition: CutoffPartition | null;
   nextPhaseEntryShortfall: boolean;
+  // Players the next round would leave out because they never drafted the
+  // decks its phase is played with (model/draft.ts draftRefusal).
+  undrafted: Doc<"tournamentRegistrations">[];
 };
 
 // A verdict either allows an action — carrying everything the transition
@@ -378,6 +405,44 @@ export async function analyzeProgression(
     nextPhaseEntryShortfall = enteringPlayerCount < 2;
   }
 
+  // The phase the next round belongs to: the opening one before play, the
+  // current one while it has rounds left, then the following one. A bracket
+  // under way pairs its seat winners, so nobody new can turn up in it.
+  const continuesPhase =
+    round?.roundStatus === "completed" &&
+    phase !== null &&
+    (phase.phaseTotalRounds === null ||
+      (roundInPhase ?? 1) < phase.phaseTotalRounds);
+  const pairedPhase =
+    tournament.lifecycle === "registration" || continuesPhase
+      ? phase
+      : nextUpcomingPhase;
+  const pairedDraft =
+    pairedPhase &&
+    !(continuesPhase && pairedPhase.phaseType === SINGLE_ELIMINATION_FORMAT) &&
+    (pairedPhase.draftStatus !== undefined ||
+      !phaseDrafts(tournament, pairedPhase))
+      ? deckDraft(phases, pairedPhase)
+      : null;
+  let undrafted: Doc<"tournamentRegistrations">[] = [];
+  if (
+    pairedDraft &&
+    (tournament.lifecycle === "registration" ||
+      (tournament.lifecycle === "in_progress" &&
+        round?.roundStatus === "completed"))
+  ) {
+    const entering =
+      (continuesPhase ? null : nextPhaseCutoffPartition?.qualifiers) ??
+      registrations ??
+      (await activeRegistrations(ctx, tournament._id));
+    const seated = new Set(
+      (await draftSeats(ctx, pairedDraft._id)).map(
+        (seat) => seat.registrationId,
+      ),
+    );
+    undrafted = entering.filter(({ _id }) => !seated.has(_id));
+  }
+
   const facts: ProgressionFacts = {
     tournament,
     phases,
@@ -397,6 +462,7 @@ export async function analyzeProgression(
     laterUpcomingPhases,
     nextPhaseCutoffPartition,
     nextPhaseEntryShortfall,
+    undrafted,
   };
   const actions = deriveProgressionActions(facts);
   return {
@@ -510,9 +576,11 @@ function startTournamentVerdict(
   const registrations = facts.activeRegistrations ?? [];
   const refusal = attendanceRefusal(tournament, registrations);
   if (refusal) return disallowed(refusal);
-  if (playerMeetingPending(phase)) {
+  if (playerMeetingPending(tournament, phase)) {
     return disallowed(PLAYER_MEETING_REQUIRED);
   }
+  const unseated = draftRefusal(tournament, phase, facts.undrafted);
+  if (unseated) return disallowed(unseated);
   if (registrations.length < 2) {
     return disallowed(AT_LEAST_TWO_PLAYERS);
   }
@@ -590,6 +658,8 @@ function generateNextRoundVerdict(
     ) {
       return disallowed(BRACKET_NO_LIVE_PLAYERS);
     }
+    const unseated = draftRefusal(tournament, phase, facts.undrafted);
+    if (unseated) return disallowed(unseated);
     return {
       allowed: true,
       reason: null,
@@ -604,9 +674,11 @@ function generateNextRoundVerdict(
   if (!nextPhase) {
     return disallowed(ALL_ROUNDS_GENERATED);
   }
-  if (playerMeetingPending(nextPhase)) {
+  if (playerMeetingPending(tournament, nextPhase)) {
     return disallowed(PLAYER_MEETING_REQUIRED);
   }
+  const unseated = draftRefusal(tournament, nextPhase, facts.undrafted);
+  if (unseated) return disallowed(unseated);
   if (facts.nextPhaseEntryShortfall) {
     // With no cut configured the shortfall is a plain thin field; with one,
     // the cut is what left the phase short, and held places name the one
@@ -752,6 +824,9 @@ export function advanceTarget({
         ? facts.nextStartingTable
         : null,
     nextStep.kind === "startTimer" ? facts.tournament.roundDurationMs : null,
+    nextStep.kind === "startDeckBuilding"
+      ? facts.tournament.buildDurationMs
+      : null,
   ]);
 }
 
@@ -777,6 +852,18 @@ export async function advanceReviewedStep(
       return await publishTournament(ctx, access);
     case "startPlayerMeeting":
       return await startPlayerMeeting(
+        ctx,
+        access,
+        await requirePhase(ctx, nextStep.phaseId),
+      );
+    case "startDraft":
+      return await startDraft(
+        ctx,
+        access,
+        await requirePhase(ctx, nextStep.phaseId),
+      );
+    case "startDeckBuilding":
+      return await startDeckBuilding(
         ctx,
         access,
         await requirePhase(ctx, nextStep.phaseId),
@@ -844,7 +931,7 @@ export async function closeRegistration(
       );
   }
   await closeWaiting(ctx, tournament);
-  await ctx.db.patch(tournament._id, {
+  await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "completed",
     updatedAt: Date.now(),
   });
@@ -869,7 +956,11 @@ export async function publishTournament(
   requireSetupEditable(tournament);
   if (tournament.format !== "registration only")
     await requireCurrentPhase(ctx, tournament._id);
-  await ctx.db.patch(tournament._id, {
+  if (tournament.onDemand) {
+    requireDayAhead(tournament.onDemand);
+    await scheduleOnDemandDay(ctx, tournament._id, tournament.onDemand);
+  }
+  await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "registration",
     updatedAt: Date.now(),
   });
@@ -879,6 +970,8 @@ export async function publishTournament(
     actorRole: "organizer",
     event: { type: "tournament_published" },
   });
+  // Test players seeded into the draft can already fill the field.
+  await requestOnDemandStart(ctx, { ...tournament, lifecycle: "registration" });
   return tournament._id;
 }
 
@@ -894,11 +987,118 @@ export async function startTournament(
   );
 }
 
+// Starts an on-demand event whose field is complete (CONTEXT.md "On-demand
+// Event"), under the same rulebook as the organizer's own start. A refusal is
+// not an error: check-in or a missing name holds the start, the board shows
+// the reason, and clearing it requests the start again. A configured Player
+// Meeting always leaves the start to the organizer, even once seated. A draft
+// event starts by seating its first draft, which is what fixes its field.
+export async function startOnDemand(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+): Promise<void> {
+  const tournament = await ctx.db.get("tournaments", tournamentId);
+  if (
+    !tournament ||
+    !onDemandFieldComplete(tournament) ||
+    // Test players can fill an event before its day, and one full past its day
+    // is the organizer's to start.
+    onDemandRegistration(tournament, Date.now()) !== "open" ||
+    (await ctx.db.get("organizations", tournament.organizationId))?.status !==
+      "active"
+  )
+    return;
+  const { actions, facts, nextStep } = await analyzeProgression(
+    ctx,
+    tournament,
+  );
+  if (nextStep.kind === "startDraft") {
+    if (
+      nextStep.ready &&
+      !attendanceRefusal(tournament, facts.activeRegistrations ?? [])
+    )
+      await startDraft(
+        ctx,
+        { tournament, user: null },
+        await requirePhase(ctx, nextStep.phaseId),
+      );
+    return;
+  }
+  const step = actions.startTournament;
+  if (!step.allowed || step.phase.playerMeeting) return;
+  await executeStartTournament(ctx, { tournament, user: null }, step);
+}
+
+// Filling the field already writes heavily, so its new date reaches the
+// registrations afterward, as a large reschedule does.
+async function copyStartToEntries(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+) {
+  await ctx.scheduler.runAfter(
+    0,
+    internal.tournaments.lifecycle.continueRegistrationStartDateSync,
+    { tournamentId: tournament._id },
+  );
+}
+
+// Ends an on-demand event that did not fill on its day, which releases its
+// players' card holds. A full one (check-in held it, or it filled in the day's
+// last moment) stays for the organizer to start or cancel, and so does one
+// whose Player Meeting is under way. This never starts an event: an organizer
+// can clear what held it just after midnight, before this runs.
+export async function closeOnDemandDay(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+): Promise<void> {
+  const tournament = await ctx.db.get("tournaments", tournamentId);
+  const day = tournament && onDemandDay(tournament);
+  if (
+    !day ||
+    tournament.lifecycle !== "registration" ||
+    tournament.pendingCleanup !== undefined ||
+    // The day may have moved since this was scheduled.
+    day.closesAt >= Date.now() ||
+    onDemandFieldComplete(tournament)
+  )
+    return;
+  const phase = await swissPhaseByOrder(ctx, tournamentId, 1);
+  if (phase?.playerMeetingStatus === "in_progress") return;
+  await cancelTournament(ctx, { tournament, user: null });
+}
+
+// Every path into play checks this. The board can't: it is a query, so it has
+// no clock. A full event can still start once its day is over, and so can one
+// whose Player Meeting began in time. Any other is about to end
+// (closeOnDemandDay).
+function requireDayAllowsStart(
+  tournament: Doc<"tournaments">,
+  // Unknown when the start is refused for another reason too.
+  phase: Doc<"tournamentPhases"> | undefined,
+) {
+  const day = onDemandRegistration(tournament, Date.now());
+  if (day === "early")
+    throw userError(
+      "This event can't start before its day. Change its day to start sooner.",
+    );
+  if (
+    day === "over" &&
+    !onDemandFieldComplete(tournament) &&
+    phase?.playerMeetingStatus !== "in_progress"
+  )
+    throw userError("This event's day ended before it filled.");
+}
+
+// `user` is null when an on-demand event starts itself.
 async function executeStartTournament(
   ctx: MutationCtx,
-  { tournament, user }: ProgressionActor,
+  {
+    tournament,
+    user,
+  }: { tournament: Doc<"tournaments">; user: Doc<"users"> | null },
   step: ProgressionActions["startTournament"],
 ) {
+  requireDayAllowsStart(tournament, step.allowed ? step.phase : undefined);
   requireAllowed(step);
   const { phase, registrations, startingTable } = step;
 
@@ -910,17 +1110,28 @@ async function executeStartTournament(
   });
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
-    actor: user,
-    actorRole: "organizer",
+    ...(user
+      ? { actor: user, actorRole: "organizer" as const }
+      : { actorRole: "system" as const }),
     event: {
       type: "tournament_started",
       playerCount: registrations.length,
     },
   });
-  // Starting a paid event lapses its open checkouts: an approved-but-unpaid
-  // application (or a direct checkout still in progress) can no longer
-  // seat, so its order closes, its session expires, and its pending entry
-  // withdraws (payments/refunds.ts).
+  await lapseOpenCheckouts(ctx, tournament);
+  // An organizer can start short of a full field.
+  await requestNextSession(ctx, tournament);
+  return roundId;
+}
+
+// Starting a paid event, or its first draft, lapses its open checkouts: an
+// approved-but-unpaid application (or a direct checkout still in progress)
+// can no longer seat, so its order closes, its session expires, and its
+// pending entry withdraws (payments/refunds.ts).
+async function lapseOpenCheckouts(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+) {
   if ((tournament.entryFeeCents ?? 0) > 0) {
     await ctx.scheduler.runAfter(
       0,
@@ -930,10 +1141,55 @@ async function executeStartTournament(
         offerGeneration: tournament.automaticWaitlist
           ? (tournament.offerGeneration ?? 0)
           : undefined,
+        closedAt: Date.now(),
       },
     );
+    // The event is on, so the cards it holds are charged.
+    await ctx.scheduler.runAfter(0, internal.payments.holds.captureSweep, {
+      tournamentId: tournament._id,
+    });
   }
-  return roundId;
+}
+
+// How many players a new phase's rounds are counted from. Pods play side by
+// side, so a Swiss phase played in pods needs only enough rounds for its
+// largest one.
+// A bracket played by seat keeps its size even when a seat has emptied.
+async function openingFieldSize(
+  ctx: QueryCtx,
+  phase: Doc<"tournamentPhases">,
+  registrations: Doc<"tournamentRegistrations">[],
+) {
+  if (phase.phaseType === SINGLE_ELIMINATION_FORMAT) {
+    const seats = await draftSeats(ctx, phase._id);
+    return draftSeatsFormBracket(seats) ? seats.length : registrations.length;
+  }
+  const draft = podDraft(await phasesInOrder(ctx, phase.tournamentId), phase);
+  if (!draft) return registrations.length;
+  const seats = await draftSeats(ctx, draft._id);
+  const playing = new Set(registrations.map((player) => player._id));
+  const podCounts = new Map<number, number>();
+  for (const { registrationId, podNumber } of seats) {
+    if (playing.has(registrationId))
+      podCounts.set(podNumber, (podCounts.get(podNumber) ?? 0) + 1);
+  }
+  return Math.max(2, ...podCounts.values());
+}
+
+// A new bracket's first round, from draft seats when they fill it exactly and
+// from the seeding order otherwise.
+async function openingBracketPairings(
+  ctx: QueryCtx,
+  phase: Doc<"tournamentPhases">,
+  registrationsBySeed: Doc<"tournamentRegistrations">[],
+) {
+  if (phase.draftStatus !== undefined) {
+    const seats = await draftSeats(ctx, phase._id);
+    if (draftSeatsFormBracket(seats)) {
+      return buildDraftBracketPairings(seats, registrationsBySeed);
+    }
+  }
+  return buildSingleEliminationPairings(registrationsBySeed);
 }
 
 // The shared start sequence: resolve the phase's round count, pair round 1,
@@ -953,7 +1209,7 @@ export async function pairFirstRoundOfTournament(
   const phaseTotalRounds = await resolvePhaseTotalRounds(
     ctx,
     phase,
-    registrations.length,
+    await openingFieldSize(ctx, phase, registrations),
   );
   const playablePhase = { ...phase, phaseTotalRounds };
 
@@ -969,7 +1225,9 @@ export async function pairFirstRoundOfTournament(
           // first round has every resolved round still to play, which names
           // its stage.
           roundName: singleEliminationRoundName(phaseTotalRounds),
-          pairings: buildSingleEliminationPairings(
+          pairings: await openingBracketPairings(
+            ctx,
+            phase,
             firstPhaseBracketSeedOrder(registrations),
           ),
         })
@@ -981,15 +1239,24 @@ export async function pairFirstRoundOfTournament(
           registrations,
         });
   await closeWaiting(ctx, tournament);
-  await ctx.db.patch(tournament._id, {
+  const now = Date.now();
+  // Seating a draft already started this event.
+  const waited = onDemandDay(tournament) !== null;
+  await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "in_progress",
+    // An on-demand event gets its start date by starting, whether it filled
+    // or an organizer started it early.
+    ...(waited && { startDate: now }),
     checkInLocked: true,
     meetingTable: undefined,
     attendanceAtStart: tournament.checkInEnabled
       ? attendanceTotals(registrations)
       : undefined,
-    updatedAt: Date.now(),
+    // Pairing round one ends deck building, whatever its clock says.
+    roundTimer: undefined,
+    updatedAt: now,
   });
+  if (waited) await copyStartToEntries(ctx, tournament);
   await startPhase(ctx, phase, roundId);
   await recordPairing(ctx, tournament, roundId, true);
   return roundId;
@@ -1036,7 +1303,7 @@ export async function publishPairings(
   )
     throw userError(ALL_PLAYERS_MUST_BE_PAIRED);
   const now = Date.now();
-  await ctx.db.patch(round._id, {
+  await ctx.db.patch("tournamentRounds", round._id, {
     pairingsPublishedAt: now,
     updatedAt: now,
   });
@@ -1087,10 +1354,11 @@ async function recordTimerClear(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,
 ) {
-  if (tournament.roundTimer)
+  const roundId = tournament.roundTimer?.roundId;
+  if (roundId)
     await recordFact(ctx, tournament._id, {
       kind: "timer_changed",
-      roundId: tournament.roundTimer.roundId,
+      roundId,
       operation: "cleared",
       timer: null,
     });
@@ -1131,7 +1399,7 @@ async function executeCompleteRound(
     await eliminatePlayers(ctx, { ...departures, byRoundId: round._id });
   }
   const now = Date.now();
-  await ctx.db.patch(round._id, {
+  await ctx.db.patch("tournamentRounds", round._id, {
     roundStatus: "completed",
     alertsRetired: true,
     // A completed round is part of the public tournament record. Publishing
@@ -1153,7 +1421,7 @@ async function executeCompleteRound(
   // The round is over, so its timer is too (patching undefined removes it).
   if (tournament.roundTimer?.roundId === round._id) {
     await recordTimerClear(ctx, tournament);
-    await ctx.db.patch(tournament._id, {
+    await ctx.db.patch("tournaments", tournament._id, {
       roundTimer: undefined,
       updatedAt: now,
     });
@@ -1198,7 +1466,7 @@ async function executeGenerateNextRound(
   // fires if a stale timer somehow survived; the new round starts without one.
   if (tournament.roundTimer) {
     await recordTimerClear(ctx, tournament);
-    await ctx.db.patch(tournament._id, {
+    await ctx.db.patch("tournaments", tournament._id, {
       roundTimer: undefined,
       updatedAt: Date.now(),
     });
@@ -1314,6 +1582,21 @@ async function startNextPhaseFirstRound(
         nextPhase,
       ));
     registrations = appliedCut.qualifiers;
+    if (
+      nextPhase.phaseType === SINGLE_ELIMINATION_FORMAT &&
+      nextPhase.draftStatus !== undefined
+    ) {
+      // A drafted field comes back in seat order. A bracket its seats don't
+      // fill is seeded, and seeds are standings ranks.
+      const qualified = new Set(registrations.map(({ _id }) => _id));
+      registrations = (
+        await activeRegistrationsInRankOrder(
+          ctx,
+          tournament._id,
+          currentRound._id,
+        )
+      ).filter(({ _id }) => qualified.has(_id));
+    }
   } else if (nextPhase.phaseType === SINGLE_ELIMINATION_FORMAT) {
     // No cut, but a bracket seeds from the finished phase's final standings,
     // so the whole advancing field must arrive in rank order — a Swiss next
@@ -1329,7 +1612,7 @@ async function startNextPhaseFirstRound(
   const nextPhaseTotalRounds = await resolvePhaseTotalRounds(
     ctx,
     nextPhase,
-    registrations.length,
+    await openingFieldSize(ctx, nextPhase, registrations),
   );
   const playablePhase = {
     ...nextPhase,
@@ -1347,7 +1630,7 @@ async function startNextPhaseFirstRound(
           // bracket seeding order. The phase's first round has every
           // resolved round still to play, which names its stage.
           roundName: singleEliminationRoundName(nextPhaseTotalRounds),
-          pairings: buildSingleEliminationPairings(registrations),
+          pairings: await openingBracketPairings(ctx, nextPhase, registrations),
         })
       : await createRoundWithPairings(ctx, {
           tournament,
@@ -1395,8 +1678,10 @@ async function executeCompleteTournament(
     await cancelPhase(ctx, upcomingPhase._id);
   }
   await completePhase(ctx, step.phase._id);
-  await ctx.db.patch(tournament._id, {
+  await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "completed",
+    // A field that fell apart during a later phase's deck building.
+    roundTimer: undefined,
     updatedAt: Date.now(),
   });
   await recordFact(ctx, tournament._id, { kind: "tournament_completed" });
@@ -1433,9 +1718,13 @@ async function executeCompleteTournament(
 // with it (part of this event, not a timer row), and a paid event makes
 // every player whole: open checkouts close (withdrawing the pending entries
 // behind them) and every payment refunds (payments/refunds.ts sweeps).
+// `user` is null when an on-demand event's day ends.
 export async function cancelTournament(
   ctx: MutationCtx,
-  { tournament, user }: ProgressionActor,
+  {
+    tournament,
+    user,
+  }: { tournament: Doc<"tournaments">; user: Doc<"users"> | null },
 ): Promise<Id<"tournaments">> {
   // A cancelled event is discoverable. A draft must stay unpublished.
   if (
@@ -1467,7 +1756,7 @@ export async function cancelTournament(
   await recordTimerClear(ctx, tournament);
   await recordFact(ctx, tournament._id, { kind: "tournament_cancelled" });
   await closeWaiting(ctx, tournament);
-  await ctx.db.patch(tournament._id, {
+  await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "cancelled",
     roundTimer: undefined,
     updatedAt: Date.now(),
@@ -1481,8 +1770,9 @@ export async function cancelTournament(
   );
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
-    actor: user,
-    actorRole: "organizer",
+    ...(user
+      ? { actor: user, actorRole: "organizer" as const }
+      : { actorRole: "system" as const }),
     event: { type: "tournament_cancelled" },
   });
   if ((tournament.entryFeeCents ?? 0) > 0) {
@@ -1495,6 +1785,9 @@ export async function cancelTournament(
       internal.payments.refunds.closeOpenOrdersSweep,
       { tournamentId: tournament._id },
     );
+    await ctx.scheduler.runAfter(0, internal.payments.holds.releaseSweep, {
+      tournamentId: tournament._id,
+    });
     await ctx.scheduler.runAfter(
       0,
       internal.payments.refunds.cancelEventPaymentsSweep,
@@ -1588,10 +1881,11 @@ export async function cleanupRewoundRows(
     standings: Id<"roundStandings">[];
   },
 ) {
-  for (const id of args.standings) await ctx.db.delete(id);
-  for (const id of args.seats) await ctx.db.delete(id);
+  for (const id of args.standings) await ctx.db.delete("roundStandings", id);
+  for (const id of args.seats)
+    await ctx.db.delete("tournamentMatchPlayers", id);
   for (const id of args.automatic) await deleteResultRevisionsForMatch(ctx, id);
-  for (const id of args.byes) await ctx.db.delete(id);
+  for (const id of args.byes) await ctx.db.delete("tournamentMatches", id);
 }
 
 export async function rewindLatestRound(
@@ -1625,7 +1919,7 @@ export async function rewindLatestRound(
     for (const registration of field) {
       const late = registration.lateEntry;
       if (late?.roundIds.at(-1) !== round._id) continue;
-      await ctx.db.patch(registration._id, {
+      await ctx.db.patch("tournamentRegistrations", registration._id, {
         lateEntry: previousRound
           ? { ...late, roundIds: late.roundIds.slice(0, -1) }
           : undefined,
@@ -1655,7 +1949,7 @@ export async function rewindLatestRound(
   const byes: Id<"tournamentMatches">[] = [];
   for (const { match } of matchesWithPlayers) {
     if (deferByes && match.currentResultKind === "bye") byes.push(match._id);
-    else await ctx.db.delete(match._id);
+    else await ctx.db.delete("tournamentMatches", match._id);
   }
   const seats = matchesWithPlayers.flatMap(({ players }) =>
     players.map((p) => p._id),
@@ -1695,14 +1989,14 @@ export async function rewindLatestRound(
     roundId: round._id,
     reopenedRoundId: previousRound?._id,
   });
-  await ctx.db.delete(round._id);
+  await ctx.db.delete("tournamentRounds", round._id);
 
   if (previousRound) {
     const previousPhase = await requirePhase(
       ctx,
       previousRound.tournamentPhaseId,
     );
-    await ctx.db.patch(previousRound._id, {
+    await ctx.db.patch("tournamentRounds", previousRound._id, {
       roundStatus: "in_progress",
       standingsRelease: undefined,
       cutEliminations: undefined,
@@ -1718,11 +2012,14 @@ export async function rewindLatestRound(
     // Round one rewound: no round remains, so the phase's start unwinds and
     // the tournament reopens registration.
     await unwindPhaseStart(ctx, phase);
+    await stopRepeatingDated(ctx, tournament);
   }
-  await ctx.db.patch(tournament._id, {
+  await ctx.db.patch("tournaments", tournament._id, {
     ...(!previousRound && {
       lifecycle: "registration" as const,
       attendanceAtStart: undefined,
+      // Never start again behind the organizer who just undid it.
+      onDemand: undefined,
     }),
     roundTimer: undefined,
     progressionRevision: (tournament.progressionRevision ?? 0) + 1,
@@ -1746,45 +2043,32 @@ export async function rewindLatestRound(
   return previousRound?._id ?? null;
 }
 
-// Seats the phase's player pool for its player meeting: alphabetical order,
-// two per table from the event's starting table (an odd player alone at the
-// last table), so nobody is sent to another event's seat. The pool is every
-// active player, unless the previous phase configured a cutoff — then only its
-// qualifiers are seated, matching the cut startNextPhaseFirstRound applies
-// when round 1 is paired. That cutoff
-// meeting snapshot remains authoritative through pairing, while live status
-// still removes dropped qualifiers. Attendance drops happen through the normal
-// dropRegistration flow and readers live-join registration status, so seat
-// rows are never rewritten.
-export async function startPlayerMeeting(
+// Who a phase seats before its first round, for a player meeting or a draft.
+// The pool is every active player, unless the previous phase configured a
+// cutoff: then only its qualifiers are seated, matching the cut
+// startNextPhaseFirstRound applies when round 1 is paired. A later phase's
+// pool comes back in standings order.
+async function openingField(
   ctx: MutationCtx,
-  { tournament, user }: ProgressionActor,
+  tournament: Doc<"tournaments">,
   phase: Doc<"tournamentPhases">,
-): Promise<Id<"tournamentPhases">> {
+) {
   if (
     tournament.lifecycle === "completed" ||
     tournament.lifecycle === "cancelled"
   ) {
     throw userError("Tournament is no longer running");
   }
-  if (phase.phaseType !== SWISS_FORMAT) {
-    throw userError("Phase is not a Swiss phase");
-  }
   if (phase.phaseStatus !== "upcoming") {
     throw userError("Phase has already started");
-  }
-  if (phase.playerMeeting !== true) {
-    throw userError("Player meeting is not enabled for this phase");
-  }
-  if (phase.playerMeetingStatus !== undefined) {
-    throw userError("Player meeting has already started");
   }
   let registrations: Doc<"tournamentRegistrations">[];
   let currentRound: Doc<"tournamentRounds"> | null = null;
   if (phase.phaseOrder === 1) {
     if (tournament.lifecycle !== "registration") {
-      throw userError("Tournament must be published before the meeting starts");
+      throw userError("Tournament must be published before play starts");
     }
+    requireDayAllowsStart(tournament, phase);
     registrations = await activeRegistrations(ctx, tournament._id);
   } else {
     if (tournament.lifecycle !== "in_progress") {
@@ -1803,8 +2087,8 @@ export async function startPlayerMeeting(
     }
     currentRound = await requireRound(ctx, previousPhase.phaseCurrentRound);
     // The cut is enforced on registrations only when round 1 is paired, but
-    // the meeting freezes its entry field from the previous phase's final
-    // standings — seat only the players who made it.
+    // seating freezes the entry field from the previous phase's final
+    // standings, so only the players who made it get a seat.
     if (previousPhase.phaseCutoff !== null) {
       registrations = await cutoffQualifiers(
         ctx,
@@ -1818,7 +2102,11 @@ export async function startPlayerMeeting(
         );
       }
     } else {
-      registrations = await activeRegistrations(ctx, tournament._id);
+      registrations = await activeRegistrationsInRankOrder(
+        ctx,
+        tournament._id,
+        previousPhase.phaseCurrentRound,
+      );
     }
   }
   const refusal = attendanceRefusal(tournament, registrations);
@@ -1826,16 +2114,200 @@ export async function startPlayerMeeting(
   if (registrations.length < 2) {
     throw userError(AT_LEAST_TWO_PLAYERS);
   }
-  // The seating sheet is the first thing other players read about each
-  // other, so the meeting keeps the start's gate: no entrant awaiting
-  // player details is seated (CONTEXT.md "Awaiting Player Details"). Every
-  // seat then carries the player-safe name the entrant had when seated.
+  // Seating is the first thing other players read about each other, so it
+  // keeps the start's gate: no entrant awaiting player details is seated
+  // (CONTEXT.md "Awaiting Player Details"). Every seat then carries the
+  // player-safe name the entrant had when seated.
   const named = registrations.filter(registrationHasUsableName);
   if (named.length < registrations.length) {
     throw userError(
       playersAwaitingDetailsReason(registrations.length - named.length),
     );
   }
+  return { named, currentRound };
+}
+
+// Seats a phase's draft pods (CONTEXT.md "Draft"). From here the seats are
+// the phase's entry field: drops leave their seat empty and nobody new joins.
+// The first draft therefore closes registration, the way pairing round one
+// does for every other format.
+// `user` is null when an on-demand event starts itself.
+export async function startDraft(
+  ctx: MutationCtx,
+  {
+    tournament,
+    user,
+  }: { tournament: Doc<"tournaments">; user: Doc<"users"> | null },
+  phase: Doc<"tournamentPhases">,
+): Promise<Id<"tournamentPhases">> {
+  if (!phaseDrafts(tournament, phase)) {
+    throw userError("This phase does not start with a draft");
+  }
+  if (phase.draftStatus !== undefined) {
+    throw userError("The draft has already started");
+  }
+  const { named: field } = await openingField(ctx, tournament, phase);
+  const { podCount } = await writeDraftSeats(
+    ctx,
+    tournament,
+    phase,
+    phase.phaseOrder === 1 ? firstPhaseBracketSeedOrder(field) : field,
+  );
+  await setDraftStatus(ctx, phase._id, "drafting");
+  if (phase.phaseOrder === 1) {
+    await closeWaiting(ctx, tournament);
+    await lapseOpenCheckouts(ctx, tournament);
+    await requestNextSession(ctx, tournament);
+  }
+  const now = Date.now();
+  const waited = onDemandDay(tournament) !== null;
+  await ctx.db.patch("tournaments", tournament._id, {
+    ...(phase.phaseOrder === 1 && {
+      checkInLocked: true as const,
+      draftStarted: true as const,
+    }),
+    ...(waited && { startDate: now }),
+    draftsSeated: (tournament.draftsSeated ?? 0) + 1,
+    progressionRevision: (tournament.progressionRevision ?? 0) + 1,
+    updatedAt: now,
+  });
+  if (waited) await copyStartToEntries(ctx, tournament);
+  await logAuditEvent(ctx, {
+    tournamentId: tournament._id,
+    ...(user
+      ? { actor: user, actorRole: "organizer" as const }
+      : { actorRole: "system" as const }),
+    event: {
+      type: "draft_started",
+      phaseOrder: phase.phaseOrder,
+      playerCount: field.length,
+      podCount,
+    },
+  });
+  return phase._id;
+}
+
+// The draft is over: players build, against a clock everyone can see. Its end
+// changes nothing by itself. The organizer pairs the first round, early if
+// everyone has registered their deck.
+export async function startDeckBuilding(
+  ctx: MutationCtx,
+  access: ProgressionActor,
+  phase: Doc<"tournamentPhases">,
+): Promise<Id<"tournamentPhases">> {
+  const { tournament, user } = access;
+  if (
+    phase.draftStatus !== "drafting" ||
+    (tournament.lifecycle !== "registration" &&
+      tournament.lifecycle !== "in_progress")
+  ) {
+    throw userError("Seat the draft before starting deck building");
+  }
+  await setDraftStatus(ctx, phase._id, "building");
+  const durationMs = await startBuildClock(ctx, tournament);
+  await logAuditEvent(ctx, {
+    tournamentId: tournament._id,
+    actor: user,
+    actorRole: "organizer",
+    event: {
+      type: "deck_building_started",
+      phaseOrder: phase.phaseOrder,
+      durationMs,
+    },
+  });
+  return phase._id;
+}
+
+// Throws a draft's seating away so it can be seated again: a no-show before
+// the first pick, a walk-in, or the wrong button. Undoing the first draft also
+// reopens registration. Refused once the phase has a round: rewind that first.
+// A later phase can hold a draft too, kept when its first round was rewound.
+// It was seated from this one's results, so it goes as well.
+export async function undoDraft(
+  ctx: MutationCtx,
+  { tournament, user }: ProgressionActor,
+  phase: Doc<"tournamentPhases">,
+  expectedRevision: number,
+): Promise<Id<"tournamentPhases">> {
+  if ((tournament.progressionRevision ?? 0) !== expectedRevision) {
+    throw userError("The tournament changed. Review the draft and try again.");
+  }
+  if (
+    phase.draftStatus === undefined ||
+    phase.phaseStatus !== "upcoming" ||
+    (tournament.lifecycle !== "registration" &&
+      tournament.lifecycle !== "in_progress")
+  ) {
+    throw userError("There is no draft to undo");
+  }
+  // Seating closed registration, so any order still open is one the sweep has
+  // yet to reach. Reopening now would let it seat its payer, or let the sweep
+  // cancel a checkout opened afterwards.
+  if (phase.phaseOrder === 1) {
+    for (const status of OPEN_ORDER_STATUSES) {
+      const open = await ctx.db
+        .query("paymentOrders")
+        .withIndex("by_tournamentId_and_status", (q) =>
+          q.eq("tournamentId", tournament._id).eq("status", status),
+        )
+        .first();
+      if (open)
+        throw userError(
+          "Unpaid checkouts are still closing. Try again in a moment.",
+        );
+    }
+  }
+  for (const undone of await phasesInOrder(ctx, tournament._id)) {
+    if (undone.phaseOrder < phase.phaseOrder || !undone.draftStatus) continue;
+    await deleteDraftSeats(ctx, undone._id);
+    await setDraftStatus(ctx, undone._id, undefined);
+    await logAuditEvent(ctx, {
+      tournamentId: tournament._id,
+      actor: user,
+      actorRole: "organizer",
+      event: { type: "draft_undone", phaseOrder: undone.phaseOrder },
+    });
+  }
+  if (phase.phaseOrder === 1) await stopRepeatingDated(ctx, tournament);
+  await ctx.db.patch("tournaments", tournament._id, {
+    ...(phase.phaseOrder === 1 && {
+      draftStarted: undefined,
+      // Never start again behind the organizer who just undid it.
+      onDemand: undefined,
+    }),
+    ...(draftIsLive(phase) && { roundTimer: undefined }),
+    progressionRevision: (tournament.progressionRevision ?? 0) + 1,
+    updatedAt: Date.now(),
+  });
+  return phase._id;
+}
+
+// Seats the phase's player pool for its player meeting: alphabetical order,
+// two per table from the event's starting table (an odd player alone at the
+// last table), so nobody is sent to another event's seat. openingField decides
+// the pool. A cutoff
+// meeting snapshot remains authoritative through pairing, while live status
+// still removes dropped qualifiers. Attendance drops happen through the normal
+// dropRegistration flow and readers live-join registration status, so seat
+// rows are never rewritten.
+export async function startPlayerMeeting(
+  ctx: MutationCtx,
+  { tournament, user }: ProgressionActor,
+  phase: Doc<"tournamentPhases">,
+): Promise<Id<"tournamentPhases">> {
+  if (phase.phaseType !== SWISS_FORMAT) {
+    throw userError("Phase is not a Swiss phase");
+  }
+  if (phase.playerMeeting !== true) {
+    throw userError("Player meeting is not enabled for this phase");
+  }
+  if (phase.playerMeetingStatus !== undefined) {
+    throw userError("Player meeting has already started");
+  }
+  if (phaseDrafts(tournament, phase)) {
+    throw userError("This phase starts with a draft instead of a meeting");
+  }
+  const { named, currentRound } = await openingField(ctx, tournament, phase);
   const startingTable = await nextStartingTable(ctx, tournament, currentRound);
   if (startingTable === null) throw userError(NO_AUTOMATIC_TABLE);
   const lastTable = startingTable + Math.ceil(named.length / 2) - 1;
@@ -1872,7 +2344,7 @@ export async function startPlayerMeeting(
     });
   }
   if (phase.phaseOrder === 1) {
-    await ctx.db.patch(tournament._id, {
+    await ctx.db.patch("tournaments", tournament._id, {
       checkInLocked: true,
       meetingTable: startingTable,
       updatedAt: Date.now(),

@@ -5,7 +5,8 @@ dev Convex deployment.
 
 For the **isolated responsive suite**, run
 `pnpm --filter @paper-pairings/web test:layout` instead. It uses Chromium
-and WebKit with synthetic data and in-memory request handling. See the
+and WebKit with synthetic data and in-memory request handling, and
+[CI](../../../docs/ci.md) runs it on every pull request. See the
 [setup and coverage](../../../docs/design/web-safe-areas.md).
 
 ## Running
@@ -38,7 +39,8 @@ Clerk development instance. This also checks a reused Vite server.
 Sign-in is Google OAuth only, which can't be automated headlessly. The
 `auth.setup.ts` project instead uses the Clerk Backend API to find or create
 the `e2e-organizer@example.com` user, mints a sign-in ticket, activates the
-session through `window.Clerk`, and saves the browser storage state to
+session through `window.Clerk`, completes account setup on a first sign-in
+(listed by real name), and saves the browser storage state to
 `e2e/.auth/organizer.json` (gitignored) for the test projects.
 
 ## Card catalog and browser restart
@@ -49,7 +51,7 @@ Run this suite separately from the root with a current dev catalog. Check
 instead of the enforcement expected here. The suite starts its own Vite
 server on port 3128 with tracing off and never refreshes the catalog.
 Both cases require the matching web and backend environment files above.
-Avoid the Thursday 12:00 UTC refresh window since a release change can
+Avoid the Thursday 12:17 UTC refresh window since a release change can
 invalidate an in-progress check.
 
 ```sh

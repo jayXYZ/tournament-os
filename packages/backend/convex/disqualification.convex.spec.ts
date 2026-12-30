@@ -397,7 +397,9 @@ test("a rewind clears the elimination a disqualified player carried", async () =
     reason: "Test reason",
     registrationId: eliminatedId,
   });
-  const stamped = await t.run(async (ctx) => await ctx.db.get(eliminatedId));
+  const stamped = await t.run(
+    async (ctx) => await ctx.db.get("tournamentRegistrations", eliminatedId),
+  );
   expect(stamped).toMatchObject({
     participationStatus: "disqualified",
     eliminatedByRoundId: semifinalRound._id,
@@ -411,7 +413,9 @@ test("a rewind clears the elimination a disqualified player carried", async () =
   await organizer.mutation(api.tournaments.rounds.rewindLatestRound, {
     tournamentId,
   });
-  const rewound = await t.run(async (ctx) => await ctx.db.get(eliminatedId));
+  const rewound = await t.run(
+    async (ctx) => await ctx.db.get("tournamentRegistrations", eliminatedId),
+  );
   expect(rewound?.participationStatus).toBe("disqualified");
   expect(rewound?.eliminatedByRoundId).toBeUndefined();
   const board = await organizer.query(api.tournaments.rounds.getPairingsBoard, {
@@ -638,12 +642,15 @@ async function publicCodeOf(
   registrationId: Id<"tournamentRegistrations">,
 ) {
   return await t.run(async (ctx) => {
-    const registration = await ctx.db.get(registrationId);
+    const registration = await ctx.db.get(
+      "tournamentRegistrations",
+      registrationId,
+    );
     const participant = registration
-      ? await ctx.db.get(registration.participantId)
+      ? await ctx.db.get("participants", registration.participantId)
       : null;
     const user = participant?.userId
-      ? await ctx.db.get(participant.userId)
+      ? await ctx.db.get("users", participant.userId)
       : null;
     if (!user) {
       throw new Error("Player account not found in test setup");

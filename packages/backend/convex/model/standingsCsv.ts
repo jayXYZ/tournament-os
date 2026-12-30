@@ -2,7 +2,8 @@ import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { latestCompletedRound, requirePhase } from "./phases";
-import { participantRegistrations } from "./registrations";
+import { publicPlayerName } from "./publicResults";
+import { organizerPlayerName, participantRegistrations } from "./registrations";
 import { numberPlayers, scores, rankedForPrint } from "./roundPrint";
 import { standingsInRankOrder } from "./standings";
 import { isPairingsVisibleToPlayers } from "./tournaments";
@@ -31,7 +32,7 @@ export async function readStandingsCsv(
   scope: Infer<typeof csvScope>,
   expectedToken?: string,
 ): Promise<Infer<typeof standingsCsv> | null> {
-  const round = await ctx.db.get(roundId);
+  const round = await ctx.db.get("tournamentRounds", roundId);
   if (
     !round ||
     round.tournamentId !== tournament._id ||
@@ -59,6 +60,7 @@ export async function readStandingsCsv(
 
   const field = await participantRegistrations(ctx, tournament._id);
   const label = numberPlayers(field);
+  const entries = new Map(field.map((entry) => [entry._id, entry]));
   const raw = await standingsInRankOrder(ctx, roundId);
   // Staff printouts follow live DQs. In review mode only the approved
   // placement counts, even after a DQ or a late entry rewrites live ranks.
@@ -73,7 +75,11 @@ export async function readStandingsCsv(
     : rankedForPrint(field, raw);
   if (!ranked.length) return null;
   const rows = ranked.map((row) => {
-    const { name, number } = label(row);
+    const { number } = label(row);
+    const name =
+      publicPlayerName(
+        organizerPlayerName(entries.get(row.playerId), row.playerName),
+      )?.trim() || "Unnamed player";
     return { ...project(scores, row), player: `${name} #${number}` };
   });
   const header = {

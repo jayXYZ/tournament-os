@@ -1,0 +1,101 @@
+name: native-e2e
+
+# Runs the native Maestro suite on an iOS simulator against a Convex dev
+# deployment kept for CI. Setup and operation: docs/native-e2e-ci.md.
+#
+# Opt-in: it runs only when a maintainer dispatches it, never for a pull
+# request, and only from the default branch. The credentials belong in the
+# native-e2e environment, whose branch policy is what stops an edited copy
+# of this file on another branch from reading them.
+#
+# This repository is public, so its logs and artifacts are too. Maestro's
+# output holds sign-in links and invite codes: ci.mjs keeps it out of the
+# log, and nothing here may upload it.
+on:
+  workflow_dispatch:
+    inputs:
+      flows:
+        description: "Flow files separated by spaces, e.g. 01-free.yaml 22-deck.yaml. Empty runs every flow."
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# Runs share one deployment and its test players. Let a started run finish.
+# The ref keeps a skipped run from another branch out of the queue for main.
+concurrency:
+  group: native-e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ios:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    # Xcode 26 and the simulator the suite was verified on.
+    runs-on: macos-26
+    timeout-minutes: 210
+    environment: native-e2e
+    env:
+      EXPO_NO_TELEMETRY: "1"
+      # The development build uploads nothing to Sentry.
+      SENTRY_DISABLE_AUTO_UPLOAD: "true"
+    steps:
+      # Pinned to commits because this job holds credentials.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # No dependency cache: other workflows can write to it.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+      # Needs no dependencies, so a wrong setting fails before the build.
+      - name: Check settings
+        run: node apps/native/e2e/ci.mjs configure
+        env:
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          E2E_CONVEX_DEPLOY_KEY: ${{ secrets.E2E_CONVEX_DEPLOY_KEY }}
+          E2E_FLOWS: ${{ inputs.flows }}
+          EXPO_PUBLIC_CONVEX_URL: ${{ vars.EXPO_PUBLIC_CONVEX_URL }}
+          EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ vars.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+      - run: pnpm install --frozen-lockfile
+      # The version the flows were written against. Update both lines together.
+      - name: Install Maestro
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/maestro.zip" \
+            "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
+          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          JAVA_HOME="$JAVA_HOME_17_arm64" "$RUNNER_TEMP/maestro/bin/maestro" --version
+        env:
+          MAESTRO_VERSION: "2.12.1"
+          MAESTRO_SHA256: 54dbb0716425626604973cbb374c585ca30272375d9ce15177a1152765ddd9d7
+          MAESTRO_CLI_NO_ANALYTICS: "1"
+      # A generic simulator build needs no signing team. Building for one
+      # device would, because of the Sign in with Apple entitlement.
+      - name: Build the development client
+        timeout-minutes: 60
+        run: |
+          pnpm --filter @paper-pairings/native exec expo run:ios \
+            --device generic --no-bundler --output "$RUNNER_TEMP/app"
+      - name: Boot a simulator and install the client
+        timeout-minutes: 15
+        run: |
+          udid="$(xcrun simctl create native-e2e "iPhone 17 Pro" com.apple.CoreSimulator.SimRuntime.iOS-26-5)"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" "$RUNNER_TEMP"/app/*.app
+          echo "E2E_DEVICE=$udid" >> "$GITHUB_ENV"
+      - name: Run the suite
+        timeout-minutes: 120
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_arm64"
+          export MAESTRO_BIN="$RUNNER_TEMP/maestro/bin/maestro"
+          exec node apps/native/e2e/ci.mjs suite
+        env:
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          E2E_CONVEX_DEPLOY_KEY: ${{ secrets.E2E_CONVEX_DEPLOY_KEY }}
+          E2E_FLOWS: ${{ inputs.flows }}
+          EXPO_PUBLIC_CONVEX_URL: ${{ vars.EXPO_PUBLIC_CONVEX_URL }}
+          EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ vars.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          # A hosted runner is slower to start Maestro's driver.
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: "180000"

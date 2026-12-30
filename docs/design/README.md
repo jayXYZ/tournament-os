@@ -17,6 +17,13 @@ and Geist Mono for monospace content. Radius and elevation scales also live
 there. Prefer these tokens and the shared UI components over adding page-local
 colors, shadows, or control styles.
 
+Focus outlines use step 11 through `--ring`, or red-11 for invalid and
+destructive controls. Use red-11 for ordinary red text and solid red fills.
+Red-9 is for icons, bars and text of at least 24px. Small amber text uses
+`--round-pairings-text`. Use `focus-ring-inset` for controls that fill
+a container that scrolls or clips. The [state checks](web-accessibility.md#focus-outlines-danger-text-and-interactive-states)
+measure these.
+
 `ThemeProvider` supports light, dark, and system preferences and applies the
 theme before hydration. Check both themes when changing a component, including
 menus/dialogs rendered through portals.
@@ -44,13 +51,19 @@ Paths in this table are relative to `apps/web/src/components/`.
 
 ## Event workflows
 
-On the web, **Create new tournament** offers a tournament or a standalone
-registration list. The tournament defaults to one Swiss phase. Expand
-**Rounds and playoffs** for fixed rounds, match structure, player meetings
-or additional phases. **Add playoff** inserts a final single-elimination
-bracket and shows the cut on the preceding Swiss phase. Review the draft in
-**Settings** before publishing. **Rounds** jumps to the phase editor and
-pairing controls.
+On the web, **Create new tournament** opens a page for a standalone
+tournament. **Create event** in a convention opens the same form for a child
+tournament. Leaving either page with unsaved edits asks for confirmation.
+The page opens in **Simple**, where the **Structure** menu (**Draft**,
+**Swiss only**, **Swiss + Top 8** or **2-Day event**) sets the rounds, cuts
+and playoffs. **Advanced** edits the same settings, starting from that
+structure. Draft locks the format and capacity in Simple. Returning to
+Simple keeps custom changes and shows the structure as **Custom**. In
+Advanced, use **Rounds and playoffs** for fixed rounds, match structure,
+power pairing (except in drafts), player meetings or additional phases. **Add playoff** inserts
+a final single-elimination bracket and shows the cut on the preceding Swiss
+phase. Review the draft in **Settings** before publishing. **Rounds** jumps
+to the phase editor and pairing controls.
 
 Pairings and Standings have a round picker beside their page actions. Group
 rounds by phase. Pairings includes player meetings and earlier rounds, while

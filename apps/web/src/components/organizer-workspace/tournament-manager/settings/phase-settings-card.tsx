@@ -50,17 +50,23 @@ export function PhaseSettingsCard({
                 ? phase.phaseCutoff.playerCount
                 : phase.phaseCutoff.matchPoints,
             ),
+      powerPairFinalRound: phase.powerPairFinalRound ?? true,
       playerMeeting: phase.playerMeeting ?? false,
+      keepDecks: phase.keepDecks ?? false,
     })),
   )
   const { busy, run } = useBusyAction()
-  const locked = isPreStartLocked(tournament)
+  const drafted = tournament.draftStarted === true
+  const locked = isPreStartLocked(tournament) || drafted
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     await run(async () => {
       const existingPhaseIds = new Set(phases.map((phase) => phase._id))
-      const phasePayloads = toTournamentCreationPhasePayload(phaseForms)
+      const phasePayloads = toTournamentCreationPhasePayload(
+        phaseForms,
+        tournament.format,
+      )
       await updateTournamentPhases({
         tournamentId: tournament._id,
         phases: phasePayloads.map((phase, index) => {
@@ -80,7 +86,9 @@ export function PhaseSettingsCard({
         title="Phase settings"
         description={
           locked
-            ? 'Phase structure is locked after tournament play begins.'
+            ? drafted
+              ? 'Phase structure is locked once the first draft is seated.'
+              : 'Phase structure is locked after tournament play begins.'
             : 'Add, remove, reorder, and configure phases before tournament play begins. Structural changes to a phase with a started player meeting reset its seating.'
         }
       />
@@ -89,6 +97,7 @@ export function PhaseSettingsCard({
           <FieldGroup>
             <TournamentPhaseEditor
               disabled={locked || busy}
+              format={tournament.format}
               phases={phaseForms}
               onChange={setPhaseForms}
             />

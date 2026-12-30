@@ -29,9 +29,9 @@ export async function expireAnswers(
   ctx: MutationCtx,
   answerId: Id<"registrationAnswers">,
 ) {
-  const record = await ctx.db.get(answerId);
+  const record = await ctx.db.get("registrationAnswers", answerId);
   if (!record) return null;
-  const event = await ctx.db.get(record.tournamentId);
+  const event = await ctx.db.get("tournaments", record.tournamentId);
   const deadline = event
     ? Math.min(
         Math.max(record._creationTime, event.startDate) + week,
@@ -46,7 +46,7 @@ export async function expireAnswers(
     event.lifecycle === "cancelled" ||
     remaining <= 0
   )
-    await ctx.db.delete(answerId);
+    await ctx.db.delete("registrationAnswers", answerId);
   else await checkRetention(ctx, answerId, remaining);
   return null;
 }
@@ -100,7 +100,7 @@ export async function fileAnswers(
 ) {
   const answers = validateAnswers(tournament, input);
   if (!tournament.registrationFields) return;
-  await ctx.db.patch(registrationId, {
+  await ctx.db.patch("tournamentRegistrations", registrationId, {
     intakeChecked: true,
     staffFilingToken: source === "staff" ? crypto.randomUUID() : undefined,
   });
@@ -131,7 +131,7 @@ export async function eraseAnswers(
   registrationId: Registration["_id"],
 ) {
   const record = await answerFor(ctx, registrationId);
-  if (record) await ctx.db.delete(record._id);
+  if (record) await ctx.db.delete("registrationAnswers", record._id);
 }
 
 async function accessibleEntry(
@@ -140,7 +140,7 @@ async function accessibleEntry(
   audience: "player" | "owner",
 ) {
   const user = await currentUserOrNull(ctx);
-  const entry = await ctx.db.get(registrationId);
+  const entry = await ctx.db.get("tournamentRegistrations", registrationId);
   if (
     !user ||
     !entry ||
@@ -149,7 +149,7 @@ async function accessibleEntry(
     entry.entryStatus === "rejected"
   )
     return null;
-  const event = await ctx.db.get(entry.tournamentId);
+  const event = await ctx.db.get("tournaments", entry.tournamentId);
   if (
     !event?.registrationFields ||
     event.pendingCleanup ||
@@ -170,7 +170,8 @@ async function accessibleEntry(
     );
     if (
       membership?.role !== "owner" ||
-      (await ctx.db.get(event.organizationId))?.status !== "active"
+      (await ctx.db.get("organizations", event.organizationId))?.status !==
+        "active"
     )
       return null;
   }
@@ -227,9 +228,10 @@ export async function decideSharing(
     throw userError(
       "Registration details changed. Refresh before trying again.",
     );
-  if (args.decision === "delete") await ctx.db.delete(record._id);
+  if (args.decision === "delete")
+    await ctx.db.delete("registrationAnswers", record._id);
   else
-    await ctx.db.patch(record._id, {
+    await ctx.db.patch("registrationAnswers", record._id, {
       shared: args.decision === "share",
       revision: record.revision + 1,
     });
@@ -256,6 +258,8 @@ export async function eraseStaffFiling(
   if ((await staffFiling(ctx, registrationId)) !== token)
     throw userError("These answers are no longer available to remove.");
   await eraseAnswers(ctx, registrationId);
-  await ctx.db.patch(registrationId, { staffFilingToken: undefined });
+  await ctx.db.patch("tournamentRegistrations", registrationId, {
+    staffFilingToken: undefined,
+  });
   return null;
 }

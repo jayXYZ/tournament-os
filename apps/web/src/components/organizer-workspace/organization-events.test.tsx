@@ -11,9 +11,6 @@ vi.mock('@paper-pairings/core', () => ({ useEventPages: mocks.pages }))
 vi.mock('./create-convention-dialog', () => ({
   CreateConventionDialog: () => null,
 }))
-vi.mock('./create-tournament-dialog', () => ({
-  CreateTournamentDialog: () => null,
-}))
 
 test('organizer lists wait for membership before using a stored organization', () => {
   mocks.pages.mockReturnValue({ results: [], status: 'LoadingFirstPage' })

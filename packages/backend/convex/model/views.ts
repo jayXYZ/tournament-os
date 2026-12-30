@@ -19,9 +19,9 @@ export function storedDoc<Table extends Exclude<keyof Tables, "deliveries">>(
   table: Table,
 ) {
   return v
-    .object<
-      Tables[Table]["validator"]["fields"]
-    >(schema.tables[table].validator.fields)
+    .object<Tables[Table]["validator"]["fields"]>(
+      schema.tables[table].validator.fields,
+    )
     .extend({ _id: v.id(table), _creationTime: v.number() });
 }
 
@@ -52,9 +52,11 @@ export const managedTournament = storedDoc("tournaments").pick(
   "createdBy",
   "venueId",
   "conventionId",
+  "seriesId",
   "visibility",
   "lifecycle",
   "startDate",
+  "onDemand",
   "timeZone",
   "venue",
   "playerCapacity",
@@ -83,6 +85,8 @@ export const managedTournament = storedDoc("tournaments").pick(
   "seed",
   "roundTimer",
   "roundDurationMs",
+  "buildDurationMs",
+  "draftStarted",
   "reminderMinutes",
   "updatedAt",
 );
@@ -107,6 +111,7 @@ const tournamentDetails = managedTournament.pick(
   "visibility",
   "lifecycle",
   "startDate",
+  "onDemand",
   "timeZone",
   "venue",
   "playerCapacity",
@@ -121,6 +126,7 @@ const tournamentDetails = managedTournament.pick(
   "entryFeeCents",
   "refundDeadline",
   "detailsMarkdown",
+  "draftStarted",
 );
 export const publicTournament = tournamentDetails.extend({
   queueBusy: v.optional(v.boolean()),
@@ -159,6 +165,7 @@ export const managedConvention = storedDoc("conventions").pick(
   "playerCapacity",
   "isTestEvent",
   "badgeRequiredForChildEvents",
+  "registrationRequiresApproval",
   "availableTicketWindows",
   "refundDeadline",
   "detailsMarkdown",
@@ -178,6 +185,7 @@ export const publicConvention = managedConvention.pick(
   "playerCapacity",
   "isTestEvent",
   "badgeRequiredForChildEvents",
+  "registrationRequiresApproval",
   "refundDeadline",
   "detailsMarkdown",
 );
@@ -249,6 +257,8 @@ export const managedPhase = storedDoc("tournamentPhases").pick(
   "powerPairFinalRound",
   "playerMeeting",
   "playerMeetingStatus",
+  "keepDecks",
+  "draftStatus",
   "updatedAt",
 );
 export const managedRound = storedDoc("tournamentRounds").pick(

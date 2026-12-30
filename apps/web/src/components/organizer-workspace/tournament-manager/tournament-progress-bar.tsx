@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQuery } from 'convex/react'
 import {
   Globe,
+  Layers,
   ListOrdered,
   Send,
   Swords,
@@ -14,9 +15,10 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
+import { awaitsOnDemandStart } from '@paper-pairings/shared/event-start'
 import { useFixedTableNotices } from './fixed-table-notices'
 import { AwaitingLink } from './attendance'
-import { describeNextStep } from './next-step'
+import { describeNextStep, untilOnDemandDay } from './next-step'
 import { LiveStatusBand } from './live-status-band'
 import { phaseLabel } from './phase-label'
 import {
@@ -25,6 +27,7 @@ import {
   advanceAction,
   betweenRoundTarget,
   describeAdvanceTarget,
+  phaseOpening,
   phaseSlots,
 } from './progression-timeline'
 import { RoundTimerChip } from './round-timer-chip'
@@ -35,12 +38,14 @@ import type {
   ActiveRoundStep,
   AdvanceStep,
   PhaseBoard,
+  PhaseOpening,
   ProgressBarDensity,
   RoundSlot,
 } from './progression-timeline'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { HoldButton } from '@/components/ui/hold-button'
+import { useClientClock } from '@/hooks/use-client-clock'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Tooltip,
@@ -48,7 +53,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { cn } from '@/lib/utils'
+import { cn, revealFocused } from '@/lib/utils'
 
 // The overview owns the full timeline. Elsewhere only the clock and
 // advance action travel with the section tabs.
@@ -61,9 +66,13 @@ export function TournamentProgressBar({
   publicCode: string
   density?: ProgressBarDensity
 }) {
-  const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
+  const live = useQuery(api.tournaments.rounds.getPairingsBoard, {
     tournamentId,
   })
+  const now = useClientClock({
+    enabled: !!live && awaitsOnDemandStart(live.tournament),
+  })
+  const board = live && untilOnDemandDay(live, now)
   // Registrations has a local count button that also clears search and payment.
   const onRoster = useLocation({
     select: (location) => /\/registrations\/?$/.test(location.pathname),
@@ -140,7 +149,10 @@ export function TournamentProgressBar({
     ),
   )
   const timeline = (
-    <div className="-m-1 flex min-w-16 items-end gap-6 overflow-x-auto p-1">
+    <div
+      onFocus={revealFocused}
+      className="-m-1 flex min-w-16 scroll-px-1 items-end gap-6 overflow-x-auto p-1"
+    >
       {board.phases.map((phaseBoard, phaseIndex) => (
         <PhaseSection
           key={phaseBoard.phase._id}
@@ -149,8 +161,10 @@ export function TournamentProgressBar({
           previousPhaseName={phaseIndex > 0 ? phaseNames[phaseIndex - 1] : null}
           publicCode={publicCode}
           activeProgress={activeProgress}
-          playerMeetingIsNext={
-            board.nextStep.kind === 'startPlayerMeeting' &&
+          opening={phaseOpening(board, phaseBoard.phase)}
+          openingIsNext={
+            (board.nextStep.kind === 'startPlayerMeeting' ||
+              board.nextStep.kind === 'startDraft') &&
             board.nextStep.phaseId === phaseBoard.phase._id
           }
           betweenRoundSlotIndex={
@@ -220,6 +234,8 @@ function AdvanceStepButton({
   const icons = {
     publishTournament: Globe,
     startPlayerMeeting: Users,
+    startDraft: Users,
+    startDeckBuilding: Layers,
     startTournament: Swords,
     publishPairings: Send,
     startTimer: TimerIcon,
@@ -313,7 +329,8 @@ function PhaseSection({
   previousPhaseName,
   publicCode,
   activeProgress,
-  playerMeetingIsNext,
+  opening,
+  openingIsNext,
   betweenRoundSlotIndex,
 }: {
   phaseBoard: PhaseBoard
@@ -321,13 +338,13 @@ function PhaseSection({
   previousPhaseName: string | null
   publicCode: string
   activeProgress: ActiveRoundProgress | null
-  playerMeetingIsNext: boolean
+  opening: PhaseOpening | null
+  openingIsNext: boolean
   betweenRoundSlotIndex: number | null
 }) {
   const { phase } = phaseBoard
   const slots = phaseSlots(phaseBoard)
-  const hasPlayerMeeting = phase.playerMeeting === true
-  if (slots.length === 0 && !hasPlayerMeeting) {
+  if (slots.length === 0 && !opening) {
     return null
   }
 
@@ -344,14 +361,14 @@ function PhaseSection({
         {phaseName}
       </span>
       <ol className="flex items-center">
-        {hasPlayerMeeting ? (
+        {opening ? (
           <li className="flex items-center">
-            <PlayerMeetingNode
+            <OpeningNode
               phaseOrder={phase.phaseOrder}
               phaseName={phaseName}
               publicCode={publicCode}
-              status={phase.playerMeetingStatus}
-              isNext={playerMeetingIsNext}
+              opening={opening}
+              isNext={openingIsNext}
             />
           </li>
         ) : null}
@@ -361,9 +378,7 @@ function PhaseSection({
           const filled =
             (previous?.kind === 'round' &&
               previous.round.roundStatus === 'completed') ||
-            (index === 0 &&
-              phase.playerMeetingStatus !== undefined &&
-              phase.playerMeetingStatus !== 'in_progress')
+            (index === 0 && opening?.state === 'done')
           return (
             <li
               // A timeline position keeps its identity when a planned round
@@ -371,7 +386,7 @@ function PhaseSection({
               key={`slot-${index}`}
               className="flex items-center"
             >
-              {previous || hasPlayerMeeting ? (
+              {previous || opening ? (
                 <span
                   aria-hidden
                   className="h-0.5 w-3 overflow-hidden bg-border sm:w-5"
@@ -423,40 +438,38 @@ const completedNodeClassName =
   'border-foreground bg-foreground text-background hover:bg-foreground/85'
 const upcomingNodeClassName =
   'border-muted-foreground/50 bg-card text-foreground'
-function PlayerMeetingNode({
+function OpeningNode({
   phaseOrder,
   phaseName,
   publicCode,
-  status,
+  opening,
   isNext,
 }: {
   phaseOrder: number
   phaseName: string
   publicCode: string
-  status: PhaseBoard['phase']['playerMeetingStatus']
+  opening: PhaseOpening
   isNext: boolean
 }) {
-  // A meeting is a step but not a round, so it is a pill with its name
+  // A meeting or draft is a step but not a round, so it is a pill with its name
   // rather than a numbered circle. ("PM" was an abbreviation nobody reads,
   // and any shorter form collides with the game.)
-  if (status === undefined) {
+  const { label, name, state, status } = opening
+  if (state === 'pending') {
     return (
       <InertNode
-        label="Meeting"
+        label={label}
         pill
         tooltip={
           isNext
-            ? `${phaseName} · Player meeting is next`
-            : `${phaseName} · Player meeting · Not started`
+            ? `${phaseName} · ${name} is next`
+            : `${phaseName} · ${name} · ${status}`
         }
         isBetweenRounds={isNext}
       />
     )
   }
 
-  // "superseded" (the phase's first round was rewound after the meeting)
-  // renders as completed: the meeting itself did finish.
-  const completed = status !== 'in_progress'
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -464,22 +477,21 @@ function PlayerMeetingNode({
           to="/admin/tournaments/$tournamentId/pairings"
           params={{ tournamentId: publicCode }}
           search={{ phase: phaseOrder, meeting: true }}
-          aria-label={`${phaseName}, player meeting: ${completed ? 'completed' : 'in progress'}; view seating`}
+          aria-label={`${phaseName}, ${name.toLowerCase()}: ${status.toLowerCase()}; view seating`}
           className={cn(
             nodeClassName,
             nodeEntranceClassName,
-            'px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            completed
+            'px-2 focus-visible:z-10 focus-visible:focus-ring-outset',
+            state === 'done'
               ? completedNodeClassName
               : 'border-accent-brand bg-accent-brand/10 text-iris-11 hover:text-iris-12 ring-2 ring-accent-brand/20 hover:bg-accent-brand/20',
           )}
         >
-          Meeting
+          {label}
         </Link>
       </TooltipTrigger>
       <TooltipContent>
-        {phaseName} · Player meeting · {completed ? 'Completed' : 'In progress'}{' '}
-        — view seating
+        {phaseName} · {name} · {status} — view seating
       </TooltipContent>
     </Tooltip>
   )
@@ -583,7 +595,7 @@ function RoundNode({
           className={cn(
             nodeClassName,
             nodeEntranceClassName,
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'focus-visible:z-10 focus-visible:focus-ring-outset',
             completed
               ? completedNodeClassName
               : (progress?.className ??

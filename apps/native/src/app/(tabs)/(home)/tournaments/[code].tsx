@@ -8,7 +8,7 @@ import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
 import { RegistrationPrivacy } from "@/components/registration-fields";
 import { formatVenue } from "@paper-pairings/shared";
-import { formatEventDate } from "@/lib/format";
+import { formatEventStart } from "@/lib/format";
 import { observePlayerView } from "@/lib/foreground";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import { useConvexConnectionState } from "convex/react";
@@ -51,6 +51,7 @@ import {
   OpponentDecklist,
 } from "@/components/public-decklists";
 import { Badge } from "@/components/badge";
+import { DraftTableDiagram } from "@/components/draft-table-diagram";
 import { JoinEventView } from "@/components/join-event-view";
 import {
   ReportResultScoreboard,
@@ -191,7 +192,9 @@ function EventBody({
   if (access.state === "signedOut") {
     if (
       access.event.tournament.format === "registration only" ||
-      access.event.publication.decklists?.canView
+      access.event.publication.decklists?.canView ||
+      // Chosen from a series' list, which anyone can read before signing in.
+      access.event.tournament.lifecycle === "registration"
     ) {
       return (
         <JoinEventView
@@ -589,11 +592,7 @@ function Play({
             {event.tournament.lifecycle === "registration" && (
               <View>
                 <Text style={ui.muted}>
-                  Starts ·{" "}
-                  {formatEventDate(
-                    event.tournament.startDate,
-                    event.tournament.timeZone,
-                  )}
+                  Starts · {formatEventStart(event.tournament)}
                 </Text>
                 {event.tournament.venue && (
                   <Text style={ui.muted}>
@@ -734,6 +733,20 @@ function CurrentMatch({
       <View style={styles.card}>
         <Text style={styles.cardTitle}>{description.title}</Text>
         <Text style={styles.muted}>{description.body}</Text>
+      </View>
+    );
+  }
+
+  if (description.kind === "draft") {
+    return (
+      <View style={styles.card}>
+        <Text style={styles.cardLabel}>{description.label}</Text>
+        <Text style={styles.cardTitle}>{description.title}</Text>
+        {description.subtitle ? (
+          <Text style={styles.cardSubtitle}>{description.subtitle}</Text>
+        ) : null}
+        <Text style={styles.muted}>{description.body}</Text>
+        <DraftTableDiagram table={description.table} />
       </View>
     );
   }

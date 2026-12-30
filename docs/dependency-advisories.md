@@ -2,12 +2,17 @@
 
 The **repository maintainer responsible for dependency updates** owns the
 weekly result, follows up on failed or missing runs and reviews exceptions.
-Check the `dependency-advisories` job in Actions each Monday after 10:23 UTC.
-The [schedule](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
-uses the default branch. Both scheduling and manual dispatch require the
-workflow on that branch. Until then, run locally on the revision under review.
-The workflow only reads the checkout and reports in job logs. Registry state
-does not gate pull requests.
+When the weekly run fails, it opens an issue labelled `dependency-advisories`,
+or comments on the one already open. The next passing run closes it. A run
+that times out or never starts opens nothing, so check for one each Monday. It is
+[scheduled](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+for 10:23 UTC on the default branch, but the first two runs started at
+19:52 and 20:57 UTC. To audit another branch, run the check locally. If
+the branch contains the workflow, you can also dispatch it with
+`gh workflow run dependency-advisories.yml --ref <branch>`.
+A run on another branch leaves the issue alone. Registry state
+does not gate pull requests. An unchanged lockfile can pass one day and fail
+the next, so date every result.
 
 From the root with Node 24 and the pinned pnpm on PATH, run
 
@@ -41,7 +46,9 @@ executable directly on PATH.
   exceptions, or retry a registry failure. Treat a missing run, timeout or
   setup failure the same way. Keep the last successful audit dated.
 
-Use a scoped dependency PR for fixes. Re-run the audit and `pnpm check`
+Use a scoped dependency PR for fixes. For a transitive package, check the
+lockfile diff after `pnpm update`, which can also move unrelated packages.
+Re-run the audit and `pnpm check`
 and exercise affected builds. For coordinated upgrades, account for the
 React Native renderer pins in [`pnpm-workspace.yaml`](../pnpm-workspace.yaml)
 and rebuild with the [Clerk native components](../apps/native/README.md#stack).
@@ -91,3 +98,4 @@ ignores or skip registry errors.
 
 See the [19 December 2026 review](dependency-advisories-2026-12-19.md) for
 findings and coordinated upgrades on the pilot lockfile at `43f92ad6`.
+The latest recorded audit is from [29 December](delivery-status.md#dependency-re-audit-after-174-and-175-2026-12-29).

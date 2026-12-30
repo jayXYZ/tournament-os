@@ -132,6 +132,7 @@ src/
     life-history.ts      # Group taps and reconstruct both scores
     life-totals.ts       # Shared on-device game and archived games
     convex.ts            # ConvexReactClient singleton
+    dev-session.ts       # Clerk half of the development session links
     palette.ts           # Native dark theme with a black background
     typography.ts        # Scoreboard numeral face (Geist), loaded without gating start
 ```
@@ -182,8 +183,19 @@ cannot drive. Development builds accept two session links instead
 
 - `paperpairings://dev/sign-in?ticket=<ticket>` ends any current session,
   redeems a Clerk sign-in ticket (`signIn.create({ strategy: "ticket" })`,
-  then `setActive`), and returns to the screen it opened over, or home.
-- `paperpairings://dev/sign-out` ends the session the same way.
+  then `setActive`), waits until Convex answers for the new session, and
+  returns to the screen it opened over, or home. The link's screen stays up
+  and says why if the ticket fails, Convex refuses the session, or Clerk drops
+  it during the wait and can't be asked about it.
+- `paperpairings://dev/sign-out` ends the session the same way, without the
+  wait.
+
+Links run one at a time. Afterwards `src/lib/dev-session.ts` keeps the app on
+the link's session, or signed out, if a late response from Clerk changes it.
+A sign-out or sign-in from anywhere else ends that.
+[The sign-in record](../../docs/delivery-status.md#session-link-sign-in-race-2026-12-29)
+explains why. After upgrading `@clerk/expo`, run
+`tests/session-link-clerk.test.tsx`. It loads Clerk's own sync code by path.
 
 Mint a ticket with the Clerk Backend API and `CLERK_SECRET_KEY` from
 `apps/web/.env.local` (development instance only), as the web `verify` skill
@@ -244,7 +256,7 @@ and invite codes.
 ```sh
 pnpm dev:native                                  # Metro, in its own terminal
 pnpm --filter @paper-pairings/native e2e:ios     # every flow
-pnpm --filter @paper-pairings/native e2e:ios 05-comped.yaml 14-signed-out-then-sign-in.yaml
+pnpm --filter @paper-pairings/native e2e:ios 06-badge-gated.yaml 14-signed-out-then-sign-in.yaml
 pnpm --filter @paper-pairings/native e2e:ios 10-private-invite.yaml 21-scan-typed.yaml
 
 # Android example with an installed development build and Metro on port 8081
@@ -260,7 +272,7 @@ Each run:
 2. seeds a fresh organization and its events on the dev deployment named by
    `packages/backend/.env.local` (it refuses anything but a `dev:`
    deployment, pins the CLI to it by clearing deploy keys and Vercel OIDC
-   exchange inputs, and requires a Clerk development issuer), through
+   exchange inputs other than CI's matching `E2E_CONVEX_DEPLOY_KEY`, and requires a Clerk development issuer), through
    the public mutations called with
    `convex run --identity`, plus `devSeed:markOrganizationPayoutsReady`, a
    stand-in Stripe account that paid events need and that refuses to run
@@ -323,6 +335,10 @@ Prerequisites:
   logged-in Convex CLI for the dev deployment, with this branch's functions
   pushed (`pnpm --filter @paper-pairings/backend exec convex dev --once`).
 
+Maintainers can also run the iOS suite on GitHub with the opt-in
+[native-e2e workflow](../../docs/native-e2e-ci.md). It publishes only flow
+names and results, so debug a failure with a local run.
+
 Runs accumulate organizations named `E2E Native Join <run id>` in the dev
 deployment; `pnpm db:wipe` clears them. Seeded paid events use a stand-in
 Stripe account (`devSeed:markOrganizationPayoutsReady`). Checkout charges
@@ -339,7 +355,7 @@ physical phone. The Stripe round trip is separate. Results are recorded in
 
 Use the dedicated development setup above. The runner still seeds events
 and signs in test players. For a focused run, select
-`03-paid.yaml 04-paid-approval.yaml 05-comped.yaml 24-scan-paid.yaml 25-payment-return.yaml`.
+`03-paid.yaml 04-paid-approval.yaml 24-scan-paid.yaml 25-payment-return.yaml`.
 Keep the backend switch `NATIVE_ENTRY_CHECKOUT` unset throughout.
 
 - Leave the app switch unset for the default run. With a web origin,
@@ -349,7 +365,7 @@ Keep the backend switch `NATIVE_ENTRY_CHECKOUT` unset throughout.
   Restart Metro with a fresh cache (`pnpm --filter @paper-pairings/native exec expo start --clear`)
   whenever the switch changes, including when you unset it afterward.
   Expect the priced Stripe button alongside any configured web handoff.
-  Approval and badge-included entry must still offer no payment.
+  Approval must still offer no payment.
 
 Flow 24 types the paid Public Code with camera access denied. Without an
 open checkout, ordinary and cancellation links must leave Join on top.

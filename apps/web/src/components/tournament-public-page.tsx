@@ -1,4 +1,9 @@
-import { formatVenue } from '@paper-pairings/shared'
+import {
+  awaitsOnDemandStart,
+  formatOnDemandDay,
+  formatVenue,
+  onDemandDay,
+} from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import {
@@ -18,7 +23,6 @@ import {
   CalendarDays,
   ClipboardList,
   LogIn,
-  Smartphone,
   Swords,
   Users,
 } from 'lucide-react'
@@ -37,6 +41,7 @@ import type {
 import { DetailLine } from '@/components/shared/detail-line'
 import { LoadingCard } from '@/components/shared/loading-card'
 import { MarkdownContent } from '@/components/shared/markdown-content'
+import { OpenInApp } from '@/components/shared/open-in-app'
 import { PageNotFound } from '@/components/shared/page-not-found'
 import { SignInToViewEvent } from '@/components/shared/sign-in-to-view'
 import {
@@ -50,9 +55,11 @@ import { TournamentPublicResults } from '@/components/tournament-public-results'
 import {
   TournamentLifecycleBadge,
   formatTournamentDateLong,
+  formatTournamentStartLong,
 } from '@/components/tournaments'
 import { ScheduleWarning } from '@/components/tournaments/schedule-warning'
 import { useBusyAction } from '@/hooks/use-busy-action'
+import { useClientClock } from '@/hooks/use-client-clock'
 import { useLiveConvention } from '@/hooks/use-live-convention'
 import { useMyEntryOrder } from '@/hooks/use-my-order'
 import { useAppAuth } from '@/lib/use-app-auth'
@@ -171,6 +178,7 @@ export function TournamentPublicPageContent({
       organizationName={event.organizationName}
       registeredCount={event.registeredCount}
       convention={event.convention}
+      series={event.series}
       badgeGate={event.badgeGate}
       joinAccess={event.joinAccess}
       inviteCode={inviteCode}
@@ -181,38 +189,6 @@ export function TournamentPublicPageContent({
   )
 }
 
-// Event access can survive a revoked invite (e.g. after registration).
-// Keep the original join resolution live and require both identifiers to
-// match. Never build the scheme URL from the event page's search params.
-function OpenInApp({
-  code,
-  publicCode,
-  inviteCode,
-}: {
-  code: string
-  publicCode: string
-  inviteCode?: string
-}) {
-  const resolved = useQuery(api.tournaments.invites.resolveJoinCode, { code })
-  if (
-    !resolved ||
-    resolved.publicCode !== publicCode ||
-    resolved.inviteCode !== inviteCode
-  )
-    return null
-
-  return (
-    <Button asChild variant="outline" size="lg" className="mt-3">
-      <a
-        href={`paperpairings://join/${resolved.inviteCode ?? resolved.publicCode}`}
-      >
-        <Smartphone aria-hidden="true" />
-        Open in the app
-      </a>
-    </Button>
-  )
-}
-
 function TournamentDetails({
   joinCode,
   publication,
@@ -220,6 +196,7 @@ function TournamentDetails({
   organizationName,
   registeredCount,
   convention: summary,
+  series,
   badgeGate,
   joinAccess,
   inviteCode,
@@ -236,6 +213,8 @@ function TournamentDetails({
   // Null for a standalone event, and for a convention the viewer may not
   // open (getPublicTournament): its name and code must not leak here.
   convention: ConventionSummary | null
+  // Set when the event has other sessions to choose from.
+  series: PlayerTournamentEvent['series']
   // The server's badge-gate verdict, independent of whether the convention
   // summary is shown. The notice and the registration panel both read it,
   // except when the viewer can claim an already admitted seat.
@@ -259,7 +238,10 @@ function TournamentDetails({
           <h1 className="text-2xl font-semibold tracking-tight">
             {tournament.name}
           </h1>
-          <TournamentLifecycleBadge lifecycle={tournament.lifecycle} />
+          <TournamentLifecycleBadge
+            lifecycle={tournament.lifecycle}
+            draftStarted={tournament.draftStarted}
+          />
           {viewer !== 'pending' && (
             <RoundTimerIndicator timer={tournament.roundTimer} />
           )}
@@ -284,6 +266,16 @@ function TournamentDetails({
             </>
           ) : null}
         </p>
+        {series && (
+          <Link
+            to="/series/$code"
+            params={{ code: series.publicCode }}
+            search={{ invite: series.inviteCode }}
+            className="text-sm underline underline-offset-4"
+          >
+            See all sessions of this event
+          </Link>
+        )}
         {joinCode && (
           <OpenInApp
             code={joinCode}
@@ -298,10 +290,7 @@ function TournamentDetails({
           <DetailLine
             icon={CalendarDays}
             label="Starts"
-            value={formatTournamentDateLong(
-              tournament.startDate,
-              tournament.timeZone,
-            )}
+            value={formatTournamentStartLong(tournament)}
           />
           {tournament.venue && (
             <DetailLine
@@ -365,6 +354,7 @@ function TournamentDetails({
         {badgeGate !== null &&
         !joinAccess.canClaim &&
         tournament.lifecycle === 'registration' &&
+        !tournament.draftStarted &&
         (viewer === 'ready' || viewer === 'signedOut') ? (
           <p className="rounded-md border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
             {convention === null ? (
@@ -373,7 +363,7 @@ function TournamentDetails({
               badgeGate === 'missing' ? (
                 'This event requires a confirmed convention badge.'
               ) : (
-                "Your convention badge does not cover this event's date."
+                "Your convention badge does not cover this event's date. Contact the organizer for help."
               )
             ) : badgeGate === 'missing' ? (
               <>
@@ -390,15 +380,15 @@ function TournamentDetails({
             ) : (
               <>
                 Your {convention.name} badge does not cover this event&apos;s
-                date —{' '}
+                date.{' '}
                 <Link
                   to="/conventions/$conventionId"
                   params={{ conventionId: convention.publicCode }}
                   className="underline underline-offset-4"
                 >
-                  upgrade your badge
+                  Review the convention
                 </Link>{' '}
-                first.
+                or contact the organizer.
               </>
             )}
           </p>
@@ -425,7 +415,6 @@ function TournamentDetails({
           spotsLeft={spotsLeft}
           inviteCode={inviteCode}
           personalInvitation={personalInvitation}
-          badgeCompsThisEvent={summary?.myBadgeCompsThisEvent ?? false}
           badgeGate={badgeGate}
           joinAccess={joinAccess}
           viewer={viewer}
@@ -538,7 +527,6 @@ function RegistrationPanel({
   spotsLeft,
   inviteCode,
   personalInvitation,
-  badgeCompsThisEvent,
   badgeGate,
   joinAccess,
   viewer,
@@ -547,10 +535,6 @@ function RegistrationPanel({
   spotsLeft: number
   inviteCode?: string
   personalInvitation?: string
-  // The viewer's convention pass comps this paid event (ADR 0004): the
-  // server-computed flag from getPublicTournament, which routes them to free
-  // direct registration instead of Checkout.
-  badgeCompsThisEvent: boolean
   // Applies to new admissions. A Claim only links an existing seat.
   badgeGate: BadgeGate
   joinAccess: PlayerTournamentEvent['joinAccess']
@@ -579,19 +563,23 @@ function RegistrationPanel({
   const [checkoutPending, setCheckoutPending] = useState(false)
   const pending = busy || checkoutPending
 
+  // Registration for an on-demand event opens and closes with its day.
+  const waiting = awaitsOnDemandStart(tournament)
+  const now = useClientClock({ enabled: waiting })
+
   // The one decision of what to offer, shared with the native join screen
   // (@paper-pairings/core deriveRegistrationAction). This component only
   // renders it.
   const action = deriveRegistrationAction({
     personalInvitation,
     tournament,
+    now,
     viewer,
     registration,
     order: myOrder,
     refundFlag,
     badgeGate,
     joinAccess,
-    badgeCompsThisEvent,
     spotsLeft,
   })
 
@@ -681,6 +669,7 @@ function RegistrationPanel({
       const outcome = await createEntryCheckout({
         expectedCancelledFiling,
         expectedRevision: registration?.admissionRevision,
+        expectedHoldDay: onDemandDay(tournament)?.closesAt ?? null,
         tournamentId: tournament._id,
         inviteCode,
         personalInvitation,
@@ -702,6 +691,13 @@ function RegistrationPanel({
       setCheckoutPending(false)
     }
   }
+
+  const cardHoldNote = waiting ? (
+    <p className="w-full text-sm text-muted-foreground">
+      Your card is held now and charged when play starts. Cancel before then and
+      you won’t be charged.
+    </p>
+  ) : null
 
   const totalPrice = feePreview ? formatCents(feePreview.totalCents) : null
 
@@ -850,6 +846,13 @@ function RegistrationPanel({
             badgeGateButton(action.blocked)
           )}
           {action.blocked === 'closed' ? closedNote : withdrawButton}
+          {action.blocked === null
+            ? (cardHoldNote ?? (
+                <p className="w-full text-sm text-muted-foreground">
+                  Your card is charged when you pay.
+                </p>
+              ))
+            : null}
           {action.blocked === null && refundFlag?.repeatDropFeesKept ? (
             <RepeatCancellationNote cost="entry" />
           ) : null}
@@ -916,6 +919,17 @@ function RegistrationPanel({
     case 'closed':
       return closedNote
 
+    case 'opensLater':
+      return (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-muted-foreground">
+            Registration opens on{' '}
+            {formatOnDemandDay(action.day, tournament.timeZone, 'long')}.
+          </p>
+          {action.canWithdraw ? withdrawButton : null}
+        </div>
+      )
+
     case 'personalInvitationRequired':
       return (
         <p>
@@ -965,6 +979,7 @@ function RegistrationPanel({
                 )} fees`
               : null}
           </p>
+          {cardHoldNote}
           {action.repeatDropFeesKept ? (
             <RepeatCancellationNote cost="entry" />
           ) : null}
@@ -972,8 +987,7 @@ function RegistrationPanel({
       )
 
     // registerSelf takes the seat, or files the application in approval
-    // mode; a paid application is asked for payment once approved. A comped
-    // viewer registers here too, never through Checkout.
+    // mode; a paid application is asked for payment once approved.
     case 'register':
     case 'joinQueue':
     case 'requestToRegister': {
@@ -1020,18 +1034,18 @@ function RegistrationPanel({
           </Button>
           <p className="text-sm text-muted-foreground">
             {queue && action.waiting ? 'Waitlist open' : spotsLeftText}
-            {action.comped
-              ? ' · included with your convention badge'
-              : isPaid && feePreview
-                ? ` · ${formatCents(feePreview.totalCents)} due ${queue ? 'when offered' : 'after approval'}`
-                : null}
+            {isPaid && feePreview
+              ? ` · ${formatCents(feePreview.totalCents)} due ${queue ? 'when offered' : 'after approval'}`
+              : null}
           </p>
           {tournament.automaticWaitlist ? (
             <p className="text-sm text-muted-foreground">
               When full, eligible entries wait in order. Check back here for
               promotion
-              {isPaid && !action.comped
-                ? ' and pay within 24 hours of an offer'
+              {isPaid
+                ? waiting
+                  ? ' and pay before the day ends'
+                  : ' and pay within 24 hours of an offer'
                 : ''}
               . No email is sent.
             </p>
@@ -1039,12 +1053,6 @@ function RegistrationPanel({
           {queue && action.payable && refundFlag?.repeatDropFeesKept ? (
             <RepeatCancellationNote cost="entry" />
           ) : null}
-          {/* The viewer already holds the pending entry this seats (its
-              badge now comps the payment it owed); releasing it is the
-              other way out. */}
-          {action.kind === 'register' && action.canWithdraw
-            ? withdrawButton
-            : null}
         </div>
       )
     }

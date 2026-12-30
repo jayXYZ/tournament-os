@@ -3,7 +3,9 @@ import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { tournamentPhaseBestOfValidator } from "../validators";
+import { draftSeats } from "./draft";
 import { filterUnpaired } from "./manualPairing";
+import { draftSeatsFormBracket } from "./pairing";
 import { requirePhase, roundNumberInPhase } from "./phases";
 import { publicPlayerName } from "./publicResults";
 import { participantRegistrations } from "./registrations";
@@ -94,7 +96,7 @@ export async function readRoundPrint(
   roundId: Id<"tournamentRounds">,
   kind: "pairings" | "standings",
 ): Promise<Infer<typeof roundPrint>> {
-  const round = await ctx.db.get(roundId);
+  const round = await ctx.db.get("tournamentRounds", roundId);
   if (
     !round ||
     round.tournamentId !== tournament._id ||
@@ -175,10 +177,13 @@ export async function readRoundPrint(
     bestOf: phase.bestOf,
     tables,
     byes,
-    // A short bracket gives the highest seeds opening byes. Only later
-    // seats advance uncontested because an opponent left (CONTEXT.md).
+    // A short bracket gives the highest seeds opening byes. Later seats, and
+    // every seat of a bracket played by draft seat, only advance uncontested
+    // because an opponent left (CONTEXT.md).
     byeLabel:
-      bracket && (await roundNumberInPhase(ctx, round)) > 1
+      bracket &&
+      ((await roundNumberInPhase(ctx, round)) > 1 ||
+        draftSeatsFormBracket(await draftSeats(ctx, phase._id)))
         ? "Walkover"
         : "Bye",
   };

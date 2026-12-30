@@ -4,6 +4,10 @@ import { useMutation } from 'convex/react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import {
+  onDemandMidday,
+  unstartedOnDemandDay,
+} from '@paper-pairings/shared/event-start'
 import { DecklistPolicyField } from '../../decklist-policy'
 import { isPreStartLocked } from './is-pre-start-locked'
 import { PublicationFields } from './publication-fields'
@@ -16,6 +20,7 @@ import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { TournamentBasicsValue } from '@/components/tournaments'
 import { SectionHeader } from '@/components/shared/section-header'
 import { TournamentBasicsFields } from '@/components/tournaments'
+import { conventionZoneLock } from '@/components/tournaments/venue-fields'
 import { Button } from '@/components/ui/button'
 import {
   Field,
@@ -37,7 +42,13 @@ import {
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
-import { editedTimestamp, venueInput, venueTimestamp } from '@/lib/venue-time'
+import {
+  editedTimestamp,
+  venueDay,
+  venueDayTimestamp,
+  venueInput,
+  venueTimestamp,
+} from '@/lib/venue-time'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 export function TournamentSettingsCard({
@@ -45,12 +56,13 @@ export function TournamentSettingsCard({
 }: {
   tournament: Doc<'tournaments'>
 }) {
-  // Starting play elsewhere closes this draft. A rewind must reopen the
-  // saved settings, including the actual collection and sharing choices.
+  // Starting play or seating the draft elsewhere closes this form's draft. A
+  // rewind must reopen the saved settings, including the actual collection and
+  // sharing choices.
   const locked = isPreStartLocked(tournament)
   return (
     <SettingsForm
-      key={`${tournament._id}-${locked}`}
+      key={`${tournament._id}-${locked}-${!!tournament.draftStarted}`}
       tournament={tournament}
       locked={locked}
     />
@@ -71,14 +83,23 @@ function SettingsForm({
   // A wall time and its zone are one edit. Untouched fields follow the
   // subscription and never overwrite another organizer's changes on save.
   const [draft, setDraft] = useState<Partial<TournamentBasicsValue>>({})
+  const waiting = unstartedOnDemandDay(tournament)
   const saved = {
     name: tournament.name,
     playerCapacity: String(tournament.playerCapacity),
-    startDateTime: venueInput(tournament.startDate, tournament.timeZone),
+    startDateTime: waiting
+      ? ''
+      : venueInput(tournament.startDate, tournament.timeZone),
+    onDemand: waiting !== null,
+    day: waiting ? venueDay(onDemandMidday(waiting), tournament.timeZone) : '',
     timeZone: tournament.timeZone,
     venue: tournament.venueId ?? null,
   }
+  // Seating an on-demand draft set the start to when it happened.
+  const startIsFact = !!tournament.draftStarted && !!tournament.onDemand
   const basics = { ...saved, ...draft }
+  if (startIsFact)
+    basics.startDateTime = venueInput(tournament.startDate, basics.timeZone)
   function editBasics(next: TournamentBasicsValue) {
     setDraft({
       ...(next.venue !== saved.venue && {
@@ -90,14 +111,24 @@ function SettingsForm({
         playerCapacity: next.playerCapacity,
       }),
       ...((next.timeZone !== saved.timeZone ||
-        next.startDateTime !== saved.startDateTime) && {
+        (!startIsFact && next.startDateTime !== saved.startDateTime)) && {
         timeZone: next.timeZone,
         startDateTime: next.startDateTime,
       }),
+      ...(next.onDemand !== saved.onDemand && { onDemand: next.onDemand }),
+      ...(next.day !== saved.day && { day: next.day }),
     })
   }
-  const [nextFormat, setFormat] = useState<CompetitiveFormat>()
-  const format = nextFormat ?? tournament.format
+  // Someone may attach the event to a convention while this form holds a new
+  // zone. The venue came with that zone, so both go back for good. The notice
+  // stays until the organizer saves.
+  const [dropped, setDropped] = useState(false)
+  if (tournament.conventionId && basics.timeZone !== tournament.timeZone) {
+    editBasics({ ...basics, venue: saved.venue, timeZone: saved.timeZone })
+    setDropped(true)
+  }
+  const [formatChange, setFormat] = useState<CompetitiveFormat>()
+  const format = formatChange ?? tournament.format
   const [enforce, setEnforce] = useState<boolean>()
   // Leave untouched collection settings out of unrelated saves, so another
   // organizer's deadline change survives an open settings form.
@@ -142,18 +173,29 @@ function SettingsForm({
         ...(draft.timeZone !== undefined && {
           venue: draft.venue,
           timeZone: basics.timeZone,
-          startDate: editedTimestamp(
-            basics.startDateTime,
-            basics.timeZone,
-            tournament.startDate,
-            tournament.timeZone,
-          ),
         }),
+        // An on-demand event keeps its calendar day when only the zone moves,
+        // so just the switch and the day itself are edits.
+        ...(basics.onDemand
+          ? (draft.onDemand || draft.day !== undefined) && {
+              onDemand: true,
+              startDate: venueDayTimestamp(basics.day, basics.timeZone),
+            }
+          : !startIsFact &&
+            (draft.timeZone !== undefined || draft.onDemand !== undefined) && {
+              ...(waiting && { onDemand: false }),
+              startDate: editedTimestamp(
+                basics.startDateTime,
+                basics.timeZone,
+                waiting ? undefined : tournament.startDate,
+                tournament.timeZone,
+              ),
+            }),
         playerCapacity:
           draft.playerCapacity === undefined
             ? undefined
             : Number.parseInt(draft.playerCapacity, 10),
-        format: nextFormat,
+        format: formatChange,
         enforceDecklistLegality: decklistRequired ? enforce : undefined,
         decklistRequired: collect,
         pairingsAudience: publication.pairingsAudience,
@@ -178,6 +220,7 @@ function SettingsForm({
         registrationFields: editable ? change : undefined,
       })
       setDraft({})
+      setDropped(false)
       setChange(undefined)
       setRegistrationRequiresApproval(undefined)
       setInviteOnly(undefined)
@@ -231,26 +274,47 @@ function SettingsForm({
           <FieldGroup>
             <TournamentBasicsFields
               organizationId={tournament.organizationId}
+              allowOnDemand={
+                !registrationOnly &&
+                !tournament.draftStarted &&
+                (!!waiting || !locked)
+              }
               current={tournament.venue}
+              defaultTimeZone={tournament.timeZone}
+              zoneLock={tournament.conventionId && conventionZoneLock}
               disabled={disabled}
+              startDisabled={startIsFact}
               idPrefix="settings"
               competition={
                 format === 'registration only'
                   ? undefined
-                  : { format, onChange: setFormat }
+                  : {
+                      format,
+                      disabled: tournament.draftStarted,
+                      onChange: setFormat,
+                    }
               }
               value={basics}
               onChange={editBasics}
             />
+            {dropped && (
+              <FieldDescription role="status">
+                This event joined a convention, so your venue and time zone
+                changes were removed. Check that the start and any deadlines are
+                right in {tournament.timeZone}.
+              </FieldDescription>
+            )}
             {!registrationOnly && (
               <>
-                {basics.timeZone !== tournament.timeZone && (
-                  <FieldDescription role="status">
-                    The start stays at the time shown in the new zone. Saved
-                    decklist and refund deadlines keep their original instants
-                    unless you edit them.
-                  </FieldDescription>
-                )}
+                {basics.timeZone !== tournament.timeZone &&
+                  !basics.onDemand &&
+                  !startIsFact && (
+                    <FieldDescription role="status">
+                      The start stays at the time shown in the new zone. Saved
+                      decklist and refund deadlines keep their original instants
+                      unless you edit them.
+                    </FieldDescription>
+                  )}
 
                 <Field orientation="horizontal" data-disabled={disabled}>
                   <FieldContent>
@@ -353,7 +417,10 @@ function SettingsForm({
                     on, moving an application to the waitlist approves it for
                     automatic promotion. No status emails. Set before the first
                     entry.
-                    {!registrationOnly && ' Payment offers last 24 hours.'}
+                    {!registrationOnly &&
+                      (basics.onDemand
+                        ? ' Payment offers last until the day ends.'
+                        : ' Payment offers last 24 hours.')}
                   </FieldDescription>
                 </FieldContent>
                 <Switch

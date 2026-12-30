@@ -1,10 +1,8 @@
 import { createFileRoute } from '@tanstack/react-router'
 import type { RegistrationFilter } from '@paper-pairings/backend/convex/validators'
 import { useManagedTournament } from '@/components/organizer-workspace/tournament-manager/tournament-manager-context'
-import {
-  RegistrationsView,
-  isRegistrationFilter,
-} from '@/components/organizer-workspace/tournament-manager/registrations-view'
+import { isRegistrationFilter } from '@/components/organizer-workspace/tournament-manager/registration-filter'
+import { RegistrationsView } from '@/components/organizer-workspace/tournament-manager/registrations-view'
 
 export const Route = createFileRoute(
   '/admin/tournaments/$tournamentId/registrations',
@@ -12,9 +10,14 @@ export const Route = createFileRoute(
   validateSearch: (
     search: Record<string, unknown>,
   ): { status?: RegistrationFilter } =>
-    typeof search.status === 'string' && isRegistrationFilter(search.status)
-      ? { status: search.status }
-      : {},
+    // The explicit undefined matters. The router merges this result over the
+    // raw search, so leaving the key out would pass an unknown filter through.
+    ({
+      status:
+        typeof search.status === 'string' && isRegistrationFilter(search.status)
+          ? search.status
+          : undefined,
+    }),
   component: RouteComponent,
 })
 

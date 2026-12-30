@@ -6,6 +6,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import {
   cancelRegistrationAsPlayer,
   organizerIdentity,
+  registrationOf,
   seedOrganizer,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
@@ -23,6 +24,9 @@ import type schema from "./schema";
 // that succeeds on creation is the one case Stripe sends no later update
 // for, so it alone recovers a lost executor write for such a refund.
 //
+// The account event route (/stripe/account-events) has its own signing secret
+// and takes the account's status from Stripe, never from the payload.
+//
 // Signature verification is mocked at the gateway (one fixed header
 // passes; the payload is the event). Fake timers throughout: the cancel
 // that queues a refund also schedules its executor and guard, and each
@@ -30,6 +34,9 @@ import type schema from "./schema";
 
 const gatewayState = vi.hoisted(() => ({
   webhookSecret: "whsec_test",
+  accountWebhookSecret: "whsec_account_test",
+  liveCapabilityStatus: "active",
+  capabilityReads: [] as string[],
   validSignature: "t=1,v1=valid",
   nextSessionNumber: 1,
   completedSession: "",
@@ -52,6 +59,7 @@ vi.mock("./stripe/config", async (importOriginal) => {
       return "rk_test_fake";
     },
     requireStripeWebhookSecret: () => gatewayState.webhookSecret,
+    requireStripeAccountWebhookSecret: () => gatewayState.accountWebhookSecret,
     requireWebAppOrigin: () => "https://app.test",
     isStripeConfigured: () => true,
   };
@@ -94,6 +102,29 @@ vi.mock("./stripe/client", () => ({
       }
       return JSON.parse(args.payload);
     },
+    constructAccountEventNotification: async (args: {
+      payload: string;
+      signature: string;
+      secret: string;
+    }) => {
+      if (
+        args.signature !== gatewayState.validSignature ||
+        args.secret !== gatewayState.accountWebhookSecret
+      ) {
+        throw new Error("Invalid signature");
+      }
+      const event = JSON.parse(args.payload);
+      return {
+        type: event.type,
+        stripeAccountId: event.related_object?.id ?? null,
+      };
+    },
+    retrieveTransfersCapabilityStatus: async (args: {
+      stripeAccountId: string;
+    }) => {
+      gatewayState.capabilityReads.push(args.stripeAccountId);
+      return gatewayState.liveCapabilityStatus;
+    },
   }),
 }));
 
@@ -103,6 +134,8 @@ beforeEach(() => {
   gatewayState.nextSessionNumber = 1;
   gatewayState.creates = 0;
   gatewayState.secretKeyError = null;
+  gatewayState.liveCapabilityStatus = "active";
+  gatewayState.capabilityReads = [];
 });
 
 afterEach(() => {
@@ -194,7 +227,7 @@ async function latestOrder(
     ] as const) {
       const page = await ctx.db
         .query("paymentOrders")
-        .withIndex("by_tournamentId_and_status", (q) =>
+        .withIndex("by_tournamentId_and_status_and_offerGeneration", (q) =>
           q.eq("tournamentId", tournamentId).eq("status", status),
         )
         .take(16);
@@ -262,7 +295,9 @@ async function refundRow(
   t: TestConvex<typeof schema>,
   refundId: Id<"paymentRefunds">,
 ) {
-  return (await t.run(async (ctx) => await ctx.db.get(refundId)))!;
+  return (await t.run(
+    async (ctx) => await ctx.db.get("paymentRefunds", refundId),
+  ))!;
 }
 
 // The processed-event record's type for an event id, or null when the
@@ -384,7 +419,8 @@ test.each(["failure", "success", "withdrawal", "failure before retry"])(
     await start();
     const original = await latestOrder(t, tournamentId);
     gatewayState.completedSession = original.stripeCheckoutSessionId!;
-    const read = () => t.run((ctx) => ctx.db.get(original._id));
+    const read = () =>
+      t.run((ctx) => ctx.db.get("paymentOrders", original._id));
     const send = async (
       type: string,
       id: string,
@@ -440,10 +476,7 @@ test.each(["failure", "success", "withdrawal", "failure before retry"])(
       await send("async_payment_failed", "evt_repeat");
       await send("completed", "evt_unpaid_late");
       expect(await latestOrder(t, tournamentId)).toEqual(replacement);
-      expect(
-        (await t.run((ctx) => ctx.db.get(original.registrationId)))
-          ?.entryStatus,
-      ).toBe("pending");
+      expect((await registrationOf(t, original)).entryStatus).toBe("pending");
       return;
     }
     if (outcome === "withdrawal") {
@@ -454,11 +487,9 @@ test.each(["failure", "success", "withdrawal", "failure before retry"])(
     await send("async_payment_succeeded", "evt_paid");
     await send("async_payment_failed", "evt_after_success");
     await send("completed", "evt_unpaid_late");
-    const registration = await t.run((ctx) =>
-      ctx.db.get(original.registrationId),
-    );
+    const registration = await registrationOf(t, original);
     if (outcome === "withdrawal") {
-      expect(registration?.entryStatus).toBe("cancelled");
+      expect(registration.entryStatus).toBe("cancelled");
       expect(
         await t.run((ctx) => ctx.db.query("paymentRefunds").unique()),
       ).toMatchObject({
@@ -466,7 +497,7 @@ test.each(["failure", "success", "withdrawal", "failure before retry"])(
         amountCents: FULL_REFUND_CENTS,
       });
     } else {
-      expect(registration?.entryStatus).toBe("confirmed");
+      expect(registration.entryStatus).toBe("confirmed");
       expect(await read()).toMatchObject({
         status: "paid",
         stripeChargeId: "ch_delayed",
@@ -690,7 +721,9 @@ test("a redelivered refund.created is recorded once and re-evaluates nothing", a
   // (recordRefundInFlight clears lastError): the redelivery is a no-op by
   // event id, not merely harmless by status.
   await t.run(async (ctx) => {
-    await ctx.db.patch(refund._id, { lastError: "left by the test" });
+    await ctx.db.patch("paymentRefunds", refund._id, {
+      lastError: "left by the test",
+    });
   });
   expect((await deliver(t, created)).status).toBe(200);
   expect(await refundRow(t, refund._id)).toMatchObject({
@@ -739,7 +772,7 @@ test("refund.created is held to the handler's charge, amount and identity guards
     // A partial refund, so that a second refund for the row's amount fits
     // under the charge and Stripe would accept it.
     await t.run(async (ctx) => {
-      await ctx.db.patch(refund._id, { amountCents: 1000 });
+      await ctx.db.patch("paymentRefunds", refund._id, { amountCents: 1000 });
     });
     const created = (
       id: string,
@@ -949,4 +982,59 @@ test("an event type the route does not name is acknowledged and leaves no record
   expect(response.status).toBe(200);
   expect(await processedEventType(t, "evt_charge_refunded")).toBeNull();
   expect(await refundRow(t, refund._id)).toMatchObject({ status: "pending" });
+});
+
+test("an account event is refused unsigned, then stores the live status rather than the payload's", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  await seedPaidTournament(t, organizationId);
+  const account = () =>
+    t.run((ctx) =>
+      ctx.db
+        .query("organizationStripeAccounts")
+        .withIndex("by_stripeAccountId", (q) =>
+          q.eq("stripeAccountId", "acct_test_ready"),
+        )
+        .unique(),
+    );
+  const send = (type: string, signature: string | null) =>
+    t.fetch("/stripe/account-events", {
+      method: "POST",
+      headers: signature === null ? {} : { "stripe-signature": signature },
+      body: JSON.stringify({
+        type,
+        related_object: { id: "acct_test_ready" },
+        data: { transfersCapabilityStatus: "active" },
+      }),
+    });
+  const accountUpdated =
+    "v2.core.account[configuration.recipient].capability_status_updated";
+  // The write is dropped unless its read is newer than the stored snapshot.
+  vi.advanceTimersByTime(1_000);
+  gatewayState.liveCapabilityStatus = "restricted";
+  const before = await account();
+  expect(before).toMatchObject({ payoutsReady: true });
+
+  const unsigned = await send(accountUpdated, null);
+  expect(unsigned.status).toBe(400);
+  expect(await unsigned.text()).toBe("Missing signature");
+  const forged = await send(accountUpdated, "t=1,v1=forged");
+  expect(forged.status).toBe(400);
+  expect(await forged.text()).toBe("Invalid signature");
+  // Signed, but not about an account: acknowledged and ignored.
+  const unrelated = await send(
+    "v2.core.event_destination.ping",
+    gatewayState.validSignature,
+  );
+  expect(unrelated.status).toBe(200);
+  expect(gatewayState.capabilityReads).toEqual([]);
+  expect(await account()).toEqual(before);
+
+  const signed = await send(accountUpdated, gatewayState.validSignature);
+  expect(signed.status).toBe(200);
+  expect(gatewayState.capabilityReads).toEqual(["acct_test_ready"]);
+  expect(await account()).toMatchObject({
+    transfersCapabilityStatus: "restricted",
+    payoutsReady: false,
+  });
 });

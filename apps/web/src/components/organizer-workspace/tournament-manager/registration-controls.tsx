@@ -94,6 +94,7 @@ export function RosterDownload({
       type="button"
       disabled={busy}
       variant="outline"
+      title="Includes real names. Keep this file private."
       onClick={() => void run(save, 'Could not download roster.')}
     >
       <Download />

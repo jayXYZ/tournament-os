@@ -35,7 +35,7 @@ export async function deliveryStatus(
   ctx: QueryCtx,
   id?: Id<"deliveries">,
 ): Promise<Infer<typeof mailStatus>> {
-  const d = id && (await ctx.db.get(id));
+  const d = id && (await ctx.db.get("deliveries", id));
   if (!d || d.channel !== "email")
     return mailMode() === "off" ? "disabled" : "unsent";
   if (
@@ -146,10 +146,16 @@ export async function invitationFor(
   ctx: QueryCtx,
   eventId: Id<"domainEvents">,
 ) {
-  const event = await ctx.db.get(eventId);
-  return event?.fact.kind === "invitation_requested"
-    ? ctx.db.get(event.fact.invitationId)
-    : null;
+  const event = await ctx.db.get("domainEvents", eventId);
+  if (event?.fact.kind !== "invitation_requested") return null;
+  const { invitationId } = event.fact;
+  const personal = ctx.db.normalizeId("personalInvitations", invitationId);
+  return personal
+    ? await ctx.db.get("personalInvitations", personal)
+    : await ctx.db.get(
+        "organizationInvitations",
+        invitationId as Id<"organizationInvitations">,
+      );
 }
 
 export async function checkMail(
@@ -173,7 +179,7 @@ export async function checkMail(
   )
     return "destination";
   if ("organizationId" in row) {
-    const org = await ctx.db.get(row.organizationId);
+    const org = await ctx.db.get("organizations", row.organizationId);
     if (
       org?.status !== "active" ||
       org._id !== d.ownerId ||
@@ -195,7 +201,7 @@ export async function checkMail(
       ),
     };
   }
-  const tournament = await ctx.db.get(row.ownerId);
+  const tournament = await ctx.db.get("tournaments", row.ownerId);
   if (
     !tournament ||
     tournament._id !== d.ownerId ||
@@ -214,9 +220,7 @@ export async function checkMail(
     tournament.registrationRequiresApproval
       ? "Organizer approval is required."
       : "",
-    isPaidEvent(tournament)
-      ? "An entry fee applies unless your badge covers it."
-      : "",
+    isPaidEvent(tournament) ? "An entry fee applies." : "",
     "The link expires on " +
       new Date(row.expiresAt).toUTCString() +
       " or when registration closes, whichever comes first.",

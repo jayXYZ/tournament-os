@@ -62,7 +62,7 @@ async function requireActiveOrganization(
   ctx: QueryCtx,
   organizationId: Id<"organizations">,
 ) {
-  const organization = await ctx.db.get(organizationId);
+  const organization = await ctx.db.get("organizations", organizationId);
   if (!organization || organization.status !== "active") {
     throw new Error("Organization not found");
   }
@@ -78,7 +78,9 @@ export async function canOpenWorkspace(
   const user = await currentUserOrNull(ctx);
   if (!user || !(await getActiveMembership(ctx, organizationId, user._id)))
     return false;
-  return (await ctx.db.get(organizationId))?.status === "active";
+  return (
+    (await ctx.db.get("organizations", organizationId))?.status === "active"
+  );
 }
 
 export async function requireMembershipPermission(
@@ -144,14 +146,15 @@ export async function organizationArchiveBlocker(
     )
     .first();
   if (hold) {
-    const event = await ctx.db.get(hold.eventId);
+    const tournamentId = ctx.db.normalizeId("tournaments", hold.eventId);
+    const event = tournamentId
+      ? await ctx.db.get("tournaments", tournamentId)
+      : await ctx.db.get("conventions", hold.eventId as Id<"conventions">);
     if (!event) {
       throw new Error("Payment hold has no event");
     }
     return {
-      kind: ctx.db.normalizeId("tournaments", event._id)
-        ? ("tournament" as const)
-        : ("convention" as const),
+      kind: tournamentId ? ("tournament" as const) : ("convention" as const),
       publicCode: event.publicCode,
       name: event.name,
       message: `Payments for “${event.name}” must settle before archiving. Check refunds and payouts in event settings or contact support about disputes.`,
@@ -181,7 +184,7 @@ export async function organizationArchiveBlocker(
   for (const lifecycle of ["registration", "setup"] as const) {
     const convention = await ctx.db
       .query("conventions")
-      .withIndex("by_organizationId_and_lifecycle", (q) =>
+      .withIndex("by_organizationId_and_lifecycle_and_startDate", (q) =>
         q.eq("organizationId", organizationId).eq("lifecycle", lifecycle),
       )
       .first();

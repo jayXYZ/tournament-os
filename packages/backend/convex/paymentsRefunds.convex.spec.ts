@@ -228,7 +228,7 @@ async function latestOrder(
     ] as const) {
       const page = await ctx.db
         .query("paymentOrders")
-        .withIndex("by_tournamentId_and_status", (q) =>
+        .withIndex("by_tournamentId_and_status_and_offerGeneration", (q) =>
           q.eq("tournamentId", tournamentId).eq("status", status),
         )
         .take(16);
@@ -517,7 +517,7 @@ test("Staff can set fees and remove entrants with a policy refund, but only mana
   });
   const orderId = await payForEntry(t, tournamentId, "one");
   const registrationId = (await t.run(
-    async (ctx) => (await ctx.db.get(orderId))!.registrationId,
+    async (ctx) => (await ctx.db.get("paymentOrders", orderId))!.registrationId,
   )) as Id<"tournamentRegistrations">;
 
   await staff.mutation(api.tournaments.registrations.rejectRegistration, {
@@ -594,7 +594,7 @@ test("a cancel past the refund deadline refunds nothing and the order stays paid
 
   await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const publicCode = await t.run(
-    async (ctx) => (await ctx.db.get(tournamentId))!.publicCode,
+    async (ctx) => (await ctx.db.get("tournaments", tournamentId))!.publicCode,
   );
   expect(
     await asPlayer.query(api.payments.queries.getMyEntryPayment, {
@@ -716,7 +716,7 @@ test("a second exit on the same registration never queues a duplicate refund", a
   // The player's refund is still pending, so the order is still "paid" —
   // the organizer barring the cancelled row must not refund it again.
   const registrationId = (await t.run(
-    async (ctx) => (await ctx.db.get(orderId))!.registrationId,
+    async (ctx) => (await ctx.db.get("paymentOrders", orderId))!.registrationId,
   )) as Id<"tournamentRegistrations">;
   await t
     .withIdentity(organizerIdentity)
@@ -741,7 +741,7 @@ test("restoring a refunded entry re-requests payment instead of reseating for fr
   expect((await latestOrder(t, tournamentId)).status).toBe("refunded");
 
   const registrationId = (await t.run(
-    async (ctx) => (await ctx.db.get(orderId))!.registrationId,
+    async (ctx) => (await ctx.db.get("paymentOrders", orderId))!.registrationId,
   )) as Id<"tournamentRegistrations">;
   await t
     .withIdentity(organizerIdentity)
@@ -753,7 +753,8 @@ test("restoring a refunded entry re-requests payment instead of reseating for fr
   // with a fresh payable order — no seat until the Checkout webhook seats
   // the new payment.
   const registration = await t.run(
-    async (ctx) => (await ctx.db.get(registrationId))!,
+    async (ctx) =>
+      (await ctx.db.get("tournamentRegistrations", registrationId))!,
   );
   expect(registration.entryStatus).toBe("pending");
   const order = await latestOrder(t, tournamentId);
@@ -762,7 +763,7 @@ test("restoring a refunded entry re-requests payment instead of reseating for fr
     purpose: "post_approval",
   });
   const tournament = await t.run(
-    async (ctx) => (await ctx.db.get(tournamentId))!,
+    async (ctx) => (await ctx.db.get("tournaments", tournamentId))!,
   );
   expect(tournament.confirmedRegistrationCount).toBe(0);
 });
@@ -787,7 +788,7 @@ test("restoring an entry whose order is still paid and unrefunded reseats direct
   expect(await refundsFor(t, orderId)).toHaveLength(0);
 
   const registrationId = (await t.run(
-    async (ctx) => (await ctx.db.get(orderId))!.registrationId,
+    async (ctx) => (await ctx.db.get("paymentOrders", orderId))!.registrationId,
   )) as Id<"tournamentRegistrations">;
   await t
     .withIdentity(organizerIdentity)
@@ -796,7 +797,8 @@ test("restoring an entry whose order is still paid and unrefunded reseats direct
     });
 
   const registration = await t.run(
-    async (ctx) => (await ctx.db.get(registrationId))!,
+    async (ctx) =>
+      (await ctx.db.get("tournamentRegistrations", registrationId))!,
   );
   expect(
     await asPlayer.query(api.payments.queries.getMyEntryOrder, {
@@ -811,7 +813,7 @@ test("restoring an entry whose order is still paid and unrefunded reseats direct
   ).rejects.toThrow("review");
   expect(registration.entryStatus).toBe("confirmed");
   const tournament = await t.run(
-    async (ctx) => (await ctx.db.get(tournamentId))!,
+    async (ctx) => (await ctx.db.get("tournaments", tournamentId))!,
   );
   expect(tournament.confirmedRegistrationCount).toBe(1);
 });
@@ -929,7 +931,7 @@ async function parkByHand(
   refundId: Id<"paymentRefunds">,
 ) {
   await t.run(async (ctx) => {
-    await ctx.db.patch(refundId, {
+    await ctx.db.patch("paymentRefunds", refundId, {
       status: "needs_attention",
       attemptCount: MAX_REFUND_ATTEMPTS,
       lastError: "socket hang up",
@@ -1365,7 +1367,11 @@ test("a manual refund check cannot write the provider result after access is los
     failureReason: null,
   };
   gatewayState.onFindRefund = () =>
-    t.run((ctx) => ctx.db.patch(membership._id, { status: "inactive" }));
+    t.run((ctx) =>
+      ctx.db.patch("organizationMemberships", membership._id, {
+        status: "inactive",
+      }),
+    );
   await expect(
     owner.action(api.payments.refunds.checkRefundStatus, {
       refundId: refund!._id,
@@ -1549,7 +1555,7 @@ test("a recorded attempt failure schedules its own retry and the retry's guard",
     const [refund] = await refundsFor(t, orderId);
     expect(refund!.status).toBe("succeeded");
     await t.run(async (ctx) => {
-      await ctx.db.patch(refund!._id, {
+      await ctx.db.patch("paymentRefunds", refund!._id, {
         status: "pending",
         stripeRefundId: undefined,
       });
@@ -1591,6 +1597,7 @@ test("the executor sends nothing once the row's create window has closed", async
     const asPlayer = t.withIdentity(playerOne);
 
     const orderId = await payForEntry(t, tournamentId, "one");
+    vi.setSystemTime(Date.now() + 1000);
     await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     const [refund] = await refundsFor(t, orderId);
 
@@ -1839,8 +1846,10 @@ test.each([
     await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     const [refund] = await refundsFor(t, orderId);
     await t.run(async (ctx) => {
-      await ctx.db.patch(refund!._id, { attemptCount: priorAttempts });
-      await patchOrder(ctx, (await ctx.db.get(orderId))!, {
+      await ctx.db.patch("paymentRefunds", refund!._id, {
+        attemptCount: priorAttempts,
+      });
+      await patchOrder(ctx, (await ctx.db.get("paymentOrders", orderId))!, {
         stripeChargeId: undefined,
       });
     });
@@ -1972,7 +1981,7 @@ test("a webhook success recovers a refund row wrongly settled as failed", async 
   await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const [refund] = await refundsFor(t, orderId);
   await t.run(async (ctx) => {
-    await ctx.db.patch(refund!._id, { status: "failed" });
+    await ctx.db.patch("paymentRefunds", refund!._id, { status: "failed" });
   });
 
   // Stripe's succeeded event is proof the money moved; it outranks the
@@ -2128,7 +2137,7 @@ test("a webhook for a refund on another charge settles nothing, even with the ro
     // Nor can it recover a failed row, or settle by Stripe refund id once
     // the row carries one.
     await t.run(async (ctx) => {
-      await ctx.db.patch(refund!._id, {
+      await ctx.db.patch("paymentRefunds", refund!._id, {
         status: "failed",
         stripeRefundId: "re_right_charge",
       });
@@ -2174,7 +2183,7 @@ test("a stray-charge refund's webhook is matched against the row's own charge, n
     await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     const [refund] = await refundsFor(t, orderId);
     await t.run(async (ctx) => {
-      await ctx.db.patch(refund!._id, {
+      await ctx.db.patch("paymentRefunds", refund!._id, {
         status: "needs_attention",
         stripeChargeId: "ch_stray",
       });
@@ -2406,7 +2415,10 @@ test("the payout card pages through every parked refund, and a processing refund
   const { processingId, queuedId } = await t.run(async (ctx) => {
     // Every clone refunds the one real order (orders are written only
     // through model/payments.ts); the card's lists read refunds, not orders.
-    const { _id, _creationTime, ...row } = (await ctx.db.get(refund!._id))!;
+    const { _id, _creationTime, ...row } = (await ctx.db.get(
+      "paymentRefunds",
+      refund!._id,
+    ))!;
     const clone = async (patch: Partial<Doc<"paymentRefunds">>) =>
       await ctx.db.insert("paymentRefunds", { ...row, ...patch });
     for (let index = 1; index < PARKED; index += 1) {
@@ -2579,7 +2591,7 @@ test.each([
       await cancelRegistrationAsPlayer(asPlayer, tournamentId);
       const [refund] = await refundsFor(t, orderId);
       await t.run(async (ctx) => {
-        await ctx.db.patch(refund!._id, {
+        await ctx.db.patch("paymentRefunds", refund!._id, {
           attemptCount: priorAttempts,
           lastError: priorAttempts > 0 ? "socket hang up" : undefined,
         });
@@ -2693,7 +2705,7 @@ test("a second refund stamped with the row never replaces, settles or recovers t
     // stamped with the row. By charge, amount and stamp it passes for the
     // row's; only its id says it is not.
     await t.run(async (ctx) => {
-      await ctx.db.patch(refund!._id, { amountCents: 1000 });
+      await ctx.db.patch("paymentRefunds", refund!._id, { amountCents: 1000 });
     });
     const report = async (
       suffix: string,
@@ -2775,7 +2787,7 @@ test("a status check that finds a second refund stamped with the row reports a c
     await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     const [refund] = await refundsFor(t, orderId);
     await t.run(async (ctx) => {
-      await ctx.db.patch(refund!._id, { amountCents: 1000 });
+      await ctx.db.patch("paymentRefunds", refund!._id, { amountCents: 1000 });
     });
     await parkByHand(t, refund!._id);
     const check = async () =>

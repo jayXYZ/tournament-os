@@ -1,3 +1,7 @@
+import {
+  awaitsOnDemandStart,
+  onDemandDay,
+} from "@paper-pairings/shared/event-start";
 import { internal } from "../_generated/api";
 import { ConvexError, v, type Infer } from "convex/values";
 import { recordFact } from "./outbox";
@@ -12,6 +16,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { feeConfigFromEnv } from "../stripe/config";
 import type { AuditActorRole } from "./auditLog";
+import { organizerPlayerName } from "./nameStamps";
 import { userError } from "./errors";
 import type { MoneyRowOwner } from "./paidEventOwner";
 import {
@@ -26,7 +31,7 @@ import {
 } from "./paidEventOwner";
 import type { eventConventionDetails } from "./conventions";
 import { intakeComplete } from "./registrationFields";
-import { hasCapacityAvailable } from "./registrations";
+import { hasCapacityAvailable, admissionOpen } from "./registrations";
 import { stripeAccountForOrganization } from "./stripeAccounts";
 
 // Paid-event domain rules. Everything money-shaped hangs off order records
@@ -51,12 +56,10 @@ export type PaidEventRef =
 
 // Either kind of entry row an order can pay for.
 export type AnyEntryRegistration =
-  | Doc<"tournamentRegistrations">
-  | Doc<"conventionRegistrations">;
+  Doc<"tournamentRegistrations"> | Doc<"conventionRegistrations">;
 
 export type AnyEntryRegistrationId =
-  | Id<"tournamentRegistrations">
-  | Id<"conventionRegistrations">;
+  Id<"tournamentRegistrations"> | Id<"conventionRegistrations">;
 
 // The PaidEventRef collapsed to its id-only owner shape, for the money-row
 // stamps and the owner-indexed query adapters (model/paidEventOwner.ts).
@@ -99,7 +102,15 @@ export async function requireTournamentFee(
   await requirePayoutsReadyOrganization(ctx, tournament.organizationId);
 }
 
-export function requireRefundDeadline(deadline: number, startDate: number) {
+export function requireRefundDeadline(
+  deadline: number,
+  { startDate, onDemand }: Pick<Doc<"tournaments">, "startDate" | "onDemand">,
+) {
+  if (onDemand) {
+    throw userError(
+      "On-demand events charge nobody until play starts. Remove the refund deadline.",
+    );
+  }
   if (!Number.isFinite(new Date(deadline).getTime())) {
     throw userError("Enter a valid refund deadline");
   }
@@ -155,7 +166,6 @@ export const retryBlock = v.optional(
     v.literal("full"),
     v.literal("closed"),
     v.literal("badge"),
-    v.literal("included"),
     v.literal("review"),
   ),
 );
@@ -168,10 +178,9 @@ export function paymentRetryBlock(
   order: Doc<"paymentOrders">,
   details: Awaited<ReturnType<typeof eventConventionDetails>> | null,
 ): Infer<typeof retryBlock> {
-  if (event.lifecycle !== "registration") return "closed";
+  if (!admissionOpen(event)) return "closed";
   if (!hasCapacityAvailable(event)) return "full";
   if (details?.badgeGate) return "badge";
-  if (details?.convention?.myBadgeCompsThisEvent) return "included";
   if (
     registration.entryStatus !== "pending" ||
     !intakeComplete(event, registration) ||
@@ -228,19 +237,21 @@ export async function patchOrder(
   order: Doc<"paymentOrders">,
   patch: Partial<WithoutSystemFields<Doc<"paymentOrders">>>,
 ) {
-  await ctx.db.patch(order._id, patch);
+  await ctx.db.patch("paymentOrders", order._id, patch);
   await syncRegistrationPaymentStatus(ctx, order);
-  if (patch.status !== undefined) {
+  if (patch.status !== undefined || patch.hold !== undefined) {
     await syncOrganizationPaymentHold(ctx, parseMoneyRowOwner(order));
+  }
+  if (patch.status !== undefined) {
     if (
       order.tournamentId &&
       order.offerExpiresAt &&
       isOpenOrderStatus(order.status) &&
       !isOpenOrderStatus(patch.status)
     ) {
-      const t = await ctx.db.get(order.tournamentId);
+      const t = await ctx.db.get("tournaments", order.tournamentId);
       if (t?.automaticWaitlist) {
-        await ctx.db.patch(t._id, {
+        await ctx.db.patch("tournaments", t._id, {
           openOffers: Math.max(0, (t.openOffers ?? 0) - 1),
         });
         if (t.lifecycle === "registration")
@@ -278,26 +289,34 @@ export async function syncRegistrationPaymentStatus(
 // (model/participation.ts setRegistrationState), because what the mirror
 // says depends on the entry's status too: a confirmed seat whose newest
 // order closed unpaid owes nothing for it — the seat was taken another way
-// (a badge that started comping the event closing the order its pending
-// entry held, an organizer enrolling or restoring a cancelled entry whose
-// checkout lapsed) — so the roster reads the row like any entry with no
-// order rather than "Unpaid", and the Payment filter agrees.
+// (an organizer enrolling or restoring a cancelled entry whose checkout
+// lapsed) — so the roster reads the row like any entry with no order rather
+// than "Unpaid", and the Payment filter agrees. A failed order says the same
+// unless it bought the seat: a card that couldn't be charged as an on-demand
+// event started leaves the entry owing (payments/holds.ts).
 export async function syncRegistrationPaymentStatusFor(
   ctx: MutationCtx,
   registrationId: Id<"tournamentRegistrations">,
 ) {
-  const registration = await ctx.db.get(registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    registrationId,
+  );
   if (!registration) {
     return;
   }
   const latest = await latestOrderForRegistration(ctx, registrationId);
   const mirrored =
     registration.entryStatus === "confirmed" &&
-    (latest?.status === "canceled" || latest?.status === "expired")
+    (latest?.status === "canceled" ||
+      latest?.status === "expired" ||
+      (latest?.status === "failed" && registration.seatOrderId !== latest._id))
       ? undefined
       : latest?.status;
   if (registration.paymentStatus !== mirrored) {
-    await ctx.db.patch(registrationId, { paymentStatus: mirrored });
+    await ctx.db.patch("tournamentRegistrations", registrationId, {
+      paymentStatus: mirrored,
+    });
   }
 }
 
@@ -431,6 +450,8 @@ export async function hasPriorPlayerCancelFullRefund(
 }
 
 export const cancellationOutcome = v.union(
+  // The card was only held, so nothing was charged and nothing is kept.
+  v.literal("hold_released"),
   v.literal("full_refund"),
   v.literal("entry_only_refund"),
   v.literal("no_refund"),
@@ -449,7 +470,7 @@ export async function seatOrder(
   registration: AnyEntryRegistration,
 ) {
   if (!registration.seatOrderId) return null;
-  const order = await ctx.db.get(registration.seatOrderId);
+  const order = await ctx.db.get("paymentOrders", registration.seatOrderId);
   if (!order || order.registrationId !== registration._id)
     throw new Error("Seat order and registration disagree");
   return order;
@@ -514,9 +535,17 @@ export async function paidEntryCancelOutcome(
   order: Doc<"paymentOrders">,
   participantId: Id<"participants">,
   now: number,
-): Promise<"full_refund" | "entry_only_refund" | "no_refund" | null> {
+): Promise<Infer<typeof cancellationOutcome> | null> {
+  if (order.status === "authorized") {
+    return "hold_released";
+  }
   if (order.status !== "paid") {
     return null;
+  }
+  // Paid before the event was on demand. Leaving one costs nothing until it
+  // starts, however often.
+  if (owner.kind === "tournament" && awaitsOnDemandStart(owner.event)) {
+    return "full_refund";
   }
   if (!paidEntryRefundWindowOpen(owner, now)) {
     return "no_refund";
@@ -524,6 +553,41 @@ export async function paidEntryCancelOutcome(
   return (await hasPriorPlayerCancelFullRefund(ctx, owner, participantId))
     ? "entry_only_refund"
     : "full_refund";
+}
+
+// The registration's order holding a card for its seat, if any.
+export async function heldOrderForRegistration(
+  ctx: QueryCtx,
+  registrationId: AnyEntryRegistrationId,
+) {
+  const orders = await ordersForRegistration(ctx, registrationId);
+  return orders.find((order) => order.status === "authorized") ?? null;
+}
+
+// Whether Stripe still holds any of the event's cards, including ones whose
+// release is on the way.
+export async function hasOpenCardHold(ctx: QueryCtx, owner: MoneyRowOwner) {
+  return (
+    owner.kind === "tournament" &&
+    (await ctx.db
+      .query("paymentOrders")
+      .withIndex("by_tournamentId_and_hold", (q) =>
+        q.eq("tournamentId", owner.tournamentId).eq("hold", "held"),
+      )
+      .first()) !== null
+  );
+}
+
+// Moving an on-demand event off its day would keep cards held for longer than
+// players agreed to, or past what their banks allow.
+export async function requireNoCardHolds(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  if (await hasOpenCardHold(ctx, { kind: "tournament", tournamentId }))
+    throw userError(
+      "Players' cards are on hold for this event's day. Cancel the event to release them, then make a copy for the new date.",
+    );
 }
 
 // The refund statuses that are "not settled yet": the money's whereabouts
@@ -577,7 +641,10 @@ async function hasUnsettledPayments(
       return true;
     }
   }
-  if (await firstUnsettledRefundStatus(ctx, owner)) {
+  if (
+    (await hasOpenCardHold(ctx, owner)) ||
+    (await firstUnsettledRefundStatus(ctx, owner))
+  ) {
     return true;
   }
   const eventId =
@@ -608,7 +675,10 @@ export async function syncOrganizationPaymentHold(
 ) {
   const eventId =
     owner.kind === "tournament" ? owner.tournamentId : owner.conventionId;
-  const event = await ctx.db.get(eventId);
+  const event =
+    owner.kind === "tournament"
+      ? await ctx.db.get("tournaments", owner.tournamentId)
+      : await ctx.db.get("conventions", owner.conventionId);
   if (
     !event ||
     (event.lifecycle !== "completed" && event.lifecycle !== "cancelled")
@@ -618,7 +688,7 @@ export async function syncOrganizationPaymentHold(
   const hold = await eventPaymentHold(ctx, eventId);
   if (!(await hasUnsettledPayments(ctx, owner, event.lifecycle))) {
     if (hold) {
-      await ctx.db.delete(hold._id);
+      await ctx.db.delete("organizationPaymentHolds", hold._id);
     }
     return;
   }
@@ -630,9 +700,9 @@ export async function syncOrganizationPaymentHold(
     });
     // A late webhook must restore the normal owner recovery path, including
     // the active-organization check on refund checks and payout retries.
-    const organization = await ctx.db.get(organizationId);
+    const organization = await ctx.db.get("organizations", organizationId);
     if (organization?.status === "archived") {
-      await ctx.db.patch(organizationId, {
+      await ctx.db.patch("organizations", organizationId, {
         status: "active",
         updatedAt: Date.now(),
       });
@@ -671,11 +741,15 @@ export async function refundsNeedingAttentionPage(
   const { page, ...cursors } = await rows.paginate(paginationOpts);
   const refunds = [];
   for (const refund of page) {
-    const registration = await ctx.db.get(refund.registrationId);
+    const entry = parseMoneyRowEntry(refund);
+    const registration =
+      entry.kind === "tournament"
+        ? await ctx.db.get("tournamentRegistrations", entry.registrationId)
+        : await ctx.db.get("conventionRegistrations", entry.registrationId);
     refunds.push({
       refundId: refund._id,
       status,
-      playerName: registration?.playerName ?? null,
+      playerName: organizerPlayerName(registration) ?? null,
       amountCents: refund.amountCents,
       attemptCount: refund.attemptCount,
       lastError: refund.lastError ?? null,
@@ -734,7 +808,7 @@ export async function requireEntryFeeEditable(
 ) {
   const order = await ctx.db
     .query("paymentOrders")
-    .withIndex("by_tournamentId_and_status", (q) =>
+    .withIndex("by_tournamentId_and_status_and_offerGeneration", (q) =>
       q.eq("tournamentId", tournament._id),
     )
     .first();
@@ -797,7 +871,10 @@ export async function createEntryOrder(
   if (entryFeeCents <= 0) {
     throw userError("This event has no entry fee");
   }
-  const participant = await ctx.db.get(args.registration.participantId);
+  const participant = await ctx.db.get(
+    "participants",
+    args.registration.participantId,
+  );
   if (!participant?.userId) {
     throw new Error("Guest entries cannot pay an entry fee");
   }
@@ -806,7 +883,10 @@ export async function createEntryOrder(
     args.owner.kind === "tournament" && args.owner.event.automaticWaitlist
       ? args.owner.event
       : null;
-  const offerExpiresAt = waitlist ? now + 24 * 60 * 60 * 1000 : undefined;
+  // An on-demand event takes payment only until its day ends.
+  const offerExpiresAt = waitlist
+    ? (onDemandDay(waitlist)?.closesAt ?? now + 24 * 60 * 60 * 1000)
+    : undefined;
   const orderId = await ctx.db.insert("paymentOrders", {
     offerExpiresAt,
     offerGeneration: waitlist ? (waitlist.offerGeneration ?? 0) : undefined,
@@ -822,7 +902,7 @@ export async function createEntryOrder(
     updatedAt: now,
   });
   if (waitlist && offerExpiresAt) {
-    await ctx.db.patch(waitlist._id, {
+    await ctx.db.patch("tournaments", waitlist._id, {
       openOffers: (waitlist.openOffers ?? 0) + 1,
     });
     await ctx.scheduler.runAt(
@@ -836,7 +916,7 @@ export async function createEntryOrder(
     registrationId: args.registration._id,
     orderId,
   });
-  const order = (await ctx.db.get(orderId))!;
+  const order = (await ctx.db.get("paymentOrders", orderId))!;
   await syncRegistrationPaymentStatus(ctx, order);
   return order;
 }

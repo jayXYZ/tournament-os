@@ -6,7 +6,10 @@ import { UserError, userError } from "./errors";
 import { applyAwardedMatchLoss } from "./matchResults";
 import { setRegistrationState } from "./participation";
 import { requireCurrentPhase, roundNumberInPhase } from "./phases";
-import { registrationDisqualifyEffect } from "./registrations";
+import {
+  registrationDisqualifyEffect,
+  registrationOrganizerLabel,
+} from "./registrations";
 import { dropPlayer } from "./roster";
 import {
   isPairingsVisibleToPlayers,
@@ -56,8 +59,13 @@ async function resolveReview(
   target: Infer<typeof adjudicationTarget>,
 ) {
   const subject =
-    "registrationId" in target ? await ctx.db.get(target.registrationId) : null;
-  const table = "matchId" in target ? await ctx.db.get(target.matchId) : null;
+    "registrationId" in target
+      ? await ctx.db.get("tournamentRegistrations", target.registrationId)
+      : null;
+  const table =
+    "matchId" in target
+      ? await ctx.db.get("tournamentMatches", target.matchId)
+      : null;
   const tournamentId = subject?.tournamentId ?? table?.tournamentId;
   if (!tournamentId)
     throw userError("This pairing or registration is no longer available.");
@@ -105,6 +113,9 @@ async function resolveReview(
         : [];
   if (subject && !registrations.some((r) => r._id === subject._id))
     throw new Error("Invalid pairing");
+  const reporter = registrations.find(
+    (r) => r._id === match?.reportedByRegistrationId,
+  );
   const facts = {
     roundNumber: round?.roundNumber ?? null,
     held: round !== null && !isPairingsVisibleToPlayers(round),
@@ -121,7 +132,7 @@ async function resolveReview(
         throw new Error("Missing participation status");
       return {
         registrationId: registration._id,
-        name: registration.playerName ?? "Unnamed player",
+        name: registrationOrganizerLabel(registration) ?? "Unnamed player",
         status: registration.participationStatus,
         wins: seat?.gameWins ?? 0,
         losses: seat?.gameLosses ?? 0,
@@ -129,9 +140,7 @@ async function resolveReview(
       };
     }),
     kind: match?.currentResultKind ?? null,
-    reporter:
-      registrations.find((r) => r._id === match?.reportedByRegistrationId)
-        ?.playerName ?? null,
+    reporter: reporter ? (registrationOrganizerLabel(reporter) ?? null) : null,
   };
   // A comparison token, never an authorization credential. Explicit null
   // pins the absence of a result just as a revision id pins a correction.

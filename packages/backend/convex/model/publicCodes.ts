@@ -25,14 +25,22 @@ export const PUBLIC_CODE_LENGTH = 6;
 // it, so the check is what keeps those lookups sound.
 export async function mintUniquePublicCode(
   ctx: MutationCtx,
-  table: "tournaments" | "conventions",
+  table: "tournaments" | "conventions" | "eventSeries",
 ): Promise<string> {
   return await mintUniqueCode(PUBLIC_CODE_LENGTH, async (code) => {
-    const taken = await ctx.db
-      .query(table)
-      .withIndex("by_publicCode", (q) => q.eq("publicCode", code))
-      .first();
-    return taken !== null;
+    // /join/<code> takes a tournament's or a series' code.
+    const tables =
+      table === "conventions"
+        ? ([table] as const)
+        : (["tournaments", "eventSeries"] as const);
+    for (const name of tables) {
+      const taken = await ctx.db
+        .query(name)
+        .withIndex("by_publicCode", (q) => q.eq("publicCode", code))
+        .first();
+      if (taken) return true;
+    }
+    return false;
   });
 }
 
@@ -65,7 +73,7 @@ export async function nextPublicCode(
     return first;
   }
 
-  await ctx.db.patch(counter._id, {
+  await ctx.db.patch("appCounters", counter._id, {
     nextValue: counter.nextValue + 1,
     updatedAt: now,
   });

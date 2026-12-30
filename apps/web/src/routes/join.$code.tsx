@@ -26,7 +26,7 @@ declare module '@tanstack/react-router' {
 // The join URL an organizer shares or prints (or a player types from a code
 // read aloud). The code is either the event's public code or, for a private
 // event, its invite code; the server tells them apart and resolves either to
-// the event page. An invite code rides along in the ?invite search param,
+// the event page, or to the page of the series it belongs to. An invite code rides along in the ?invite search param,
 // where it opens the private event and is passed on to registration. The
 // resolution waits on the viewer auth gate as the native screen does
 // (useJoinCode): a private event's own players resolve its public code only
@@ -42,6 +42,17 @@ function RouteComponent() {
   const { user, loading } = useAppAuth()
   const resolution = useJoinCode(code, { user, loading })
 
+  if (resolution.state === 'series') {
+    return (
+      <Navigate
+        to="/series/$code"
+        params={{ code: resolution.seriesCode }}
+        search={{ invite: resolution.inviteCode }}
+        state={{ joinCode: resolution.inviteCode ?? resolution.seriesCode }}
+        replace
+      />
+    )
+  }
   if (resolution.state === 'resolved') {
     return (
       <Navigate

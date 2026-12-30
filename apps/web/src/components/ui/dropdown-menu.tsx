@@ -1,9 +1,9 @@
 'use client'
 
-import * as React from 'react'
 import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui'
 
 import { CheckIcon, ChevronRightIcon } from 'lucide-react'
+import type * as React from 'react'
 import { useSafeAreaPadding } from '@/components/shared/safe-area'
 import { cn } from '@/lib/utils'
 
@@ -82,7 +82,7 @@ function DropdownMenuItem({
       data-inset={inset}
       data-variant={variant}
       className={cn(
-        "group/dropdown-menu-item relative flex min-h-8 py-1.5 cursor-default items-center gap-2 rounded-(--radius-2) px-3 text-sm outline-hidden select-none focus:bg-accent-brand focus:text-accent-brand-foreground not-data-[variant=destructive]:focus:**:text-accent-brand-foreground group-has-data-[slot=dropdown-menu-checkbox-item]/menu:pl-6 group-has-data-[slot=dropdown-menu-radio-item]/menu:pl-6 data-inset:pl-6 data-[variant=destructive]:text-red-a11 data-[variant=destructive]:focus:bg-red-9 data-[variant=destructive]:focus:text-white data-[variant=destructive]:focus:**:text-white data-disabled:pointer-events-none data-disabled:text-gray-a8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "group/dropdown-menu-item relative flex min-h-8 py-1.5 cursor-default items-center gap-2 rounded-(--radius-2) px-3 text-sm outline-hidden select-none focus:bg-accent-brand focus:text-accent-brand-foreground not-data-[variant=destructive]:focus:**:text-accent-brand-foreground group-has-data-[slot=dropdown-menu-checkbox-item]/menu:pl-6 group-has-data-[slot=dropdown-menu-radio-item]/menu:pl-6 data-inset:pl-6 data-[variant=destructive]:text-red-a11 data-[variant=destructive]:focus:bg-red-11 data-[variant=destructive]:focus:text-gray-1 data-[variant=destructive]:focus:**:text-gray-1 data-disabled:pointer-events-none data-disabled:text-gray-a8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
@@ -177,7 +177,7 @@ function DropdownMenuLabel({
       data-slot="dropdown-menu-label"
       data-inset={inset}
       className={cn(
-        'min-h-8 px-3 py-1.5 text-sm/5 text-gray-a10 select-none group-has-data-[slot=dropdown-menu-checkbox-item]/menu:pl-6 group-has-data-[slot=dropdown-menu-radio-item]/menu:pl-6 data-inset:pl-6 [[data-slot=dropdown-menu-item]+&]:mt-2',
+        'min-h-8 px-3 py-1.5 text-sm/5 text-gray-a11 select-none group-has-data-[slot=dropdown-menu-checkbox-item]/menu:pl-6 group-has-data-[slot=dropdown-menu-radio-item]/menu:pl-6 data-inset:pl-6 [[data-slot=dropdown-menu-item]+&]:mt-2',
         className,
       )}
       {...props}

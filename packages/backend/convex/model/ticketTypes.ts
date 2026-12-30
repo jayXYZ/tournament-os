@@ -5,16 +5,13 @@ import { requireValidEntryFee } from "./payments";
 import { cleanName } from "./tournaments";
 
 // Ticket types (ADR 0004): the purchasable passes a convention sells. A
-// type composes price, per-type capacity, an admission window, and comped
-// child events — all the pass shapes ("day pass", "weekend pass", "VIP")
+// type composes price, per-type capacity and an admission window — all the
+// pass shapes ("day pass", "weekend pass", "VIP")
 // are rows here, and this module owns their rules: the sale window with its
 // admission-end default, the per-type price freeze, and the delete guard.
 
 // Bounds every per-convention ticket-type read; the create verb enforces it.
 export const MAX_TICKET_TYPES_PER_CONVENTION = 64;
-
-// Bounds the comped-events array well under Convex's array cap.
-export const MAX_INCLUDED_TOURNAMENTS_PER_TICKET_TYPE = 100;
 
 export const DEFAULT_TICKET_TYPE_NAME = "General admission";
 
@@ -34,7 +31,7 @@ export async function requireTicketType(
   ctx: QueryCtx,
   ticketTypeId: Id<"conventionTicketTypes">,
 ) {
-  const ticketType = await ctx.db.get(ticketTypeId);
+  const ticketType = await ctx.db.get("conventionTicketTypes", ticketTypeId);
   if (!ticketType) {
     throw new Error("Ticket type not found");
   }
@@ -145,9 +142,9 @@ export async function syncTicketWindow(
   conventionId: Id<"conventions">,
   ticketTypeId: Id<"conventionTicketTypes">,
 ) {
-  const convention = await ctx.db.get(conventionId);
+  const convention = await ctx.db.get("conventions", conventionId);
   if (!convention) throw new Error("Convention not found");
-  const ticket = await ctx.db.get(ticketTypeId);
+  const ticket = await ctx.db.get("conventionTicketTypes", ticketTypeId);
   const availableTicketWindows = convention.availableTicketWindows.filter(
     (window) => window.ticketTypeId !== ticketTypeId,
   );
@@ -159,7 +156,7 @@ export async function syncTicketWindow(
       saleEndDate: ticket.saleEndDate ?? ticket.admissionEndDate,
     });
   }
-  await ctx.db.patch(conventionId, { availableTicketWindows });
+  await ctx.db.patch("conventions", conventionId, { availableTicketWindows });
 }
 
 export async function adjustTicketTypeConfirmedCount(
@@ -172,7 +169,10 @@ export async function adjustTicketTypeConfirmedCount(
     return;
   }
   const confirmedCount = Math.max(0, ticketType.confirmedCount + delta);
-  await ctx.db.patch(ticketType._id, { confirmedCount, updatedAt: now });
+  await ctx.db.patch("conventionTicketTypes", ticketType._id, {
+    confirmedCount,
+    updatedAt: now,
+  });
   if (
     hasTicketTypeCapacity(ticketType) !==
     hasTicketTypeCapacity({ capacity: ticketType.capacity, confirmedCount })
@@ -308,32 +308,6 @@ export function validTicketTypeInputs(
   return { ...inputs, name, capacity };
 }
 
-// The comped-events list, each id verified to be a child of this
-// convention right now. Detaching a child later leaves a stale id behind;
-// badgeCompsChildEvent re-checks membership at registration time, so a
-// stale id is inert rather than a free pass into a foreign event.
-export async function validIncludedTournamentIds(
-  ctx: QueryCtx,
-  convention: Doc<"conventions">,
-  includedTournamentIds: Array<Id<"tournaments">>,
-) {
-  if (includedTournamentIds.length > MAX_INCLUDED_TOURNAMENTS_PER_TICKET_TYPE) {
-    throw userError(
-      `A ticket type can include at most ${MAX_INCLUDED_TOURNAMENTS_PER_TICKET_TYPE} events`,
-    );
-  }
-  const unique = [...new Set(includedTournamentIds)];
-  const tournaments = await Promise.all(
-    unique.map((tournamentId) => ctx.db.get(tournamentId)),
-  );
-  for (const tournament of tournaments) {
-    if (!tournament || tournament.conventionId !== convention._id) {
-      throw userError("Included events must belong to this convention");
-    }
-  }
-  return unique;
-}
-
 // Every convention starts with one free pass so the free-registration flow
 // works out of the box; the organizer renames, prices, or replaces it.
 export async function createDefaultTicketType(
@@ -347,7 +321,6 @@ export async function createDefaultTicketType(
     priceCents: 0,
     sortOrder: 0,
     confirmedCount: 0,
-    includedTournamentIds: [],
     updatedAt: now,
   });
   await syncTicketWindow(ctx, conventionId, ticketTypeId);

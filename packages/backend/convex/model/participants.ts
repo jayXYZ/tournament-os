@@ -37,7 +37,7 @@ export async function requireParticipant(
   ctx: QueryCtx,
   participantId: Id<"participants">,
 ) {
-  const participant = await ctx.db.get(participantId);
+  const participant = await ctx.db.get("participants", participantId);
   if (!participant) {
     throw new Error("Participant not found");
   }
@@ -78,7 +78,7 @@ export async function ensureParticipantForUser(
 // a guest enrolled by email carries only the contact email (the claim key —
 // normalized so sign-in matching is exact), and the names organizers later
 // give it live on its registrations, one per event (schema
-// tournamentRegistrations.organizerNamed).
+// tournamentRegistrations.playerName).
 export async function createGuestParticipant(
   ctx: MutationCtx,
   args: { displayName?: string; contactEmail?: string },
@@ -102,7 +102,7 @@ export async function isGuestParticipant(
   ctx: QueryCtx,
   participantId: Id<"participants">,
 ): Promise<boolean> {
-  const participant = await ctx.db.get(participantId);
+  const participant = await ctx.db.get("participants", participantId);
   return participant === null || participant.userId === undefined;
 }
 
@@ -139,8 +139,8 @@ export async function guestParticipantForEmail(
 // the email, which player-facing surfaces must not leak); guests show the
 // display name they were added with (set only for a guest added by name)
 // and have no avatar. Registration-level surfaces should prefer
-// publicIdentityForRegistration, which honors the event's own name for the
-// entry.
+// publicIdentityForRegistration, which honors the event's own name for a
+// guest's entry.
 export async function participantPublicIdentity(
   ctx: QueryCtx,
   participant: Doc<"participants">,
@@ -148,34 +148,33 @@ export async function participantPublicIdentity(
   if (participant.userId === undefined) {
     return { name: participant.displayName ?? null, avatarUrl: null };
   }
-  const user = await ctx.db.get(participant.userId);
+  const user = await ctx.db.get("users", participant.userId);
   return { name: user?.name ?? null, avatarUrl: user?.avatarUrl ?? null };
 }
 
 // A registration's public identity, resolved for the surfaces that show an
 // opponent to other players (the Player View's match card, the profile match
-// log). An entry an organizer named for this event (organizerNamed) shows
-// that name and no avatar, whoever holds it: the name is the event's label
-// for the entrant, and a linked account's profile is not disclosed in its
-// place just because the Claim found one. Any other guest entry shows its
-// own registration's name — never another event's name for the same guest,
-// and never an email (the playerName stamp is player-safe by construction)
-// — so an entry still awaiting player details shows nothing. An account's
-// entry reads through to the account (its name and avatar), never the
-// denormalized stamp. Null fields when the registration or participant is
-// gone.
+// log). A guest's entry shows its own registration's name — never another
+// event's name for the same guest, and never an email (the playerName stamp
+// is player-safe by construction) — so an entry still awaiting player
+// details shows nothing. An account's entry reads through to the account
+// (its name and avatar), never the denormalized stamp. Null fields when the
+// registration or participant is gone.
 export async function publicIdentityForRegistration(
   ctx: QueryCtx,
   registrationId: Id<"tournamentRegistrations">,
 ): Promise<{ name: string | null; avatarUrl: string | null }> {
-  const registration = await ctx.db.get(registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    registrationId,
+  );
   const participant = registration
-    ? await ctx.db.get(registration.participantId)
+    ? await ctx.db.get("participants", registration.participantId)
     : null;
   if (!registration || !participant) {
     return { name: null, avatarUrl: null };
   }
-  if (registration.organizerNamed || participant.userId === undefined) {
+  if (participant.userId === undefined) {
     return { name: registration.playerName ?? null, avatarUrl: null };
   }
   return await participantPublicIdentity(ctx, participant);
@@ -195,7 +194,8 @@ export async function publicIdentityForRegistration(
 // (startGuestClaimWalk). Each moved entry is stamped from the account
 // (claimedRegistrationStamp), which is how an entry enrolled by email gains
 // its name: the player authenticated after the enrollment with a usable
-// name, and the entry stops awaiting player details.
+// name, and the entry stops awaiting player details. A name staff typed for
+// the entry stood in only until now.
 export async function claimGuestParticipants(
   ctx: MutationCtx,
   args: { userId: Id<"users">; email?: string; now: number },
@@ -231,7 +231,7 @@ export async function claimGuestParticipants(
         now: args.now,
       });
     }
-    await ctx.db.delete(guest._id);
+    await ctx.db.delete("participants", guest._id);
   }
 }
 
@@ -294,7 +294,7 @@ export async function claimGuestEntryInTournament(
     now: args.now,
   });
   if ((await guestRegistrationsQuery(ctx, guest._id).first()) === null) {
-    await ctx.db.delete(guest._id);
+    await ctx.db.delete("participants", guest._id);
   }
   return await requireRegistrationRow(ctx, registration._id);
 }
@@ -351,7 +351,10 @@ async function requireRegistrationRow(
   ctx: QueryCtx,
   registrationId: Id<"tournamentRegistrations">,
 ): Promise<Doc<"tournamentRegistrations">> {
-  const registration = await ctx.db.get(registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    registrationId,
+  );
   if (!registration) {
     throw new Error("Registration not found");
   }
@@ -366,20 +369,17 @@ async function claimedRegistrationStamp(
   claimer: Doc<"participants">,
 ): Promise<RegistrationNameStamp> {
   const user =
-    claimer.userId === undefined ? null : await ctx.db.get(claimer.userId);
+    claimer.userId === undefined
+      ? null
+      : await ctx.db.get("users", claimer.userId);
   return registrationNameStamp(user ?? {});
 }
 
 // Hands one registration to the claiming participant and stamps it from the
-// account — unless an organizer named the entry for its event
-// (organizerNamed) and the entry is still live: that name is the event's
-// label for the entrant and stays, whoever holds the entry now. A cancelled
-// or rejected entry's organizer name does not survive the hand-over:
-// organizers name guests, not account holders (CONTEXT.md "Claim"), so an
-// account's ended entry carries the account's own name, as it would had the
-// account held it when it ended (model/roster.ts cancelEntry, rejectEntry),
-// and re-admitting it never revives the label. Entry status, seat, history, and
-// the fee exemption (entryFeeExempt) ride along untouched.
+// account, whatever its entry status: a name staff typed for it ("Continue
+// as guest", a CSV row, a late entry) stood in only while a guest held it
+// (CONTEXT.md "Claim"). Entry status, seat, history, and the fee exemption
+// (entryFeeExempt) ride along untouched.
 async function moveRegistrationToClaimer(
   ctx: MutationCtx,
   args: {
@@ -390,7 +390,7 @@ async function moveRegistrationToClaimer(
   },
 ): Promise<void> {
   const { registration, claimer, stamp, now } = args;
-  await ctx.db.patch(registration._id, {
+  await ctx.db.patch("tournamentRegistrations", registration._id, {
     participantId: claimer._id,
     claimedGuestSeat:
       registration.entryStatus === "confirmed" ? true : undefined,
@@ -403,17 +403,31 @@ async function moveRegistrationToClaimer(
       q.eq("registrationId", registration._id),
     )
     .unique();
-  if (subject) await ctx.db.patch(subject._id, { participantId: claimer._id });
-  if (!registration.organizerNamed) {
-    await restampRegistrationRow(ctx, registration, stamp, now);
-  } else if (
-    registration.entryStatus === "cancelled" ||
-    registration.entryStatus === "rejected"
-  ) {
-    await restampRegistrationRow(ctx, registration, stamp, now, {
-      organizerNamed: undefined,
+  if (subject)
+    await ctx.db.patch("conductSubjects", subject._id, {
+      participantId: claimer._id,
     });
-  }
+  await restampRegistrationRow(ctx, registration, stamp, now);
+}
+
+// Brings a cancelled or rejected entry's stamps up to its account before
+// staff put it back in play: a rename stops at a bound that leaves those for
+// last (syncRegistrationNameStamps). A guest's entry is left alone.
+export async function refreshAccountNames(
+  ctx: MutationCtx,
+  registration: Doc<"tournamentRegistrations">,
+  now: number,
+): Promise<Doc<"tournamentRegistrations">> {
+  const holder = await ctx.db.get("participants", registration.participantId);
+  const user = holder?.userId && (await ctx.db.get("users", holder.userId));
+  if (!user) return registration;
+  await restampRegistrationRow(
+    ctx,
+    registration,
+    registrationNameStamp(user),
+    now,
+  );
+  return await requireRegistrationRow(ctx, registration._id);
 }
 
 // Every registration a participant holds, whatever its status — the claim
@@ -528,7 +542,7 @@ async function scheduleGuestClaimWalkStep(
   step: GuestClaimWalkStep,
   now: number,
 ): Promise<void> {
-  await ctx.db.patch(step.guestId, { claimWalkAt: now });
+  await ctx.db.patch("participants", step.guestId, { claimWalkAt: now });
   await ctx.scheduler.runAfter(0, internal.users.continueGuestClaimWalk, step);
 }
 
@@ -557,8 +571,8 @@ export async function continueGuestClaimWalk(
   ctx: MutationCtx,
   step: GuestClaimWalkStep,
 ): Promise<void> {
-  const guest = await ctx.db.get(step.guestId);
-  const claimer = await ctx.db.get(step.claimerId);
+  const guest = await ctx.db.get("participants", step.guestId);
+  const claimer = await ctx.db.get("participants", step.claimerId);
   if (
     !guest ||
     guest.userId !== undefined ||
@@ -569,7 +583,7 @@ export async function continueGuestClaimWalk(
     return;
   }
   const now = Date.now();
-  const claimerUser = await ctx.db.get(claimer.userId);
+  const claimerUser = await ctx.db.get("users", claimer.userId);
   if (!claimerUser || claimerUser.email !== guest.contactEmail) {
     const holder = await participantHoldingEmail(ctx, guest.contactEmail);
     if (holder && holder._id !== claimer._id) {
@@ -584,7 +598,10 @@ export async function continueGuestClaimWalk(
         now,
       );
     } else {
-      await ctx.db.patch(guest._id, { claimWalkAt: undefined, updatedAt: now });
+      await ctx.db.patch("participants", guest._id, {
+        claimWalkAt: undefined,
+        updatedAt: now,
+      });
     }
     return;
   }
@@ -624,9 +641,12 @@ export async function continueGuestClaimWalk(
   }
   const remaining = await guestRegistrationsQuery(ctx, guest._id).first();
   if (remaining === null) {
-    await ctx.db.delete(guest._id);
+    await ctx.db.delete("participants", guest._id);
   } else {
     // Done walking: the next sign-in may take up what is left at once.
-    await ctx.db.patch(guest._id, { claimWalkAt: undefined, updatedAt: now });
+    await ctx.db.patch("participants", guest._id, {
+      claimWalkAt: undefined,
+      updatedAt: now,
+    });
   }
 }

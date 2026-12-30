@@ -16,6 +16,7 @@ import { createConvexTest } from "./specHelpers.runtime";
 // organizer reads may expose operational fields, including nested fields
 // and optional properties absent from fixtures.
 const managedReads = new Set([
+  "./series.ts:forTournament",
   "./tournaments/registrationFields.ts:mine",
   "./tournaments/registrationFields.ts:shared",
   "./venues.ts:list",
@@ -25,7 +26,6 @@ const managedReads = new Set([
   "./conventions/lifecycle.ts:getManagedConvention",
   "./conventions/registrations.ts:listBadgePage",
   "./conventions/registrations.ts:searchBadges",
-  "./conventions/ticketTypes.ts:listTicketTypesForOrganizer",
   "./organizations.ts:getById",
   "./organizations.ts:listInvitations",
   "./organizations.ts:listMembers",
@@ -73,14 +73,13 @@ const privateFields = new Set([
   "csvEmailKey",
   "claimedGuestSeat",
   "organizerLabel",
-  "organizerNamed",
+  "organizerSettledFeeCents",
   "seed",
   "tiebreakRandom",
   "participationCounts",
   "createdBy",
   "participantId",
   "userId",
-  "includedTournamentIds",
 ]);
 
 // Inspect registered exports so that factories, aliases and nested modules
@@ -201,8 +200,11 @@ test("public and participant views keep organizer fields and new columns private
   const player = t.withIdentity(playerIdentity(1));
   const organizer = t.withIdentity(organizerIdentity);
   const stored = await t.run(async (ctx) => ({
-    tournament: (await ctx.db.get(tournamentId))!,
-    registration: (await ctx.db.get(registrationIds[0]))!,
+    tournament: (await ctx.db.get("tournaments", tournamentId))!,
+    registration: (await ctx.db.get(
+      "tournamentRegistrations",
+      registrationIds[0],
+    ))!,
   }));
   const { publicCode } = stored.tournament;
   const managed = await organizer.query(
@@ -289,7 +291,9 @@ test("the runtime contract rejects an accidental document return", async () => {
     name: "Leaky projection",
     playerCount: 1,
   });
-  const tournament = await t.run((ctx) => ctx.db.get(tournamentId));
+  const tournament = await t.run((ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  );
   // Structurally valid in TypeScript, but contains private fields such as seed.
   const view = vi
     .spyOn(views, "publicTournamentView")
@@ -344,7 +348,7 @@ test("public profiles redact an email used as a guest name just like public matc
   });
   const player = t.withIdentity(playerIdentity(1));
   const me = await player.query(api.users.me, {});
-  const event = await t.run((ctx) => ctx.db.get(tournamentId));
+  const event = await t.run((ctx) => ctx.db.get("tournaments", tournamentId));
   const matches = await t.query(
     api.tournaments.publicResults.getPublicMatches,
     { publicCode: event!.publicCode },

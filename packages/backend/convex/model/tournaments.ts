@@ -21,7 +21,9 @@ import {
   writePhases,
 } from "./phases";
 import { inviteCodeGrantsAccess } from "./invites";
+import { onDemandStart } from "./onDemand";
 import { mintUniquePublicCode, parsePublicCode } from "./publicCodes";
+import { createSeries } from "./series";
 import { MAX_TOURNAMENT_PLAYERS, registrationForUser } from "./registrations";
 
 export type TournamentAccess = {
@@ -58,7 +60,7 @@ export async function requireTournament(
   ctx: QueryCtx,
   tournamentId: Id<"tournaments">,
 ) {
-  const tournament = await ctx.db.get(tournamentId);
+  const tournament = await ctx.db.get("tournaments", tournamentId);
   if (!tournament) {
     throw new Error("Tournament not found");
   }
@@ -69,7 +71,7 @@ export async function requireRound(
   ctx: QueryCtx,
   roundId: Id<"tournamentRounds">,
 ) {
-  const round = await ctx.db.get(roundId);
+  const round = await ctx.db.get("tournamentRounds", roundId);
   if (!round) {
     throw new Error("Round not found");
   }
@@ -198,10 +200,10 @@ export async function setTableEmpty(
 // Only byes can outlive their round. Rewind deletes every other match
 // in the same transaction. Extend this guard if more deletes are deferred.
 async function liveMatch(ctx: QueryCtx, matchId: Id<"tournamentMatches">) {
-  const match = await ctx.db.get(matchId);
+  const match = await ctx.db.get("tournamentMatches", matchId);
   if (
     match?.currentResultKind === "bye" &&
-    !(await ctx.db.get(match.tournamentRoundId))
+    !(await ctx.db.get("tournamentRounds", match.tournamentRoundId))
   )
     return null;
   return match;
@@ -285,7 +287,10 @@ export async function tableRegistrations(
   }
   return Promise.all(
     players.map(async (p) => {
-      const registration = await ctx.db.get(p.playerId);
+      const registration = await ctx.db.get(
+        "tournamentRegistrations",
+        p.playerId,
+      );
       if (
         !registration ||
         registration.tournamentId !== match.tournamentId ||
@@ -335,7 +340,9 @@ async function candidateSeats(
 ) {
   const rows = await ctx.db
     .query("tournamentMatchPlayers")
-    .withIndex("by_playerId", (q) => q.eq("playerId", playerId))
+    .withIndex("by_playerId_and_tournamentRoundId", (q) =>
+      q.eq("playerId", playerId),
+    )
     .take(MAX_MATCHES_PER_PLAYER + 1);
   if (rows.length <= MAX_MATCHES_PER_PLAYER) return rows;
   const live: typeof rows = [];
@@ -444,7 +451,9 @@ export function tournamentSummary(tournament: Doc<"tournaments">) {
     publicCode: tournament.publicCode,
     format: tournament.format,
     lifecycle: tournament.lifecycle,
+    draftStarted: tournament.draftStarted,
     startDate: tournament.startDate,
+    onDemand: tournament.onDemand,
     timeZone: tournament.timeZone,
     venue: tournament.venue,
     playerCapacity: tournament.playerCapacity,
@@ -469,7 +478,11 @@ export async function createTournament(
   args: VenueSelection & {
     organizationId: Id<"organizations">;
     name: string;
+    // On demand, any instant within the event's day.
     startDate: number;
+    onDemand?: boolean;
+    // On demand, open another session whenever this one fills or starts.
+    repeats?: boolean;
     playerCapacity: number;
     format: TournamentFormat;
     isTestEvent: boolean;
@@ -482,20 +495,34 @@ export async function createTournament(
 ) {
   const { user } = await requireActiveMembership(ctx, args.organizationId);
   const now = Date.now();
+  // First, so the event's code is checked against its series' code too.
+  const seriesId = args.onDemand
+    ? await createSeries(ctx, {
+        organizationId: args.organizationId,
+        createdBy: user._id,
+        repeats: args.repeats ?? false,
+      })
+    : undefined;
   const publicCode = await mintUniquePublicCode(ctx, "tournaments");
+  const venue = await venuePatch(ctx, args.organizationId, args);
+  const startDate = validStartDate(args.startDate);
   const tournamentId = await ctx.db.insert("tournaments", {
     name: cleanListingName(args.name, "Tournament name"),
     publicCode,
-    ...(await venuePatch(ctx, args.organizationId, args)),
+    ...venue,
     organizationId: args.organizationId,
     createdBy: user._id,
     visibility: args.visibility ?? "public",
     lifecycle: "setup",
-    startDate: validStartDate(args.startDate),
+    ...(args.onDemand
+      ? { ...onDemandStart(startDate, venue.timeZone), seriesId }
+      : { startDate }),
     playerCapacity: validCapacity(args.playerCapacity),
     format: args.format,
     isTestEvent: args.isTestEvent,
-    autoPublishPairings: false,
+    // Nobody may be at the desk when an on-demand field fills, so its
+    // pairings go straight to players unless the organizer turns this off.
+    autoPublishPairings: args.onDemand ?? false,
     decklistRequired: args.decklistRequired,
     enforceDecklistLegality: args.enforceDecklistLegality ?? true,
     registrationRequiresApproval: false,

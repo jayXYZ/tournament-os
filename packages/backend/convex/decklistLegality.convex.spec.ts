@@ -304,7 +304,11 @@ test.each(["staff", "admin"] as const)(
         previous: { enforced: true, format: "standard" },
       },
     });
-    await t.run((ctx) => ctx.db.patch(membership, { status: "inactive" }));
+    await t.run((ctx) =>
+      ctx.db.patch("organizationMemberships", membership, {
+        status: "inactive",
+      }),
+    );
     await expect(
       other.query(lists.listDecklistsForReview, queueArgs),
     ).rejects.toThrow("Unauthorized");
@@ -377,6 +381,28 @@ test("reuse lists only the caller's other confirmed submissions and checks both 
       timeZone: expect.any(String),
     },
   ]);
+  // An on-demand event cancelled before it filled has a day but no start.
+  const onDemand = { opensAt: now - 1000, closesAt: now + 1000 };
+  const source = (await t.run((ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  ))!;
+  const setSource = (fields: Partial<typeof source>) =>
+    rawSeed(t, "the source ended without starting", (ctx) =>
+      ctx.db.patch("tournaments", tournamentId, fields),
+    );
+  await setSource({
+    lifecycle: "cancelled",
+    onDemand,
+    startDate: onDemand.closesAt,
+  });
+  expect(
+    (await player.query(lists.listMyPreviousDecklists, args)).page,
+  ).toMatchObject([{ onDemandDay: onDemand }]);
+  await setSource({
+    lifecycle: source.lifecycle,
+    onDemand: undefined,
+    startDate: source.startDate,
+  });
   expect(await player.query(lists.getMyPreviousDecklist, read)).toEqual({
     deckName: "Private",
     ...legal,
@@ -424,7 +450,9 @@ test("a closed private event supplies only current corrected cards and destinati
     t,
     "Close play without simulating rounds, keeping the corrected submission on file",
     async (ctx) => {
-      await ctx.db.patch(source.tournamentId, { lifecycle: "completed" });
+      await ctx.db.patch("tournaments", source.tournamentId, {
+        lifecycle: "completed",
+      });
     },
   );
   const now = Date.now();

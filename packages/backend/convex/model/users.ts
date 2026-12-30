@@ -9,6 +9,13 @@ import {
   syncRegistrationNameStamps,
 } from "./registrations";
 import { normalizeEmail, presentText } from "../validators";
+import {
+  type PlayerNames,
+  type PlayerNamesDraft,
+  listedName,
+  parsePlayerNames,
+  usernameKey,
+} from "@paper-pairings/shared/player-name";
 
 export const USER_PUBLIC_CODE_COUNTER_KEY = "userPublicCode";
 // Player codes are purely cosmetic and namespaced by their own route/table, so
@@ -30,6 +37,8 @@ export type UserIdentityFields = {
   emailVerified?: boolean;
   name?: string;
   avatarUrl?: string;
+  // Set only while the player is saving them (savePlayerNames).
+  playerNames?: PlayerNames;
 };
 
 // Guest Claim accepts a missing verification flag but never an explicit
@@ -97,7 +106,10 @@ async function releaseEmailFromOtherUsers(
     if (holder._id === args.userId) {
       continue;
     }
-    await ctx.db.patch(holder._id, { email: undefined, updatedAt: args.now });
+    await ctx.db.patch("users", holder._id, {
+      email: undefined,
+      updatedAt: args.now,
+    });
   }
 }
 
@@ -114,10 +126,10 @@ export async function userByTokenIdentifier(
 }
 
 // The refusal a first sign-in gets when the identity carries no usable name.
-// Written for the user: the provider's own sign-up asks for a name, so this
-// is reached only by an account that slipped through without one.
+// Written for the user: the apps open account setup for such an account
+// (needsPlayerNames), and saving names there files it.
 export const ACCOUNT_NAME_REQUIRED =
-  "Your account has no name. Add a name to your profile, then sign in again.";
+  "Your account has no name. Choose your player name to continue.";
 
 export async function upsertUser(
   ctx: MutationCtx,
@@ -130,12 +142,16 @@ export async function upsertUser(
   // by_email lookups need the one canonical spelling.
   const email = claimEmail(identity);
   const existing = await userByTokenIdentifier(ctx, identity.tokenIdentifier);
-  // An account always has a name (schema users.name). A sign-in carrying
+  // An account always has a name (schema users.name). Names the player chose
+  // here win over the provider's from then on. Before that, a sign-in carrying
   // one stores it; a sign-in without one keeps the stored name, so a
   // provider that stops supplying the claim never strips a player's name
   // off their rosters and standings; and a first sign-in without one is
   // refused rather than filed nameless.
-  const name = presentText(identity.name) ?? existing?.name;
+  const playerNames = identity.playerNames ?? existing?.playerNames;
+  const name = playerNames
+    ? listedName(playerNames)
+    : (presentText(identity.name) ?? existing?.name);
   if (name === undefined) {
     throw userError(ACCOUNT_NAME_REQUIRED);
   }
@@ -144,17 +160,22 @@ export async function upsertUser(
     name,
     avatarUrl: identity.avatarUrl,
     updatedAt: now,
+    ...(identity.playerNames && {
+      playerNames: identity.playerNames,
+      usernameKey: usernameKey(identity.playerNames.username),
+    }),
   };
 
   let userId: Id<"users">;
   if (existing) {
     userId = existing._id;
     if (
+      identity.playerNames ||
       existing.email !== email ||
       existing.name !== name ||
       existing.avatarUrl !== identity.avatarUrl
     ) {
-      await ctx.db.patch(userId, patch);
+      await ctx.db.patch("users", userId, patch);
     }
   } else {
     userId = await ctx.db.insert("users", {
@@ -171,16 +192,15 @@ export async function upsertUser(
   if (email !== undefined) {
     await releaseEmailFromOtherUsers(ctx, { userId, email, now });
   }
-  // This patch is the only writer of users.name, so it is where the name
-  // stamps denormalized onto the account's registrations, badges, and
-  // standings rows are kept true (see registrationNameStamp): a renamed
-  // account reaches every roster and the player standings on its next
-  // sign-in.
-  if (existing && existing.name !== name) {
+  // Keep the name stamps denormalized onto the account's registrations,
+  // badges, and standings rows true (see registrationNameStamp): an account
+  // renamed at the provider reaches every roster and the player standings on
+  // its next sign-in, and a chosen name reaches them as it is saved.
+  if (existing && (identity.playerNames || existing.name !== name)) {
     await syncRegistrationNameStamps(
       ctx,
       userId,
-      registrationNameStamp({ name }),
+      registrationNameStamp({ name, playerNames }),
       now,
     );
   }
@@ -201,8 +221,11 @@ export async function upsertUser(
   return userId;
 }
 
+// `playerNames` are the names account setup is saving. They stand in for the
+// provider's, so filing the account and its Claim never use the provider's.
 export async function ensureCurrentUser(
   ctx: MutationCtx,
+  playerNames?: PlayerNames,
 ): Promise<Doc<"users">> {
   const identity = await requireIdentity(ctx);
   const userId = await upsertUser(ctx, {
@@ -211,12 +234,54 @@ export async function ensureCurrentUser(
     email: identity.email,
     name: identity.name,
     avatarUrl: identity.pictureUrl,
+    playerNames,
   });
-  const user = await ctx.db.get(userId);
+  const user = await ctx.db.get("users", userId);
   if (!user) {
     throw new Error("User not found");
   }
   return user;
+}
+
+// Whether the viewer still has account setup to do: they are signed in and
+// have not chosen their names, whether or not an account is filed yet. The
+// apps hold the sign-in (upsertMe) back until this is false, so a real name
+// from the provider never reaches a roster or profile before the player has
+// chosen how to be listed.
+export async function needsPlayerNames(ctx: QueryCtx): Promise<boolean> {
+  const identity = await ctx.auth.getUserIdentity();
+  if (!identity) return false;
+  const user = await userByTokenIdentifier(ctx, identity.tokenIdentifier);
+  return user?.playerNames === undefined;
+}
+
+export const USERNAME_TAKEN = "That username is taken. Choose another.";
+
+// Account setup and later edits (CONTEXT.md "Player Name"). The username
+// read and the write share this transaction, so two players racing for one
+// username cannot both get it. The re-stamp carries the new name onto the
+// account's entries and current standings. Pairings already made keep theirs.
+export async function savePlayerNames(
+  ctx: MutationCtx,
+  draft: PlayerNamesDraft,
+): Promise<Id<"users">> {
+  const parsed = parsePlayerNames(draft);
+  if ("errors" in parsed) {
+    throw userError(
+      Object.values(parsed.errors)[0] ?? "Check your names and try again.",
+    );
+  }
+  const { tokenIdentifier } = await requireIdentity(ctx);
+  const holder = await ctx.db
+    .query("users")
+    .withIndex("by_usernameKey", (q) =>
+      q.eq("usernameKey", usernameKey(parsed.names.username)),
+    )
+    .unique();
+  if (holder && holder.tokenIdentifier !== tokenIdentifier)
+    throw userError(USERNAME_TAKEN);
+  const user = await ensureCurrentUser(ctx, parsed.names);
+  return user._id;
 }
 
 // Invitations are keyed by email. When a user signs in (or refreshes their
@@ -258,7 +323,7 @@ async function acceptPendingInvitations(
   for (const invitation of pending) {
     const existing = await ctx.db
       .query("organizationMemberships")
-      .withIndex("by_organizationId_and_userId", (q) =>
+      .withIndex("by_organizationId_and_userId_and_status", (q) =>
         q
           .eq("organizationId", invitation.organizationId)
           .eq("userId", args.userId),
@@ -267,13 +332,16 @@ async function acceptPendingInvitations(
 
     // An archived workspace preserves existing access to private history.
     // Do not give a new invitee that access while managers cannot revoke it.
-    const organization = await ctx.db.get(invitation.organizationId);
+    const organization = await ctx.db.get(
+      "organizations",
+      invitation.organizationId,
+    );
     if (
       organization?.status !== "active" ||
       invitation.invitationEpoch !== organization.invitationEpoch ||
       existing?.status === "active"
     ) {
-      await ctx.db.patch(invitation._id, {
+      await ctx.db.patch("organizationInvitations", invitation._id, {
         status: "expired",
         updatedAt: args.now,
       });
@@ -281,7 +349,7 @@ async function acceptPendingInvitations(
     }
 
     if (existing) {
-      await ctx.db.patch(existing._id, {
+      await ctx.db.patch("organizationMemberships", existing._id, {
         role: invitation.role,
         status: "active",
         email,
@@ -298,7 +366,7 @@ async function acceptPendingInvitations(
       });
     }
 
-    await ctx.db.patch(invitation._id, {
+    await ctx.db.patch("organizationInvitations", invitation._id, {
       status: "accepted",
       updatedAt: args.now,
     });

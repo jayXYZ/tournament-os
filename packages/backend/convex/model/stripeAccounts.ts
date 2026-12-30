@@ -59,7 +59,7 @@ export async function applyStripeAccountStatus(
     };
   }
   const payoutsReady = args.transfersCapabilityStatus === "active";
-  await ctx.db.patch(account._id, {
+  await ctx.db.patch("organizationStripeAccounts", account._id, {
     transfersCapabilityStatus: args.transfersCapabilityStatus,
     payoutsReady,
     lastSyncedAt: args.observedAt,
@@ -102,8 +102,8 @@ export async function requireEventPaymentsPermission(
 ) {
   const event =
     owner.kind === "convention"
-      ? await ctx.db.get(owner.conventionId)
-      : await ctx.db.get(owner.tournamentId);
+      ? await ctx.db.get("conventions", owner.conventionId)
+      : await ctx.db.get("tournaments", owner.tournamentId);
   if (!event) {
     throw new Error("Event not found");
   }

@@ -493,9 +493,13 @@ test("an ambiguous cached email hides re-enrollment until the address is resolve
   const other = await t
     .withIdentity(playerIdentity(2))
     .mutation(api.users.upsertMe, {});
-  await t.run((ctx) => ctx.db.patch(other, { email: playerIdentity(1).email }));
+  await t.run((ctx) =>
+    ctx.db.patch("users", other, { email: playerIdentity(1).email }),
+  );
   expect(await action()).toBeUndefined();
-  await t.run((ctx) => ctx.db.patch(other, { email: playerIdentity(2).email }));
+  await t.run((ctx) =>
+    ctx.db.patch("users", other, { email: playerIdentity(2).email }),
+  );
   expect(await action()).toBe(true);
 });
 
@@ -537,7 +541,9 @@ test("an unseen guest rejection still bars self-registration", async () => {
     ...event,
     email: playerIdentity(1).email,
   });
-  const seat = await t.run((ctx) => ctx.db.get(registrationId));
+  const seat = await t.run((ctx) =>
+    ctx.db.get("tournamentRegistrations", registrationId),
+  );
   await owner.mutation(registrations.rejectRegistration, {
     registrationId,
     expectedRevision: seat!.admissionRevision,
@@ -933,7 +939,7 @@ test("every download and close rechecks active membership and workspace status",
     'Row,Display name\r\n1,"Player 1"\r\n',
   );
   await rawSeed(t, "simulate deactivation while the roster is open", (ctx) =>
-    ctx.db.patch(id, { status: "inactive" }),
+    ctx.db.patch("organizationMemberships", id, { status: "inactive" }),
   );
   expect(await player.query(lifecycle.getManagedTournament, code)).toBeNull();
   await expect(
@@ -1170,7 +1176,7 @@ test("copying a closed list keeps scheduling and admission settings only", async
     isTestEvent: false,
     autoPublishPairings: false,
   });
-  const draft = await t.run((ctx) => ctx.db.get(tournamentId));
+  const draft = await t.run((ctx) => ctx.db.get("tournaments", tournamentId));
   for (const key of [
     "conventionId",
     "detailsMarkdown",
@@ -1569,8 +1575,10 @@ test("required CSV answers stay private through Claim, explicit sharing, downloa
     }),
   ).toBe(2);
   const csv = () => owner.mutation(registrations.exportRoster, event);
-  const names = 'Row,Display name\r\n1,"Alias"\r\n2,"Name withheld"\r\n';
-  expect(await csv()).toBe(names);
+  const imported = 'Row,Display name\r\n1,"Alias"\r\n2,"Name withheld"\r\n';
+  expect(await csv()).toBe(imported);
+  // The Claim below replaces the imported name with the account's.
+  const names = imported.replace("Alias", "Player 1");
   expect(
     (await player.query(lifecycle.getPublicTournament, code))?.joinAccess
       .canClaim,
@@ -1661,7 +1669,11 @@ test("required CSV answers stay private through Claim, explicit sharing, downloa
   await expectNoCompetitionOrPayments(t);
   await t.mutation(internal.tournaments.lifecycle.archiveEntries, event);
   expect(
-    (await t.run((ctx) => ctx.db.get(target.registrationId)))?.staffFilingToken,
+    (
+      await t.run((ctx) =>
+        ctx.db.get("tournamentRegistrations", target.registrationId),
+      )
+    )?.staffFilingToken,
   ).toBeUndefined();
   expect(
     await t.run((ctx) => ctx.db.query("registrationAnswers").first()),
@@ -1712,7 +1724,9 @@ test("staff cannot bypass waiting players and a delayed promotion retires ticket
       t.mutation(internal.tournaments.registrations.advanceWaitlist, event);
     for (const ticket of waiting) {
       await advance();
-      const retired = await t.run((ctx) => ctx.db.get(ticket._id));
+      const retired = await t.run((ctx) =>
+        ctx.db.get("tournamentRegistrations", ticket._id),
+      );
       expect(retired?.entryStatus).toBe("cancelled");
       expect(retired?.waitlistTicket).toBeUndefined();
       expect(retired?.admissionRevision).not.toBe(ticket.admissionRevision);
@@ -1724,7 +1738,9 @@ test("staff cannot bypass waiting players and a delayed promotion retires ticket
       ).rejects.toThrow("changed");
     }
     await advance();
-    expect(await t.run((ctx) => ctx.db.get(event.tournamentId))).toMatchObject({
+    expect(
+      await t.run((ctx) => ctx.db.get("tournaments", event.tournamentId)),
+    ).toMatchObject({
       lifecycle: "cancelled",
       closedThrough: 2,
       confirmedRegistrationCount: 1,
@@ -1819,7 +1835,8 @@ test("personal invitations and automatic tickets admit in order and copy only th
     await expect(register(7, expired.reference)).rejects.toThrow("unavailable");
     expect(await entry(7)).toBeNull();
     expect(
-      (await t.run((ctx) => ctx.db.get(expired._id)))?.acceptedAt,
+      (await t.run((ctx) => ctx.db.get("personalInvitations", expired._id)))
+        ?.acceptedAt,
     ).toBeUndefined();
     for (const n of [1, 2, 3, 4]) await register(n, (await send(n)).reference);
     const ticket = await entry(3);
@@ -1878,7 +1895,9 @@ test("personal invitations and automatic tickets admit in order and copy only th
       ...event,
       expectedCount: 2,
     });
-    expect(await t.run((ctx) => ctx.db.get(event.tournamentId))).toMatchObject({
+    expect(
+      await t.run((ctx) => ctx.db.get("tournaments", event.tournamentId)),
+    ).toMatchObject({
       lifecycle: "completed",
       closedThrough: 2,
       confirmedRegistrationCount: 2,
@@ -1887,7 +1906,8 @@ test("personal invitations and automatic tickets admit in order and copy only th
       "unavailable",
     );
     expect(
-      (await t.run((ctx) => ctx.db.get(outstanding._id)))?.acceptedAt,
+      (await t.run((ctx) => ctx.db.get("personalInvitations", outstanding._id)))
+        ?.acceptedAt,
     ).toBeUndefined();
     expect(await entry(6)).toBeNull();
     await t.mutation(internal.tournaments.registrations.advanceWaitlist, event);
@@ -1910,7 +1930,9 @@ test("personal invitations and automatic tickets admit in order and copy only th
       decklistDeadline: null,
       refundDeadline: null,
     });
-    const draft = await t.run((ctx) => ctx.db.get(copy.tournamentId));
+    const draft = await t.run((ctx) =>
+      ctx.db.get("tournaments", copy.tournamentId),
+    );
     expect(draft).toMatchObject({
       ...policies,
       registrationFields: requiredFields,
@@ -1946,4 +1968,24 @@ test("personal invitations and automatic tickets admit in order and copy only th
     vi.unstubAllEnvs();
     vi.useRealTimers();
   }
+});
+
+test("a private roster download lists real names first and withholds enrollment emails", async () => {
+  const { owner, player, event } = await setup();
+  await owner.mutation(lifecycle.publishTournament, event);
+  await player.mutation(api.users.savePlayerNames, {
+    firstName: "Jane",
+    lastName: "Doe",
+    username: "Nightfall",
+    listedAs: "username",
+  });
+  await player.mutation(registrations.registerSelf, event);
+  await owner.mutation(registrations.enrollPlayer, {
+    ...event,
+    email: "private@example.org",
+  });
+  const csv = await owner.mutation(registrations.exportRoster, event);
+  expect(csv).toContain("Jane Doe (Nightfall)");
+  expect(csv).toContain("Name withheld");
+  expect(csv).not.toContain("@");
 });

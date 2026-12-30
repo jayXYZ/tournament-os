@@ -3,6 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { auditPlayerRef, logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
+import { requestOnDemandStart } from "./onDemand";
 import { activeRegistrations, requireRegistration } from "./registrations";
 import type { TournamentAccess } from "./tournaments";
 import type { attendanceDecisionValidator } from "../validators";
@@ -47,7 +48,9 @@ export async function configureCheckIn(
   confirmed: boolean,
 ) {
   if (!canConfigureCheckIn(tournament)) {
-    throw userError("Change check-in before the first meeting or pairing.");
+    throw userError(
+      "Change check-in before the first meeting, draft or pairing.",
+    );
   }
   if (!!tournament.checkInEnabled === enabled) return;
   if (!enabled && !confirmed) {
@@ -58,7 +61,7 @@ export async function configureCheckIn(
       );
     }
   }
-  await ctx.db.patch(tournament._id, {
+  await ctx.db.patch("tournaments", tournament._id, {
     checkInEnabled: enabled,
     updatedAt: Date.now(),
   });
@@ -68,6 +71,7 @@ export async function configureCheckIn(
     actorRole: "organizer",
     event: { type: "check_in_setting_changed", enabled },
   });
+  if (!enabled) await requestOnDemandStart(ctx, tournament);
 }
 
 export async function recordAttendance(
@@ -110,7 +114,7 @@ export async function recordAttendance(
   if (args.expectedRevision !== revision) {
     throw userError("Attendance changed. Review this entry and try again.");
   }
-  await ctx.db.patch(row._id, {
+  await ctx.db.patch("tournamentRegistrations", row._id, {
     attendance: decision ?? undefined,
     attendanceRevision: revision + 1,
     updatedAt: Date.now(),
@@ -126,4 +130,5 @@ export async function recordAttendance(
       decision,
     },
   });
+  if (decision) await requestOnDemandStart(ctx, tournament);
 }

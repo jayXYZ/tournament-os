@@ -1,9 +1,9 @@
 'use client'
 
-import * as React from 'react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 
 import { XIcon } from 'lucide-react'
+import type * as React from 'react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 
@@ -75,7 +75,7 @@ function DialogContent({
           <DialogPrimitive.Close data-slot="dialog-close" asChild>
             <Button
               variant="ghost"
-              className="absolute top-3 right-3 focus-visible:outline-iris-11"
+              className="absolute top-3 right-3"
               size="icon-sm"
             >
               <XIcon />

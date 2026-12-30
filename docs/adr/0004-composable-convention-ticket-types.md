@@ -46,7 +46,9 @@ into the past; hard-deleting a type is allowed only while no order
 references it. Ticket types have no visibility of their own — they are
 public exactly when their convention is (`isConventionPubliclyViewable`),
 so a private or unpublished convention exposes no types, prices, or
-availability through any public read.
+availability through any public read. (Since amended: a published private
+convention shows them to a visitor carrying its live
+[invite link](../convention-invites.md), who may also buy a first badge.)
 
 Money changes stay at the seam, because the order's snapshotted
 `amountBreakdown` already insulates refunds, payouts, and sweeps from
@@ -77,3 +79,58 @@ VIP; the workaround is cancel-refund and rebuy), and per-type refund
 deadlines (`refundDeadline` stays on the convention).
 
 Decided 2026-08-29.
+
+Child events are no longer included in a type. See the
+[amendment](#amendment-no-included-events).
+
+**Amended 2026-12-29.** A convention can require approval for badges
+(`registrationRequiresApproval`, off by default). The sale window then
+governs requesting, approving and opening Checkout, so an approval cannot
+sell a pass whose sale has ended. Neither a request nor an unpaid approval
+reserves capacity; the webhook's seat decision is unchanged. One badge per
+participant still holds, and an approval covers only the ticket type that was
+requested. Badges have a manual waitlist, without the tournaments' automatic
+promotion and timed offers. See the
+[badge approval guide](../convention-badge-approval.md).
+
+## Amendment: Guest badges
+
+Decided 2026-12-29.
+
+An organizer can add a named Guest to a convention on one ticket type, with
+the name-only "Add guest" semantics of
+[ADR 0002](0002-participant-identity-and-guest-claim.md): each submission
+creates a Guest with one confirmed badge, and nothing is matched by name.
+Email enrollment is not offered, because the Claim moves tournament
+registrations only and an email-keyed badge would need its own claim rule.
+
+- **The ticket's rules hold.** The sale window and both capacities apply to
+  the organizer as they do to a buyer. To admit someone on a closed ticket,
+  the organizer reopens its sale. The convention's visibility does not
+  apply.
+- **The fee is recorded, not billed.** A paid type creates no order, since a
+  Guest has no account to pay from. The caller sends the price it showed and
+  a mismatch is refused. The badge and its audit event keep that price as
+  `organizerSettledFeeCents`. The app does not track collection.
+- **The price freeze is unchanged.** It protects order breakdowns. A Guest
+  badge has none, and its recorded fee does not follow later price edits.
+- **Approval does not apply.** Adding a Guest is already the organizer's
+  decision, so the badge is confirmed even where badges need approval. A
+  Guest has no account to pay an approved order or to request again, so a
+  Guest badge can be removed but not rejected.
+
+## Amendment: no included events
+
+Decided 2026-12-30.
+
+A ticket type no longer comps child events. `includedTournamentIds` is gone,
+and a badge only ever decides admission. "VIP" is now a type with its own
+price, capacity and dates.
+
+Free entry through a pass touched every way into a paid event: registration,
+Checkout, approval, reinstatement and waitlist promotion, plus a pass edited
+while an entry already owed payment. Few organizers would use it. Each new kind
+of event would have had to define it again, starting with events that repeat.
+
+Staff can still admit someone to a paid event free. They enroll the player
+from the event's **Registrations**, and any fee is settled outside the app.

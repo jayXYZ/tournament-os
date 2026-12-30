@@ -13,7 +13,8 @@ export const MAX_MATCH_TIME_EXTENSION_REASON_LENGTH = 200;
 export type RoundTimerState =
   | {
       kind: "running";
-      roundId: string;
+      // Absent on the deck building clock, which runs before a round exists.
+      roundId?: string;
       /** Epoch ms when remaining time hits zero; clients tick against this. */
       endsAt: number;
       durationMs: number;
@@ -21,7 +22,8 @@ export type RoundTimerState =
     }
   | {
       kind: "paused";
-      roundId: string;
+      // Absent on the deck building clock, which runs before a round exists.
+      roundId?: string;
       /** Frozen remainder; negative when paused while already in overtime. */
       remainingMs: number;
       durationMs: number;

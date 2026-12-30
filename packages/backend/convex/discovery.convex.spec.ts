@@ -211,7 +211,6 @@ test("open registration survives the start time, respecting publication, ticket 
           confirmedCount: name === "Sold out" ? 1 : 0,
           saleStartDate: name === "Future" ? 201 : 100,
           saleEndDate: name === "Expired" ? 199 : undefined,
-          includedTournamentIds: [],
           updatedAt: 1,
         });
         await syncTicketWindow(ctx, conventionId, ticketTypeId);
@@ -416,12 +415,13 @@ test("a full page of open conventions fits the transaction budget even with larg
             priceCents: 0,
             description: "x".repeat(12 * 1024),
             confirmedCount: 0,
-            includedTournamentIds: [],
             updatedAt: 1,
           });
           availableTicketWindows.push({ ticketTypeId });
         }
-        await ctx.db.patch(conventionId, { availableTicketWindows });
+        await ctx.db.patch("conventions", conventionId, {
+          availableTicketWindows,
+        });
       },
     );
   }
@@ -746,7 +746,6 @@ test("an organization reuses a venue on independent and convention events withou
     ...childArgs,
     phases: [...childArgs.phases],
     venue: null,
-    timeZone: "Asia/Tokyo",
   });
   expect((await organizer.query(api.venues.list, directory)).page).toHaveLength(
     1,
@@ -754,7 +753,7 @@ test("an organization reuses a venue on independent and convention events withou
   const get = async (tournamentId: typeof child) =>
     (await organizer.query(tournaments.getTournamentSetup, { tournamentId }))
       .tournament;
-  expect(await get(away)).toMatchObject({ timeZone: "Asia/Tokyo" });
+  expect(await get(away)).toMatchObject({ timeZone: eastern });
   expect((await get(away)).venue).toBeUndefined();
   await organizer.mutation(conventions.publishConvention, { conventionId });
   const search = { ...upcoming, city: " NEW  YORK " };
@@ -763,8 +762,7 @@ test("an organization reuses a venue on independent and convention events withou
   expect(listed.page[0]).not.toHaveProperty("venueId");
   await organizer.mutation(conventions.updateConventionSetup, {
     conventionId,
-    venue: { ...hall, city: "Chicago", region: "IL" },
-    timeZone: "America/Chicago",
+    venue: { ...hall, city: "Albany" },
   });
   expect((await t.query(conventions.listPublic, search)).page).toEqual([]);
   for (const tournamentId of [child, independent]) {
@@ -849,7 +847,7 @@ test("venue selection checks organization, zone and address before saving", asyn
     }),
   ).rejects.toThrow(/selected venue/);
   await rawSeed(t, "Closed tournament with an immutable venue", (ctx) =>
-    ctx.db.patch(tournamentId, { lifecycle: "completed" }),
+    ctx.db.patch("tournaments", tournamentId, { lifecycle: "completed" }),
   );
   await expect(
     organizer.mutation(x.updateTournamentSetup, { tournamentId, venue: null }),
@@ -961,53 +959,4 @@ test("city searches include active door sales and respect organization lifecycle
       })
     ).page.map((row) => row._id),
   ).toEqual([draft]);
-});
-
-test("child address defaults to the convention zone while a saved venue supplies its own", async () => {
-  const { organizer, organizationId } = await fixture();
-  const args = {
-    organizationId,
-    playerCapacity: 8,
-    name: "Weekend",
-    startDate: 100,
-    endDate: 300,
-  };
-  const create = api.conventions.lifecycle.createConvention;
-  const conventionId = await organizer.mutation(create, {
-    ...args,
-    timeZone: eastern,
-  });
-  await organizer.mutation(create, {
-    ...args,
-    timeZone: "America/Chicago",
-    venue: { ...hall, city: "Chicago", region: "IL" },
-  });
-  const {
-    page: [saved],
-  } = await organizer.query(api.venues.list, {
-    organizationId,
-    paginationOpts,
-  });
-  for (const [venue, zone] of [
-    [hall, eastern],
-    [saved!._id, "America/Chicago"],
-  ] as const) {
-    const tournamentId = await organizer.mutation(
-      api.conventions.events.createTournamentForConvention,
-      {
-        conventionId,
-        name: "Draft",
-        playerCapacity: 8,
-        startDate: 100,
-        format: "draft",
-        phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
-        venue,
-      },
-    );
-    const { tournament } = await organizer.query(
-      api.tournaments.lifecycle.getTournamentSetup,
-      { tournamentId },
-    );
-    expect(tournament.timeZone).toBe(zone);
-  }
 });

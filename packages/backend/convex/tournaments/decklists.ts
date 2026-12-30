@@ -44,6 +44,7 @@ import {
   decklistStatus,
   tournamentFormatValidator,
   decklistExceptionValidator,
+  onDemandDayValidator,
 } from "../validators";
 
 const boards = {
@@ -117,7 +118,7 @@ export const getMyDecklist = query({
     if (!user) {
       return null;
     }
-    const tournament = await ctx.db.get(args.tournamentId);
+    const tournament = await ctx.db.get("tournaments", args.tournamentId);
     if (!tournament || tournament.format === "registration only") {
       return null;
     }
@@ -146,6 +147,8 @@ export const listMyPreviousDecklists = query({
       tournamentName: v.string(),
       format: tournamentFormatValidator,
       startDate: v.number(),
+      // Set for an on-demand event that never started, so has no start time.
+      onDemandDay: v.optional(onDemandDayValidator),
       timeZone: v.string(),
     }),
   ),

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import { useEnsureUserRow } from "./ensure-user-row";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
@@ -17,12 +18,18 @@ import {
 const connection = { isWebSocketConnected: true, connectionCount: 1 };
 const observe = vi.fn();
 const guest = vi.fn();
+const setupDue = vi.fn();
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({
     isAuthenticated: connection.isWebSocketConnected,
     isLoading: false,
   }),
-  useQuery: () => (connection.isWebSocketConnected ? guest() : undefined),
+  useQuery: (query: FunctionReference<"query">) =>
+    !connection.isWebSocketConnected
+      ? undefined
+      : getFunctionName(query) === "users:needsPlayerNames"
+        ? setupDue()
+        : guest(),
   useMutation: () => () => {
     throw new Error("Unexpected realtime mutation");
   },
@@ -58,6 +65,7 @@ let root: Root;
 beforeEach(() => {
   observe.mockReset();
   guest.mockReset().mockReturnValue(false);
+  setupDue.mockReset().mockReturnValue(false);
   connection.connectionCount = 1;
   connection.isWebSocketConnected = true;
   request.mockReset();
@@ -446,3 +454,22 @@ test.each(["transport", "refusal"])(
     expect(result.failure).toBeNull();
   },
 );
+
+test("the sign-in waits for account setup, then runs once", async () => {
+  const setup = vi.fn().mockResolvedValue("user");
+  function Account() {
+    useEnsureUserRow(setup, true, connection.connectionCount);
+    return null;
+  }
+  const render = () => act(async () => root.render(createElement(Account)));
+  guest.mockReturnValue(true);
+  for (const due of [undefined, true]) {
+    setupDue.mockReturnValue(due);
+    await render();
+  }
+  expect(setup).not.toHaveBeenCalled();
+  setupDue.mockReturnValue(false);
+  await render();
+  await render();
+  expect(setup).toHaveBeenCalledOnce();
+});

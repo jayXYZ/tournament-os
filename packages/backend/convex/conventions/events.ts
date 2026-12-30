@@ -20,6 +20,7 @@ import {
   requireTournament,
 } from "../model/tournaments";
 import { publicTournamentPage } from "../model/discovery";
+import { userError } from "../model/errors";
 import { enforceRateLimit } from "../rateLimits";
 import { tournamentCreationArgs } from "../validators";
 import { managedTournament, project } from "../model/views";
@@ -62,19 +63,21 @@ export const listChildEvents = query({
 // viewer could open themselves, paginated like the organizer list. Direct
 // tournament URLs and standalone discovery stay untouched — this is one
 // more way in, not the only one. Follows the convention page's own access
-// rule (canViewConvention), so the organizing team and badge holders keep
-// their child-event list on a private convention. Non-public children are
+// rule (canViewConvention), so the organizing team, badge holders, and
+// invite-link visitors get the child-event list on a private convention. The
+// convention's invite opens no child of its own: non-public children are
 // filtered from each page after the read, so a page may come back short;
 // the cursor still advances.
 export const listPublicChildEvents = query({
   args: {
     conventionId: v.id("conventions"),
+    inviteCode: v.optional(v.string()),
     paginationOpts: paginationOptsValidator,
   },
   returns: publicTournamentPage,
   handler: async (ctx, args) => {
     const convention = await requireConvention(ctx, args.conventionId);
-    if (!(await canViewConvention(ctx, convention))) {
+    if (!(await canViewConvention(ctx, convention, args.inviteCode))) {
       return { page: [], isDone: true, continueCursor: "" };
     }
     const result = await ctx.db
@@ -84,7 +87,10 @@ export const listPublicChildEvents = query({
       )
       .order("asc")
       .paginate(args.paginationOpts);
-    const organization = await ctx.db.get(convention.organizationId);
+    const organization = await ctx.db.get(
+      "organizations",
+      convention.organizationId,
+    );
     return {
       ...result,
       page: result.page
@@ -115,7 +121,8 @@ export const countChildEvents = query({
 });
 
 // The organization's tournaments an attach dialog can offer: unattached,
-// not started, newest start first. The conventionId filter is in memory
+// not started, in the convention's time zone, newest start first. The
+// conventionId filter is in memory
 // over a bounded read — no index can express "field absent".
 export const listAttachableTournaments = query({
   args: { conventionId: v.id("conventions") },
@@ -145,6 +152,7 @@ export const listAttachableTournaments = query({
       .filter(
         (tournament) =>
           tournament.conventionId === undefined &&
+          tournament.timeZone === convention.timeZone &&
           tournament.format !== "registration only",
       )
       .map((tournament) => ({
@@ -213,13 +221,21 @@ export const createTournamentForConvention = mutation({
       ctx,
       args.conventionId,
     );
+    // The zone the organizer entered the start in. A stale one would save a
+    // different local time than they reviewed.
+    if (args.timeZone !== undefined && args.timeZone !== convention.timeZone)
+      throw userError(
+        `Convention events use the convention's time zone, ${convention.timeZone}. Check the start time and try again.`,
+      );
     const { tournamentId } = await createTournamentModel(ctx, {
       organizationId: convention.organizationId,
       name: args.name,
       startDate: args.startDate ?? convention.startDate,
+      onDemand: args.onDemand,
+      repeats: args.repeats,
+      // A saved venue brings its own zone, which attaching checks.
       timeZone:
-        args.timeZone ??
-        (typeof args.venue === "string" ? undefined : convention.timeZone),
+        typeof args.venue === "string" ? undefined : convention.timeZone,
       venue: args.venue === undefined ? convention.venueId : args.venue,
       playerCapacity: args.playerCapacity,
       format: args.format,

@@ -128,7 +128,7 @@ test.each([
       { ...args, decklistDeadline },
     );
     expect(publicCode).not.toBe(source.tournament.publicCode);
-    const draft = await t.run((ctx) => ctx.db.get(tournamentId));
+    const draft = await t.run((ctx) => ctx.db.get("tournaments", tournamentId));
     expect(draft).toMatchObject({
       organizationId,
       name: "Sunday Swiss",
@@ -257,7 +257,8 @@ test("copies the review policy but leaves releases, play, submissions, table req
     ),
   ).toEqual([]);
   expect(
-    (await t.run((ctx) => ctx.db.get(roundId)))?.standingsRelease,
+    (await t.run((ctx) => ctx.db.get("tournamentRounds", roundId)))
+      ?.standingsRelease,
   ).toMatchObject({ revision: 1, final: false });
   expect(draft.testConfig).toBeNull();
   expect(draft.phases).toMatchObject([
@@ -298,7 +299,7 @@ test("copies the review policy but leaves releases, play, submissions, table req
     expect(await ctx.db.query("personalInvitations").take(2)).toMatchObject([
       { ownerId: tournamentId },
     ]);
-    const row = await ctx.db.get(copy.tournamentId);
+    const row = await ctx.db.get("tournaments", copy.tournamentId);
     expect(row?.checkInLocked).toBeUndefined();
     expect(row?.attendanceAtStart).toBeUndefined();
     expect(row?.progressionRevision).toBeUndefined();
@@ -322,13 +323,15 @@ test("rechecks active organization membership and refuses a pending deletion", a
   ).rejects.toThrow("Unauthorized");
   await expect(t.mutation(lifecycle.cloneTournament, args)).rejects.toThrow();
   await rawSeed(t, "Simulate cleanup in flight", (ctx) =>
-    ctx.db.patch(event.tournamentId, { pendingCleanup: "delete" }),
+    ctx.db.patch("tournaments", event.tournamentId, {
+      pendingCleanup: "delete",
+    }),
   );
   await expect(owner.mutation(lifecycle.cloneTournament, args)).rejects.toThrow(
     "deletion",
   );
   await rawSeed(t, "Archive mid-review without deleting the source", (ctx) =>
-    ctx.db.patch(organizationId, { status: "archived" }),
+    ctx.db.patch("organizations", organizationId, { status: "archived" }),
   );
   await expect(owner.mutation(lifecycle.cloneTournament, args)).rejects.toThrow(
     "Organization not found",
@@ -359,6 +362,7 @@ test("refuses stale settings, phase and venue selections, malformed and unchange
         phaseType: "swiss",
         phaseRoundMode: "fixed",
         phaseTotalRounds: 4,
+        powerPairFinalRound: false,
         playerMeeting: true,
       },
     ],
@@ -366,10 +370,9 @@ test("refuses stale settings, phase and venue selections, malformed and unchange
   await expect(
     owner.mutation(lifecycle.cloneTournament, second),
   ).rejects.toThrow("settings changed");
-  await rawSeed(t, "Phase overrides have no public setter yet", (ctx) =>
-    ctx.db.patch(phaseId, {
+  await rawSeed(t, "Phase names have no public setter yet", (ctx) =>
+    ctx.db.patch("tournamentPhases", phaseId, {
       phaseName: "Qualifiers",
-      powerPairFinalRound: false,
     }),
   );
   const third = await review();
@@ -391,7 +394,7 @@ test("refuses stale settings, phase and venue selections, malformed and unchange
     t,
     "Saved addresses are immutable in the directory today",
     (ctx) =>
-      ctx.db.patch(draft.tournament.venueId!, {
+      ctx.db.patch("venues", draft.tournament.venueId!, {
         address: { ...venue, city: "Other" },
       }),
   );
@@ -444,19 +447,24 @@ test("retains the fee without orders, checks readiness and resolves or clears th
     ...paid,
     refundDeadline,
   });
-  expect(await t.run((ctx) => ctx.db.get(copy.tournamentId))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("tournaments", copy.tournamentId)),
+  ).toMatchObject({
     entryFeeCents: 1000,
     refundDeadline: Date.parse("2027-03-14T01:00Z"),
   });
   const cleared = await owner.mutation(lifecycle.cloneTournament, paid);
   expect(
-    (await t.run((ctx) => ctx.db.get(cleared.tournamentId)))?.refundDeadline,
+    (await t.run((ctx) => ctx.db.get("tournaments", cleared.tournamentId)))
+      ?.refundDeadline,
   ).toBeUndefined();
   expect(
     await t.run((ctx) => ctx.db.query("paymentOrders").take(2)),
   ).toMatchObject([event]);
   await rawSeed(t, "Simulate lost payout readiness", (ctx) =>
-    ctx.db.patch(account, { payoutsReady: false }),
+    ctx.db.patch("organizationStripeAccounts", account, {
+      payoutsReady: false,
+    }),
   );
   await expect(owner.mutation(lifecycle.cloneTournament, paid)).rejects.toThrow(
     "Stripe account",
@@ -472,6 +480,7 @@ test("keeps a test child under the same convention and refuses a closed parent",
       name: "Convention",
       startDate: Date.parse(spring),
       endDate: Date.parse("2027-03-15T00:00Z"),
+      timeZone,
       playerCapacity: 100,
       isTestEvent: true,
     },
@@ -482,7 +491,9 @@ test("keeps a test child under the same convention and refuses a closed parent",
   });
   const args = await review();
   const copy = await owner.mutation(lifecycle.cloneTournament, args);
-  expect(await t.run((ctx) => ctx.db.get(copy.tournamentId))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("tournaments", copy.tournamentId)),
+  ).toMatchObject({
     conventionId,
     isTestEvent: true,
     startDate: Date.parse("2027-03-14T14:30:12.345Z"),
@@ -490,7 +501,7 @@ test("keeps a test child under the same convention and refuses a closed parent",
     timeZone,
   });
   await rawSeed(t, "Parent closed during review", (ctx) =>
-    ctx.db.patch(conventionId, { lifecycle: "completed" }),
+    ctx.db.patch("conventions", conventionId, { lifecycle: "completed" }),
   );
   await expect(owner.mutation(lifecycle.cloneTournament, args)).rejects.toThrow(
     "already over",
@@ -542,7 +553,7 @@ test("a staff copy belongs to the actor, and stale membership cannot create anot
     lifecycle.cloneTournament,
     args,
   );
-  const draft = await t.run((ctx) => ctx.db.get(tournamentId));
+  const draft = await t.run((ctx) => ctx.db.get("tournaments", tournamentId));
   expect(draft).toMatchObject({
     organizationId,
     createdBy: userId,
@@ -554,7 +565,7 @@ test("a staff copy belongs to the actor, and stale membership cannot create anot
     await t.run((ctx) => ctx.db.query("organizationMemberships").take(3)),
   ).toHaveLength(2);
   await rawSeed(t, "Membership revoked after review", (ctx) =>
-    ctx.db.patch(membership, { status: "inactive" }),
+    ctx.db.patch("organizationMemberships", membership, { status: "inactive" }),
   );
   await expect(staff.mutation(lifecycle.cloneTournament, args)).rejects.toThrow(
     "Unauthorized",
@@ -604,7 +615,9 @@ test("a copied event starts a fresh table range without carrying over requests, 
     playerOneRegistrationId: third.players[0].playerId,
     playerTwoRegistrationId: third.players[1].playerId,
   });
-  expect(await t.run((ctx) => ctx.db.get(roundId))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("tournamentRounds", roundId)),
+  ).toMatchObject({
     nextManualTable: 105,
     pairingRevision: 3,
   });
@@ -621,14 +634,19 @@ test("a copied event starts a fresh table range without carrying over requests, 
   await owner.mutation(lifecycle.publishTournament, target);
   const entrants = await registerPlayers(t, copy.tournamentId, 4);
   for (const id of entrants)
-    expect((await t.run((ctx) => ctx.db.get(id)))?.fixedTable).toBeUndefined();
+    expect(
+      (await t.run((ctx) => ctx.db.get("tournamentRegistrations", id)))
+        ?.fixedTable,
+    ).toBeUndefined();
   await owner.mutation(registrations.setFixedTable, {
     registrationId: entrants[0],
     table: 37,
     expectedTable: null,
   });
   const fresh = await owner.mutation(rounds.startTournament, target);
-  expect(await t.run((ctx) => ctx.db.get(fresh))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("tournamentRounds", fresh)),
+  ).toMatchObject({
     startingTable: 101,
     nextManualTable: 103,
   });

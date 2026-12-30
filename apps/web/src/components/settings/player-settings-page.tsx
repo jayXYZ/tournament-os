@@ -9,6 +9,7 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { EventAssignments } from './event-assignments'
 import { Notifications } from '@/components/settings/notifications'
 
+import { PlayerNamesCard } from '@/components/settings/player-names-card'
 import { ProfilePrivacyCard } from '@/components/settings/profile-privacy-card'
 import { LoadingCard } from '@/components/shared/loading-card'
 import { SectionHeader } from '@/components/shared/section-header'
@@ -39,9 +40,9 @@ export function PlayerSettingsPage() {
 }
 
 function SettingsContent() {
-  // A Clerk session can exist before its users row does (first visit); the
-  // root-level sign-in (EnsureUserRowProvider) creates it, and this page
-  // reads that sign-in's outcome to surface a refusal.
+  // A Clerk session can exist before its users row does (first visit);
+  // account setup creates it, over this page. The root-level sign-in
+  // (EnsureUserRowProvider) follows, and this page surfaces its refusal.
   const { failure: upsertFailure, retry: retryUpsert } = useEnsureUserRow()
 
   const me = useQuery(api.users.me)
@@ -49,9 +50,9 @@ function SettingsContent() {
     return <SettingsLoadingCard />
   }
   if (me === null) {
-    // No users row yet: the mount upsert is creating it, and the query
-    // re-renders with the row once it lands. If the upsert rejected instead,
-    // nothing else will ever resolve this state — surface it with a retry.
+    // No users row yet: the query re-renders with it once setup is saved. If
+    // the sign-in was refused instead, nothing else will ever resolve this
+    // state — surface it with a retry.
     return upsertFailure !== null ? (
       <AccountSetupFailedCard message={upsertFailure} onRetry={retryUpsert} />
     ) : (
@@ -60,10 +61,12 @@ function SettingsContent() {
   }
 
   return (
-    <div className="grid gap-8">
+    <div key={me._id} className="grid gap-8">
+      {/* Its draft starts from the saved names, so wait for account setup. */}
+      {me.playerNames && <PlayerNamesCard names={me.playerNames} />}
       <ProfilePrivacyCard me={me} />
-      <EventAssignments key={me._id} />
-      <Notifications key={me._id} />
+      <EventAssignments />
+      <Notifications />
     </div>
   )
 }

@@ -53,7 +53,7 @@ async function fixture(count = 0) {
     visibility: "private",
   });
   const { organizationId, publicCode } = (await t.run((ctx) =>
-    ctx.db.get(tournamentId),
+    ctx.db.get("tournaments", tournamentId),
   ))!;
   const list = async () =>
     (await owner.query(invites.list, { tournamentId, paginationOpts })).page;
@@ -108,6 +108,7 @@ test("a link is address-bound, independent of shared rotation, and confers no se
     read,
     deliveries,
   } = await fixture();
+  vi.setSystemTime(Date.now() + 1000);
   const { reference, revision, entry } = await send();
   await expect(send()).rejects.toThrow("Invitation pending");
   expect(await deliveries()).toHaveLength(1);
@@ -227,8 +228,13 @@ test("a personal invitation reveals only the viewer's Claim at capacity without 
     t,
     "Isolate a full child event requiring a badge",
     async (ctx) => {
-      await ctx.db.patch(conventionId, { badgeRequiredForChildEvents: true });
-      await ctx.db.patch(tournamentId, { playerCapacity: 2, conventionId });
+      await ctx.db.patch("conventions", conventionId, {
+        badgeRequiredForChildEvents: true,
+      });
+      await ctx.db.patch("tournaments", tournamentId, {
+        playerCapacity: 2,
+        conventionId,
+      });
     },
   );
   expect(
@@ -285,12 +291,17 @@ test("full, badge-gated and rejected entries keep the usual decisions", async ()
     },
   );
   await rawSeed(t, "Isolate badge gate from convention setup", async (ctx) => {
-    await ctx.db.patch(conventionId, { badgeRequiredForChildEvents: true });
-    await ctx.db.patch(tournamentId, { playerCapacity: 16, conventionId });
+    await ctx.db.patch("conventions", conventionId, {
+      badgeRequiredForChildEvents: true,
+    });
+    await ctx.db.patch("tournaments", tournamentId, {
+      playerCapacity: 16,
+      conventionId,
+    });
   });
   await expect(register()).rejects.toThrow(/badge/);
   await rawSeed(t, "Release badge gate", (ctx) =>
-    ctx.db.patch(tournamentId, { conventionId: undefined }),
+    ctx.db.patch("tournaments", tournamentId, { conventionId: undefined }),
   );
   const registrationId = await register();
   await owner.mutation(registrations.rejectRegistration, {
@@ -300,7 +311,7 @@ test("full, badge-gated and rejected entries keep the usual decisions", async ()
   await expect(register()).rejects.toThrow(/declined/i);
 });
 
-test("the private preview updates as badge rules, a badge and pass benefits change", async () => {
+test("the private preview updates as badge rules and a badge change", async () => {
   const { t, owner, player, tournamentId, organizationId, send } =
     await fixture();
   const { reference } = await send();
@@ -324,14 +335,16 @@ test("the private preview updates as badge rules, a badge and pass benefits chan
   );
   await player.mutation(api.users.upsertMe, {});
   await rawSeed(t, "Attach the private event to the convention", (ctx) =>
-    ctx.db.patch(tournamentId, { conventionId }),
+    ctx.db.patch("tournaments", tournamentId, { conventionId }),
   );
   const state = () => player.query(invites.resolve, { reference });
   const preview = () =>
     player.mutation(lifecycle.openPersonalInvitation, { reference });
   const original = await state();
   await rawSeed(t, "Require a badge", (ctx) =>
-    ctx.db.patch(conventionId, { badgeRequiredForChildEvents: true }),
+    ctx.db.patch("conventions", conventionId, {
+      badgeRequiredForChildEvents: true,
+    }),
   );
   const gated = await state();
   expect(gated).not.toEqual(original);
@@ -343,11 +356,6 @@ test("the private preview updates as badge rules, a badge and pass benefits chan
   const admitted = await state();
   expect(admitted).not.toEqual(gated);
   expect((await preview())?.event.badgeGate).toBeNull();
-  await rawSeed(t, "Include the event in the pass", (ctx) =>
-    ctx.db.patch(pass._id, { includedTournamentIds: [tournamentId] }),
-  );
-  expect(await state()).not.toEqual(admitted);
-  expect((await preview())?.event.convention?.myBadgeCompsThisEvent).toBe(true);
 });
 
 test("a pre-existing Guest seat is claimed, never duplicated", async () => {
@@ -450,7 +458,9 @@ test("Staff can manage tournament invitations until role loss, never staff mail"
   ).rejects.toThrow();
   const { membership } = await member.query(staff.getById, { organizationId });
   await rawSeed(t, "simulate offboarding", (ctx) =>
-    ctx.db.patch(membership._id, { status: "inactive" }),
+    ctx.db.patch("organizationMemberships", membership._id, {
+      status: "inactive",
+    }),
   );
   await expect(list()).rejects.toThrow();
   await expect(member.mutation(invites.resend, revision)).rejects.toThrow();
@@ -489,12 +499,16 @@ test("staff role edits retire queued mail, only explicit resend uses the current
     await t
       .withIdentity({ ...playerIdentity(9), emailVerified })
       .mutation(api.users.upsertMe, {});
-    expect(await t.run((ctx) => ctx.db.get(invitationId))).toMatchObject({
+    expect(
+      await t.run((ctx) => ctx.db.get("organizationInvitations", invitationId)),
+    ).toMatchObject({
       status: "pending",
     });
   }
   await t.withIdentity(playerIdentity(9)).mutation(api.users.upsertMe, {});
-  expect(await t.run((ctx) => ctx.db.get(invitationId))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("organizationInvitations", invitationId)),
+  ).toMatchObject({
     status: "accepted",
   });
   await expect(
@@ -523,11 +537,14 @@ test.each(["archive", "restore", "revoke", "accept"])(
       await rawSeed(
         t,
         "simulate workspace restoration by a late charge",
-        (ctx) => ctx.db.patch(organizationId, { status: "active" }),
+        (ctx) =>
+          ctx.db.patch("organizations", organizationId, { status: "active" }),
       );
       await t.withIdentity(playerIdentity(9)).mutation(api.users.upsertMe, {});
       expect(
-        await t.run((ctx) => ctx.db.get(invitation.invitationId)),
+        await t.run((ctx) =>
+          ctx.db.get("organizationInvitations", invitation.invitationId),
+        ),
       ).toMatchObject({ status: "expired" });
     }
     if (action === "revoke")
@@ -556,6 +573,7 @@ test.each(["revoke", "cancel"])(
       "View tournament: " + origin + "/invitation#" + reference,
     );
     expect(request.html).toContain("Private &lt;Cup&gt;");
+    vi.setSystemTime(Date.now() + 1000);
     await t.mutation(jobs.finish, { id, attempt: 1, response: "temporary" });
     if (action === "revoke") await owner.mutation(invites.revoke, revision);
     else await owner.mutation(lifecycle.cancelTournament, { tournamentId });
@@ -617,7 +635,9 @@ test("a saturated invitation queue cannot consume pairing slots", async () => {
   await t.action(jobs.dispatchPush, {
     leases: [{ id: push!._id, attempt: 1 }],
   });
-  expect(await t.run((ctx) => ctx.db.get(push!._id))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("deliveries", push!._id)),
+  ).toMatchObject({
     state: "accepted",
   });
   expect(await deliveries()).toEqual(leased);
@@ -646,17 +666,20 @@ test("one pump leases a staff invitation and a pairing with independent retry sc
   expect(push).toMatchObject({ channel: "push", state: "leased" });
   const lease = { id: mail._id, attempt: 1 };
   expect(await t.mutation(jobs.begin, lease)).toMatchObject({ to: address });
+  vi.setSystemTime(Date.now() + 1000);
+  const mailRefusedAt = Date.now();
   await t.mutation(jobs.finish, {
     ...lease,
     response: "temporary",
     retryAfterMs: 5000,
   });
+  vi.setSystemTime(Date.now() + 1000);
   await t.action(jobs.dispatch, { id: push._id, attempt: 1 });
   expect(await rows()).toMatchObject([
     {
       state: "ready",
-      dueAt: Date.now() + 60000,
-      retryNotBefore: Date.now() + 5000,
+      dueAt: mailRefusedAt + 60000,
+      retryNotBefore: mailRefusedAt + 5000,
     },
     {
       state: "ready",
@@ -813,6 +836,7 @@ test("provider rate limit respects Retry-After and an ambiguous response parks",
   vi.mocked(fetch).mockResolvedValueOnce(
     new Response("", { status: 429, headers: { "retry-after": "120" } }),
   );
+  vi.setSystemTime(Date.now() + 1000);
   await t.action(jobs.dispatch, { id, attempt: 1 });
   expect(await deliveries()).toMatchObject([
     { state: "ready", dueAt: Date.now() + 120000 },
@@ -855,7 +879,9 @@ test("disabled mail creates no personal link and preserves manual staff activati
     .withIdentity({ ...playerIdentity(9), emailVerified: undefined })
     .mutation(api.users.upsertMe, {});
   expect(
-    await t.run((ctx) => ctx.db.get(invitation.invitationId)),
+    await t.run((ctx) =>
+      ctx.db.get("organizationInvitations", invitation.invitationId),
+    ),
   ).toMatchObject({ status: "accepted" });
 });
 
@@ -897,7 +923,9 @@ test("older verified-only invites cannot hide a manual one beyond the sign-in ba
   await t
     .withIdentity({ ...playerIdentity(9), emailVerified: undefined })
     .mutation(api.users.upsertMe, {});
-  expect(await t.run((ctx) => ctx.db.get(invitationId))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("organizationInvitations", invitationId)),
+  ).toMatchObject({
     status: "accepted",
   });
   const memberships = await t
@@ -936,7 +964,7 @@ test("recipient budget covers staff and player mail within each organization ind
 test("paid personal template includes approval and fee requirements without price or staff details", async () => {
   const { t, send, tournamentId, deliveries } = await fixture();
   await rawSeed(t, "render paid template without any payment provider", (ctx) =>
-    ctx.db.patch(tournamentId, {
+    ctx.db.patch("tournaments", tournamentId, {
       entryFeeCents: 2500,
       registrationRequiresApproval: true,
     }),
@@ -954,7 +982,7 @@ test("paid personal template includes approval and fee requirements without pric
   );
   for (const body of [request.html, request.text]) {
     expect(body).toContain("Organizer approval is required.");
-    expect(body).toContain("An entry fee applies");
+    expect(body).toContain("An entry fee applies.");
     expect(body).toContain(new Date(invitation.expiresAt).toUTCString());
     expect(body).toContain(origin + "/invitation#" + reference);
     expect(body).not.toContain("$25");

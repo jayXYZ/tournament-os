@@ -3,7 +3,7 @@ import { Link, useLocation } from '@tanstack/react-router'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { pageColumnClasses } from '@/components/shared/page-column'
-import { cn } from '@/lib/utils'
+import { cn, revealFocused } from '@/lib/utils'
 
 export type WorkspaceSubnavItem = {
   label: string
@@ -30,6 +30,11 @@ export function WorkspaceSubnav({
   'aria-label'?: string
 }) {
   const pathname = useLocation().pathname
+  // A page below a section keeps its tab active. The overview is the parent
+  // of every section and comes first, so the last match is the closest.
+  const activeHref = items
+    .filter((item) => `${pathname}/`.startsWith(`${item.href}/`))
+    .at(-1)?.href
 
   return (
     // The wrapper clips the bar so it appears to lower out from beneath the
@@ -48,21 +53,29 @@ export function WorkspaceSubnav({
         >
           {/* Wrap the controls as one unit when their natural width no longer
               fits. Only the tab list scrolls on narrower screens. */}
-          <div className="flex min-w-0 max-w-full flex-auto items-center gap-0.5 overflow-x-auto">
+          <div
+            onFocus={revealFocused}
+            className="flex min-w-0 max-w-full flex-auto items-center gap-0.5 overflow-x-auto"
+          >
             {items.map((item) => {
               const Icon = item.icon
-              const isActive = pathname === item.href
+              const isActive = item.href === activeHref
               return (
                 <Link
                   key={item.href}
                   to={item.href}
                   search={item.search}
                   data-active={isActive}
+                  // The router marks every matching prefix as the current
+                  // page. Only the closest section should be announced.
+                  activeOptions={{ exact: true, includeSearch: false }}
+                  aria-current={isActive || undefined}
                   ref={isActive ? revealSection : undefined}
                   className={cn(
                     'relative flex items-center gap-2 whitespace-nowrap rounded-sm border-b-2 border-transparent px-2 py-3 text-sm font-medium text-muted-foreground transition-colors',
                     'hover:text-foreground',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    // The scrolling tab list clips anything outside the link.
+                    'focus-visible:focus-ring-inset',
                     'data-[active=true]:border-accent-brand data-[active=true]:text-iris-11',
                   )}
                 >

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdir } from 'node:fs/promises'
 import { chromium, webkit } from '@playwright/test'
-import { originalViewport, resize, serve } from './harness.mjs'
+import { launch, originalViewport, resize, serve } from './harness.mjs'
 import { checkMotion } from './motion.mjs'
 
 const motion = process.argv.includes('--motion')
@@ -9,15 +9,20 @@ const motion = process.argv.includes('--motion')
 const cases = {
   '/': 'Event schedule',
   '/settings': 'Profile privacy',
+  '/?setup': 'Choose your player name',
   '/staff/LOCAL': 'Record score',
   '/staff/LOCAL?guest': 'Sign in to open assignment',
   '/invitation': 'Reopen the link',
   '/users/PLAYER': 'Casey Player',
   '/join/LOCAL': 'Code not found',
+  '/series/LOCAL': 'Open now',
   '/sign-in': 'Sign in',
   '/sign-up': 'Sign up',
   '/dev/theme': 'Generate pairings',
   '/conventions/LOCAL': 'Local Convention',
+  '/conventions/LOCAL?badges': 'Request this badge',
+  '/conventions/LOCAL?badges=pending': 'pending organizer approval',
+  '/conventions/LOCAL?badges=waitlisted': 'on the badge waitlist',
   '/conventions/LOCAL/payment': 'No payment found',
   '/tournaments/LOCAL': 'Avery Player',
   '/tournaments/LOCAL/payment': 'No payment found',
@@ -32,9 +37,13 @@ const cases = {
   '/admin/conventions/LOCAL/settings': 'Convention settings',
   '/admin/conventions/LOCAL/log': 'Audit log',
   '/admin/conventions/LOCAL/events': 'Attach existing',
+  '/admin/conventions/LOCAL/events/new': 'The start and venue follow',
   '/admin/conventions/LOCAL/registrations': 'Badge registrations',
+  '/admin/conventions/LOCAL/registrations?badges': 'pending review',
+  '/admin/tournaments/new': '4 Swiss rounds',
   '/admin/tournaments/LOCAL': 'QR code',
   '/admin/tournaments/LOCAL/settings': 'Phase settings',
+  '/admin/tournaments/LOCAL/settings?series': 'Keep running',
   '/admin/tournaments/LOCAL/log': 'No activity yet',
   '/admin/tournaments/LOCAL/registrations': 'Casey Player',
   '/admin/tournaments/LOCAL/pairings': 'Avery Player',
@@ -42,6 +51,12 @@ const cases = {
   '/admin/tournaments/LOCAL/standings?review': 'Review standings',
   '/admin/tournaments/LOCAL/registrations?roster': 'Waitlist ticket 9',
   '/admin/tournaments/LOCAL/timer': 'Pause',
+  '/tournaments/LOCAL/play?draft=drafting': 'Pod 1 · Seat 3',
+  '/tournaments/LOCAL/play?draft=building': 'Deck building',
+  '/admin/tournaments/LOCAL?draft=drafting': 'Players are drafting',
+  '/admin/tournaments/LOCAL?draft=building': 'Players are building decks',
+  '/admin/tournaments/LOCAL/pairings?draft=drafting': 'Draft seats',
+  '/admin/tournaments/LOCAL/timer?draft=building': 'Deck building length',
   '/?guest': 'Sign in',
   '/admin?guest': 'Sign in to manage',
   '/tournaments/LOCAL?guest': 'Friday Night Championship',
@@ -174,7 +189,7 @@ function checkLayout([width, height, top, right, bottom, left]) {
     if (width >= 1280) check(group.top < row.bottom, 'unnecessary second row')
     if (width <= 390) check(group.top >= row.bottom, 'controls must wrap')
     const advance = controls.querySelector('button[data-phase]')
-    const timer = controls.querySelector('a[aria-label^="Round timer:"]')
+    const timer = controls.querySelector('a[aria-label*=" timer:"]')
     if (timer)
       check(
         timer.getBoundingClientRect().right <=
@@ -225,7 +240,11 @@ function checkLayout([width, height, top, right, bottom, left]) {
       }
   }
   const app = /\/(play|decklist)$/.test(location.pathname)
-  if (app) check(!!bar === !location.search, 'unexpected footer state')
+  if (app)
+    check(
+      !!bar === !/guest|closed/.test(location.search),
+      'unexpected footer state',
+    )
   if (bar) {
     const visible = location.pathname.endsWith('/decklist') || width < 1024
     check(!!bar.offsetHeight === visible, 'footer breakpoint')
@@ -320,8 +339,8 @@ async function exercise(page, size, engine) {
     assert(sheet.width <= 384, 'desktop sheet width ' + sheet.width)
     return
   }
-  await open('/admin')
-  await overlay(button('Create new tournament'), '[role=dialog]')
+  await open('/admin/conventions')
+  await overlay(button('Create new convention'), '[role=dialog]')
   await overlay(button('Open user menu'), '[role=menu]')
   if (width < 768) {
     const trigger = page.locator('header [data-sidebar=trigger]')
@@ -527,36 +546,83 @@ async function exercise(page, size, engine) {
 async function exerciseCreation(page) {
   await page.goto('https://layout.test/admin')
   const button = (name) => page.getByRole('button', { name, exact: true })
-  await button('Create new tournament').waitFor()
+  const create = page.getByRole('link', { name: 'Create new tournament' })
+  await create.waitFor()
   await resize(page, sizes[0])
   await page.getByLabel('Sort events').selectOption('startDate-desc')
   await page.getByRole('button', { name: /^Filters/ }).click()
   await page.getByLabel('Filter by city').waitFor()
-  await button('Create new tournament').click()
-  const dialog = page.getByRole('dialog')
-  await dialog.getByLabel('Name', { exact: true }).fill('Weekend challenge')
-  await dialog.getByLabel('Start date').fill('2027-05-10T11:00')
-  const rounds = dialog.getByText('Rounds and playoffs')
-  await rounds.click()
+  await create.click()
+  await page.waitForURL('**/admin/tournaments/new')
+  await page.getByLabel('Name', { exact: true }).fill('Weekend challenge')
+  await page.getByLabel('Start date').fill('2027-05-10T11:00')
+  const choose = async (name) => {
+    await page.getByLabel('Structure', { exact: true }).click()
+    await page.getByRole('option', { name, exact: true }).click()
+  }
+  const capacity = page.getByLabel('Capacity')
+  const format = page.getByLabel('Format', { exact: true })
+  await choose('Draft')
+  assert.equal(await capacity.inputValue(), '8')
+  assert(await capacity.isDisabled())
+  assert.equal(await format.innerText(), 'Draft')
+  assert(await format.isDisabled())
+  await choose('Swiss only')
+  assert.equal(await capacity.inputValue(), '32')
+  assert.equal(await format.innerText(), 'Standard')
+  assert(await format.isEnabled())
+  // The structure carries over, and its shared fields keep their values.
+  await page.getByRole('tab', { name: 'Advanced' }).click()
+  const rounds = page.getByLabel('Total rounds')
+  assert.equal(await rounds.inputValue(), '4')
+  // Simple can't show an invalid phase setting, so switching goes to it.
+  const simple = page.getByRole('tab', { name: 'Simple' })
+  await rounds.fill('4.5')
+  for (const leave of [() => simple.click(), () => simple.press('Enter')]) {
+    await leave()
+    await page.waitForFunction(
+      (el) => document.activeElement === el,
+      await rounds.elementHandle(),
+    )
+  }
+  await rounds.fill('4')
+  // Tabbing back past the refused mode doesn't switch to it.
+  await simple.focus()
+  assert(await rounds.isVisible())
   await button('Add playoff').click()
-  const cut = dialog.getByLabel('Players', { exact: true })
+  const cut = page.getByLabel('Players', { exact: true })
   assert.equal(await cut.inputValue(), '8')
   await cut.fill('1')
-  await rounds.click()
-  // A collapsed invalid phase must reopen for correction. The action stays
-  // reachable even when the form is taller than the visible viewport.
+  // The action stays reachable from the top of a form taller than the
+  // viewport. An invalid field scrolls into view above it.
+  await page.locator('[data-slot=admin-view]').evaluate((el) => {
+    el.scrollTop = 0
+  })
   const submit = button('Create')
-  const bounds = await submit.boundingBox()
-  assert(bounds.y + bounds.height <= sizes[0][1] - sizes[0][4])
+  const bar = await submit.locator('..').boundingBox()
+  assert(bar.y + bar.height <= sizes[0][1] - sizes[0][4])
   await submit.click()
-  await cut.waitFor({ state: 'visible' })
   assert(await cut.evaluate((el) => el.validity.rangeUnderflow))
-  await button('Cancel').click()
-  await dialog.waitFor({ state: 'hidden' })
+  await page.waitForFunction(
+    (el) => document.activeElement === el,
+    await cut.elementHandle(),
+  )
+  // WebKit can scroll again just after the focus, so measure where it settles.
+  await page.waitForTimeout(300)
+  const field = await cut.boundingBox()
+  assert(field.y >= 0 && field.y + field.height <= bar.y, 'field behind bar')
+  // Leaving with unsaved edits asks first.
+  const cancel = page.getByRole('link', { name: 'Cancel', exact: true })
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await cancel.click()
+  assert.equal(await cut.inputValue(), '1')
+  page.once('dialog', (dialog) => dialog.accept())
+  await cancel.click()
+  await create.waitFor()
 }
 
 async function run(engine) {
-  const browser = await engine.launch()
+  const browser = await launch(engine)
   const errors = []
   const fail = (message) => {
     errors.push(message)

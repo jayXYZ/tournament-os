@@ -105,16 +105,19 @@ export async function cancelEvent({ organize, query }: Sandbox, event: Draft) {
 // order or an accidental duplicate seat cannot hide behind a "latest" query.
 export function state({ query }: Sandbox, event: EventFixture) {
   const field = event.kind === 'badge' ? 'conventionId' : 'tournamentId'
+  const index =
+    event.kind === 'badge'
+      ? 'by_conventionId_and_status'
+      : 'by_tournamentId_and_status_and_offerGeneration'
   return query<{
     count: number
     order: Doc<'paymentOrders'>
     registration:
-      | Doc<'tournamentRegistrations'>
-      | Doc<'conventionRegistrations'>
+      Doc<'tournamentRegistrations'> | Doc<'conventionRegistrations'>
   }>(`
     const id = "${event.id}";
     const order = await ctx.db.query("paymentOrders")
-      .withIndex("by_${field}_and_status", q => q.eq("${field}",id)).unique();
+      .withIndex("${index}", q => q.eq("${field}",id)).unique();
     if (!order) throw new Error("No checkout order");
     return {order, registration:await ctx.db.get(order.registrationId),
       count:(await ctx.db.get(id)).confirmedRegistrationCount};

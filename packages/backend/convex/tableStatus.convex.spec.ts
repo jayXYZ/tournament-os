@@ -182,9 +182,9 @@ test("only the organizer projections change, including when players already have
     tournamentId,
     expectedDropToken: before[0].dropToken!,
   });
-  expect(await t.run((ctx) => ctx.db.get(mark.matchId))).not.toHaveProperty(
-    "tableEmpty",
-  );
+  expect(
+    await t.run((ctx) => ctx.db.get("tournamentMatches", mark.matchId)),
+  ).not.toHaveProperty("tableEmpty");
   // The standings sheet becomes available only after round completion.
   await owner.mutation(rounds.completeRound, { roundId });
   const standings = await owner.query(rounds.getRoundPrint, {
@@ -219,7 +219,9 @@ test.each(["report", "staff", "drop", "self-drop"])(
     } else {
       await enter(tables[0]);
     }
-    const match = await t.run((ctx) => ctx.db.get(mark.matchId));
+    const match = await t.run((ctx) =>
+      ctx.db.get("tournamentMatches", mark.matchId),
+    );
     expect(match?.currentResultKind).toBe(
       source.includes("drop") ? "concession" : "played",
     );
@@ -243,9 +245,9 @@ test.each(["report", "staff", "drop", "self-drop"])(
       }),
     ).rejects.toThrow(/awaiting/);
     await enter(tables[0]);
-    expect(await t.run((ctx) => ctx.db.get(mark.matchId))).not.toHaveProperty(
-      "tableEmpty",
-    );
+    expect(
+      await t.run((ctx) => ctx.db.get("tournamentMatches", mark.matchId)),
+    ).not.toHaveProperty("tableEmpty");
     expect(await changes()).toHaveLength(1);
   },
 );
@@ -306,7 +308,9 @@ test("rewind discards flags and stale requests, cancellation retires them, and t
   await owner.mutation(rounds.setTableEmpty, mark);
   expect((await board()).rewind.eligible).toBe(true);
   await owner.mutation(rounds.rewindLatestRound, { tournamentId });
-  expect(await t.run((ctx) => ctx.db.get(mark.matchId))).toBeNull();
+  expect(
+    await t.run((ctx) => ctx.db.get("tournamentMatches", mark.matchId)),
+  ).toBeNull();
   const roundId = await owner.mutation(rounds.startTournament, {
     tournamentId,
   });
@@ -320,9 +324,9 @@ test("rewind discards flags and stale requests, cancellation retires them, and t
   const again = { ...mark, roundId, matchId: match._id };
   await owner.mutation(rounds.setTableEmpty, again);
   await owner.mutation(lifecycle.cancelTournament, { tournamentId });
-  expect(await t.run((ctx) => ctx.db.get(match._id))).not.toHaveProperty(
-    "tableEmpty",
-  );
+  expect(
+    await t.run((ctx) => ctx.db.get("tournamentMatches", match._id)),
+  ).not.toHaveProperty("tableEmpty");
   await expect(owner.mutation(rounds.setTableEmpty, again)).rejects.toThrow(
     /not in progress/,
   );
@@ -384,7 +388,9 @@ test.each(["staff", "admin"] as const)(
     });
     expect(events[1].event).toMatchObject({ empty: false, note: "Playing" });
     await rawSeed(t, "No public membership revocation mutation", (ctx) =>
-      ctx.db.patch(membership._id, { status: "inactive" }),
+      ctx.db.patch("organizationMemberships", membership._id, {
+        status: "inactive",
+      }),
     );
     await denied();
   },
@@ -412,7 +418,9 @@ test("test-event simulated results clear empty flags", async () => {
     tournamentId,
     roundId,
   });
-  const stored = await t.run((ctx) => ctx.db.get(match._id));
+  const stored = await t.run((ctx) =>
+    ctx.db.get("tournamentMatches", match._id),
+  );
   expect(stored?.currentResultKind).toBe("played");
   expect(stored).not.toHaveProperty("tableEmpty");
 });

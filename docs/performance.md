@@ -448,16 +448,283 @@ These were local offline builds with synthetic fixtures. No release
 candidate was designated, and nothing was deployed or run on a device.
 Repeat the check on the release candidate.
 
+## Dependency refresh on 2026-12-29
+
+`pnpm check:performance` passed on `ae0e15334bcaac8c47c2a1501ad57db7f0151810`,
+which refreshes the dependencies and holds `radix-ui` at 1.4.3. It ran on
+macOS arm64 with Node 26.13.1 and pnpm 11.9.0. These assets have the least
+room, in raw bytes.
+
+| Asset                              |      Measured / limit | Remaining |
+| ---------------------------------- | --------------------: | --------: |
+| `/`                                |       34,752 / 35,000 |       248 |
+| Entry CSS                          |     193,843 / 195,000 |     1,157 |
+| `/admin/tournaments/demo/pairings` |     109,807 / 112,000 |     2,193 |
+| `/tournaments/demo`                |     217,784 / 220,000 |     2,216 |
+| Entry JS                           | 1,181,686 / 1,200,000 |    18,314 |
+| All client JS + CSS                | 2,655,875 / 2,700,000 |    44,125 |
+
+Before the rebase onto `fda4339f`, `radix-ui` 1.10.1 failed three limits.
+Entry JS reached 1,233,225 bytes, all client JS and CSS 2,709,857, and `/`
+35,096. Releases 1.6.7, 1.7.0 and 1.8.0 failed on `/` alone. The `~1.4.3`
+range in `apps/web/package.json` allows 1.4 patches but stops `pnpm update`
+from taking a newer minor. To take one, first free room on `/` or agree new
+limits. No limits changed.
+
+These numbers predate the bundle changes below. See the
+[measurements after merging them](#dependency-refresh-after-merging-main-on-2026-12-30).
+
+## Sentry 11 web upgrade on 2026-12-29
+
+`pnpm check:performance` passed with `@sentry/tanstackstart-react` 11.29.0
+on top of `main` at `fda4339f`. The Sentry 10 column is `5ca5667a`. Both ran
+on macOS arm64 with Node 26.13.1 and pnpm 11.9.0. No limits changed.
+
+| Asset            | Sentry 10.69.0 | Sentry 11.29.0 / limit (remaining) |
+| ---------------- | -------------: | ---------------------------------: |
+| Entry JS, raw    |      1,180,725 |      1,198,526 / 1,200,000 (1,474) |
+| Entry JS, gzip   |        355,801 |         362,008 / 375,000 (12,992) |
+| All client, raw  |      2,638,308 |     2,656,655 / 2,700,000 (43,345) |
+| All client, gzip |        804,136 |         810,658 / 830,000 (19,342) |
+| iOS Hermes       |      9,018,693 |   9,219,851 / 10,000,000 (780,149) |
+| Android Hermes   |      9,105,682 |   9,323,443 / 10,200,000 (876,557) |
+
+Entry JS had 19,275 raw bytes left before. It then joined the finder (854) and
+entry CSS (1,157) as the tightest limits. The upgrade added nothing to entry
+CSS or to any route's raw size. #179, also between those revisions, added 546
+bytes to all client code and removed 46 from entry CSS.
+
+These builds leave out `Sentry.init`, as production does.
+[Keeping it](error-monitoring.md#web-appsweb--sentrytanstackstart-react) puts
+entry JS at 1,262,581 bytes, or 1,241,084 with Sentry 10.69.0. Both exceeded the
+limit at the time.
+
+Native still uses `@sentry/react-native` 8.28.1 on Sentry 10. Its bundles grew
+because the web packages now claim the top-level `@sentry/conventions`, so
+each Sentry 10 package installs its own copy of the older one. A React Native
+SDK on Sentry 11 would share a copy again. Native assets did not change.
+
+## Organizer code out of the entry on 2026-12-29
+
+The registrations route used `isRegistrationFilter` in `validateSearch`, and
+`admin.tsx` used `readSidebarCookie` in its loader. Both run in the entry
+bundle, and both helpers were exported from component files. Every visitor
+therefore downloaded the organizer registrations view, TanStack Table, the
+date picker, the organizer sidebar and the Radix code they use. This was
+already true at the December 17 baseline, so no limit had caught it.
+
+Commit `0258a572` moves each helper into its own file. The table compares
+`main` at `964c5969` with `0258a572`, both built on macOS 27.2.1 arm64 with
+Node 24.24.0 and pnpm 11.9.0. `pnpm perf:web` passed on both.
+
+### Total JS per page
+
+This is what a first visit downloads, the entry plus the route and its
+layouts. It is the number to use for user impact.
+
+| Page                    | Raw before | Raw after | Gzip before | Gzip after | Gzip change |   Files |
+| ----------------------- | ---------: | --------: | ----------: | ---------: | ----------: | ------: |
+| Tournament finder       |  1,208,175 | 1,088,893 |     370,554 |    348,084 |     -22,470 | 15 → 49 |
+| Tournament details      |  1,382,628 | 1,119,553 |     423,648 |    357,295 |     -66,353 | 28 → 56 |
+| Player match page       |  1,228,771 |   961,325 |     379,962 |    311,819 |     -68,143 | 25 → 53 |
+| Decklist                |  1,226,948 |   953,418 |     377,380 |    306,574 |     -70,806 | 16 → 40 |
+| Sign in                 |  1,177,441 |   808,652 |     358,620 |    251,498 |    -107,122 |   4 → 4 |
+| Organizer event list    |  1,397,944 | 1,315,920 |     428,073 |    418,738 |      -9,335 | 29 → 71 |
+| Organizer overview      |  1,457,402 | 1,238,352 |     449,913 |    400,289 |     -49,624 | 36 → 77 |
+| Organizer pairings      |  1,283,396 | 1,239,544 |     399,989 |    405,431 |      +5,442 | 35 → 86 |
+| Organizer registrations |  1,232,477 | 1,249,895 |     380,863 |    407,831 |     +26,968 | 25 → 87 |
+| Organizer standings     |  1,260,046 | 1,189,779 |     391,558 |    387,199 |      -4,359 | 28 → 75 |
+| Organizer settings      |  1,473,557 | 1,263,335 |     455,289 |    408,097 |     -47,192 | 40 → 82 |
+
+Every other route's gzip total fell. Across all 35 routes, only organizer
+pairings and registrations grew. They need nearly all the code that moved,
+and many small files compress less well than one large file. Their file
+counts rose from 35 to 86 and from 25 to 87. The server sends module preload
+links for these files, so the browser requests them together. No load time
+was measured.
+
+### Budgets
+
+The route and Markdown editor rows count only code outside the entry. They
+rose because shared code moved out of the entry, even where the page's total
+fell.
+
+| Asset                                   |        Raw before → after / limit | Gzip before → after / limit | Files before → after / limit |
+| --------------------------------------- | --------------------------------: | --------------------------: | ---------------------------: |
+| Entry JS                                |     1,176,339 → 807,550 / 940,000 | 357,990 → 250,867 / 292,000 |                   2 → 2 / 44 |
+| Entry CSS                               |       193,247 → 193,247 / 195,000 |    31,508 → 31,508 / 32,000 |                    1 → 1 / 3 |
+| Other entry assets                      |       146,868 → 146,868 / 170,000 |                           — |                            — |
+| All client JS + CSS                     | 2,633,603 → 2,659,389 / 2,780,000 | 806,902 → 836,755 / 875,000 |              117 → 179 / 195 |
+| `/`                                     |        34,136 → 283,643 / 306,000 |   13,116 → 97,769 / 106,000 |                 14 → 48 / 54 |
+| `/tournaments/demo`                     |       206,289 → 312,003 / 337,000 |  65,658 → 106,428 / 115,000 |                 26 → 54 / 60 |
+| `/tournaments/demo/play`                |        52,432 → 153,775 / 168,000 |    21,972 → 60,952 / 67,000 |                 23 → 51 / 57 |
+| `/tournaments/demo/decklist`            |        50,609 → 145,868 / 160,000 |    19,390 → 55,707 / 61,500 |                 14 → 38 / 44 |
+| `/admin/tournaments/demo`               |       281,063 → 430,802 / 457,000 |  91,923 → 149,422 / 158,500 |                 34 → 75 / 82 |
+| `/admin/tournaments/demo/pairings`      |       108,882 → 433,819 / 464,000 |  42,747 → 155,312 / 166,000 |                 34 → 85 / 93 |
+| `/admin/tournaments/demo/registrations` |        56,138 → 442,345 / 473,000 |  22,873 → 156,964 / 168,000 |                 23 → 85 / 93 |
+| `/admin/tournaments/demo/settings`      |       297,218 → 455,785 / 488,000 |  97,299 → 157,230 / 168,000 |                 38 → 80 / 88 |
+| Markdown editor                         |       623,747 → 682,114 / 730,000 | 192,203 → 214,617 / 230,000 |                  3 → 10 / 13 |
+
+- **Entry JS** dropped from 1,200,000 to 940,000 raw and 375,000 to 292,000
+  gzip. A trial merge of #177 (`79338d45`), #205 (`cd7ba797`) and #206
+  (`7588851a`) onto `964c5969` measured 1,210,788 raw bytes without this
+  change and 886,307 raw, 273,935 gzip with it. The limits allow about 6%
+  over that. Most of the current 132,450 bytes of room is for those three
+  PRs, which add 78,757 bytes to the smaller entry. Lower the limit if they
+  don't merge.
+- **Route, editor and client total** limits allow 4–10% more bytes than the
+  new measurements and 6–16 more files, or 3 for the editor. The trial merge
+  fits all of them.
+- **Organizer registrations** had no row, and most of its view was hidden in
+  the entry. It now has one.
+- **HTML** grew by 2.7–6 KB per page from the added preload links. The
+  pairings limit rose from 23,000 to 25,000, and the new registrations row
+  uses the same value. The other HTML limits did not change.
+
+| Path                                    | HTML before | HTML after / limit |
+| --------------------------------------- | ----------: | -----------------: |
+| `/`                                     |      36,781 |    40,705 / 45,000 |
+| `/tournaments/demo`                     |      15,532 |    18,826 / 23,000 |
+| `/tournaments/demo/play`                |      16,999 |    20,217 / 24,000 |
+| `/tournaments/demo/decklist`            |      16,226 |    18,908 / 24,000 |
+| `/admin/tournaments/demo`               |      15,924 |    20,708 / 23,000 |
+| `/admin/tournaments/demo/pairings`      |      15,983 |    21,941 / 25,000 |
+| `/admin/tournaments/demo/registrations` |           — |    22,007 / 25,000 |
+| `/admin/tournaments/demo/settings`      |      16,409 |    21,277 / 24,000 |
+
+The web check now also fails if text from the registrations view or the
+sidebar appears in an entry chunk, or is missing from its own route. The
+`964c5969` build fails that check.
+
+### Options not taken
+
+- Moving `paymentReturnSearch` out of `payment-return.tsx` cut the entry by
+  another 50,142 raw and about 14,300 gzip bytes. It made most pages larger
+  on gzip, including tournament details by about 4,000 bytes, because nearly
+  every page needs the button and toast code that moved.
+- Rolldown's `codeSplitting` groups can merge small chunks. Merging with
+  `entriesAware` and a 5,000-byte threshold put lazy code back in the entry,
+  which reached 1,235,807 bytes. Grouping only the UI primitives or icons
+  split the entry into 26 files. The build keeps the default chunking.
+
+### Browser check
+
+A production build of the `0258a572` code ran in Chromium against the dev
+Convex deployment. The registrations page loaded and `?status=waitlisted` applied the filter.
+Navigation between the finder, organizer pages and player pages loaded every
+chunk without a failed request or page error. The sidebar state survived a
+reload.
+
+`?status=bogus` broke the page, and did so on `964c5969` too. The router
+merges validated values over the raw URL, so the unknown filter still reached
+Convex. The route now returns an explicit `undefined`, and the page shows the
+full list.
+
+On `0258a572`, the parts of `pnpm check` passed in two parallel groups with
+3,042 workspace tests (175 shared, 1,320 backend, 538 core, 330
+native and 679 web) and 44 Node tests. Nothing was deployed.
+
+## Sentry 11 merged with main on 2026-12-30
+
+`pnpm perf:web` and `pnpm perf:native` passed on the merge of `7588851a` and
+`main` at `f3fa2b8c`, built on macOS arm64 with Node 26.13.1 and pnpm 11.9.0.
+No limits changed.
+
+| Asset               |            Raw / limit |      Gzip / limit |
+| ------------------- | ---------------------: | ----------------: |
+| Entry JS            |      877,155 / 940,000 | 273,277 / 292,000 |
+| Entry CSS           |      193,549 / 195,000 |   31,513 / 32,000 |
+| All client JS + CSS |  2,708,070 / 2,780,000 | 849,878 / 875,000 |
+| iOS Hermes          | 9,259,024 / 10,000,000 |                 — |
+| Android Hermes      | 9,363,434 / 10,200,000 |                 — |
+
+A separate build that kept `Sentry.init` had 941,254 raw and 295,612 gzip
+bytes of entry JS. That is 1,254 and 3,612 over the limits.
+
+## Markdown typography out of the entry CSS on 2026-12-30
+
+Entry CSS caused 25 of the 29 failed pull request runs before this change
+and had 1,451 bytes left. Every page downloaded the Tailwind Typography rules,
+which only event details, convention details and the details editor use.
+
+Commit `a02c082e` moves them to a stylesheet imported by
+`markdown-content.tsx`. Both sides were built on macOS 27.2.1 arm64 with
+Node 26.13.1 and pnpm 11.9.0.
+
+| Asset               | Raw before → after / limit        | Gzip before → after / limit |
+| ------------------- | --------------------------------- | --------------------------- |
+| Entry CSS           | 193,549 → 172,697 / 183,000       | 31,577 → 28,793 / 30,500    |
+| `/tournaments/demo` | 269,008 → 289,981 / 337,000       | 89,393 → 91,995 / 115,000   |
+| Markdown editor     | 655,439 → 676,412 / 730,000       | 204,353 → 206,562 / 230,000 |
+| All client JS + CSS | 2,690,300 → 2,690,511 / 2,780,000 | 844,189 → 843,618 / 875,000 |
+
+The entry CSS limits dropped from 195,000 raw and 32,000 gzip to about 6%
+over the new size. No other limit changed.
+
+The rules now sit in the `components` layer, so utilities such as
+`max-w-none` override them in either load order. Computed styles for every
+element of a sample document matched the old build in Chromium and WebKit, at
+two widths, in both themes and in both load orders. In Chromium against the
+dev deployment, the details editor and the public event page both rendered
+the styles.
+
+## Sentry 11 merged with main at 30579f87 on 2026-12-30
+
+`pnpm perf:web` and `pnpm perf:native` passed on the merge of `150169c8` and
+`main` at `30579f87`, built on macOS 27.2.1 arm64 with Node 26.13.1 and pnpm
+11.9.0. This includes the typography change above and on-demand events. No
+limits changed.
+
+| Asset               |            Raw / limit |      Gzip / limit |
+| ------------------- | ---------------------: | ----------------: |
+| Entry JS            |      880,515 / 940,000 | 274,392 / 292,000 |
+| Entry CSS           |      172,650 / 183,000 |   28,787 / 30,500 |
+| All client JS + CSS |  2,723,058 / 2,780,000 | 855,435 / 875,000 |
+| iOS Hermes          | 9,270,817 / 10,000,000 |                 — |
+| Android Hermes      | 9,375,110 / 10,200,000 |                 — |
+
+A separate build that kept `Sentry.init` exceeded four limits:
+
+| Asset               | Raw (over limit by) | Gzip (over limit by) |
+| ------------------- | ------------------: | -------------------: |
+| Entry JS            |     944,607 (4,607) |      296,697 (4,697) |
+| All client JS + CSS |   2,786,710 (6,710) |      877,553 (2,553) |
+
+## Dependency refresh after merging main on 2026-12-30
+
+Merge commit `b6ca5dc768e7dc4e9940c93e5d4cffd3d223be5e` combines the refreshed
+dependencies with everything above, including Sentry 11.29.0. `pnpm perf:web`
+and `pnpm perf:native` passed on macOS 27.2.1 arm64 with Node 26.13.1 and pnpm
+11.9.0. No limits changed.
+
+| Asset               |            Raw / limit |      Gzip / limit |
+| ------------------- | ---------------------: | ----------------: |
+| Entry JS            |      879,961 / 940,000 | 275,086 / 292,000 |
+| Entry CSS           |      172,650 / 183,000 |   28,787 / 30,500 |
+| `/`                 |      250,488 / 306,000 |  85,153 / 106,000 |
+| `/tournaments/demo` |      301,407 / 337,000 |  96,213 / 115,000 |
+| Markdown editor     |      690,760 / 730,000 | 211,403 / 230,000 |
+| All client JS + CSS |  2,737,622 / 2,780,000 | 861,540 / 875,000 |
+| iOS Hermes          | 9,279,443 / 10,000,000 |                 — |
+| Android Hermes      | 9,377,081 / 10,200,000 |                 — |
+
+`/` now has room for a newer `radix-ui`, but 1.10.1 has not been measured
+against the current limits. All client code has 42,378 raw bytes left.
+
 ## Maintaining the checks
 
 - Relative to the December 17 baseline, the ceilings allowed about 6%
   growth in entry JS and total client code, 12–19% in HTML, 3.5% in Hermes
   per platform and 6–7% in native assets. File ceilings catch extra
   requests even when bytes stay flat.
-- Check the [latest measurements](#main-after-175-on-2026-12-29) before
-  adding dependencies or global styles. Entry CSS and the finder have the
-  least room. Import styles used only by lazy views from their component, then
+- Check the [latest measurements](#dependency-refresh-after-merging-main-on-2026-12-30)
+  before adding dependencies or global styles. Client code in total has the
+  least room, about 1.5%.
+  Import styles used only by lazy views from their component, then
   confirm in the build output that they left the entry stylesheet.
+- A route's `validateSearch`, `loader` and `beforeLoad` run in the entry.
+  Import their helpers from files without components. Importing one from a
+  view file puts the whole view in the entry.
 - Gzip totals can vary with Node's zlib build. Compare the base and
   candidate with the same toolchain and verify the Linux CI jobs before
   merging. Keep the entry asset check even if the font strategy changes.

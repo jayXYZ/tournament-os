@@ -2,10 +2,13 @@ import { v } from "convex/values";
 
 import { mutation, query } from "../_generated/server";
 import {
+  deleteInvite,
   inviteForTournament,
-  mintUniqueInviteCode,
+  issueInvite,
   normalizeInviteCode,
 } from "../model/invites";
+import { seriesByPublicCode } from "../model/series";
+import { canViewSeries } from "../model/seriesSessions";
 import {
   canViewTournament,
   requireOrganizerAccess,
@@ -20,14 +23,15 @@ export const getInviteLink = query({
   args: { tournamentId: v.id("tournaments") },
   returns: v.union(v.null(), v.object({ code: v.string() })),
   handler: async (ctx, args) => {
-    await requireOrganizerAccess(ctx, args.tournamentId);
-    const invite = await inviteForTournament(ctx, args.tournamentId);
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    const invite = await inviteForTournament(ctx, tournament);
     return invite ? { code: invite.code } : null;
   },
 });
 
 // Resolves the code in a /join/<code> URL — from a printed QR code, a shared
-// link, or a code typed by hand — to the event page it opens. The two kinds
+// link, or a code typed by hand — to the page it opens: an event's, or the page
+// of a series and its sessions (CONTEXT.md "Series"). The two kinds of code
 // differ in length (see model/codes.ts), so the raw text is tried as each:
 //
 // - A 6-character public code (CONTEXT.md "Public Code") resolves when the
@@ -50,11 +54,16 @@ export const resolveJoinCode = query({
   returns: v.union(
     v.null(),
     v.object({ publicCode: v.string(), inviteCode: v.optional(v.string()) }),
+    v.object({ seriesCode: v.string(), inviteCode: v.optional(v.string()) }),
   ),
   handler: async (
     ctx,
     args,
-  ): Promise<{ publicCode: string; inviteCode?: string } | null> => {
+  ): Promise<
+    | { publicCode: string; inviteCode?: string }
+    | { seriesCode: string; inviteCode?: string }
+    | null
+  > => {
     const byPublicCode = await tournamentByPublicCode(ctx, args.code);
     if (byPublicCode !== null) {
       if (
@@ -65,6 +74,12 @@ export const resolveJoinCode = query({
       }
       return { publicCode: byPublicCode.publicCode };
     }
+
+    const series = await seriesByPublicCode(ctx, args.code);
+    if (series)
+      return (await canViewSeries(ctx, series, undefined))
+        ? { seriesCode: series.publicCode }
+        : null;
 
     // Not an event's public code (a different length, or no event holds
     // it): try it as an invite code.
@@ -77,9 +92,17 @@ export const resolveJoinCode = query({
       .withIndex("by_code", (q) => q.eq("code", inviteCode))
       .unique();
     if (!invite) {
-      return null;
+      const shared = await ctx.db
+        .query("eventSeriesInvites")
+        .withIndex("by_code", (q) => q.eq("code", inviteCode))
+        .unique();
+      const parent =
+        shared && (await ctx.db.get("eventSeries", shared.seriesId));
+      return parent && (await canViewSeries(ctx, parent, inviteCode))
+        ? { seriesCode: parent.publicCode, inviteCode }
+        : null;
     }
-    const tournament = await ctx.db.get(invite.tournamentId);
+    const tournament = await ctx.db.get("tournaments", invite.tournamentId);
     if (
       !tournament ||
       tournament.lifecycle === "setup" ||
@@ -102,19 +125,7 @@ export const regenerateInviteLink = mutation({
   returns: v.string(),
   handler: async (ctx, args): Promise<string> => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
-    const code = await mintUniqueInviteCode(ctx);
-    const existing = await inviteForTournament(ctx, tournament._id);
-    const now = Date.now();
-    if (existing) {
-      await ctx.db.patch(existing._id, { code, updatedAt: now });
-    } else {
-      await ctx.db.insert("tournamentInvites", {
-        tournamentId: tournament._id,
-        code,
-        updatedAt: now,
-      });
-    }
-    return code;
+    return await issueInvite(ctx, tournament);
   },
 });
 
@@ -130,17 +141,8 @@ export const createInviteLink = mutation({
   returns: v.string(),
   handler: async (ctx, args): Promise<string> => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
-    const existing = await inviteForTournament(ctx, tournament._id);
-    if (existing) {
-      return existing.code;
-    }
-    const code = await mintUniqueInviteCode(ctx);
-    await ctx.db.insert("tournamentInvites", {
-      tournamentId: tournament._id,
-      code,
-      updatedAt: Date.now(),
-    });
-    return code;
+    const existing = await inviteForTournament(ctx, tournament);
+    return existing?.code ?? (await issueInvite(ctx, tournament));
   },
 });
 
@@ -152,10 +154,7 @@ export const disableInviteLink = mutation({
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
-    const existing = await inviteForTournament(ctx, tournament._id);
-    if (existing) {
-      await ctx.db.delete(existing._id);
-    }
+    await deleteInvite(ctx, tournament);
     return tournament._id;
   },
 });

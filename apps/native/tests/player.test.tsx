@@ -1302,6 +1302,7 @@ test("an unresolved event link offers sign-in without disclosing a private close
       joinAccess: { invited: false, canClaim: false },
       registeredCount: 1,
       publication: { pairings: false, standings: false },
+      series: null,
       badgeGate: null,
       tournament: {
         ...access.event.tournament,
@@ -1417,24 +1418,27 @@ test("a private decklist link survives sign-in and clears on dismissal", async (
   );
 });
 
-test("signed-out spectators get the event reader only after release", () => {
+test("signed-out visitors read an event while it registers, then once its lists are released", () => {
   mocks.auth.mockReturnValue({ userId: null });
   mocks.appAuth.mockReturnValue({ user: null, loading: false });
-  mocks.access.mockReturnValue({ state: "signedOut", event: access.event });
-  render();
-  expect(document.body.textContent).toContain("Sign in to view this event");
-  mocks.access.mockReturnValue({
-    state: "signedOut",
-    event: {
-      ...access.event,
-      publication: {
-        ...access.event.publication,
-        decklists: { ...access.event.publication.decklists, canView: true },
+  const show = (lifecycle: "registration" | "in_progress", canView = false) => {
+    mocks.access.mockReturnValue({
+      state: "signedOut",
+      event: {
+        ...access.event,
+        tournament: { ...access.event.tournament, lifecycle },
+        publication: {
+          ...access.event.publication,
+          decklists: { ...access.event.publication.decklists, canView },
+        },
       },
-    },
-  });
-  render();
-  expect(document.body.textContent).toContain("Join");
+    });
+    render();
+    return document.body.textContent;
+  };
+  expect(show("registration")).toContain("Join");
+  expect(show("in_progress")).toContain("Sign in to view this event");
+  expect(show("in_progress", true)).toContain("Join");
 });
 
 test("a notification opens only its resolved match, without inheriting a decklist link", async () => {
@@ -1515,6 +1519,7 @@ test("registration-only links stay on the roster after sign-up and close, includ
     joinAccess: { invited: false, canClaim: false },
     registeredCount: 1,
     publication: { pairings: false, standings: false },
+    series: null,
     badgeGate: null,
     tournament: {
       ...access.event.tournament,
@@ -2274,4 +2279,38 @@ test("a failed previous deck read leaves the current deck usable and retry start
   } finally {
     quiet.mockRestore();
   }
+});
+
+test("a draft shows the player's seat on a diagram of their table", () => {
+  const names = ["Ada", "Bo", "Cy", "Di"];
+  mocks.current.mockReturnValue({
+    ...match,
+    kind: "draft",
+    tournament: { ...match.tournament, lifecycle: "registration" },
+    draft: {
+      stage: "building",
+      phaseName: "Phase 1",
+      podNumber: 2,
+      seatNumber: 3,
+      seats: names.map((name, index) => ({
+        seatNumber: index + 1,
+        name,
+        left: name === "Bo",
+      })),
+    },
+  });
+  render();
+  const text = document.body.textContent;
+  expect(text).toContain("Deck building");
+  expect(text).toContain("Pod 2 · Seat 3");
+  expect(
+    [...document.querySelectorAll('[aria-label^="Seat "]')].map((seat) =>
+      seat.getAttribute("aria-label"),
+    ),
+  ).toEqual([
+    "Seat 1, Ada",
+    "Seat 2, Left the event",
+    "Seat 3, You",
+    "Seat 4, Di",
+  ]);
 });

@@ -1,3 +1,4 @@
+import { onDemandRegistration } from "@paper-pairings/shared/event-start";
 import { intakeComplete } from "./registrationFields";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -10,10 +11,12 @@ import {
 import { setBadgeEntryStatus } from "./conventions";
 import { parseMoneyRowEntry, parseMoneyRowOwner } from "./paidEventOwner";
 import { setRegistrationState } from "./participation";
+import { requestPromotion } from "./waitlist";
 import type { PaidEventRef } from "./payments";
 import {
   adjustConfirmedRegistrationCount,
   hasCapacityAvailable,
+  admissionOpen,
 } from "./registrations";
 import {
   adjustTicketTypeConfirmedCount,
@@ -40,10 +43,10 @@ export async function paidEventForOrder(
 ): Promise<PaidEventRef | null> {
   const owner = parseMoneyRowOwner(order);
   if (owner.kind === "convention") {
-    const convention = await ctx.db.get(owner.conventionId);
+    const convention = await ctx.db.get("conventions", owner.conventionId);
     return convention ? { kind: "convention", event: convention } : null;
   }
-  const tournament = await ctx.db.get(owner.tournamentId);
+  const tournament = await ctx.db.get("tournaments", owner.tournamentId);
   return tournament ? { kind: "tournament", event: tournament } : null;
 }
 
@@ -51,16 +54,21 @@ export async function registrationForOrder(
   ctx: QueryCtx,
   order: OwnedMoneyRow & {
     registrationId:
-      | Id<"tournamentRegistrations">
-      | Id<"conventionRegistrations">;
+      Id<"tournamentRegistrations"> | Id<"conventionRegistrations">;
   },
 ): Promise<PaidEntryRef | null> {
   const entry = parseMoneyRowEntry(order);
   if (entry.kind === "convention") {
-    const registration = await ctx.db.get(entry.registrationId);
+    const registration = await ctx.db.get(
+      "conventionRegistrations",
+      entry.registrationId,
+    );
     return registration ? { kind: "convention", registration } : null;
   }
-  const registration = await ctx.db.get(entry.registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    entry.registrationId,
+  );
   return registration ? { kind: "tournament", registration } : null;
 }
 
@@ -77,7 +85,10 @@ export async function isEntrySeatable(
   entry: PaidEntryRef,
 ) {
   if (
-    owner.event.lifecycle !== "registration" ||
+    !admissionOpen(owner.event) ||
+    // Checkout can finish after an on-demand event's day has ended.
+    (owner.kind === "tournament" &&
+      onDemandRegistration(owner.event, Date.now()) !== "open") ||
     (owner.kind === "tournament" &&
       entry.kind === "tournament" &&
       !intakeComplete(owner.event, entry.registration)) ||
@@ -87,7 +98,10 @@ export async function isEntrySeatable(
     return false;
   }
   if (entry.kind === "convention") {
-    const ticketType = await ctx.db.get(entry.registration.ticketTypeId);
+    const ticketType = await ctx.db.get(
+      "conventionTicketTypes",
+      entry.registration.ticketTypeId,
+    );
     if (!ticketType || !hasTicketTypeCapacity(ticketType)) {
       return false;
     }
@@ -139,7 +153,10 @@ export async function confirmPaidEntry(
     await adjustConfirmedRegistrationCount(ctx, args.owner.event, 1, args.now);
     // The type's counter moves with the convention's — the isEntrySeatable
     // check just proved the type still had room.
-    const ticketType = await ctx.db.get(args.entry.registration.ticketTypeId);
+    const ticketType = await ctx.db.get(
+      "conventionTicketTypes",
+      args.entry.registration.ticketTypeId,
+    );
     if (ticketType) {
       await adjustTicketTypeConfirmedCount(ctx, ticketType, 1, args.now);
     }
@@ -154,6 +171,37 @@ export async function confirmPaidEntry(
     return;
   }
   throw new Error("Order owner and registration tables disagree");
+}
+
+// Gives back the seat of a player whose card hold ended before play.
+export async function releaseLapsedSeat(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+  registration: Doc<"tournamentRegistrations">,
+  orderId: Id<"paymentOrders">,
+) {
+  if (
+    registration.entryStatus !== "confirmed" ||
+    registration.seatOrderId !== orderId
+  )
+    return;
+  const now = Date.now();
+  await setRegistrationState(ctx, registration._id, {
+    entryStatus: "cancelled",
+    cancellationFact: "checkout_closed",
+    updatedAt: now,
+  });
+  await adjustConfirmedRegistrationCount(ctx, tournament, -1, now);
+  await requestPromotion(ctx, tournament);
+  await logAuditEvent(ctx, {
+    tournamentId: tournament._id,
+    actorRole: "system",
+    event: {
+      type: "registration_cancelled",
+      voidedAttendance: registration.attendance?.kind,
+      player: auditPlayerRef(registration),
+    },
+  });
 }
 
 // Withdraws a pending entry whose payment could not seat it (or whose

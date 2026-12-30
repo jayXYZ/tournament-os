@@ -1,3 +1,4 @@
+import { onDemandStartLabel } from '@paper-pairings/shared/event-start'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 
 import type { StatusTone } from '@/components/shared/status-dot'
@@ -85,6 +86,26 @@ export function formatTournamentDateLong(timestamp: number, timeZone: string) {
   return `${date} (${timeZone})`
 }
 
+type TournamentStart = Pick<
+  Doc<'tournaments'>,
+  'startDate' | 'timeZone' | 'onDemand'
+>
+
+// When a tournament starts: its time, or the day of one waiting to fill.
+export function formatTournamentStartShort(tournament: TournamentStart) {
+  return (
+    onDemandStartLabel(tournament, 'short') ??
+    formatTournamentDateShort(tournament.startDate, tournament.timeZone)
+  )
+}
+
+export function formatTournamentStartLong(tournament: TournamentStart) {
+  return (
+    onDemandStartLabel(tournament, 'long') ??
+    formatTournamentDateLong(tournament.startDate, tournament.timeZone)
+  )
+}
+
 export function toDatetimeLocalValue(timestamp: number) {
   const offsetMs = new Date(timestamp).getTimezoneOffset() * 60_000
   return new Date(timestamp - offsetMs).toISOString().slice(0, 16)
@@ -97,10 +118,16 @@ export function isTournamentEnded(lifecycle: TournamentLifecycle) {
 
 export function TournamentLifecycleBadge({
   lifecycle,
+  draftStarted = false,
 }: {
   lifecycle: TournamentLifecycle
+  // A first draft closes registration before the event is in progress.
+  draftStarted?: boolean
 }) {
-  const status = tournamentLifecycles[lifecycle]
+  const status =
+    draftStarted && lifecycle === 'registration'
+      ? ({ label: 'Draft underway', tone: 'live' } as const)
+      : tournamentLifecycles[lifecycle]
   return <StatusDot tone={status.tone}>{status.label}</StatusDot>
 }
 

@@ -5,6 +5,7 @@ import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
   cancelRegistrationAsPlayer,
+  organizerDrop,
   organizerIdentity,
   paymentReturnForPlayer,
   rawSeed,
@@ -171,11 +172,12 @@ async function beginCheckout(
   return await t.run(async (ctx) => {
     const orders = await ctx.db
       .query("paymentOrders")
-      .withIndex("by_tournamentId_and_status", (q) =>
+      .withIndex("by_tournamentId_and_status_and_offerGeneration", (q) =>
         q.eq("tournamentId", tournamentId).eq("status", "awaiting_payment"),
       )
       .take(32);
-    return orders.at(-1)!;
+    orders.sort((a, b) => b._creationTime - a._creationTime);
+    return orders[0]!;
   });
 }
 
@@ -200,7 +202,9 @@ async function orderById(
   t: TestConvex<typeof schema>,
   orderId: Id<"paymentOrders">,
 ): Promise<Doc<"paymentOrders">> {
-  return await t.run(async (ctx) => (await ctx.db.get(orderId))!);
+  return await t.run(
+    async (ctx) => (await ctx.db.get("paymentOrders", orderId))!,
+  );
 }
 
 // The entry row an order pays for — what the sweep must settle alongside
@@ -210,8 +214,9 @@ async function registrationForOrder(
   orderId: Id<"paymentOrders">,
 ): Promise<Doc<"tournamentRegistrations">> {
   return await t.run(async (ctx) => {
-    const order = (await ctx.db.get(orderId))!;
+    const order = (await ctx.db.get("paymentOrders", orderId))!;
     return (await ctx.db.get(
+      "tournamentRegistrations",
       order.registrationId as Id<"tournamentRegistrations">,
     ))!;
   });
@@ -260,6 +265,20 @@ async function countAuditEvents(
   return (await paymentAuditEvents(t, tournamentId, registrationId)).filter(
     (eventType) => eventType === type,
   ).length;
+}
+
+async function undoDraft(
+  organizer: Pick<TestConvex<typeof schema>, "query" | "mutation">,
+  tournamentId: Id<"tournaments">,
+) {
+  const { tournament, phases } = await organizer.query(
+    api.tournaments.rounds.getPairingsBoard,
+    { tournamentId },
+  );
+  return await organizer.mutation(api.tournaments.draft.undoDraft, {
+    phaseId: phases[0].phase._id,
+    expectedRevision: tournament.progressionRevision ?? 0,
+  });
 }
 
 async function drainScheduler(t: TestConvex<typeof schema>) {
@@ -348,7 +367,7 @@ test("a tournament fee refund can settle before the entry cost", async () => {
     order: { orderId, status: "partially_refunded" },
   });
   const publicCode = await t.run(
-    async (ctx) => (await ctx.db.get(tournamentId))!.publicCode,
+    async (ctx) => (await ctx.db.get("tournaments", tournamentId))!.publicCode,
   );
   const nativeReturn = () =>
     player.query(api.payments.queries.getMyEntryPayment, {
@@ -485,6 +504,102 @@ test("starting a paid tournament lapses open checkouts without touching paid sea
   );
 });
 
+test("seating a paid draft lapses open checkouts before it can be undone, and a player who leaves is not refunded", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const asOwner = t.withIdentity(organizerIdentity);
+  await asOwner.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+    tournamentId,
+    format: "draft",
+  });
+  const paid = await payAsPlayer(t, tournamentId, 1);
+  await payAsPlayer(t, tournamentId, 2);
+  const openOrder = await beginCheckout(t, tournamentId, 3);
+  const phaseId = (
+    await asOwner.query(api.tournaments.lifecycle.getTournamentSetup, {
+      tournamentId,
+    })
+  ).phases[0]._id;
+
+  await asOwner.mutation(api.tournaments.draft.startDraft, { phaseId });
+  const undo = () => undoDraft(asOwner, tournamentId);
+  await expect(undo()).rejects.toThrow("still closing");
+  await drainScheduler(t);
+  expect((await orderById(t, openOrder._id)).status).toBe("canceled");
+
+  await expect(
+    cancelRegistrationAsPlayer(t.withIdentity(playerIdentity(1)), tournamentId),
+  ).rejects.toThrow("The draft has started");
+  await organizerDrop(asOwner, (await registrationForOrder(t, paid))._id);
+  await drainScheduler(t);
+  expect(gatewayState.refunds).toEqual([]);
+  expect((await orderById(t, paid)).status).toBe("paid");
+
+  await undo();
+  const fresh = await beginCheckout(t, tournamentId, 4);
+  await drainScheduler(t);
+  expect((await orderById(t, fresh._id)).status).toBe("awaiting_payment");
+});
+
+test("a sweep left over from an undone draft spares checkouts opened since", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const asOwner = t.withIdentity(organizerIdentity);
+  await asOwner.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+    tournamentId,
+    format: "draft",
+  });
+  await payAsPlayer(t, tournamentId, 1);
+  await payAsPlayer(t, tournamentId, 2);
+  await drainScheduler(t);
+  const phaseId = (
+    await asOwner.query(api.tournaments.lifecycle.getTournamentSetup, {
+      tournamentId,
+    })
+  ).phases[0]._id;
+
+  // Nothing was open to sweep, so the undo goes through before it runs.
+  await asOwner.mutation(api.tournaments.draft.startDraft, { phaseId });
+  await undoDraft(asOwner, tournamentId);
+  const fresh = await beginCheckout(t, tournamentId, 3);
+  await drainScheduler(t);
+
+  expect((await orderById(t, fresh._id)).status).toBe("awaiting_payment");
+  expect((await registrationForOrder(t, fresh._id)).entryStatus).toBe(
+    "pending",
+  );
+});
+
+test("rewinding before the start sweep runs still lapses the old checkout and spares a new one", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const asOwner = t.withIdentity(organizerIdentity);
+  await payAsPlayer(t, tournamentId, 1);
+  await payAsPlayer(t, tournamentId, 2);
+  const old = await beginCheckout(t, tournamentId, 3);
+  // The fake clock stands still. This moves it without running the sweep.
+  const pass = () => vi.setSystemTime(Date.now() + 1000);
+  pass();
+  await asOwner.mutation(api.tournaments.rounds.startTournament, {
+    tournamentId,
+  });
+  await asOwner.mutation(api.tournaments.rounds.rewindLatestRound, {
+    tournamentId,
+  });
+  pass();
+  const fresh = await beginCheckout(t, tournamentId, 4);
+  await drainScheduler(t);
+
+  expect((await orderById(t, old._id)).status).toBe("canceled");
+  expect((await registrationForOrder(t, old._id)).entryStatus).toBe(
+    "cancelled",
+  );
+  expect((await orderById(t, fresh._id)).status).toBe("awaiting_payment");
+});
+
 test("starting an approval-mode tournament lapses an approved-but-unpaid entry and leaves undecided applications in the queue", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
@@ -553,7 +668,9 @@ test("starting an approval-mode tournament lapses an approved-but-unpaid entry a
   // expiry, which keeps the approval payable), so the row is withdrawn
   // rather than left "pending" with nothing to pay.
   expect((await orderById(t, openOrder._id)).status).toBe("canceled");
-  const lapsed = await t.run(async (ctx) => (await ctx.db.get(approvedId))!);
+  const lapsed = await t.run(
+    async (ctx) => (await ctx.db.get("tournamentRegistrations", approvedId))!,
+  );
   expect(lapsed.entryStatus).toBe("cancelled");
   expect(lapsed.awaitingReview).toBeUndefined();
   expect(await paymentAuditEvents(t, tournamentId, approvedId)).toContain(
@@ -567,7 +684,10 @@ test("starting an approval-mode tournament lapses an approved-but-unpaid entry a
     [neverOpenedId, null],
     [expiredEarlierId, expiredEarlierOrder._id],
   ] as const) {
-    const row = await t.run(async (ctx) => (await ctx.db.get(registrationId))!);
+    const row = await t.run(
+      async (ctx) =>
+        (await ctx.db.get("tournamentRegistrations", registrationId))!,
+    );
     expect(row.entryStatus).toBe("cancelled");
     expect(row.awaitingReview).toBeUndefined();
     if (orderId) {
@@ -589,7 +709,7 @@ test("starting an approval-mode tournament lapses an approved-but-unpaid entry a
   // The undecided application has no order, so the sweep never sees it:
   // it stays in the review queue exactly as before.
   const undecided = await t.run(
-    async (ctx) => (await ctx.db.get(undecidedId))!,
+    async (ctx) => (await ctx.db.get("tournamentRegistrations", undecidedId))!,
   );
   expect(undecided).toMatchObject({
     entryStatus: "pending",
@@ -608,7 +728,7 @@ test("hard deletion refuses while payments are unsettled and proceeds after the 
     t,
     "only a test event may be deleted once published, and a test event cannot charge an entry fee through the public seam; this scenario exercises the money guard that sits behind the deletion gate",
     async (ctx) => {
-      await ctx.db.patch(tournamentId, { isTestEvent: true });
+      await ctx.db.patch("tournaments", tournamentId, { isTestEvent: true });
     },
   );
 
@@ -638,7 +758,9 @@ test("hard deletion refuses while payments are unsettled and proceeds after the 
     ).at(0),
   );
   await t.run(async (ctx) => {
-    await ctx.db.patch(refund!._id, { status: "needs_attention" });
+    await ctx.db.patch("paymentRefunds", refund!._id, {
+      status: "needs_attention",
+    });
   });
   await expect(
     asOwner.mutation(api.tournaments.lifecycle.deleteTournament, {
@@ -648,14 +770,16 @@ test("hard deletion refuses while payments are unsettled and proceeds after the 
     "This tournament has a refund that needs attention. An owner or admin can check its status in payout settings",
   );
   await t.run(async (ctx) => {
-    await ctx.db.patch(refund!._id, { status: "succeeded" });
+    await ctx.db.patch("paymentRefunds", refund!._id, { status: "succeeded" });
   });
 
   await asOwner.mutation(api.tournaments.lifecycle.deleteTournament, {
     tournamentId,
   });
   await drainScheduler(t);
-  expect(await t.run(async (ctx) => ctx.db.get(tournamentId))).toBeNull();
+  expect(
+    await t.run(async (ctx) => ctx.db.get("tournaments", tournamentId)),
+  ).toBeNull();
 });
 
 test("a disputed order is excluded from the payout", async () => {
@@ -674,7 +798,7 @@ test("a disputed order is excluded from the payout", async () => {
   expect((await orderById(t, disputedOrderId)).status).toBe("disputed");
 
   await t.run(async (ctx) => {
-    await ctx.db.patch(tournamentId, {
+    await ctx.db.patch("tournaments", tournamentId, {
       lifecycle: "completed",
       updatedAt: Date.now(),
     });

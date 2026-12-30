@@ -3,9 +3,14 @@
 Use this format for a free standalone sign-up list. An Owner, Admin or Staff
 member of the active organization can run it on the web.
 
-1. Choose **Create new tournament** and select **Registration only**. Enter the
-   name, local start, time zone and capacity (2–2,048). The start is for the
-   schedule. Registration stays open until staff close or cancel it.
+The web form for creating these events was removed in December 2026 until
+organizers ask for it. Existing events still work and can be copied. To
+create one, call `tournaments.lifecycle.createRegistrationEvent`.
+
+1. Create the event through the API with a name, start, time zone and
+   capacity (2–2,048), or use **Copy event** to repeat one on a new date and
+   change the rest in **Settings**. The start is for the schedule.
+   Registration stays open until staff close or cancel it.
 2. In **Settings**, choose visibility, approval, invitation, waitlist and
    registration field rules. Review the public details, then **Publish**.
    Use the event page, invite link or join QR. Private events need an
@@ -16,6 +21,8 @@ member of the active organization can run it on the web.
    entries, enroll by email or add guests by name. Staff enrollment takes a
    confirmed place immediately, subject to capacity. For an unnamed entry,
    use **Continue as guest** before closing if a name is needed on the list.
+   It lasts until the player claims the entry, which then follows the name
+   on their account.
 4. To free a confirmed place, open the entry menu, choose **Cancel
    registration**, review the name and confirm **Remove entry**. If the
    entry changes, reopen the menu and review it again. The cancellation
@@ -126,10 +133,10 @@ event name and code.
 Each account can make up to 20 downloads in a burst. The allowance
 refills by one per minute, independently of other staff and roster actions.
 
-| Column       | Value                                                                          | Who can download                                      | When                                                                          |
-| ------------ | ------------------------------------------------------------------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Row          | Sequential number in this file only                                            | Active Owner, Admin or Staff of the host organization | Open registration or closed under Completed, while the organization is active |
-| Display name | Current player-safe name, or `Name withheld` for missing or email-shaped names | Same three roles                                      | Same window                                                                   |
+| Column       | Value                                                                                | Who can download                                      | When                                                                          |
+| ------------ | ------------------------------------------------------------------------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Row          | Sequential number in this file only                                                  | Active Owner, Admin or Staff of the host organization | Open registration or closed under Completed, while the organization is active |
+| Display name | Real name first when available, or `Name withheld` for missing or email-shaped names | Same three roles                                      | Same window                                                                   |
 
 A participant, invitation holder, member of another organization or signed-out
 viewer has no download permission through that relationship. Drafts, cancelled
@@ -137,7 +144,7 @@ events, ordinary tournaments and archived workspaces have no export. Access
 ends on membership loss. Existing copies remain with their recipients. Treat
 names as private and remove local copies when no longer needed.
 
-The export never reads the staff contact label. It omits internal IDs, codes,
+The export never substitutes an enrollment email for a name. It omits internal IDs, codes,
 emails, account links, invitation lists, tickets, payment data, conduct
 history and nonconfirmed rows. Even after a player shares answers, the
 download excludes publisher IDs, eligibility and sharing choices.

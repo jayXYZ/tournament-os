@@ -43,7 +43,7 @@ export function RoundTimerPill({
     <View pointerEvents="box-only" style={[styles.pill, style]}>
       <Text
         style={[styles.text, textStyle, overtime && styles.overtime]}
-        accessibilityLabel={`Round timer ${formatted}${
+        accessibilityLabel={`${timer?.roundId ? "Round" : "Deck building"} timer ${formatted}${
           phase === "paused" ? ", paused" : ""
         }${
           extensionMs !== null
@@ -51,6 +51,7 @@ export function RoundTimerPill({
             : ""
         }`}
       >
+        {timer?.roundId ? "" : "Deck building · "}
         {phase === "paused" ? "Paused · " : ""}
         {formatted}
         {extensionMs !== null ? (

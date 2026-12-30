@@ -28,7 +28,7 @@ import type { MyCurrentMatch, RoundTimer } from '@paper-pairings/core'
 import type { MatchTimeExtension } from '@paper-pairings/shared/timer-utils'
 import type { PlayerTournamentEvent } from './use-player-tournament-access'
 import { ScheduleWarning } from '@/components/tournaments/schedule-warning'
-import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
+import { formatTournamentStartLong } from '@/components/tournaments/tournament-display'
 import { PublicDecklists } from '@/components/public-decklists'
 import { RoundTimerPill } from '@/components/shared/round-timer-indicator'
 import { SectionStack } from '@/components/shared/section-stack'
@@ -143,7 +143,7 @@ function ControllerReady({
   // and it is skipped entirely while the event does not collect decklists.
   const myDecklist = useMyDecklist(
     event.tournament.decklistRequired ? typedTournamentId : null,
-    // The catalog can age into staff review even without a submission cutoff.
+    // This page shows no legality verdict, so the minute clock is enough.
     useClientClock({ enabled: event.tournament.decklistRequired }),
   )
   const [tab, setTab] = useState<ControllerTab>('match')
@@ -209,7 +209,14 @@ function ControllerReady({
   // nothing at all, which both slots rely on.
   const liveStatus = (
     <>
-      <LiveTimerPill />
+      <LiveTimerPill
+        // A seated player's badge already names this clock.
+        label={
+          event.tournament.roundTimer?.roundId || currentMatch?.kind === 'draft'
+            ? undefined
+            : 'Deck building'
+        }
+      />
       {currentMatch ? <HeaderBadge currentMatch={currentMatch} /> : null}
     </>
   )
@@ -345,11 +352,7 @@ function ControllerReady({
                 {event.tournament.lifecycle === 'registration' && (
                   <div className="text-sm text-muted-foreground">
                     <p>
-                      Starts ·{' '}
-                      {formatTournamentDateLong(
-                        event.tournament.startDate,
-                        event.tournament.timeZone,
-                      )}
+                      Starts · {formatTournamentStartLong(event.tournament)}
                     </p>
                     {event.tournament.venue && (
                       <p>{formatVenue(event.tournament.venue)}</p>
@@ -441,9 +444,9 @@ function RoundTimerProvider({
 // Presentational pill fed from RoundTimerContext, one per status slot. Like
 // RoundTimerPill it renders nothing while the timer is idle, so the `:empty`
 // collapse of the slots keeps working.
-function LiveTimerPill() {
+function LiveTimerPill({ label }: { label: string | undefined }) {
   const snapshot = useContext(RoundTimerContext)
-  return snapshot ? <RoundTimerPill snapshot={snapshot} /> : null
+  return snapshot ? <RoundTimerPill snapshot={snapshot} label={label} /> : null
 }
 
 // One-tap path to the decklist page while a list is still missing
