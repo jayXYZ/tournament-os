@@ -105,7 +105,7 @@ export function ThemeDialog({
         none={key === 'fontId' ? 'Built-in font' : 'None'}
         value={draft[key]}
         onBusy={onBusy}
-        onChange={(fileId) => change({ [key]: fileId })}
+        onChoose={() => (fileId) => change({ [key]: fileId })}
       />
     </Field>
   )
@@ -233,7 +233,7 @@ function Sponsors({
           none="Add a sponsor"
           onBusy={onBusy}
           value={null}
-          onChange={(id) =>
+          onChoose={() => (id) =>
             id && onChange((now) => [...now, id].slice(0, MAX_SPONSORS))
           }
         />

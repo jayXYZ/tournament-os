@@ -8,8 +8,8 @@ import {
 import { ColorField, NumberField } from './color-field'
 import { FileSelect } from './files'
 import { layerName } from './layers'
-import type { FileId, Library } from './files'
-import type { DraftLayer, LayerChanges } from './layers'
+import type { Library, OnChoose } from './files'
+import type { DraftLayer, LayerFile } from './layers'
 import type { TemplateKind } from '@paper-pairings/shared/broadcast-look'
 import type { ReactNode } from 'react'
 import { SectionHeader } from '@/components/shared/section-header'
@@ -26,12 +26,10 @@ import {
 } from '@/components/ui/select'
 
 type Of<TType extends DraftLayer['type']> = Extract<DraftLayer, { type: TType }>
-type SetFile = (
-  key: 'file' | 'font' | 'lost' | 'won',
-) => (fileId: FileId | null, replaces?: FileId | null) => void
+type OnFile = (key: LayerFile) => OnChoose
 type PanelProps<TLayer> = {
   change: (changes: Partial<TLayer>) => void
-  setFile: SetFile
+  onFile: OnFile
   kind: TemplateKind
   layer: TLayer
   library: Library
@@ -43,11 +41,13 @@ export function LayerPanel({
   layer,
   library,
   onChange,
+  onFile,
 }: {
   kind: TemplateKind
   layer: DraftLayer
   library: Library
-  onChange: (changes: LayerChanges) => void
+  onChange: (changes: Partial<DraftLayer>) => void
+  onFile: OnFile
 }) {
   const { height, width } = TEMPLATE_SIZES[kind]
   const { h, w, x, y } = layer.box
@@ -60,16 +60,7 @@ export function LayerPanel({
       onChange={(value) => onChange({ box: { ...layer.box, [key]: value } })}
     />
   )
-  // Another layer can be selected and this one again while an upload runs, so
-  // it lands only where nothing else was chosen meanwhile.
-  const setFile: SetFile = (key) => (fileId, replaces) =>
-    onChange((now) =>
-      replaces === undefined ||
-      (now as Record<string, unknown>)[key] === replaces
-        ? { [key]: fileId }
-        : {},
-    )
-  const props = { change: onChange, kind, library, setFile }
+  const props = { change: onChange, kind, library, onFile }
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader title={layerName(layer, library.files)} />
@@ -83,7 +74,7 @@ export function LayerPanel({
               kind="image"
               library={library}
               value={layer.file}
-              onChange={setFile('file')}
+              onChoose={onFile('file')}
             />
           )}
         </Labelled>
@@ -179,7 +170,7 @@ function TextPanel({
   kind,
   layer,
   library,
-  setFile,
+  onFile,
 }: PanelProps<Of<'text'>>) {
   const { shadow } = layer
   return (
@@ -212,7 +203,7 @@ function TextPanel({
             library={library}
             none="Built-in font"
             value={layer.font}
-            onChange={setFile('font')}
+            onChoose={onFile('font')}
           />
         )}
       </Labelled>
@@ -354,7 +345,7 @@ function GamesPanel({
   change,
   layer: { color, lost, side, won },
   library,
-  setFile,
+  onFile,
 }: PanelProps<Of<'games'>>) {
   return (
     <>
@@ -379,7 +370,7 @@ function GamesPanel({
               library={library}
               none={won || lost ? 'Nothing' : 'Dot'}
               value={key === 'won' ? won : lost}
-              onChange={setFile(key)}
+              onChoose={onFile(key)}
             />
           )}
         </Labelled>

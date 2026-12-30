@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useBlocker } from '@tanstack/react-router'
 import { useMutation, useQuery } from 'convex/react'
 import { toast } from 'sonner'
@@ -22,7 +22,8 @@ import { sampleFor } from './samples'
 import { Scaled } from './scaled'
 import { SampleButtons } from './theme-dialog'
 import { withId, withoutId } from './layers'
-import type { ChangeLayer, ChangeLayers, DraftLayer } from './layers'
+import type { FileId } from './files'
+import type { ChangeLayer, ChangeLayers, DraftLayer, LayerFile } from './layers'
 import type { SampleName } from './samples'
 import type { FunctionReturnType } from 'convex/server'
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
@@ -90,14 +91,21 @@ function Editor({ template }: { template: Template }) {
   const changeLayer: ChangeLayer = (id, changes) =>
     changeLayers((now) =>
       now.map((layer) =>
-        layer.id === id
-          ? ({
-              ...layer,
-              ...(typeof changes === 'function' ? changes(layer) : changes),
-            } as DraftLayer)
-          : layer,
+        layer.id === id ? ({ ...layer, ...changes } as DraftLayer) : layer,
       ),
     )
+  // For each file of a layer, the last one chosen wins. An upload that was
+  // started earlier can finish after it, even with another layer selected.
+  const choices = useRef(new Map<string, number>())
+  const chooseFile = (id: number, key: LayerFile) => () => {
+    const field = `${id} ${key}`
+    const choice = (choices.current.get(field) ?? 0) + 1
+    choices.current.set(field, choice)
+    return (fileId: FileId | null) => {
+      if (choices.current.get(field) === choice)
+        changeLayer(id, { [key]: fileId })
+    }
+  }
 
   const drawn = withAddresses(
     layers,
@@ -206,6 +214,7 @@ function Editor({ template }: { template: Template }) {
               layer={current}
               library={library}
               onChange={(changes) => changeLayer(current.id, changes)}
+              onFile={(key) => chooseFile(current.id, key)}
             />
           )}
         </div>

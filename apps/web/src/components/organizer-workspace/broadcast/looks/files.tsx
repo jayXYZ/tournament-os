@@ -49,14 +49,16 @@ async function openProblem(kind: BroadcastFileKind, file: File) {
   }
 }
 
-// onUploaded runs long after the button was pressed, so it must change what is
-// there by then and not what it was made with.
+// Called when a file is chosen. What it returns is given the file, for an upload
+// long after that, so it must change what is there by then.
+export type OnChoose = () => (fileId: FileId | null) => void
+
 export function UploadButton({
   disabled,
   label,
   kind,
   onBusy,
-  onUploaded,
+  onChoose,
   organizationId,
 }: {
   disabled?: boolean
@@ -64,7 +66,7 @@ export function UploadButton({
   kind: BroadcastFileKind
   // For a form that must not be sent without the file.
   onBusy?: (busy: boolean) => void
-  onUploaded?: (fileId: FileId) => void
+  onChoose?: () => (fileId: FileId) => void
   organizationId: Id<'organizations'>
 }) {
   const generateUrl = useMutation(api.broadcasts.looks.generateUploadUrl)
@@ -74,6 +76,7 @@ export function UploadButton({
 
   function upload(file: File) {
     onBusy?.(true)
+    const put = onChoose?.()
     void run(async () => {
       const type = uploadType(kind, file)
       const problem =
@@ -91,7 +94,7 @@ export function UploadButton({
       }
       const name = file.name.slice(0, 100)
       const fileId = await addFile({ organizationId, kind, name, storageId })
-      onUploaded?.(fileId)
+      put?.(fileId)
     }, 'Could not upload the file.').finally(() => onBusy?.(false))
   }
 
@@ -130,7 +133,7 @@ export function FileSelect({
   library: { files, organizationId },
   none,
   onBusy,
-  onChange,
+  onChoose,
   value,
 }: {
   id: string
@@ -139,8 +142,7 @@ export function FileSelect({
   // What it is called when no file is chosen. Without it, one is required.
   none?: string
   onBusy?: (busy: boolean) => void
-  // An upload also says what it was chosen to replace.
-  onChange: (fileId: FileId | null, replaces?: FileId | null) => void
+  onChoose: OnChoose
   value: FileId | null
 }) {
   const [uploading, setUploading] = useState(false)
@@ -153,7 +155,7 @@ export function FileSelect({
         onValueChange={(next) => {
           // Radix reports "" while a file that was just uploaded joins the
           // list.
-          if (next) onChange(next === NONE ? null : (next as FileId))
+          if (next) onChoose()(next === NONE ? null : (next as FileId))
         }}
       >
         <SelectTrigger id={id} className="min-w-0 flex-1">
@@ -179,7 +181,7 @@ export function FileSelect({
           setUploading(busy)
           onBusy?.(busy)
         }}
-        onUploaded={(fileId) => onChange(fileId, value)}
+        onChoose={onChoose}
         organizationId={organizationId}
       />
     </div>

@@ -125,7 +125,7 @@ export function LayerList({
           kind="image"
           disabled={full}
           organizationId={library.organizationId}
-          onUploaded={(file) => {
+          onChoose={() => (file) => {
             const id = add('image', file)
             // It never takes over from a layer being worked on.
             if (id) onSelect((now) => now ?? id)

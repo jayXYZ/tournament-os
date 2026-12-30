@@ -1,5 +1,5 @@
 import '@fontsource-variable/instrument-sans/index.css'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 // A whole overlay drawn at its real size, then shrunk to the space there is.
@@ -25,7 +25,7 @@ export function Scaled({
   }, [])
   // Text is fitted when it is drawn, so it is drawn again once a font is here.
   const [, setFonts] = useState(0)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const { fonts } = document
     const loaded = () => setFonts((count) => count + 1)
     fonts.addEventListener('loadingdone', loaded)
