@@ -79,17 +79,7 @@ function SettingsForm({
     timeZone: tournament.timeZone,
     venue: tournament.venueId ?? null,
   }
-  // Someone may attach the event to a convention while this form holds a new
-  // zone. The venue came with that zone, so both go back.
-  const dropped =
-    tournament.conventionId !== undefined &&
-    draft.timeZone !== undefined &&
-    draft.timeZone !== tournament.timeZone
-  const basics = {
-    ...saved,
-    ...draft,
-    ...(dropped && { venue: saved.venue, timeZone: saved.timeZone }),
-  }
+  const basics = { ...saved, ...draft }
   function editBasics(next: TournamentBasicsValue) {
     setDraft({
       ...(next.venue !== saved.venue && {
@@ -106,6 +96,14 @@ function SettingsForm({
         startDateTime: next.startDateTime,
       }),
     })
+  }
+  // Someone may attach the event to a convention while this form holds a new
+  // zone. The venue came with that zone, so both go back for good. The notice
+  // stays until the organizer saves.
+  const [dropped, setDropped] = useState(false)
+  if (tournament.conventionId && basics.timeZone !== tournament.timeZone) {
+    editBasics({ ...basics, venue: saved.venue, timeZone: saved.timeZone })
+    setDropped(true)
   }
   const [nextFormat, setFormat] = useState<CompetitiveFormat>()
   // A colleague can seat the draft while this form holds an unsaved choice.
@@ -153,7 +151,7 @@ function SettingsForm({
         // A live change can move the saved zone even when the draft venue
         // originally shared it. Resolve the start the organizer actually sees.
         ...(draft.timeZone !== undefined && {
-          venue: dropped ? undefined : draft.venue,
+          venue: draft.venue,
           timeZone: basics.timeZone,
           startDate: editedTimestamp(
             basics.startDateTime,
@@ -191,6 +189,7 @@ function SettingsForm({
         registrationFields: editable ? change : undefined,
       })
       setDraft({})
+      setDropped(false)
       setChange(undefined)
       setRegistrationRequiresApproval(undefined)
       setInviteOnly(undefined)

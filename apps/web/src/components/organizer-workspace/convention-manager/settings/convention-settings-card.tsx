@@ -41,11 +41,15 @@ export function ConventionSettingsCard({
   const zoneLock = events?.count
     ? 'which is fixed while the convention has events'
     : undefined
-  const [draftPlace, setPlace] = useState(() => initialVenue(convention))
+  const [place, setPlace] = useState(() => initialVenue(convention))
   // Someone may add the first event while this form holds a new zone. The
-  // venue came with that zone, so both go back.
-  const dropped = !!zoneLock && draftPlace.timeZone !== convention.timeZone
-  const place = dropped ? initialVenue(convention) : draftPlace
+  // venue came with that zone, so both go back for good. The notice stays
+  // until the organizer saves.
+  const [dropped, setDropped] = useState(false)
+  if (zoneLock && place.timeZone !== convention.timeZone) {
+    setPlace(initialVenue(convention))
+    setDropped(true)
+  }
   const [name, setName] = useState(convention.name)
   const [startDateTime, setStartDateTime] = useState(
     venueInput(convention.startDate, convention.timeZone),
@@ -82,6 +86,7 @@ export function ConventionSettingsCard({
         endDate,
         playerCapacity: Number.parseInt(capacity, 10),
       })
+      setDropped(false)
       toast.success('Convention settings saved.')
     }, 'Could not save convention settings.')
   }

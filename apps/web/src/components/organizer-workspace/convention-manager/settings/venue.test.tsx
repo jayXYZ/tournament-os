@@ -231,4 +231,14 @@ test('a convention with events keeps its time zone', async () => {
       startDate: convention.startDate,
     }),
   )
+  // The saved form lets go of the notice, and the zone never comes back.
+  expect(container.querySelector('[role=status]')).toBeNull()
+  counted.mockReturnValue({ count: 0, hasMore: false })
+  render()
+  expect(changeZone()).not.toBeNull()
+  expect(container.textContent).toContain('Times are in America/New_York.')
+  await submit()
+  expect(mutate).toHaveBeenLastCalledWith(
+    expect.objectContaining({ venue: null, timeZone: 'America/New_York' }),
+  )
 })

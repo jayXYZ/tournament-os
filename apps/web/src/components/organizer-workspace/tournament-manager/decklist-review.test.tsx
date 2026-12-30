@@ -172,20 +172,36 @@ test('joining a convention drops an unsaved zone and keeps the other edits', asy
   expect(container.textContent).toContain(
     `Times are in ${tournament.timeZone}, the convention’s time zone.`,
   )
+  const notice = 'venue and time zone changes were removed'
+  expect(container.textContent).toContain(notice)
+  // Another edit keeps the notice, and detaching never restores the zone.
+  const name = container.querySelector<HTMLInputElement>('#settings-name')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(name, 'Renamed')
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(container.textContent).toContain(notice)
+  act(() => root.render(<TournamentSettingsCard tournament={tournament} />))
+  expect(changeZone()).not.toBeNull()
   expect(container.textContent).toContain(
-    'venue and time zone changes were removed',
+    `Times are in ${tournament.timeZone}.`,
   )
   await act(() => {
     container
       .querySelector('form')!
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
   })
+  // The schedule is untouched again, so the save leaves it out.
   expect(mutate.mock.calls[0][0]).toMatchObject({
-    venue: undefined,
-    timeZone: tournament.timeZone,
-    startDate: tournament.startDate,
+    name: 'Renamed',
     registrationRequiresApproval: true,
   })
+  expect(mutate.mock.calls[0][0]).not.toHaveProperty('timeZone')
+  expect(mutate.mock.calls[0][0]).not.toHaveProperty('startDate')
+  expect(container.textContent).not.toContain(notice)
 })
 
 test('an unrelated save preserves a live venue correction by another organizer', async () => {
