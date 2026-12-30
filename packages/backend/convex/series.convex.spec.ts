@@ -843,6 +843,7 @@ describe("a series' own link", () => {
       name: "Pod",
       publicCode,
       sessions: [
+        { publicCode: first.publicCode, lifecycle: "in_progress" },
         {
           publicCode: second.publicCode,
           name: "Pod #2",
@@ -850,15 +851,14 @@ describe("a series' own link", () => {
           registeredCount: 1,
           canClaim: false,
         },
-        { publicCode: first.publicCode, lifecycle: "in_progress" },
       ],
     });
     expect((await page(as(1)))!.sessions.map((row) => row.entryStatus)).toEqual(
-      [undefined, "confirmed"],
+      ["confirmed", undefined],
     );
     expect((await page(as(3)))!.sessions.map((row) => row.canClaim)).toEqual([
-      true,
       false,
+      true,
     ]);
   });
 

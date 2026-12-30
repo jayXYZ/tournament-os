@@ -27,6 +27,7 @@ import { registrationForUser } from "./registrations";
 import { guestJoinAccess } from "./roster";
 import {
   createSeries,
+  isOver,
   limitsAdmission,
   MAX_REGISTERING,
   newestSession,
@@ -263,9 +264,9 @@ export async function addSessionTimes(
     await ctx.db.patch("tournaments", source._id, { seriesId, updatedAt: now });
   }
   // On from the highest number still waiting, and the last session added.
-  const newest = await newestSession(ctx, seriesId);
+  const last = await seriesSessions(ctx, seriesId).first();
   let number = Math.max(
-    ...[source, ...upcoming, ...(newest ? [newest] : [])].map(
+    ...[source, ...upcoming, ...(last ? [last] : [])].map(
       (event) => splitSessionName(event.name).number,
     ),
   );
@@ -361,7 +362,14 @@ async function openedByInvite(
   return works ? code : null;
 }
 
-// The sessions a viewer may open, newest first: the live ones, the last few to
+// Soonest first, then those already over, latest first. Sessions waiting on the
+// same day tie, which leaves the newest first.
+function bySchedule(a: Doc<"tournaments">, b: Doc<"tournaments">) {
+  if (isOver(a) !== isOver(b)) return isOver(a) ? 1 : -1;
+  return isOver(a) ? b.startDate - a.startDate : a.startDate - b.startDate;
+}
+
+// The sessions a viewer may open, as bySchedule orders them: the live ones, the last few to
 // finish and any the viewer is in. The series' invite opens them all.
 async function visibleSessions(
   ctx: QueryCtx,
@@ -401,7 +409,8 @@ async function visibleSessions(
     ).values(),
   ]
     .filter((event) => event.pendingCleanup !== "delete")
-    .sort((a, b) => b._creationTime - a._creationTime);
+    .sort((a, b) => b._creationTime - a._creationTime)
+    .sort(bySchedule);
   const invited = await openedByInvite(ctx, series._id, rawInvite);
   const visible = await Promise.all(
     sessions.map(
@@ -490,14 +499,6 @@ export async function canViewSeries(
   return (await visibleSessions(ctx, series, inviteCode)).length > 0;
 }
 
-// Scheduled sessions read as a timetable, with those already over last.
-function bySchedule(a: Doc<"tournaments">, b: Doc<"tournaments">) {
-  const over = ({ lifecycle }: Doc<"tournaments">) =>
-    lifecycle === "completed" || lifecycle === "cancelled";
-  if (over(a) !== over(b)) return over(a) ? 1 : -1;
-  return over(a) ? b.startDate - a.startDate : a.startDate - b.startDate;
-}
-
 export async function viewSeries(
   ctx: QueryCtx,
   series: Doc<"eventSeries">,
@@ -505,12 +506,13 @@ export async function viewSeries(
 ) {
   const sessions = await visibleSessions(ctx, series, inviteCode);
   if (!sessions.length) return null;
-  const { name, onDemand } = sessions[0];
-  if (!onDemand) sessions.sort(bySchedule);
+  const newest = sessions.reduce((a, b) =>
+    b._creationTime > a._creationTime ? b : a,
+  );
   const viewer = await currentUserOrNull(ctx);
   const organization = await ctx.db.get("organizations", series.organizationId);
   return {
-    name: splitSessionName(name).base,
+    name: splitSessionName(newest.name).base,
     publicCode: series.publicCode,
     organizationName: organization?.name ?? null,
     sessions: await Promise.all(

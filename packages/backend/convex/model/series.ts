@@ -45,14 +45,23 @@ export function seriesSessions(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
 }
 
 // The session a series takes its name and sharing from, which a printed code
-// has to match. One that keeps running also takes its settings and day.
+// has to match. One that keeps running also takes its settings and day. A
+// scheduled session that is over stops counting while another isn't.
 export async function newestSession(
   ctx: QueryCtx,
   seriesId: Id<"eventSeries">,
 ) {
-  for await (const event of seriesSessions(ctx, seriesId))
-    if (event.pendingCleanup === undefined) return event;
-  return null;
+  let over: Tournament | null = null;
+  for await (const event of seriesSessions(ctx, seriesId)) {
+    if (event.pendingCleanup !== undefined) continue;
+    if (event.onDemand || !isOver(event)) return event;
+    over ??= event;
+  }
+  return over;
+}
+
+export function isOver({ lifecycle }: Tournament) {
+  return lifecycle === "completed" || lifecycle === "cancelled";
 }
 
 export function waitsToStart(event: Doc<"tournaments">) {
@@ -135,9 +144,10 @@ export async function openSession(
   );
 }
 
-// The session a printed code describes: the newest it could bring players to
-// (the soonest, once they have set starts), with room if any has. While the
-// newest is public the code is the Public Code, which opens no private session.
+// The session a printed code describes: the soonest it could bring players to,
+// with room if any has. Those waiting on one day tie, and the newest leads. While
+// the newest is public the code is the Public Code, which opens no private
+// session.
 export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
   const { seriesId } = newest;
   if (!seriesId) return null;
@@ -147,8 +157,7 @@ export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
       !event.draftStarted &&
       (newest.visibility === "private" || event.visibility !== "private"),
   );
-  // Scheduled sessions follow one another, so the code is for the soonest.
-  if (!newest.onDemand) opened.sort((a, b) => a.startDate - b.startDate);
+  opened.sort((a, b) => a.startDate - b.startDate);
   return (
     opened.find(
       (event) => event.confirmedRegistrationCount < event.playerCapacity,

@@ -320,6 +320,66 @@ describe("a scheduled series", () => {
     await expect(waiting.addTimes(two)).rejects.toThrow("on-demand session");
   });
 
+  test("sharing follows a live session once the newest is over", async () => {
+    const { owner, event, addTimes, sessions } = await setup({ publish: true });
+    await addTimes(noon, two);
+    const [first, second, third] = await sessions();
+    await owner.mutation(lifecycle.cancelTournament, {
+      tournamentId: third._id,
+    });
+    for (const { _id } of [first, second])
+      await owner.mutation(lifecycle.updateTournamentVisibility, {
+        tournamentId: _id,
+        visibility: "private",
+      });
+    expect(await owner.query(api.series.forTournament, event)).toMatchObject({
+      newest: { _id: second._id, visibility: "private" },
+      registering: { _id: first._id },
+    });
+    // The cancelled one keeps its number.
+    await addTimes(two + HOUR);
+    expect((await sessions()).at(-1)?.name).toBe("Learn to Play #4");
+  });
+
+  test("it can't keep running while a session waits at a set time", async () => {
+    const { t, owner, event, addTimes, sessions, patch } = await setup();
+    await addTimes(noon);
+    const [, second] = await sessions();
+    const day = { opensAt: noon - HOUR, closesAt: noon };
+    await patch({ onDemand: day, lifecycle: "cancelled" }, second._id);
+    const keepRunning = () =>
+      owner.mutation(api.series.setRepeats, { ...event, repeats: true });
+    await expect(keepRunning()).rejects.toThrow("scheduled sessions");
+    await owner.mutation(lifecycle.cancelTournament, event);
+    await keepRunning();
+    const { seriesId } = second;
+    expect(
+      await t.run((ctx) => ctx.db.get("eventSeries", seriesId!)),
+    ).toMatchObject({ repeats: true });
+  });
+
+  test("the page keeps the sessions that finished last", async () => {
+    const { t, owner, event, addTimes, sessions, patch } = await setup({
+      publish: true,
+    });
+    const times = (from: number) =>
+      Array.from({ length: 12 }, (_, i) => from + i * HOUR);
+    await addTimes(...times(noon + 24 * HOUR));
+    await addTimes(...times(noon));
+    for (const { _id } of await sessions())
+      await patch({ lifecycle: "completed" }, _id);
+    const { publicCode } = (await owner.query(
+      api.series.forTournament,
+      event,
+    ))!;
+    const page = await t.query(api.series.get, { publicCode });
+    expect(page?.sessions.map((row) => row.startDate)).toEqual(
+      times(noon + 24 * HOUR)
+        .reverse()
+        .slice(0, 10),
+    );
+  });
+
   test("a session started early leaves its time free for another", async () => {
     const { addTimes, sessions, patch } = await setup({ publish: true });
     await patch({ lifecycle: "in_progress" });

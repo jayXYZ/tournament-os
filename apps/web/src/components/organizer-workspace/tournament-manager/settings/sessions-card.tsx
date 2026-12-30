@@ -32,14 +32,22 @@ export function SessionsCard({
   // Adding the first times gives the event a series, which then loads. The
   // dialog that added them stays mounted meanwhile.
   if (series === undefined && !scheduled) return null
+  // A series is on demand or scheduled, so one kind waiting rules out the other.
+  const waits = (onDemand: boolean) =>
+    !!series?.upcoming.some((session) => !!session.onDemand === onDemand)
   // It ends with the day of the newest session, which the next one copies.
   const day = series?.newest.onDemand
   // A scheduled session can still turn it off after that day, to add times.
   const canRun =
-    (day !== undefined && now <= day.closesAt) ||
+    (day !== undefined &&
+      now <= day.closesAt &&
+      (series?.repeats || !waits(false))) ||
     (scheduled && !!series?.repeats)
   const canAdd =
-    scheduled && tournament.lifecycle !== 'cancelled' && !series?.repeats
+    scheduled &&
+    tournament.lifecycle !== 'cancelled' &&
+    !series?.repeats &&
+    !waits(true)
   if (!series && !canAdd) return null
   return (
     <section className="flex flex-col gap-4">

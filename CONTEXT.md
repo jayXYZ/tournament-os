@@ -880,12 +880,12 @@ scheduled event gets one when its organizer adds start times.
 Each run is a **Session**: an ordinary tournament with its own players,
 rounds, payments and Public Code. The Series holds a Public Code, an Invite
 Link and whether it keeps running. Its name and sharing are those of its newest
-session. One that keeps running copies that session's settings too, so changing
+session, passing over scheduled ones that are over while another isn't. One that keeps running copies that session's settings too, so changing
 the open session changes the ones after it.
 
 A Series' code always opens the page that lists its sessions: the viewer's
-own seats, those with room, then the rest. Scheduled sessions run soonest first
-within each, then those already over, on-demand ones newest first. A session's code always opens that
+own seats, those with room, then the rest. Within each, sessions run soonest
+first, then those already over. On-demand ones waiting on one day run newest first. A session's code always opens that
 session. Neither forwards to another. The page lists only sessions the viewer
 could open.
 
@@ -907,7 +907,8 @@ session publishes every one, and a time added to a published event opens for
 registration at once. Each starts by hand, takes payment at signup and keeps
 its own settings from then on. A Series waits on demand or runs to a
 timetable: it takes no start times while it keeps running or an on-demand
-session waits, and a session can't go on demand while others wait at set times.
+session waits, and it can't keep running, nor a session go on demand, while
+others wait at set times.
 
 While a Series **keeps running**, another session opens on the same day
 whenever the last one with room fills or starts, even if check-in still holds

@@ -189,6 +189,19 @@ test('a scheduled session can stop a series whose day is over', () => {
   expect(button('Add start times')).toBeUndefined()
 })
 
+test('a scheduled session offers no times while an on-demand one waits', () => {
+  const day = { opensAt: 1000, closesAt: 2000 }
+  state.series = {
+    ...state.series,
+    repeats: false,
+    newest: { lifecycle: 'registration', onDemand: day },
+    upcoming: [scheduled, { ...scheduled, _id: 'waiting', onDemand: day }],
+  }
+  renderScheduled({ seriesId: 'series' })
+  expect(button('Add start times')).toBeUndefined()
+  expect(container.querySelector('#keep-running')).toBeNull()
+})
+
 test('an event without a series can be repeated until it is cancelled', () => {
   renderScheduled()
   expect(container.textContent).toContain('Run this event again')

@@ -117,6 +117,12 @@ export const setRepeats = mutation({
           `${newest.name} isn't on demand, so there is nothing to keep running.`,
         );
       requireDayAhead(newest.onDemand);
+      if (
+        (await upcomingSessions(ctx, seriesId)).some((event) => !event.onDemand)
+      )
+        throw userError(
+          "Start or cancel this event's scheduled sessions before it keeps running.",
+        );
       if (await conventionEnded(ctx, newest))
         throw userError(
           `The convention ${newest.name} belongs to is over, so no more sessions can open.`,
