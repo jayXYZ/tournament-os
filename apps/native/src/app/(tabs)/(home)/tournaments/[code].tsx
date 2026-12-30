@@ -387,7 +387,8 @@ function TournamentContent({
         (event.tournament.lifecycle === "in_progress" ||
           event.tournament.lifecycle === "registration") && (
           <Text style={[ui.muted, { padding: 8 }]}>
-            {event.tournament.lifecycle === "in_progress"
+            {event.tournament.lifecycle === "in_progress" ||
+            event.tournament.draftStarted
               ? "This event is suspended. Results cannot be reported."
               : "This event is suspended. To withdraw while registration is open, open it on the web."}
           </Text>

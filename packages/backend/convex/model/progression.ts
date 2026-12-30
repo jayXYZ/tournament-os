@@ -35,7 +35,11 @@ import {
 } from "./onDemand";
 import { mayActAlone } from "./access";
 import { recordFact, recordPairing } from "./outbox";
-import { requestNextSession, stopRepeatingDated } from "./series";
+import {
+  deleteEmptySeries,
+  requestNextSession,
+  stopRepeatingDated,
+} from "./series";
 import { closeConductHistory } from "./conductRetention";
 import { phaseDrafts } from "@paper-pairings/shared/draft";
 import { internal } from "../_generated/api";
@@ -1770,16 +1774,22 @@ export async function cancelTournament(
     }
   }
   await recordTimerClear(ctx, tournament);
-  // As for a convention, a link prepared for an unpublished draft goes too.
-  if (tournament.lifecycle === "setup") await deleteInvite(ctx, tournament);
+  // As for a convention, a link prepared for an unpublished draft goes too. A
+  // series' link goes with the series below, unless it has other sessions.
+  if (tournament.lifecycle === "setup" && !tournament.seriesId)
+    await deleteInvite(ctx, tournament);
   await recordFact(ctx, tournament._id, { kind: "tournament_cancelled" });
   await closeWaiting(ctx, tournament);
   await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "cancelled",
     visibility: await visibilityOnCancel(ctx, tournament),
+    // Nothing the series opens later may lead back to an unpublished draft.
+    ...(tournament.lifecycle === "setup" && { seriesId: undefined }),
     roundTimer: undefined,
     updatedAt: Date.now(),
   });
+  if (tournament.lifecycle === "setup")
+    await deleteEmptySeries(ctx, tournament.seriesId);
   await expireStaff(ctx, tournament._id);
   await closeConductHistory(ctx, tournament._id);
   await ctx.scheduler.runAfter(

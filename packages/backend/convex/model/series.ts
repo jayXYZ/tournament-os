@@ -54,15 +54,6 @@ export async function newestSession(
   return null;
 }
 
-export async function hasUncancelledSession(
-  ctx: QueryCtx,
-  seriesId: Id<"eventSeries">,
-) {
-  for await (const event of seriesSessions(ctx, seriesId))
-    if (event.lifecycle !== "cancelled") return true;
-  return false;
-}
-
 // "Friday draft" is followed by "Friday draft #2", then "Friday draft #3".
 export function splitSessionName(name: string) {
   const match = /^(.*?) #(\d{1,6})$/.exec(name);
@@ -228,7 +219,7 @@ export async function editedSeries(
   return seriesId;
 }
 
-// Called once a session's row is gone.
+// Called once a session is deleted or leaves the series.
 export async function deleteEmptySeries(
   ctx: MutationCtx,
   seriesId: Id<"eventSeries"> | undefined,

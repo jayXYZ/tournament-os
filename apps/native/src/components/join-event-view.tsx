@@ -394,7 +394,11 @@ function LiveJoin({
           {suspended && tournament.lifecycle === "registration" ? (
             <Detail
               label="Suspended"
-              value="No new entries. You can still withdraw while registration is open."
+              value={
+                tournament.draftStarted
+                  ? "No new entries."
+                  : "No new entries. You can still withdraw while registration is open."
+              }
             />
           ) : null}
           <Detail label="Starts" value={formatEventStart(tournament)} />

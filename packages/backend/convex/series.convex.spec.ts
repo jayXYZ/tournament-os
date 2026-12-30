@@ -1169,6 +1169,9 @@ describe("organizer review and suspension", () => {
     for (const n of [1, 2])
       await as(n).mutation(registrations.registerSelf, event);
     await context.suspend();
+    await rawSeed(t, "an event the sweep has not reached", (ctx) =>
+      ctx.db.patch("tournaments", event.tournamentId, { suspended: undefined }),
+    );
     await t.mutation(internal.tournaments.lifecycle.startOnDemand, event);
     expect(await read()).toMatchObject({
       lifecycle: "registration",
@@ -1203,7 +1206,10 @@ describe("organizer review and suspension", () => {
     });
 
     await context.suspend();
-    await context.settle();
+    // At once, without waiting for scheduled work.
+    await expect(
+      as(2).mutation(registrations.registerSelf, { tournamentId, inviteCode }),
+    ).rejects.toThrow("not open for registration");
     for (const stranger of [as(2), owner])
       expect(await page(stranger)).toBeNull();
     expect(await resolve(inviteCode)).toBeNull();
@@ -1258,18 +1264,42 @@ describe("organizer review and suspension", () => {
   });
 
   test("cancelling an on-demand draft leaves no link to it", async () => {
-    const { owner, event, as, inviteCode, sessions } = await decided({
+    const { t, owner, event, as, inviteCode, read } = await decided({
       publish: false,
     });
     await owner.mutation(lifecycle.cancelTournament, event);
-    expect(await sessions()).toHaveLength(1);
     expect(
       await as(1).query(invites.resolveJoinCode, { code: inviteCode }),
     ).toBeNull();
+    // Turning the series back on would make a link that opens the draft too.
+    expect((await read()).seriesId).toBeUndefined();
+    expect(
+      await t.run((ctx) => ctx.db.query("eventSeries").first()),
+    ).toBeNull();
+    await expect(
+      owner.mutation(api.series.setRepeats, { ...event, repeats: true }),
+    ).rejects.toThrow("Only on-demand events can keep running.");
     for (const mint of [invites.createInviteLink, invites.regenerateInviteLink])
       await expect(owner.mutation(mint, event)).rejects.toThrow(
         "A cancelled tournament cannot get a new invite link.",
       );
+  });
+
+  test("cancelling a test session reset to setup keeps the link to the others", async () => {
+    const { t, owner, event, as, tournamentId, inviteCode, join, series } =
+      await decided({ isTestEvent: true });
+    await join(tournamentId, 1, 2);
+    const { publicCode } = (await series())!;
+    await rawSeed(t, "as resetting a generated test event leaves it", (ctx) =>
+      ctx.db.patch("tournaments", tournamentId, { lifecycle: "setup" }),
+    );
+    await owner.mutation(lifecycle.cancelTournament, event);
+    expect(
+      await as(3).query(invites.resolveJoinCode, { code: inviteCode }),
+    ).toMatchObject({ seriesCode: publicCode });
+    expect(
+      (await as(3).query(api.series.get, { publicCode, inviteCode }))!.sessions,
+    ).toMatchObject([{ name: "Pod #2" }]);
   });
 
   test("a cancelled session still manages the link its series shares", async () => {

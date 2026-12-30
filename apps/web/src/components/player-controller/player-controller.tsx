@@ -311,6 +311,7 @@ function ControllerReady({
         <SuspendedEventNotice
           suspended={event.suspended}
           lifecycle={event.tournament.lifecycle}
+          draftStarted={event.tournament.draftStarted}
         />
 
         {/* Desktop stand-in for the phone app bar: no site chrome is sticky

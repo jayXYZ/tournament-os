@@ -1046,7 +1046,6 @@ test("a suspension charges no held card, and lets players take theirs back", asy
     ...by,
     reason: "Misuse",
   });
-  await settle();
 
   // This seat would have filled the event.
   await late.complete();

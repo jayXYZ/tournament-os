@@ -339,7 +339,7 @@ test("every event is swept, and overlapping decisions settle on the last one", a
   await suspend();
   expect(await marks()).toBe(132);
 
-  // Neither sweep has run when the next decision lands.
+  // The rest of neither sweep has run when the next decision lands.
   const decision = { organizationId, reviewer: "Operator" };
   await t.mutation(reviews.reinstate, decision);
   await t.mutation(reviews.suspend, { ...decision, reason: REASON });

@@ -1184,7 +1184,13 @@ test("a promotion that lands between suspension and its sweep is not lost", asyn
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   await cancel(1);
   await t.mutation(reviews.suspend, { ...decision, reason: "Impersonation" });
+  const { _id } = (await tournament())!;
+  await rawSeed(t, "an event the sweep has not reached", (ctx) =>
+    ctx.db.patch("tournaments", _id, { suspended: undefined }),
+  );
   await advance();
+  expect(await entry(3)).toMatchObject({ entryStatus: "waitlisted" });
+  expect(await tournament()).toMatchObject({ suspended: true });
   await t.mutation(reviews.reinstate, decision);
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await entry(3)).toMatchObject({ entryStatus: "confirmed" });

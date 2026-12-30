@@ -278,6 +278,7 @@ function TournamentDetails({
         <SuspendedEventNotice
           suspended={suspended}
           lifecycle={tournament.lifecycle}
+          draftStarted={tournament.draftStarted}
         />
         {series && (
           <Link

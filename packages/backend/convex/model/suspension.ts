@@ -46,13 +46,11 @@ export async function setSuspension(
     reason: suspensionReason,
   });
   for (const table of ["tournaments", "conventions"] as const)
-    await ctx.scheduler.runAfter(
-      0,
-      internal.organizationReviews.copySuspension,
-      { organizationId, table },
-    );
+    await copySuspension(ctx, { organizationId, table });
 }
 
+// The newest events change with the decision itself, so nobody enters or pays in
+// between. Only an organization with more than one batch waits for the rest.
 // Copies the organization's current state, not the one that scheduled the
 // batch, so overlapping sweeps always settle on the latest decision. No event
 // can be missed: creating one needs an operating organization.
@@ -79,6 +77,7 @@ export async function copySuspension(
       .withIndex("by_organizationId_and_suspended", (q) =>
         q.eq("organizationId", organizationId).eq("suspended", from),
       )
+      .order("desc")
       .take(BATCH);
     const series = new Set<Id<"eventSeries">>();
     for (const event of events) {
@@ -97,6 +96,7 @@ export async function copySuspension(
       .withIndex("by_organizationId_and_suspended", (q) =>
         q.eq("organizationId", organizationId).eq("suspended", from),
       )
+      .order("desc")
       .take(BATCH);
     for (const event of events)
       await ctx.db.patch("conventions", event._id, { suspended: to });

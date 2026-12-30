@@ -90,8 +90,9 @@ Run `organizationReviews:suspend`. Every member sees the `reason`.
 
 - Members and visiting staff lose access to the organization and its events at
   once. The Admin page shows members the reason.
-- Its events leave public listings within seconds. Their pages, join codes and
-  invite links stop working for everyone who has not entered.
+- Its events leave public listings at once. Their pages, join codes and invite
+  links stop working for everyone who has not entered. An organization with more
+  than 64 events has the newest closed at once and the rest within seconds.
 - Nobody can enter, buy a badge or start a checkout. A payment already under
   way is refunded when it arrives, or its card hold is released. Automatic
   waitlists stop moving. An unpaid waitlist offer still lapses, and that player

@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
 import type { Doc } from "../_generated/dataModel";
-import { mutation, query, type QueryCtx } from "../_generated/server";
+import { mutation, query } from "../_generated/server";
 import { userError } from "../model/errors";
 import {
   deleteInvite,
@@ -9,7 +9,7 @@ import {
   issueInvite,
   normalizeInviteCode,
 } from "../model/invites";
-import { hasUncancelledSession, seriesByPublicCode } from "../model/series";
+import { seriesByPublicCode } from "../model/series";
 import { canViewSeries } from "../model/seriesSessions";
 import {
   canViewTournament,
@@ -117,15 +117,10 @@ export const resolveJoinCode = query({
   },
 });
 
-// The link of a series opens its other sessions, so it takes one of those.
-async function requireNotCancelled(
-  ctx: QueryCtx,
-  { lifecycle, seriesId }: Doc<"tournaments">,
-) {
-  if (
-    lifecycle === "cancelled" &&
-    !(seriesId && (await hasUncancelledSession(ctx, seriesId)))
-  )
+// The link of a series opens its other sessions. A draft leaves its series when
+// it is cancelled (model/progression.ts), so that link never opens one.
+function requireNotCancelled({ lifecycle, seriesId }: Doc<"tournaments">) {
+  if (lifecycle === "cancelled" && !seriesId)
     throw userError("A cancelled tournament cannot get a new invite link.");
 }
 
@@ -140,7 +135,7 @@ export const regenerateInviteLink = mutation({
   returns: v.string(),
   handler: async (ctx, args): Promise<string> => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
-    await requireNotCancelled(ctx, tournament);
+    requireNotCancelled(tournament);
     return await issueInvite(ctx, tournament);
   },
 });
@@ -157,7 +152,7 @@ export const createInviteLink = mutation({
   returns: v.string(),
   handler: async (ctx, args): Promise<string> => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
-    await requireNotCancelled(ctx, tournament);
+    requireNotCancelled(tournament);
     const existing = await inviteForTournament(ctx, tournament);
     return existing?.code ?? (await issueInvite(ctx, tournament));
   },
