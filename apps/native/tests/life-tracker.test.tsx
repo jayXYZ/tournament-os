@@ -54,13 +54,16 @@ vi.mock("expo-file-system", () => ({
   File: class {
     constructor(_directory: unknown, name: string) {
       if (name === "life-totals-backup.json") return mocks.backup;
-      if (name !== "life-totals.json")
+      if (name !== "life-totals.json") {
+        // iOS remembers the empty size on the File that created the archive.
+        let created = false;
         return {
           exists: mocks.archives.has(name),
-          create: () => {},
-          textSync: () => mocks.archives.get(name),
+          create: () => (created = true),
+          textSync: () => (created ? "" : mocks.archives.get(name)),
           write: (data: string) => mocks.archives.set(name, data),
         };
+      }
       return mocks.file;
     }
   },
@@ -156,14 +159,15 @@ vi.mock("react-native-gesture-handler", async () => {
   const { Pressable, View } = await import("react-native");
   return {
     GestureHandlerRootView: View,
-    RectButton: ({
+    useTapGesture: (config: unknown) => config,
+    GestureDetector: ({
       children,
-      onPress,
+      gesture,
     }: {
       children: ReactNode;
-      onPress: (inside: boolean) => void;
+      gesture: { onActivate: () => void };
     }) => (
-      <Pressable onPress={() => onPress(mocks.pointerInside())}>
+      <Pressable onPress={() => mocks.pointerInside() && gesture.onActivate()}>
         {children}
       </Pressable>
     ),

@@ -111,13 +111,16 @@ vi.mock("react-native-gesture-handler", async () => {
   const { Pressable, View } = await import("react-native");
   return {
     GestureHandlerRootView: View,
-    RectButton: ({
+    useTapGesture: (config: unknown) => config,
+    GestureDetector: ({
       children,
-      onPress,
+      gesture,
     }: {
       children: ReactNode;
-      onPress: (inside: boolean) => void;
-    }) => <Pressable onPress={() => onPress(true)}>{children}</Pressable>,
+      gesture: { onActivate: () => void };
+    }) => (
+      <Pressable onPress={() => gesture.onActivate()}>{children}</Pressable>
+    ),
   };
 });
 

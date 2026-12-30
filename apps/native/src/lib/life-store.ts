@@ -137,10 +137,10 @@ export function createLifeStore<Extra>({
       // Save completed games once, before publishing their IDs. Ordinary
       // taps never rewrite previous ledgers, even after hundreds of games.
       for (const [id, completed] of pendingArchives) {
-        const file = archiveFile(id);
-        const encoded = write(file, completed);
+        const encoded = write(archiveFile(id), completed);
         // The archive is the only permanent copy once the save slots rotate.
-        if (file.textSync() !== encoded)
+        // On iOS, the File that created it can still read it as empty.
+        if (archiveFile(id).textSync() !== encoded)
           throw new Error("Incomplete life archive");
         pendingArchives.delete(id);
       }

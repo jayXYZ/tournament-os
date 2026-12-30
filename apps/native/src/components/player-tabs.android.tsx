@@ -106,6 +106,7 @@ function GlassBar({
     (width - insets.left - insets.right - 32) / tabs.length,
   );
   const index = state.index;
+  const onTracker = state.routes[index].name === "life-tracker";
   const highlight = useAnimatedStyle(() => ({
     transform: [
       {
@@ -120,11 +121,7 @@ function GlassBar({
   if (typing) return null;
   return (
     <Animated.View
-      entering={
-        state.routes[index].name === "life-tracker"
-          ? FadeInDown.duration(180)
-          : undefined
-      }
+      entering={onTracker ? FadeInDown.duration(180) : undefined}
       style={[
         styles.overlay,
         {
@@ -134,7 +131,9 @@ function GlassBar({
         },
       ]}
     >
-      <View style={styles.fade} />
+      {/* Nothing scrolls under the bar on the tracker, and its menu reaches
+          down beside the bar on a tablet. */}
+      {!onTracker && <View style={styles.fade} />}
       <View accessibilityRole="tablist" style={styles.bar}>
         {hasBlur && (
           <BlurView

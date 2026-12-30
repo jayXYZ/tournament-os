@@ -21,8 +21,9 @@ import {
   View,
 } from "react-native";
 import {
+  GestureDetector,
   GestureHandlerRootView,
-  RectButton,
+  useTapGesture,
 } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -278,6 +279,59 @@ function SettingsButton({
   );
 }
 
+// Either player can tap while the other still has a finger down. This is a tap
+// gesture because React Native and the gesture library's buttons both drop the
+// second finger on Android.
+function LifeButton({
+  amount,
+  label,
+  total,
+  inset,
+  onChange,
+}: {
+  amount: 1 | -1;
+  label: string;
+  total: number;
+  inset: number;
+  onChange: (amount: 1 | -1) => void;
+}) {
+  const [pressed, setPressed] = useState(false);
+  const change = () => onChange(amount);
+  const tap = useTapGesture({
+    disableReanimated: true,
+    // A slow press still counts. Sliding off the button cancels it.
+    maxDuration: 60_000,
+    onBegin: () => setPressed(true),
+    onActivate: change,
+    onFinalize: () => setPressed(false),
+  });
+  return (
+    <GestureDetector gesture={tap}>
+      <View
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityValue={{ text: `${total} life` }}
+        onAccessibilityTap={change}
+        accessibilityActions={[{ name: "activate" }]}
+        onAccessibilityAction={({ nativeEvent }) => {
+          if (nativeEvent.actionName === "activate") change();
+        }}
+        style={[
+          styles.target,
+          { paddingBottom: inset },
+          amount > 0 && styles.plus,
+          pressed && styles.targetPressed,
+        ]}
+      >
+        <Text style={styles.sign} allowFontScaling={false}>
+          {amount > 0 ? "+" : "−"}
+        </Text>
+      </View>
+    </GestureDetector>
+  );
+}
+
 function LifePanel({
   side,
   player,
@@ -302,42 +356,17 @@ function LifePanel({
 
   return (
     <View style={styles.panel}>
-      {/* Either player can tap while the other still has a finger down. */}
       {([-1, 1] as const).map((amount) => (
-        <RectButton
+        <LifeButton
           key={amount}
-          exclusive={false}
-          accessible={false}
-          onPress={(pointerInside) => {
-            if (pointerInside) onChange(amount);
-          }}
-          style={{ flex: 1 }}
-        >
-          {/* On iOS the native button and its wrapper both expose the
-              same label. Give the tap area a single accessibility target. */}
-          <View
-            accessible
-            accessibilityRole="button"
-            accessibilityLabel={`${amount > 0 ? "Increase" : "Decrease"} ${
-              player ? `${playerName(player, side)}’s` : side
-            } life`}
-            accessibilityValue={{ text: `${total} life` }}
-            onAccessibilityTap={() => onChange(amount)}
-            accessibilityActions={[{ name: "activate" }]}
-            onAccessibilityAction={({ nativeEvent }) => {
-              if (nativeEvent.actionName === "activate") onChange(amount);
-            }}
-            style={[
-              styles.target,
-              { paddingBottom: inset },
-              amount > 0 && styles.plus,
-            ]}
-          >
-            <Text style={styles.sign} allowFontScaling={false}>
-              {amount > 0 ? "+" : "−"}
-            </Text>
-          </View>
-        </RectButton>
+          amount={amount}
+          label={`${amount > 0 ? "Increase" : "Decrease"} ${
+            player ? `${playerName(player, side)}’s` : side
+          } life`}
+          total={total}
+          inset={inset}
+          onChange={onChange}
+        />
       ))}
       <View
         style={[styles.readout, { marginBottom: inset }]}
@@ -419,9 +448,11 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     alignItems: "flex-start",
-    paddingHorizontal: "7%",
+    // Of the whole width, since the gesture adds no layout of its own.
+    paddingHorizontal: "3.5%",
   },
   plus: { alignItems: "flex-end" },
+  targetPressed: { backgroundColor: "rgba(0,0,0,0.1)" },
   sign: { color: palette.foreground, opacity: 0.8, fontSize: 42 },
   gear: {
     position: "absolute",

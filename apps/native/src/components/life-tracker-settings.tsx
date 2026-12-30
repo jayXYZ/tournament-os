@@ -14,6 +14,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 
@@ -51,6 +52,7 @@ export function LifeTrackerSettings({
   const router = useRouter();
   const navigation = useNavigation<NavigationProp<{ "(home)": undefined }>>();
   const { live, subject } = usePlayerConnection();
+  const { width } = useWindowDimensions();
   const [view, setView] = useState<MenuView>("menu");
   const { table } = life;
   const match = table?.match;
@@ -89,7 +91,9 @@ export function LifeTrackerSettings({
 
   // Stay inside the tab screen so the platform bar remains interactive.
   // Only Player 1 shares an edge with the bar. Player 2 faces the other end.
-  const menuInset = side === "bottom" ? inset + tabClearance : inset;
+  // A tablet has room for the menu beside the bar.
+  const aboveBar = side === "bottom" && width < 760;
+  const menuInset = aboveBar ? inset + tabClearance : inset;
   return (
     <View
       style={[styles.overlay, side === "top" && styles.rotated]}
@@ -286,8 +290,8 @@ function ConnectTable({
   return (
     <>
       <Text style={styles.description}>
-        Life totals here will show on the overlay. Your own game is kept until
-        you disconnect.
+        Life totals here will show on the overlay. Your own game is saved and
+        comes back when you disconnect.
       </Text>
       {error && (
         <Text

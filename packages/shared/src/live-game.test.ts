@@ -38,11 +38,11 @@ test("the deciding game keeps its totals and cannot be won again", () => {
 });
 
 test("a drawn game adds no win and life stays within three digits", () => {
-  const drawn = applyTrackerAction(start, 3, 1, {
-    kind: "finish",
-    winner: null,
-  })!;
-  expect(drawn).toEqual({ ...start, gameNumber: 2 });
+  const drawn: TrackerAction<string> = { kind: "finish", winner: null };
+  expect(applyTrackerAction(start, 3, 1, drawn)).toEqual({
+    ...start,
+    gameNumber: 2,
+  });
   expect(applyTrackerAction(start, 3, 1, life(5000))!.players[0].life).toBe(
     999,
   );
