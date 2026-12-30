@@ -69,20 +69,33 @@ function typeOrder(type: string) {
   return found < 0 ? TYPES.length : found;
 }
 
+type Entry = Doc<"tournamentDecklists">["maindeck"][number];
+const cardName = ({ catalogName, name }: Entry) => catalogName ?? name;
+
+// Copies by card, since a list can hold one card under two spellings.
+function byCard(entries: Entry[]) {
+  const counts = new Map<string, number>();
+  for (const entry of entries) {
+    const name = cardName(entry);
+    counts.set(name, (counts.get(name) ?? 0) + entry.quantity);
+  }
+  return counts;
+}
+
 // The list of whoever sits on one side of a feature table. Null without a
 // match and after a later draft, when lists name old decks. "none" when the
 // player has no list.
 export async function deckScreen(
   ctx: QueryCtx,
   broadcast: Doc<"broadcasts">,
-  { featureTableId, side }: Pick<DeckContent, "featureTableId" | "side">,
+  { featureTableId, side: seat }: Pick<DeckContent, "featureTableId" | "side">,
 ): Promise<Infer<typeof deckValidator> | "none" | null> {
   const table = await ctx.db.get("featureTables", featureTableId);
   // Not featureMatch, which would read all of this again for every life change.
   const assigned = table && (await assignedMatch(ctx, broadcast, table));
   if (!assigned || listsOutdated(assigned.phases, assigned.phase)) return null;
   const { display, player, registrationId } =
-    assigned.seats[side === "left" ? 0 : 1];
+    assigned.seats[seat === "left" ? 0 : 1];
   const list = await decklistForRegistration(ctx, registrationId);
   if (!list) return "none";
   const registration = await ctx.db.get(
@@ -104,42 +117,36 @@ export async function deckScreen(
               ? [{ ...entry, quantity: entry.quantity - 1 }]
               : [],
         );
-  const nameOf = ({
-    catalogName,
-    name,
-  }: {
-    catalogName?: string;
-    name: string;
-  }) => catalogName ?? name;
-  const images = await cardImages(
-    ctx,
-    [...list.maindeck, ...sideCards, ...(companion ? [companion] : [])].map(
-      nameOf,
-    ),
-  );
-  const draw = (entries: typeof sideboard): DeckCard[] =>
-    entries
-      .map((entry) => ({
-        entry,
-        row: images.get(cardNameKey(nameOf(entry))),
-      }))
+  const main = byCard(list.maindeck);
+  const side = byCard(sideCards);
+  const images = await cardImages(ctx, [
+    ...main.keys(),
+    ...side.keys(),
+    ...(companion ? [cardName(companion)] : []),
+  ]);
+  const draw = (cards: Map<string, number>): DeckCard[] =>
+    Array.from(cards, ([name, count]) => ({
+      name,
+      count,
+      row: images.get(cardNameKey(name)),
+    }))
       .sort(
         (a, b) =>
           typeOrder(a.row?.[1] ?? "") - typeOrder(b.row?.[1] ?? "") ||
           (a.row?.[2] ?? 0) - (b.row?.[2] ?? 0) ||
-          a.entry.name.localeCompare(b.entry.name),
+          a.name.localeCompare(b.name),
       )
-      .map(({ entry, row }) => ({
-        name: nameOf(entry),
-        count: entry.quantity,
+      .map(({ count, name, row }) => ({
+        name,
+        count,
         image: row ? cardImageUrl(row[3], "front", "deck") : null,
       }));
   return {
     player: shown(display.name, publicPlayerName(player.playerName)),
     name: shown(display.deck, registration?.deckName?.trim() || null),
-    companion: companion ? draw([{ ...companion, quantity: 1 }])[0] : null,
-    main: draw(list.maindeck),
-    side: draw(sideCards),
+    companion: companion ? draw(new Map([[cardName(companion), 1]]))[0] : null,
+    main: draw(main),
+    side: draw(side),
   };
 }
 
@@ -151,77 +158,69 @@ const deskCardValidator = v.object({
   image: v.string(),
 });
 
-export const deskCardsValidator = v.object({
-  cards: v.array(
-    v.object({
-      outputId: v.id("broadcastOutputs"),
-      label: v.string(),
-      card: v.union(v.null(), deskCardValidator),
-    }),
-  ),
-  // One for each side of a table with a match, while lists are current.
-  decks: v.array(
-    v.object({
-      featureTableId: v.id("featureTables"),
-      side: featureTableSideValidator,
-      hasList: v.boolean(),
-      withoutPicture: v.array(v.string()),
-    }),
-  ),
-});
+export const deskCardsValidator = v.array(
+  v.object({
+    outputId: v.id("broadcastOutputs"),
+    label: v.string(),
+    card: v.union(v.null(), deskCardValidator),
+  }),
+);
 
 export async function deskCards(
   ctx: QueryCtx,
   broadcast: Doc<"broadcasts">,
 ): Promise<Infer<typeof deskCardsValidator>> {
   const outputs = await broadcastOutputs(ctx, broadcast._id);
-  const decks: Infer<typeof deskCardsValidator>["decks"] = [];
+  return outputs.flatMap(({ _id, content, label }) => {
+    if (content.kind !== "card") return [];
+    const { card } = content;
+    return [
+      {
+        outputId: _id,
+        label,
+        card: card && {
+          ...card,
+          image: cardImageUrl(card.printingId, card.face, "deck"),
+        },
+      },
+    ];
+  });
+}
+
+// One for each side of a table with a match, while lists are current.
+export const deskDecksValidator = v.array(
+  v.object({
+    featureTableId: v.id("featureTables"),
+    side: featureTableSideValidator,
+    hasList: v.boolean(),
+    withoutPicture: v.array(v.string()),
+  }),
+);
+
+export async function deskDecks(
+  ctx: QueryCtx,
+  broadcast: Doc<"broadcasts">,
+): Promise<Infer<typeof deskDecksValidator>> {
+  const decks: Infer<typeof deskDecksValidator> = [];
   for (const { _id } of await broadcastTables(ctx, broadcast._id))
     for (const side of ["left", "right"] as const) {
-      const deck = await deckScreen(ctx, broadcast, {
-        featureTableId: _id,
-        side,
-      });
-      if (!deck) continue;
-      decks.push({
-        featureTableId: _id,
-        side,
-        hasList: deck !== "none",
-        withoutPicture:
-          deck === "none"
-            ? []
-            : [
-                ...new Set(
-                  [
-                    ...(deck.companion ? [deck.companion] : []),
-                    ...deck.main,
-                    ...deck.side,
-                  ].flatMap(({ image, name }) => (image ? [] : [name])),
-                ),
-              ],
-      });
+      const table = { featureTableId: _id, side };
+      const deck = await deckScreen(ctx, broadcast, table);
+      if (deck === "none")
+        decks.push({ ...table, hasList: false, withoutPicture: [] });
+      else if (deck) {
+        const { companion, main, side: others } = deck;
+        const missing = [...(companion ? [companion] : []), ...main, ...others]
+          .filter(({ image }) => !image)
+          .map(({ name }) => name);
+        decks.push({
+          ...table,
+          hasList: true,
+          withoutPicture: [...new Set(missing)],
+        });
+      }
     }
-  return {
-    cards: outputs.flatMap(({ _id, content, label }) =>
-      content.kind === "card"
-        ? [
-            {
-              outputId: _id,
-              label,
-              card: content.card && {
-                ...content.card,
-                image: cardImageUrl(
-                  content.card.printingId,
-                  content.card.face,
-                  "deck",
-                ),
-              },
-            },
-          ]
-        : [],
-    ),
-    decks,
-  };
+  return decks;
 }
 
 export async function cachedPrintings(ctx: QueryCtx, name: string) {
@@ -257,9 +256,12 @@ export async function setCard(
   if (args.card) {
     const { face, name, printingId } = args.card;
     const row = await requireCard(ctx, name);
+    const shownCard = output.content.card;
     const listed = [
       { printingId: row[3], twoSided: row[4] === 1 },
       ...((await cachedPrintings(ctx, name))?.printings ?? []),
+      // Still good after a refresh stops listing it.
+      ...(shownCard?.name === row[0] ? [shownCard] : []),
     ];
     const printing = printingId
       ? listed.find((known) => known.printingId === printingId)

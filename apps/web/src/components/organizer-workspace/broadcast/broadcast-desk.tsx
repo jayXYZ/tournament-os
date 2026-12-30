@@ -183,6 +183,9 @@ function BroadcastControls({
   const cards = useQuery(api.broadcasts.cards.list, {
     broadcastId: desk.broadcastId,
   })
+  const decks = useQuery(api.broadcasts.cards.decks, {
+    broadcastId: desk.broadcastId,
+  })
   return (
     <section className="flex flex-col gap-6">
       <SectionHeader
@@ -219,7 +222,7 @@ function BroadcastControls({
         {desk.tables.map((table) => (
           <FeatureTable
             key={table.featureTableId}
-            decks={cards?.decks.filter(
+            decks={decks?.filter(
               (row) => row.featureTableId === table.featureTableId,
             )}
             offline={offline}
@@ -236,10 +239,11 @@ function BroadcastControls({
         {screens?.map((screen) => (
           <ScreenControls key={screen.outputId} screen={screen} />
         ))}
-        {cards?.cards.map((output) => (
+        {cards?.map((output) => (
           <CardControls
             key={output.outputId}
             broadcastId={desk.broadcastId}
+            offline={offline}
             output={output}
           />
         ))}

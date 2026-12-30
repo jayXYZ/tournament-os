@@ -665,6 +665,7 @@ test("every member role runs a broadcast and nobody else can", async () => {
       client.mutation(desk.setTimedPages, { ...screen, pages: 2, seconds: 10 }),
     () => client.mutation(desk.setShowDecks, { ...screen, showDecks: true }),
     () => client.query(cards.list, { broadcastId }),
+    () => client.query(cards.decks, { broadcastId }),
     () =>
       client.mutation(cards.set, {
         ...event,

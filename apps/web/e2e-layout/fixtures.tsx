@@ -606,29 +606,26 @@ const answers: Record<string, unknown> = {
       decksOutdated: true,
     },
   })),
-  'broadcasts/cards:list': {
-    cards: [
-      {
-        outputId: 'card',
-        label: 'Card',
-        card: {
-          name: 'Asmoranomardicadaistinaculdacar // Of the Shattered States',
-          printingId: 'card',
-          face: 'front',
-          twoSided: true,
-          image:
-            'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 63 88"/>',
-        },
+  'broadcasts/cards:list': [
+    {
+      outputId: 'card',
+      label: 'Card',
+      card: {
+        name: 'Asmoranomardicadaistinaculdacar // Of the Shattered States',
+        printingId: 'card',
+        face: 'front',
+        twoSided: true,
+        image:
+          'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 63 88"/>',
       },
-    ],
-    decks: ['left', 'right'].map((side) => ({
-      featureTableId: 'Table A',
-      side,
-      hasList: side === 'left',
-      withoutPicture:
-        side === 'left' ? ['Asmoranomardicadaistinaculdacar'] : [],
-    })),
-  },
+    },
+  ],
+  'broadcasts/cards:decks': ['left', 'right'].map((side) => ({
+    featureTableId: 'Table A',
+    side,
+    hasList: side === 'left',
+    withoutPicture: side === 'left' ? ['Asmoranomardicadaistinaculdacar'] : [],
+  })),
   'broadcasts/desk:trackers': [{ featureTableId: 'Table A', seenAt: 0 }],
   'broadcasts/desk:get': [
     {

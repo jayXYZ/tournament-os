@@ -106,6 +106,9 @@ test("cards are as large as the deck allows", () => {
     return width;
   };
   expect(room(1, 0)).toBe(320);
+  // The title over one narrow column of sideboard needs more than its cards.
+  const { columns, width } = fitDeck(45, 4);
+  expect(columns * width + (columns - 1) * 8 + 160).toBeLessThanOrEqual(1784);
   expect(room(20, 8)).toBeGreaterThan(150);
   expect(room(36, 15)).toBeGreaterThan(115);
   expect(room(250, 15)).toBeGreaterThan(40);

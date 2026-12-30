@@ -185,7 +185,7 @@ function BroadcastSection({ broadcast }: { broadcast: Broadcast }) {
                     </Button>
                   }
                   title={`Stop showing ${tournament.name}?`}
-                  description="Its matches, clock, standings and bracket disappear from the stream. The links stay the same."
+                  description="Its matches, clock, standings, bracket, decks and card disappear from the stream. The links stay the same."
                   actionLabel="Stop showing event"
                   onConfirm={async () => {
                     await follow({

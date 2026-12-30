@@ -8,7 +8,7 @@ import {
 import { checkDecklist } from "@paper-pairings/shared/decklist-legality";
 import { parseDecklist } from "@paper-pairings/shared/decklist";
 import { api, internal } from "./_generated/api";
-import { cardImages, cardImageUrl } from "./model/cardImages";
+import { cardImages, cardImageUrl, IMAGE_BUCKETS } from "./model/cardImages";
 import { createConvexTest } from "./specHelpers.runtime";
 
 afterEach(() => {
@@ -339,6 +339,17 @@ test("the refresh keeps one usable printing of each card, front type first", asy
             { name: "Night", ...picture("d1", "back") },
           ],
         }),
+        // Its back has moved, so only its front can be shown.
+        printing("Dawn // Dusk", "d2", {
+          ...faces,
+          card_faces: [
+            { name: "Dawn", ...picture("d2") },
+            {
+              name: "Dusk",
+              image_uris: { png: "https://example.com/d2.png" },
+            },
+          ],
+        }),
         // One picture for both halves.
         printing("Fire // Ice", "f1", {
           card_faces: [{ name: "Fire" }, { name: "Ice" }],
@@ -370,7 +381,13 @@ test("the refresh keeps one usable printing of each card, front type first", asy
   };
   const found = () =>
     t.run(async (ctx) => {
-      const names = ["Bolt", "Day // Night", "Fire // Ice", "Moved"];
+      const names = [
+        "Bolt",
+        "Day // Night",
+        "Dawn // Dusk",
+        "Fire // Ice",
+        "Moved",
+      ];
       const images = await cardImages(ctx, names);
       return names.map((name) => images.get(name.toLowerCase()) ?? null);
     });
@@ -378,6 +395,7 @@ test("the refresh keeps one usable printing of each card, front type first", asy
   expect(await found()).toEqual([
     ["Bolt", "Instant", 1, "b8", 0],
     ["Day // Night", "Creature", 1, "d1", 1],
+    ["Dawn // Dusk", "Creature", 1, "d2", 0],
     ["Fire // Ice", "Instant", 1, "f1", 0],
     null,
   ]);
@@ -387,5 +405,32 @@ test("the refresh keeps one usable printing of each card, front type first", asy
   expect((await found())[0]).toEqual(["Bolt", "Instant", 1, "b9", 0]);
   expect((await t.query(api.cardCatalog.latest, {}))?.contentHash).toBe(
     release?.contentHash,
+  );
+});
+
+test("parts of an older export never mix with a newer one", async () => {
+  const t = createConvexTest(true);
+  const publish = (updatedAt: number, start: number, contents: string) =>
+    t.mutation(internal.cardImages.publish, {
+      updatedAt,
+      start,
+      parts: Array.from({ length: IMAGE_BUCKETS / 2 }, () => contents),
+    });
+  const published = (updatedAt: number) =>
+    t.query(internal.cardImages.published, { updatedAt });
+  await publish(1, 0, "old");
+  await publish(2, 0, "new");
+  // The older refresh was slower, and finishes last.
+  await publish(1, IMAGE_BUCKETS / 2, "old");
+  expect(await published(2)).toBe(false);
+  await publish(2, IMAGE_BUCKETS / 2, "new");
+  expect(await published(2)).toBe(true);
+  expect(await published(3)).toBe(false);
+  const rows = await t.run((ctx) =>
+    ctx.db.query("cardImageBuckets").take(IMAGE_BUCKETS + 1),
+  );
+  expect(rows).toHaveLength(IMAGE_BUCKETS);
+  expect(new Set(rows.map(({ contents }) => contents))).toEqual(
+    new Set(["new"]),
   );
 });

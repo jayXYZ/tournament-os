@@ -12,6 +12,8 @@ import { buildCatalog, SCRYFALL_HEADERS } from "./model/scryfall";
 
 // Well under the 30,000 there are. Fewer means Scryfall changed something.
 const MIN_IMAGES = 1000;
+// Buckets for each mutation, about 400 KB.
+const IMAGE_PART = 256;
 
 const headers = {
   ...SCRYFALL_HEADERS,
@@ -60,7 +62,7 @@ export const refresh = internalAction({
       if (
         previous?.contentHash &&
         updatedAt === previous.updatedAt &&
-        (await ctx.runQuery(internal.cardImages.published, {}))
+        (await ctx.runQuery(internal.cardImages.published, { updatedAt }))
       ) {
         if (previous.delayed)
           await ctx.runMutation(internal.cardCatalog.setDelayed, {
@@ -114,12 +116,16 @@ export const refresh = internalAction({
         counts,
       });
       // Deck checks matter more than pictures, so a problem here keeps the old
-      // pictures and never delays the catalog.
+      // pictures and never delays the catalog. The next refresh tries again.
       try {
         if (images.length < MIN_IMAGES) throw new Error("Too few card images");
-        await ctx.runMutation(internal.cardImages.publish, {
-          parts: imageBuckets(images),
-        });
+        const buckets = imageBuckets(images);
+        for (let start = 0; start < buckets.length; start += IMAGE_PART)
+          await ctx.runMutation(internal.cardImages.publish, {
+            updatedAt,
+            start,
+            parts: buckets.slice(start, start + IMAGE_PART),
+          });
       } catch (error) {
         console.error("Card images were not published", error);
       }

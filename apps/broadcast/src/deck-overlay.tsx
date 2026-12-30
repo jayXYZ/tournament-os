@@ -16,6 +16,8 @@ const PADDING = 16;
 const TITLE = 32;
 const GAP = 8;
 const LARGEST = 320;
+// What the title and count over the sideboard need.
+const SIDE_LEAST = 160;
 
 type Deck = NonNullable<DeckData["deck"]>;
 type Card = Deck["main"][number] & { companion?: boolean };
@@ -36,6 +38,7 @@ export function fitDeck(main: number, side: number) {
       Math.min(
         LARGEST,
         (across - gaps * GAP) / (columns + sideColumns),
+        side ? (across - SIDE_LEAST - (columns - 1) * GAP) / columns : LARGEST,
         (boardHeight - (rows - 1) * GAP) / rows / CARD_RATIO,
       ),
     );
@@ -166,7 +169,7 @@ function Board({
         // The main deck takes the room the cards leave.
         flex: title === "Main deck" ? 1 : "none",
         boxSizing: "border-box",
-        minWidth: 0,
+        minWidth: SIDE_LEAST + PADDING * 2,
         padding: PADDING - 1,
         border: `1px solid ${palette.rule}`,
         background: palette.raised,

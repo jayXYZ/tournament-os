@@ -53,6 +53,8 @@ async function stream(options: SeedOptions = {}) {
     await owner.query(lifecycle.getTournamentSetup, event)
   ).tournament;
   await t.mutation(internal.cardImages.publish, {
+    updatedAt: 1,
+    start: 0,
     parts: imageBuckets(CATALOG),
   });
   await owner.mutation(lifecycle.updateTournamentSetup, {
@@ -87,7 +89,9 @@ async function stream(options: SeedOptions = {}) {
       }))!,
     cardOnAir: async () =>
       (await t.query(outputs.card, { code: source("Card").code }))!.card,
+    source,
     onDesk: () => owner.query(cards.list, { broadcastId }),
+    decksOnDesk: () => owner.query(cards.decks, { broadcastId }),
     show: (
       name: string,
       printingId: string | null = null,
@@ -156,7 +160,7 @@ afterEach(() => {
 });
 
 test("a deck shows its companion apart, and its cards by type and then mana value", async () => {
-  const { assign, deckOnAir, onDesk, submit, t } = await stream();
+  const { assign, deckOnAir, decksOnDesk, submit, t } = await stream();
   expect(await deckOnAir("left")).toEqual({
     palette: "dark",
     event: "Regional",
@@ -222,7 +226,7 @@ test("a deck shows its companion apart, and its cards by type and then mana valu
   });
   // The other player never submitted a list.
   expect((await deckOnAir("right")).deck).toBeNull();
-  expect((await onDesk()).decks).toEqual([
+  expect(await decksOnDesk()).toEqual([
     {
       featureTableId,
       side: "left",
@@ -260,7 +264,7 @@ test("the rest of a draft pool stays off a deck, and a later draft hides it", as
     phaseRoundMode: "fixed" as const,
     phaseTotalRounds: 1,
   });
-  const { assign, deckOnAir, event, onDesk, submit, t } = await stream();
+  const { assign, deckOnAir, decksOnDesk, event, submit, t } = await stream();
   await submit([[60, "Island"]], [[15, "Spell Pierce"]]);
   await assign();
   expect((await deckOnAir("left")).deck!.side).toHaveLength(1);
@@ -284,7 +288,7 @@ test("the rest of a draft pool stays off a deck, and a later draft hides it", as
     });
   });
   expect((await deckOnAir("left")).deck).toBeNull();
-  expect((await onDesk()).decks).toEqual([]);
+  expect(await decksOnDesk()).toEqual([]);
 });
 
 test("the desk shows, turns over and clears a card", async () => {
@@ -301,7 +305,7 @@ test("the desk shows, turns over and clears a card", async () => {
     name,
     image: url("de1", "back", "png", "png"),
   });
-  expect((await onDesk()).cards).toMatchObject([
+  expect(await onDesk()).toMatchObject([
     {
       label: "Card",
       card: {
@@ -335,6 +339,91 @@ test("a card needs a known name and printing, and leaves with the event", async 
   await expect(show("Island")).rejects.toThrow("moved");
 });
 
+test("two spellings of one card are one card", async () => {
+  const { assign, deckOnAir, submit, t } = await stream();
+  await submit(
+    [
+      [57, "Island"],
+      [1, "Fire"],
+      [2, "Fire // Ice"],
+    ],
+    [
+      [2, "Lurrus"],
+      [1, "Lurrus of the Dream-Den"],
+    ],
+    { companion: "Lurrus of the Dream-Den" },
+  );
+  await rawSeed(
+    t,
+    "the legality catalog, which joins the spellings, is not published here",
+    async (ctx) => {
+      const list = (await ctx.db.query("tournamentDecklists").first())!;
+      const joined = (rows: typeof list.maindeck) =>
+        rows.map((row) =>
+          row.name === "Fire"
+            ? { ...row, catalogName: "Fire // Ice" }
+            : row.name === "Lurrus"
+              ? { ...row, catalogName: "Lurrus of the Dream-Den" }
+              : row,
+        );
+      await ctx.db.patch("tournamentDecklists", list._id, {
+        maindeck: joined(list.maindeck),
+        sideboard: joined(list.sideboard),
+      });
+    },
+  );
+  await assign();
+  expect((await deckOnAir("left")).deck).toMatchObject({
+    companion: { name: "Lurrus of the Dream-Den", count: 1 },
+    main: [
+      { name: "Fire // Ice", count: 3 },
+      { name: "Island", count: 57 },
+    ],
+    side: [{ name: "Lurrus of the Dream-Den", count: 2 }],
+  });
+});
+
+test("a card on the overlay turns over after its printing leaves the catalog", async () => {
+  const { cardOnAir, show, t } = await stream();
+  const name = CATALOG[0][0];
+  await show(name);
+  await t.mutation(internal.cardImages.publish, {
+    updatedAt: 2,
+    start: 0,
+    parts: imageBuckets([[name, "Creature", 1, "new", 1]]),
+  });
+  await show(name, "de1", "back");
+  expect((await cardOnAir())!.image).toBe(url("de1", "back", "png", "png"));
+  await show(name);
+  expect((await cardOnAir())!.image).toBe(url("new", "front", "png", "png"));
+  await expect(show(name, "de1")).rejects.toThrow("again");
+});
+
+test("deck and card links show nothing to a wrong code and never an email", async () => {
+  const { assign, deckOnAir, ids, organizationId, source, submit, t } =
+    await stream();
+  await submit([[60, "Island"]]);
+  await assign();
+  await rawSeed(t, "names are checked when they are entered", async (ctx) => {
+    const seats = await ctx.db.query("tournamentMatchPlayers").take(5);
+    const seat = seats.find(({ playerId }) => playerId === ids[0])!;
+    await ctx.db.patch("tournamentMatchPlayers", seat._id, {
+      playerName: "ada@example.com",
+    });
+  });
+  expect((await deckOnAir("left")).deck!.player).toBeNull();
+  const [card, deck] = [source("Card").code, source("Table A left deck").code];
+  for (const code of [card, "", "NOPE"])
+    expect(await t.query(outputs.deck, { code })).toBeNull();
+  for (const code of [deck, "", "NOPE"])
+    expect(await t.query(outputs.card, { code })).toBeNull();
+  await rawSeed(t, "archiving has no public function", async (ctx) => {
+    await ctx.db.patch("organizations", organizationId, { status: "archived" });
+  });
+  expect(await t.query(outputs.deck, { code: deck })).toBeNull();
+  expect(await t.query(outputs.card, { code: card })).toBeNull();
+});
+
 test("deleting the event takes its card off the overlay", async () => {
   const { broadcastId, cardOnAir, event, onDesk, organizationId, owner, t } =
     await stream();
@@ -351,7 +440,7 @@ test("deleting the event takes its card off the overlay", async () => {
     expectedTournamentId: event.tournamentId,
   });
   await owner.mutation(cards.set, {
-    outputId: (await onDesk()).cards[0].outputId,
+    outputId: (await onDesk())[0].outputId,
     tournamentId,
     card: { name: "Island", printingId: null, face: "front" },
   });
@@ -400,14 +489,20 @@ test("printings are looked up once a week and survive Scryfall being away", asyn
 test("lookups are spaced out for everyone, and a failed one says so", async () => {
   const { printings } = await stream();
   scryfall.mockImplementation(() => new Response(null, { status: 503 }));
-  const failed = "Scryfall did not answer";
+  const failed = "No other printings were found";
   await expect(printings("Island")).rejects.toThrow(failed);
   // The second within a second never reaches Scryfall.
   await expect(printings("Ornithopter")).rejects.toThrow(failed);
   expect(scryfall).toHaveBeenCalledTimes(1);
   vi.setSystemTime(NOW + 2000);
   scryfall.mockImplementation(() => Response.json({ data: [] }));
-  expect(await printings("Ornithopter")).toEqual([]);
+  // An empty answer is not saved for a week.
+  await expect(printings("Ornithopter")).rejects.toThrow(failed);
+  vi.setSystemTime(NOW + 4000);
+  scryfall.mockImplementation(() =>
+    Response.json({ data: [searchCard("aa1", { name: "Ornithopter" })] }),
+  );
+  expect(await printings("Ornithopter")).toHaveLength(1);
   await expect(printings("Homemade Card")).rejects.toThrow("no picture");
-  expect(scryfall).toHaveBeenCalledTimes(2);
+  expect(scryfall).toHaveBeenCalledTimes(3);
 });

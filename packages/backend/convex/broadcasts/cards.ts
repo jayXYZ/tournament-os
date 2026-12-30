@@ -18,13 +18,22 @@ import { cardFaceValidator, cardPrintingValidator } from "../validators";
 
 const PRINTINGS_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-// Separate from the desk's other queries, so a life tap reads no decks.
 export const list = query({
   args: { broadcastId: v.id("broadcasts") },
   returns: cards.deskCardsValidator,
   handler: async (ctx, { broadcastId }) => {
     const broadcast = await requireBroadcast(ctx, broadcastId);
     return await cards.deskCards(ctx, broadcast);
+  },
+});
+
+// Separate, so neither a life tap nor choosing a card reads the decks again.
+export const decks = query({
+  args: { broadcastId: v.id("broadcasts") },
+  returns: cards.deskDecksValidator,
+  handler: async (ctx, { broadcastId }) => {
+    const broadcast = await requireBroadcast(ctx, broadcastId);
+    return await cards.deskDecks(ctx, broadcast);
   },
 });
 
@@ -98,7 +107,7 @@ export const printings = action({
     );
     if (lookup.saved && lookup.recent) return lookup.saved;
     const found = lookup.allowed ? await fetchPrintings(lookup.name) : null;
-    if (found) {
+    if (found?.length) {
       await ctx.runMutation(internal.broadcasts.cards.finishLookup, {
         name: lookup.name,
         printings: found,
@@ -106,6 +115,8 @@ export const printings = action({
       return found;
     }
     if (lookup.saved) return lookup.saved;
-    throw userError("Scryfall did not answer. Wait a moment, then try again.");
+    throw userError(
+      "No other printings were found. Wait a moment, then try again.",
+    );
   },
 });

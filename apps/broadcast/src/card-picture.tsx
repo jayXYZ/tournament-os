@@ -24,12 +24,13 @@ export function CardPicture({
   width: number;
 }) {
   const height = width * CARD_RATIO;
+  const drawn = image !== null && loaded.has(image);
   return (
     <div
       data-card={name}
       style={{ position: "relative", flex: "none", width, height }}
     >
-      {image && loaded.has(image) ? (
+      {drawn ? (
         <img
           alt={name}
           decoding="sync"
@@ -68,7 +69,8 @@ export function CardPicture({
           style={{
             position: "absolute",
             right: width * 0.06,
-            bottom: height * 0.47,
+            // Clear of the name when there is no picture.
+            bottom: drawn ? height * 0.47 : width * 0.06,
             boxSizing: "border-box",
             minWidth: width * 0.24,
             padding: `${width * 0.02}px ${width * 0.05}px`,
@@ -76,7 +78,8 @@ export function CardPicture({
             background: palette.surface,
             color: palette.text,
             boxShadow: `0 0 0 1px ${palette.frame}`,
-            fontSize: Math.max(12, width * (mark === COMPANION ? 0.1 : 0.14)),
+            fontSize:
+              mark === COMPANION ? width * 0.1 : Math.max(12, width * 0.14),
             fontVariantNumeric: "tabular-nums",
             fontWeight: 600,
             lineHeight: 1.2,

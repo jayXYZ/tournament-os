@@ -22,39 +22,42 @@ import {
 } from '@/components/ui/select'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
-type DeskCards = FunctionReturnType<typeof api.broadcasts.cards.list>
-type Output = DeskCards['cards'][number]
+type Output = FunctionReturnType<typeof api.broadcasts.cards.list>[number]
 type Card = NonNullable<Output['card']>
 type Printings = FunctionReturnType<typeof api.broadcasts.cards.printings>
 
 const MAX_RESULTS = 8
 
 // Names from the weekly catalog, so the search works while Scryfall is away.
-// Names that start with the text come first.
+// The card with exactly this name comes first, then names that start with it.
 export function cardsFor(cards: Catalog['cards'], search: string) {
   const text = cardNameKey(search)
   if (text.length < 2) return []
+  const exact = new Set<string>()
   const starting = new Set<string>()
   const containing = new Set<string>()
   for (const [key, [name, , , canonical]] of cards) {
     const at = key.indexOf(text)
+    if (at < 0) continue
     // One face of a card, or a name it was also printed under, finds the card.
-    if (at >= 0) (at ? containing : starting).add(canonical ?? name)
+    const found = key === text ? exact : at === 0 ? starting : containing
+    found.add(canonical ?? name)
   }
   const byName = (names: Set<string>) =>
     [...names].sort((a, b) => a.length - b.length || a.localeCompare(b))
-  return [...new Set([...byName(starting), ...byName(containing)])].slice(
-    0,
-    MAX_RESULTS,
-  )
+  return [
+    ...new Set([...exact, ...byName(starting), ...byName(containing)]),
+  ].slice(0, MAX_RESULTS)
 }
 
 // Finds a card and shows it at once. OBS decides when it is on stream.
 export function CardControls({
   broadcastId,
+  offline,
   output: { card, label, outputId },
 }: {
   broadcastId: Id<'broadcasts'>
+  offline: boolean
   output: Output
 }) {
   const { tournamentId } = useManagedTournament()
@@ -128,6 +131,7 @@ export function CardControls({
               broadcastId={broadcastId}
               busy={busy}
               card={card}
+              offline={offline}
               onChoose={(printingId) =>
                 show({ name: card.name, printingId, face: card.face })
               }
@@ -149,15 +153,12 @@ export function CardControls({
         onSubmit={(event) => {
           event.preventDefault()
           // A card goes up at once, so a guess is not good enough.
-          const [first] = results
-          const text = cardNameKey(search)
           if (
             !busy &&
-            first &&
-            (results.length === 1 ||
-              first.split(' // ').some((face) => cardNameKey(face) === text))
+            results.length > 0 &&
+            (results.length === 1 || catalog?.cards.has(cardNameKey(search)))
           )
-            choose(first)
+            choose(results[0])
         }}
       >
         <Field>
@@ -210,16 +211,22 @@ function PrintingChoice({
   broadcastId,
   busy,
   card,
+  offline,
   onChoose,
 }: {
   broadcastId: Id<'broadcasts'>
   busy: boolean
   card: Card
+  offline: boolean
   onChoose: (printingId: string) => void
 }) {
   const find = useAction(api.broadcasts.cards.printings)
   const [printings, setPrintings] = useState<Printings | null>(null)
   const { busy: finding, run } = useBusyAction()
+  const [open, setOpen] = useState(false)
+  // The list renders outside the desk's disabled fieldset, so it is closed
+  // here, and stays closed when the connection returns.
+  if (offline && open) setOpen(false)
   if (!printings)
     return (
       <Button
@@ -246,7 +253,9 @@ function PrintingChoice({
           ? card.printingId
           : ''
       }
-      disabled={busy}
+      open={open}
+      onOpenChange={setOpen}
+      disabled={busy || offline}
       onValueChange={onChoose}
     >
       <SelectTrigger aria-label="Printing" className="max-w-full">

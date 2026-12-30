@@ -359,6 +359,16 @@ test('a card is found by any part of its name and listed once', () => {
     'Delver of Secrets // Insectile Aberration',
   ])
   expect(cardsFor(catalog, 's')).toEqual([])
+  // Shorter names never push out the card that was typed in full.
+  const fires = new Map([
+    ...['Ant', 'Bolt', 'Imp', 'Whip', 'Ball', 'Fly', 'Storm', 'Blast'].map(
+      (end) => [`fire${end}`.toLowerCase(), [`Fire${end}`, '']],
+    ),
+    ['fire // ice', ['Fire // Ice', '']],
+    ['fire', ['Fire', '', 4, 'Fire // Ice']],
+  ] as Array<[string, unknown]>) as typeof catalog
+  expect(cardsFor(fires, 'fire')[0]).toBe('Fire // Ice')
+  expect(cardsFor(fires, 'fire')).toHaveLength(8)
   expect(cardsFor(catalog, 'nothing')).toEqual([])
 })
 
@@ -366,10 +376,7 @@ test('the desk shows a card at once and asks for printings only on request', asy
   const target = { outputId: 'card', tournamentId: 'event' }
   const name = 'Delver of Secrets // Insectile Aberration'
   const showing = (card: object | null) => {
-    db.answers.cards = {
-      cards: [{ outputId: 'card', label: 'Card', card }],
-      decks: [],
-    }
+    db.answers.cards = [{ outputId: 'card', label: 'Card', card }]
     return show(table())
   }
   db.answers.catalog = catalog
@@ -403,6 +410,24 @@ test('the desk shows a card at once and asks for printings only on request', asy
   await click('Show the back')
   await click('Other printings')
   expect(text()).toContain('Choose a printing')
+  const printing = () =>
+    document.querySelector<HTMLButtonElement>('[aria-label=Printing]')!
+  Element.prototype.scrollIntoView = () => {}
+  await act(() =>
+    printing().dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+    ),
+  )
+  expect(printing().getAttribute('aria-expanded')).toBe('true')
+  // A list left open would send its choice when the connection returns.
+  db.connection = { ...online, isWebSocketConnected: false }
+  await showing(card)
+  expect(printing().getAttribute('aria-expanded')).toBe('false')
+  expect(printing().disabled).toBe(true)
+  // It does not open again by itself.
+  db.connection = online
+  await showing(card)
+  expect(printing().getAttribute('aria-expanded')).toBe('false')
   await click('Clear card')
   expect(db.calls).toEqual([
     ['set', { ...target, card: { name, printingId: null, face: 'front' } }],
@@ -413,23 +438,20 @@ test('the desk shows a card at once and asks for printings only on request', asy
 })
 
 test('the desk says when a deck overlay is missing cards', async () => {
-  db.answers.cards = {
-    cards: [],
-    decks: [
-      {
-        featureTableId: 'tableA',
-        side: 'left',
-        hasList: true,
-        withoutPicture: ['Homemade Card'],
-      },
-      {
-        featureTableId: 'tableA',
-        side: 'right',
-        hasList: false,
-        withoutPicture: [],
-      },
-    ],
-  }
+  db.answers.decks = [
+    {
+      featureTableId: 'tableA',
+      side: 'left',
+      hasList: true,
+      withoutPicture: ['Homemade Card'],
+    },
+    {
+      featureTableId: 'tableA',
+      side: 'right',
+      hasList: false,
+      withoutPicture: [],
+    },
+  ]
   await show(table())
   expect(text()).toContain('The right player has no decklist')
   expect(text()).toContain('in place of a picture for Homemade Card.')

@@ -281,6 +281,11 @@ export default defineSchema({
     number: v.number(),
     contents: v.string(),
   }).index("by_number", ["number"]),
+  // The one export those pictures are from, and whether all of it is in place.
+  cardImageReleases: defineTable({
+    updatedAt: v.number(),
+    complete: v.boolean(),
+  }),
   // The printings of a card a producer has looked up.
   cardPrintings: defineTable({
     // cardNameKey of the full name.

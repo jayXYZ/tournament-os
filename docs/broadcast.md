@@ -82,8 +82,8 @@ are grouped by type, then by mana value, and a number shows the copies. A
 companion comes first beside the sideboard. In a draft or sealed event the unused
 pool is left out. A name or deck typed over the player shows here too.
 
-The desk says when a player has no list, or when a card has no picture and shows
-its name instead.
+At events that collect decklists, the desk says when a player has no list. It
+also names any card that has no picture and shows its name instead.
 
 **Card** shows one card. Under **Find a card**, type part of a name and choose
 it. It goes on the overlay at once, so switch to its scene in OBS after that.

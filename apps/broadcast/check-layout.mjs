@@ -118,8 +118,8 @@ const bracket = (columns, played, { byes = 0, ranks = 1, ...rest } = {}) => {
     },
   };
 };
-const image = (id, size = "display", type = "webp") =>
-  `https://cards.scryfall.io/${size}/front/0/0/${id}.${type}`;
+const image = (id, size = "display", type = "webp", face = "front") =>
+  `https://cards.scryfall.io/${size}/${face}/0/0/${id}.${type}`;
 const deckCards = (count, copies, name = "Card") =>
   Array.from({ length: count }, (_, index) => ({
     name: `${name} ${index + 1}`,
@@ -134,9 +134,12 @@ const deck = (main, side, companion, rest) => ({
     ...rest,
   },
 });
-const oneCard = (name, id) => ({
+const oneCard = (name, id, face) => ({
   kind: "card",
-  data: { palette: "dark", card: { name, image: image(id, "png", "png") } },
+  data: {
+    palette: "dark",
+    card: { name, image: image(id, "png", "png", face) },
+  },
 });
 const yorion = { name: "Yorion, Sky Nomad", count: 1, image: image("yorion") };
 const cases = {
@@ -162,8 +165,19 @@ const cases = {
     yorion,
     { event: long },
   ),
+  "deck-narrow": deck(
+    deckCards(45, () => 1),
+    deckCards(4, () => 3, "Side"),
+    null,
+  ),
+  "deck-250": deck(
+    deckCards(249, (index) => (index ? 1 : 2)),
+    deckCards(14, () => 1, "Side"),
+    yorion,
+  ),
   "deck-empty": deck([], [], null, { deck: null }),
   card: oneCard("Fire // Ice", "fire"),
+  "card-back": oneCard("Insectile Aberration", "delver", "back"),
   "card-missing": oneCard("Delver of Secrets", "missing"),
   bar: commentary("bar", talking.slice(0, 2)),
   "bar-solo": commentary("bar", talking.slice(2, 3), { palette: "maroon" }),
@@ -382,27 +396,38 @@ try {
             right,
             bottom,
             ratio: height / width,
-            // How much of the card is left below its mark.
-            below: mark
-              ? (bottom - mark.getBoundingClientRect().bottom) / height
-              : 1,
+            drawn: !!node.querySelector("img")?.naturalWidth,
+            marked: mark && mark.getBoundingClientRect().toJSON(),
           };
         }),
       );
-      const expected =
-        kind === "card"
-          ? 1
-          : data.deck
-            ? data.deck.main.length +
-              data.deck.side.length +
-              (data.deck.companion ? 1 : 0)
-            : 0;
-      assert.equal(boxes.length, expected, `${name}: cards are missing`);
+      const { companion, main = [], side = [] } = data.deck ?? {};
+      const expected = data.card
+        ? [data.card]
+        : [...main, ...(companion ? [companion] : []), ...side];
+      assert.deepEqual(
+        boxes.map((box) => [box.name, box.drawn]),
+        expected.map((card) => [
+          card.name,
+          !!card.image && !card.image.includes("missing"),
+        ]),
+        `${name}: cards or their pictures are missing`,
+      );
       const floor = kind === "card" ? 1052 : 1080 - 48;
       for (const [index, box] of boxes.entries()) {
         const about = `${name}: ${box.name}`;
         assert(Math.abs(box.ratio - 88 / 63) < 0.01, `${about} is stretched`);
-        assert(box.below > 0.12, `${about}: a mark covers the artist line`);
+        if (box.marked) {
+          const { bottom, left, right } = box.marked;
+          assert(
+            left >= box.left && right <= box.right,
+            `${about}: its mark is wider than the card`,
+          );
+          assert(
+            !box.drawn || (box.bottom - bottom) / (box.bottom - box.top) > 0.12,
+            `${about}: its mark covers the artist line`,
+          );
+        }
         assert(
           box.left >= 0 &&
             box.top >= 0 &&

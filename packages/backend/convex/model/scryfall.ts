@@ -99,7 +99,8 @@ export function printingSides(
     !front?.png?.startsWith(cardImageUrl(card.id, "front", "card"))
   )
     return 0;
-  return !card.image_uris && card.card_faces?.[1]?.image_uris ? 2 : 1;
+  const back = card.image_uris ? null : card.card_faces?.[1]?.image_uris;
+  return back?.png?.startsWith(cardImageUrl(card.id, "back", "card")) ? 2 : 1;
 }
 
 // The newest printings of a card, or null when Scryfall does not answer. One

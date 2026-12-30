@@ -39,7 +39,7 @@ export function FeatureTable({
   trackerSeenAt,
 }: {
   /** What the deck overlays for this table show. */
-  decks?: FunctionReturnType<typeof api.broadcasts.cards.list>['decks']
+  decks?: FunctionReturnType<typeof api.broadcasts.cards.decks>
   offline: boolean
   table: Table
   /** When the life tracker at this table last reported, if one is connected. */

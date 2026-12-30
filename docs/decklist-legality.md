@@ -261,6 +261,7 @@ The same export gives [broadcast overlays](broadcast.md#decks-and-cards) one
 picture, type and mana value for each card. They are stored and published
 [separately](../packages/backend/convex/cardImages.ts), after the catalog. A
 problem with them is logged, keeps the last pictures and never delays deck checks.
+The next refresh tries again, even when Scryfall has no newer export.
 
 - Before the first import, accept structurally valid lists that meet size
   requirements and queue them for review.
