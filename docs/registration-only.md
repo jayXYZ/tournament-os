@@ -16,6 +16,8 @@ member of the active organization can run it on the web.
    entries, enroll by email or add guests by name. Staff enrollment takes a
    confirmed place immediately, subject to capacity. For an unnamed entry,
    use **Continue as guest** before closing if a name is needed on the list.
+   It lasts until the player claims the entry, which then follows the name
+   on their account.
 4. To free a confirmed place, open the entry menu, choose **Cancel
    registration**, review the name and confirm **Remove entry**. If the
    entry changes, reopen the menu and review it again. The cancellation
