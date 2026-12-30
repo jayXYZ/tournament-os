@@ -39,7 +39,11 @@ async function stream(options: SeedOptions = {}) {
     organizationId,
     name: "Main stream",
   });
-  await owner.mutation(setup.follow, { broadcastId, ...event });
+  await owner.mutation(setup.follow, {
+    broadcastId,
+    ...event,
+    expectedTournamentId: null,
+  });
   const sources = async () => {
     const [row] = await owner.query(setup.list, { organizationId });
     const [a, b, clock] = row.outputs;
@@ -158,6 +162,8 @@ test("held pairings and unreleased standings go on air while public results stay
     return `${rows[0].matchWins}-${rows[0].matchLosses}`;
   });
   expect((await onAir())!.match!.players[0].record).toBe(winner);
+  // The desk says viewers will learn something the event has not shown.
+  expect((await table()).match).toMatchObject({ recordsHeld: true });
   const standings = await t.query(
     api.tournaments.publicResults.getPublicStandings,
     { publicCode },
@@ -234,9 +240,9 @@ test("swapping sides moves the players and leaves life and games with them", asy
 });
 
 test("a repeated or late press never changes a fresh game or another match", async () => {
-  const { owner, event, ids, onAir, assign, game } = await stream();
+  const { t, owner, event, ids, onAir, assign, game, table } = await stream();
   await owner.mutation(rounds.startTournament, event);
-  await assign();
+  const { matchId } = await assign();
   const first = await game();
   const life = (args: typeof first, change = -3) =>
     owner.mutation(desk.changeLife, {
@@ -268,6 +274,19 @@ test("a repeated or late press never changes a fresh game or another match", asy
     gamesWon: 2,
   });
   await expect(finish(third)).rejects.toThrow("already has a winner");
+  // Corrections follow the match's length too: nobody reaches 2-2.
+  const { players } = (await table()).match!;
+  const wins = (index: number, gamesWon: number) =>
+    owner.mutation(desk.setGamesWon, {
+      ...third,
+      registrationId: players[index].registrationId,
+      gamesWon,
+    });
+  await wins(1, 1);
+  await expect(wins(1, 2)).rejects.toThrow("0 to 1 game wins");
+  await expect(wins(0, 3)).rejects.toThrow("0 to 2 game wins");
+  await wins(0, 1);
+  await wins(1, 2);
 
   await assign(ids[0]);
   await expect(life(third)).rejects.toThrow("The match on this table changed");
@@ -276,6 +295,28 @@ test("a repeated or late press never changes a fresh game or another match", asy
     gamesWon: 0,
   });
   await expect(life(await game(), 0.5)).rejects.toThrow("whole number");
+  await expect(
+    owner.mutation(desk.setPlayerDisplay, {
+      ...(await table()).args,
+      registrationId: ids.find(
+        (id) => !players.some((player) => player.registrationId === id),
+      )!,
+      display: { name: "Someone else" },
+    }),
+  ).rejects.toThrow("The match on this table changed");
+
+  // A choice made just before the next round was paired. The match on the
+  // table stays, for an interview.
+  await playOutCurrentRound(t, event.tournamentId);
+  await owner.mutation(rounds.generateNextRound, event);
+  await expect(
+    owner.mutation(desk.assign, {
+      ...(await table()).args,
+      matchId,
+      leftRegistrationId: ids[0],
+    }),
+  ).rejects.toThrow("The next round was paired");
+  expect((await table()).state).toBe("assigned");
 });
 
 test("an official result replaces the score on screen without ending the live game", async () => {
@@ -451,7 +492,13 @@ test("moving to another event, a reset and a deletion all clear the tables", asy
   });
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   const practice = { tournamentId };
-  await owner.mutation(setup.follow, { broadcastId, tournamentId });
+  const following = (await owner.query(setup.list, { organizationId }))[0]
+    .tournament!.tournamentId;
+  await owner.mutation(setup.follow, {
+    broadcastId,
+    tournamentId,
+    expectedTournamentId: following,
+  });
   const putOnTable = async () => {
     const choices = await owner.query(desk.matchChoices, practice);
     const [row] = await owner.query(desk.get, practice);
@@ -474,6 +521,21 @@ test("moving to another event, a reset and a deletion all clear the tables", asy
   await start();
   await putOnTable();
   expect(await liveGames()).toHaveLength(1);
+  // A press from before the move does not clear the new event's match, and
+  // repeating the move changes nothing.
+  await expect(
+    owner.mutation(setup.follow, {
+      broadcastId,
+      tournamentId: null,
+      expectedTournamentId: following,
+    }),
+  ).rejects.toThrow("just moved to another event");
+  await owner.mutation(setup.follow, {
+    broadcastId,
+    tournamentId,
+    expectedTournamentId: following,
+  });
+  expect(await liveGames()).toHaveLength(1);
   await owner.mutation(testing.resetTestTournament, practice);
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await liveGames()).toEqual([]);
@@ -491,19 +553,77 @@ test("moving to another event, a reset and a deletion all clear the tables", asy
 });
 
 test("every member role runs a broadcast and nobody else can", async () => {
-  const { t, owner, event, ids, organizationId, broadcastId, assign, game } =
-    await stream();
+  const {
+    t,
+    owner,
+    event,
+    ids,
+    organizationId,
+    broadcastId,
+    sources,
+    assign,
+    game,
+    table,
+  } = await stream();
   await owner.mutation(rounds.startTournament, event);
-  await assign();
+  const { matchId } = await assign();
   const life = { registrationId: ids[0], change: -1 };
-  const attempts = (client: ReturnType<typeof t.withIdentity>) => [
+  const { a } = await sources();
+  // Changes nothing, so every allowed account can run the list in turn.
+  const attempts = (client: Pick<typeof owner, "query" | "mutation">) => [
     () => client.query(setup.list, { organizationId }),
     () => client.query(setup.connections, { broadcastId }),
     () => client.query(desk.get, event),
     () => client.query(desk.matchChoices, event),
     () => client.mutation(setup.update, { broadcastId, name: "Main stream" }),
+    () =>
+      client.mutation(setup.follow, {
+        broadcastId,
+        ...event,
+        expectedTournamentId: event.tournamentId,
+      }),
+    () =>
+      client.mutation(setup.setPalette, {
+        outputId: a.outputId,
+        palette: "dark",
+      }),
     async () =>
       await client.mutation(desk.changeLife, { ...(await game()), ...life }),
+  ];
+  // These would take the match or the link away from the next account.
+  const destructive = (client: Pick<typeof owner, "query" | "mutation">) => [
+    () => client.mutation(setup.create, { organizationId, name: "Mine" }),
+    () => client.mutation(setup.replaceCode, { outputId: a.outputId }),
+    () => client.mutation(setup.remove, { broadcastId }),
+    async () => await client.mutation(desk.clear, (await table()).args),
+    async () =>
+      await client.mutation(desk.assign, {
+        ...(await table()).args,
+        matchId,
+        leftRegistrationId: ids[0],
+      }),
+    async () =>
+      await client.mutation(desk.setLeftPlayer, {
+        ...(await table()).args,
+        registrationId: ids[0],
+      }),
+    async () =>
+      await client.mutation(desk.setPlayerDisplay, {
+        ...(await table()).args,
+        registrationId: ids[0],
+        display: {},
+      }),
+    async () =>
+      await client.mutation(desk.setGamesWon, {
+        ...(await game()),
+        registrationId: ids[0],
+        gamesWon: 0,
+      }),
+    async () =>
+      await client.mutation(desk.finishGame, {
+        ...(await game()),
+        winner: null,
+      }),
   ];
   for (const [role, number] of [
     ["admin", 20],
@@ -541,9 +661,14 @@ test("every member role runs a broadcast and nobody else can", async () => {
     code: await visitor.mutation(issueCode, {}),
     role: "coverage",
   });
-  for (const number of [1, 21, 22])
-    for (const attempt of attempts(t.withIdentity(playerIdentity(number))))
+  const refused = [1, 21, 22].map((number) =>
+    t.withIdentity(playerIdentity(number)),
+  );
+  for (const client of refused)
+    for (const attempt of [...attempts(client), ...destructive(client)])
       await expect(attempt()).rejects.toThrow("Unauthorized");
+  for (const attempt of [...attempts(t), ...destructive(t)])
+    await expect(attempt()).rejects.toThrow();
 });
 
 test("a broadcast refuses another organization's event and matches", async () => {
@@ -560,16 +685,28 @@ test("a broadcast refuses another organization's event and matches", async () =>
     name: "Rival stream",
   });
   await expect(
-    rival.mutation(setup.follow, { broadcastId: theirs, ...event }),
+    rival.mutation(setup.follow, {
+      broadcastId: theirs,
+      ...event,
+      expectedTournamentId: null,
+    }),
   ).rejects.toThrow("Unauthorized");
   await expect(
-    rival.mutation(setup.follow, { broadcastId, tournamentId: null }),
+    rival.mutation(setup.follow, {
+      broadcastId,
+      tournamentId: null,
+      expectedTournamentId: event.tournamentId,
+    }),
   ).rejects.toThrow("Unauthorized");
 
   // A match from the same organization's other event is refused too.
   const match = await matchForPlayer(t, event.tournamentId, 1, ids[0]);
   const { args } = await table();
-  await owner.mutation(setup.follow, { broadcastId, tournamentId: null });
+  await owner.mutation(setup.follow, {
+    broadcastId,
+    tournamentId: null,
+    expectedTournamentId: event.tournamentId,
+  });
   await expect(
     owner.mutation(desk.assign, {
       ...args,

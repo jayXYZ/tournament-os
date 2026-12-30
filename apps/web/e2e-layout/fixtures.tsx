@@ -28,6 +28,7 @@ export const useConvexAuth = () => ({
 export const useConvexConnectionState = () => ({
   connectionCount: 1,
   isWebSocketConnected: true,
+  timeOfOldestInflightRequest: null,
 })
 export const createServerFn = () => ({
   handler: () => () => Promise.resolve({}),
@@ -592,6 +593,7 @@ const answers: Record<string, unknown> = {
           roundName: round.roundName,
           isCurrentRound: false,
           held: true,
+          recordsHeld: true,
           tableNumber: 12,
           bestOf: 3,
           decksOutdated: true,

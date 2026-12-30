@@ -1,7 +1,7 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { clockText } from "./clock";
 import { list } from "./match-overlay";
-import { withoutCodes } from "./report-error";
+import { reportError, withoutCodes } from "./report-error";
 import { parseRoute } from "./route";
 
 test("only an output link opens an output", () => {
@@ -29,12 +29,28 @@ test("commentators read as a sentence", () => {
 });
 
 test("an error report never carries an output code", () => {
-  const event = {
-    request: { url: "https://overlay.test/o/match/SECRET99?guides=1" },
+  const code = "7Q4K9M2XWB7Q4K9M2XWB";
+  const event: Record<string, unknown> = {
+    event_id: "0123456789abcdef0123456789abcdef",
+    request: { url: `https://overlay.test/o/match/${code}?guides=1` },
     breadcrumbs: [
-      { data: { to: "/o/timer/SECRET99", key: "output:1:match:SECRET99" } },
+      { data: { to: `/o/timer/${code}`, key: `output:1:match:${code}` } },
+      { message: encodeURIComponent(encodeURIComponent(`/o/match/${code}`)) },
+      Object.freeze({ message: "unchanged" }),
     ],
-    extra: { args: JSON.stringify({ code: "SECRET99" }), code: "SECRET99" },
+    extra: { args: JSON.stringify({ code }, null, 1), code },
   };
-  expect(JSON.stringify(withoutCodes(event))).not.toContain("SECRET99");
+  event.itself = event;
+  withoutCodes(event);
+  delete event.itself;
+  expect(JSON.stringify(event)).not.toContain("M2XWB");
+  expect(event.event_id).toBe("0123456789abcdef0123456789abcdef");
+});
+
+test("a failure that repeats is reported once, whatever its request number", () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  reportError(new Error("[Request ID: 1a] Server Error"));
+  reportError(new Error("[Request ID: 2b] Server Error"));
+  expect(log).toHaveBeenCalledTimes(1);
+  log.mockRestore();
 });

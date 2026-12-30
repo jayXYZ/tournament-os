@@ -31,7 +31,8 @@ export function conventionInviteUrl(publicCode: string, inviteCode: string) {
 export function outputUrl(kind: 'match' | 'timer', code: string) {
   return shareUrl(
     `/o/${kind}/${code}`,
-    import.meta.env.VITE_BROADCAST_ORIGIN,
+    // Undefined would select the web app's own origin below.
+    import.meta.env.VITE_BROADCAST_ORIGIN ?? '',
     'http://localhost:3001',
   )
 }

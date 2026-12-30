@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { useMutation, useQuery } from 'convex/react'
+import { useConvexConnectionState, useMutation, useQuery } from 'convex/react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { useOrganization } from '../organization-context'
 import { useManagedTournament } from '../tournament-manager/tournament-manager-context'
 import { CreateBroadcast } from './broadcasts-view'
-import { FeatureTable } from './feature-table'
+import { FeatureTable, Notice } from './feature-table'
 import { OutputStatus, useConnections } from './output-status'
 import { useBroadcastAccess } from './use-broadcast-access'
 import type { FunctionReturnType } from 'convex/server'
@@ -20,9 +20,12 @@ import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useBusyAction } from '@/hooks/use-busy-action'
+import { useClientClock } from '@/hooks/use-client-clock'
 
 type Desk = FunctionReturnType<typeof api.broadcasts.desk.get>[number]
 type Setup = FunctionReturnType<typeof api.broadcasts.setup.list>[number]
+
+const UNANSWERED_MS = 5000
 
 // Runs the broadcasts that show this event. Built for a tablet beside the
 // feature table as much as for a desk.
@@ -46,65 +49,89 @@ function Desks() {
   const desks = useQuery(api.broadcasts.desk.get, { tournamentId })
   const setups = useQuery(api.broadcasts.setup.list, { organizationId })
   const follow = useMutation(api.broadcasts.setup.follow)
+  const offline = useOffline()
   if (!desks || !setups) return <Skeleton className="h-72" />
   const others = setups.filter(
     (setup) => setup.tournament?.tournamentId !== tournamentId,
   )
   return (
-    <SectionStack>
-      {desks.map((desk) => (
-        <BroadcastControls
-          key={desk.broadcastId}
-          desk={desk}
-          setup={setups.find((row) => row.broadcastId === desk.broadcastId)}
-        />
-      ))}
-      {others.map((setup) => (
-        <section key={setup.broadcastId}>
-          <SectionHeader
-            title={setup.name}
-            description={
-              setup.tournament
-                ? `Showing ${setup.tournament.name}`
-                : 'Not showing an event'
-            }
-            actions={
-              setup.tournament ? (
-                <ConfirmActionDialog
-                  trigger={
-                    <Button type="button" variant="outline">
-                      Use for this event
-                    </Button>
-                  }
-                  title={`Move ${setup.name} to this event?`}
-                  description={`${setup.tournament.name} disappears from its overlays. The links in OBS stay the same.`}
-                  actionLabel="Use for this event"
-                  onConfirm={async () => {
-                    await follow({
-                      broadcastId: setup.broadcastId,
-                      tournamentId,
-                    })
-                  }}
-                  failureMessage="Could not move the broadcast."
-                />
-              ) : (
-                <FollowButton
-                  onFollow={() =>
-                    follow({ broadcastId: setup.broadcastId, tournamentId })
-                  }
-                />
-              )
+    <div className="flex flex-col gap-6">
+      {offline && (
+        <Notice alert>
+          This device is not connected, so the overlays do not follow it. The
+          controls come back with the connection.
+        </Notice>
+      )}
+      <SectionStack>
+        {desks.map((desk) => (
+          <BroadcastControls
+            key={desk.broadcastId}
+            desk={desk}
+            offline={offline}
+            setup={setups.find((row) => row.broadcastId === desk.broadcastId)}
+          />
+        ))}
+        {others.map((setup) => (
+          <section key={setup.broadcastId}>
+            <SectionHeader
+              title={setup.name}
+              description={
+                setup.tournament
+                  ? `Showing ${setup.tournament.name}`
+                  : 'Not showing an event'
+              }
+              actions={
+                setup.tournament ? (
+                  <ConfirmActionDialog
+                    // Closes if another producer moves the broadcast.
+                    key={setup.tournament.tournamentId}
+                    trigger={
+                      <Button type="button" variant="outline">
+                        Use for this event
+                      </Button>
+                    }
+                    title={`Move ${setup.name} to this event?`}
+                    description={`${setup.tournament.name} disappears from its overlays. The links in OBS stay the same.`}
+                    actionLabel="Use for this event"
+                    onConfirm={async () => {
+                      await follow({
+                        broadcastId: setup.broadcastId,
+                        tournamentId,
+                        expectedTournamentId:
+                          setup.tournament?.tournamentId ?? null,
+                      })
+                    }}
+                    failureMessage="Could not move the broadcast."
+                  />
+                ) : (
+                  <FollowButton
+                    onFollow={() =>
+                      follow({
+                        broadcastId: setup.broadcastId,
+                        tournamentId,
+                        expectedTournamentId: null,
+                      })
+                    }
+                  />
+                )
+              }
+            />
+          </section>
+        ))}
+        {setups.length === 0 && (
+          <CreateBroadcast
+            organizationId={organizationId}
+            onCreated={(broadcastId) =>
+              follow({
+                broadcastId,
+                tournamentId,
+                expectedTournamentId: null,
+              })
             }
           />
-        </section>
-      ))}
-      {setups.length === 0 && (
-        <CreateBroadcast
-          organizationId={organizationId}
-          onCreated={(broadcastId) => follow({ broadcastId, tournamentId })}
-        />
-      )}
-    </SectionStack>
+        )}
+      </SectionStack>
+    </div>
   )
 }
 
@@ -122,7 +149,30 @@ function FollowButton({ onFollow }: { onFollow: () => Promise<unknown> }) {
   )
 }
 
-function BroadcastControls({ desk, setup }: { desk: Desk; setup?: Setup }) {
+// Convex keeps a press made offline and sends it on reconnect, on top of
+// whatever someone else did meanwhile. A dead socket can take a minute to
+// notice, so a press that has gone unanswered counts too.
+function useOffline() {
+  const { isWebSocketConnected, timeOfOldestInflightRequest: waitingSince } =
+    useConvexConnectionState()
+  const now = useClientClock({ resolutionMs: 1000, enabled: !!waitingSince })
+  return (
+    !isWebSocketConnected ||
+    (!!waitingSince && now - waitingSince.getTime() > UNANSWERED_MS)
+  )
+}
+
+function BroadcastControls({
+  desk,
+  offline,
+  setup,
+}: {
+  desk: Desk
+  offline: boolean
+  setup?: Setup
+}) {
+  const { selectOrganization } = useOrganization()
+  const { tournament } = useManagedTournament()
   const connections = useConnections(desk.broadcastId)
   return (
     <section className="flex flex-col gap-6">
@@ -146,20 +196,28 @@ function BroadcastControls({ desk, setup }: { desk: Desk; setup?: Setup }) {
         }
         actions={
           <Button asChild variant="outline">
-            <Link to="/admin/broadcasts">OBS links</Link>
+            <Link
+              to="/admin/broadcasts"
+              // The event may belong to another organization than the sidebar's.
+              onClick={() => selectOrganization(tournament.organizationId)}
+            >
+              OBS links
+            </Link>
           </Button>
         }
       />
-      <div className="grid gap-4 xl:grid-cols-2">
-        {desk.tables.map((table) => (
-          <FeatureTable key={table.featureTableId} table={table} />
-        ))}
-      </div>
-      <Commentators
-        key={desk.commentators.join('\n')}
-        broadcastId={desk.broadcastId}
-        saved={desk.commentators}
-      />
+      <fieldset disabled={offline} className="flex min-w-0 flex-col gap-6">
+        <div className="grid gap-4 xl:grid-cols-2">
+          {desk.tables.map((table) => (
+            <FeatureTable key={table.featureTableId} table={table} />
+          ))}
+        </div>
+        <Commentators
+          key={desk.commentators.join('\n')}
+          broadcastId={desk.broadcastId}
+          saved={desk.commentators}
+        />
+      </fieldset>
     </section>
   )
 }
@@ -179,7 +237,12 @@ function Commentators({
   function submit(event: FormEvent) {
     event.preventDefault()
     void run(async () => {
-      await update({ broadcastId, commentators: text.split(',') })
+      const names = text
+        .split(',')
+        .map((name) => name.trim())
+        .filter(Boolean)
+      await update({ broadcastId, commentators: names })
+      setText(names.join(', '))
       toast.success('Commentators saved')
     }, 'Could not save the commentators.')
   }

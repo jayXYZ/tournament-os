@@ -1,4 +1,7 @@
-import { requiredGameWins } from "@paper-pairings/shared/match-structure";
+import {
+  maxGameWinsGiven,
+  requiredGameWins,
+} from "@paper-pairings/shared/match-structure";
 import { type Infer, v } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
@@ -90,11 +93,13 @@ export async function featureMatch(
   // Lists are collected once, so after a later draft they name old decks.
   const decksOutdated = listsOutdated(phases, phase);
   const players = [];
+  let recordRoundId: Id<"tournamentRounds"> | undefined;
   for (const { display, player, registrationId } of seats) {
     const registration = decksOutdated
       ? null
       : await ctx.db.get("tournamentRegistrations", registrationId);
     const standing = await latestStandingsRowFor(ctx, registrationId);
+    recordRoundId ??= standing?.tournamentRoundId;
     const line = game?.players.find(
       (row) => row.registrationId === registrationId,
     );
@@ -118,6 +123,7 @@ export async function featureMatch(
     round,
     phase,
     decksOutdated,
+    recordRoundId,
     gameNumber: game?.gameNumber ?? 1,
     players,
   };
@@ -182,6 +188,9 @@ export async function assignMatch(
     throw new Error("Unauthorized");
   // Also refuses an event that is being reset or deleted.
   await requireOrganizerAccess(ctx, match.tournamentId);
+  const round = await currentRound(ctx, match.tournamentId);
+  if (match.tournamentRoundId !== round?._id)
+    throw userError("The next round was paired. Choose a match from it.");
   const players = await matchPlayers(ctx, match._id);
   if (!isTwoPlayerTable(match, players))
     throw userError("Choose a match with two seated players");
@@ -256,6 +265,12 @@ export async function setPlayerDisplay(
     args.featureTableId,
     args.assignmentRevision,
   );
+  if (
+    !assignment.seats.some(
+      ({ registrationId }) => registrationId === args.registrationId,
+    )
+  )
+    throw userError(STALE);
   const display: Display = {};
   for (const field of ["name", "deck", "record"] as const) {
     const text = args.display[field]?.trim();
@@ -294,7 +309,7 @@ async function requireGame(ctx: MutationCtx, args: GameArgs) {
   const game = await liveGameFor(ctx, table._id);
   if (!game || game.gameNumber !== args.gameNumber)
     throw userError("The game changed. Check it and try again.");
-  return { game, winsNeeded: requiredGameWins(phase.bestOf) };
+  return { bestOf: phase.bestOf, game };
 }
 
 async function writeLine(
@@ -340,13 +355,17 @@ export async function setGamesWon(
     gamesWon: number;
   },
 ) {
-  const { game, winsNeeded } = await requireGame(ctx, args);
+  const { bestOf, game } = await requireGame(ctx, args);
+  const other = game.players.find(
+    (line) => line.registrationId !== args.registrationId,
+  );
+  const most = maxGameWinsGiven(bestOf, other?.gamesWon ?? 0);
   if (
     !Number.isInteger(args.gamesWon) ||
     args.gamesWon < 0 ||
-    args.gamesWon > winsNeeded
+    args.gamesWon > most
   )
-    throw userError(`Games won goes from 0 to ${winsNeeded} in this match`);
+    throw userError(`This player can have 0 to ${most} game wins`);
   await writeLine(ctx, game, args.registrationId, () => ({
     gamesWon: args.gamesWon,
   }));
@@ -358,7 +377,8 @@ export async function finishGame(
   ctx: MutationCtx,
   args: GameArgs & { winner: Id<"tournamentRegistrations"> | null },
 ) {
-  const { game, winsNeeded } = await requireGame(ctx, args);
+  const { bestOf, game } = await requireGame(ctx, args);
+  const winsNeeded = requiredGameWins(bestOf);
   if (
     args.winner &&
     !game.players.some((line) => line.registrationId === args.winner)
@@ -463,6 +483,7 @@ export const deskValidator = v.array(
             roundName: v.string(),
             isCurrentRound: v.boolean(),
             held: v.boolean(),
+            recordsHeld: v.boolean(),
             tableNumber: v.union(v.number(), v.null()),
             bestOf: tournamentPhaseBestOfValidator,
             decksOutdated: v.boolean(),
@@ -497,11 +518,16 @@ export async function broadcastDesk(
   tournamentId: Id<"tournaments">,
 ): Promise<Infer<typeof deskValidator>> {
   const current = await currentRound(ctx, tournamentId);
+  const tournament = await ctx.db.get("tournaments", tournamentId);
   const desks = [];
   for (const broadcast of await broadcastsForTournament(ctx, tournamentId)) {
     const tables = [];
     for (const table of await broadcastTables(ctx, broadcast._id)) {
       const feature = await featureMatch(ctx, broadcast, table);
+      const recordRound =
+        tournament?.reviewStandings && feature?.recordRoundId
+          ? await ctx.db.get("tournamentRounds", feature.recordRoundId)
+          : null;
       tables.push({
         featureTableId: table._id,
         label: table.label,
@@ -515,6 +541,7 @@ export async function broadcastDesk(
           roundName: feature.round.roundName,
           isCurrentRound: feature.round._id === current?._id,
           held: !isPairingsVisibleToPlayers(feature.round),
+          recordsHeld: !!recordRound && !recordRound.standingsRelease,
           tableNumber: feature.match.tableNumber ?? null,
           bestOf: feature.phase.bestOf,
           decksOutdated: feature.decksOutdated,

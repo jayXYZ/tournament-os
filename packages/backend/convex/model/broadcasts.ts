@@ -230,13 +230,21 @@ async function clearTables(ctx: MutationCtx, broadcastId: Id<"broadcasts">) {
   return writes;
 }
 
-// Points a broadcast at another tournament, or at none.
+// Points a broadcast at another tournament, or at none. This clears both
+// tables, so it names the tournament the producer saw. A press made before
+// someone else moved the broadcast is refused.
 export async function followTournament(
   ctx: MutationCtx,
   broadcast: Doc<"broadcasts">,
   tournamentId: Id<"tournaments"> | null,
+  expectedTournamentId: Id<"tournaments"> | null,
 ) {
-  if ((broadcast.tournamentId ?? null) === tournamentId) return;
+  const current = broadcast.tournamentId ?? null;
+  if (current === tournamentId) return;
+  if (current !== expectedTournamentId)
+    throw userError(
+      "This broadcast was just moved to another event. Check it and try again.",
+    );
   if (tournamentId) {
     const { tournament } = await requireOrganizerAccess(ctx, tournamentId);
     if (tournament.organizationId !== broadcast.organizationId)

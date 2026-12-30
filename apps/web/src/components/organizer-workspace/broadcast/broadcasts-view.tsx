@@ -177,6 +177,7 @@ function BroadcastSection({ broadcast }: { broadcast: Broadcast }) {
             <div className="flex flex-wrap gap-2">
               {tournament && (
                 <ConfirmActionDialog
+                  key={tournament.tournamentId}
                   trigger={
                     <Button type="button" variant="outline">
                       Stop showing event
@@ -186,7 +187,11 @@ function BroadcastSection({ broadcast }: { broadcast: Broadcast }) {
                   description="Its feature matches and clock disappear from the stream. The links stay the same."
                   actionLabel="Stop showing event"
                   onConfirm={async () => {
-                    await follow({ broadcastId, tournamentId: null })
+                    await follow({
+                      broadcastId,
+                      tournamentId: null,
+                      expectedTournamentId: tournament.tournamentId,
+                    })
                   }}
                   failureMessage="Could not remove the event."
                 />

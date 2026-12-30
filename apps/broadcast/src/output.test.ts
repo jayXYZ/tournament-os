@@ -14,11 +14,18 @@ const match: MatchData = {
 
 function open() {
   let push: (data: OutputData | null) => void = () => {};
+  let fail: (error: Error) => void = () => {};
   let connected = true;
   const report = vi.fn(() => Promise.resolve(null));
   const client = {
-    onUpdate: (_query: unknown, _args: unknown, onData: typeof push) => {
+    onUpdate: (
+      _query: unknown,
+      _args: unknown,
+      onData: typeof push,
+      onError: typeof fail,
+    ) => {
       push = onData;
+      fail = onError;
       return () => {};
     },
     connectionState: () => ({ isWebSocketConnected: connected }),
@@ -31,6 +38,7 @@ function open() {
     report,
     shown,
     push: (data: OutputData | null) => push(data),
+    fail: () => fail(new Error("Server Error")),
     connect: (value: boolean) => (connected = value),
   };
 }
@@ -95,5 +103,22 @@ test("only a connected OBS source reports itself", () => {
   obs.connect(false);
   vi.advanceTimersByTime(120_000);
   expect(obs.report).toHaveBeenCalledTimes(1);
+  obs.close();
+});
+
+test("a source whose query fails keeps its picture but stops reporting", () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  Object.assign(window, { obsstudio: {} });
+  const obs = open();
+  obs.push(match);
+  obs.fail();
+  vi.advanceTimersByTime(SAVED_DATA_LIMIT_MS + 1000);
+  expect(obs.shown).toEqual([match]);
+  expect(obs.report).not.toHaveBeenCalled();
+  expect(open().shown).toEqual([]);
+
+  obs.push(match);
+  vi.advanceTimersByTime(60_000);
+  expect(obs.report).toHaveBeenCalled();
   obs.close();
 });

@@ -3,7 +3,9 @@
 const CACHE = "overlay-" + __VERSION__;
 const FILES = __FILES__;
 const PAGE = "/";
-const NETWORK_WAIT_MS = 3000;
+// Only this build's files. A server that answers "Vary: Origin" would
+// otherwise hide a saved module script.
+const SAVED = { cacheName: CACHE, ignoreVary: true };
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -33,30 +35,19 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-// The newest page when the network answers in time, else the saved one.
-async function page(request) {
-  try {
-    const response = await fetch(request, {
-      signal: AbortSignal.timeout(NETWORK_WAIT_MS),
-    });
-    if (response.ok) return response;
-  } catch {
-    // Offline or too slow.
-  }
-  return (await caches.match(PAGE)) ?? Response.error();
-}
-
+// The saved page first, because it and its files are from one build. A newer
+// page could name a script that never arrives. The browser checks for a new
+// build on every load and saves it whole, so it shows on the next refresh.
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
-  if (request.mode === "navigate") event.respondWith(page(request));
-  // File names carry their content's hash. A server that answers "Vary: Origin"
-  // would otherwise hide the saved copy from a module script.
-  else if (FILES.includes(url.pathname))
+  const file =
+    request.mode === "navigate"
+      ? PAGE
+      : FILES.includes(url.pathname) && url.pathname;
+  if (file)
     event.respondWith(
-      caches
-        .match(url.pathname, { ignoreVary: true })
-        .then((saved) => saved ?? fetch(request)),
+      caches.match(file, SAVED).then((saved) => saved ?? fetch(request)),
     );
 });

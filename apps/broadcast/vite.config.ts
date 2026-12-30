@@ -11,24 +11,34 @@ function serviceWorker(): Plugin {
   return {
     name: "overlay-service-worker",
     apply: "build",
-    generateBundle(_options, bundle) {
-      const files = Object.keys(bundle)
-        .filter((file) => !file.endsWith(".html") && !file.endsWith(".map"))
-        .map((file) => `/${file}`)
-        .sort();
-      const version = createHash("sha256")
-        .update(files.join())
-        .digest("hex")
-        .slice(0, 12);
-      const values: Record<string, unknown> = {
-        __FILES__: files,
-        __VERSION__: version,
-      };
-      const source = readFileSync(
-        new URL("src/service-worker.js", import.meta.url),
-        "utf8",
-      ).replace(/__(FILES|VERSION)__/g, (name) => JSON.stringify(values[name]));
-      this.emitFile({ type: "asset", fileName: "service-worker.js", source });
+    generateBundle: {
+      // After Vite has added index.html.
+      order: "post",
+      handler(_options, bundle) {
+        const files = Object.keys(bundle)
+          .filter((file) => !file.endsWith(".html") && !file.endsWith(".map"))
+          .map((file) => `/${file}`)
+          .sort();
+        const html = bundle["index.html"];
+        if (html.type !== "asset") this.error("index.html is missing");
+        // File names carry their content's hash, and the page has no hash.
+        const version = createHash("sha256")
+          .update(files.join())
+          .update(html.source)
+          .digest("hex")
+          .slice(0, 12);
+        const values: Record<string, unknown> = {
+          __FILES__: files,
+          __VERSION__: version,
+        };
+        const source = readFileSync(
+          new URL("src/service-worker.js", import.meta.url),
+          "utf8",
+        ).replace(/__(FILES|VERSION)__/g, (name) =>
+          JSON.stringify(values[name]),
+        );
+        this.emitFile({ type: "asset", fileName: "service-worker.js", source });
+      },
     },
   };
 }

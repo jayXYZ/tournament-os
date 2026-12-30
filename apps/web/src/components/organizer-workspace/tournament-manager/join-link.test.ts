@@ -46,8 +46,10 @@ describe('join links', () => {
   it('builds OBS links on the broadcast site only', () => {
     vi.stubEnv('DEV', false)
     vi.stubEnv('VITE_WEB_APP_ORIGIN', 'https://events.example.test')
-    vi.stubEnv('VITE_BROADCAST_ORIGIN', '')
-    expect(outputUrl('match', '7K3M9Q')).toBeNull()
+    for (const missing of [undefined, '']) {
+      vi.stubEnv('VITE_BROADCAST_ORIGIN', missing)
+      expect(outputUrl('match', '7K3M9Q')).toBeNull()
+    }
     vi.stubEnv('VITE_BROADCAST_ORIGIN', 'https://overlay.example.test/')
     expect(outputUrl('match', '7K3M9Q')).toBe(
       'https://overlay.example.test/o/match/7K3M9Q',

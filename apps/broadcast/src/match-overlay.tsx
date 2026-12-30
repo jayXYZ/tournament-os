@@ -308,10 +308,19 @@ function Wins({
 }
 
 function Nameplate({ mirrored, palette, player }: PlayerProps) {
-  const details = [player?.deck, player?.record].filter(
-    (text): text is string => !!text,
+  // A record keeps its size beside a long deck name, unless a producer typed
+  // something long there too.
+  const deck = player?.deck && {
+    text: player.deck,
+    box: { flex: "0 1 auto" },
+  };
+  const record = player?.record && {
+    text: player.record,
+    box: { flex: "none", maxWidth: deck ? "60%" : "100%" },
+  };
+  const details = (mirrored ? [record, deck] : [deck, record]).filter(
+    (detail) => !!detail,
   );
-  if (mirrored) details.reverse();
   return (
     <div
       style={{
@@ -339,20 +348,23 @@ function Nameplate({ mirrored, palette, player }: PlayerProps) {
       )}
       {details.length > 0 && (
         <div
+          // Remounts so both fit again when either changes.
+          key={details.map(({ text }) => text).join("|")}
           style={{
             display: "flex",
+            justifyContent: mirrored ? "flex-end" : "flex-start",
             gap: 12,
-            maxWidth: "100%",
+            width: "100%",
             color: palette.muted,
             letterSpacing: "0.02em",
           }}
         >
-          {details.map((text, index) => (
+          {details.map(({ box, text }, index) => (
             <div
               key={index}
               style={{
                 display: "flex",
-                flex: text === player?.record ? "none" : "0 1 auto",
+                ...box,
                 alignItems: "center",
                 gap: 12,
                 minWidth: 0,

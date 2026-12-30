@@ -3,7 +3,10 @@ import { useMutation } from 'convex/react'
 import { ArrowLeftRight, Minus, Pencil, Plus } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { requiredGameWins } from '@paper-pairings/shared/match-structure'
+import {
+  maxGameWinsGiven,
+  requiredGameWins,
+} from '@paper-pairings/shared/match-structure'
 import { MatchPicker } from './match-picker'
 import { PlayerTextDialog } from './player-text-dialog'
 import { playerLabel, shownText, withLifeChange } from './desk'
@@ -20,7 +23,9 @@ export function FeatureTable({ table }: { table: Table }) {
   const setLeft = useMutation(api.broadcasts.desk.setLeftPlayer)
   const clear = useMutation(api.broadcasts.desk.clear)
   const finish = useMutation(api.broadcasts.desk.finishGame)
-  const [picking, setPicking] = useState(false)
+  // The assignment the picker was opened for. If another producer changes the
+  // match meanwhile, the picker closes instead of replacing theirs.
+  const [picking, setPicking] = useState<number | null>(null)
   const { busy, run } = useBusyAction()
 
   return (
@@ -48,12 +53,14 @@ export function FeatureTable({ table }: { table: Table }) {
             type="button"
             size="lg"
             variant={match?.isCurrentRound ? 'outline' : 'default'}
-            onClick={() => setPicking(true)}
+            onClick={() => setPicking(assignmentRevision)}
           >
             {match ? 'Change match' : 'Choose match'}
           </Button>
           {state !== 'empty' && (
             <ConfirmActionDialog
+              // Closes if another producer changes the match.
+              key={assignmentRevision}
               trigger={
                 <Button type="button" size="lg" variant="ghost">
                   Clear
@@ -86,6 +93,12 @@ export function FeatureTable({ table }: { table: Table }) {
       {match?.held && (
         <Notice>
           Players cannot see these pairings yet. The overlay shows them now.
+        </Notice>
+      )}
+      {match?.recordsHeld && (
+        <Notice>
+          Players cannot see these standings yet. The overlay shows the records
+          now.
         </Notice>
       )}
       {match?.decksOutdated && (
@@ -150,7 +163,12 @@ export function FeatureTable({ table }: { table: Table }) {
           </div>
         </>
       )}
-      <MatchPicker open={picking} onOpenChange={setPicking} table={table} />
+      <MatchPicker
+        key={assignmentRevision}
+        open={picking === assignmentRevision}
+        onOpenChange={() => setPicking(null)}
+        table={table}
+      />
     </article>
   )
 }
@@ -160,7 +178,13 @@ function isDecided(match: Match) {
   return match.players.some((player) => player.gamesWon >= needed)
 }
 
-function Notice({ alert, children }: { alert?: boolean; children: ReactNode }) {
+export function Notice({
+  alert,
+  children,
+}: {
+  alert?: boolean
+  children: ReactNode
+}) {
   return (
     <p
       role={alert ? 'alert' : undefined}
@@ -217,6 +241,9 @@ function PlayerControls({
     shownText(player.display.record, player.live.record),
   ].filter(Boolean)
   const official = player.officialGamesWon
+  const otherWins =
+    match.players.find((row) => row.registrationId !== registrationId)
+      ?.gamesWon ?? 0
 
   const change = (amount: number) => (
     <Button
@@ -244,7 +271,8 @@ function PlayerControls({
       disabled={
         busy ||
         player.gamesWon + amount < 0 ||
-        player.gamesWon + amount > requiredGameWins(match.bestOf)
+        (amount > 0 &&
+          player.gamesWon >= maxGameWinsGiven(match.bestOf, otherWins))
       }
       onClick={() =>
         void run(

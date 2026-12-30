@@ -26,8 +26,8 @@ once before adding sources.
 ## Run an event
 
 Open the event and choose **Broadcast**. The tab appears once the organization
-has a broadcast. Only members of the organization can.
-Visiting staff cannot.
+has a broadcast. Only members of the organization can run one. Visiting staff
+cannot.
 
 1. Choose **Use for this event**. A broadcast shows one event at a time.
 2. **Choose match** lists the current round, including pairings players cannot
@@ -42,6 +42,10 @@ this match only. An empty box hides that field.
 
 What to expect:
 
+- If the deciding game went to the wrong player, correct the wins with the plus
+  and minus buttons, then press **Drawn game** to start the next one.
+- If the desk loses its connection it says so and its buttons stop working until
+  the connection returns.
 - The desk never writes a match result. Once the match has an official one, the
   overlay shows its games, and the desk says so if they differ.
 - If a rewind or a pairing change removes the match, the overlay keeps its frame
@@ -62,6 +66,9 @@ Create a second Vercel project from this repository with `apps/broadcast` as its
 root directory, and give it a subdomain. Set the variables in
 [environment.md](environment.md#broadcast-overlays-appsbroadcast), then set
 `VITE_BROADCAST_ORIGIN` on the web project to the subdomain and rebuild it.
+
+A source shows a new version on the second refresh after a deploy. The first
+one saves it. Refresh every source twice before the show.
 
 OBS can keep a page open for days, so an old overlay may talk to a newer backend.
 Add output fields before removing any, deploy the backend first, and deploy

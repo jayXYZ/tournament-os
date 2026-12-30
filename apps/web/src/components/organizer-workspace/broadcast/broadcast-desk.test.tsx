@@ -17,11 +17,30 @@ type Db = {
   answers: Record<string, unknown>
   calls: Array<[string, unknown]>
   role: string | null
+  connection: {
+    isWebSocketConnected: boolean
+    timeOfOldestInflightRequest: Date | null
+  }
 }
-const db = vi.hoisted((): Db => ({ answers: {}, calls: [], role: 'staff' }))
+const online = {
+  isWebSocketConnected: true,
+  timeOfOldestInflightRequest: null,
+}
+const db = vi.hoisted(
+  (): Db => ({
+    answers: {},
+    calls: [],
+    role: 'staff',
+    connection: {
+      isWebSocketConnected: true,
+      timeOfOldestInflightRequest: null,
+    },
+  }),
+)
 vi.mock('convex/react', () => ({
   useQuery: (ref: Parameters<typeof getFunctionName>[0]) =>
     db.answers[getFunctionName(ref).split(':')[1]],
+  useConvexConnectionState: () => db.connection,
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) => {
     const call = (args: unknown) => {
       db.calls.push([getFunctionName(ref).split(':')[1], args])
@@ -39,6 +58,7 @@ vi.mock('../organization-context', () => ({
     organizations: db.role
       ? [{ organization: { _id: 'org' }, membership: { role: db.role } }]
       : [],
+    selectOrganization: () => {},
   }),
 }))
 
@@ -118,6 +138,7 @@ beforeEach(() => {
     },
   )
   db.role = 'staff'
+  db.connection = online
   db.calls = []
   db.answers = { list: [], connections: [] }
   root = createRoot(document.body.appendChild(document.createElement('div')))
@@ -152,6 +173,18 @@ test('a decided match takes no more games', async () => {
   )
   expect(button('Player bo won game 2').disabled).toBe(true)
   expect(button('Drawn game').disabled).toBe(true)
+  // Two wins each is not a best of three.
+  await show(
+    table({
+      match: match({
+        players: [
+          player('ada', { gamesWon: 2 }),
+          player('bo', { gamesWon: 1 }),
+        ],
+      }),
+    }),
+  )
+  expect(button('Player bo: add a game win').disabled).toBe(true)
   expect(button('Player ada: remove a game win').disabled).toBe(false)
 })
 
@@ -160,6 +193,7 @@ test('the desk says what viewers see that the event has not shown', async () => 
     table({
       match: match({
         held: true,
+        recordsHeld: true,
         isCurrentRound: false,
         players: [
           player('ada', { gamesWon: 1, officialGamesWon: 2 }),
@@ -169,6 +203,7 @@ test('the desk says what viewers see that the event has not shown', async () => 
     }),
   )
   expect(text()).toContain('Players cannot see these pairings yet')
+  expect(text()).toContain('Players cannot see these standings yet')
   expect(text()).toContain('This match is from Round 3')
   expect(text()).toContain('The official result says 2 games')
 
@@ -240,6 +275,78 @@ test('typed text hides or replaces a field and leaves the others live', async ()
       },
     ],
   ])
+})
+
+test('an open dialog never touches a match another producer just chose', async () => {
+  db.answers.matchChoices = { roundName: 'Round 3', held: false, matches: [] }
+  const theirs = table({ assignmentRevision: 8 })
+  for (const [open, dialog] of [
+    ['Clear', 'Clear Table A?'],
+    ['Change match', 'Match for Table A'],
+  ]) {
+    await show(table())
+    await click(open)
+    expect(text()).toContain(dialog)
+    await show(theirs)
+    expect(text()).not.toContain(dialog)
+  }
+  expect(db.calls).toEqual([])
+})
+
+test('a broadcast moved meanwhile is not taken from its new event', async () => {
+  const showing = (tournamentId: string) => [
+    {
+      broadcastId: 'other',
+      name: 'Side stream',
+      outputs: [],
+      tournament: { tournamentId, name: `Event ${tournamentId}` },
+    },
+  ]
+  db.answers.list = showing('one')
+  await show(table())
+  await click('Use for this event')
+  expect(text()).toContain('Event one disappears')
+  db.answers.list = showing('two')
+  await show(table())
+  expect(text()).not.toContain('disappears')
+  await click('Use for this event')
+  await click('Use for this event')
+  expect(db.calls).toEqual([
+    [
+      'follow',
+      {
+        broadcastId: 'other',
+        tournamentId: 'event',
+        expectedTournamentId: 'two',
+      },
+    ],
+  ])
+})
+
+test('a desk that lost its connection says so and takes no presses', async () => {
+  const press = () => button('Player ada: lose 1 life')
+  const enabled = () => !press().matches(':disabled')
+  await show(table())
+  expect(enabled()).toBe(true)
+
+  db.connection = { ...online, isWebSocketConnected: false }
+  await show(table())
+  expect(document.querySelector('[role=alert]')?.textContent).toContain(
+    'not connected',
+  )
+  expect(enabled()).toBe(false)
+
+  // The socket still looks open, but nothing answers.
+  db.connection = {
+    ...online,
+    timeOfOldestInflightRequest: new Date(Date.now() - 10_000),
+  }
+  await show(table())
+  expect(enabled()).toBe(false)
+
+  db.connection = online
+  await show(table())
+  expect(enabled()).toBe(true)
 })
 
 test('visiting staff cannot open the desk', async () => {

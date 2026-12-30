@@ -51,6 +51,10 @@ const cases = {
     ],
     { round: long, bestOf: 5, extensionMs: 300_000 },
   ),
+  typed: match("dark", [
+    player("Ada Lovelace", "Izzet Phoenix", long, 17, 1),
+    player("Grace Hopper", null, `${long} ${long}`, 20, 0),
+  ]),
   other: match(
     "dark",
     [
@@ -146,6 +150,17 @@ try {
 
     if (name === "dark") {
       await page.evaluate(() => navigator.serviceWorker.ready);
+      // A deploy whose page arrives just before the network goes.
+      await context.route(/\/(o\/.*)?$/, (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: '<div id="root"></div><script type="module" src="/assets/next.js"></script>',
+        }),
+      );
+      await page.reload();
+      await page
+        .getByText("Ada Lovelace", { exact: true })
+        .waitFor({ timeout: 8000 });
       await context.setOffline(true);
       await page.reload();
       await page

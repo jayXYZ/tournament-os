@@ -108,11 +108,17 @@ export const follow = mutation({
   args: {
     broadcastId: v.id("broadcasts"),
     tournamentId: v.union(v.id("tournaments"), v.null()),
+    expectedTournamentId: v.union(v.id("tournaments"), v.null()),
   },
   returns: v.null(),
-  handler: async (ctx, { broadcastId, tournamentId }) => {
+  handler: async (ctx, { broadcastId, expectedTournamentId, tournamentId }) => {
     const broadcast = await broadcasts.requireBroadcast(ctx, broadcastId);
-    await broadcasts.followTournament(ctx, broadcast, tournamentId);
+    await broadcasts.followTournament(
+      ctx,
+      broadcast,
+      tournamentId,
+      expectedTournamentId,
+    );
     return null;
   },
 });

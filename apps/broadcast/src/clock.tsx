@@ -25,6 +25,7 @@ export function Clock({
   useEffect(() => {
     const update = () => setNow(Date.now());
     update();
+    if (clock?.kind !== "running") return;
     const interval = setInterval(update, 250);
     return () => clearInterval(interval);
   }, [clock]);

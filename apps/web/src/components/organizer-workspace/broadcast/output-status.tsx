@@ -24,7 +24,7 @@ export function OutputStatus({
   connections: ReturnType<typeof useConnections>
   outputId: Doc<'broadcastOutputs'>['_id']
 }) {
-  const now = useClientClock()
+  const now = useClientClock({ resolutionMs: 15_000 })
   if (!connections) return null
   const seenAt = connections.find((row) => row.outputId === outputId)?.seenAt
   if (seenAt === undefined)

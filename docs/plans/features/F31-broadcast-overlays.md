@@ -241,8 +241,9 @@ public results functions keep their current release rules.
 ### Changing matches
 
 The desk lists the current round's two-player matches, including a round staff
-are still holding. A producer assigns one to a Feature Table, checks which player is on which side and
-confirms. Assigning resets the Live Game and raises `assignmentRevision`.
+are still holding. Choosing one puts it on the Feature Table at once. The
+producer then checks who sits on the left and swaps the sides if needed.
+Assigning resets the Live Game and raises `assignmentRevision`.
 Pointing the Broadcast at another tournament clears every assignment. The
 tournament must belong to the same organization and have rounds, so
 registration-only events are not offered.
