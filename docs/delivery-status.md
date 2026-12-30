@@ -33,10 +33,11 @@ never asked for it.
 - The deck drew again in full after a refresh with no internet.
 - A card was found, turned over, given another printing and cleared from the desk.
 - The printing menu closed when the connection dropped and stayed closed after.
+- A late flip and a late clear were refused after someone else chose another card.
 - Pictures marked as unfinished were published again from the same export, and the
   legality catalog stayed current.
 
-This ran at `bd581d16`. Not run: OBS, a deployed backend or a real tablet.
+This ran at `4811e836`. Not run: OBS, a deployed backend or a real tablet.
 
 ## F31 commentary, standings and bracket, 2026-12-30
 
