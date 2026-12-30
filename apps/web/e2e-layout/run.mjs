@@ -568,64 +568,16 @@ async function exerciseCreation(page) {
   const submit = button('Create')
   const bar = await submit.boundingBox()
   assert(bar.y + bar.height <= sizes[0][1] - sizes[0][4])
-  await cut.evaluate((f) => {
-    const s = document.querySelector('button[type=submit]')
-    window.trace = []
-    window.rec = (n) =>
-      trace.push([
-        n,
-        Math.round(f.getBoundingClientRect().top),
-        Math.round(f.getBoundingClientRect().bottom),
-        Math.round(s.getBoundingClientRect().top),
-        document.querySelector('[data-slot=admin-view]').scrollTop,
-        window.scrollY,
-        document.activeElement.id || document.activeElement.tagName,
-      ])
-    for (const t of ['focusin', 'mousedown', 'click', 'invalid', 'scroll'])
-      document.addEventListener(
-        t,
-        (e) => rec(t + ':' + (e.target.id || e.target.nodeName)),
-        true,
-      )
-    window.wait = () => new Promise((r) => setTimeout(r, 700))
-  })
   await submit.click()
   assert(await cut.evaluate((el) => el.validity.rangeUnderflow))
-  await cut.evaluate(async (f) => {
-    const s = document.querySelector('button[type=submit]')
-    const view = document.querySelector('[data-slot=admin-view]')
-    await wait()
-    rec('END mouse')
-    const ways = {
-      blurred: () => (f.blur(), s.click()),
-      button: () => (s.focus(), s.click()),
-      focus: () => (f.blur(), f.focus()),
-      nearest: () => f.scrollIntoView({ block: 'nearest' }),
-      center: () => f.scrollIntoView({ block: 'center' }),
-    }
-    for (const [n, go] of Object.entries(ways)) {
-      view.scrollTop = 0
-      await wait()
-      rec('START ' + n)
-      go()
-      await wait()
-      rec('END ' + n)
-    }
-  })
-  console.log(
-    'DIAG',
-    page.context().browser().browserType().name(),
-    await page.evaluate(() => JSON.stringify(trace)),
-  )
-  await submit.click()
-  // WebKit focuses the field first and scrolls to it a moment later.
   await page.waitForFunction(
-    ([el, bar]) => {
-      const { top, bottom } = el.getBoundingClientRect()
-      return document.activeElement === el && top >= 0 && bottom <= bar
-    },
-    [await cut.elementHandle(), bar.y],
+    (el) => document.activeElement === el,
+    await cut.elementHandle(),
   )
+  // WebKit can scroll again just after the focus, so measure where it settles.
+  await page.waitForTimeout(300)
+  const field = await cut.boundingBox()
+  assert(field.y >= 0 && field.y + field.height <= bar.y, 'field behind bar')
   // Leaving with unsaved edits asks first.
   const cancel = page.getByRole('link', { name: 'Cancel', exact: true })
   page.once('dialog', (dialog) => dialog.dismiss())

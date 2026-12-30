@@ -8,16 +8,16 @@ import {
 } from './create-tournament-view'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 
-const { create, error, managed, navigate, blocker, venues } = vi.hoisted(
-  () => ({
+const { reveal, create, error, managed, navigate, blocker, venues } =
+  vi.hoisted(() => ({
     venues: { results: [] as Array<unknown> },
     navigate: vi.fn(),
+    reveal: vi.fn(),
     blocker: vi.fn(),
     create: vi.fn(),
     managed: vi.fn(),
     error: vi.fn(),
-  }),
-)
+  }))
 vi.mock('convex/react', () => ({
   useQuery: (_: unknown, args: unknown) =>
     args === 'skip' ? undefined : managed(),
@@ -78,6 +78,7 @@ beforeEach(() => {
     },
   )
   vi.clearAllMocks()
+  Element.prototype.scrollIntoView = reveal
   venues.results = []
   container = document.body.appendChild(document.createElement('div'))
   root = createRoot(container)
@@ -255,8 +256,11 @@ test('standalone creation still requires the organizer to enter a start', async 
   await open()
   expect(input('start').value).toBe('')
   expect(input('start').required).toBe(true)
+  change('capacity', '1')
   await submit()
   expect(create).not.toHaveBeenCalled()
+  // Of the two invalid fields, only the first scrolls into view.
+  expect(reveal.mock.contexts).toEqual([input('capacity')])
 })
 
 test('a live reschedule updates only the inherited start and retains the draft', async () => {

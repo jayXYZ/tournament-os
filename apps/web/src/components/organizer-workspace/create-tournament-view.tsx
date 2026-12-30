@@ -234,6 +234,7 @@ function CreateTournamentForm({
   return (
     <form
       onSubmit={handleSubmit}
+      onInvalidCapture={revealFirstInvalid}
       // Focused controls scroll clear of the action bar.
       className={cn(
         readingColumnClasses,
@@ -403,6 +404,13 @@ function CreateTournamentForm({
       </div>
     </form>
   )
+}
+
+// The browser focuses the first invalid field, but WebKit on Linux ignores its
+// scroll margin and leaves it behind the action bar.
+function revealFirstInvalid(event: FormEvent<HTMLFormElement>) {
+  const first = event.currentTarget.querySelector(':is(input,select):invalid')
+  if (event.target === first) first.scrollIntoView({ block: 'nearest' })
 }
 
 // The Create button this replaces had focus.
