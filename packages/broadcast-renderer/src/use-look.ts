@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { layerFiles } from "@paper-pairings/shared/broadcast-look";
-import { usePictures } from "./use-pictures";
+import { LONGEST_WAIT_MS, usePictures } from "./use-pictures";
 import type { Look } from "./data";
 
 export const BUILT_IN: Look = { kind: "palette" };
@@ -36,5 +36,16 @@ export function useLook(look: Look | null, saved: Look | null): Shown | null {
   const [last, setLast] = useState<Shown | null>(null);
   const whole = look && (next && isWhole(next) ? next : last);
   if (whole !== last) setLast(whole);
-  return whole ?? (next && PLAIN);
+  // Its own limit, since every new look starts the one for its files again.
+  const waiting = look !== null && !whole;
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const limit = setTimeout(() => setLate(true), LONGEST_WAIT_MS);
+    return () => {
+      clearTimeout(limit);
+      setLate(false);
+    };
+  }, [waiting]);
+  return whole ?? (look && (next || late) ? PLAIN : null);
 }

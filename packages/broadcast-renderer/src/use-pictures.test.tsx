@@ -221,4 +221,17 @@ test("a look with a missing file never replaces one that is whole", async () => 
   live(BUILT_IN);
   await act(() => vi.advanceTimersByTimeAsync(0));
   expect(box.textContent).toBe("palette");
+
+  // Nor does saving a stuck one again and again keep the source blank.
+  act(() => root.render(null));
+  for (const file of ["1", "2", "3"]) {
+    live(frame(file));
+    expect(box.textContent).toBe("");
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+  }
+  live(frame("4"));
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(box.textContent).toBe("palette");
+  await settle("4");
+  expect(box.textContent).toBe("4");
 });

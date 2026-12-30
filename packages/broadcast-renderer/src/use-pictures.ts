@@ -3,7 +3,7 @@ import { fontName } from "./palettes";
 
 // Long enough for a deck over a venue's internet. Past it, what has arrived
 // goes up and the rest shows names.
-const LONGEST_WAIT_MS = 10_000;
+export const LONGEST_WAIT_MS = 10_000;
 const RETRY_MS = 15_000;
 
 async function openImage(url: string) {
