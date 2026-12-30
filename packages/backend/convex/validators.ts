@@ -665,6 +665,25 @@ export const broadcastPaletteValidator = v.union(
   v.literal("maroon"),
 );
 
+export const broadcastCommentaryLayoutValidator = v.union(
+  v.literal("bar"),
+  v.literal("nameplates"),
+);
+
+// The page a producer chose, from 1, or the pages an overlay turns by itself.
+const broadcastPages = {
+  page: v.number(),
+  timed: v.union(
+    v.null(),
+    v.object({
+      // Turns through pages 1 to this one.
+      pages: v.number(),
+      seconds: v.number(),
+      startedAt: v.number(),
+    }),
+  ),
+};
+
 // What an output draws. The kind is also in its URL and picks its query.
 export const broadcastContentValidator = v.union(
   v.object({
@@ -672,7 +691,31 @@ export const broadcastContentValidator = v.union(
     featureTableId: v.id("featureTables"),
   }),
   v.object({ kind: v.literal("timer") }),
+  v.object({
+    kind: v.literal("commentary"),
+    layout: broadcastCommentaryLayoutValidator,
+  }),
+  v.object({
+    kind: v.literal("standings"),
+    showDecks: v.boolean(),
+    ...broadcastPages,
+  }),
+  v.object({ kind: v.literal("bracket"), ...broadcastPages }),
 );
+
+export const broadcastOutputKindValidator = v.union(
+  v.literal("match"),
+  v.literal("timer"),
+  v.literal("commentary"),
+  v.literal("standings"),
+  v.literal("bracket"),
+);
+
+export const broadcastCommentatorValidator = v.object({
+  name: v.string(),
+  // A handle or pronouns, under the name on commentary overlays.
+  detail: v.optional(v.string()),
+});
 
 // Text a producer typed over the live value. Absent shows the live value and
 // a blank string hides the field.

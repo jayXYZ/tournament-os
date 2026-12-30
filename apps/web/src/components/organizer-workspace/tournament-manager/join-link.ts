@@ -28,7 +28,10 @@ export function conventionInviteUrl(publicCode: string, inviteCode: string) {
 }
 
 // The page OBS loads for one broadcast output, on the broadcast site.
-export function outputUrl(kind: 'match' | 'timer', code: string) {
+export function outputUrl(
+  kind: Doc<'broadcastOutputs'>['content']['kind'],
+  code: string,
+) {
   return shareUrl(
     `/o/${kind}/${code}`,
     // Undefined would select the web app's own origin below.

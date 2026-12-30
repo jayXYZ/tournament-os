@@ -34,7 +34,112 @@ const match = (palette, players, rest) => ({
     },
   },
 });
+const people = [
+  "Ada Lovelace",
+  "山田 太郎",
+  "Łukasz Żółć",
+  "Grace Hopper",
+  long,
+  "Alan Turing",
+];
+const frame = {
+  palette: "dark",
+  event: "Regional Championship",
+  commentators: ["Ada Lovelace", "Grace Hopper"],
+};
+const commentary = (layout, commentators, rest) => ({
+  kind: "commentary",
+  data: { ...frame, layout, round: "Round 7", commentators, ...rest },
+});
+const talking = [
+  { name: "Ada Lovelace", detail: "@ada" },
+  { name: "Grace Hopper", detail: null },
+  { name: long, detail: long },
+  { name: "山田 太郎", detail: "they/them" },
+];
+const rows = (first, count = 16) =>
+  Array.from({ length: count }, (_, index) => ({
+    rank: first + index,
+    name: index === 7 ? null : people[index % people.length],
+    deck: index === 3 ? null : index === 4 ? long : "Golgari Midrange",
+    record: index === 4 ? "10-10-10" : "7-1",
+  }));
+const standings = (pages, rest) => ({
+  kind: "standings",
+  data: {
+    ...frame,
+    showDecks: true,
+    standings: { round: "Round 8", pages, timer: null },
+    ...rest,
+  },
+});
+// A bracket whose first `played` rounds have results and whose next is paired.
+const bracket = (columns, played, { byes = 0, ranks = true, ...rest } = {}) => {
+  const names = ["Round of 16", "Quarterfinals", "Semifinals", "Finals"];
+  let seats = Array.from({ length: 2 ** columns }, (_, seat) =>
+    seat % 2 && seat < byes * 2 ? null : seat,
+  );
+  const page = [];
+  for (let column = 0; column < columns; column++) {
+    const matches = [];
+    for (let seat = 0; seat < seats.length; seat += 2) {
+      const pair = [seats[seat], seats[seat + 1]];
+      const bye = column === 0 && pair[1] === null;
+      matches.push({
+        bye,
+        players: pair.map((id, side) =>
+          column > played || id === null
+            ? null
+            : {
+                name: id === 5 ? null : people[id % people.length],
+                deck: id % 7 === 3 ? null : id === 4 ? long : "Izzet Phoenix",
+                rank: ranks && column === 0 ? id + 1 : null,
+                gamesWon: column < played && !bye ? (side ? 1 : 2) : null,
+                won: bye || (column < played ? side === 0 : null),
+              },
+        ),
+      });
+    }
+    page.push(matches);
+    seats = matches.map((_, index) => seats[index * 2]);
+  }
+  const [final] = page.at(-1);
+  return {
+    kind: "bracket",
+    data: {
+      ...frame,
+      bracket: {
+        rounds: names.slice(-columns),
+        pages: [page],
+        timer: null,
+        champion: played === columns ? final.players[0] : null,
+      },
+      ...rest,
+    },
+  };
+};
 const cases = {
+  bar: commentary("bar", talking.slice(0, 2)),
+  "bar-solo": commentary("bar", talking.slice(2, 3), { palette: "maroon" }),
+  "bar-full": commentary("bar", talking, { round: long, event: long }),
+  nameplates: commentary("nameplates", talking.slice(0, 2)),
+  "nameplates-full": commentary("nameplates", talking, { palette: "maroon" }),
+  standings: standings([rows(1)]),
+  "standings-names": standings([rows(1009, 5)], {
+    palette: "maroon",
+    showDecks: false,
+    event: long,
+  }),
+  "standings-timed": standings(
+    [rows(1), rows(17)].map((page) => page.slice(0, 3)),
+  ),
+  "standings-empty": standings([], { standings: null, event: null }),
+  "bracket-2": bracket(1, 1, { palette: "maroon" }),
+  "bracket-4": bracket(2, 2),
+  "bracket-8": bracket(3, 3, { byes: 2 }),
+  "bracket-8-paired": bracket(3, 0, { ranks: false }),
+  "bracket-16": bracket(4, 4),
+  "bracket-16-part": bracket(4, 1, { palette: "maroon", byes: 3 }),
   dark: match("dark", [
     player("Ada Lovelace", "Izzet Phoenix", "5-1", 17, 1),
     player("Grace Hopper", "Golgari Midrange", "5-0-1", 20, 0),
@@ -77,6 +182,12 @@ const cases = {
   },
 };
 
+// Turns after a second, so the check does not wait for a real page.
+cases["standings-timed"].data.standings.timer = {
+  seconds: 1,
+  startedAt: Date.now(),
+};
+
 const server = await preview({
   root: import.meta.dirname,
   logLevel: "error",
@@ -87,10 +198,11 @@ const browser = await chromium.launch();
 try {
   for (const [name, { data, kind }] of Object.entries(cases)) {
     const isMatch = kind === "match";
+    const isClock = kind === "timer";
     const context = await browser.newContext({
-      viewport: isMatch
-        ? { width: 1920, height: 1080 }
-        : { width: 640, height: 240 },
+      viewport: isClock
+        ? { width: 640, height: 240 }
+        : { width: 1920, height: 1080 },
       // Saved once, so a refresh fails if the page loses its saved copy.
       storageState: {
         cookies: [],
@@ -142,6 +254,19 @@ try {
       assert.equal(wrong, 0, `${name}: ${wrong} pixels with the wrong alpha`);
     }
 
+    if (kind === "standings" || kind === "bracket") {
+      let clear = 0;
+      for (let y = 0; y < image.height; y++)
+        for (let x = 0; x < image.width; x++) if (alpha(x, y) !== 255) clear++;
+      assert.equal(clear, 0, `${name}: the picture behind shows through`);
+    }
+    if (kind === "commentary") {
+      let covered = 0;
+      for (let y = 0; y < 780; y++)
+        for (let x = 0; x < image.width; x++) if (alpha(x, y) !== 0) covered++;
+      assert.equal(covered, 0, `${name}: something covers the speakers`);
+    }
+
     const spill = await page.evaluate(() =>
       [...document.querySelectorAll("#root *")]
         .filter((node) => {
@@ -150,7 +275,11 @@ try {
           return (
             node.closest("svg") === null &&
             getComputedStyle(node).position !== "absolute" &&
-            (box.left < parent.left - 1 || box.right > parent.right + 1)
+            (box.left < parent.left - 1 ||
+              box.right > parent.right + 1 ||
+              // An inline box is as tall as the font, whatever its line is.
+              (getComputedStyle(node).display !== "inline" &&
+                (box.top < parent.top - 1 || box.bottom > parent.bottom + 1)))
           );
         })
         .map((node) => node.textContent),
@@ -158,6 +287,10 @@ try {
     assert.deepEqual(spill, [], `${name}: text leaves its box`);
     assert.deepEqual(errors, [], `${name}: page errors`);
 
+    if (name === "standings-timed") {
+      for (const rank of ["01", "17", "01"])
+        await page.getByText(rank, { exact: true }).waitFor({ timeout: 3000 });
+    }
     if (name === "dark") {
       await page.evaluate(() => navigator.serviceWorker.ready);
       // A deploy whose page arrives just before the network goes.

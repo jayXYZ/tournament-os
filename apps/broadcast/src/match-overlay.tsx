@@ -1,6 +1,7 @@
 import { requiredGameWins } from "@paper-pairings/shared/match-structure";
 import { formatTimeExtension } from "@paper-pairings/shared/timer-utils";
 
+import { BOTTOM_BAR, BottomBar } from "./bottom-bar";
 import { Clock } from "./clock";
 import { FitText } from "./fit-text";
 import { Guides } from "./guides";
@@ -15,7 +16,6 @@ import type { CSSProperties, ReactNode } from "react";
 const WIDTH = 1920;
 const HEIGHT = 1080;
 const TOP_BAR = 120;
-const BOTTOM_BAR = 48;
 const SIDE = 24;
 const GUTTER = 32;
 const COLUMN = 300;
@@ -162,61 +162,14 @@ export function MatchOverlay({
         <Life mirrored palette={palette} player={right} />
       </div>
 
-      <div
-        style={{
-          position: "absolute",
-          inset: "auto 0 0",
-          display: "flex",
-          alignItems: "center",
-          gap: 32,
-          boxSizing: "border-box",
-          height: BOTTOM_BAR,
-          padding: "0 40px",
-          borderTop: rule,
-          color: palette.muted,
-        }}
-      >
-        {data.commentators.length > 0 && (
-          <div
-            style={{
-              display: "flex",
-              flex: "0 1 auto",
-              alignItems: "center",
-              gap: 8,
-              minWidth: 0,
-            }}
-          >
-            <Microphone color={palette.accent} />
-            <FitText max={14} min={11} style={{ letterSpacing: "0.02em" }}>
-              {list(data.commentators)}
-            </FitText>
-          </div>
-        )}
-        {data.event && (
-          <FitText
-            max={10}
-            min={8}
-            style={{
-              flex: "0 1 auto",
-              marginLeft: "auto",
-              fontWeight: 500,
-              letterSpacing: "0.25em",
-              textTransform: "uppercase",
-            }}
-          >
-            {data.event}
-          </FitText>
-        )}
-      </div>
+      <BottomBar
+        commentators={data.commentators}
+        event={data.event}
+        palette={palette}
+      />
       {guides && <Guides zones={cameras} />}
     </div>
   );
-}
-
-export function list(names: Array<string>) {
-  return names.length < 3
-    ? names.join(" & ")
-    : `${names.slice(0, -1).join(", ")} & ${names.at(-1)}`;
 }
 
 type PlayerProps = {
@@ -381,23 +334,5 @@ function Nameplate({ mirrored, palette, player }: PlayerProps) {
         </div>
       )}
     </div>
-  );
-}
-
-function Microphone({ color }: { color: string }) {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      strokeWidth="2"
-      strokeLinecap="round"
-      style={{ flex: "none" }}
-    >
-      <rect x="9" y="2" width="6" height="12" rx="3" />
-      <path d="M5 11a7 7 0 0 0 14 0M12 18v4" />
-    </svg>
   );
 }

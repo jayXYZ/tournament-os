@@ -3,15 +3,18 @@ import { reportError } from "./report-error";
 import type { ConvexClient } from "convex/browser";
 import type { FunctionReturnType } from "convex/server";
 
-import type { OutputRoute } from "./route";
+import type { OutputKind, OutputRoute } from "./route";
 
-export type MatchData = NonNullable<
-  FunctionReturnType<typeof api.broadcasts.outputs.match>
+type Outputs = typeof api.broadcasts.outputs;
+export type DataOf<TKind extends OutputKind> = NonNullable<
+  FunctionReturnType<Outputs[TKind]>
 >;
-export type TimerData = NonNullable<
-  FunctionReturnType<typeof api.broadcasts.outputs.timer>
->;
-export type OutputData = MatchData | TimerData;
+export type MatchData = DataOf<"match">;
+export type TimerData = DataOf<"timer">;
+export type CommentaryData = DataOf<"commentary">;
+export type StandingsData = DataOf<"standings">;
+export type BracketData = DataOf<"bracket">;
+export type OutputData = DataOf<OutputKind>;
 
 // Long enough for a venue's internet to come back, short enough that a source
 // opened later never starts on an earlier match.
@@ -64,17 +67,18 @@ export function openOutput(
     onData(data);
   };
   const { code, kind } = route;
-  const query =
-    kind === "match"
-      ? api.broadcasts.outputs.match
-      : api.broadcasts.outputs.timer;
   // The picture stays, but a source that no longer follows the desk must stop
   // renewing its saved copy and reporting that it is connected.
   const fail = (error: Error) => {
     live = undefined;
     reportError(error);
   };
-  const stop = client.onUpdate(query, { code }, update, fail);
+  const stop = client.onUpdate(
+    api.broadcasts.outputs[kind],
+    { code },
+    update,
+    fail,
+  );
 
   const connected = () => client.connectionState().isWebSocketConnected;
   // An unchanged overlay hears nothing new, so its saved copy would age out

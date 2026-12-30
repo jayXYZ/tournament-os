@@ -2,7 +2,11 @@ import { v } from "convex/values";
 
 import { mutation, query } from "../_generated/server";
 import * as broadcasts from "../model/broadcasts";
-import { broadcastPaletteValidator } from "../validators";
+import {
+  broadcastCommentatorValidator,
+  broadcastOutputKindValidator,
+  broadcastPaletteValidator,
+} from "../validators";
 
 // The organization's broadcast setup page.
 
@@ -12,7 +16,7 @@ export const list = query({
     v.object({
       broadcastId: v.id("broadcasts"),
       name: v.string(),
-      commentators: v.array(v.string()),
+      commentators: v.array(broadcastCommentatorValidator),
       tournament: v.union(
         v.null(),
         v.object({
@@ -25,7 +29,7 @@ export const list = query({
         v.object({
           outputId: v.id("broadcastOutputs"),
           label: v.string(),
-          kind: v.union(v.literal("match"), v.literal("timer")),
+          kind: broadcastOutputKindValidator,
           code: v.string(),
           palette: broadcastPaletteValidator,
         }),

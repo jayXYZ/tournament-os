@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
+import { list } from "./bottom-bar";
 import { clockText } from "./clock";
-import { list } from "./match-overlay";
 import { reportError, withoutCodes } from "./report-error";
 import { parseRoute } from "./route";
 
@@ -9,7 +9,8 @@ test("only an output link opens an output", () => {
     kind: "match",
     code: "7Q4K9",
   });
-  expect(parseRoute("/o/timer/7Q4K9/")?.kind).toBe("timer");
+  for (const kind of ["timer", "commentary", "standings", "bracket"])
+    expect(parseRoute(`/o/${kind}/7Q4K9/`)?.kind).toBe(kind);
   for (const path of ["/", "/o/match/", "/o/deck/7Q4K9", "/o/match/a/b"])
     expect(parseRoute(path)).toBeNull();
 });

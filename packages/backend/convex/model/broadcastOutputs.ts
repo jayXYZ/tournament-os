@@ -4,11 +4,18 @@ import { type Infer, v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
+  broadcastCommentaryLayoutValidator,
   broadcastPaletteValidator,
   tournamentPhaseBestOfValidator,
 } from "../validators";
 import { connectionFor } from "./broadcasts";
-import { featureMatch } from "./featureTables";
+import {
+  bracketPageValidator,
+  bracketScreen,
+  standingsRowValidator,
+  standingsScreen,
+} from "./broadcastScreens";
+import { currentRound, featureMatch } from "./featureTables";
 import { isMatchFinished } from "./timer";
 
 // What an OBS browser source receives. Each kind has its own query and its own
@@ -117,7 +124,7 @@ export async function matchOutput(
   return {
     palette: output.palette,
     event: tournament?.name ?? null,
-    commentators: broadcast.commentators,
+    commentators: broadcast.commentators.map(({ name }) => name),
     match: feature && {
       round: feature.round.roundName,
       bestOf: feature.phase.bestOf,
@@ -167,6 +174,144 @@ export async function timerOutput(
     label:
       timer && (timer.roundId ? (round?.roundName ?? null) : "Deck building"),
     clock: clock(timer),
+  };
+}
+
+async function following(ctx: QueryCtx, broadcast: Doc<"broadcasts">) {
+  return broadcast.tournamentId
+    ? await ctx.db.get("tournaments", broadcast.tournamentId)
+    : null;
+}
+
+export const commentaryOutputValidator = v.union(
+  v.null(),
+  v.object({
+    palette: broadcastPaletteValidator,
+    layout: broadcastCommentaryLayoutValidator,
+    event: text,
+    round: text,
+    commentators: v.array(v.object({ name: v.string(), detail: text })),
+  }),
+);
+
+export async function commentaryOutput(
+  ctx: QueryCtx,
+  code: string,
+): Promise<Infer<typeof commentaryOutputValidator>> {
+  const open = await openOutput(ctx, code, "commentary");
+  if (!open) return null;
+  const { broadcast, output } = open;
+  const tournament = await following(ctx, broadcast);
+  const round = tournament && (await currentRound(ctx, tournament._id));
+  return {
+    palette: output.palette,
+    layout: output.content.layout,
+    event: tournament?.name ?? null,
+    round: round?.roundName ?? null,
+    commentators: broadcast.commentators.map(({ detail, name }) => ({
+      name,
+      detail: detail ?? null,
+    })),
+  };
+}
+
+// When to turn between the pages sent. Null while there is one to show.
+const pageTimerValidator = v.union(
+  v.null(),
+  v.object({ seconds: v.number(), startedAt: v.number() }),
+);
+
+export const standingsOutputValidator = v.union(
+  v.null(),
+  v.object({
+    palette: broadcastPaletteValidator,
+    event: text,
+    commentators: v.array(v.string()),
+    showDecks: v.boolean(),
+    // Null until a round is complete.
+    standings: v.union(
+      v.null(),
+      v.object({
+        round: v.string(),
+        pages: v.array(v.array(standingsRowValidator)),
+        timer: pageTimerValidator,
+      }),
+    ),
+  }),
+);
+
+export async function standingsOutput(
+  ctx: QueryCtx,
+  code: string,
+): Promise<Infer<typeof standingsOutputValidator>> {
+  const open = await openOutput(ctx, code, "standings");
+  if (!open) return null;
+  const { broadcast, output } = open;
+  const tournament = await following(ctx, broadcast);
+  const screen =
+    tournament && (await standingsScreen(ctx, tournament, output.content));
+  return {
+    palette: output.palette,
+    event: tournament?.name ?? null,
+    commentators: broadcast.commentators.map(({ name }) => name),
+    showDecks: output.content.showDecks,
+    standings: screen && {
+      round: screen.round,
+      pages: screen.pages,
+      timer: pageTimer(output.content.timed, screen.pages),
+    },
+  };
+}
+
+function pageTimer(
+  timed: OutputOf<"standings">["content"]["timed"],
+  pages: unknown[],
+) {
+  return timed && pages.length > 1
+    ? { seconds: timed.seconds, startedAt: timed.startedAt }
+    : null;
+}
+
+export const bracketOutputValidator = v.union(
+  v.null(),
+  v.object({
+    palette: broadcastPaletteValidator,
+    event: text,
+    commentators: v.array(v.string()),
+    // Null until the bracket's first round is paired.
+    bracket: v.union(
+      v.null(),
+      v.object({
+        // The name over each column.
+        rounds: v.array(v.string()),
+        pages: v.array(bracketPageValidator),
+        timer: pageTimerValidator,
+        champion: v.union(v.null(), v.object({ name: text, deck: text })),
+      }),
+    ),
+  }),
+);
+
+export async function bracketOutput(
+  ctx: QueryCtx,
+  code: string,
+): Promise<Infer<typeof bracketOutputValidator>> {
+  const open = await openOutput(ctx, code, "bracket");
+  if (!open) return null;
+  const { broadcast, output } = open;
+  const tournament = await following(ctx, broadcast);
+  const screen =
+    tournament && (await bracketScreen(ctx, tournament, output.content));
+  return {
+    palette: output.palette,
+    event: tournament?.name ?? null,
+    commentators: broadcast.commentators.map(({ name }) => name),
+    bracket: screen && {
+      rounds: screen.rounds,
+      pages: screen.pages,
+      timer: pageTimer(output.content.timed, screen.pages),
+      champion: screen.champion,
+    },
   };
 }
 

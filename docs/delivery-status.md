@@ -19,6 +19,23 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F31 commentary, standings and bracket, 2026-12-30
+
+**Passed in Chromium.** A 40-player test event with a top 20 was played from
+round one to the champion against a local Convex backend. The built commentary,
+standings and bracket overlays stayed open the whole time.
+
+- Standings changed after each round and matched the organizer's own list.
+  Timed pages showed all three pages.
+- The round of 32 filled two pages. From the round of 16 the whole bracket fit
+  on one screen and filled in round by round.
+- Rewinding the semifinal pairings took them off the screen.
+- The champion matched the final's recorded winner. No page reported an error.
+- The desk in the web app changed the page, started and stopped the timed pages
+  and hid the decks.
+
+Not tried: OBS itself, a deployed backend, or a playoff larger than 32.
+
 ## F31 life tracker on tablets, 2026-12-30
 
 **Passed on simulators.** Development builds of `feat/f31-life-tracker` ran on an

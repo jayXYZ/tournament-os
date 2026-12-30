@@ -215,28 +215,90 @@ test('the desk shows whether the device at a table is still reporting', async ()
   expect(text()).toContain('added if it reconnects')
 })
 
-test('commentators are saved for the event the desk is on', async () => {
-  await show(table())
-  const input = document.querySelector<HTMLInputElement>('#commentators-cast')!
-  await act(() => {
+const type = (label: string, value: string) =>
+  act(() => {
+    const input = Array.from(document.querySelectorAll('input')).find(
+      (node) =>
+        node.getAttribute('aria-label') === label ||
+        node.labels?.[0]?.textContent === label,
+    )!
     Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
       'value',
-    )!.set!.call(input, ' Ada,, Grace ')
+    )!.set!.call(input, value)
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
-  await click('Save')
+
+test('commentators are saved for the event the desk is on', async () => {
+  await show(table())
+  expect(button('Save commentators').disabled).toBe(true)
+  await type('Commentator 1', 'Al')
+  await type('Commentator 1 second line', '@ada')
+  // A new empty row waits for the next name.
+  await type('Commentator 2', 'Grace')
+  // Retyping a name does not pull the next one into its place.
+  await type('Commentator 1', '')
+  await type('Commentator 1', 'Ada')
+  await click('Save commentators')
   expect(db.calls).toEqual([
     [
       'setCommentators',
       {
         broadcastId: 'cast',
         tournamentId: 'event',
-        commentators: ['Ada', 'Grace'],
+        commentators: [{ name: 'Ada', detail: '@ada' }, { name: 'Grace' }],
       },
     ],
   ])
-  expect(input.value).toBe('Ada, Grace')
+})
+
+test('the desk turns pages by number and says what is not released', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(100_000)
+  const screen = (rest: object = {}) => {
+    db.answers.listScreens = [
+      {
+        outputId: 'ranks',
+        label: 'Standings',
+        kind: 'standings',
+        page: 2,
+        timed: null,
+        showDecks: true,
+        showing: {
+          round: 'Round 3',
+          pageCount: 3,
+          unreleased: true,
+          decksOutdated: false,
+        },
+        ...rest,
+      },
+    ]
+    return show(table())
+  }
+  await screen()
+  expect(text()).toContain('After Round 3 · Page 2 of 3')
+  expect(text()).toContain('Not released yet')
+  await click('Next page')
+  await type('Seconds each', '20')
+  await click('Turn pages automatically')
+  const target = { outputId: 'ranks', tournamentId: 'event' }
+  expect(db.calls).toEqual([
+    ['setPage', { ...target, page: 3 }],
+    ['setTimedPages', { ...target, pages: 3, seconds: 20 }],
+  ])
+
+  // The page on screen right now, worked out as the overlay does.
+  db.calls = []
+  await screen({ timed: { pages: 3, seconds: 20, startedAt: 75_000 } })
+  expect(text()).toContain('Page 2 of 3')
+  await act(() => vi.advanceTimersByTimeAsync(16_000))
+  expect(text()).toContain('Page 3 of 3')
+  await click('Stay on this page')
+  expect(db.calls).toEqual([['setPage', { ...target, page: 3 }]])
+
+  await screen({ page: 1, showing: null })
+  expect(text()).toContain('Appears when a round is complete')
+  expect(button('Next page')).toBeUndefined()
 })
 
 test('replacing a link names the link it replaces', async () => {

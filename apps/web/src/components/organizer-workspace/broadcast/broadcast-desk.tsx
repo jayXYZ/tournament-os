@@ -1,23 +1,20 @@
-import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useConvexConnectionState, useMutation, useQuery } from 'convex/react'
-import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { useOrganization } from '../organization-context'
 import { useManagedTournament } from '../tournament-manager/tournament-manager-context'
 import { CreateBroadcast } from './broadcasts-view'
+import { Commentators } from './commentators'
 import { FeatureTable, Notice } from './feature-table'
 import { OutputStatus, useConnections } from './output-status'
+import { ScreenControls } from './screen-controls'
 import { useBroadcastAccess } from './use-broadcast-access'
 import type { FunctionReturnType } from 'convex/server'
-import type { FormEvent } from 'react'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { SectionHeader } from '@/components/shared/section-header'
 import { SectionStack } from '@/components/shared/section-stack'
 import { Button } from '@/components/ui/button'
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { useClientClock } from '@/hooks/use-client-clock'
@@ -179,6 +176,9 @@ function BroadcastControls({
   const trackers = useQuery(api.broadcasts.desk.trackers, {
     broadcastId: desk.broadcastId,
   })
+  const screens = useQuery(api.broadcasts.desk.listScreens, {
+    broadcastId: desk.broadcastId,
+  })
   return (
     <section className="flex flex-col gap-6">
       <SectionHeader
@@ -225,61 +225,18 @@ function BroadcastControls({
           />
         ))}
       </div>
+      {screens && (
+        <div className="grid gap-4 xl:grid-cols-2">
+          {screens.map((screen) => (
+            <ScreenControls key={screen.outputId} screen={screen} />
+          ))}
+        </div>
+      )}
       <Commentators
-        key={desk.commentators.join('\n')}
+        key={JSON.stringify(desk.commentators)}
         broadcastId={desk.broadcastId}
         saved={desk.commentators}
       />
     </section>
-  )
-}
-
-function Commentators({
-  broadcastId,
-  saved,
-}: {
-  broadcastId: Desk['broadcastId']
-  saved: Desk['commentators']
-}) {
-  const { tournamentId } = useManagedTournament()
-  const save = useMutation(api.broadcasts.desk.setCommentators)
-  const [text, setText] = useState(saved.join(', '))
-  const { busy, run } = useBusyAction()
-  const id = `commentators-${broadcastId}`
-
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    void run(async () => {
-      const names = text
-        .split(',')
-        .map((name) => name.trim())
-        .filter(Boolean)
-      await save({ broadcastId, tournamentId, commentators: names })
-      setText(names.join(', '))
-      toast.success('Commentators saved')
-    }, 'Could not save the commentators.')
-  }
-
-  return (
-    <form onSubmit={submit} className="max-w-xl">
-      <Field>
-        <FieldLabel htmlFor={id}>Commentators</FieldLabel>
-        <div className="flex gap-2">
-          <Input
-            id={id}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-          />
-          <Button
-            type="submit"
-            variant="outline"
-            disabled={busy || text === saved.join(', ')}
-          >
-            Save
-          </Button>
-        </div>
-        <FieldDescription>Separate names with commas.</FieldDescription>
-      </Field>
-    </form>
   )
 }

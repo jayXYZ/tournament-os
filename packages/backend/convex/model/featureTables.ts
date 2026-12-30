@@ -11,6 +11,7 @@ import { type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
+  broadcastCommentatorValidator,
   tournamentPhaseBestOfValidator,
   type playerDisplayChangesValidator,
 } from "../validators";
@@ -133,7 +134,7 @@ export async function featureMatch(
   };
 }
 
-function recordText({
+export function recordText({
   matchWins,
   matchLosses,
   matchDraws,
@@ -393,7 +394,10 @@ export async function finishGame(
   });
 }
 
-async function currentRound(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
+export async function currentRound(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+) {
   const phase = selectCurrentPhase(await phasesInOrder(ctx, tournamentId));
   return phase?.phaseCurrentRound
     ? await ctx.db.get("tournamentRounds", phase.phaseCurrentRound)
@@ -458,7 +462,7 @@ export const deskValidator = v.array(
   v.object({
     broadcastId: v.id("broadcasts"),
     name: v.string(),
-    commentators: v.array(v.string()),
+    commentators: v.array(broadcastCommentatorValidator),
     tables: v.array(
       v.object({
         featureTableId: v.id("featureTables"),

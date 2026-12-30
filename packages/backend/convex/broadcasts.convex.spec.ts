@@ -113,7 +113,11 @@ test("an overlay receives one exact object and nothing that identifies a record"
   await owner.mutation(desk.setCommentators, {
     ...event,
     broadcastId,
-    commentators: [" Ada ", "", "Grace"],
+    commentators: [
+      { name: " Ada ", detail: " she/her " },
+      { name: "", detail: "" },
+      { name: "Grace", detail: " " },
+    ],
   });
   await owner.mutation(rounds.startTournament, event);
   const { right } = await assign();
@@ -594,7 +598,7 @@ test("moving to another event, a reset and a deletion all clear the tables", asy
     owner.mutation(desk.setCommentators, {
       broadcastId,
       tournamentId: following,
-      commentators: ["Ada"],
+      commentators: [{ name: "Ada" }],
     }),
   ).rejects.toThrow("just moved to another event");
   await owner.mutation(setup.follow, {
@@ -637,6 +641,8 @@ test("every member role runs a broadcast and nobody else can", async () => {
   const life = { registrationId: ids[0], change: -1 };
   const { a } = await sources();
   const { featureTableId } = await table();
+  const [standings] = await owner.query(desk.listScreens, { broadcastId });
+  const screen = { ...event, outputId: standings.outputId };
   const trackerId = await owner.mutation(tracker.connect, {
     featureTableId,
     replacing: null,
@@ -648,6 +654,11 @@ test("every member role runs a broadcast and nobody else can", async () => {
     () => client.query(desk.get, event),
     () => client.query(desk.matchChoices, event),
     () => client.query(desk.trackers, { broadcastId }),
+    () => client.query(desk.listScreens, { broadcastId }),
+    () => client.mutation(desk.setPage, { ...screen, page: 1 }),
+    () =>
+      client.mutation(desk.setTimedPages, { ...screen, pages: 2, seconds: 10 }),
+    () => client.mutation(desk.setShowDecks, { ...screen, showDecks: true }),
     () => client.query(tracker.state, { trackerId }),
     () => client.mutation(tracker.reportConnected, { trackerId }),
     async () =>
