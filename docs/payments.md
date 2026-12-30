@@ -13,7 +13,8 @@ otherwise. The invariants are pinned by
 `packages/backend/convex/payments.structure.convex.spec.ts`; the behavioral
 suites are `paymentsConnect` / `entryFeeSettings` / `paymentsCheckout` /
 `paymentsRefunds` / `paymentsPayouts` / `paymentsSweeps` /
-`conventionPayments` `.convex.spec.ts`.
+`paymentsWebhookRoute` / `stripeSignatures` / `conventionPayments`
+`.convex.spec.ts`.
 
 ## Delivery and verification status
 
@@ -425,7 +426,7 @@ that capture and release both work with the restricted key, and that
   the server’s current refund outcome to display before the next attempt.
   The webhook records the purchase on the confirmed seat (`seatOrderId`).
   Player cancellation settles only that purchase. Reusing a registration
-  for a new purchase, free pass or comp leaves previous charges alone.
+  for a new purchase or free pass leaves previous charges alone.
   Reset pre-production fixtures with existing paid seats before testing
   this version so the webhook can record the purchase when it seats each player.
 - **Payout** — completion schedules a sweep: one transfer per paid order

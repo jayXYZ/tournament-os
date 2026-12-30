@@ -67,9 +67,6 @@ payment offer ends that filing. A new attempt collects fresh answers.
 - A cancellation, removal, larger capacity or closed payment offer triggers
   a fresh check. The next eligible player confirms or receives a payable
   order. A missing account or newly failed badge gate cancels the ticket.
-  If a badge now covers a live offer, confirming the entry closes the
-  offer, even when other players are waiting. A seat must still be
-  available. An expired offer cannot be claimed with a new badge.
   Organizers can still enroll guests and import CSVs directly while there
   are seats and no waiting tickets. An unpaid offer does not reserve a seat
   against an organizer enrollment.
@@ -150,7 +147,7 @@ to check acceptance, waitlist promotion, private answers and CSV downloads.
    Guest Claim, badge gate and simulated paid approval. Stop registration
    and rewind. The old link must stay unavailable. Revocation leaves existing
    entries and payment orders intact.
-5. Change badge benefits and fill a seat from another session while the
+5. Change the badge requirement and fill a seat from another session while the
    preview is open. Check the refreshed registration controls, then verify
    the player sees an existing entry and success feedback after submitting.
 

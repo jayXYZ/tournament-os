@@ -62,7 +62,6 @@ import {
   participantRegistrations,
   adjustConfirmedRegistrationCount,
   registrationApproveEffect,
-  holdsPaymentOffer,
   registrationCancelEffect,
   registrationDropEffect,
   organizerDropToken,
@@ -548,7 +547,7 @@ export async function approveEntry(
   if (
     tournament.automaticWaitlist &&
     (registration.entryStatus === "waitlisted" ||
-      (!holdsPaymentOffer(registration) && (await queueBusy(ctx, tournament))))
+      (await queueBusy(ctx, tournament)))
   )
     throw userError(
       "Automatic waitlist priority applies. Use the waitlist for reviewed applications.",

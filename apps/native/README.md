@@ -365,7 +365,7 @@ Keep the backend switch `NATIVE_ENTRY_CHECKOUT` unset throughout.
   Restart Metro with a fresh cache (`pnpm --filter @paper-pairings/native exec expo start --clear`)
   whenever the switch changes, including when you unset it afterward.
   Expect the priced Stripe button alongside any configured web handoff.
-  Approval and badge-included entry must still offer no payment.
+  Approval must still offer no payment.
 
 Flow 24 types the paid Public Code with camera access denied. Without an
 open checkout, ordinary and cancellation links must leave Join on top.

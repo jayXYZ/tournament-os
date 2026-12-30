@@ -49,11 +49,10 @@ Checked against `main` at `24227329`.
 type](../../packages/backend/convex/conventionTicketTypes.convex.spec.ts),
 [badge](../../packages/backend/convex/conventionBadges.convex.spec.ts) and
 [payment](../../packages/backend/convex/conventionPayments.convex.spec.ts)
-tests cover most of these rules. They have no case for an included event
-outside the admission window, a payment that settles after sales close, or an
-organizer removal that refunds several paid orders. The late payment, and the
-free entry through staff approval, were checked in source only. A temporary
-test, not committed, confirmed the rest and the workarounds below.
+tests cover most of these rules. They have no case for a payment that settles
+after sales close, or an organizer removal that refunds several paid orders.
+The late payment was checked in source only. A temporary test, not committed,
+confirmed the rest and the workarounds below.
 
 Two existing mismatches need an owner's decision, whatever happens here:
 
@@ -168,8 +167,7 @@ For the charge-and-refund approach:
 - **Windows.** The new type must be on sale when checkout begins. The old
   type's sale window doesn't matter. The new admission window applies once the
   upgrade completes.
-- **Child events.** Existing entries stay. An event fee already paid is not
-  refunded when the new pass includes that event, so say this before payment.
+- **Child events.** Existing entries stay, and so do their fees.
 - **Settlement.** One webhook transaction rechecks the new type, changes both
   type counts, updates the ticket type and `seatOrderId`, and queues the old
   order's refund. Today the webhook seats only pending badges, so it would
@@ -233,10 +231,7 @@ type is bought next. Here it could be reused only for its own type.
   passes. Someone already attending can add a pass at a full convention.
 - **Windows.** Each pass keeps its own sale and admission windows. A gap
   between them stays a gap.
-- **Child events.** Any confirmed pass can cover the start. Require one pass to
-  both cover the event and include its fee when badges are required. Otherwise
-  a Friday pass that includes a Sunday event would become free Sunday entry
-  through an unrelated Sunday pass.
+- **Child events.** Any confirmed pass can cover the start.
 - **Refunds.** The player cancels one named pass. Organizer removal must say
   whether it removes one pass or the attendee. The current repeat rule would
   return fees on only the first of two cancelled passes. Decide whether
@@ -245,7 +240,7 @@ type is bought next. Here it could be reused only for its own type.
   Checking all of that person's rows in the webhook transaction makes Convex
   retry one of two conflicting writes.
 - **Other readers.** The current lookup throws if it finds two rows. Child
-  registration, checkout, approval and waitlist promotion depend on it. So do
+  registration, checkout and waitlist promotion depend on it. So do
   the child and convention pages, private convention access, invitation
   previews, notification settings and payment return. The roster doesn't, and
   would list the attendee once per pass.
@@ -265,8 +260,6 @@ stays taken. Cancelling Sunday releases it.
   refuse Saturday.
 - Cancelling one pass refunds only its order and leaves the other pass, its
   child access and private convention access intact.
-- For a player eligible to register, child approval and waitlist promotion give
-  the same fee result as self-registration.
 - The roster groups passes by attendee, and attendee totals count people.
 - Payout creates one row per paid pass order. Each positive net amount is sent
   once, and a row reduced to zero by absorbed fees is skipped.

@@ -224,10 +224,12 @@ export async function ring(
   const base =
     'body *{-webkit-text-fill-color:transparent!important}' +
     (decor ? `${decor}{visibility:hidden!important}` : '')
+  // Linux paints a native outline in its own color, so remove that one.
   const hide =
-    shape.kind === 'shadow'
-      ? '--tw-ring-color:transparent'
-      : 'outline-color:transparent'
+    {
+      shadow: '--tw-ring-color:transparent',
+      auto: 'outline-style:none',
+    }[shape.kind] ?? 'outline-color:transparent'
   try {
     await probe(surface, base)
     const shown = await shoot(page, clip)

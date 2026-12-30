@@ -1109,6 +1109,7 @@ describe("a seated first draft", () => {
       registration,
       order: null,
       badgeGate: null,
+      now: 0,
       joinAccess: { invited: false, canClaim: false },
       spotsLeft: 10,
     });

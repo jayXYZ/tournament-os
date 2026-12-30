@@ -755,7 +755,7 @@ export default defineSchema({
     // only direct sales; turning review off stores false.
     registrationRequiresApproval: v.optional(v.boolean()),
     // One window per pass with remaining capacity (at most 64). Discovery
-    // never has to read ticket descriptions or included-event lists.
+    // never has to read ticket descriptions.
     availableTicketWindows: v.array(
       v.object({
         ticketTypeId: v.id("conventionTicketTypes"),
@@ -862,7 +862,7 @@ export default defineSchema({
   // adds waitlisted and rejected.
   conventionRegistrations: defineTable({
     // Only the purchase that seated this entry. The row may be reused
-    // for a new checkout, a free pass or a comp while old orders stay paid.
+    // for a new checkout or a free pass while old orders stay paid.
     seatOrderId: v.optional(v.id("paymentOrders")),
     conventionId: v.id("conventions"),
     participantId: v.id("participants"),
@@ -1224,7 +1224,7 @@ export default defineSchema({
     // Staff-only request. Player and paper views use the actual match table.
     fixedTable: v.optional(v.number()),
     // Only the purchase that seated this entry. The row may be reused
-    // for a new checkout, a free pass or a comp while old orders stay paid.
+    // for a new checkout or a free pass while old orders stay paid.
     seatOrderId: v.optional(v.id("paymentOrders")),
     alertsAfter: v.optional(v.number()),
     tournamentId: v.id("tournaments"),
