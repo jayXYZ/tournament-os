@@ -118,7 +118,53 @@ const bracket = (columns, played, { byes = 0, ranks = 1, ...rest } = {}) => {
     },
   };
 };
+const image = (id, size = "display", type = "webp") =>
+  `https://cards.scryfall.io/${size}/front/0/0/${id}.${type}`;
+const deckCards = (count, copies, name = "Card") =>
+  Array.from({ length: count }, (_, index) => ({
+    name: `${name} ${index + 1}`,
+    count: copies(index),
+    image: image(`${name}${index}`),
+  }));
+const deck = (main, side, companion, rest) => ({
+  kind: "deck",
+  data: {
+    ...frame,
+    deck: { player: "Ada Lovelace", name: "Domain Zoo", companion, main, side },
+    ...rest,
+  },
+});
+const oneCard = (name, id) => ({
+  kind: "card",
+  data: { palette: "dark", card: { name, image: image(id, "png", "png") } },
+});
+const yorion = { name: "Yorion, Sky Nomad", count: 1, image: image("yorion") };
 const cases = {
+  // 80 cards and a companion, with the other 14 beside it.
+  "deck-80": deck(
+    deckCards(36, (index) => (index < 10 ? 4 : index < 24 ? 2 : 1)),
+    deckCards(14, () => 1, "Side"),
+    yorion,
+  ),
+  "deck-60": deck(
+    deckCards(20, () => 3),
+    deckCards(5, () => 3, "Side"),
+    null,
+    { palette: "maroon" },
+  ),
+  "deck-names": deck(
+    [
+      { name: "Homemade Card", count: 4, image: null },
+      { name: long.replaceAll(" ", ""), count: 20, image: image("missing") },
+      ...deckCards(20, () => 1),
+    ],
+    [],
+    yorion,
+    { event: long },
+  ),
+  "deck-empty": deck([], [], null, { deck: null }),
+  card: oneCard("Fire // Ice", "fire"),
+  "card-missing": oneCard("Delver of Secrets", "missing"),
   bar: commentary("bar", talking.slice(0, 2)),
   "bar-solo": commentary("bar", talking.slice(2, 3), { palette: "maroon" }),
   "bar-full": commentary("bar", talking, { round: long, event: long }),
@@ -192,6 +238,12 @@ cases["standings-timed"].data.standings.timer = {
   startedAt: Date.now(),
 };
 
+// Stands in for Scryfall's image files, so the check needs no internet.
+const picture = new PNG({ width: 126, height: 176 });
+for (let at = 0; at < picture.data.length; at += 4)
+  picture.data.set([70, 100, 140, 255], at);
+const pictureFile = PNG.sync.write(picture);
+
 const server = await preview({
   root: import.meta.dirname,
   logLevel: "error",
@@ -206,7 +258,9 @@ try {
     const context = await browser.newContext({
       viewport: isClock
         ? { width: 640, height: 240 }
-        : { width: 1920, height: 1080 },
+        : kind === "card"
+          ? { width: 757, height: 1052 }
+          : { width: 1920, height: 1080 },
       // Saved once, so a refresh fails if the page loses its saved copy.
       storageState: {
         cookies: [],
@@ -225,11 +279,22 @@ try {
     });
     // No backend answers, whatever is running on this computer.
     await context.routeWebSocket(/.*/, () => {});
+    // Only the image files. Asking Scryfall's API for anything is a mistake.
+    const asked = [];
+    await context.route(/scryfall/, (route) => {
+      const { hostname, pathname } = new URL(route.request().url());
+      if (hostname !== "cards.scryfall.io") asked.push(hostname);
+      return hostname === "cards.scryfall.io" && !pathname.includes("missing")
+        ? route.fulfill({ contentType: "image/png", body: pictureFile })
+        : route.abort();
+    });
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(`${origin}/o/${kind}/TEST`);
     await page.locator("#root > div").waitFor();
+    if (data.card || data.deck)
+      await page.locator("[data-card]").first().waitFor();
     // OBS makes the page background transparent the same way.
     const shoot = () => page.screenshot({ omitBackground: true });
     const image = PNG.sync.read(await shoot());
@@ -258,7 +323,7 @@ try {
       assert.equal(wrong, 0, `${name}: ${wrong} pixels with the wrong alpha`);
     }
 
-    if (kind === "standings" || kind === "bracket") {
+    if (["standings", "bracket", "deck"].includes(kind)) {
       let clear = 0;
       for (let y = 0; y < image.height; y++)
         for (let x = 0; x < image.width; x++) if (alpha(x, y) !== 255) clear++;
@@ -303,6 +368,58 @@ try {
     );
     assert.deepEqual(wide, [], `${name}: text is wider than its box`);
     assert.deepEqual(errors, [], `${name}: page errors`);
+    assert.deepEqual(asked, [], `${name}: asked Scryfall for more than images`);
+    if (kind === "deck" || kind === "card") {
+      const boxes = await page.evaluate(() =>
+        [...document.querySelectorAll("[data-card]")].map((node) => {
+          const { bottom, height, left, right, top, width } =
+            node.getBoundingClientRect();
+          const mark = node.querySelector("[data-mark]");
+          return {
+            name: node.dataset.card,
+            left,
+            top,
+            right,
+            bottom,
+            ratio: height / width,
+            // How much of the card is left below its mark.
+            below: mark
+              ? (bottom - mark.getBoundingClientRect().bottom) / height
+              : 1,
+          };
+        }),
+      );
+      const expected =
+        kind === "card"
+          ? 1
+          : data.deck
+            ? data.deck.main.length +
+              data.deck.side.length +
+              (data.deck.companion ? 1 : 0)
+            : 0;
+      assert.equal(boxes.length, expected, `${name}: cards are missing`);
+      const floor = kind === "card" ? 1052 : 1080 - 48;
+      for (const [index, box] of boxes.entries()) {
+        const about = `${name}: ${box.name}`;
+        assert(Math.abs(box.ratio - 88 / 63) < 0.01, `${about} is stretched`);
+        assert(box.below > 0.12, `${about}: a mark covers the artist line`);
+        assert(
+          box.left >= 0 &&
+            box.top >= 0 &&
+            box.right <= page.viewportSize().width &&
+            box.bottom <= floor,
+          `${about} is cut off`,
+        );
+        for (const other of boxes.slice(index + 1))
+          assert(
+            box.right <= other.left ||
+              other.right <= box.left ||
+              box.bottom <= other.top ||
+              other.bottom <= box.top,
+            `${about} is under ${other.name}`,
+          );
+      }
+    }
 
     if (name === "standings-timed") {
       for (const rank of ["01", "17", "01"])

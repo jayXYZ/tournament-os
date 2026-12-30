@@ -7,10 +7,14 @@ import { v } from "convex/values";
 import { internalAction } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import { maxPreviewBytes } from "@paper-pairings/shared/decklist-coverage";
-import { buildCatalog } from "./model/scryfall";
+import { imageBuckets } from "./model/cardImages";
+import { buildCatalog, SCRYFALL_HEADERS } from "./model/scryfall";
+
+// Well under the 30,000 there are. Fewer means Scryfall changed something.
+const MIN_IMAGES = 1000;
 
 const headers = {
-  "User-Agent": "PaperPairings/1.0 (tournament decklist checks)",
+  ...SCRYFALL_HEADERS,
   Accept: "application/json, application/gzip",
 };
 async function get(url: string) {
@@ -53,7 +57,11 @@ export const refresh = internalAction({
         throw new Error("Invalid Scryfall bulk metadata");
       if (previous && updatedAt < previous.updatedAt)
         throw new Error("Scryfall release moved backwards");
-      if (previous?.contentHash && updatedAt === previous.updatedAt) {
+      if (
+        previous?.contentHash &&
+        updatedAt === previous.updatedAt &&
+        (await ctx.runQuery(internal.cardImages.published, {}))
+      ) {
         if (previous.delayed)
           await ctx.runMutation(internal.cardCatalog.setDelayed, {
             version: previous.version,
@@ -82,7 +90,7 @@ export const refresh = internalAction({
           await reader.cancel();
         }
       }
-      const { parts, counts, sorted } = await pipeline(
+      const { parts, counts, images, sorted } = await pipeline(
         Readable.from(chunks()),
         createGunzip().setEncoding("utf8"),
         async (source) => buildCatalog(lines(source)),
@@ -96,7 +104,7 @@ export const refresh = internalAction({
       const gzip = new Uint8Array(gzipSync(json, { level: 9 })).buffer;
       const version =
         "scryfall-" + updatedAt + "-" + digest.digest("hex").slice(0, 16);
-      return await ctx.runMutation(internal.cardCatalog.publish, {
+      const published = await ctx.runMutation(internal.cardCatalog.publish, {
         updatedAt,
         source,
         version,
@@ -105,6 +113,17 @@ export const refresh = internalAction({
         parts,
         counts,
       });
+      // Deck checks matter more than pictures, so a problem here keeps the old
+      // pictures and never delays the catalog.
+      try {
+        if (images.length < MIN_IMAGES) throw new Error("Too few card images");
+        await ctx.runMutation(internal.cardImages.publish, {
+          parts: imageBuckets(images),
+        });
+      } catch (error) {
+        console.error("Card images were not published", error);
+      }
+      return published;
     } catch (error) {
       if (previous)
         await ctx.runMutation(internal.cardCatalog.setDelayed, {

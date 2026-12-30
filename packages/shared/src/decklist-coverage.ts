@@ -41,11 +41,11 @@ export type Catalog = {
 export const maxCompressedBytes = 1_000_000;
 export const maxPreviewBytes = 4 * 1024 * 1024;
 export const bucketCount = 128;
-export function bucketFor(name: string) {
+export function bucketFor(name: string, count = bucketCount) {
   let hash = 0;
   for (const character of cardNameKey(name))
     hash = (Math.imul(hash, 31) + character.charCodeAt(0)) | 0;
-  return (hash >>> 0) % bucketCount;
+  return (hash >>> 0) % count;
 }
 
 export function bucketNumbers(lists: Boards[], companionHeader?: string) {

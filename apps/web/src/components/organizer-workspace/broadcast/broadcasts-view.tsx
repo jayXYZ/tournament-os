@@ -73,8 +73,8 @@ function Broadcasts({
                 <EmptyTitle>No broadcasts yet</EmptyTitle>
                 <EmptyDescription>
                   A broadcast gives OBS links for two feature tables, the round
-                  clock, commentators, standings and the bracket. The links stay
-                  the same from event to event.
+                  clock, commentators, standings, the bracket, decks and a card.
+                  The links stay the same from event to event.
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -274,7 +274,11 @@ function OutputRow({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h3 className="text-sm font-medium">{label}</h3>
         <span className="text-xs text-muted-foreground">
-          {kind === 'timer' ? '640 × 240' : '1920 × 1080'}
+          {kind === 'timer'
+            ? '640 × 240'
+            : kind === 'card'
+              ? '757 × 1052'
+              : '1920 × 1080'}
         </span>
         <OutputStatus connections={connections} outputId={outputId} />
       </div>
@@ -351,7 +355,8 @@ function ObsSetup() {
         <li>Set the width and height shown beside the link.</li>
         <li>
           Put match and commentary sources above your cameras, which show
-          through them. Standings and brackets fill the whole picture.
+          through them. Standings, brackets and decks fill the whole picture. A
+          card can go anywhere, at any size.
         </li>
         <li>
           Leave “Shutdown source when not visible” and “Refresh browser when

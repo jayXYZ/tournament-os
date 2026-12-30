@@ -236,7 +236,7 @@ and copy limits do not apply.
 A [Convex cron](../packages/backend/convex/crons.ts) runs every Thursday
 at 12:17 UTC on each deployed backend. The [refresh action](../packages/backend/convex/catalogRefresh.ts)
 checks [Default Cards metadata](https://api.scryfall.com/bulk-data/default-cards)
-and skips unchanged releases once the preview exists. It streams the
+and skips unchanged releases once the preview and card pictures exist. It streams the
 dated JSONL gzip, checks its size and gzip integrity, and builds a compact [name index](../packages/backend/convex/model/scryfall.ts).
 The index keeps card names, aliases, eligibility codes, copy limits,
 Companion keyword flags and the restriction line when available. A new
@@ -256,6 +256,11 @@ Publication rejects incomplete results and ignores out-of-order writes. Each for
 identities and at least 60% of the last count. A large legitimate contraction
 may need a guard adjustment. Neither a client build nor a repository change
 is part of routine refreshes.
+
+The same export gives [broadcast overlays](broadcast.md#decks-and-cards) one
+picture, type and mana value for each card. They are stored and published
+[separately](../packages/backend/convex/cardImages.ts), after the catalog. A
+problem with them is logged, keeps the last pictures and never delays deck checks.
 
 - Before the first import, accept structurally valid lists that meet size
   requirements and queue them for review.

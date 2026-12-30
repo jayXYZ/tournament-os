@@ -8,6 +8,7 @@ import {
 import { checkDecklist } from "@paper-pairings/shared/decklist-legality";
 import { parseDecklist } from "@paper-pairings/shared/decklist";
 import { api, internal } from "./_generated/api";
+import { cardImages, cardImageUrl } from "./model/cardImages";
 import { createConvexTest } from "./specHelpers.runtime";
 
 afterEach(() => {
@@ -22,6 +23,9 @@ const legalities = Object.fromEntries(
 );
 function card(name: string, overrides: Record<string, unknown> = {}) {
   return JSON.stringify({
+    id: "aa000000",
+    image_status: "highres_scan",
+    image_uris: { png: "https://cards.scryfall.io/png/front/a/a/aa000000.png" },
     name,
     oracle_id: name,
     layout: "normal",
@@ -281,4 +285,107 @@ test("a persistent outage stops after three retries even before the first import
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(fetchMock).toHaveBeenCalledTimes(4);
   expect(await t.query(api.cardCatalog.latest, {})).toBeNull();
+});
+
+test("the refresh keeps one usable printing of each card, front type first", async () => {
+  const t = createConvexTest(true);
+  const picture = (id: string, side: "front" | "back" = "front") => ({
+    image_uris: { png: `${cardImageUrl(id, side, "card")}?1` },
+  });
+  const printing = (
+    name: string,
+    id: string,
+    overrides: Record<string, unknown> = {},
+  ) =>
+    card(name, {
+      id,
+      type_line: "Instant",
+      cmc: 1,
+      released_at: "2010-01-01",
+      collector_number: "50",
+      border_color: "black",
+      frame: "2015",
+      ...picture(id),
+      ...overrides,
+    });
+  const faces = { image_uris: undefined, type_line: "Creature // Land" };
+  const lines = (moved: boolean) =>
+    gzipSync(
+      [
+        ...Array.from({ length: 1000 }, (_, i) => card("Test " + i)),
+        // Each of these but the last loses to it for one reason.
+        printing("Bolt", "b0", {
+          released_at: "2001-01-01",
+          border_color: "white",
+        }),
+        printing("Bolt", "b1", { released_at: "2001-01-01", frame: "1997" }),
+        printing("Bolt", "b2", { released_at: "2001-01-01", promo: true }),
+        printing("Bolt", "b3", { released_at: "2001-01-01", lang: "ja" }),
+        printing("Bolt", "b4", {
+          released_at: "2001-01-01",
+          image_status: "placeholder",
+        }),
+        printing("Bolt", "b5", {
+          released_at: "2001-01-01",
+          games: ["arena"],
+        }),
+        printing("Bolt", "b6", { released_at: "2001-01-01", oversized: true }),
+        printing("Bolt", "b7", { collector_number: "300" }),
+        printing("Bolt", moved ? "b9" : "b8"),
+        printing("Day // Night", "d1", {
+          ...faces,
+          card_faces: [
+            { name: "Day", ...picture("d1") },
+            { name: "Night", ...picture("d1", "back") },
+          ],
+        }),
+        // One picture for both halves.
+        printing("Fire // Ice", "f1", {
+          card_faces: [{ name: "Fire" }, { name: "Ice" }],
+        }),
+        // The address no longer follows from the id.
+        printing("Moved", "a1", {
+          image_uris: { png: "https://example.com/a1.png" },
+        }),
+      ].join("\n"),
+    );
+  const updatedAt = Date.now() - 60_000;
+  const refresh = async (at: number, moved = false) => {
+    const bytes = lines(moved);
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({
+            type: "default_cards",
+            updated_at: new Date(at).toISOString(),
+            jsonl_download_uri: source,
+            compressed_size: bytes.length,
+          }),
+        )
+        .mockResolvedValueOnce(new Response(new Uint8Array(bytes))),
+    );
+    await t.action(internal.catalogRefresh.refresh, {});
+  };
+  const found = () =>
+    t.run(async (ctx) => {
+      const names = ["Bolt", "Day // Night", "Fire // Ice", "Moved"];
+      const images = await cardImages(ctx, names);
+      return names.map((name) => images.get(name.toLowerCase()) ?? null);
+    });
+  await refresh(updatedAt);
+  expect(await found()).toEqual([
+    ["Bolt", "Instant", 1, "b8", 0],
+    ["Day // Night", "Creature", 1, "d1", 1],
+    ["Fire // Ice", "Instant", 1, "f1", 0],
+    null,
+  ]);
+  const release = await t.query(api.cardCatalog.latest, {});
+  // Legality is unchanged, and the pictures still move.
+  await refresh(updatedAt + 1000, true);
+  expect((await found())[0]).toEqual(["Bolt", "Instant", 1, "b9", 0]);
+  expect((await t.query(api.cardCatalog.latest, {}))?.contentHash).toBe(
+    release?.contentHash,
+  );
 });

@@ -7,7 +7,7 @@ export type OutputKind = Exclude<
 export type OutputRoute = { kind: OutputKind; code: string };
 
 const PATH =
-  /^\/o\/(match|timer|commentary|standings|bracket)\/([0-9A-Z]+)\/?$/;
+  /^\/o\/(match|timer|commentary|standings|bracket|deck|card)\/([0-9A-Z]+)\/?$/;
 
 // An output's URL is /o/<kind>/<code>. Anything else shows nothing on air.
 export function parseRoute(pathname: string): OutputRoute | null {

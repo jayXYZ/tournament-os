@@ -9,11 +9,13 @@ the [F31 plan](plans/features/F31-broadcast-overlays.md).
 
 1. In Admin, open **Broadcasts** and create one for each stream you run at the
    same time. It comes with links for two feature tables, the round clock,
-   commentary, standings and the bracket.
-2. In OBS, add a Browser source for each link. The clock is 640 × 240 and the
-   rest are 1920 × 1080.
-3. Put match and commentary overlays above your cameras. Standings and brackets
-   fill the whole picture, so give each its own scene. **Camera positions** opens the
+   commentary, standings, the bracket, the deck on each side of both tables, and
+   a card.
+2. In OBS, add a Browser source for each link you will use. The clock is
+   640 × 240, the card is 757 × 1052 and the rest are 1920 × 1080.
+3. Put match and commentary overlays above your cameras. Standings, brackets and
+   decks fill the whole picture, so give each its own scene. Put the card
+   anywhere and scale it in OBS. **Camera positions** opens the
    overlay with the exact position and size of each camera area.
 4. Leave **Shutdown source when not visible** and **Refresh browser when scene
    becomes active** off. The [OBS trial](obs-trial.md) shows what they do.
@@ -71,6 +73,31 @@ something players cannot, and names it. With staff review on, that includes the
 champion until final standings are released. It never blocks anything. It does
 not mention deck names, which the app never shows to other players. They go on
 air even while decklists are private.
+
+### Decks and cards
+
+**Table A left deck** and the other deck links show the submitted list of whoever
+sits on that side, so they change with the match and with **Swap sides**. Cards
+are grouped by type, then by mana value, and a number shows the copies. A
+companion comes first beside the sideboard. In a draft or sealed event the unused
+pool is left out. A name or deck typed over the player shows here too.
+
+The desk says when a player has no list, or when a card has no picture and shows
+its name instead.
+
+**Card** shows one card. Under **Find a card**, type part of a name and choose
+it. It goes on the overlay at once, so switch to its scene in OBS after that.
+**Show the back** turns over a double-faced card. **Other printings** lists the
+newest 175. **Clear card** empties the overlay, and so does moving the broadcast
+to another event.
+
+A new card or deck appears when all its pictures have loaded, or after ten
+seconds with names where pictures are missing.
+
+Names and pictures come from the
+[weekly card catalog](decklist-legality.md#refresh-and-fallback), so a card
+released since then may be missing. Only **Other printings** needs Scryfall to
+answer, and it remembers each card for a week.
 
 ### Count life on a tablet
 
@@ -139,12 +166,16 @@ OBS can keep a page open for days, so an old overlay may talk to a newer backend
 Add output fields before removing any, deploy the backend first, and deploy
 neither during a show.
 
+A backend that has never stored card pictures shows names in their place. Run
+the [catalog refresh](decklist-legality.md#manual-refresh) once.
+
 ## Check a change
 
 - `pnpm perf:broadcast` builds the site, checks its size, and opens it in
   Chromium. It fails if a camera area is not see-through, text leaves its box, or
   a full-screen
-  overlay is not opaque, or an offline refresh loses the picture. Run
+  overlay is not opaque, a card is cut off, stretched or has its artist line
+  covered, or an offline refresh loses the picture. Run
   `node apps/broadcast/check-layout.mjs <folder>` after a build to keep the
   screenshots.
 - `pnpm dev:broadcast` serves it at `http://localhost:3001`.

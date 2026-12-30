@@ -19,6 +19,22 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F31 cards and decks, 2026-12-30
+
+**Passed in Chromium** against a local Convex backend with Scryfall's real
+catalog of that day. Scryfall's API was blocked in every browser, and the overlays
+never asked for it.
+
+- An 81-card deck with double-faced, split and adventure cards and a companion
+  drew all 42 pictures 1 to 2 seconds after its match was chosen. A second deck
+  with a made-up card showed that card's name, and the desk named it.
+- The card overlay changed from one side of Delver of Secrets to the other, to
+  Fire // Ice and to another printing of it, in under half a second each.
+- The deck drew again in full after a refresh with no internet.
+- A card was found, turned over, given another printing and cleared from the desk.
+
+Not run: OBS, a deployed backend or a real tablet.
+
 ## F31 commentary, standings and bracket, 2026-12-30
 
 **Passed in Chromium.** A 40-player test event with a top 20 was played from

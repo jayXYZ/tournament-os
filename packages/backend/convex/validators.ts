@@ -684,6 +684,20 @@ const broadcastPages = {
   ),
 };
 
+export const cardPrintingValidator = v.object({
+  printingId: v.string(),
+  // The set, collector number and year.
+  label: v.string(),
+  twoSided: v.boolean(),
+});
+
+export const cardFaceValidator = v.union(v.literal("front"), v.literal("back"));
+
+export const featureTableSideValidator = v.union(
+  v.literal("left"),
+  v.literal("right"),
+);
+
 // What an output draws. The kind is also in its URL and picks its query.
 export const broadcastContentValidator = v.union(
   v.object({
@@ -701,6 +715,24 @@ export const broadcastContentValidator = v.union(
     ...broadcastPages,
   }),
   v.object({ kind: v.literal("bracket"), ...broadcastPages }),
+  // Follows the table, so it changes with the match and with its sides.
+  v.object({
+    kind: v.literal("deck"),
+    featureTableId: v.id("featureTables"),
+    side: featureTableSideValidator,
+  }),
+  v.object({
+    kind: v.literal("card"),
+    card: v.union(
+      v.null(),
+      v.object({
+        name: v.string(),
+        printingId: v.string(),
+        face: cardFaceValidator,
+        twoSided: v.boolean(),
+      }),
+    ),
+  }),
 );
 
 export const broadcastOutputKindValidator = v.union(
@@ -709,6 +741,8 @@ export const broadcastOutputKindValidator = v.union(
   v.literal("commentary"),
   v.literal("standings"),
   v.literal("bracket"),
+  v.literal("deck"),
+  v.literal("card"),
 );
 
 export const broadcastCommentatorValidator = v.object({

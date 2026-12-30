@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { ManagedTournamentProvider } from '../tournament-manager/tournament-manager-context'
 import { BroadcastDesk } from './broadcast-desk'
 import { BroadcastsView } from './broadcasts-view'
+import { cardsFor } from './card-controls'
 import { withLifeChange } from './desk'
 import { matchesFor } from './match-picker'
 import type { ComponentProps } from 'react'
@@ -39,8 +40,12 @@ const db = vi.hoisted(
   }),
 )
 vi.mock('convex/react', () => ({
-  useQuery: (ref: Parameters<typeof getFunctionName>[0]) =>
-    db.answers[getFunctionName(ref).split(':')[1]],
+  useQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
+    const name = getFunctionName(ref)
+    return db.answers[
+      name === 'broadcasts/cards:list' ? 'cards' : name.split(':')[1]
+    ]
+  },
   useConvexConnectionState: () => db.connection,
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) => {
     const call = (args: unknown) => {
@@ -49,6 +54,17 @@ vi.mock('convex/react', () => ({
     }
     return Object.assign(call, { withOptimisticUpdate: () => call })
   },
+  useAction:
+    (ref: Parameters<typeof getFunctionName>[0]) => (args: unknown) => {
+      const name = getFunctionName(ref).split(':')[1]
+      db.calls.push([name, args])
+      return Promise.resolve(db.answers[name])
+    },
+}))
+vi.mock('@paper-pairings/core', async (original) => ({
+  ...(await original<object>()),
+  useCardCatalog: (enabled: boolean) =>
+    enabled ? { cards: db.answers.catalog } : null,
 }))
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<object>()),
@@ -119,7 +135,7 @@ const show = (tables: Table) => {
           {
             publicCode: 'ABC123',
             tournamentId: 'event',
-            tournament: { organizationId: 'org' },
+            tournament: { organizationId: 'org', decklistRequired: true },
           } as ComponentProps<typeof ManagedTournamentProvider>['value']
         }
       >
@@ -322,6 +338,101 @@ test('the desk turns pages by number and says what is not released', async () =>
   await screen({ page: 1, showing: null })
   expect(text()).toContain('Appears when a round is complete')
   expect(button('Next page')).toBeUndefined()
+})
+
+const catalog = new Map(
+  [
+    ['Delver of Secrets // Insectile Aberration', ''],
+    ['Delver of Secrets', '', 4, 'Delver of Secrets // Insectile Aberration'],
+    ['Secretkeeper', ''],
+    ['Sélective Memory', ''],
+    ['Island', ''],
+  ].map((row) => [
+    String(row[0]).toLowerCase().normalize('NFD').replace(/\p{M}/gu, ''),
+    row,
+  ]),
+) as unknown as Parameters<typeof cardsFor>[0]
+
+test('a card is found by any part of its name and listed once', () => {
+  expect(cardsFor(catalog, 'secret')).toEqual([
+    'Secretkeeper',
+    'Delver of Secrets // Insectile Aberration',
+  ])
+  expect(cardsFor(catalog, 's')).toEqual([])
+  expect(cardsFor(catalog, 'nothing')).toEqual([])
+})
+
+test('the desk shows a card at once and asks for printings only on request', async () => {
+  const target = { outputId: 'card', tournamentId: 'event' }
+  const name = 'Delver of Secrets // Insectile Aberration'
+  const showing = (card: object | null) => {
+    db.answers.cards = {
+      cards: [{ outputId: 'card', label: 'Card', card }],
+      decks: [],
+    }
+    return show(table())
+  }
+  db.answers.catalog = catalog
+  db.answers.printings = [
+    { printingId: 'new', label: 'Newer #1 (2024)', twoSided: true },
+  ]
+  await showing(null)
+  expect(text()).toContain('No card on the overlay')
+  await act(() =>
+    document
+      .querySelector<HTMLInputElement>('input[type=search]')!
+      .dispatchEvent(new FocusEvent('focusin', { bubbles: true })),
+  )
+  // Enter never guesses between two cards.
+  await type('Find a card', 'secret')
+  await act(() => document.querySelector('form')!.requestSubmit())
+  expect(db.calls).toEqual([])
+  await type('Find a card', 'delver')
+  await click(name)
+  expect(
+    document.querySelector<HTMLInputElement>('input[type=search]')?.value,
+  ).toBe('')
+  const card = {
+    name,
+    printingId: 'old',
+    face: 'front',
+    twoSided: true,
+    image: 'front.webp',
+  }
+  await showing(card)
+  await click('Show the back')
+  await click('Other printings')
+  expect(text()).toContain('Choose a printing')
+  await click('Clear card')
+  expect(db.calls).toEqual([
+    ['set', { ...target, card: { name, printingId: null, face: 'front' } }],
+    ['set', { ...target, card: { name, printingId: 'old', face: 'back' } }],
+    ['printings', { broadcastId: 'cast', name }],
+    ['set', { ...target, card: null }],
+  ])
+})
+
+test('the desk says when a deck overlay is missing cards', async () => {
+  db.answers.cards = {
+    cards: [],
+    decks: [
+      {
+        featureTableId: 'tableA',
+        side: 'left',
+        hasList: true,
+        withoutPicture: ['Homemade Card'],
+      },
+      {
+        featureTableId: 'tableA',
+        side: 'right',
+        hasList: false,
+        withoutPicture: [],
+      },
+    ],
+  }
+  await show(table())
+  expect(text()).toContain('The right player has no decklist')
+  expect(text()).toContain('in place of a picture for Homemade Card.')
 })
 
 test('replacing a link names the link it replaces', async () => {

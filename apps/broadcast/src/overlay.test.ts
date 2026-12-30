@@ -9,9 +9,16 @@ test("only an output link opens an output", () => {
     kind: "match",
     code: "7Q4K9",
   });
-  for (const kind of ["timer", "commentary", "standings", "bracket"])
+  for (const kind of [
+    "timer",
+    "commentary",
+    "standings",
+    "bracket",
+    "deck",
+    "card",
+  ])
     expect(parseRoute(`/o/${kind}/7Q4K9/`)?.kind).toBe(kind);
-  for (const path of ["/", "/o/match/", "/o/deck/7Q4K9", "/o/match/a/b"])
+  for (const path of ["/", "/o/match/", "/o/page/7Q4K9", "/o/match/a/b"])
     expect(parseRoute(path)).toBeNull();
 });
 

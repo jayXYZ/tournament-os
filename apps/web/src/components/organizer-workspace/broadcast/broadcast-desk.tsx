@@ -5,6 +5,7 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { useOrganization } from '../organization-context'
 import { useManagedTournament } from '../tournament-manager/tournament-manager-context'
 import { CreateBroadcast } from './broadcasts-view'
+import { CardControls } from './card-controls'
 import { Commentators } from './commentators'
 import { FeatureTable, Notice } from './feature-table'
 import { OutputStatus, useConnections } from './output-status'
@@ -179,6 +180,9 @@ function BroadcastControls({
   const screens = useQuery(api.broadcasts.desk.listScreens, {
     broadcastId: desk.broadcastId,
   })
+  const cards = useQuery(api.broadcasts.cards.list, {
+    broadcastId: desk.broadcastId,
+  })
   return (
     <section className="flex flex-col gap-6">
       <SectionHeader
@@ -215,6 +219,9 @@ function BroadcastControls({
         {desk.tables.map((table) => (
           <FeatureTable
             key={table.featureTableId}
+            decks={cards?.decks.filter(
+              (row) => row.featureTableId === table.featureTableId,
+            )}
             offline={offline}
             table={table}
             trackerSeenAt={
@@ -225,13 +232,18 @@ function BroadcastControls({
           />
         ))}
       </div>
-      {screens && (
-        <div className="grid gap-4 xl:grid-cols-2">
-          {screens.map((screen) => (
-            <ScreenControls key={screen.outputId} screen={screen} />
-          ))}
-        </div>
-      )}
+      <div className="grid gap-4 xl:grid-cols-2">
+        {screens?.map((screen) => (
+          <ScreenControls key={screen.outputId} screen={screen} />
+        ))}
+        {cards?.cards.map((output) => (
+          <CardControls
+            key={output.outputId}
+            broadcastId={desk.broadcastId}
+            output={output}
+          />
+        ))}
+      </div>
       <Commentators
         key={JSON.stringify(desk.commentators)}
         broadcastId={desk.broadcastId}

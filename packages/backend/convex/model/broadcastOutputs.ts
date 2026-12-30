@@ -8,6 +8,7 @@ import {
   broadcastPaletteValidator,
   tournamentPhaseBestOfValidator,
 } from "../validators";
+import { deckScreen, deckValidator } from "./broadcastCards";
 import { connectionFor } from "./broadcasts";
 import {
   bracketPageValidator,
@@ -15,7 +16,8 @@ import {
   standingsRowValidator,
   standingsScreen,
 } from "./broadcastScreens";
-import { currentRound, featureMatch } from "./featureTables";
+import { cardImageUrl } from "./cardImages";
+import { currentRound, featureMatch, shown } from "./featureTables";
 import { isMatchFinished } from "./timer";
 
 // What an OBS browser source receives. Each kind has its own query and its own
@@ -139,11 +141,6 @@ export async function matchOutput(
       })),
     },
   };
-}
-
-// A producer's text wins over the live value, and a blank one hides it.
-function shown(typed: string | undefined, live: string | null) {
-  return typed === undefined ? live : typed || null;
 }
 
 export const timerOutputValidator = v.union(
@@ -311,6 +308,58 @@ export async function bracketOutput(
       pages: screen.pages,
       timer: pageTimer(output.content.timed, screen.pages),
       champion: screen.champion,
+    },
+  };
+}
+
+export const deckOutputValidator = v.union(
+  v.null(),
+  v.object({
+    palette: broadcastPaletteValidator,
+    event: text,
+    commentators: v.array(v.string()),
+    // Null while there is no list to show.
+    deck: v.union(v.null(), deckValidator),
+  }),
+);
+
+export async function deckOutput(
+  ctx: QueryCtx,
+  code: string,
+): Promise<Infer<typeof deckOutputValidator>> {
+  const open = await openOutput(ctx, code, "deck");
+  if (!open) return null;
+  const { broadcast, output } = open;
+  const tournament = await following(ctx, broadcast);
+  const deck = await deckScreen(ctx, broadcast, output.content);
+  return {
+    palette: output.palette,
+    event: tournament?.name ?? null,
+    commentators: broadcast.commentators.map(({ name }) => name),
+    deck: deck === "none" ? null : deck,
+  };
+}
+
+export const cardOutputValidator = v.union(
+  v.null(),
+  v.object({
+    palette: broadcastPaletteValidator,
+    card: v.union(v.null(), v.object({ name: v.string(), image: v.string() })),
+  }),
+);
+
+export async function cardOutput(
+  ctx: QueryCtx,
+  code: string,
+): Promise<Infer<typeof cardOutputValidator>> {
+  const open = await openOutput(ctx, code, "card");
+  if (!open) return null;
+  const { palette, content } = open.output;
+  return {
+    palette,
+    card: content.card && {
+      name: content.card.name,
+      image: cardImageUrl(content.card.printingId, content.card.face, "card"),
     },
   };
 }
