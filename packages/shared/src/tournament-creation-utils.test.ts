@@ -33,6 +33,7 @@ test("createDefaultTournamentCreationPhase creates a dynamic Swiss phase", () =>
     bestOf: "3",
     phaseCutoffKind: "none",
     phaseCutoffValue: "8",
+    powerPairFinalRound: true,
     playerMeeting: false,
     keepDecks: false,
   });
@@ -185,6 +186,26 @@ test("toTournamentCreationPhasePayload emits playerMeeting only when enabled", (
       playerMeeting: true,
     },
   ]);
+});
+
+test("toTournamentCreationPhasePayload sends power pairing only when a Swiss phase turns it off", () => {
+  const off = { powerPairFinalRound: false };
+  const phases = [
+    createDefaultTournamentCreationPhase("phase-1"),
+    { ...createDefaultTournamentCreationPhase("phase-2"), ...off },
+    {
+      ...createDefaultTournamentCreationPhase("phase-3"),
+      ...off,
+      phaseType: "single_elimination" as const,
+    },
+  ];
+
+  assert.deepEqual(
+    toTournamentCreationPhasePayload(phases).map(
+      (phase) => phase.powerPairFinalRound,
+    ),
+    [undefined, false, undefined],
+  );
 });
 
 test("toTournamentCreationPhasePayload emits a cutoff only where one can apply", () => {

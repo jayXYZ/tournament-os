@@ -693,6 +693,7 @@ export const updateTournamentPhases = mutation({
         phaseTotalRounds: v.optional(v.number()),
         bestOf: v.optional(tournamentPhaseBestOfValidator),
         phaseCutoff: v.optional(tournamentPhaseCutoffValidator),
+        powerPairFinalRound: v.optional(v.boolean()),
         playerMeeting: v.optional(v.boolean()),
         keepDecks: v.optional(v.boolean()),
       }),

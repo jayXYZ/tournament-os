@@ -85,6 +85,63 @@ test("phase match structure defaults to best of 3 and follows phase edits", asyn
   ).rejects.toThrow();
 });
 
+test("power pairing the last round is a Swiss phase setting, on by default", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const organizer = t.withIdentity(organizerIdentity);
+  const rounds = { phaseRoundMode: "dynamic" } as const;
+  const tournamentId = await organizer.mutation(
+    api.tournaments.lifecycle.createTournamentWithPhases,
+    {
+      organizationId,
+      name: "Two-Day Event",
+      startDate: Date.now() + 86_400_000,
+      playerCapacity: 16,
+      format: "modern",
+      phases: [
+        { ...rounds, phaseOrder: 1, powerPairFinalRound: false },
+        { ...rounds, phaseOrder: 2 },
+        {
+          ...rounds,
+          phaseOrder: 3,
+          phaseType: "single_elimination",
+          powerPairFinalRound: true,
+        },
+      ],
+    },
+  );
+  const saved = async () =>
+    (
+      await organizer.query(api.tournaments.lifecycle.getTournamentSetup, {
+        tournamentId,
+      })
+    ).phases;
+  const phases = await saved();
+  expect(phases.map((phase) => phase.powerPairFinalRound)).toEqual([
+    false,
+    true,
+    undefined,
+  ]);
+
+  await organizer.mutation(api.tournaments.lifecycle.updateTournamentPhases, {
+    tournamentId,
+    phases: [
+      { ...rounds, phaseId: phases[0]._id, phaseOrder: 1, phaseType: "swiss" },
+      {
+        ...rounds,
+        phaseId: phases[1]._id,
+        phaseOrder: 2,
+        phaseType: "swiss",
+        powerPairFinalRound: false,
+      },
+    ],
+  });
+  expect((await saved()).map((phase) => phase.powerPairFinalRound)).toEqual([
+    true,
+    false,
+  ]);
+});
+
 // Starts a test tournament whose only Swiss phase uses the given structure,
 // returning the in-progress first round's pairings.
 async function startStructuredTournament(

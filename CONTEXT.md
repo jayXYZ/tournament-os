@@ -93,6 +93,13 @@ elimination). In a draft event a phase can start with a **Draft**. A tournament 
 phases; a single-elimination phase is always the last, because it ends with
 one player.
 
+**Structure**:
+A ready-made set of phases an organizer picks when creating a tournament:
+Draft, Swiss only, Swiss + Top 8 or 2-Day event. It only fills in the
+settings, which stay editable until play begins. Draft also fixes the format
+and a capacity of 8 until the organizer switches to Advanced.
+_Avoid_: template, event type (an Event may be a convention)
+
 **Match Structure**:
 A phase's match length — best-of-1, -3, or -5 (default 3), configurable
 pre-start like other phase settings. "Best of X" is shorthand for first to
@@ -261,7 +268,8 @@ flag. Staff history stays with the original match and round.
 **Power Pairing**:
 Pairing the final Swiss round of a phase within each match-point bracket in
 tiebreaker order instead of randomly. A deliberate MTR deviation; on by
-default.
+default and set per phase before play. The 2-Day structure turns it off for
+its first phase, which cuts on points.
 
 **Player Meeting**:
 An optional seated gathering an organizer holds before pairing a phase's

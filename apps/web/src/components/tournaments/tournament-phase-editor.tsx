@@ -351,6 +351,28 @@ function TournamentPhaseField({
         </FieldGroup>
       ) : null}
 
+      {!isSingleElimination && (
+        <Field orientation="horizontal" data-disabled={disabled}>
+          <Checkbox
+            id={`${phase.id}-power-pairing`}
+            checked={phase.powerPairFinalRound}
+            onCheckedChange={(checked) =>
+              patchPhase({ powerPairFinalRound: checked === true })
+            }
+            disabled={disabled}
+          />
+          <FieldContent>
+            <FieldLabel htmlFor={`${phase.id}-power-pairing`}>
+              Power pair the last round
+            </FieldLabel>
+            <FieldDescription>
+              Players on the same points are paired in standings order instead
+              of at random.
+            </FieldDescription>
+          </FieldContent>
+        </Field>
+      )}
+
       {isSingleElimination ? (
         <FieldDescription>
           {drafts

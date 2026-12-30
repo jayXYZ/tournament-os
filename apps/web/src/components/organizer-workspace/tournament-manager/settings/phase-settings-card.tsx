@@ -50,6 +50,7 @@ export function PhaseSettingsCard({
                 ? phase.phaseCutoff.playerCount
                 : phase.phaseCutoff.matchPoints,
             ),
+      powerPairFinalRound: phase.powerPairFinalRound ?? true,
       playerMeeting: phase.playerMeeting ?? false,
       keepDecks: phase.keepDecks ?? false,
     })),

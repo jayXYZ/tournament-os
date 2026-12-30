@@ -52,14 +52,18 @@ Paths in this table are relative to `apps/web/src/components/`.
 ## Event workflows
 
 On the web, **Create new tournament** opens a page for a standalone
-tournament. **Create event** in a convention opens the same form for a
-child tournament. Leaving either page with unsaved
-edits asks for confirmation. The tournament defaults to one Swiss phase. Use
-**Rounds and playoffs** for fixed rounds, match structure, player meetings
-or additional phases. **Add playoff** inserts a final single-elimination
-bracket and shows the cut on the preceding Swiss phase. Review the draft in
-**Settings** before publishing. **Rounds** jumps to the phase editor and
-pairing controls.
+tournament. **Create event** in a convention opens the same form for a child
+tournament. Leaving either page with unsaved edits asks for confirmation.
+The page opens in **Simple**, where the **Structure** menu (**Draft**,
+**Swiss only**, **Swiss + Top 8** or **2-Day event**) sets the rounds, cuts
+and playoffs. **Advanced** edits the same settings, starting from that
+structure. Draft locks the format and capacity in Simple. Returning to
+Simple keeps custom changes and shows the structure as **Custom**. In
+Advanced, use **Rounds and playoffs** for fixed rounds, match structure,
+power pairing, player meetings or additional phases. **Add playoff** inserts
+a final single-elimination bracket and shows the cut on the preceding Swiss
+phase. Review the draft in **Settings** before publishing. **Rounds** jumps
+to the phase editor and pairing controls.
 
 Pairings and Standings have a round picker beside their page actions. Group
 rounds by phase. Pairings includes player meetings and earlier rounds, while

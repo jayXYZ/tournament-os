@@ -36,6 +36,8 @@ export type TournamentCreationPhaseForm = {
   bestOf: string;
   phaseCutoffKind: TournamentCreationPhaseCutoffKind;
   phaseCutoffValue: string;
+  // Swiss phases only (CONTEXT.md "Power Pairing").
+  powerPairFinalRound: boolean;
   playerMeeting: boolean;
   // Draft events only: play this phase with the decks from the last draft.
   keepDecks: boolean;
@@ -54,6 +56,7 @@ export type TournamentCreationPhasePayload = {
   // Null is an explicit "no cut". Into a playoff the backend defaults an
   // omitted cut to top-8, so the two are not interchangeable there.
   phaseCutoff?: TournamentCreationPhaseCutoffPayload | null;
+  powerPairFinalRound?: boolean;
   playerMeeting?: boolean;
   keepDecks?: boolean;
 };
@@ -80,6 +83,7 @@ export function createDefaultTournamentCreationPhase(
     bestOf: String(DEFAULT_BEST_OF),
     phaseCutoffKind: "none",
     phaseCutoffValue: String(DEFAULT_PLAYOFF_CUT_PLAYER_COUNT),
+    powerPairFinalRound: true,
     playerMeeting: false,
     keepDecks: false,
   };
@@ -268,6 +272,10 @@ export function toTournamentCreationPhasePayload(
     const playerMeeting = phase.playerMeeting
       ? { playerMeeting: true as const }
       : {};
+    // On unless stated otherwise, so only turning it off is sent.
+    const powerPairing = phase.powerPairFinalRound
+      ? {}
+      : { powerPairFinalRound: false as const };
     const keepDecks =
       phase.keepDecks && phaseOrder > 1 ? { keepDecks: true as const } : {};
     // Sent only when it parses to a supported structure; the backend defaults
@@ -312,6 +320,7 @@ export function toTournamentCreationPhasePayload(
         phaseRoundMode: "dynamic" as const,
         ...bestOf,
         ...phaseCutoff,
+        ...powerPairing,
         ...playerMeeting,
         ...keepDecks,
       };
@@ -324,6 +333,7 @@ export function toTournamentCreationPhasePayload(
       phaseTotalRounds: Number(phase.phaseTotalRounds),
       ...bestOf,
       ...phaseCutoff,
+      ...powerPairing,
       ...playerMeeting,
       ...keepDecks,
     };

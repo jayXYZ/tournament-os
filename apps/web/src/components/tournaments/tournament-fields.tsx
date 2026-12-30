@@ -37,8 +37,10 @@ type BasicsProps = {
   value: TournamentBasicsValue
 }
 type DetailsProps = BasicsProps & {
+  capacityDisabled?: boolean
   competition?: {
     format: CompetitiveFormat
+    options?: ReadonlyArray<CompetitiveFormat>
     disabled?: boolean
     onChange: (format: CompetitiveFormat) => void
   }
@@ -61,6 +63,7 @@ export function TournamentBasicsFields(props: DetailsProps & ScheduleProps) {
 
 // These render bare fields so the page's own grid can place them.
 export function TournamentDetailsFields({
+  capacityDisabled,
   competition,
   disabled,
   idPrefix,
@@ -80,7 +83,7 @@ export function TournamentDetailsFields({
           required
         />
       </Field>
-      <Field data-disabled={disabled || undefined}>
+      <Field data-disabled={disabled || capacityDisabled || undefined}>
         <FieldLabel htmlFor={`${idPrefix}-capacity`}>Capacity</FieldLabel>
         <Input
           id={`${idPrefix}-capacity`}
@@ -91,7 +94,7 @@ export function TournamentDetailsFields({
           type="number"
           min={2}
           max={2048}
-          disabled={disabled}
+          disabled={disabled || capacityDisabled}
           required
         />
       </Field>
@@ -101,9 +104,11 @@ export function TournamentDetailsFields({
           <Select
             value={competition.format}
             disabled={disabled || competition.disabled}
-            onValueChange={(format) =>
-              competition.onChange(format as CompetitiveFormat)
-            }
+            onValueChange={(format) => {
+              // Radix reports '' when the value and the options change
+              // together, before it registers the new options.
+              if (format) competition.onChange(format as CompetitiveFormat)
+            }}
           >
             <SelectTrigger
               id={idPrefix + '-format'}
@@ -113,7 +118,7 @@ export function TournamentDetailsFields({
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                {competitiveFormats.map((option) => (
+                {(competition.options ?? competitiveFormats).map((option) => (
                   <SelectItem
                     key={option}
                     value={option}

@@ -124,6 +124,31 @@ async function open(parent?: Doc<'conventions'>) {
   await render(parent)
   change('name', 'Modern')
 }
+function press(label: string) {
+  const button = Array.from(container.querySelectorAll('button')).find(
+    (node) => node.textContent.trim() === label,
+  )!
+  // Radix tabs switch on mouse down, everything else on click.
+  act(() => {
+    button.dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true, button: 0 }),
+    )
+    button.click()
+  })
+}
+// Radix mirrors a Select in a form with a native one.
+function structures() {
+  return input('structure').parentElement!.querySelector('select')!
+}
+function pick(structure: string) {
+  act(() => {
+    structures().value = structure
+    structures().dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+function picked() {
+  return input('structure').textContent
+}
 async function submit() {
   await act(() =>
     document.querySelector<HTMLButtonElement>('button[type=submit]')!.click(),
@@ -351,6 +376,7 @@ test('a typed start never picks up seconds from a later parent reschedule', asyn
 
 test('adds a seeded playoff in one action and submits the displayed cut', async () => {
   await open()
+  press('Advanced')
   change('start', '2027-05-10T10:00')
   const button = (label: string) =>
     Array.from(container.querySelectorAll('button')).find(
@@ -421,6 +447,7 @@ test('only an edited form asks before leaving, and never mid-submission', async 
   vi.stubGlobal('confirm', confirm)
   const guard = () => blocker.mock.lastCall![0]
   await render()
+  press('Advanced')
   expect(guard().disabled).toBe(true)
   act(() =>
     document
@@ -444,4 +471,126 @@ test('only an edited form asks before leaving, and never mid-submission', async 
     finish()
     await Promise.resolve()
   })
+})
+
+const swiss = { phaseType: 'swiss', bestOf: 3 }
+const topEight = { kind: 'top_X_players', playerCount: 8 }
+const playoff = {
+  phaseType: 'single_elimination',
+  phaseRoundMode: 'dynamic',
+  bestOf: 3,
+}
+test.each([
+  [
+    'Draft',
+    'draft',
+    { format: 'draft', playerCapacity: 8 },
+    [{ ...swiss, phaseRoundMode: 'dynamic' }],
+  ],
+  [
+    'Swiss only',
+    'swiss',
+    { format: 'standard', playerCapacity: 32 },
+    [{ ...swiss, phaseRoundMode: 'fixed', phaseTotalRounds: 4 }],
+  ],
+  [
+    'Swiss + Top 8',
+    'swiss_top_8',
+    { format: 'standard', playerCapacity: 32 },
+    [{ ...swiss, phaseRoundMode: 'dynamic', phaseCutoff: topEight }, playoff],
+  ],
+  [
+    '2-Day event',
+    'two_day',
+    { format: 'standard', playerCapacity: 512 },
+    [
+      {
+        ...swiss,
+        phaseRoundMode: 'fixed',
+        phaseTotalRounds: 9,
+        phaseCutoff: { kind: 'X_points_or_more', matchPoints: 18 },
+        powerPairFinalRound: false,
+      },
+      {
+        ...swiss,
+        phaseRoundMode: 'fixed',
+        phaseTotalRounds: 6,
+        phaseCutoff: topEight,
+      },
+      playoff,
+    ],
+  ],
+])('the %s structure creates its event', async (name, id, event, phases) => {
+  await open()
+  change('start', '2027-05-10T10:00')
+  expect(picked()).toBe('Swiss only')
+  pick(id)
+  expect(picked()).toBe(name)
+  await submit()
+  // Exact phases: power pairing is on unless the payload turns it off.
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      ...event,
+      phases: phases.map((phase, index) => ({
+        phaseOrder: index + 1,
+        ...phase,
+      })),
+    }),
+  )
+})
+
+test('Draft fixes the format and size, then gives back the organizer’s own', async () => {
+  await open()
+  pick('two_day')
+  expect(input('capacity').value).toBe('512')
+  change('capacity', '64')
+  pick('draft')
+  expect(input('capacity').value).toBe('8')
+  expect(input('capacity').disabled).toBe(true)
+  expect(input('format').textContent).toBe('draft')
+  expect(input('format').disabled).toBe(true)
+  pick('swiss_top_8')
+  expect(input('capacity').value).toBe('64')
+  expect(input('capacity').disabled).toBe(false)
+  expect(input('format').textContent).toBe('standard')
+  expect(input('format').disabled).toBe(false)
+})
+
+test('Advanced starts from the structure, and Simple keeps what it changed', async () => {
+  await open()
+  change('start', '2027-05-10T10:00')
+  pick('two_day')
+  press('Advanced')
+  expect(input('name').value).toBe('Modern')
+  const power = () =>
+    Array.from(
+      container.querySelectorAll('[id$="-power-pairing"]'),
+      (box) => box.getAttribute('aria-checked') === 'true',
+    )
+  expect(power()).toEqual([false, true])
+  // A round trip without edits is still the structure.
+  press('Simple')
+  expect(picked()).toBe('2-Day event')
+
+  press('Advanced')
+  act(() =>
+    container
+      .querySelector<HTMLButtonElement>('#phase-1-power-pairing')!
+      .click(),
+  )
+  act(() => input('test-event').click())
+  press('Simple')
+  expect(picked()).toBe('Custom')
+  expect(container.textContent).toContain('Uses your setup from Advanced')
+  expect(container.textContent).toContain(
+    'Also set in Advanced: mark as test event.',
+  )
+  await submit()
+  const [{ phases, isTestEvent }] = create.mock.lastCall!
+  expect(isTestEvent).toBe(true)
+  expect(phases).toHaveLength(3)
+  expect(phases[0]).not.toHaveProperty('powerPairFinalRound')
+  pick('swiss')
+  expect(picked()).toBe('Swiss only')
+  expect(container.textContent).not.toContain('Uses your setup from Advanced')
 })

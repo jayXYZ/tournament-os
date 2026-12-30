@@ -39,7 +39,7 @@ const cases = {
   '/admin/conventions/LOCAL/events/new': 'The start and venue follow',
   '/admin/conventions/LOCAL/registrations': 'Badge registrations',
   '/admin/conventions/LOCAL/registrations?badges': 'pending review',
-  '/admin/tournaments/new': 'Rounds and playoffs',
+  '/admin/tournaments/new': '4 Swiss rounds',
   '/admin/tournaments/LOCAL': 'QR code',
   '/admin/tournaments/LOCAL/settings': 'Phase settings',
   '/admin/tournaments/LOCAL/log': 'No activity yet',
@@ -554,6 +554,24 @@ async function exerciseCreation(page) {
   await page.waitForURL('**/admin/tournaments/new')
   await page.getByLabel('Name', { exact: true }).fill('Weekend challenge')
   await page.getByLabel('Start date').fill('2027-05-10T11:00')
+  const choose = async (name) => {
+    await page.getByLabel('Structure', { exact: true }).click()
+    await page.getByRole('option', { name, exact: true }).click()
+  }
+  const capacity = page.getByLabel('Capacity')
+  const format = page.getByLabel('Format', { exact: true })
+  await choose('Draft')
+  assert.equal(await capacity.inputValue(), '8')
+  assert(await capacity.isDisabled())
+  assert.equal(await format.innerText(), 'Draft')
+  assert(await format.isDisabled())
+  await choose('Swiss only')
+  assert.equal(await capacity.inputValue(), '32')
+  assert.equal(await format.innerText(), 'Standard')
+  assert(await format.isEnabled())
+  // The structure carries over, and its shared fields keep their values.
+  await page.getByRole('tab', { name: 'Advanced' }).click()
+  assert.equal(await page.getByLabel('Total rounds').inputValue(), '4')
   await button('Add playoff').click()
   const cut = page.getByLabel('Players', { exact: true })
   assert.equal(await cut.inputValue(), '8')

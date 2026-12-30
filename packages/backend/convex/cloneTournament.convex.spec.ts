@@ -362,6 +362,7 @@ test("refuses stale settings, phase and venue selections, malformed and unchange
         phaseType: "swiss",
         phaseRoundMode: "fixed",
         phaseTotalRounds: 4,
+        powerPairFinalRound: false,
         playerMeeting: true,
       },
     ],
@@ -369,10 +370,9 @@ test("refuses stale settings, phase and venue selections, malformed and unchange
   await expect(
     owner.mutation(lifecycle.cloneTournament, second),
   ).rejects.toThrow("settings changed");
-  await rawSeed(t, "Phase overrides have no public setter yet", (ctx) =>
+  await rawSeed(t, "Phase names have no public setter yet", (ctx) =>
     ctx.db.patch("tournamentPhases", phaseId, {
       phaseName: "Qualifiers",
-      powerPairFinalRound: false,
     }),
   );
   const third = await review();
