@@ -21,7 +21,9 @@ import {
   writePhases,
 } from "./phases";
 import { inviteCodeGrantsAccess } from "./invites";
+import { onDemandStart } from "./onDemand";
 import { mintUniquePublicCode, parsePublicCode } from "./publicCodes";
+import { createSeries } from "./series";
 import { MAX_TOURNAMENT_PLAYERS, registrationForUser } from "./registrations";
 
 export type TournamentAccess = {
@@ -451,6 +453,7 @@ export function tournamentSummary(tournament: Doc<"tournaments">) {
     lifecycle: tournament.lifecycle,
     draftStarted: tournament.draftStarted,
     startDate: tournament.startDate,
+    onDemand: tournament.onDemand,
     timeZone: tournament.timeZone,
     venue: tournament.venue,
     playerCapacity: tournament.playerCapacity,
@@ -475,7 +478,11 @@ export async function createTournament(
   args: VenueSelection & {
     organizationId: Id<"organizations">;
     name: string;
+    // On demand, any instant within the event's day.
     startDate: number;
+    onDemand?: boolean;
+    // On demand, open another session whenever this one fills or starts.
+    repeats?: boolean;
     playerCapacity: number;
     format: TournamentFormat;
     isTestEvent: boolean;
@@ -488,20 +495,34 @@ export async function createTournament(
 ) {
   const { user } = await requireActiveMembership(ctx, args.organizationId);
   const now = Date.now();
+  // First, so the event's code is checked against its series' code too.
+  const seriesId = args.onDemand
+    ? await createSeries(ctx, {
+        organizationId: args.organizationId,
+        createdBy: user._id,
+        repeats: args.repeats ?? false,
+      })
+    : undefined;
   const publicCode = await mintUniquePublicCode(ctx, "tournaments");
+  const venue = await venuePatch(ctx, args.organizationId, args);
+  const startDate = validStartDate(args.startDate);
   const tournamentId = await ctx.db.insert("tournaments", {
     name: cleanListingName(args.name, "Tournament name"),
     publicCode,
-    ...(await venuePatch(ctx, args.organizationId, args)),
+    ...venue,
     organizationId: args.organizationId,
     createdBy: user._id,
     visibility: args.visibility ?? "public",
     lifecycle: "setup",
-    startDate: validStartDate(args.startDate),
+    ...(args.onDemand
+      ? { ...onDemandStart(startDate, venue.timeZone), seriesId }
+      : { startDate }),
     playerCapacity: validCapacity(args.playerCapacity),
     format: args.format,
     isTestEvent: args.isTestEvent,
-    autoPublishPairings: false,
+    // Nobody may be at the desk when an on-demand field fills, so its
+    // pairings go straight to players unless the organizer turns this off.
+    autoPublishPairings: args.onDemand ?? false,
     decklistRequired: args.decklistRequired,
     enforceDecklistLegality: args.enforceDecklistLegality ?? true,
     registrationRequiresApproval: false,

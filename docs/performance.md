@@ -615,15 +615,64 @@ No limits changed.
 A separate build that kept `Sentry.init` had 941,254 raw and 295,612 gzip
 bytes of entry JS. That is 1,254 and 3,612 over the limits.
 
+## Markdown typography out of the entry CSS on 2026-12-30
+
+Entry CSS caused 25 of the 29 failed pull request runs before this change
+and had 1,451 bytes left. Every page downloaded the Tailwind Typography rules,
+which only event details, convention details and the details editor use.
+
+Commit `a02c082e` moves them to a stylesheet imported by
+`markdown-content.tsx`. Both sides were built on macOS 27.2.1 arm64 with
+Node 26.13.1 and pnpm 11.9.0.
+
+| Asset               | Raw before → after / limit        | Gzip before → after / limit |
+| ------------------- | --------------------------------- | --------------------------- |
+| Entry CSS           | 193,549 → 172,697 / 183,000       | 31,577 → 28,793 / 30,500    |
+| `/tournaments/demo` | 269,008 → 289,981 / 337,000       | 89,393 → 91,995 / 115,000   |
+| Markdown editor     | 655,439 → 676,412 / 730,000       | 204,353 → 206,562 / 230,000 |
+| All client JS + CSS | 2,690,300 → 2,690,511 / 2,780,000 | 844,189 → 843,618 / 875,000 |
+
+The entry CSS limits dropped from 195,000 raw and 32,000 gzip to about 6%
+over the new size. No other limit changed.
+
+The rules now sit in the `components` layer, so utilities such as
+`max-w-none` override them in either load order. Computed styles for every
+element of a sample document matched the old build in Chromium and WebKit, at
+two widths, in both themes and in both load orders. In Chromium against the
+dev deployment, the details editor and the public event page both rendered
+the styles.
+
+## Sentry 11 merged with main at 30579f87 on 2026-12-30
+
+`pnpm perf:web` and `pnpm perf:native` passed on the merge of `150169c8` and
+`main` at `30579f87`, built on macOS 27.2.1 arm64 with Node 26.13.1 and pnpm
+11.9.0. This includes the typography change above and on-demand events. No
+limits changed.
+
+| Asset               |            Raw / limit |      Gzip / limit |
+| ------------------- | ---------------------: | ----------------: |
+| Entry JS            |      880,515 / 940,000 | 274,392 / 292,000 |
+| Entry CSS           |      172,650 / 183,000 |   28,787 / 30,500 |
+| All client JS + CSS |  2,723,058 / 2,780,000 | 855,435 / 875,000 |
+| iOS Hermes          | 9,270,817 / 10,000,000 |                 — |
+| Android Hermes      | 9,375,110 / 10,200,000 |                 — |
+
+A separate build that kept `Sentry.init` exceeded four limits:
+
+| Asset               | Raw (over limit by) | Gzip (over limit by) |
+| ------------------- | ------------------: | -------------------: |
+| Entry JS            |     944,607 (4,607) |      296,697 (4,697) |
+| All client JS + CSS |   2,786,710 (6,710) |      877,553 (2,553) |
+
 ## Maintaining the checks
 
 - Relative to the December 17 baseline, the ceilings allowed about 6%
   growth in entry JS and total client code, 12–19% in HTML, 3.5% in Hermes
   per platform and 6–7% in native assets. File ceilings catch extra
   requests even when bytes stay flat.
-- Check the [latest measurements](#sentry-11-merged-with-main-on-2026-12-30) and the
-  [full table before them](#organizer-code-out-of-the-entry-on-2026-12-29)
-  before adding dependencies or global styles. Entry CSS has the least room.
+- Check the [latest measurements](#sentry-11-merged-with-main-at-30579f87-on-2026-12-30)
+  before adding dependencies or global styles. Client code in total has the
+  least room, about 2%.
   Import styles used only by lazy views from their component, then
   confirm in the build output that they left the entry stylesheet.
 - A route's `validateSearch`, `loader` and `beforeLoad` run in the entry.

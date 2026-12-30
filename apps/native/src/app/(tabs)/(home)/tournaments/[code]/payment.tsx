@@ -5,6 +5,7 @@ import { api } from "@paper-pairings/backend/convex/_generated/api";
 import {
   paymentReturnState,
   unconfirmedEntryPayment,
+  unpaidEntry,
   scheduleWarningText,
 } from "@paper-pairings/core";
 import { useConvexConnectionState, useQuery } from "convex/react";
@@ -26,13 +27,16 @@ import {
 } from "@/lib/checkout-browser";
 import { formatCents, repeatCancellationWarning } from "@/lib/format";
 import { palette } from "@/lib/palette";
+import { onDemandRegistration } from "@paper-pairings/shared/event-start";
+import { useClientClock } from "@/lib/client-clock";
 import { useEntryCheckout, useOfferExpired } from "@/lib/use-entry-checkout";
 
 const blocked = {
   full: "This tournament is full. Check the event for available places.",
   closed: "Registration is closed.",
+  over: "Registration is closed.",
+  early: "Registration isn’t open yet. Check the event for its day.",
   badge: "Check your convention badge before paying.",
-  included: "Your badge includes this event. Return to the event to register.",
   review: "Review your registration at the event before paying.",
   expired:
     "This payment offer has expired. Check your registration at the event.",
@@ -46,7 +50,9 @@ const messages = {
     "Waiting for payment confirmation. If you paid, wait here for the update.",
   required: "Payment isn’t confirmed. If you just paid, wait for the update.",
   confirmed: "Payment received. Your seat is confirmed.",
+  held: "Your seat is confirmed. Your card is on hold, and you’ll be charged when play starts.",
   unconfirmed: unconfirmedEntryPayment,
+  unpaid: unpaidEntry,
   refunded: "Your payment was refunded in full.",
   partially_refunded:
     "Your payment was partially refunded. Contact the organizer if you have questions about the amount.",
@@ -192,9 +198,14 @@ function Order({ code, subject }: { code: string; subject: string }) {
   );
   const order = event?.order;
   const state = paymentReturnState(order, event?.confirmed);
+  const now = useClientClock({ enabled: !!event?.onDemandDay });
+  const window = onDemandRegistration(
+    { lifecycle: "registration", onDemand: event?.onDemandDay },
+    now,
+  );
   const block = useOfferExpired(order?.offerExpiresAt)
     ? "expired"
-    : event?.retryBlocked;
+    : (event?.retryBlocked ?? (window === "open" ? undefined : window));
   const pending = state === "awaiting" || state === "required";
   const checkout = useEntryCheckout(
     code,
@@ -258,6 +269,12 @@ function Order({ code, subject }: { code: string; subject: string }) {
           {event.repeatDropFeesKept && (
             <Text style={styles.text}>{repeatCancellationWarning}</Text>
           )}
+          {/* The event may have changed since the player first paid. */}
+          <Text style={styles.text}>
+            {event.onDemandDay
+              ? "Your card is held now and charged when play starts. Cancel on the web before then and you won’t be charged."
+              : "Your card is charged when you pay."}
+          </Text>
           <Button
             label={`Retry payment · ${formatCents(order.totalCents)}`}
             busy={checkout.busy}
@@ -267,6 +284,7 @@ function Order({ code, subject }: { code: string; subject: string }) {
                 tournamentId: event.tournamentId,
                 expectedOrderId: order.orderId,
                 expectedRevision: event.admissionRevision,
+                expectedHoldDay: event.onDemandDay?.closesAt ?? null,
               })
             }
           />

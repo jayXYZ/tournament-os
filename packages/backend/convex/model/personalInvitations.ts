@@ -107,7 +107,6 @@ export async function invitationState(ctx: QueryCtx, reference: string) {
     entry?.admissionRevision,
     badgeGate,
     convention?.publicCode,
-    convention?.myBadgeCompsThisEvent,
   ];
   const [formRevision, revision] = await Promise.all([
     digestRevision(scope),

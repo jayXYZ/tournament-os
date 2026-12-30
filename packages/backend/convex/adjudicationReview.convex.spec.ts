@@ -57,6 +57,9 @@ for (const bestOf of [1, 3, 5] as const) {
         ).rejects.toThrow();
         const { revisions } = await matchState(t, matchId);
         expect(revisions).toHaveLength(1);
+        expect(
+          revisions[0].lines.map((line) => line.registrationId).sort(),
+        ).toEqual(players.map((player) => player.playerId).sort());
         for (const line of revisions[0].lines) {
           const won = kind !== "both" && line.registrationId !== registrationId;
           expect(line).toMatchObject({

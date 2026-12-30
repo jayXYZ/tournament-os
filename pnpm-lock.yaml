@@ -450,9 +450,15 @@ importers:
 
   packages/shared:
     devDependencies:
+      eslint:
+        specifier: ^9.39.4
+        version: 9.39.4(jiti@2.7.0)
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
+      typescript-eslint:
+        specifier: ^8.60.0
+        version: 8.60.0(eslint@9.39.4(jiti@2.7.0))(typescript@6.0.3)
       vite:
         specifier: 'catalog:'
         version: 8.4.4(@types/node@26.0.1)(esbuild@0.27.0)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.0)
@@ -493,6 +499,12 @@ importers:
       '@types/react-dom':
         specifier: 19.3.0
         version: 19.3.0(@types/react@19.3.4)
+      eslint:
+        specifier: ^9.39.4
+        version: 9.39.4(jiti@2.7.0)
+      eslint-plugin-react-hooks:
+        specifier: ^7.1.1
+        version: 7.1.1(eslint@9.39.4(jiti@2.7.0))
       fake-indexeddb:
         specifier: ^6.2.9
         version: 6.2.9
@@ -505,6 +517,9 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
+      typescript-eslint:
+        specifier: ^8.60.0
+        version: 8.60.0(eslint@9.39.4(jiti@2.7.0))(typescript@6.0.3)
       vite:
         specifier: 'catalog:'
         version: 8.4.4(@types/node@26.0.1)(esbuild@0.27.0)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.0)
@@ -8708,7 +8723,7 @@ snapshots:
 
   '@babel/generator@7.29.17':
     dependencies:
-      '@babel/parser': 7.29.18
+      '@babel/parser': 7.29.21
       '@babel/types': 7.29.20
       '@jridgewell/gen-mapping': 0.3.13
       '@jridgewell/trace-mapping': 0.3.31
@@ -9180,7 +9195,7 @@ snapshots:
       '@babel/code-frame': 7.29.7
       '@babel/generator': 7.29.17
       '@babel/helper-globals': 7.29.7
-      '@babel/parser': 7.29.18
+      '@babel/parser': 7.29.21
       '@babel/template': 7.29.17
       '@babel/types': 7.29.20
       debug: 4.4.3
@@ -11290,7 +11305,7 @@ snapshots:
   '@react-native/codegen@0.88.2(@babel/core@7.29.7)':
     dependencies:
       '@babel/core': 7.29.7
-      '@babel/parser': 7.29.18
+      '@babel/parser': 7.29.21
       flow-parser: 0.327.0
       invariant: 2.2.4
       nullthrows: 1.1.1
@@ -11722,7 +11737,7 @@ snapshots:
   '@shadcn/registry@0.3.1':
     dependencies:
       '@babel/core': 7.29.7
-      '@babel/parser': 7.29.18
+      '@babel/parser': 7.29.21
       '@babel/plugin-transform-typescript': 7.29.7(@babel/core@7.29.7)
       '@babel/preset-typescript': 7.29.7(@babel/core@7.29.7)
       '@dotenvx/dotenvx': 1.71.0
@@ -12048,7 +12063,7 @@ snapshots:
   '@tanstack/router-utils@1.163.0':
     dependencies:
       '@babel/generator': 7.29.17
-      '@babel/parser': 7.29.18
+      '@babel/parser': 7.29.21
       '@babel/types': 7.29.18
       ansis: 4.3.1
       babel-dead-code-elimination: 1.0.12
@@ -13852,7 +13867,7 @@ snapshots:
   eslint-plugin-react-hooks@7.1.1(eslint@9.39.4(jiti@2.7.0)):
     dependencies:
       '@babel/core': 7.29.7
-      '@babel/parser': 7.29.18
+      '@babel/parser': 7.29.21
       eslint: 9.39.4(jiti@2.7.0)
       hermes-parser: 0.25.1
       zod: 4.6.7

@@ -1,3 +1,4 @@
+import { onDemandRegistration } from "@paper-pairings/shared/event-start";
 import { normalizeCity as cityKey } from "@paper-pairings/shared/venue";
 import {
   paginationOptsValidator,
@@ -56,7 +57,7 @@ const eventFields = [
   "isTestEvent",
 ] as const;
 const tournamentRow = schema.tables.tournaments.validator
-  .pick(...eventFields, "format", "conventionId", "draftStarted")
+  .pick(...eventFields, "onDemand", "format", "conventionId", "draftStarted")
   .extend({ _id: v.id("tournaments"), registeredCount: v.number() });
 const conventionRow = schema.tables.conventions.validator
   .pick(...eventFields, "endDate")
@@ -215,7 +216,9 @@ export async function publicTournaments(
         (event) =>
           matchesTournament(event, args) &&
           (args.view === "upcoming" ||
-            (admissionOpen(event) && hasCapacityAvailable(event))),
+            (admissionOpen(event) &&
+              hasCapacityAvailable(event) &&
+              onDemandRegistration(event, args.now) === "open")),
       )
       .map(async (event) => {
         // A public child stays discoverable on its own without disclosing

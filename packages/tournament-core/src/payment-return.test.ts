@@ -7,6 +7,10 @@ test("no entry verdict before both server reads settle", () => {
   expect(paymentReturnState(null, true)).toBe("missing");
   expect(paymentReturnState({ status: "paid" }, false)).toBe("unconfirmed");
   expect(paymentReturnState({ status: "paid" }, true)).toBe("confirmed");
+  expect(paymentReturnState({ status: "authorized" }, false)).toBe("loading");
+  expect(paymentReturnState({ status: "authorized" }, true)).toBe("held");
+  expect(paymentReturnState({ status: "failed" }, true)).toBe("unpaid");
+  expect(paymentReturnState({ status: "failed" }, false)).toBe("incomplete");
 });
 
 test.each([
@@ -14,7 +18,6 @@ test.each([
   ["requires_payment", "required"],
   ["expired", "incomplete"],
   ["canceled", "incomplete"],
-  ["failed", "incomplete"],
   ["refunded", "refunded"],
   ["partially_refunded", "partially_refunded"],
   ["disputed", "disputed"],

@@ -20,7 +20,10 @@ import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { FormEvent } from 'react'
 import type { TournamentBasicsValue } from '@/components/tournaments'
 import { initialVenue } from '@/components/tournaments/venue-fields'
-import { TournamentBasicsFields } from '@/components/tournaments'
+import {
+  KeepRunningDescription,
+  TournamentBasicsFields,
+} from '@/components/tournaments'
 import { TournamentPhaseEditor } from '@/components/tournaments/tournament-phase-editor'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -33,7 +36,12 @@ import {
   FieldLabel,
 } from '@/components/ui/field'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { editedTimestamp, venueInput } from '@/lib/venue-time'
+import {
+  editedTimestamp,
+  venueDay,
+  venueDayTimestamp,
+  venueInput,
+} from '@/lib/venue-time'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 // With a `conventionId`, the dialog creates the tournament as a child of
@@ -53,6 +61,8 @@ export function CreateTournamentDialog({
     startDateTime: convention
       ? venueInput(convention.startDate, convention.timeZone)
       : '',
+    onDemand: false,
+    day: convention ? venueDay(convention.startDate, convention.timeZone) : '',
   }
   const { selectedOrganizationId } = useOrganization()
   const createTournament = useMutation(
@@ -78,15 +88,18 @@ export function CreateTournamentDialog({
   // A live convention reschedule should refresh an untouched start without
   // closing the dialog or replacing an organizer's override.
   function changeBasics(next: TournamentBasicsValue) {
-    const { startDateTime, venue, timeZone, ...fields } = next
+    const { startDateTime, day, venue, timeZone, ...fields } = next
     // Record edits as they happen. A later parent update can happen to
     // match the draft without making the child inherit again.
     const changedStart = startDateTime !== basics.startDateTime
+    const changedDay = day !== basics.day
     setDraft({
       ...draft,
       ...fields,
       ...(changedStart && { startDateTime }),
+      ...(changedDay && { day }),
       ...((changedStart ||
+        changedDay ||
         venue !== basics.venue ||
         timeZone !== basics.timeZone) && {
         venue,
@@ -103,6 +116,7 @@ export function CreateTournamentDialog({
   const [enforce, setEnforce] = useState(true)
   const [decklistRequired, setDecklistRequired] = useState(false)
   const [isTestEvent, setIsTestEvent] = useState(false)
+  const [repeats, setRepeats] = useState(true)
   const [phases, setPhases] = useState<Array<TournamentCreationPhaseForm>>([
     createDefaultTournamentCreationPhase('phase-1'),
   ])
@@ -117,6 +131,7 @@ export function CreateTournamentDialog({
     setDecklistRequired(false)
     setEnforce(true)
     setIsTestEvent(false)
+    setRepeats(true)
     setPhases([createDefaultTournamentCreationPhase('phase-1')])
   }
 
@@ -129,15 +144,20 @@ export function CreateTournamentDialog({
     const failureMessage = registrationOnly
       ? 'Could not create registration event.'
       : 'Could not create tournament.'
+    const onDemand = basics.onDemand && !registrationOnly
     await run(async () => {
       const details = {
         name: basics.name,
-        startDate: editedTimestamp(
-          basics.startDateTime,
-          basics.timeZone,
-          draft.startDateTime === undefined ? convention?.startDate : undefined,
-          convention?.timeZone,
-        ),
+        startDate: onDemand
+          ? venueDayTimestamp(basics.day, basics.timeZone)
+          : editedTimestamp(
+              basics.startDateTime,
+              basics.timeZone,
+              draft.startDateTime === undefined
+                ? convention?.startDate
+                : undefined,
+              convention?.timeZone,
+            ),
         timeZone: basics.timeZone,
         venue: basics.venue,
         playerCapacity: Number.parseInt(basics.playerCapacity, 10),
@@ -150,6 +170,7 @@ export function CreateTournamentDialog({
       } else {
         const shared = {
           ...details,
+          ...(onDemand && { onDemand, repeats }),
           format,
           decklistRequired,
           enforceDecklistLegality: decklistRequired ? enforce : true,
@@ -260,6 +281,7 @@ export function CreateTournamentDialog({
             organizationId={
               convention?.organizationId ?? selectedOrganizationId
             }
+            allowOnDemand={!registrationOnly}
             current={current}
             disabled={disabled}
             idPrefix="tournament"
@@ -269,6 +291,22 @@ export function CreateTournamentDialog({
             value={basics}
             onChange={changeBasics}
           />
+          {!registrationOnly && basics.onDemand && (
+            <Field orientation="horizontal" data-disabled={disabled}>
+              <Checkbox
+                id="tournament-keep-running"
+                checked={repeats}
+                onCheckedChange={(checked) => setRepeats(checked === true)}
+                disabled={disabled}
+              />
+              <FieldContent>
+                <FieldLabel htmlFor="tournament-keep-running">
+                  Keep running
+                </FieldLabel>
+                <KeepRunningDescription />
+              </FieldContent>
+            </Field>
+          )}
 
           {!registrationOnly && (
             <>

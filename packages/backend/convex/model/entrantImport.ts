@@ -18,6 +18,7 @@ import {
   seatLatePlayer,
 } from "./lateEntry";
 import { recipient } from "./invitationMail";
+import { requireOnDemandOpen } from "./onDemand";
 import { publicPlayerName } from "./publicResults";
 import {
   registrationKnownNames,
@@ -312,6 +313,7 @@ export async function confirmImport(
   access: TournamentAccess,
   args: { csv: string; token: string; reason?: string },
 ) {
+  requireOnDemandOpen(access.tournament);
   const { preview, admissions, window } = await reviewImport(
     ctx,
     access,

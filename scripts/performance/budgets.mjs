@@ -110,8 +110,8 @@ export function checkWeb(dir) {
   check(
     "entry CSS",
     new Set([...entry].filter((file) => file.endsWith(".css"))),
-    195000,
-    32000,
+    183000,
+    30500,
     3,
   );
   check("entry other assets", entry.difference(code(entry)), 170000);

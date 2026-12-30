@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdir } from 'node:fs/promises'
 import { chromium, webkit } from '@playwright/test'
-import { originalViewport, resize, serve } from './harness.mjs'
+import { launch, originalViewport, resize, serve } from './harness.mjs'
 import { checkMotion } from './motion.mjs'
 
 const motion = process.argv.includes('--motion')
@@ -15,6 +15,7 @@ const cases = {
   '/invitation': 'Reopen the link',
   '/users/PLAYER': 'Casey Player',
   '/join/LOCAL': 'Code not found',
+  '/series/LOCAL': 'Open now',
   '/sign-in': 'Sign in',
   '/sign-up': 'Sign up',
   '/dev/theme': 'Generate pairings',
@@ -40,6 +41,7 @@ const cases = {
   '/admin/conventions/LOCAL/registrations?badges': 'pending review',
   '/admin/tournaments/LOCAL': 'QR code',
   '/admin/tournaments/LOCAL/settings': 'Phase settings',
+  '/admin/tournaments/LOCAL/settings?series': 'Keep running',
   '/admin/tournaments/LOCAL/log': 'No activity yet',
   '/admin/tournaments/LOCAL/registrations': 'Casey Player',
   '/admin/tournaments/LOCAL/pairings': 'Avery Player',
@@ -571,7 +573,7 @@ async function exerciseCreation(page) {
 }
 
 async function run(engine) {
-  const browser = await engine.launch()
+  const browser = await launch(engine)
   const errors = []
   const fail = (message) => {
     errors.push(message)

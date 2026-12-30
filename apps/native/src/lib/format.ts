@@ -1,3 +1,5 @@
+import { onDemandStartLabel, type OnDemandDay } from "@paper-pairings/shared";
+
 // Native twins of the web's formatters, so an event reads the same on both
 // clients: formatCents mirrors apps/web/src/lib/money.ts and
 // formatEventDate the web's formatTournamentDateLong
@@ -12,6 +14,18 @@ export function formatCents(cents: number) {
     style: "currency",
     currency: "USD",
   });
+}
+
+// When an event starts: its time, or the day of one waiting to fill.
+export function formatEventStart(event: {
+  startDate: number;
+  timeZone: string;
+  onDemand?: OnDemandDay;
+}) {
+  return (
+    onDemandStartLabel(event, "long") ??
+    formatEventDate(event.startDate, event.timeZone)
+  );
 }
 
 export function formatEventDate(timestamp: number, timeZone: string) {

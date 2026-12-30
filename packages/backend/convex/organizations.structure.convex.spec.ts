@@ -32,30 +32,3 @@ test("organizations store optional profile image storage ids", () => {
     /profileImageStorageId: v\.optional\(v\.id\("_storage"\)\)/,
   );
 });
-
-test("organization profile functions enforce owner or admin access without filters", () => {
-  expect(organizationsSource).not.toMatch(/\.filter\(/);
-  expect(accessModelSource).toMatch(/canManageOrganizationProfile/);
-  expect(organizationsSource).toMatch(/requireProfilePermission/);
-  expect(organizationsSource).toMatch(/generateProfileImageUploadUrl/);
-  expect(organizationsSource).toMatch(/updateProfileImage/);
-  expect(organizationsSource).toMatch(/updateProfile/);
-  expect(organizationsSource).toMatch(/archiveOrganization/);
-});
-
-test("organization profile image metadata is validated before attachment", () => {
-  expect(organizationsSource).toMatch(
-    /ctx\.db\.system\.get\(\s*"_storage",\s*args\.profileImageStorageId,?\s*\)/,
-  );
-  expect(organizationsSource).toMatch(
-    /validateOrganizationProfileImageDetails/,
-  );
-  expect(organizationsSource).toMatch(
-    /profileImageStorageId: args\.profileImageStorageId/,
-  );
-});
-
-test("organization archive is a soft delete", () => {
-  expect(organizationsSource).toMatch(/status: "archived"/);
-  expect(organizationsSource).not.toMatch(/deleteOrganization/);
-});

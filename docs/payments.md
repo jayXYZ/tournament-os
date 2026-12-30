@@ -13,7 +13,8 @@ otherwise. The invariants are pinned by
 `packages/backend/convex/payments.structure.convex.spec.ts`; the behavioral
 suites are `paymentsConnect` / `entryFeeSettings` / `paymentsCheckout` /
 `paymentsRefunds` / `paymentsPayouts` / `paymentsSweeps` /
-`conventionPayments` `.convex.spec.ts`.
+`paymentsWebhookRoute` / `stripeSignatures` / `conventionPayments`
+`.convex.spec.ts`.
 
 ## Delivery and verification status
 
@@ -83,7 +84,7 @@ the purchase.
 
 - While either query loads, the page waits. An `awaiting_payment` order
   still needs confirmation. A `paid` order with a confirmed entry shows
-  registration success.
+  registration success. An `authorized` order says the card is on hold.
 - An order can show `requires_payment` before payment or while a completed
   Checkout awaits confirmation. Players who just paid should wait for the
   page to update and contact the organizer if unsure. Players who haven't
@@ -311,6 +312,48 @@ transfer records before loading this schema. Both tables now require the
 organization ID copied from the order or payout. The queue rechecks the
 owning event and related records before returning references.
 
+## Card holds for on-demand events
+
+A paid [On-demand Event](../CONTEXT.md#containers) authorizes the card at
+signup and captures it when play starts. `payments/holds.ts` owns the whole
+life of a hold. Conventions and events with a start time charge at Checkout.
+
+- **Taking one.** Each checkout attempt reads whether the event is waiting. If
+  so, the order stores `hold: "requested"` and its Checkout Session uses manual
+  capture. Changing the event's day, or switching it to or from on demand,
+  expires the sessions already open, and each session's `holdDay` metadata ties it
+  to its day. The
+  completion webhook reads the PaymentIntent. If the card is authorized, the
+  order becomes `authorized` and `hold: "held"`, and the player takes the
+  seat. A hold that can't take a seat, or that completes once the event no
+  longer waits on that day, is released, never refunded. The order closes as
+  `failed`, or goes back to `requires_payment` for an approved player. A cancelled
+  PaymentIntent is remembered, so a completion delivered after it takes no seat.
+- **Settling one.** Each hold is settled from current state: captured when
+  the event has started, released when the order no longer stands, and left
+  alone while the event waits. A failed Stripe call retries after a minute,
+  doubling to six hours, until Stripe reports the card captured or released.
+  Then the order reads `hold: "settled"`. A refused capture is retried too,
+  because Stripe cancels the PaymentIntent once the hold runs out.
+- **Charging.** Capture makes the order `paid`. If the event was cancelled or
+  the seat lost while the capture was on its way, the charge is refunded in
+  full with no fee deducted from the organizer.
+- **A hold that lapses.** Banks usually keep a hold for seven days, and
+  registration opens only on the event's day, so this should be rare. Before
+  play the order reads `expired` and the seat is freed. After the start the
+  order reads `failed` and the player keeps the seat, even if the start has
+  since been undone. The roster shows
+  **Failed**, and the organizer collects the entry or removes the player.
+- **A dispute that beats the capture's answer** is matched by PaymentIntent. It
+  settles the hold, and the order reads `disputed`.
+- **Other rules.** The event's day can't change while a card is on hold.
+  Payout and deletion wait until every hold settles.
+
+The specs use a mocked Stripe gateway (`paymentsHolds.convex.spec.ts`). Before
+release, confirm in a Stripe sandbox that a manual-capture session completes,
+that capture and release both work with the restricted key, and that
+`payment_intent.canceled` arrives when a hold lapses.
+
 ## Architecture
 
 - **Connected accounts** — each organization onboards a Stripe **Accounts v2**
@@ -359,7 +402,8 @@ owning event and related records before returning references.
   re-checks capacity at payment time and auto-refunds in full when the seat
   is gone. Approval-mode paid events charge **after** approval.
   With an [automatic waitlist](invitation-email.md#automatic-waitlist),
-  each open order counts against further offers for up to 24 hours.
+  each open order counts against further offers for up to 24 hours, or
+  until an on-demand event's day ends.
   It remains outside the confirmed-seat count. Unpaid session expiry
   or failure closes even a post-approval offer on these events. Retries
   do not extend the deadline. The webhook checks both the deadline and
@@ -383,7 +427,7 @@ owning event and related records before returning references.
   the server’s current refund outcome to display before the next attempt.
   The webhook records the purchase on the confirmed seat (`seatOrderId`).
   Player cancellation settles only that purchase. Reusing a registration
-  for a new purchase, free pass or comp leaves previous charges alone.
+  for a new purchase or free pass leaves previous charges alone.
   Reset pre-production fixtures with existing paid seats before testing
   this version so the webhook can record the purchase when it seats each player.
 - **Payout** — completion schedules a sweep: one transfer per paid order
@@ -485,6 +529,8 @@ owning event and related records before returning references.
     the processed-event table plus status guards. Handled events:
     `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
     `checkout.session.async_payment_failed`, `checkout.session.expired`,
+    `payment_intent.canceled` (a [card hold](#card-holds-for-on-demand-events)
+    that lapsed; charges without manual capture are ignored),
     `refund.created`, `refund.updated`, `refund.failed` (executor
     reconciliation; the endpoint must subscribe to all three, because a
     refund that succeeds on creation gets only `refund.created`), and
@@ -629,7 +675,8 @@ One-time Stripe dashboard steps (human-only):
      (v2 account create/retrieve and v2 account links)
    - Connect → **Login Links: Write**, **Transfers: Write**
    - Checkout → **Checkout Sessions: Write**
-   - Core → **PaymentIntents: Read**, **Charges and Refunds: Write**
+   - Core → **PaymentIntents: Write** (capturing and
+     releasing card holds), **Charges and Refunds: Write**
      Give it an [access policy](https://docs.stripe.com/keys#access-policies)
      if the deployment's egress is predictable.
 3. Register the snapshot webhook endpoint

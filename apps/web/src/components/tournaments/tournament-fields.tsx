@@ -7,8 +7,10 @@ import type {
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
 
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Field,
+  FieldContent,
   FieldDescription,
   FieldGroup,
   FieldLabel,
@@ -28,19 +30,38 @@ export type TournamentBasicsValue = VenueValue & {
   name: string
   playerCapacity: string
   startDateTime: string
+  // No start time: play begins when confirmed players fill the capacity.
+  onDemand: boolean
+  // On demand only: the date players register and play, YYYY-MM-DD.
+  day: string
+}
+
+export function KeepRunningDescription() {
+  return (
+    <FieldDescription>
+      When a session fills or starts, open another with the same settings, so
+      the next player is first in line. Every session keeps the same starting
+      table setting. It stops when the day ends, when you turn this off, when
+      you cancel or delete the only open session, or when the newest one gets a
+      set start.
+    </FieldDescription>
+  )
 }
 
 export function TournamentBasicsFields({
   organizationId,
+  allowOnDemand,
   current,
   competition,
   className,
   disabled,
+  startDisabled,
   idPrefix,
   onChange,
   value,
 }: {
   organizationId: Id<'organizations'> | null | undefined
+  allowOnDemand: boolean
   competition?: {
     format: CompetitiveFormat
     disabled?: boolean
@@ -49,10 +70,13 @@ export function TournamentBasicsFields({
   current?: Doc<'venues'>['address']
   className?: string
   disabled: boolean
+  // The start already happened, so only it is fixed.
+  startDisabled?: boolean
   idPrefix: string
   onChange: (value: TournamentBasicsValue) => void
   value: TournamentBasicsValue
 }) {
+  const onDemand = allowOnDemand && value.onDemand
   return (
     <FieldGroup
       className={cn('grid grid-cols-1 gap-4 sm:grid-cols-2', className)}
@@ -69,7 +93,9 @@ export function TournamentBasicsFields({
         />
       </Field>
       <Field data-disabled={disabled || undefined}>
-        <FieldLabel htmlFor={`${idPrefix}-capacity`}>Capacity</FieldLabel>
+        <FieldLabel htmlFor={`${idPrefix}-capacity`}>
+          {onDemand ? 'Players needed to start' : 'Capacity'}
+        </FieldLabel>
         <Input
           id={`${idPrefix}-capacity`}
           value={value.playerCapacity}
@@ -83,24 +109,44 @@ export function TournamentBasicsFields({
           required
         />
       </Field>
-      <Field
-        className={cn(!competition && 'col-span-full')}
-        data-disabled={disabled || undefined}
-      >
-        <FieldLabel htmlFor={`${idPrefix}-start`}>
-          Start date and time
-        </FieldLabel>
-        <Input
-          id={`${idPrefix}-start`}
-          value={value.startDateTime}
-          onChange={(event) =>
-            onChange({ ...value, startDateTime: event.target.value })
-          }
-          type="datetime-local"
-          disabled={disabled}
-          required
-        />
-      </Field>
+      {onDemand ? (
+        <Field
+          className={cn(!competition && 'col-span-full')}
+          data-disabled={disabled || undefined}
+        >
+          <FieldLabel htmlFor={`${idPrefix}-day`}>Day</FieldLabel>
+          <Input
+            id={`${idPrefix}-day`}
+            value={value.day}
+            onChange={(event) =>
+              onChange({ ...value, day: event.target.value })
+            }
+            type="date"
+            max="9999-12-31"
+            disabled={disabled}
+            required
+          />
+        </Field>
+      ) : (
+        <Field
+          className={cn(!competition && 'col-span-full')}
+          data-disabled={disabled || startDisabled || undefined}
+        >
+          <FieldLabel htmlFor={`${idPrefix}-start`}>
+            Start date and time
+          </FieldLabel>
+          <Input
+            id={`${idPrefix}-start`}
+            value={value.startDateTime}
+            onChange={(event) =>
+              onChange({ ...value, startDateTime: event.target.value })
+            }
+            type="datetime-local"
+            disabled={disabled || startDisabled}
+            required
+          />
+        </Field>
+      )}
       {competition && (
         <Field data-disabled={disabled || competition.disabled}>
           <FieldLabel htmlFor={idPrefix + '-format'}>Format</FieldLabel>
@@ -141,6 +187,36 @@ export function TournamentBasicsFields({
         idPrefix={idPrefix}
         onChange={(next) => onChange({ ...value, ...next })}
       />
+      {allowOnDemand && (
+        <Field
+          orientation="horizontal"
+          data-disabled={disabled || undefined}
+          className="col-span-full"
+        >
+          <Checkbox
+            id={`${idPrefix}-on-demand`}
+            checked={value.onDemand}
+            onCheckedChange={(checked) =>
+              onChange({
+                ...value,
+                onDemand: checked === true,
+                day: value.day || value.startDateTime.slice(0, 10),
+              })
+            }
+            disabled={disabled}
+          />
+          <FieldContent>
+            <FieldLabel htmlFor={`${idPrefix}-on-demand`}>On demand</FieldLabel>
+            <FieldDescription>
+              No start time. Players register on the day only. Once enough are
+              confirmed, registration closes and round one is paired
+              automatically, or the pods are seated in a draft event. A player
+              meeting or unfinished check-in holds the start for you. An event
+              that hasn’t filled by the end of the day is cancelled.
+            </FieldDescription>
+          </FieldContent>
+        </Field>
+      )}
     </FieldGroup>
   )
 }
