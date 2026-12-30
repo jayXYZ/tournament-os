@@ -176,6 +176,7 @@ function CreateTournamentForm({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (disabled) return
     await run(async () => {
       const shared = {
         name: basics.name,
@@ -184,6 +185,7 @@ function CreateTournamentForm({
           basics.timeZone,
           draft.startDateTime === undefined ? convention?.startDate : undefined,
         ),
+        timeZone: basics.timeZone,
         venue: basics.venue,
         playerCapacity: Number.parseInt(basics.playerCapacity, 10),
         format,
@@ -197,7 +199,6 @@ function CreateTournamentForm({
         await createTournament({
           organizationId,
           isTestEvent,
-          timeZone: basics.timeZone,
           ...shared,
         })
       }
@@ -340,7 +341,9 @@ function CreateTournamentForm({
       <div className="sticky bottom-0 z-10 flex items-center justify-end gap-2 border-t bg-background py-3">
         {created && !busy ? (
           <Button asChild variant="brand">
-            <Link {...list}>View events</Link>
+            <Link {...list} ref={focusOnMount}>
+              View events
+            </Link>
           </Button>
         ) : (
           <>
@@ -362,6 +365,11 @@ function CreateTournamentForm({
       </div>
     </form>
   )
+}
+
+// The Create button this replaces had focus.
+function focusOnMount(link: HTMLAnchorElement | null) {
+  link?.focus()
 }
 
 function FormSection({

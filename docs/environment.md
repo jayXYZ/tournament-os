@@ -33,7 +33,8 @@ Only a loopback development server can use its own address when unset.
 
 Tournaments and conventions require an IANA `timeZone`. Reset and reseed
 pre-production databases containing either kind of event without that
-field before applying this schema. No migration is provided.
+field before applying this schema. Also reset any with a convention event in
+a different zone from its convention. No migration is provided.
 
 In event creation or settings, choose a saved venue or **Add a new venue**.
 Saving the event adds the new address and zone to the organization's list.

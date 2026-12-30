@@ -20,8 +20,9 @@ import {
   requireTournament,
 } from "../model/tournaments";
 import { publicTournamentPage } from "../model/discovery";
+import { userError } from "../model/errors";
 import { enforceRateLimit } from "../rateLimits";
-import { childTournamentCreationArgs } from "../validators";
+import { tournamentCreationArgs } from "../validators";
 import { managedTournament, project } from "../model/views";
 
 const childEvent = managedTournament.extend({ registeredCount: v.number() });
@@ -210,7 +211,7 @@ export const detachTournament = mutation({
 export const createTournamentForConvention = mutation({
   args: {
     conventionId: v.id("conventions"),
-    ...childTournamentCreationArgs,
+    ...tournamentCreationArgs,
     startDate: v.optional(v.number()),
   },
   returns: v.id("tournaments"),
@@ -220,6 +221,12 @@ export const createTournamentForConvention = mutation({
       ctx,
       args.conventionId,
     );
+    // The zone the organizer entered the start in. A stale one would save a
+    // different local time than they reviewed.
+    if (args.timeZone !== undefined && args.timeZone !== convention.timeZone)
+      throw userError(
+        `Convention events use the convention's time zone, ${convention.timeZone}. Check the start time and try again.`,
+      );
     const { tournamentId } = await createTournamentModel(ctx, {
       organizationId: convention.organizationId,
       name: args.name,

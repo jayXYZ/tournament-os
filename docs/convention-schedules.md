@@ -22,8 +22,9 @@ have started can't be detached, so the zone is then permanent.
   Omitting it copies the convention's instant. The web form submits the
   reviewed instant. Updates to the parent refresh the start and venue
   defaults while you edit. Once you override the start or venue, the form
-  keeps yours even if the convention's changes. The API has no `timeZone`
-  argument for a child. Saved children keep their schedules.
+  keeps yours even if the convention's changes. An API `timeZone` for a child
+  must match the convention's. Send it with a start so the request is refused
+  if the convention has moved. Saved children keep their schedules.
 - Check badge admission windows against the child's actual start. A child
   may fall outside the convention dates. The convention end does not give
   the tournament an end time.
@@ -84,9 +85,9 @@ uses the existing seat and sends no new registration answers. A paid
 handoff still opens Checkout on the web.
 
 - **Same start** means another entry at this convention has the same
-  scheduled instant, even if the venues show different local times. The
-  check compares milliseconds. Two starts in the same displayed minute
-  can differ if one was set through the API with extra seconds. Open
+  scheduled instant. The check compares milliseconds. Two starts in the
+  same displayed minute can differ if one was set through the API with
+  extra seconds. Open
   applications, waitlists and pending payments count while registration
   is open. They do not guarantee seats.
 - **Both underway** means you have active confirmed seats in two live

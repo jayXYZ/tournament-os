@@ -79,7 +79,17 @@ function SettingsForm({
     timeZone: tournament.timeZone,
     venue: tournament.venueId ?? null,
   }
-  const basics = { ...saved, ...draft }
+  // Someone may attach the event to a convention while this form holds a new
+  // zone. The venue came with that zone, so both go back.
+  const dropped =
+    tournament.conventionId !== undefined &&
+    draft.timeZone !== undefined &&
+    draft.timeZone !== tournament.timeZone
+  const basics = {
+    ...saved,
+    ...draft,
+    ...(dropped && { venue: saved.venue, timeZone: saved.timeZone }),
+  }
   function editBasics(next: TournamentBasicsValue) {
     setDraft({
       ...(next.venue !== saved.venue && {
@@ -143,7 +153,7 @@ function SettingsForm({
         // A live change can move the saved zone even when the draft venue
         // originally shared it. Resolve the start the organizer actually sees.
         ...(draft.timeZone !== undefined && {
-          venue: draft.venue,
+          venue: dropped ? undefined : draft.venue,
           timeZone: basics.timeZone,
           startDate: editedTimestamp(
             basics.startDateTime,
@@ -251,6 +261,13 @@ function SettingsForm({
               value={basics}
               onChange={editBasics}
             />
+            {dropped && (
+              <FieldDescription role="status">
+                This event joined a convention, so your venue and time zone
+                changes were removed. Check that the start and any deadlines are
+                right in {tournament.timeZone}.
+              </FieldDescription>
+            )}
             {!registrationOnly && (
               <>
                 {basics.timeZone !== tournament.timeZone && (

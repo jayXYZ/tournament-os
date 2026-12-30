@@ -154,6 +154,14 @@ test("a convention and its events always share one time zone", async () => {
     }),
   ).rejects.toThrow(refused);
 
+  // A start entered before the convention moved is refused, not reinterpreted.
+  await expect(
+    owner.mutation(events.createTournamentForConvention, {
+      ...child,
+      timeZone: "Asia/Tokyo",
+    }),
+  ).rejects.toThrow("Check the start time");
+
   // Attaching never changes the event's own schedule, so it must match.
   const offered = await owner.query(events.listAttachableTournaments, {
     conventionId,
@@ -185,9 +193,10 @@ test("a convention and its events always share one time zone", async () => {
 
   // The convention can't move either until its events are gone.
   const moved = { conventionId, venue: away.venue };
-  await expect(
-    owner.mutation(conventions.updateConventionSetup, moved),
-  ).rejects.toThrow("fixed while it has events");
+  for (const change of [moved, { conventionId, timeZone: "Asia/Tokyo" }])
+    await expect(
+      owner.mutation(conventions.updateConventionSetup, change),
+    ).rejects.toThrow("fixed while it has events");
   await owner.mutation(conventions.updateConventionSetup, {
     conventionId,
     venue: home.venue,

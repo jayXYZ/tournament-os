@@ -42,10 +42,10 @@ export function ConventionSettingsCard({
     ? 'which is fixed while the convention has events'
     : undefined
   const [draftPlace, setPlace] = useState(() => initialVenue(convention))
-  // Someone may add the first event while this form holds a new zone.
-  const place = zoneLock
-    ? { ...draftPlace, timeZone: convention.timeZone }
-    : draftPlace
+  // Someone may add the first event while this form holds a new zone. The
+  // venue came with that zone, so both go back.
+  const dropped = !!zoneLock && draftPlace.timeZone !== convention.timeZone
+  const place = dropped ? initialVenue(convention) : draftPlace
   const [name, setName] = useState(convention.name)
   const [startDateTime, setStartDateTime] = useState(
     venueInput(convention.startDate, convention.timeZone),
@@ -124,6 +124,13 @@ export function ConventionSettingsCard({
                 idPrefix="convention-settings"
               />
             </div>
+            {dropped && (
+              <p role="status">
+                This convention now has events, so your venue and time zone
+                changes were removed. Check that the start and end are right in{' '}
+                {convention.timeZone}.
+              </p>
+            )}
             {place.timeZone !== convention.timeZone && (
               <p role="status">
                 Start and end stay at the times shown in the new zone. Explicit

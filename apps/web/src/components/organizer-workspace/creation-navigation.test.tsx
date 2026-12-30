@@ -11,7 +11,10 @@ import {
 import { getFunctionName } from 'convex/server'
 import { AdminBreadcrumb } from './admin-breadcrumb'
 import { AdminHeader } from './admin-sidebar'
-import { CreateTournamentView } from './create-tournament-view'
+import {
+  CreateConventionEventView,
+  CreateTournamentView,
+} from './create-tournament-view'
 import { OrganizationProvider, useOrganization } from './organization-context'
 import type { FunctionReference } from 'convex/server'
 import type { ReactNode } from 'react'
@@ -32,7 +35,14 @@ vi.mock('convex/react', () => ({
     ({
       'organizations:listMine': organizations,
       'conventions/lifecycle:getManagedConvention': {
-        convention: { name: 'Summer Con' },
+        convention: {
+          _id: 'con',
+          publicCode: 'SUMCON',
+          organizationId: 'one',
+          name: 'Summer Con',
+          startDate: Date.UTC(2027, 4, 10, 14),
+          timeZone: 'America/New_York',
+        },
       },
     })[getFunctionName(ref)],
   useMutation: () => create,
@@ -42,6 +52,9 @@ vi.mock('@/lib/use-app-auth', () => ({
   useAppAuth: () => ({ user: null, signOut }),
 }))
 vi.mock('@/components/mode-toggle', () => ({ ModeToggle: () => null }))
+vi.mock('./convention-manager/convention-manager-context', () => ({
+  useManagedConvention: () => ({ conventionId: 'con', publicCode: 'SUMCON' }),
+}))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 let root: ReturnType<typeof createRoot>
@@ -185,7 +198,25 @@ test('switching organization asks before discarding a draft, and waits for a sub
   expect(confirm).toHaveBeenCalledTimes(2)
 })
 
-test('signing out asks once before discarding a draft', async () => {
+async function clickSignOut() {
+  const menu = Array.from(container.querySelectorAll('button')).find((node) =>
+    node.textContent.includes('Open user menu'),
+  )!
+  await act(() =>
+    menu.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+    ),
+  )
+  const item = Array.from(
+    document.querySelectorAll<HTMLElement>('[role=menuitem]'),
+  ).find((node) => node.textContent === 'Sign out')!
+  await act(() => item.click())
+}
+
+test.each([
+  ['standalone', CreateTournamentView],
+  ['convention', CreateConventionEventView],
+])('signing out asks once before discarding a %s draft', async (kind, View) => {
   const confirm = vi.fn(() => false)
   vi.stubGlobal('confirm', confirm)
   await show(
@@ -193,36 +224,31 @@ test('signing out asks once before discarding a draft', async () => {
     <OrganizationProvider>
       <SidebarProvider>
         <AdminHeader />
-        <CreateTournamentView />
+        <Switch />
+        <View />
       </SidebarProvider>
     </OrganizationProvider>,
   )
-  const leave = async () => {
-    const menu = Array.from(container.querySelectorAll('button')).find((node) =>
-      node.textContent.includes('Open user menu'),
-    )!
-    await act(() =>
-      menu.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
-      ),
-    )
-    const item = Array.from(
-      document.querySelectorAll<HTMLElement>('[role=menuitem]'),
-    ).find((node) => node.textContent === 'Sign out')!
-    await act(() => item.click())
-  }
   change('name', 'Modern')
-  await leave()
+  await clickSignOut()
   expect(confirm).toHaveBeenCalledOnce()
   expect(signOut).not.toHaveBeenCalled()
   expect(field('name').value).toBe('Modern')
 
+  if (kind === 'convention') {
+    // The convention fixes the organization, so switching discards nothing.
+    act(() => container.querySelector<HTMLButtonElement>('#switch')!.click())
+    expect(container.querySelector('#switch')!.textContent).toBe('two')
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(field('name').value).toBe('Modern')
+  }
+
   confirm.mockReturnValue(true)
-  await leave()
+  await clickSignOut()
   expect(signOut).toHaveBeenCalledOnce()
   // The draft is gone, so the redirect that follows has nothing to ask about.
   expect(field('name').value).toBe('')
-  await leave()
+  await clickSignOut()
   expect(signOut).toHaveBeenCalledTimes(2)
   expect(confirm).toHaveBeenCalledTimes(2)
 })

@@ -145,19 +145,47 @@ test('editing the venue zone keeps the wall time and saves the corresponding ins
   })
 })
 
-test('a convention event cannot change zone in settings', () => {
+test('joining a convention drops an unsaved zone and keeps the other edits', async () => {
+  const changeZone = () =>
+    container.querySelector<HTMLButtonElement>(
+      '[aria-label="Change time zone"]',
+    )
+  act(() => root.render(<TournamentSettingsCard tournament={tournament} />))
+  act(() => changeZone()!.click())
+  const zone = container.querySelector<HTMLSelectElement>('#settings-zone')!
+  act(() => {
+    zone.value = 'Asia/Tokyo'
+    zone.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  act(() =>
+    container
+      .querySelector<HTMLButtonElement>('#settings-registration-approval')!
+      .click(),
+  )
+  const conventionId = 'con' as Doc<'conventions'>['_id']
   act(() =>
     root.render(
-      <TournamentSettingsCard
-        tournament={{
-          ...tournament,
-          conventionId: 'con' as Doc<'conventions'>['_id'],
-        }}
-      />,
+      <TournamentSettingsCard tournament={{ ...tournament, conventionId }} />,
     ),
   )
-  expect(container.textContent).toContain(', the convention’s time zone.')
-  expect(container.querySelector('[aria-label="Change time zone"]')).toBeNull()
+  expect(changeZone()).toBeNull()
+  expect(container.textContent).toContain(
+    `Times are in ${tournament.timeZone}, the convention’s time zone.`,
+  )
+  expect(container.textContent).toContain(
+    'venue and time zone changes were removed',
+  )
+  await act(() => {
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  expect(mutate.mock.calls[0][0]).toMatchObject({
+    venue: undefined,
+    timeZone: tournament.timeZone,
+    startDate: tournament.startDate,
+    registrationRequiresApproval: true,
+  })
 })
 
 test('an unrelated save preserves a live venue correction by another organizer', async () => {

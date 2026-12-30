@@ -203,16 +203,30 @@ test('a convention with events keeps its time zone', async () => {
     zone.value = 'Asia/Tokyo'
     zone.dispatchEvent(new Event('change', { bubbles: true }))
   })
+  const venue = container.querySelector<HTMLSelectElement>(
+    '#convention-settings-venue',
+  )!
+  act(() => {
+    venue.value = 'new'
+    venue.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  change('convention-settings-name', 'Renamed')
   // A colleague adds the first event before this form saves.
   counted.mockReturnValue({ count: 1, hasMore: false })
   render()
   expect(changeZone()).toBeNull()
+  expect(venue.value).toBe('')
+  expect(container.querySelector('[role=status]')?.textContent).toContain(
+    'venue and time zone changes were removed',
+  )
   expect(container.textContent).toContain(
     'Times are in America/New_York, which is fixed while the convention has events.',
   )
   await submit()
   expect(mutate).toHaveBeenCalledWith(
     expect.objectContaining({
+      name: 'Renamed',
+      venue: null,
       timeZone: 'America/New_York',
       startDate: convention.startDate,
     }),

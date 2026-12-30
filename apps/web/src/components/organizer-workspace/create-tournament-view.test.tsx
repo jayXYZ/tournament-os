@@ -25,7 +25,17 @@ vi.mock('convex/react', () => ({
   usePaginatedQuery: () => ({ ...venues, status: 'Exhausted' }),
 }))
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
+  Link: ({
+    children,
+    ref,
+  }: {
+    children: React.ReactNode
+    ref?: React.Ref<HTMLAnchorElement>
+  }) => (
+    <a href="/" ref={ref}>
+      {children}
+    </a>
+  ),
   useNavigate: () => navigate,
   useBlocker: blocker,
 }))
@@ -156,10 +166,9 @@ test('rejects newly ambiguous and skipped times and keeps the convention zone wi
   expect(create.mock.lastCall![0]).toMatchObject({
     conventionId: 'con',
     venue: null,
+    timeZone: 'America/New_York',
     startDate: Date.parse('2027-11-08T14:45Z'),
   })
-  // The server takes the zone from the convention.
-  expect(create.mock.lastCall![0]).not.toHaveProperty('timeZone')
 })
 test('a standalone event without a venue can override the browser zone', async () => {
   await open()
@@ -393,7 +402,7 @@ test('a failed redirect cannot create the tournament twice', async () => {
   expect(error).toHaveBeenCalledWith('Open the new draft from your event list.')
   expect(document.querySelector('button[type=submit]')).toBeNull()
   expect(input('name').disabled).toBe(true)
-  expect(document.body.textContent).toContain('View events')
+  expect(document.activeElement?.textContent).toBe('View events')
   // Nothing is unsaved, so following the link doesn't ask.
   expect(blocker.mock.lastCall![0].disabled).toBe(true)
 })

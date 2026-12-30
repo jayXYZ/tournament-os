@@ -350,10 +350,10 @@ export const scheduleWarningValidator = v.optional(
 // (tournaments/lifecycle.ts createTournamentWithPhases) and the
 // convention-child one (conventions/events.ts createTournamentForConvention)
 // — one list, so a new creation option reaches both paths.
-// A child takes its convention's time zone, so only the standalone path adds one.
-export const childTournamentCreationArgs = {
+export const tournamentCreationArgs = {
   name: v.string(),
   startDate: v.number(),
+  timeZone: v.optional(v.string()),
   venue: v.optional(venueChoice),
   playerCapacity: v.number(),
   format: competitiveFormatValidator,
@@ -371,10 +371,6 @@ export const childTournamentCreationArgs = {
       keepDecks: v.optional(v.boolean()),
     }),
   ),
-};
-export const tournamentCreationArgs = {
-  ...childTournamentCreationArgs,
-  timeZone: v.optional(v.string()),
 };
 
 // Lifecycle of a phase's player meeting. Absent on the phase = not started;
