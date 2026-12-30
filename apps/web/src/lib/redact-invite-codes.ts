@@ -1,3 +1,5 @@
+import * as Sentry from '@sentry/tanstackstart-react'
+
 // A shared invite code rides in the page URL (?invite=, CONTEXT.md "Invite
 // Link"), and Sentry copies URLs into errors, breadcrumbs, and spans. Anyone
 // holding the code can enter a private event, so it is masked before sending.
@@ -45,5 +47,7 @@ export const inviteCodeRedaction = {
   beforeSend: <T extends object>(event: T) => redactInviteCodes(event),
   beforeSendTransaction: <T extends object>(event: T) =>
     redactInviteCodes(event),
-  beforeSendSpan: <T extends object>(span: T) => redactInviteCodes(span),
+  // Sentry skips an unwrapped callback under traceLifecycle 'static'. A wrapped
+  // one also makes it leave the page URL off interaction reports.
+  beforeSendSpan: Sentry.withStaticSpan((span) => redactInviteCodes(span)),
 }
