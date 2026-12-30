@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQuery } from 'convex/react'
 import { toast } from 'sonner'
@@ -160,6 +160,14 @@ function CreateTournamentForm({
   // Both modes edit the same settings, so switching between them loses
   // nothing. Advanced can leave Simple with no matching structure.
   const [mode, setMode] = useState('simple')
+  const phaseFields = useRef<HTMLDivElement>(null)
+  function changeMode(next: string) {
+    // Simple has no phase fields, so the browser can't check them there.
+    const invalid =
+      phaseFields.current?.querySelector<HTMLInputElement>('input:invalid')
+    if (invalid) invalid.reportValidity()
+    else setMode(next)
+  }
   const simple = mode === 'simple'
   const structure = matchingTournamentStructure({
     format,
@@ -167,32 +175,31 @@ function CreateTournamentForm({
     playerCapacity: basics.playerCapacity,
   })
   const onePod = simple && structure?.id === 'draft'
+  // Someone typing 80 into a custom draft passes through 8.
+  const capacityDisabled = onePod && draft.playerCapacity === undefined
   const hiddenChoices = [
     decklistRequired && 'collect decklists',
     isTestEvent && 'mark as test event',
   ].filter(Boolean)
 
-  // Draft fixes the format and capacity. Trying it and then picking another
-  // structure brings back the organizer's own.
-  const [beforeDraft, setBeforeDraft] = useState<{
+  // Draft fixes the format and capacity. Picking another structure brings
+  // back the last ones the organizer chose.
+  const [own, setOwn] = useState<{
     format: CompetitiveFormat
     playerCapacity?: string
   }>({ format: initialSettings.format })
+  function changeFormat(next: CompetitiveFormat) {
+    if (next !== 'draft') setOwn({ ...own, format: next })
+    change({ format: next })
+  }
   function chooseStructure(next: TournamentStructure) {
-    const { playerCapacity, ...rest } = draft
-    const own =
-      structure?.id === 'draft'
-        ? beforeDraft
-        : {
-            format: format === 'draft' ? beforeDraft.format : format,
-            playerCapacity,
-          }
+    const { playerCapacity = own.playerCapacity, ...rest } = draft
     const drafts = next.id === 'draft'
-    setBeforeDraft(own)
+    setOwn({ ...own, playerCapacity })
     setDraft(
-      drafts || own.playerCapacity === undefined
+      drafts || playerCapacity === undefined
         ? rest
-        : { ...rest, playerCapacity: own.playerCapacity },
+        : { ...rest, playerCapacity },
     )
     change({
       format: drafts ? 'draft' : own.format,
@@ -281,7 +288,7 @@ function CreateTournamentForm({
         'flex flex-col gap-6 [&_:is(button,input,select)]:scroll-mb-20',
       )}
     >
-      <Tabs className="gap-6" value={mode} onValueChange={setMode}>
+      <Tabs className="gap-6" value={mode} onValueChange={changeMode}>
         <div className="flex flex-col gap-2">
           <WorkspacePageHeader
             title={convention ? 'Create event' : 'Create tournament'}
@@ -321,7 +328,7 @@ function CreateTournamentForm({
                 )}
                 <TournamentDetailsFields
                   disabled={disabled}
-                  capacityDisabled={onePod}
+                  capacityDisabled={capacityDisabled}
                   idPrefix="tournament"
                   competition={{
                     format,
@@ -332,7 +339,7 @@ function CreateTournamentForm({
                         ? constructedOrSealed
                         : undefined,
                     disabled: onePod,
-                    onChange: (next) => change({ format: next }),
+                    onChange: changeFormat,
                   }}
                   value={basics}
                   onChange={changeBasics}
@@ -372,12 +379,14 @@ function CreateTournamentForm({
                   title="Rounds and playoffs"
                   description="Phases run in order. You can change them until play begins."
                 >
-                  <TournamentPhaseEditor
-                    disabled={disabled}
-                    format={format}
-                    phases={phases}
-                    onChange={(next) => change({ phases: next })}
-                  />
+                  <div ref={phaseFields}>
+                    <TournamentPhaseEditor
+                      disabled={disabled}
+                      format={format}
+                      phases={phases}
+                      onChange={(next) => change({ phases: next })}
+                    />
+                  </div>
                 </FormSection>
 
                 <FormSection title="Decklists">
@@ -440,6 +449,8 @@ function CreateTournamentForm({
             )}
           </SectionStack>
         </TabsContent>
+        {/* The other tab still needs a panel to control. */}
+        <TabsContent value={simple ? 'advanced' : 'simple'} />
       </Tabs>
 
       <div className="sticky bottom-0 z-10 flex items-center justify-end gap-2 border-t bg-background py-3">

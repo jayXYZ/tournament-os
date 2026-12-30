@@ -91,8 +91,10 @@ function input(id: string) {
   return document.querySelector<HTMLInputElement>('#tournament-' + id)!
 }
 function change(id: string, value: string) {
+  changeField(input(id), value)
+}
+function changeField(field: HTMLInputElement, value: string) {
   act(() => {
-    const field = input(id)
     Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
       'value',
@@ -539,11 +541,20 @@ test.each([
   )
 })
 
+function pickFormat(format: string) {
+  const native = input('format').parentElement!.querySelector('select')!
+  act(() => {
+    native.value = format
+    native.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+
 test('Draft fixes the format and size, then gives back the organizer’s own', async () => {
   await open()
   pick('two_day')
   expect(input('capacity').value).toBe('512')
   change('capacity', '64')
+  pickFormat('modern')
   pick('draft')
   expect(input('capacity').value).toBe('8')
   expect(input('capacity').disabled).toBe(true)
@@ -552,8 +563,63 @@ test('Draft fixes the format and size, then gives back the organizer’s own', a
   pick('swiss_top_8')
   expect(input('capacity').value).toBe('64')
   expect(input('capacity').disabled).toBe(false)
-  expect(input('format').textContent).toBe('standard')
+  expect(input('format').textContent).toBe('modern')
   expect(input('format').disabled).toBe(false)
+
+  // The same after customizing Draft, or choosing its format, in Advanced.
+  pick('draft')
+  press('Advanced')
+  act(() => document.getElementById('phase-1-power-pairing')!.click())
+  press('Simple')
+  expect(picked()).toBe('Custom')
+  pick('swiss')
+  expect(input('capacity').value).toBe('64')
+  expect(input('format').textContent).toBe('modern')
+  press('Advanced')
+  pickFormat('draft')
+  press('Simple')
+  pick('swiss_top_8')
+  expect(input('format').textContent).toBe('modern')
+})
+
+test('typing a custom draft’s capacity through 8 never locks the field', async () => {
+  await open()
+  pick('draft')
+  press('Advanced')
+  change('capacity', '16')
+  press('Simple')
+  expect(picked()).toBe('Custom')
+  change('capacity', '8')
+  expect(picked()).toBe('Draft')
+  expect(input('capacity').disabled).toBe(false)
+  change('capacity', '80')
+  expect(picked()).toBe('Custom')
+})
+
+test('an invalid phase setting keeps Advanced open until it is fixed', async () => {
+  await open()
+  press('Advanced')
+  const rounds = () =>
+    container.querySelector<HTMLInputElement>('#phase-1-total-rounds')
+  for (const value of ['4.5', '']) {
+    changeField(rounds()!, value)
+    press('Simple')
+    expect(rounds()?.value).toBe(value)
+  }
+  changeField(rounds()!, '5')
+  press('Simple')
+  expect(rounds()).toBeNull()
+  expect(picked()).toBe('Custom')
+})
+
+test('each mode tab controls a panel on the page', async () => {
+  await open()
+  const tabs = Array.from(container.querySelectorAll('[role=tab]'))
+  expect(tabs).toHaveLength(2)
+  for (const tab of tabs)
+    expect(
+      document.getElementById(tab.getAttribute('aria-controls')!),
+    ).not.toBeNull()
 })
 
 test('Advanced starts from the structure, and Simple keeps what it changed', async () => {
