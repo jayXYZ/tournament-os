@@ -142,7 +142,7 @@ test("a new look waits for its font behind the last one", async () => {
     background: null,
   };
   function Styled({ look }: { look: Look }) {
-    const shown = useLook(look);
+    const shown = useLook(look, null);
     if (shown?.value.kind !== "theme") return <p>{shown?.value.kind}</p>;
     const { font, logo } = themePalette(shown.value, shown.loaded);
     return <p>{`${font.split(",")[0]} ${logo}`}</p>;
@@ -174,8 +174,8 @@ test("a look with a missing file never replaces one that is whole", async () => 
     kind: "template",
     layers: [{ type: "image", file, box: { x: 0, y: 0, w: 1, h: 1 } }],
   });
-  function Worn({ look }: { look: Look | null }) {
-    const shown = useLook(look);
+  function Worn({ look, saved }: { look: Look | null; saved?: Look }) {
+    const shown = useLook(look, saved ?? null);
     return (
       <p>
         {shown?.value.kind === "template"
@@ -204,10 +204,21 @@ test("a look with a missing file never replaces one that is whole", async () => 
   expect(box.textContent).toBe("");
 
   // A refreshed source hears of the new look before its saved one is drawn.
-  act(() => root.render(<Worn key="refreshed" look={frame("saved")} />));
-  act(() => root.render(<Worn key="refreshed" look={frame("never")} />));
+  const live = (look: Look, saved?: Look) =>
+    act(() =>
+      root.render(<Worn key={String(!saved)} look={look} saved={saved} />),
+    );
+  const saved = frame("saved");
+  live(saved, saved);
+  live(frame("never"), saved);
   await settle("saved");
   expect(box.textContent).toBe("saved");
   await settle("never", "fail");
   expect(box.textContent).toBe("saved");
+
+  // Without a saved one, a new source never waits for a look that was replaced.
+  live(frame("stuck"));
+  live(BUILT_IN);
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(box.textContent).toBe("palette");
 });

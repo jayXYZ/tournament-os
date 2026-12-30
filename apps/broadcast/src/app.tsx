@@ -13,7 +13,7 @@ import {
 } from "@paper-pairings/broadcast-renderer";
 import { Component, useEffect, useRef, useState } from "react";
 
-import { openOutput } from "./output";
+import { openOutput, readSaved } from "./output";
 import { reportError } from "./report-error";
 import type {
   BracketData,
@@ -48,7 +48,8 @@ export function App({
     output.current = openOutput(client, route, setOpened);
     return output.current.close;
   }, [client, route]);
-  const look = useLook(opened?.look ?? null);
+  const [saved] = useState(() => readSaved(route)?.look ?? null);
+  const look = useLook(opened?.look ?? null, saved);
   useEffect(() => {
     if (look) output.current?.keepLook(look.value);
   }, [look]);

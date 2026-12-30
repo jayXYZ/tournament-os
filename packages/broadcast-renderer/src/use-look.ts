@@ -23,14 +23,12 @@ const isWhole = ({ loaded, value }: Shown) => {
 // The look to draw. A new one goes up only with all its files, and a missing
 // one is tried again behind the last look, so a failed download never leaves a
 // hole on stream. Without a last look, the built-in one stands in.
-export function useLook(look: Look | null): Shown | null {
-  // After a refresh the first is the saved one. It goes up before a newer one
-  // starts to load, because that may never finish.
-  const [first, setFirst] = useState(look);
+export function useLook(look: Look | null, saved: Look | null): Shown | null {
+  // After a refresh, the saved one goes up before the live one starts to load,
+  // because that may never finish.
   const [started, setStarted] = useState(false);
-  if (look && !first) setFirst(look);
   const next = usePictures(
-    look && !started ? (first ?? look) : look,
+    look && saved && !started ? saved : look,
     (value) => files(value).images,
     (value) => files(value).fonts,
   );
