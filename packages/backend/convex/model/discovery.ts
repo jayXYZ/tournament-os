@@ -74,6 +74,9 @@ export const publicConventionPage = paginationResultValidator(
 export const playerPage = paginationResultValidator(
   v.object({
     ...organizer,
+    // Public listings hold only approved organizers. A player can also have
+    // private events of an unreviewed one.
+    organizerReviewed: v.boolean(),
     tournament: tournamentRow,
     registration: schema.tables.tournamentRegistrations.validator
       .pick("entryStatus", "participationStatus")
@@ -467,7 +470,9 @@ export async function playerTournaments(
       return {
         registration: { _id, entryStatus, participationStatus },
         tournament: tournamentRowSummary(event),
-        organizationName: await organizationName(ctx, event.organizationId),
+        ...playerFacingOrganizer(
+          await ctx.db.get("organizations", event.organizationId),
+        ),
       };
     }),
   );

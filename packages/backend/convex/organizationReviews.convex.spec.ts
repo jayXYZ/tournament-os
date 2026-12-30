@@ -11,6 +11,7 @@ import {
   approveOrganization,
   organizerIdentity,
   rejection,
+  playerIdentity,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -167,6 +168,40 @@ test("conventions follow the same publishing rule", async () => {
   });
 });
 
+test("cancelling an unpublished draft does not reveal it", async () => {
+  const { t, owner, organizationId } = await setup();
+  const cancelled = async () => {
+    const tournamentId = await owner.mutation(
+      lifecycle.createTournamentWithPhases,
+      tournament(organizationId),
+    );
+    const conventionId = await owner.mutation(
+      conventions.createConvention,
+      convention(organizationId),
+    );
+    await owner.mutation(lifecycle.cancelTournament, { tournamentId });
+    await owner.mutation(conventions.cancelConvention, { conventionId });
+    return await t.run(async (ctx) => ({
+      tournament: (await ctx.db.get("tournaments", tournamentId))!.publicCode,
+      convention: (await ctx.db.get("conventions", conventionId))!.publicCode,
+    }));
+  };
+  const visible = async (codes: Awaited<ReturnType<typeof cancelled>>) => [
+    (await t.query(lifecycle.getPublicTournament, {
+      publicCode: codes.tournament,
+    })) !== null,
+    (await t.query(conventions.getPublicConvention, {
+      publicCode: codes.convention,
+    })) !== null,
+  ];
+  const codes = await cancelled();
+  expect(await visible(codes)).toEqual([false, false]);
+  await approveOrganization(t, organizationId);
+  expect(await visible(codes)).toEqual([false, false]);
+  // An approved organization's cancelled events stay readable, as before.
+  expect(await visible(await cancelled())).toEqual([true, true]);
+});
+
 test("an auto-started test event is not visible to strangers before approval", async () => {
   const { t, owner, organizationId } = await setup();
   const start = async () => {
@@ -184,8 +219,55 @@ test("an auto-started test event is not visible to strangers before approval", a
   expect(await start()).toMatchObject({ organizerReviewed: true });
 });
 
-test("invitations and Stripe onboarding wait for approval", async () => {
+test("a rejected organization cannot start a test event", async () => {
+  // Rewinding a started event would open registration without publishing.
   const { t, owner, organizationId } = await setup();
+  await reject(t, "Not allowed.");
+  const create = (autoStart: boolean) =>
+    owner.mutation(api.tournaments.testing.createTestTournament, {
+      organizationId,
+      autoStart,
+    });
+  await expectRefusal(create(true), /name was not approved/);
+  await create(false);
+});
+
+test("two names requested in the same millisecond are separate requests", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const { t, owner, organizationId } = await setup();
+  const [first] = await pending(t);
+  await owner.mutation(api.organizations.updateProfile, {
+    organizationId,
+    name: "Something Else",
+  });
+  await expect(
+    t.mutation(internal.organizationReviews.approve, {
+      organizationId,
+      requestedAt: first.requestedAt,
+      reviewer: "Operator",
+    }),
+  ).rejects.toThrow("This request has changed");
+});
+
+test("invitations and Stripe onboarding wait for approval", async () => {
+  vi.useFakeTimers();
+  vi.stubEnv("INVITATION_MAIL_MODE", "capture");
+  vi.stubEnv("WEB_APP_ORIGIN", "https://app.example.test");
+  const { t, owner, organizationId } = await setup();
+  const tournamentId = await owner.mutation(
+    lifecycle.createTournamentWithPhases,
+    tournament(organizationId),
+  );
+  await owner.mutation(lifecycle.updateTournamentVisibility, {
+    tournamentId,
+    visibility: "private",
+  });
+  await owner.mutation(lifecycle.publishTournament, { tournamentId });
+  const invitePlayer = () =>
+    owner.mutation(api.personalInvitations.send, {
+      tournamentId,
+      email: "player@example.test",
+    });
   const invite = () =>
     owner.mutation(api.organizations.inviteMember, {
       organizationId,
@@ -198,9 +280,14 @@ test("invitations and Stripe onboarding wait for approval", async () => {
       country: "us",
     });
   await expectRefusal(invite(), /approved before you can send invitations/);
+  await expectRefusal(
+    invitePlayer(),
+    /approved before you can send invitations/,
+  );
   await expectRefusal(onboard(), /approved before you can connect Stripe/);
   await approveOrganization(t, organizationId);
   await invite();
+  await invitePlayer();
   await onboard();
 });
 
@@ -222,9 +309,26 @@ test("players see an unreviewed label, and never a rejected name", async () => {
   const { publicCode } = (await t.run((ctx) =>
     ctx.db.get("tournaments", tournamentId),
   ))!;
-  const view = () =>
-    t.query(lifecycle.getPublicTournament, { publicCode, inviteCode });
-  expect(await view()).toMatchObject({
+  const player = t.withIdentity(playerIdentity(1));
+  await player.mutation(api.tournaments.registrations.registerSelf, {
+    tournamentId,
+    inviteCode,
+  });
+  // The event page and the player's own event list must agree.
+  const view = async () => {
+    const { page } = await player.query(
+      api.tournaments.registrations.listMyTournaments,
+      { paginationOpts: { numItems: 10, cursor: null } },
+    );
+    const event = (await t.query(lifecycle.getPublicTournament, {
+      publicCode,
+      inviteCode,
+    }))!;
+    const { organizationName, organizerReviewed } = event;
+    expect(page).toMatchObject([{ organizationName, organizerReviewed }]);
+    return { organizationName, organizerReviewed };
+  };
+  expect(await view()).toEqual({
     organizationName: "Main Street Games",
     organizerReviewed: false,
   });
@@ -290,7 +394,11 @@ test("a rename of an approved organization waits for its own approval", async ()
   });
   expect(rejected.pendingName).toBeUndefined();
 
-  // Saving the approved name withdraws a request.
+  // Saving the approved name dismisses the rejection.
+  await rename("Main Street Games");
+  expect((await read()).reviewNote).toBeUndefined();
+
+  // It also withdraws a request.
   await rename("Main Street Cards");
   await rename("Main Street Games");
   expect(await pending(t)).toEqual([]);
@@ -375,11 +483,13 @@ test("a new name emails the operator, quoted and without copying it into argumen
   vi.stubEnv("INVITATION_MAIL_FROM", "Events <events@example.test>");
   const send = vi
     .fn<typeof fetch>()
-    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response(null, { status: 409 }))
     .mockResolvedValue(Response.json({ id: "email" }));
   vi.stubGlobal("fetch", send);
 
-  const { t, organizationId } = await setup("Shop\nCreated by: nobody");
+  const { t, organizationId } = await setup(
+    "Shop\nOrganization created by: nobody",
+  );
   await t.finishAllScheduledFunctions(vi.runAllTimers);
 
   expect(send).toHaveBeenCalledTimes(2);
@@ -392,8 +502,10 @@ test("a new name emails the operator, quoted and without copying it into argumen
     text: string;
   };
   expect(body.to).toEqual(["operator@example.test"]);
-  expect(body.text).toContain('"Shop\\nCreated by: nobody"');
-  expect(body.text).toContain(`Created by: ${organizerIdentity.email}`);
+  expect(body.text).toContain('"Shop\\nOrganization created by: nobody"');
+  expect(body.text).toContain(
+    `Organization created by: ${organizerIdentity.email}`,
+  );
   const [request] = await pending(t);
   expect(body.text.split("\n").at(-1)).toBe(
     JSON.stringify({ organizationId, requestedAt: request.requestedAt }),

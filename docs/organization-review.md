@@ -14,15 +14,17 @@ impersonation and offensive names off public pages without blocking setup.
 | Staff and player invitations       | No         | Yes      | No       |
 | Start Stripe onboarding            | No         | Yes      | No       |
 
-- Event pages label the organizer **Unreviewed organizer** until approval.
+- Event pages and a player's own event list label the organizer **Unreviewed
+  organizer** until approval.
 - A rejected name is hidden from players, including on private events that are
   already published. Those events keep running.
 - After a rejection, a new name stays hidden and publishing stays closed until
   the operator approves it.
 - Renaming an approved organization keeps the approved name in place until the
   new one is approved. Saving the approved name again withdraws the request.
-- Test events created with automatic start are private until approval. They are
-  unlisted afterwards.
+- A test event created with automatic start needs what publishing needs. It is
+  private if created before approval and stays private. One created after
+  approval is unlisted.
 
 Approval means the name raised no concern. It does not verify identity. For
 a known store or brand, ask for proof such as a message from its own domain.
@@ -61,8 +63,8 @@ and reason. Archiving an organization withdraws its request.
 Set `ORGANIZATION_REVIEW_EMAIL` on the Convex deployment to receive an email
 for each new organization and rename. It uses `RESEND_API_KEY` and
 `INVITATION_MAIL_FROM` from [invitation email](invitation-email.md#deployment-settings)
-and does not depend on `INVITATION_MAIL_MODE`. Failed sends retry up to five
-times over about 45 minutes, then appear as an error in the Convex logs.
+and does not depend on `INVITATION_MAIL_MODE`. It makes up to five attempts
+over about 43 minutes, then logs an error in Convex.
 Without the variable no email is sent, so check the queue yourself.
 
 ## Development

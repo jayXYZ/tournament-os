@@ -17,9 +17,13 @@ type Visibility = Doc<"tournaments">["visibility"];
 
 // The approved name stays in place while a rename waits, so approval of one
 // name never covers another. `requestedAt` identifies the exact request an
-// operator looked at.
-function requestReview(now: number) {
-  return { reviewRequestedAt: now, reviewNote: undefined };
+// operator looked at, so a request that replaces another always gets a later
+// value, even within one millisecond.
+function requestReview(now: number, replaces = 0) {
+  return {
+    reviewRequestedAt: Math.max(now, replaces + 1),
+    reviewNote: undefined,
+  };
 }
 
 export function newOrganizationReview(now: number) {
@@ -32,14 +36,17 @@ export async function renameOrganization(
   name: string,
 ) {
   const now = Date.now();
+  const request = requestReview(now, organization.reviewRequestedAt);
   const waiting = organization.reviewRequestedAt !== undefined;
   if (organization.reviewStatus === "approved") {
     if (name === organization.name) {
-      // Saving the approved name again withdraws a pending rename.
-      if (waiting) {
+      // Saving the approved name again withdraws a pending rename and
+      // dismisses the reason a previous one was rejected.
+      if (waiting || organization.reviewNote !== undefined) {
         await ctx.db.patch("organizations", organization._id, {
           pendingName: undefined,
           reviewRequestedAt: undefined,
+          reviewNote: undefined,
           updatedAt: now,
         });
       }
@@ -48,7 +55,7 @@ export async function renameOrganization(
     if (name === organization.pendingName) return;
     await ctx.db.patch("organizations", organization._id, {
       pendingName: name,
-      ...requestReview(now),
+      ...request,
       updatedAt: now,
     });
   } else {
@@ -58,11 +65,11 @@ export async function renameOrganization(
     await ctx.db.patch("organizations", organization._id, {
       name,
       slug: slugifyOrganizationName(name),
-      ...requestReview(now),
+      ...request,
       updatedAt: now,
     });
   }
-  await notifyOperator(ctx, organization._id, now);
+  await notifyOperator(ctx, organization._id, request.reviewRequestedAt);
 }
 
 // The queue in organizationReviews.listPending is authoritative. Email only
@@ -166,6 +173,21 @@ export async function requireVisibilityChange(
     organizationId: event.organizationId,
     visibility,
   });
+}
+
+// Cancelling a draft makes its page readable without going through publish.
+// Keep one that could not have been published private.
+export async function visibilityOnCancel(
+  ctx: QueryCtx,
+  event: Pick<Doc<"tournaments">, "organizationId" | "visibility"> & {
+    lifecycle: Doc<"tournaments">["lifecycle"];
+  },
+): Promise<Visibility> {
+  if (event.lifecycle !== "setup") return event.visibility;
+  const organization = await ctx.db.get("organizations", event.organizationId);
+  return organization && publishRefusal(organization, event.visibility) === null
+    ? event.visibility
+    : "private";
 }
 
 // `action` completes "Your organization must be approved before you can …".

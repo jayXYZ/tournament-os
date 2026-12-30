@@ -9,6 +9,7 @@ import { requireActiveMembership } from "../model/access";
 import { deleteTournamentOperationalDataBatch } from "../model/deletion";
 import { writeDraftSeats } from "../model/draft";
 import { userError } from "../model/errors";
+import { requirePublishable } from "../model/organizationReview";
 import {
   SWISS_FORMAT,
   type TournamentPhaseInput,
@@ -176,6 +177,9 @@ export const createTestTournament = mutation({
     });
 
     if (args.autoStart === true) {
+      // A running event can be rewound into open registration, so starting
+      // one needs what publishing it would.
+      await requirePublishable(ctx, await requireTournament(ctx, tournamentId));
       // Test seeding starts play straight from "setup" (the event is never
       // published), so it skips startTournament's gate and audit trail but
       // shares the one first-round pairing sequence with it.

@@ -40,6 +40,7 @@ import {
   playerFacingOrganizer,
   requirePublishable,
   requireVisibilityChange,
+  visibilityOnCancel,
 } from "../model/organizationReview";
 import {
   eventPaymentHold,
@@ -445,6 +446,7 @@ export const cancelConvention = mutation({
     }
     await ctx.db.patch("conventions", args.conventionId, {
       lifecycle: "cancelled",
+      visibility: await visibilityOnCancel(ctx, convention),
       updatedAt: Date.now(),
     });
     await logConventionAuditEvent(ctx, {

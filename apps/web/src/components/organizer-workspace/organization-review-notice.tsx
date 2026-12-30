@@ -2,18 +2,34 @@ import { Link } from '@tanstack/react-router'
 
 import { useOrganization } from './organization-context'
 import type { OrganizationRow } from './types'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 
 // What review of the organization's name currently blocks, shown across the
 // workspace. Nothing renders once a name is approved and no rename is open.
-export function OrganizationReviewNotice() {
-  const { selectedOrganization } = useOrganization()
-  const message =
-    selectedOrganization && reviewMessage(selectedOrganization.organization)
+export function OrganizationReviewNotice({
+  organizationId,
+}: {
+  // Defaults to the selected organization.
+  organizationId?: Id<'organizations'> | null
+}) {
+  const { organizations, selectedOrganizationId, selectOrganization } =
+    useOrganization()
+  const id =
+    organizationId === undefined ? selectedOrganizationId : organizationId
+  const organization = organizations?.find(
+    (row) => row.organization._id === id,
+  )?.organization
+  const message = organization && reviewMessage(organization)
   if (!message) return null
   return (
     <p className="rounded-md border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
       {message}{' '}
-      <Link to="/admin/organization" search={{}} className="underline">
+      <Link
+        to="/admin/organization"
+        search={{}}
+        className="underline"
+        onClick={() => selectOrganization(organization._id)}
+      >
         Organization profile
       </Link>
     </p>

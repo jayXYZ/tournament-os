@@ -17,7 +17,11 @@ import {
   podDraft,
   writeDraftSeats,
 } from "./draft";
-import { publishRefusal, requirePublishable } from "./organizationReview";
+import {
+  publishRefusal,
+  requirePublishable,
+  visibilityOnCancel,
+} from "./organizationReview";
 import { recordFact, recordPairing } from "./outbox";
 import { closeConductHistory } from "./conductRetention";
 import { phaseDrafts } from "@paper-pairings/shared/draft";
@@ -1627,6 +1631,7 @@ export async function cancelTournament(
   await closeWaiting(ctx, tournament);
   await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "cancelled",
+    visibility: await visibilityOnCancel(ctx, tournament),
     roundTimer: undefined,
     updatedAt: Date.now(),
   });

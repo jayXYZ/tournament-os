@@ -27,7 +27,8 @@ Requirements:
   `VITE_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`
 - `packages/backend/.env.local` with `CONVEX_DEPLOYMENT=dev:…` matching
   the web URL
-- Convex CLI access to that dev deployment for the two-staff spec
+- Convex CLI access to that dev deployment. Organizer specs use it to
+  [approve](../../../docs/organization-review.md) **E2E Test Organization**
 - Chromium installed for Playwright (`pnpm exec playwright install chromium`)
 
 ## How auth works

@@ -683,6 +683,7 @@ const pages: Record<string, Array<unknown>> = {
     {
       tournament: { ...tournament, registeredCount: 24 },
       organizationName: organization.name,
+      organizerReviewed: !unreviewed,
       registration,
     },
   ],

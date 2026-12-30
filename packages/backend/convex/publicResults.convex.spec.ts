@@ -755,6 +755,7 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
         {
           tournament: { ...summary, registeredCount: 4 },
           organizationName: "Test Org",
+          organizerReviewed: true,
           registration: {
             _id: registration!._id,
             entryStatus: registration!.entryStatus,

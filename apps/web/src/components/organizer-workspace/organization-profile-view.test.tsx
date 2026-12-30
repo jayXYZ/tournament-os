@@ -77,30 +77,27 @@ vi.mock('@tanstack/react-router', async () => {
 })
 
 vi.mock('./organization-context', () => ({
-  useOrganization: () => ({
-    selectedOrganizationId: workspace.organizationId,
-    selectOrganization: workspace.select,
-    organizations: workspace.removed
-      ? []
-      : [
-          {
-            organization: { _id: 'organization-b' },
-            membership: { role: workspace.role },
-          },
-        ],
-    selectedOrganization: workspace.removed
-      ? null
-      : {
-          organization: {
-            _id: workspace.organizationId,
-            name: workspace.organizationId,
-            profileImageUrl: null,
-            ...workspace.review,
-          },
-          membership: { role: workspace.role },
-        },
-    clearSelectedOrganization: vi.fn(),
-  }),
+  useOrganization: () => {
+    const membership = { role: workspace.role }
+    const selected = {
+      organization: {
+        _id: workspace.organizationId,
+        name: workspace.organizationId,
+        profileImageUrl: null,
+        ...workspace.review,
+      },
+      membership,
+    }
+    return {
+      selectedOrganizationId: workspace.organizationId,
+      selectOrganization: workspace.select,
+      organizations: workspace.removed
+        ? []
+        : [selected, { organization: { _id: 'organization-b' }, membership }],
+      selectedOrganization: workspace.removed ? null : selected,
+      clearSelectedOrganization: vi.fn(),
+    }
+  },
 }))
 
 vi.mock('convex/react', () => ({
@@ -266,6 +263,13 @@ test.each([
     await act(() => root.render(<OrganizationReviewNotice />))
     if (message === null) expect(container.textContent).toBe('')
     else expect(container.textContent).toContain(message)
+    // An event page shows its own organization's state, not the selected one's.
+    for (const other of ['organization-b' as Id<'organizations'>, null]) {
+      await act(() =>
+        root.render(<OrganizationReviewNotice organizationId={other} />),
+      )
+      expect(container.textContent).toBe('')
+    }
   } finally {
     workspace.review = { reviewStatus: 'approved' }
     await act(() => root.unmount())

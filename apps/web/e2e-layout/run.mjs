@@ -28,6 +28,7 @@ const cases = {
   '/tournaments/LOCAL/play': 'Report result',
   '/tournaments/LOCAL/decklist': 'Submit decklist',
   '/admin': 'Create new tournament',
+  '/?unreviewed': 'Unreviewed organizer',
   '/admin?unreviewed': 'awaiting review',
   '/conventions/LOCAL?unreviewed': 'Unreviewed organizer',
   '/tournaments/LOCAL?unreviewed': 'Unreviewed organizer',

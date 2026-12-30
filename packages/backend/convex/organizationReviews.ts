@@ -81,7 +81,7 @@ export const requestText = internalQuery({
       organization.reviewStatus === "approved"
         ? `Rename: ${JSON.stringify(organization.name)} to ${JSON.stringify(organization.pendingName)}`
         : `Organization: ${JSON.stringify(organization.name)}`,
-      `Created by: ${creator?.email ?? "unknown"}`,
+      `Organization created by: ${creator?.email ?? "unknown"}`,
       "",
       "In the Convex dashboard, run organizationReviews:approve, or organizationReviews:reject with a reason to show the organizer. Use these arguments and add your name as reviewer:",
       JSON.stringify({ organizationId, requestedAt }),
@@ -138,7 +138,10 @@ export const notify = internalAction({
       status = "network error";
     }
     const retryable =
-      typeof status !== "number" || status === 429 || status >= 500;
+      // 409 means an earlier attempt with this key is still being processed.
+      typeof status !== "number" ||
+      [408, 409, 429].includes(status) ||
+      status >= 500;
     if (retryable && attempt < MAX_ATTEMPTS) {
       await ctx.scheduler.runAfter(
         30_000 * 4 ** (attempt - 1),

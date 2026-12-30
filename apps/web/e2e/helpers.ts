@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test'
+import { devDeployment } from './dev-deployment'
 import type { Locator, Page } from '@playwright/test'
 
 // Give slow reactive updates (Convex round-trips) more room than the default
@@ -77,6 +78,7 @@ export async function ensureOrganization(page: Page) {
   if (!needsOrganization) {
     await page.keyboard.press('Escape')
     await expect(menu).toBeHidden()
+    await approveOrganization()
     return
   }
 
@@ -86,6 +88,24 @@ export async function ensureOrganization(page: Page) {
   await dialog.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByText('Organizer workspace created.')).toBeVisible()
+  await approveOrganization()
+}
+
+// Specs publish public events and invite staff, which need an approved
+// organization (docs/organization-review.md).
+async function approveOrganization() {
+  const { cli } = devDeployment()
+  const pending = JSON.parse(
+    await cli('run', 'organizationReviews:listPending', '{}'),
+  ) as Array<{ organizationId: string; name: string }>
+  for (const { organizationId, name } of pending) {
+    if (name !== ORGANIZATION_NAME) continue
+    await cli(
+      'run',
+      'devSeed:approveOrganization',
+      JSON.stringify({ organizationId }),
+    )
+  }
 }
 
 /**

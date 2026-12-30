@@ -235,6 +235,9 @@ function TournamentList({ openScanner }: { openScanner: () => void }) {
           {item.organizationName ? (
             <Text style={styles.cardOrg}>{item.organizationName}</Text>
           ) : null}
+          {item.organizerReviewed ? null : (
+            <Text style={styles.cardOrg}>Unreviewed organizer</Text>
+          )}
           <Badge tone="outline" style={styles.cardStatus}>
             {item.tournament.lifecycle === "in_progress"
               ? "In progress"

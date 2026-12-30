@@ -79,9 +79,15 @@ export function PlayerHome({
         <TournamentTable
           variant="registered"
           items={myTournaments.results.map(
-            ({ registration, tournament, organizationName }) => ({
+            ({
+              registration,
+              tournament,
+              organizationName,
+              organizerReviewed,
+            }) => ({
               key: registration._id,
               organizationName,
+              organizerReviewed,
               registeredCount: tournament.registeredCount,
               registration,
               tournament,
