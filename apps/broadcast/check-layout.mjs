@@ -91,7 +91,7 @@ try {
       viewport: isMatch
         ? { width: 1920, height: 1080 }
         : { width: 640, height: 240 },
-      // Saved once, so an offline refresh relies on what the page itself kept.
+      // Saved once, so a refresh fails if the page loses its saved copy.
       storageState: {
         cookies: [],
         origins: [

@@ -42,7 +42,31 @@ cannot.
 The pencil beside a player changes their name, deck or record on the overlay for
 this match only. An empty box hides that field.
 
-What to expect:
+### Count life on a tablet
+
+The life tracker in the native app can count for a feature table. Put an iPad,
+an Android tablet or a phone between the players.
+
+1. Sign in on the device as a member of the organization. The device stays with
+   the players, so use a staff account kept for this and turn on Guided Access
+   (iOS) or app pinning (Android).
+2. Open the life tracker, press a gear, and choose **Connect to broadcast**. Pick
+   the table. If another device is counting there, you are asked before you take
+   over from it.
+3. Check who sits at which end. **Switch ends** turns the players around.
+
+The players then count as usual. **Reset** asks who won the game. A new match
+from the desk appears by itself, so nobody needs to touch the device between
+rounds. **Disconnect** brings back the device owner's own game.
+
+The desk shows **Life tracker** and its connection beside the table. Its buttons
+keep working, and a correction appears on the device and in its history.
+
+If the device loses its connection it keeps counting and says so. The overlay
+catches up when the connection returns, even after a restart. Life changed for a
+game or match that has since ended is dropped.
+
+### What to expect
 
 - If the deciding game went to the wrong player, correct the wins with the plus
   and minus buttons, then press **Drawn game** to start the next one.
@@ -55,7 +79,7 @@ What to expect:
 - The clock shows on a match overlay only while it is timing that match's round.
 - After a later draft in the same event, decks are hidden, because the lists on
   file are from the earlier one.
-- **Connected** means OBS has reported in the last two and a half minutes.
+- **Connected** means OBS or the life tracker has reported in the last two and a half minutes.
 
 If the internet drops, the overlay keeps its last picture and the clock keeps
 counting. It also survives a refresh for up to ten minutes. It cannot hear about

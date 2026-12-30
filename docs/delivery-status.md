@@ -19,6 +19,36 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F31 life tracker on tablets, 2026-12-30
+
+**Passed on simulators.** Development builds of `feat/f31-life-tracker` ran on an
+iPad simulator (iOS 26.5) and an Android tablet emulator (Android 16, 2560 × 1600,
+landscape). They used a local Convex backend, a stand-in sign-in server and test
+events. No deployment or real device was involved.
+
+**Lost connection at `fe079fc9`.** On each tablet, two fingers tapped both halves
+at once. The connection to the backend was then cut for 65 seconds. More taps
+followed, the app was restarted while offline, and both halves were tapped again.
+
+| Check                      | iPad                 | Android tablet       |
+| -------------------------- | -------------------- | -------------------- |
+| Taps made at the same time | All counted          | All counted          |
+| Tracker after the restart  | Kept every change    | Kept every change    |
+| Overlay during the outage  | Kept the last totals | Kept the last totals |
+| Overlay after reconnecting | Matched within 12 s  | Matched within 4 s   |
+
+**Other checks, made while the fixes in `fe079fc9` were being written.** Both
+tablets connected from the tracker menu, asked who won before starting game two,
+and picked up the next match from the desk. The Android tablet took the table over
+from the iPad, which then said it was no longer connected. **Disconnect** brought
+back the personal game with its old totals on both. On the iPad, a correction
+from the desk appeared in the history, **Switch ends** and a cleared table
+worked, and the tracker was used in portrait and landscape. Home, the event page
+and Settings stayed centred at a readable width.
+
+Still open: a real iPad and Android tablet, Android in portrait, a resized
+window, a tablet in the automated device tests, and the iPad store screenshots.
+
 ## F31 broadcast overlays in OBS, 2026-12-30
 
 **Passed locally.** `feat/f31-live-match` ran on macOS 27.2.1 (Apple M4 Pro)
@@ -31,8 +61,8 @@ desk, with a rewind in round two. The rewind blanked the players and showed the
 desk's alert. Round two was paired again and a match from it went on the table. The
 overlay URL never changed. Separate runs checked that:
 
-- the desk locks and closes its open dialogs about five seconds after its
-  connection goes silent, and recovers
+- the desk locks and closes its open dialogs about five seconds after a request
+  goes unanswered, and recovers. An idle desk can take longer to notice
 - two producers editing one player both keep their changes
 - a stale **Replace link** dialog closes
 - a double tap on **Won game** ends one game.

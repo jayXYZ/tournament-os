@@ -555,8 +555,10 @@ This does not block the pilot. See the
         Every overlay computer must run OBS 33.0.3 or later at events.
   - [ ] Phase 1: one live match overlay, run from a desk in the web app.
         Built. Still to do: create the Vercel project and subdomain, and run
-        it once on Windows.
+        it once on Windows, against a deployed backend and on a real tablet.
   - [ ] Phase 2: connect the native life tracker and support tablets.
+        Built. Still to do: a real iPad and Android tablet, a tablet in the
+        automated device tests, and iPad store screenshots.
   - [ ] Phase 3: commentary, standings and bracket.
   - [ ] Phase 4: cards and decks.
   - [ ] Phase 5: themes and image templates.
