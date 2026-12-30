@@ -82,7 +82,7 @@ export type {
 } from "./join-action";
 export { useJoinCode } from "./join-code";
 export type { JoinCodeResolution } from "./join-code";
-export { describeSession, useSeriesPage } from "./series";
+export { describeSession, suspendedSessions, useSeriesPage } from "./series";
 export type { SeriesPage, SeriesSession } from "./series";
 export { mutationErrorMessage, userErrorMessage } from "./mutation-error";
 export { usePlayerTournamentAccess } from "./player-access";

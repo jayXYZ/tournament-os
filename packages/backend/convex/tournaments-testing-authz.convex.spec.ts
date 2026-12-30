@@ -40,6 +40,7 @@ async function seedRivalOrganizer(t: TestConvex<typeof schema>) {
       slug: "rival-org",
       createdBy: userId,
       status: "active",
+      reviewStatus: "approved",
       updatedAt: now,
     });
     await ctx.db.insert("organizationMemberships", {

@@ -1,4 +1,4 @@
-import { describeSession } from "@paper-pairings/core";
+import { describeSession, suspendedSessions } from "@paper-pairings/core";
 import type { SeriesPage, SeriesSession } from "@paper-pairings/core";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -28,7 +28,7 @@ export function SeriesView({
   const now = useClientClock();
   const rows = page.sessions.map((session) => ({
     session,
-    ...describeSession(session, now),
+    ...describeSession(session, now, page.suspended),
   }));
   const mine = rows.filter((row) => row.group === "mine");
   const open = rows.filter((row) => row.group === "open");
@@ -40,15 +40,24 @@ export function SeriesView({
           <Text accessibilityRole="header" style={ui.title}>
             {page.name}
           </Text>
-          {page.organizationName && (
-            <Text style={ui.muted}>Hosted by {page.organizationName}</Text>
+          {(page.organizationName || !page.organizerReviewed) && (
+            <Text style={ui.muted}>
+              {[
+                page.organizationName && `Hosted by ${page.organizationName}`,
+                !page.organizerReviewed && "Unreviewed organizer",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
           )}
         </View>
         <Sessions title="Your sessions" rows={mine} onOpen={onOpen} />
         <Sessions title="Open now" rows={open} onOpen={onOpen} />
         {open.length === 0 && (
           <Text style={ui.muted}>
-            No {mine.length > 0 ? "other " : ""}session has room right now.
+            {page.suspended
+              ? suspendedSessions
+              : `No ${mine.length > 0 ? "other " : ""}session has room right now.`}
           </Text>
         )}
         <Sessions title="Other sessions" rows={others} onOpen={onOpen} />

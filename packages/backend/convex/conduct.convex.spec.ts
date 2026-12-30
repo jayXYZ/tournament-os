@@ -8,6 +8,7 @@ import {
 import { afterEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import {
+  approveOrganization,
   organizerDrop,
   organizerIdentity,
   playerIdentity,
@@ -270,6 +271,7 @@ test("revoked event staff keep their player match and unrelated Staff role only"
       name: "Other",
     },
   );
+  await approveOrganization(t, other.organizationId);
   for (const id of [organizationId, other.organizationId]) {
     await owner.mutation(api.organizations.inviteMember, {
       organizationId: id,
@@ -350,6 +352,7 @@ test("Claim carries a guest's history once within the owning organization, inclu
     api.organizations.createOrganizerOrganization,
     { name: "Other" },
   );
+  await approveOrganization(t, other.organizationId);
   const startDate = Date.now() + 86400000;
   for (const org of [organizationId, other.organizationId]) {
     const conventionId = await owner.mutation(

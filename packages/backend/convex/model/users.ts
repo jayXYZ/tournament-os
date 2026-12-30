@@ -1,6 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { requireIdentity } from "../auth";
+import { isOperating } from "./access";
 import { userError } from "./errors";
 import { claimGuestParticipants } from "./participants";
 import { nextPublicCode } from "./publicCodes";
@@ -336,8 +337,10 @@ async function acceptPendingInvitations(
       "organizations",
       invitation.organizationId,
     );
+    // Keep the invitation for when the organization is reinstated.
+    if (organization?.suspensionReason !== undefined) continue;
     if (
-      organization?.status !== "active" ||
+      !isOperating(organization) ||
       invitation.invitationEpoch !== organization.invitationEpoch ||
       existing?.status === "active"
     ) {

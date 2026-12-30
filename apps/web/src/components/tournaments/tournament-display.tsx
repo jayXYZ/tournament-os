@@ -119,15 +119,20 @@ export function isTournamentEnded(lifecycle: TournamentLifecycle) {
 export function TournamentLifecycleBadge({
   lifecycle,
   draftStarted = false,
+  suspended = false,
 }: {
   lifecycle: TournamentLifecycle
   // A first draft closes registration before the event is in progress.
   draftStarted?: boolean
+  // The organizer is suspended. A finished event keeps its outcome.
+  suspended?: boolean
 }) {
   const status =
-    draftStarted && lifecycle === 'registration'
-      ? ({ label: 'Draft underway', tone: 'live' } as const)
-      : tournamentLifecycles[lifecycle]
+    suspended && !isTournamentEnded(lifecycle)
+      ? ({ label: 'Suspended', tone: 'danger' } as const)
+      : draftStarted && lifecycle === 'registration'
+        ? ({ label: 'Draft underway', tone: 'live' } as const)
+        : tournamentLifecycles[lifecycle]
   return <StatusDot tone={status.tone}>{status.label}</StatusDot>
 }
 

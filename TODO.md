@@ -1202,6 +1202,14 @@ never change a result or standings.
   - [x] Reserve [workspace archive](docs/organization-archive.md) for Owners
         after events close and payments settle. Organization hard deletion
         is unavailable. Existing event deletion rules still apply.
+- [x] [Review organization names](docs/organization-review.md) before they
+      reach the public.
+  - [x] Hold public and unlisted events, invitations and Stripe onboarding
+        until the operator approves the name. Renames need their own approval.
+  - [x] Reject slurs and flag known brands and lookalike names on creation and
+        rename. Apply the slur check to event names too.
+  - [x] Suspend an approved organization: block management, hide its events and
+        stop new entries and checkouts while refunds keep working.
 - [x] Add per-match time extensions (#53, CONTEXT.md "Match Time Extension")
   - [x] Record the duration, reason, issuing staff member, and timestamp for every extension
         (on the match; every grant, edit, and removal is a

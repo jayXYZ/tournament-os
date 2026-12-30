@@ -75,7 +75,15 @@ function Profile({ workspace }: { workspace: OrganizationRow }) {
   const profileAction = useBusyAction()
   const imageAction = useBusyAction()
   const archiveAction = useBusyAction()
-  const [profileName, setProfileName] = useState(organization.name)
+  const savedName = organization.pendingName ?? organization.name
+  const [profileName, setProfileName] = useState(savedName)
+  // A review decision can change the name while this page is open. Keeping the
+  // old value would let Save request the rejected name again.
+  const [shownName, setShownName] = useState(savedName)
+  if (shownName !== savedName) {
+    setShownName(savedName)
+    setProfileName(savedName)
+  }
   const [archiveConfirmationName, setArchiveConfirmationName] = useState('')
 
   async function handleUpdateProfile(event: FormEvent<HTMLFormElement>) {
@@ -86,7 +94,7 @@ function Profile({ workspace }: { workspace: OrganizationRow }) {
 
     await profileAction.run(async () => {
       await updateProfile({ organizationId, name: profileName })
-      toast.success('Organization profile updated.')
+      toast.success('Organization name saved.')
     }, 'Could not update organization profile.')
   }
 
@@ -178,6 +186,12 @@ function Profile({ workspace }: { workspace: OrganizationRow }) {
                   ) : null}
                   Save changes
                 </Button>
+                {mayManageProfile && (
+                  <FieldDescription>
+                    We review new names before players see them on public
+                    events.
+                  </FieldDescription>
+                )}
                 {!mayManageProfile && (
                   <FieldDescription>
                     Only owners and admins can update organization details.

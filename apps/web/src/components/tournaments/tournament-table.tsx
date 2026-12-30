@@ -77,6 +77,9 @@ export type TournamentTableTournament = Pick<
 export type TournamentTableItem = {
   key: string
   organizationName?: string | null
+  // Only a player's own events can have an unreviewed or suspended organizer.
+  organizerReviewed?: boolean
+  suspended?: boolean
   registeredCount?: number
   registration?: Pick<Doc<'tournamentRegistrations'>, 'entryStatus'>
   tournament: TournamentTableTournament
@@ -88,6 +91,8 @@ export type TournamentTableItem = {
 export type TournamentTableConvention = {
   key: string
   organizationName?: string | null
+  organizerReviewed?: boolean
+  suspended?: boolean
   registeredCount?: number
   convention: Pick<
     Doc<'conventions'>,
@@ -522,7 +527,14 @@ function buildTournamentColumns(
       cell: ({ row }) => (
         <>
           <span className="event-cell-label sr-only hidden">Organizer </span>
-          {row.original.organizationName ?? '—'}
+          {[
+            row.original.organizationName,
+            row.original.organizerReviewed === false
+              ? 'Unreviewed organizer'
+              : null,
+          ]
+            .filter(Boolean)
+            .join(' · ') || '—'}
         </>
       ),
     })
@@ -646,6 +658,7 @@ function buildTournamentColumns(
               row.original.kind !== 'convention' &&
               row.original.tournament.draftStarted
             }
+            suspended={row.original.suspended}
           />
         ),
     },

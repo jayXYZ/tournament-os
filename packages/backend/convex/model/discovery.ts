@@ -14,6 +14,7 @@ import {
   tournamentLifecycleValidator,
 } from "../validators";
 import { currentUserOrNull } from "./access";
+import { playerFacingOrganizer } from "./organizationReview";
 import { requirePageSize } from "./pagination";
 import { participantForUser } from "./participants";
 import { admissionOpen, hasCapacityAvailable } from "./registrations";
@@ -74,6 +75,10 @@ export const publicConventionPage = paginationResultValidator(
 export const playerPage = paginationResultValidator(
   v.object({
     ...organizer,
+    // Public listings hold only approved organizers. A player can also have
+    // private events of an unreviewed one.
+    organizerReviewed: v.boolean(),
+    suspended: v.boolean(),
     tournament: tournamentRow,
     registration: schema.tables.tournamentRegistrations.validator
       .pick("entryStatus", "participationStatus")
@@ -113,7 +118,8 @@ function conventionSummary(event: Doc<"conventions">) {
 }
 
 async function organizationName(ctx: QueryCtx, id: Id<"organizations">) {
-  return (await ctx.db.get("organizations", id))?.name ?? null;
+  return playerFacingOrganizer(await ctx.db.get("organizations", id))
+    .organizationName;
 }
 
 // A single-format chip selects a contiguous index range. A union of
@@ -214,6 +220,7 @@ export async function publicTournaments(
     result.page
       .filter(
         (event) =>
+          !event.suspended &&
           matchesTournament(event, args) &&
           (args.view === "upcoming" ||
             (admissionOpen(event) &&
@@ -292,6 +299,7 @@ export async function publicConventions(
   const rows = await Promise.all(
     result.page.map(async (event) => {
       if (
+        event.suspended ||
         event.startDate < from ||
         event.startDate > to ||
         !matches(event, args)
@@ -468,7 +476,9 @@ export async function playerTournaments(
       return {
         registration: { _id, entryStatus, participationStatus },
         tournament: tournamentRowSummary(event),
-        organizationName: await organizationName(ctx, event.organizationId),
+        ...playerFacingOrganizer(
+          await ctx.db.get("organizations", event.organizationId),
+        ),
       };
     }),
   );

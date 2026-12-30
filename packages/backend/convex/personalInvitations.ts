@@ -36,8 +36,13 @@ export const canSend = query({
   returns: v.boolean(),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    const organization = await ctx.db.get(
+      "organizations",
+      tournament.organizationId,
+    );
     return (
       mailMode() !== "off" &&
+      organization?.reviewStatus === "approved" &&
       admissionOpen(tournament) &&
       !tournament.pendingCleanup
     );

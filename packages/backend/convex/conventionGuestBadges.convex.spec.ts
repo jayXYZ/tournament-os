@@ -6,6 +6,7 @@ import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type schema from "./schema";
 import {
+  approveOrganization,
   organizerIdentity,
   playerIdentity,
   seedOrganizer,
@@ -311,6 +312,7 @@ test("only the convention's organizing team can add a guest", async () => {
     api.organizations.createOrganizerOrganization,
     { name: "Other Org" },
   );
+  await approveOrganization(t, otherOrganizationId);
   const before = await state(t, conventionId);
   const { addGuestBadge } = api.conventions.registrations;
   await expect(t.mutation(addGuestBadge, args)).rejects.toThrow();

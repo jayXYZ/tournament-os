@@ -112,6 +112,8 @@ const event: PlayerTournamentEvent = {
   registeredCount: 0,
   joinAccess: { invited: false, canClaim: false },
   organizationName: null,
+  organizerReviewed: true,
+  suspended: false,
   convention: null,
   series: null,
   badgeGate: null,
@@ -261,26 +263,26 @@ test("a series code lists its sessions and opens the one chosen", () => {
     canClaim: false,
     entryStatus: "confirmed",
   };
-  mocks.series.mockReturnValue({
-    state: "ready",
-    page: {
-      name: "Pod",
-      publicCode: "PDS234",
-      organizationName: "Shop",
-      sessions: [
-        {
-          ...session,
-          _id: "two",
-          name: "Pod #2",
-          publicCode: "BBB234",
-          lifecycle: "registration",
-          registeredCount: 3,
-          entryStatus: undefined,
-        },
-        session,
-      ],
-    },
-  });
+  const page = {
+    name: "Pod",
+    publicCode: "PDS234",
+    organizationName: "Shop",
+    organizerReviewed: true,
+    suspended: false,
+    sessions: [
+      {
+        ...session,
+        _id: "two",
+        name: "Pod #2",
+        publicCode: "BBB234",
+        lifecycle: "registration",
+        registeredCount: 3,
+        entryStatus: undefined,
+      },
+      session,
+    ],
+  };
+  mocks.series.mockReturnValue({ state: "ready", page });
   const show = () => act(() => root.render(<JoinScreen />));
   show();
   expect(document.body.textContent).toMatch(
@@ -294,6 +296,21 @@ test("a series code lists its sessions and opens the one chosen", () => {
     pathname: "/tournaments/[code]",
     params: { code: "BBB234", invite: "ABCDEFGHJK" },
   });
+  mocks.series.mockReturnValue({
+    state: "ready",
+    page: {
+      ...page,
+      organizationName: null,
+      organizerReviewed: false,
+      suspended: true,
+      sessions: [session],
+    },
+  });
+  show();
+  expect(document.body.textContent).toMatch(
+    /PodUnreviewed organizerYour sessions.*Suspended.*This event is suspended/,
+  );
+  mocks.series.mockReturnValue({ state: "ready", page });
   network(false);
   show();
   expect(document.body.textContent).not.toContain("Pod #2");

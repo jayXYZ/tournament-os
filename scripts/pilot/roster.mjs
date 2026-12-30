@@ -21,11 +21,12 @@ async function confirm(page, label) {
   await button(page.getByRole("alertdialog"), label).click();
 }
 
-async function setup(owner) {
+async function setup(owner, approve) {
   const { organizationId } = await owner.mutation(
     api.organizations.createOrganizerOrganization,
     { name: "Local Club" },
   );
+  await approve(organizationId);
   const tournamentId = await owner.mutation(lifecycle.createRegistrationEvent, {
     organizationId,
     name: "Private roster",
@@ -270,7 +271,7 @@ async function review(page) {
 
 async function rehearse(open, env) {
   const owner = env.actor("Owner");
-  const { event, organizationId, publicCode } = await setup(owner);
+  const { event, organizationId, publicCode } = await setup(owner, env.approve);
   const base = "/admin/tournaments/" + publicCode;
   const overview = await open("Owner", base);
   await confirm(overview, "Publish");

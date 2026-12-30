@@ -27,7 +27,8 @@ Requirements:
   `VITE_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`
 - `packages/backend/.env.local` with `CONVEX_DEPLOYMENT=dev:…` matching
   the web URL
-- Convex CLI access to that dev deployment for the two-staff spec
+- Convex CLI access to that dev deployment. Organizer specs use it to
+  [approve](../../../docs/organization-review.md) **E2E Test Organization**
 - Chromium installed for Playwright (`pnpm exec playwright install chromium`)
 
 ## How auth works
@@ -194,7 +195,8 @@ Run `pnpm test:e2e:stripe` from the repository root for the separate
 deployment. The default browser suite and `pnpm check` exclude it.
 
 1. Follow the [sandbox setup](../../../docs/payments.md#local-development).
-   Keep snapshot deliveries running for the entire suite. Use a dev
+   Keep snapshot deliveries running for the entire suite. Use an
+   [approved](../../../docs/organization-review.md#development) dev
    organization whose creator can manage payments and whose connected
    account shows **Payouts ready**. The suite refreshes that status through
    Connect. It does not automate onboarding.

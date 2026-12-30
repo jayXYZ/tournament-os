@@ -27,14 +27,29 @@ export function useSeriesPage(
   return page ? { state: "ready", page } : unopened(page, gate);
 }
 
+export const suspendedSessions =
+  "This event is suspended and takes no new entries. You can still withdraw from a session while its registration is open.";
+
 // A session as one viewer sees it: theirs, one with room, or another. The
-// note says what its lifecycle alone doesn't.
+// note says what its lifecycle alone doesn't. `suspended` is the page's.
 export function describeSession(
   session: SeriesSession,
   now: number,
+  suspended: boolean,
 ): { group: "mine" | "open" | "other"; note: string | null } {
   const { entryStatus, lifecycle } = session;
   const live = lifecycle === "registration" || lifecycle === "in_progress";
+  // Only the viewer's own sessions are listed. None takes players.
+  if (live && suspended)
+    return {
+      group:
+        entryStatus === "confirmed" ||
+        entryStatus === "waitlisted" ||
+        entryStatus === "pending"
+          ? "mine"
+          : "other",
+      note: "Suspended",
+    };
   if (live && session.canClaim)
     return { group: "mine", note: "A seat is saved for you" };
   if (live && entryStatus === "confirmed")

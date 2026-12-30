@@ -14,6 +14,9 @@ const app = defineApp({
     PROFILE_RESULTS_CURSOR_KEY: v.optional(v.string()),
     INVITATION_MAIL_MODE: v.optional(v.string()),
     INVITATION_MAIL_FROM: v.optional(v.string()),
+    // Where to announce organization names awaiting operator review. Unset,
+    // requests only appear in organizationReviews:listPending.
+    ORGANIZATION_REVIEW_EMAIL: v.optional(v.string()),
     RESEND_API_KEY: v.optional(v.string()),
     RESEND_WEBHOOK_SECRET: v.optional(v.string()),
     // Opt in only on a Stripe sandbox deployment.

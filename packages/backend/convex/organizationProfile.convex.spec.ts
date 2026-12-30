@@ -87,8 +87,10 @@ test("owners and admins change the organization profile; staff and outsiders can
       organizationId,
       name,
     });
+    // An approved organization keeps its name until the new one is reviewed.
     expect(await read()).toMatchObject({
-      name,
+      name: "Test Org",
+      pendingName: name,
       profileImageStorageId: storageId,
     });
   }
