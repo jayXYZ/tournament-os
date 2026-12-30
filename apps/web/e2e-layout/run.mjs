@@ -566,7 +566,7 @@ async function exerciseCreation(page) {
     el.scrollTop = 0
   })
   const submit = button('Create')
-  const bar = await submit.boundingBox()
+  const bar = await submit.locator('..').boundingBox()
   assert(bar.y + bar.height <= sizes[0][1] - sizes[0][4])
   await submit.click()
   assert(await cut.evaluate((el) => el.validity.rangeUnderflow))

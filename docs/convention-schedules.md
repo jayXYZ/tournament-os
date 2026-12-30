@@ -26,7 +26,8 @@ have started can't be detached, so the zone is then permanent.
   must match the convention's. Send it with a start so the request is refused
   if the convention has moved. Saved children keep their schedules.
 - Choose **On demand** for an event that starts when it fills. Pick its day,
-  which defaults to the convention's first. Players register on that day only.
+  which defaults to the date of a start you've typed, or else the
+  convention's first. Players register on that day only.
   A badge admits when its admission window overlaps the day, and the event
   never causes a same-start warning. Through the API, send `onDemand: true`
   and any `startDate` on that day. See
