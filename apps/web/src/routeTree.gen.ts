@@ -19,6 +19,7 @@ import { Route as AdminStaffRouteImport } from './routes/admin.staff'
 import { Route as AdminStripeReturnRouteImport } from './routes/admin.stripe-return'
 import { Route as DevThemeRouteImport } from './routes/dev.theme'
 import { Route as JoinCodeRouteImport } from './routes/join.$code'
+import { Route as SeriesCodeRouteImport } from './routes/series.$code'
 import { Route as SignInSplatRouteImport } from './routes/sign-in.$'
 import { Route as SignUpSplatRouteImport } from './routes/sign-up.$'
 import { Route as StaffLinkRouteImport } from './routes/staff.$link'
@@ -93,6 +94,11 @@ const DevThemeRoute = DevThemeRouteImport.update({
 const JoinCodeRoute = JoinCodeRouteImport.update({
   id: '/join/$code',
   path: '/join/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SeriesCodeRoute = SeriesCodeRouteImport.update({
+  id: '/series/$code',
+  path: '/series/$code',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignInSplatRoute = SignInSplatRouteImport.update({
@@ -251,6 +257,7 @@ export interface FileRoutesByFullPath {
   '/admin/stripe-return': typeof AdminStripeReturnRoute
   '/dev/theme': typeof DevThemeRoute
   '/join/$code': typeof JoinCodeRoute
+  '/series/$code': typeof SeriesCodeRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
   '/staff/$link': typeof StaffLinkRoute
@@ -287,6 +294,7 @@ export interface FileRoutesByTo {
   '/admin/stripe-return': typeof AdminStripeReturnRoute
   '/dev/theme': typeof DevThemeRoute
   '/join/$code': typeof JoinCodeRoute
+  '/series/$code': typeof SeriesCodeRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
   '/staff/$link': typeof StaffLinkRoute
@@ -323,6 +331,7 @@ export interface FileRoutesById {
   '/admin/stripe-return': typeof AdminStripeReturnRoute
   '/dev/theme': typeof DevThemeRoute
   '/join/$code': typeof JoinCodeRoute
+  '/series/$code': typeof SeriesCodeRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
   '/staff/$link': typeof StaffLinkRoute
@@ -362,6 +371,7 @@ export interface FileRouteTypes {
     | '/admin/stripe-return'
     | '/dev/theme'
     | '/join/$code'
+    | '/series/$code'
     | '/sign-in/$'
     | '/sign-up/$'
     | '/staff/$link'
@@ -398,6 +408,7 @@ export interface FileRouteTypes {
     | '/admin/stripe-return'
     | '/dev/theme'
     | '/join/$code'
+    | '/series/$code'
     | '/sign-in/$'
     | '/sign-up/$'
     | '/staff/$link'
@@ -433,6 +444,7 @@ export interface FileRouteTypes {
     | '/admin/stripe-return'
     | '/dev/theme'
     | '/join/$code'
+    | '/series/$code'
     | '/sign-in/$'
     | '/sign-up/$'
     | '/staff/$link'
@@ -468,6 +480,7 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRoute
   DevThemeRoute: typeof DevThemeRoute
   JoinCodeRoute: typeof JoinCodeRoute
+  SeriesCodeRoute: typeof SeriesCodeRoute
   SignInSplatRoute: typeof SignInSplatRoute
   SignUpSplatRoute: typeof SignUpSplatRoute
   StaffLinkRoute: typeof StaffLinkRoute
@@ -550,6 +563,13 @@ declare module '@tanstack/react-router' {
       path: '/join/$code'
       fullPath: '/join/$code'
       preLoaderRoute: typeof JoinCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/series/$code': {
+      id: '/series/$code'
+      path: '/series/$code'
+      fullPath: '/series/$code'
+      preLoaderRoute: typeof SeriesCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sign-in/$': {
@@ -819,6 +839,7 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRoute,
   DevThemeRoute: DevThemeRoute,
   JoinCodeRoute: JoinCodeRoute,
+  SeriesCodeRoute: SeriesCodeRoute,
   SignInSplatRoute: SignInSplatRoute,
   SignUpSplatRoute: SignUpSplatRoute,
   StaffLinkRoute: StaffLinkRoute,

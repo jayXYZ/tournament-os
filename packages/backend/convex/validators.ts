@@ -356,6 +356,8 @@ export const tournamentCreationArgs = {
   // Starts when it fills instead of at a set time. startDate is then any
   // instant within the day it runs.
   onDemand: v.optional(v.boolean()),
+  // On demand only: keep opening sessions (CONTEXT.md "Series").
+  repeats: v.optional(v.boolean()),
   timeZone: v.optional(v.string()),
   venue: v.optional(venueChoice),
   playerCapacity: v.number(),

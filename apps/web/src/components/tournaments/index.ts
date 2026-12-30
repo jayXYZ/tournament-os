@@ -4,6 +4,7 @@ export {
 } from './round-navigation'
 export type { RoundSelection } from './round-navigation'
 export {
+  KeepRunningDescription,
   RoundConfigurationFields,
   TournamentBasicsFields,
 } from './tournament-fields'

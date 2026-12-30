@@ -82,6 +82,12 @@ import {
   closeOnDemandDay as closeOnDemandDayTransition,
   startOnDemand as startOnDemandTransition,
 } from "../model/progression";
+import {
+  deleteEmptySeries,
+  editedSeries,
+  sharedSeriesCode,
+  stopRepeatingWithout,
+} from "../model/series";
 import { enforceRateLimit } from "../rateLimits";
 import {
   requireCompetition,
@@ -150,6 +156,9 @@ const tournamentPageView = v.object({
   publication: publicationView,
   ...eventSummaryFields,
   convention: parentConvention,
+  // The page of the series this event is a session of (CONTEXT.md "Series"),
+  // once the series has another session to show.
+  seriesCode: v.union(v.null(), v.string()),
   joinAccess: v.object({
     invited: v.boolean(),
     canClaim: v.boolean(),
@@ -207,6 +216,7 @@ async function tournamentDetails(
     },
     publication,
     organizationName: organization?.name ?? null,
+    seriesCode: await sharedSeriesCode(ctx, tournament.seriesId),
     registeredCount: tournament.confirmedRegistrationCount,
     joinAccess: {
       invited: access.invited,
@@ -362,6 +372,7 @@ export const createTournamentWithPhases = mutation({
       name: args.name,
       startDate: args.startDate,
       onDemand: args.onDemand,
+      repeats: args.repeats,
       timeZone: args.timeZone,
       venue: args.venue,
       playerCapacity: args.playerCapacity,
@@ -632,6 +643,10 @@ export const updateTournamentSetup = mutation({
       });
     }
 
+    patch.seriesId = await editedSeries(ctx, tournament, {
+      ...tournament,
+      ...patch,
+    });
     await ctx.db.patch("tournaments", args.tournamentId, patch);
     // Lowering the count or switching a full event to on demand completes
     // its field.
@@ -882,7 +897,9 @@ export const cancelTournament = mutation({
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
-    return await cancelTournamentTransition(ctx, access);
+    await cancelTournamentTransition(ctx, access);
+    await stopRepeatingWithout(ctx, access.tournament);
+    return args.tournamentId;
   },
 });
 
@@ -915,6 +932,7 @@ export const deleteTournament = mutation({
       kind: "tournament",
       event: tournament,
     });
+    await stopRepeatingWithout(ctx, tournament);
     await ctx.db.patch("tournaments", args.tournamentId, {
       lifecycle: "cancelled",
       pendingCleanup: "delete",
@@ -926,6 +944,7 @@ export const deleteTournament = mutation({
     // self-rescheduled batches to stay within transaction limits.
     if (await deleteTournamentOperationalDataBatch(ctx, args.tournamentId)) {
       await ctx.db.delete("tournaments", args.tournamentId);
+      await deleteEmptySeries(ctx, tournament.seriesId);
     } else {
       await ctx.scheduler.runAfter(
         0,
@@ -940,9 +959,8 @@ export const deleteTournament = mutation({
 export const continueDeleteTournament = internalMutation({
   args: { tournamentId: v.id("tournaments") },
   handler: async (ctx, args) => {
-    if (!(await ctx.db.get("tournaments", args.tournamentId))) {
-      return null;
-    }
+    const tournament = await ctx.db.get("tournaments", args.tournamentId);
+    if (!tournament) return null;
     // A webhook can create new work between deletion batches. Leave the
     // remaining records for recovery and let the organizer retry afterward.
     if (await eventPaymentHold(ctx, args.tournamentId)) {
@@ -957,6 +975,7 @@ export const continueDeleteTournament = internalMutation({
       return null;
     }
     await ctx.db.delete("tournaments", args.tournamentId);
+    await deleteEmptySeries(ctx, tournament.seriesId);
     return null;
   },
 });

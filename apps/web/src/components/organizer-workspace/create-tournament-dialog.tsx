@@ -20,7 +20,10 @@ import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { FormEvent } from 'react'
 import type { TournamentBasicsValue } from '@/components/tournaments'
 import { initialVenue } from '@/components/tournaments/venue-fields'
-import { TournamentBasicsFields } from '@/components/tournaments'
+import {
+  KeepRunningDescription,
+  TournamentBasicsFields,
+} from '@/components/tournaments'
 import { TournamentPhaseEditor } from '@/components/tournaments/tournament-phase-editor'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -113,6 +116,7 @@ export function CreateTournamentDialog({
   const [enforce, setEnforce] = useState(true)
   const [decklistRequired, setDecklistRequired] = useState(false)
   const [isTestEvent, setIsTestEvent] = useState(false)
+  const [repeats, setRepeats] = useState(true)
   const [phases, setPhases] = useState<Array<TournamentCreationPhaseForm>>([
     createDefaultTournamentCreationPhase('phase-1'),
   ])
@@ -127,6 +131,7 @@ export function CreateTournamentDialog({
     setDecklistRequired(false)
     setEnforce(true)
     setIsTestEvent(false)
+    setRepeats(true)
     setPhases([createDefaultTournamentCreationPhase('phase-1')])
   }
 
@@ -165,7 +170,7 @@ export function CreateTournamentDialog({
       } else {
         const shared = {
           ...details,
-          ...(onDemand && { onDemand }),
+          ...(onDemand && { onDemand, repeats }),
           format,
           decklistRequired,
           enforceDecklistLegality: decklistRequired ? enforce : true,
@@ -286,6 +291,22 @@ export function CreateTournamentDialog({
             value={basics}
             onChange={changeBasics}
           />
+          {!registrationOnly && basics.onDemand && (
+            <Field orientation="horizontal" data-disabled={disabled}>
+              <Checkbox
+                id="tournament-keep-running"
+                checked={repeats}
+                onCheckedChange={(checked) => setRepeats(checked === true)}
+                disabled={disabled}
+              />
+              <FieldContent>
+                <FieldLabel htmlFor="tournament-keep-running">
+                  Keep running
+                </FieldLabel>
+                <KeepRunningDescription />
+              </FieldContent>
+            </Field>
+          )}
 
           {!registrationOnly && (
             <>

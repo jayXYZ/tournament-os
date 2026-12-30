@@ -178,6 +178,7 @@ export function TournamentPublicPageContent({
       organizationName={event.organizationName}
       registeredCount={event.registeredCount}
       convention={event.convention}
+      seriesCode={event.seriesCode}
       badgeGate={event.badgeGate}
       joinAccess={event.joinAccess}
       inviteCode={inviteCode}
@@ -203,6 +204,7 @@ function OpenInApp({
   const resolved = useQuery(api.tournaments.invites.resolveJoinCode, { code })
   if (
     !resolved ||
+    !('publicCode' in resolved) ||
     resolved.publicCode !== publicCode ||
     resolved.inviteCode !== inviteCode
   )
@@ -227,6 +229,7 @@ function TournamentDetails({
   organizationName,
   registeredCount,
   convention: summary,
+  seriesCode,
   badgeGate,
   joinAccess,
   inviteCode,
@@ -243,6 +246,8 @@ function TournamentDetails({
   // Null for a standalone event, and for a convention the viewer may not
   // open (getPublicTournament): its name and code must not leak here.
   convention: ConventionSummary | null
+  // Set when the event has other sessions to choose from.
+  seriesCode: string | null
   // The server's badge-gate verdict, independent of whether the convention
   // summary is shown. The notice and the registration panel both read it,
   // except when the viewer can claim an already admitted seat.
@@ -294,6 +299,16 @@ function TournamentDetails({
             </>
           ) : null}
         </p>
+        {seriesCode && (
+          <Link
+            to="/series/$code"
+            params={{ code: seriesCode }}
+            search={{ invite: inviteCode }}
+            className="text-sm underline underline-offset-4"
+          >
+            See all sessions of this event
+          </Link>
+        )}
         {joinCode && (
           <OpenInApp
             code={joinCode}

@@ -954,6 +954,18 @@ export default defineSchema({
     .index("by_userId", ["userId"])
     .index("by_link", ["link"]),
 
+  // The parent of an event that runs more than once (model/series.ts). Its
+  // name and settings are those of its newest session, a tournament.
+  eventSeries: defineTable({
+    // Shares /join/<code> with tournaments, so no tournament holds it either.
+    publicCode: v.string(),
+    organizationId: v.id("organizations"),
+    createdBy: v.id("users"),
+    // Open another on-demand session whenever none is taking players.
+    repeats: v.boolean(),
+    updatedAt: v.number(),
+  }).index("by_publicCode", ["publicCode"]),
+
   tournaments: defineTable({
     name: v.string(),
     // Random URL identity (CONTEXT.md "Public Code", model/publicCodes.ts):
@@ -978,6 +990,8 @@ export default defineSchema({
     // too. Rewinding round one clears it: the organizer then runs the start.
     // Holds the one day it takes players and can start, in its time zone.
     onDemand: v.optional(onDemandDayValidator),
+    // Set once the event has been on demand, and kept if it takes a set start.
+    seriesId: v.optional(v.id("eventSeries")),
     ...eventVenue,
     playerCapacity: v.number(),
     format: tournamentFormatValidator,
@@ -1123,6 +1137,10 @@ export default defineSchema({
     // A convention's child events, schedule-ordered. Rows without a
     // conventionId never appear when querying a concrete convention.
     .index("by_conventionId_and_startDate", ["conventionId", "startDate"])
+    // Sorts a series' sessions by age.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
+    .index("by_seriesId", ["seriesId"])
+    .index("by_seriesId_and_lifecycle", ["seriesId", "lifecycle"])
     .index("by_conventionId_and_lifecycle_and_meetingTable", [
       "conventionId",
       "lifecycle",
@@ -1180,6 +1198,16 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_tournamentId", ["tournamentId"])
+    .index("by_code", ["code"]),
+
+  // The invite code of a series, with the same one-row lifecycle. A session
+  // has no invite of its own: this one opens them all.
+  eventSeriesInvites: defineTable({
+    seriesId: v.id("eventSeries"),
+    code: v.string(),
+    updatedAt: v.number(),
+  })
+    .index("by_seriesId", ["seriesId"])
     .index("by_code", ["code"]),
 
   // A convention's shared invite code, kept off the convention document for

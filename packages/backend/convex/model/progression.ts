@@ -28,6 +28,7 @@ import {
   scheduleOnDemandDay,
 } from "./onDemand";
 import { recordFact, recordPairing } from "./outbox";
+import { requestNextSession } from "./series";
 import { closeConductHistory } from "./conductRetention";
 import { phaseDrafts } from "@paper-pairings/shared/draft";
 import { internal } from "../_generated/api";
@@ -1007,6 +1008,9 @@ export async function startOnDemand(
       "active"
   )
     return;
+  // Before anything can hold this start, so the next player is never turned
+  // away.
+  await requestNextSession(ctx, tournament);
   const { actions, facts, nextStep } = await analyzeProgression(
     ctx,
     tournament,
@@ -1118,6 +1122,8 @@ async function executeStartTournament(
     },
   });
   await lapseOpenCheckouts(ctx, tournament);
+  // An organizer can start short of a full field.
+  await requestNextSession(ctx, tournament);
   return roundId;
 }
 
@@ -2153,6 +2159,7 @@ export async function startDraft(
   if (phase.phaseOrder === 1) {
     await closeWaiting(ctx, tournament);
     await lapseOpenCheckouts(ctx, tournament);
+    await requestNextSession(ctx, tournament);
   }
   const now = Date.now();
   const waited = onDemandDay(tournament) !== null;

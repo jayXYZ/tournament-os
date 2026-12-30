@@ -8,6 +8,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { FunctionReference } from 'convex/server'
 import type { Root } from 'react-dom/client'
 import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
@@ -27,10 +28,20 @@ vi.mock('qrcode.react', () => ({
 
 // The private event's invite, as getInviteLink would return it.
 const invite = { code: 'ABCDEFGHJK' }
-vi.mock('convex/react', () => ({
-  useQuery: () => invite,
-  useMutation: () => vi.fn(),
-}))
+// The series, as forTournament would return it.
+const series = { name: 'Friday Pod', publicCode: 'PDS234', repeats: true }
+vi.mock('convex/react', async () => {
+  const { getFunctionName } = await import('convex/server')
+  return {
+    useQuery: (query: FunctionReference<'query'>, args: unknown) =>
+      args === 'skip'
+        ? undefined
+        : getFunctionName(query) === 'series:forTournament'
+          ? series
+          : invite,
+    useMutation: () => vi.fn(),
+  }
+})
 
 function tournament(
   visibility: Doc<'tournaments'>['visibility'],
@@ -77,9 +88,14 @@ afterEach(async () => {
   vi.unstubAllEnvs()
 })
 
-function render(visibility: Doc<'tournaments'>['visibility']) {
+function render(
+  visibility: Doc<'tournaments'>['visibility'],
+  change: Partial<Doc<'tournaments'>> = {},
+) {
   act(() => {
-    root.render(<JoinLinkCard tournament={tournament(visibility)} />)
+    root.render(
+      <JoinLinkCard tournament={{ ...tournament(visibility), ...change }} />,
+    )
   })
 }
 
@@ -144,4 +160,20 @@ test('an invalid canonical origin leaves no printable or copyable preview URL', 
   expect(container.textContent).toContain('configure the public join address')
   expect(container.querySelector('input')).toBeNull()
   expect(container.textContent).not.toContain('Show QR code')
+})
+
+test('a session prints its series’ code and name, even once it has started', () => {
+  render('public', {
+    name: 'Friday Pod #3',
+    lifecycle: 'in_progress',
+    seriesId: 'series' as Id<'eventSeries'>,
+    onDemand: { opensAt: 0, closesAt: 86_399_999 },
+  })
+  openQrDialog()
+  const url = 'https://events.example.test/join/PDS234'
+  expect(encodedValues().map(([, value]) => value)).toEqual([url, url, url])
+  const sheet = document.querySelector('[data-print-sheet]')!.textContent
+  expect(sheet).toContain('Friday Pod')
+  expect(sheet).not.toContain('#3')
+  expect(sheet).toContain('On demand · Thursday, January 1, 1970')
 })

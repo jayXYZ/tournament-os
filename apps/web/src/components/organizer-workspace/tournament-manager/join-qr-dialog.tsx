@@ -1,4 +1,5 @@
 import { formatVenue } from '@paper-pairings/shared'
+import { formatOnDemandDay } from '@paper-pairings/shared/event-start'
 import { useMutation, useQuery } from 'convex/react'
 import { Download, Link2, Printer } from 'lucide-react'
 import { QRCodeCanvas } from 'qrcode.react'
@@ -13,6 +14,7 @@ import {
   joinUrl,
   missingJoinOrigin,
 } from './join-link'
+import { useEventSeries } from './use-event-series'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { ReactNode } from 'react'
 import { formatTournamentStartLong } from '@/components/tournaments/tournament-display'
@@ -67,6 +69,7 @@ export function JoinQrDialog({
 export const JoinQrTrigger = DialogTrigger
 
 function JoinQrBody({ tournament }: { tournament: Doc<'tournaments'> }) {
+  const series = useEventSeries(tournament)
   // Only an event open for registration gets a code to print. Before
   // publication the code opens nothing, so a printed one would scan as "Code
   // not found" and look broken; once registration closes, registerSelf
@@ -74,7 +77,14 @@ function JoinQrBody({ tournament }: { tournament: Doc<'tournaments'> }) {
   if (tournament.lifecycle === 'setup') {
     return <JoinQrNote>Publish the event to get a QR code.</JoinQrNote>
   }
-  if (tournament.lifecycle !== 'registration' || tournament.draftStarted) {
+  if (series === undefined) {
+    return <Skeleton className="mx-auto aspect-square w-full max-w-64" />
+  }
+  // A series' code outlives this session while more can open.
+  if (
+    !series?.repeats &&
+    (tournament.lifecycle !== 'registration' || tournament.draftStarted)
+  ) {
     return (
       <JoinQrNote>
         Registration is closed, so there&apos;s nothing to scan.
@@ -82,13 +92,14 @@ function JoinQrBody({ tournament }: { tournament: Doc<'tournaments'> }) {
     )
   }
   if (tournament.visibility === 'private') {
-    return <PrivateJoinQr tournament={tournament} />
+    return <PrivateJoinQr tournament={tournament} name={series?.name} />
   }
   return (
     <JoinQrSheet
       tournament={tournament}
-      code={tournament.publicCode}
-      displayCode={tournament.publicCode}
+      name={series?.name}
+      code={series?.publicCode ?? tournament.publicCode}
+      displayCode={series?.publicCode ?? tournament.publicCode}
       trustNote="Making the event private stops this code from admitting anyone."
     />
   )
@@ -98,7 +109,13 @@ function JoinQrBody({ tournament }: { tournament: Doc<'tournaments'> }) {
 // offers to create one; it never rotates a link that exists, since that
 // would kill every copy already shared (rotation lives on the share card,
 // behind a confirmation).
-function PrivateJoinQr({ tournament }: { tournament: Doc<'tournaments'> }) {
+function PrivateJoinQr({
+  tournament,
+  name,
+}: {
+  tournament: Doc<'tournaments'>
+  name?: string
+}) {
   const invite = useQuery(api.tournaments.invites.getInviteLink, {
     tournamentId: tournament._id,
   })
@@ -134,6 +151,7 @@ function PrivateJoinQr({ tournament }: { tournament: Doc<'tournaments'> }) {
   return (
     <JoinQrSheet
       tournament={tournament}
+      name={name}
       code={invite.code}
       displayCode={formatInviteCode(invite.code)}
       trustNote="This QR code is the invite. Anyone with a photo of it can join. Regenerate the invite link to cancel it."
@@ -143,11 +161,14 @@ function PrivateJoinQr({ tournament }: { tournament: Doc<'tournaments'> }) {
 
 function JoinQrSheet({
   tournament,
+  // The series' own name, when the code opens one.
+  name = tournament.name,
   code,
   displayCode,
   trustNote,
 }: {
   tournament: Doc<'tournaments'>
+  name?: string
   code: string
   displayCode: string
   trustNote: string
@@ -156,7 +177,7 @@ function JoinQrSheet({
   const url = joinUrl(code)
   if (!url) return <JoinQrNote>{missingJoinOrigin}</JoinQrNote>
   const caption = joinQrCaption(tournament)
-  const title = `QR code to join ${tournament.name}`
+  const title = `QR code to join ${name}`
 
   function handleDownload() {
     const canvas = canvasRef.current
@@ -220,8 +241,12 @@ function JoinQrSheet({
       />
       <JoinQrPrintSheet
         venue={tournament.venue && formatVenue(tournament.venue)}
-        name={tournament.name}
-        start={formatTournamentStartLong(tournament)}
+        name={name}
+        start={
+          tournament.seriesId && tournament.onDemand
+            ? `On demand · ${formatOnDemandDay(tournament.onDemand, tournament.timeZone, 'long')}`
+            : formatTournamentStartLong(tournament)
+        }
         url={url}
         caption={caption}
         displayCode={displayCode}

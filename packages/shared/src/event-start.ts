@@ -39,6 +39,20 @@ export function onDemandRegistration(
   return now < day.opensAt ? "early" : now > day.closesAt ? "over" : "open";
 }
 
+// Whether a player could take a seat right now.
+export function hasOpenSeat(
+  event: MaybeWaiting & { playerCapacity: number },
+  registered: number,
+  now: number,
+) {
+  return (
+    event.lifecycle === "registration" &&
+    !event.draftStarted &&
+    onDemandRegistration(event, now) === "open" &&
+    registered < event.playerCapacity
+  );
+}
+
 // An instant to show the day from. Midnight can fall on the day before where
 // the device's time zone rules differ from the server's.
 export function onDemandMidday({ opensAt, closesAt }: OnDemandDay) {

@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { JoinQrDialog, JoinQrTrigger } from '../join-qr-dialog'
 import { joinUrl, missingJoinOrigin } from '../join-link'
+import { useEventSeries } from '../use-event-series'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import {
   CopyLinkButton,
@@ -43,6 +44,7 @@ function PublicJoinLinkSection({
 }: {
   tournament: Doc<'tournaments'>
 }) {
+  const series = useEventSeries(tournament)
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader
@@ -50,11 +52,18 @@ function PublicJoinLinkSection({
         description={
           tournament.inviteOnly
             ? 'This link opens the event page. Players need a personal invitation email to register.'
-            : 'Anyone with the link or code can register while registration is open. The link stays the same for printed copies. If you switch to private, any active invite link still works.'
+            : series
+              ? 'This link lists every session of this event, with the one that has room and any seat the player holds. It stays the same for printed copies, whichever session is open.'
+              : 'Anyone with the link or code can register while registration is open. The link stays the same for printed copies. If you switch to private, any active invite link still works.'
         }
       />
       <div className="flex flex-wrap items-center gap-2">
-        <ShareLink code={tournament.publicCode} label="Join link" />
+        {series !== undefined && (
+          <ShareLink
+            code={series?.publicCode ?? tournament.publicCode}
+            label="Join link"
+          />
+        )}
       </div>
       <UnpublishedNote tournament={tournament} />
     </section>

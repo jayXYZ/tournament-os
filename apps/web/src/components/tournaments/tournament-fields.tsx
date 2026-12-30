@@ -36,6 +36,17 @@ export type TournamentBasicsValue = VenueValue & {
   day: string
 }
 
+export function KeepRunningDescription() {
+  return (
+    <FieldDescription>
+      When a session fills or starts, open another with the same settings, so
+      the next player is first in line. Every session uses the same starting
+      table number. It stops when the day ends, when you turn this off, or when
+      you cancel the only open session.
+    </FieldDescription>
+  )
+}
+
 export function TournamentBasicsFields({
   organizationId,
   allowOnDemand,

@@ -1302,6 +1302,7 @@ test("an unresolved event link offers sign-in without disclosing a private close
       joinAccess: { invited: false, canClaim: false },
       registeredCount: 1,
       publication: { pairings: false, standings: false },
+      seriesCode: null,
       badgeGate: null,
       tournament: {
         ...access.event.tournament,
@@ -1515,6 +1516,7 @@ test("registration-only links stay on the roster after sign-up and close, includ
     joinAccess: { invited: false, canClaim: false },
     registeredCount: 1,
     publication: { pairings: false, standings: false },
+    seriesCode: null,
     badgeGate: null,
     tournament: {
       ...access.event.tournament,

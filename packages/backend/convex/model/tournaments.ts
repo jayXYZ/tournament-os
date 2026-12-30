@@ -23,6 +23,7 @@ import {
 import { inviteCodeGrantsAccess } from "./invites";
 import { onDemandStart } from "./onDemand";
 import { mintUniquePublicCode, parsePublicCode } from "./publicCodes";
+import { createSeries } from "./series";
 import { MAX_TOURNAMENT_PLAYERS, registrationForUser } from "./registrations";
 
 export type TournamentAccess = {
@@ -480,6 +481,8 @@ export async function createTournament(
     // On demand, any instant within the event's day.
     startDate: number;
     onDemand?: boolean;
+    // On demand, open another session whenever this one fills or starts.
+    repeats?: boolean;
     playerCapacity: number;
     format: TournamentFormat;
     isTestEvent: boolean;
@@ -504,7 +507,14 @@ export async function createTournament(
     visibility: args.visibility ?? "public",
     lifecycle: "setup",
     ...(args.onDemand
-      ? onDemandStart(startDate, venue.timeZone)
+      ? {
+          ...onDemandStart(startDate, venue.timeZone),
+          seriesId: await createSeries(ctx, {
+            organizationId: args.organizationId,
+            createdBy: user._id,
+            repeats: args.repeats ?? false,
+          }),
+        }
       : { startDate }),
     playerCapacity: validCapacity(args.playerCapacity),
     format: args.format,

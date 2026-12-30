@@ -1,0 +1,65 @@
+import { useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+
+import { api } from "@paper-pairings/backend/convex/_generated/api";
+import {
+  hasOpenSeat,
+  onDemandRegistration,
+} from "@paper-pairings/shared/event-start";
+
+import { useViewerAuthGate } from "./auth-readiness";
+import type { AppAuthSnapshot } from "./auth-readiness";
+import { unopened } from "./join-code";
+import type { Unopened } from "./join-code";
+
+export type SeriesPage = NonNullable<FunctionReturnType<typeof api.series.get>>;
+export type SeriesSession = SeriesPage["sessions"][number];
+
+// The page of a series (CONTEXT.md "Series"). A private one answers null
+// until Convex has verified a viewer it admits, exactly as a join code does.
+export function useSeriesPage(
+  publicCode: string,
+  inviteCode: string | undefined,
+  appAuth: AppAuthSnapshot,
+): Unopened | { state: "ready"; page: SeriesPage } {
+  const gate = useViewerAuthGate(appAuth);
+  const page = useQuery(api.series.get, { publicCode, inviteCode });
+  return page ? { state: "ready", page } : unopened(page, gate);
+}
+
+const entryNotes = {
+  confirmed: "You’re registered",
+  pending: "Application sent",
+  waitlisted: "On the waitlist",
+} as const;
+
+// A session as one viewer sees it: theirs, one with room, or another. The
+// note says what its lifecycle alone doesn't.
+export function describeSession(
+  session: SeriesSession,
+  now: number,
+): { group: "mine" | "open" | "other"; note: string | null } {
+  const { entryStatus, lifecycle } = session;
+  const live = lifecycle === "registration" || lifecycle === "in_progress";
+  if (live && session.canClaim)
+    return { group: "mine", note: "A seat is saved for you" };
+  if (live && entryStatus && entryStatus in entryNotes)
+    return {
+      group: "mine",
+      note: entryNotes[entryStatus as keyof typeof entryNotes],
+    };
+  if (hasOpenSeat(session, session.registeredCount, now))
+    return { group: "open", note: null };
+  if (lifecycle !== "registration" || session.draftStarted)
+    return { group: "other", note: null };
+  const day = onDemandRegistration(session, now);
+  return {
+    group: "other",
+    note:
+      day === "early"
+        ? "Not open yet"
+        : day === "over"
+          ? "Registration closed"
+          : "Full",
+  };
+}
