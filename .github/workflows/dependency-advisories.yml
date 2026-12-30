@@ -69,6 +69,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for number in $(gh issue list --label dependency-advisories --state open --json number --jq '.[].number'); do
+          # A failed lookup inside `for` would pass and leave the issue open.
+          numbers="$(gh issue list --label dependency-advisories --state open --json number --jq '.[].number')"
+          for number in $numbers; do
             gh issue close "$number" --comment "[The audit]($RUN_URL) passes on \`$GITHUB_REF_NAME\`."
           done

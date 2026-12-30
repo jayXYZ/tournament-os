@@ -4,7 +4,7 @@ The **repository maintainer responsible for dependency updates** owns the
 weekly result, follows up on failed or missing runs and reviews exceptions.
 When the weekly run fails, it opens an issue labelled `dependency-advisories`,
 or comments on the one already open. The next passing run closes it. A run
-that never starts opens nothing, so check for one each Monday. It is
+that times out or never starts opens nothing, so check for one each Monday. It is
 [scheduled](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 for 10:23 UTC on the default branch, but the first two runs started at
 19:52 and 20:57 UTC. To audit another branch, run the check locally. If

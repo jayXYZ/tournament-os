@@ -94,10 +94,11 @@ export async function checkStates(page, open, theme, width) {
   async function confirmation(label, dialog, { action, cancel }) {
     await dialog.waitFor()
     // An odd height centers the dialog between pixels. Linux then drops the
-    // outer half pixel of a ring inside it.
-    await dialog.evaluate((el) => {
-      el.style.height = 2 * Math.ceil(el.offsetHeight / 2) + 'px'
-    })
+    // outer half pixel of a ring inside it. Other platforms keep the real size.
+    if (process.platform === 'linux')
+      await dialog.evaluate((el) => {
+        el.style.height = 2 * Math.ceil(el.offsetHeight / 2) + 'px'
+      })
     await measure(
       label + ' icon',
       dialog.locator('[data-slot=alert-dialog-media] svg'),

@@ -69,6 +69,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          for number in $(gh issue list --label expo-drift --state open --json number --jq '.[].number'); do
+          # A failed lookup inside `for` would pass and leave the issue open.
+          numbers="$(gh issue list --label expo-drift --state open --json number --jq '.[].number')"
+          for number in $numbers; do
             gh issue close "$number" --comment "\`expo install --check\` passes on \`${GITHUB_REF_NAME}\`."
           done

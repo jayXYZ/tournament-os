@@ -601,7 +601,7 @@ the styles.
   growth in entry JS and total client code, 12–19% in HTML, 3.5% in Hermes
   per platform and 6–7% in native assets. File ceilings catch extra
   requests even when bytes stay flat.
-- Check the [latest measurements](#organizer-code-out-of-the-entry-on-2026-12-29)
+- Check the [latest measurements](#markdown-typography-out-of-the-entry-css-on-2026-12-30)
   before adding dependencies or global styles. Client code in total has the
   least room, about 3%.
   Import styles used only by lazy views from their component, then
