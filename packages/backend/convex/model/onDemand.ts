@@ -8,6 +8,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { userError } from "./errors";
+import { requestNextSession } from "./series";
 
 type OnDemandState = Pick<
   Doc<"tournaments">,
@@ -17,6 +18,7 @@ type OnDemandState = Pick<
   | "pendingCleanup"
   | "confirmedRegistrationCount"
   | "playerCapacity"
+  | "seriesId"
 >;
 
 function dayOn(date: string, timeZone: string): OnDemandDay {
@@ -119,6 +121,9 @@ export async function requestOnDemandStart(
   tournament: OnDemandState,
 ) {
   if (!onDemandFieldComplete(tournament)) return;
+  // Asked for separately, so whatever holds or fails this start never turns
+  // the next player away.
+  await requestNextSession(ctx, tournament);
   await ctx.scheduler.runAfter(
     0,
     internal.tournaments.lifecycle.startOnDemand,

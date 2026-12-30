@@ -23,7 +23,6 @@ import {
   CalendarDays,
   ClipboardList,
   LogIn,
-  Smartphone,
   Swords,
   Users,
 } from 'lucide-react'
@@ -42,6 +41,7 @@ import type {
 import { DetailLine } from '@/components/shared/detail-line'
 import { LoadingCard } from '@/components/shared/loading-card'
 import { MarkdownContent } from '@/components/shared/markdown-content'
+import { OpenInApp } from '@/components/shared/open-in-app'
 import { PageNotFound } from '@/components/shared/page-not-found'
 import { SignInToViewEvent } from '@/components/shared/sign-in-to-view'
 import {
@@ -178,6 +178,7 @@ export function TournamentPublicPageContent({
       organizationName={event.organizationName}
       registeredCount={event.registeredCount}
       convention={event.convention}
+      series={event.series}
       badgeGate={event.badgeGate}
       joinAccess={event.joinAccess}
       inviteCode={inviteCode}
@@ -188,38 +189,6 @@ export function TournamentPublicPageContent({
   )
 }
 
-// Event access can survive a revoked invite (e.g. after registration).
-// Keep the original join resolution live and require both identifiers to
-// match. Never build the scheme URL from the event page's search params.
-function OpenInApp({
-  code,
-  publicCode,
-  inviteCode,
-}: {
-  code: string
-  publicCode: string
-  inviteCode?: string
-}) {
-  const resolved = useQuery(api.tournaments.invites.resolveJoinCode, { code })
-  if (
-    !resolved ||
-    resolved.publicCode !== publicCode ||
-    resolved.inviteCode !== inviteCode
-  )
-    return null
-
-  return (
-    <Button asChild variant="outline" size="lg" className="mt-3">
-      <a
-        href={`paperpairings://join/${resolved.inviteCode ?? resolved.publicCode}`}
-      >
-        <Smartphone aria-hidden="true" />
-        Open in the app
-      </a>
-    </Button>
-  )
-}
-
 function TournamentDetails({
   joinCode,
   publication,
@@ -227,6 +196,7 @@ function TournamentDetails({
   organizationName,
   registeredCount,
   convention: summary,
+  series,
   badgeGate,
   joinAccess,
   inviteCode,
@@ -243,6 +213,8 @@ function TournamentDetails({
   // Null for a standalone event, and for a convention the viewer may not
   // open (getPublicTournament): its name and code must not leak here.
   convention: ConventionSummary | null
+  // Set when the event has other sessions to choose from.
+  series: PlayerTournamentEvent['series']
   // The server's badge-gate verdict, independent of whether the convention
   // summary is shown. The notice and the registration panel both read it,
   // except when the viewer can claim an already admitted seat.
@@ -294,6 +266,16 @@ function TournamentDetails({
             </>
           ) : null}
         </p>
+        {series && (
+          <Link
+            to="/series/$code"
+            params={{ code: series.publicCode }}
+            search={{ invite: series.inviteCode }}
+            className="text-sm underline underline-offset-4"
+          >
+            See all sessions of this event
+          </Link>
+        )}
         {joinCode && (
           <OpenInApp
             code={joinCode}

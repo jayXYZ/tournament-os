@@ -718,6 +718,7 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
       organizationName: "Test Org",
       registeredCount: 4,
       badgeGate: null,
+      series: null,
       joinAccess: { invited: false, canClaim: false },
       convention: {
         name: "Convention",

@@ -481,6 +481,9 @@ kills every previously shared copy but never unseats a player it admitted.
 It is purely an entry grant: it never overrides an entry decision (a
 rejected player stays rejected), capacity, or lifecycle gates, and it opens
 nothing before publication.
+The sessions of a Series share one Invite Link, which opens the Series' page
+and admits to every session. A tournament that goes on demand brings its link
+along.
 A convention has one too, managed by its organizing team. It opens the
 convention page, its public and unlisted events, and its ticket types, and
 lets a signed-in player take or request a first Badge while the convention is
@@ -554,11 +557,11 @@ A copy begins in setup with a new Public Code. It keeps the standings
 review setting and starts with no approvals or standings. Invite Links,
 Personal Invitations, event-specific access, registrations, fixed table
 requests, rounds, table moves, counters, lists, payments, results and clocks
-stay with the original. Organization roles still apply. Copies do not create
-a recurring series.
+stay with the original. Organization roles still apply.
 
 A copy of an On-demand Event is also on demand. It takes a day, which can be
-the original's, and starts without a decklist deadline.
+the original's, and starts without a decklist deadline. It begins a Series of
+its own, which keeps running if the original's does.
 
 A Registration-only Event copy stays free and standalone. It keeps only
 the name, local time and zone, venue, capacity, visibility, approval,
@@ -572,11 +575,13 @@ The QR form of a tournament's join URL, `/join/<code>`, which an organizer
 shows, downloads, or prints (conventions have no join route or QR code). A
 printed poster uses the configured site for the event and shows the selected venue
 and start in the tournament's IANA time zone. A public or unlisted event's QR code encodes its Public Code; a private
-event's encodes its Invite Link. An event gets
-one only while registration is open: before publication its code opens
+event's encodes its Invite Link. A session of a Series uses the Series' code
+or Invite Link instead, following the newest session's settings, so one poster
+serves every session. An event gets one only while registration is open, for
+itself or another session of its Series: before publication its code opens
 nothing, and once registration closes there is nothing left to join.
 Revoking one depends on which code it carries: going private revokes a
-public poster, and rotating or disabling the invite revokes a private one.
+public poster (for a Series, once no session is public or unlisted), and rotating or disabling the invite revokes a private one.
 
 **Entry Status**:
 A registration's admission state (pending, waitlisted, confirmed, cancelled,
@@ -867,6 +872,33 @@ after the switch to on demand is refunded and takes no seat. A player who review
 the old terms has to review the new ones before Checkout opens.
 _Avoid_: queue, pickup event, side event
 
+**Series**:
+The parent of an event that runs more than once. Every On-demand Event gets
+one when it goes on demand and keeps it, even if it later takes a set start.
+Each run is a **Session**: an ordinary tournament with its own players,
+rounds, payments and Public Code. The Series holds a Public Code, an Invite
+Link and whether it keeps running. Its name and settings are those of its
+newest session, so changing the open session changes the ones after it.
+
+A Series' code always opens the page that lists its sessions: the viewer's
+own seats, those with room, then the rest. A session's code always opens that
+session. Neither forwards to another. The page lists only sessions the viewer
+could open.
+
+While a Series **keeps running**, another session opens on the same day
+whenever the last one with room fills or starts, even if check-in still holds
+the full one. It copies the newest session and takes the next number (“Pod
+#2”). Players can enter more than one. It stops when the day ends. An organizer
+who turns it off, cancels or deletes the only session with room on its day, or
+gives the newest session a set start (as undoing its start does) stops it until
+they turn it on again. Cancelling a full session leaves it on. Moving the
+newest session to another day moves the Series there. A Series that keeps
+running can't use an automatic waitlist or Invite Only. It opens nothing for an
+archived organization or a finished convention, or a paid session while the
+organization can't be paid. Once it can be, turning the setting off and on
+opens the next one.
+_Avoid_: run, recurring event, Child Event (a tournament at a convention)
+
 **Card Hold**:
 The authorization a player's bank places on their card when they join a paid
 On-demand Event. It takes the seat without moving money. It ends in a charge
@@ -898,9 +930,9 @@ roles cannot be assigned to these events.
 See [roster access and closure](docs/registration-only.md).
 
 **Public Code**:
-An Event's stable identifier: 6 random characters, the code in every URL for
-it (`/tournaments/<code>` or `/conventions/<code>`; `/join/<code>` takes
-tournament codes only) and the one a player types off a poster. It is never
+An Event's or Series' stable identifier: 6 random characters, the code in
+every URL for it (`/tournaments/<code>`, `/series/<code>` or
+`/conventions/<code>`; `/join/<code>` takes tournament and series codes) and the one a player types off a poster. It is never
 a secret and never rotates, because bookmarks, payment records, and printed
 codes all hold it. An unlisted event is kept out of the public listings and
 reached by its public code — though a child event still appears on its

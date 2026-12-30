@@ -41,6 +41,7 @@ import { useEntryCheckout, useOfferExpired } from "@/lib/use-entry-checkout";
 import { PublicDecklists } from "@/components/public-decklists";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
+import { SeriesLink } from "@/components/series-link";
 import { SignInButton } from "@/components/sign-in-button";
 import { Toast, useToast } from "@/components/toast";
 import { useClientClock } from "@/lib/client-clock";
@@ -438,6 +439,11 @@ function LiveJoin({
               The organizer approves each registration.
             </Text>
           ) : null}
+          {event.series && (
+            <SeriesLink
+              code={event.series.inviteCode ?? event.series.publicCode}
+            />
+          )}
         </View>
 
         {!registrationOnly &&

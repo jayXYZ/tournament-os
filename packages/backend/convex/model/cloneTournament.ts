@@ -15,11 +15,12 @@ import {
   requireOrganizerAccess,
   requireTournament,
 } from "./tournaments";
+import { limitsAdmission } from "./series";
 import { project, storedDoc } from "./views";
 
 // Allowlist only configuration. In particular, a running clock, attendance
 // lock and resolved dynamic round counts belong to this run alone.
-const policies = storedDoc("tournaments").pick(
+export const policies = storedDoc("tournaments").pick(
   "autoPublishPairings",
   "startingTable",
   "checkInEnabled",
@@ -38,7 +39,7 @@ const policies = storedDoc("tournaments").pick(
   "entryFeeCents",
   "detailsMarkdown",
 );
-const basics = storedDoc("tournaments").pick(
+export const basics = storedDoc("tournaments").pick(
   "organizationId",
   "name",
   "timeZone",
@@ -61,17 +62,52 @@ const phaseSettings = storedDoc("tournamentPhases").pick(
   "powerPairFinalRound",
 );
 
-async function sourceSettings(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
-  const { tournament, user } = await requireOrganizerAccess(ctx, tournamentId);
-  const phases = (await phasesInOrder(ctx, tournamentId)).map((phase) => ({
+// The phases as creation takes them: a dynamic round count resolved for this
+// run's field is left out.
+export async function copiedPhases(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  return (await phasesInOrder(ctx, tournamentId)).map((phase) => ({
     ...project(phaseSettings, phase),
     phaseTotalRounds:
       phase.phaseRoundMode === "fixed"
         ? (phase.phaseTotalRounds ?? undefined)
         : undefined,
   }));
+}
+
+// Creation supplies defaults for names and Swiss power pairing. Preserve
+// any explicit overrides without rewriting the usual generated values.
+export async function restorePhaseOverrides(
+  ctx: MutationCtx,
+  phases: Awaited<ReturnType<typeof copiedPhases>>,
+  phaseIds: Id<"tournamentPhases">[],
+) {
+  for (const [index, phase] of phases.entries()) {
+    if (
+      phase.phaseName === `Phase ${phase.phaseOrder}` &&
+      phase.powerPairFinalRound ===
+        (phase.phaseType === "swiss" ? true : undefined)
+    )
+      continue;
+    await ctx.db.patch("tournamentPhases", phaseIds[index], {
+      phaseName: phase.phaseName,
+      powerPairFinalRound: phase.powerPairFinalRound,
+    });
+  }
+}
+
+async function sourceSettings(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
+  const { tournament, user } = await requireOrganizerAccess(ctx, tournamentId);
+  const phases = await copiedPhases(ctx, tournamentId);
   const settings = project(basics, tournament);
   const options = project(policies, tournament);
+  const series =
+    tournament.onDemand && tournament.seriesId && !limitsAdmission(tournament)
+      ? await ctx.db.get("eventSeries", tournament.seriesId)
+      : null;
+  const repeats = !!series?.repeats;
   // Compare exactly the settings reviewed, even for two edits in one ms.
   // Registrations, timers and play progressing don't invalidate the form.
   const snapshot = JSON.stringify([
@@ -87,13 +123,14 @@ async function sourceSettings(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
     tournament.onDemand?.opensAt ?? tournament.startDate,
     tournament.decklistDeadline,
     tournament.refundDeadline,
+    repeats,
   ]);
   const digest = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(snapshot),
   );
   const revision = btoa(String.fromCharCode(...new Uint8Array(digest)));
-  return { tournament, user, settings, options, phases, revision };
+  return { tournament, user, settings, options, phases, repeats, revision };
 }
 
 const localFormat = "YYYY-MM-DDTHH:mm:ss.SSS";
@@ -144,6 +181,7 @@ const preview = storedDoc("tournaments").pick(
 );
 export const clonePreview = preview.extend({
   revision: v.string(),
+  repeats: v.boolean(),
   // For an on-demand event, only the date matters: the copy waits too.
   start: v.string(),
   decklistDeadline: v.union(v.string(), v.null()),
@@ -154,12 +192,16 @@ export async function previewClone(
   ctx: QueryCtx,
   { tournamentId }: { tournamentId: Id<"tournaments"> },
 ) {
-  const { tournament, revision } = await sourceSettings(ctx, tournamentId);
+  const { tournament, repeats, revision } = await sourceSettings(
+    ctx,
+    tournamentId,
+  );
   const local = (instant?: number) =>
     instant === undefined ? null : wallTime(instant, tournament.timeZone);
   return {
     ...project(preview, tournament),
     revision,
+    repeats,
     start: wallTime(
       tournament.onDemand?.opensAt ?? tournament.startDate,
       tournament.timeZone,
@@ -184,7 +226,7 @@ export async function cloneTournament(
   ctx: MutationCtx,
   args: Infer<typeof cloneArgs>,
 ) {
-  const { tournament, user, settings, options, phases, revision } =
+  const { tournament, user, settings, options, phases, repeats, revision } =
     await sourceSettings(ctx, args.tournamentId);
   if (revision !== args.revision)
     throw userError(
@@ -245,6 +287,7 @@ export async function cloneTournament(
     ...settings,
     startDate,
     onDemand: tournament.onDemand !== undefined,
+    repeats,
     venue: tournament.venueId,
     phases,
   });
@@ -254,20 +297,7 @@ export async function cloneTournament(
     refundDeadline,
     ...(await decklistSettingsPatch(ctx, draft, user, { decklistDeadline })),
   });
-  // Creation supplies defaults for names and Swiss power pairing. Preserve
-  // any explicit overrides without rewriting the usual generated values.
-  for (const [index, phase] of phases.entries()) {
-    if (
-      phase.phaseName === `Phase ${phase.phaseOrder}` &&
-      phase.powerPairFinalRound ===
-        (phase.phaseType === "swiss" ? true : undefined)
-    )
-      continue;
-    await ctx.db.patch("tournamentPhases", phaseIds[index], {
-      phaseName: phase.phaseName,
-      powerPairFinalRound: phase.powerPairFinalRound,
-    });
-  }
+  await restorePhaseOverrides(ctx, phases, phaseIds);
   if (tournament.conventionId) {
     const { convention } = await requireConventionOrganizerAccess(
       ctx,

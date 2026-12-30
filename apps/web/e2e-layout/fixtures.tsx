@@ -142,6 +142,30 @@ const tournament = {
             endsAt: clock.startedAt + (draftStage ? 1500000 : clock.durationMs),
           },
 }
+// An on-demand event whose sessions keep opening.
+if (params.has('series'))
+  Object.assign(tournament, {
+    seriesId: 'series',
+    lifecycle: 'registration',
+    onDemand: { opensAt: startDate - 90000000, closesAt: startDate },
+  })
+const session = {
+  _id: 'session-3',
+  name: 'Friday Pod #3',
+  publicCode: 'LOCAL',
+  format: 'draft',
+  lifecycle: 'registration',
+  startDate,
+  onDemand: { opensAt: startDate - 90000000, closesAt: startDate },
+  timeZone: 'America/New_York',
+  playerCapacity: 8,
+  registeredCount: 3,
+  entryFeeCents: 1500,
+  awaitingReview: false,
+  canClaim: false,
+  queueBusy: false,
+  registrationRequiresApproval: false,
+}
 const registration = {
   _id: 'reg',
   entryStatus: 'confirmed',
@@ -168,6 +192,7 @@ const event = {
         }
       : null,
   badgeGate: null,
+  series: null,
   joinAccess: { invited: false, canClaim: false },
 }
 const late = params.has('late')
@@ -267,6 +292,37 @@ const answers: Record<string, unknown> = {
     },
   },
   'tournaments/invites:resolveJoinCode': null,
+  'tournaments/invites:getInviteLink': { code: 'ABCDEFGHJK' },
+  'series:forTournament': {
+    name: 'Friday Pod',
+    publicCode: 'LOCAL',
+    repeats: true,
+    newest: tournament,
+    registering: tournament,
+  },
+  'series:get': {
+    name: 'Friday Pod',
+    publicCode: 'LOCAL',
+    organizationName: organization.name,
+    sessions: [
+      session,
+      {
+        ...session,
+        _id: 'session-2',
+        name: 'Friday Pod #2',
+        registeredCount: 8,
+        entryStatus: 'confirmed',
+      },
+      {
+        ...session,
+        _id: 'session-1',
+        name: 'Friday Pod',
+        lifecycle: 'in_progress',
+        startDate: startDate - 90000000,
+        registeredCount: 8,
+      },
+    ],
+  },
   'conventions/registrations:getMyBadge':
     badges === 'waitlisted'
       ? { ticketTypeId: 'weekend', entryStatus: 'waitlisted' }
@@ -365,6 +421,7 @@ const answers: Record<string, unknown> = {
     visibility: tournament.visibility,
     start: '2030-01-11T18:00',
     revision: 'local',
+    repeats: false,
     decklistRequired: true,
   },
   'tournaments/rounds:getRoundPrint': location.pathname.endsWith('/standings')

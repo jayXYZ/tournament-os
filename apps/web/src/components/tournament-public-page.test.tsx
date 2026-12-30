@@ -217,6 +217,7 @@ type Scenario = {
   feePreview?: 'loaded' | 'loading'
   convention?: Convention | null
   badgeGate?: BadgeGate
+  series?: Core.PlayerTournamentEvent['series']
   onDemand?: Doc<'tournaments'>['onDemand']
 }
 
@@ -262,6 +263,7 @@ function setScenario(scenario: Scenario) {
     registeredCount: capacity - (scenario.spotsLeft ?? 10),
     convention: scenario.convention ?? null,
     badgeGate: scenario.badgeGate ?? null,
+    series: scenario.series ?? null,
     joinAccess: scenario.joinAccess ?? { invited: false, canClaim: false },
   }
   state.answers.viewer = scenario.viewer ?? 'ready'
@@ -391,6 +393,17 @@ async function click(label: string) {
     await Promise.resolve()
   })
 }
+
+test('a session with others links to all of them', () => {
+  const link = () =>
+    Array.from(container.querySelectorAll('a')).find((a) =>
+      a.textContent.includes('See all sessions'),
+    )
+  render({})
+  expect(link()).toBeUndefined()
+  render({ series: { publicCode: 'PDS234' } })
+  expect(link()?.getAttribute('href')).toContain('/series/')
+})
 
 describe('Open in the app', () => {
   const appLink = () => container.querySelector('a[href^="paperpairings:"]')

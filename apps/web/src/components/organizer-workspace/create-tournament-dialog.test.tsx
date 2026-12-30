@@ -310,6 +310,23 @@ test('an on-demand event trades its start for a day and the players it needs', a
   )
 })
 
+test('an on-demand event keeps running unless the organizer turns it off', async () => {
+  await open(convention)
+  expect(input('keep-running')).toBeNull()
+  act(() => input('on-demand').click())
+  await submit()
+  expect(create).toHaveBeenLastCalledWith(
+    expect.objectContaining({ onDemand: true, repeats: true }),
+  )
+  await open(convention)
+  act(() => input('on-demand').click())
+  act(() => input('keep-running').click())
+  await submit()
+  expect(create).toHaveBeenLastCalledWith(
+    expect.objectContaining({ onDemand: true, repeats: false }),
+  )
+})
+
 test('a registration-only roster cannot be on demand', async () => {
   await open()
   act(() => input('on-demand').click())

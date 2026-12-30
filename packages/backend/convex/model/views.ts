@@ -52,6 +52,7 @@ export const managedTournament = storedDoc("tournaments").pick(
   "createdBy",
   "venueId",
   "conventionId",
+  "seriesId",
   "visibility",
   "lifecycle",
   "startDate",

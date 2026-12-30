@@ -111,6 +111,7 @@ test('copies an on-demand event to another day without asking for deadlines', as
   query.mockReturnValue({
     ...preview,
     onDemand: true,
+    repeats: true,
     start: '2027-03-05T00:00:00',
     decklistDeadline: null,
     refundDeadline: null,
@@ -119,6 +120,7 @@ test('copies an on-demand event to another day without asking for deadlines', as
   expect(document.body.textContent).toContain(
     'On demand · 2027-03-05 · private',
   )
+  expect(document.body.textContent).toContain('Keeps running')
   expect(input('date').value).toBe('2027-03-12')
   change('date', '2027-03-05')
   await act(() => submit().click())

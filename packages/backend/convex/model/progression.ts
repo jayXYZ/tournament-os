@@ -28,6 +28,7 @@ import {
   scheduleOnDemandDay,
 } from "./onDemand";
 import { recordFact, recordPairing } from "./outbox";
+import { requestNextSession, stopRepeatingDated } from "./series";
 import { closeConductHistory } from "./conductRetention";
 import { phaseDrafts } from "@paper-pairings/shared/draft";
 import { internal } from "../_generated/api";
@@ -1118,6 +1119,8 @@ async function executeStartTournament(
     },
   });
   await lapseOpenCheckouts(ctx, tournament);
+  // An organizer can start short of a full field.
+  await requestNextSession(ctx, tournament);
   return roundId;
 }
 
@@ -2009,6 +2012,7 @@ export async function rewindLatestRound(
     // Round one rewound: no round remains, so the phase's start unwinds and
     // the tournament reopens registration.
     await unwindPhaseStart(ctx, phase);
+    await stopRepeatingDated(ctx, tournament);
   }
   await ctx.db.patch("tournaments", tournament._id, {
     ...(!previousRound && {
@@ -2153,6 +2157,7 @@ export async function startDraft(
   if (phase.phaseOrder === 1) {
     await closeWaiting(ctx, tournament);
     await lapseOpenCheckouts(ctx, tournament);
+    await requestNextSession(ctx, tournament);
   }
   const now = Date.now();
   const waited = onDemandDay(tournament) !== null;
@@ -2263,6 +2268,7 @@ export async function undoDraft(
       event: { type: "draft_undone", phaseOrder: undone.phaseOrder },
     });
   }
+  if (phase.phaseOrder === 1) await stopRepeatingDated(ctx, tournament);
   await ctx.db.patch("tournaments", tournament._id, {
     ...(phase.phaseOrder === 1 && {
       draftStarted: undefined,
