@@ -346,11 +346,15 @@ async function warmBundle() {
   }
 }
 
-// `fetch` keeps the reason for a dropped connection in `cause`.
+// `fetch` keeps the reason for a dropped connection in `cause`. A timeout's
+// code is a number that reads like a duration, so only named codes are shown.
 function metroFailure(error, metro) {
   const reason = [error, error.cause]
     .filter(Boolean)
-    .map(({ name, code, message }) => `${name}: ${message} ${code ?? ""}`)
+    .map(
+      ({ name, code, message }) =>
+        `${name}: ${message}${typeof code === "string" ? ` (${code})` : ""}`,
+    )
     .join("; ");
   const state =
     metro.signalCode ??

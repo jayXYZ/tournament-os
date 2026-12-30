@@ -252,6 +252,7 @@ const port = args[args.indexOf("--port") + 1];
 let stalled = false;
 require("node:http").createServer((request, response) => {
   if (request.url === "/status") {
+    if (mode === "slow status") record("status");
     if (mode === "slow status" && !stalled) { stalled = true; return response.write("packager-"); }
     return response.end("packager-status:running");
   }
@@ -380,6 +381,7 @@ async function runFixture(mode, flows = "") {
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line));
+  await assertStopped(recorded);
   return { root, env, invoke, code, output, visible, recorded };
 }
 
@@ -390,7 +392,7 @@ const refreshed = ({ recorded }) =>
 const seeded = ({ recorded }) =>
   recorded.some(({ args }) => args.some((arg) => arg.includes(":create")));
 
-async function assertStopped({ recorded }) {
+async function assertStopped(recorded) {
   const alive = (pid) => {
     try {
       return process.kill(pid, 0);
@@ -454,13 +456,17 @@ describe("fixture runs", { concurrency: 4 }, () => {
   test("keeps waiting when Metro stalls partway through a status reply", async () => {
     const result = await runFixture("slow status", "01-free.yaml");
     assert.equal(result.code, 0, result.output);
+    const tools = result.recorded.map(({ tool }) => tool);
+    assert.deepEqual(
+      tools.slice(tools.indexOf("expo"), tools.indexOf("bundle")),
+      ["expo", "status", "status"],
+    );
   });
 
   test("cancelling stops Metro and Maestro and deletes the logs", async () => {
     const result = await runFixture("cancel");
     assert.equal(result.code, 143, result.output);
     assert.match(result.output, /Stopped by SIGTERM/);
-    await assertStopped(result);
   });
 
   for (const [mode, message, expected] of [
@@ -499,7 +505,6 @@ describe("fixture runs", { concurrency: 4 }, () => {
       assert.equal(pushed(result), expected.push ?? false);
       assert.equal(seeded(result), expected.seed ?? false);
       assert.equal(refreshed(result), expected.refresh ?? false);
-      await assertStopped(result);
     });
   }
 });

@@ -180,7 +180,7 @@ simulator setup worked in all four runs that got a Mac:
   failed the same way on an overloaded Mac and did. A fixture test now covers it.
 - `22-deck` tapped "Submit decklist" while it was behind the floating tab bar,
   which opened the life tracker. It failed the same way locally. The flow now
-  centers each control before tapping it.
+  centers the controls it scrolls to before tapping them.
 - `21-scan-typed` and `23-held-drop` passed locally without changes, so their
   hosted failures are unexplained.
 
