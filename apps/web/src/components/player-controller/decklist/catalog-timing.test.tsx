@@ -330,6 +330,9 @@ test.each(['player', 'staff'] as const)(
       await advance(60_000)
       expect(clocks(query)).toEqual([0, released])
     }
+    // Skip the idle days. Ticking through all 12,955 minutes can exceed the
+    // test timeout on a busy machine.
+    vi.setSystemTime(minuteOf(expires) - 60_000)
     await advance(expires - 1 - Date.now())
     expect(text()).toContain('Draft · Illegal')
     await advance(2)
