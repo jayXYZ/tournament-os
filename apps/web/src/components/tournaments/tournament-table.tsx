@@ -457,16 +457,14 @@ function nestRows(
   const standalone: Array<TournamentTableItem> = []
   for (const item of items)
     (listed.get(item.tournament.conventionId ?? '') ?? standalone).push(item)
-  const parents = conventions.map(
-    (entry): ConventionRow => ({
-      kind: 'convention',
-      events: toRows(
-        listed.get(entry.convention._id) ?? [],
-        entry.convention._id,
-      ).sort(order),
-      ...entry,
-    }),
-  )
+  const parents = conventions.map((entry): ConventionRow => ({
+    kind: 'convention',
+    events: toRows(
+      listed.get(entry.convention._id) ?? [],
+      entry.convention._id,
+    ).sort(order),
+    ...entry,
+  }))
   return [...parents, ...toRows(standalone)].sort(order)
 }
 

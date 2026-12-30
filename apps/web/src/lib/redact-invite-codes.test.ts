@@ -19,6 +19,8 @@ test('no error, breadcrumb or trace payload carries an invite code', async () =>
   Sentry.init({
     dsn: 'https://key@sentry.invalid/1',
     tracesSampleRate: 1,
+    // As in both instrument files. Sentry runs these callbacks only this way.
+    traceLifecycle: 'static',
     transport: () => ({
       send: (envelope: unknown) => {
         sent.push(JSON.stringify(envelope))
@@ -67,11 +69,18 @@ test('no error, breadcrumb or trace payload carries an invite code', async () =>
     },
     () => Sentry.startSpan({ name: `child ${window.location.href}` }, () => {}),
   )
+  // Late interaction reports skip beforeSendTransaction.
+  Sentry.startInactiveSpan({
+    name: 'body > button.interaction',
+    attributes: { 'url.full': quoted },
+    experimental: { standalone: true },
+  }).end()
   await Sentry.flush()
 
   const payload = sent.join('\n')
   expect(payload).toContain('"type":"transaction"')
   expect(payload).toContain('Failed: ')
+  expect(payload).toContain('body > button.interaction')
   expect(payload).toContain('/conventions/7K3M9Q?invite=[redacted]')
   expect(payload).toContain('tab=1&invite=[redacted]#top')
   expect(payload).not.toContain(CODE)

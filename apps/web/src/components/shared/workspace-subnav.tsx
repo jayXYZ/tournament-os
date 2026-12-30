@@ -30,6 +30,11 @@ export function WorkspaceSubnav({
   'aria-label'?: string
 }) {
   const pathname = useLocation().pathname
+  // A page below a section keeps its tab active. The overview is the parent
+  // of every section and comes first, so the last match is the closest.
+  const activeHref = items
+    .filter((item) => `${pathname}/`.startsWith(`${item.href}/`))
+    .at(-1)?.href
 
   return (
     // The wrapper clips the bar so it appears to lower out from beneath the
@@ -54,13 +59,17 @@ export function WorkspaceSubnav({
           >
             {items.map((item) => {
               const Icon = item.icon
-              const isActive = pathname === item.href
+              const isActive = item.href === activeHref
               return (
                 <Link
                   key={item.href}
                   to={item.href}
                   search={item.search}
                   data-active={isActive}
+                  // The router marks every matching prefix as the current
+                  // page. Only the closest section should be announced.
+                  activeOptions={{ exact: true, includeSearch: false }}
+                  aria-current={isActive || undefined}
                   ref={isActive ? revealSection : undefined}
                   className={cn(
                     'relative flex items-center gap-2 whitespace-nowrap rounded-sm border-b-2 border-transparent px-2 py-3 text-sm font-medium text-muted-foreground transition-colors',

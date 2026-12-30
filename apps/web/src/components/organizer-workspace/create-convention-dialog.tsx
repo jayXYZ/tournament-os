@@ -10,6 +10,7 @@ import { useOrganization } from './organization-context'
 import type { FormEvent } from 'react'
 import { venueTimestamp } from '@/lib/venue-time'
 import {
+  EventTimeZone,
   VenueFields,
   initialVenue,
 } from '@/components/tournaments/venue-fields'
@@ -139,6 +140,7 @@ export function CreateConventionDialog() {
               <FieldLabel htmlFor="convention-start">Starts</FieldLabel>
               <Input
                 id="convention-start"
+                aria-describedby="convention-zone-note"
                 type="datetime-local"
                 value={startDateTime}
                 onChange={(event) => setStartDateTime(event.target.value)}
@@ -150,6 +152,7 @@ export function CreateConventionDialog() {
               <FieldLabel htmlFor="convention-end">Ends</FieldLabel>
               <Input
                 id="convention-end"
+                aria-describedby="convention-zone-note"
                 type="datetime-local"
                 value={endDateTime}
                 onChange={(event) => setEndDateTime(event.target.value)}
@@ -157,8 +160,17 @@ export function CreateConventionDialog() {
                 required
               />
             </Field>
+            <div className="col-span-full">
+              <EventTimeZone
+                value={place}
+                onChange={setPlace}
+                disabled={disabled}
+                idPrefix="convention"
+              />
+            </div>
             <VenueFields
               organizationId={selectedOrganizationId}
+              defaultTimeZone={initialVenue().timeZone}
               value={place}
               onChange={setPlace}
               disabled={disabled}

@@ -30,7 +30,7 @@ function DefaultErrorComponent({ error }: ErrorComponentProps) {
 }
 
 export function getRouter() {
-  const CONVEX_URL = (import.meta as any).env.VITE_CONVEX_URL!
+  const CONVEX_URL = import.meta.env.VITE_CONVEX_URL
   if (!CONVEX_URL) {
     throw new Error('missing VITE_CONVEX_URL envar')
   }
@@ -70,7 +70,10 @@ export function getRouter() {
 
   if (!router.isServer) {
     Sentry.addIntegration(
-      Sentry.tanstackRouterBrowserTracingIntegration(router),
+      // Sentry 10 did not trace pages restored by the back button.
+      Sentry.tanstackRouterBrowserTracingIntegration(router, {
+        instrumentBfcacheRestore: false,
+      }),
     )
   }
 

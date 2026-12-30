@@ -78,9 +78,15 @@ vi.mock("./stripe/client", () => ({
   }),
 }));
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 beforeEach(() => {
+  // Hold scheduled refunds and expiries. On real timers they can outlive
+  // their test and reach a later test's gatewayState.
+  vi.useFakeTimers();
   gatewayState.origin = "https://app.test";
   gatewayState.key = "rk_test_fake";
   gatewayState.configured = true;
@@ -498,15 +504,7 @@ test("a checkout by an identity without a name is refused before any order is fi
 // interleaving: all three payments complete against a two-seat field, in the
 // arbitrary order the webhooks would land in. True wire-level concurrency
 // reduces to exactly this — each handler is one serializable transaction.
-test("capacity race: the losing payment is auto-refunded in full", async ({
-  onTestFinished,
-}) => {
-  // Observe the queued refund on both surfaces before explicitly running
-  // the worker below. An async viewer read can otherwise race the scheduler.
-  vi.useFakeTimers();
-  onTestFinished(() => {
-    vi.useRealTimers();
-  });
+test("capacity race: the losing payment is auto-refunded in full", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const tournamentId = await seedPaidTournament(t, organizationId, {
@@ -2687,7 +2685,9 @@ test.each([false, true])(
     expect((await tournamentDoc(t, free)).confirmedRegistrationCount).toBe(1);
     expect(await warning(tournamentId)).toBe("same_start");
     expect(gatewayState.sessions).toHaveLength(1);
-    expect(gatewayState.refunds).toHaveLength(0);
+    expect(
+      await t.run((ctx) => ctx.db.query("paymentRefunds").first()),
+    ).toBeNull();
   },
 );
 

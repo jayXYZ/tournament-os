@@ -47,7 +47,6 @@ async function fixture() {
   const b = await owner.mutation(events.createTournamentForConvention, {
     ...child,
     name: "Secret Draft",
-    timeZone: "Asia/Tokyo",
     startDate,
   });
   for (const tournamentId of [a, b])
@@ -98,9 +97,130 @@ test("child creation snapshots the exact convention start, including the second 
   const custom = await owner.mutation(events.createTournamentForConvention, {
     ...child,
     startDate: 0,
+  });
+  expect(await get(custom)).toMatchObject({
+    startDate: 0,
+    timeZone: "America/New_York",
+  });
+});
+
+test("a convention and its events always share one time zone", async () => {
+  const { owner, createParent, conventionId, child, get, a, b } =
+    await fixture();
+  const { organizationId } = await get(a);
+  const address = {
+    name: "Hall",
+    street: "1 Main",
+    city: "Town",
+    region: "",
+    postalCode: "",
+    country: "US",
+  };
+  const { phases, ...details } = child;
+  const standalone = async (timeZone: string, name: string) => {
+    const tournamentId = await owner.mutation(
+      lifecycle.createTournamentWithPhases,
+      {
+        organizationId,
+        name,
+        startDate,
+        timeZone,
+        venue: address,
+        playerCapacity: details.playerCapacity,
+        format: details.format,
+        phases,
+      },
+    );
+    return { tournamentId, venue: (await get(tournamentId)).venueId! };
+  };
+  const away = await standalone("Asia/Tokyo", "Away");
+  const home = await standalone("America/New_York", "Home");
+  const refused = "convention's time zone, America/New_York";
+
+  // Creation: a new venue takes the zone, a saved one must already have it.
+  const created = await owner.mutation(events.createTournamentForConvention, {
+    ...child,
+    venue: address,
+  });
+  expect(await get(created)).toMatchObject({ timeZone: "America/New_York" });
+  await owner.mutation(events.createTournamentForConvention, {
+    ...child,
+    venue: home.venue,
+  });
+  await expect(
+    owner.mutation(events.createTournamentForConvention, {
+      ...child,
+      venue: away.venue,
+    }),
+  ).rejects.toThrow(refused);
+
+  // A start entered before the convention moved is refused, not reinterpreted.
+  await expect(
+    owner.mutation(events.createTournamentForConvention, {
+      ...child,
+      timeZone: "Asia/Tokyo",
+    }),
+  ).rejects.toThrow("Check the start time");
+
+  // Attaching never changes the event's own schedule, so it must match.
+  const offered = await owner.query(events.listAttachableTournaments, {
+    conventionId,
+  });
+  expect(offered.map(({ name }) => name)).toEqual(["Home"]);
+  await expect(
+    owner.mutation(events.attachTournament, {
+      conventionId,
+      tournamentId: away.tournamentId,
+    }),
+  ).rejects.toThrow(refused);
+
+  for (const change of [
+    { timeZone: "Asia/Tokyo" },
+    { venue: null, timeZone: "Asia/Tokyo" },
+    { venue: away.venue },
+  ])
+    await expect(
+      owner.mutation(lifecycle.updateTournamentSetup, {
+        tournamentId: a,
+        ...change,
+      }),
+    ).rejects.toThrow(refused);
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    tournamentId: a,
+    venue: home.venue,
+    timeZone: "America/New_York",
+  });
+
+  // The convention can't move either until its events are gone.
+  const moved = { conventionId, venue: away.venue };
+  for (const change of [moved, { conventionId, timeZone: "Asia/Tokyo" }])
+    await expect(
+      owner.mutation(conventions.updateConventionSetup, change),
+    ).rejects.toThrow("fixed while it has events");
+  await owner.mutation(conventions.updateConventionSetup, {
+    conventionId,
+    venue: home.venue,
+  });
+  const empty = await createParent();
+  await owner.mutation(conventions.updateConventionSetup, {
+    ...moved,
+    conventionId: empty,
+  });
+  await owner.mutation(events.attachTournament, {
+    conventionId: empty,
+    tournamentId: away.tournamentId,
+  });
+
+  // A detached event is free again.
+  await owner.mutation(events.detachTournament, {
+    conventionId,
+    tournamentId: b,
+  });
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    tournamentId: b,
     timeZone: "UTC",
   });
-  expect(await get(custom)).toMatchObject({ startDate: 0, timeZone: "UTC" });
+  expect(await get(b)).toMatchObject({ timeZone: "UTC", startDate });
 });
 
 test("registration-only events cannot inherit a convention schedule or generate conflicts", async () => {
@@ -206,7 +326,10 @@ test("attach, detach and stale copies on either side never replace authoritative
   expect(await warning()).toBeUndefined();
   await owner.mutation(events.detachTournament, elsewhere);
   await owner.mutation(events.attachTournament, args);
-  expect(await get(b)).toMatchObject({ timeZone: "Asia/Tokyo", startDate });
+  expect(await get(b)).toMatchObject({
+    timeZone: "America/New_York",
+    startDate,
+  });
   for (const delta of [-60000, 60000]) {
     await rawSeed(
       t,

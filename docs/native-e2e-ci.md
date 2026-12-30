@@ -6,9 +6,10 @@ functions to a dev deployment kept for CI and runs the
 [Maestro suite](../apps/native/README.md#device-e2e-maestro) with the
 existing `e2e/run.mjs`. It covers iOS only.
 
-**It has not run on GitHub yet.** It was set up on 2026-12-30, but GitHub gave
-up on the first two runs after 15 minutes without a free Mac. If the job ends
-with "not acquired by Runner", start it again. See [what has been tested](#what-has-been-tested).
+**It has not passed on GitHub yet.** The best run so far passed 23 of 26 flows.
+Of the eight runs on 2026-12-30, four never got a Mac and a fifth got one only
+when rerun. GitHub gives up after about 15 minutes. If the job ends with "not
+acquired by Runner", start it again. See [what has been tested](#what-has-been-tested).
 
 ## Who can run it
 
@@ -113,7 +114,7 @@ backend check afterward fails. The last lines of the log name the stage.
 | Message                                                           | What to do                                                                                                                                         |
 | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A setting must be…                                                | Correct that secret or variable. A pasted newline also fails.                                                                                      |
-| Metro could not serve the iOS bundle                              | Read the Metro output above the message. It is shown because no credential or link exists yet.                                                     |
+| Metro could not serve the iOS bundle                              | Read Metro's output, the request error and the process state above the message. They are shown because no credential or link exists yet.           |
 | Check the deployment's Clerk instance: failed                     | The deploy key may be revoked or lack permission to read environment variables. Convex may also be unreachable.                                    |
 | `CLERK_JWT_ISSUER_DOMAIN` is not the https:// URL…                | It may be unset. Set it on the CI deployment to the publishable key's instance, with `https://` and no trailing slash.                             |
 | Push this revision's Convex functions: failed                     | Push the same revision to the CI deployment from your machine to see the error. After an incompatible schema change, reset the deployment first.   |
@@ -162,13 +163,28 @@ without contacting Clerk or a Convex deployment:
   settings, credential scoping, cancellation, failure stages and the workflow's
   trigger, pins and lack of uploads.
 
-Still to confirm in the first hosted run:
+On GitHub on 2026-12-30, the environment's settings, the client build and the
+simulator setup worked in all four runs that got a Mac:
 
-- The build on the image's Xcode 26.6. Expo 58
-  [supports 26.4 and later](https://docs.expo.dev/versions/v58.0.0/).
-- A dev deploy key with the Convex CLI commands that push and seed.
-- The committed flows with real sign-in, at the speed of a hosted Mac.
-- The environment's branch policy and secrets.
+| Run                                                                                                          | Commit     | Result                                                                                    |
+| ------------------------------------------------------------------------------------------------------------ | ---------- | ----------------------------------------------------------------------------------------- |
+| [52800835398](https://github.com/jayXYZ/tournament-os/actions/runs/52800835398)                              | `1d2ebd1b` | Stopped at the Metro stage. No flow ran                                                   |
+| [52811646740](https://github.com/jayXYZ/tournament-os/actions/runs/52811646740)                              | `1d2ebd1b` | 23 of 26 flows passed in 46 minutes. `21-scan-typed`, `22-deck` and `23-held-drop` failed |
+| [52807142536](https://github.com/jayXYZ/tournament-os/actions/runs/52807142536), second attempt              | `1d2ebd1b` | Stopped at the Metro stage. No flow ran                                                   |
+| [52826150386](https://github.com/jayXYZ/tournament-os/actions/runs/52826150386), only the three failed flows | `1067af9c` | Stopped at the Metro stage. No flow ran                                                   |
 
-Record that run in [delivery status](delivery-status.md) before relying on
+- The Metro failures match a bug in `ci.mjs`. When Metro began a status reply but
+  took over five seconds to finish it, the script gave up instead of asking
+  again. Those three runs did not log the error, but a
+  [trial without credentials](https://github.com/jayXYZ/tournament-os/actions/runs/52841423788)
+  failed the same way on an overloaded Mac and did. A fixture test now covers it.
+- `22-deck` tapped "Submit decklist" while it was behind the floating tab bar,
+  which opened the life tracker. It failed the same way locally. The flow now
+  centers the controls it scrolls to before tapping them.
+- `21-scan-typed` and `23-held-drop` passed locally without changes, so their
+  hosted failures are unexplained.
+
+The fixes have not run on GitHub.
+
+Record a passing run in [delivery status](delivery-status.md) before relying on
 this workflow or closing its [roadmap item](../TODO.md#8-event-day-outputs-and-client-parity).

@@ -93,6 +93,13 @@ elimination). In a draft event a phase can start with a **Draft**. A tournament 
 phases; a single-elimination phase is always the last, because it ends with
 one player.
 
+**Structure**:
+A ready-made set of phases an organizer picks when creating a tournament:
+Draft, Swiss only, Swiss + Top 8 or 2-Day event. It only fills in the
+settings, which stay editable until play begins. Draft also fixes the format
+and a capacity of 8 until the organizer switches to Advanced.
+_Avoid_: template, event type (an Event may be a convention)
+
 **Match Structure**:
 A phase's match length — best-of-1, -3, or -5 (default 3), configurable
 pre-start like other phase settings. "Best of X" is shorthand for first to
@@ -261,7 +268,9 @@ flag. Staff history stays with the original match and round.
 **Power Pairing**:
 Pairing the final Swiss round of a phase within each match-point bracket in
 tiebreaker order instead of randomly. A deliberate MTR deviation; on by
-default.
+default and set per phase before play. The 2-Day structure turns it off for
+its first phase, which cuts on points. Draft events never use it and have no
+such setting.
 
 **Player Meeting**:
 An optional seated gathering an organizer holds before pairing a phase's
@@ -528,9 +537,12 @@ Guest Claim and paying an existing order do not require a new invitation.
 **Venue**:
 An organization can save a name, street address, city, region, postal code,
 country and IANA time zone together. An event takes its own copy. A new
-child event defaults to its convention's venue, zone and start. The organizer
-can override them. Attaching, detaching or moving the parent leaves existing
-events' venues and start times unchanged. Only active
+child event defaults to its convention's venue and start. The organizer can
+override them. A convention and its events share one time zone. An event's
+venue must be in it, a tournament from another zone cannot be attached, and
+the convention cannot change zone while it has events. Attaching, detaching
+or moving the parent leaves existing events' venues and start times
+unchanged. Only active
 organization members can browse saved venues. Anyone allowed to view an
 event can see the address assigned to it.
 
