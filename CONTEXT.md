@@ -524,9 +524,12 @@ Guest Claim and paying an existing order do not require a new invitation.
 **Venue**:
 An organization can save a name, street address, city, region, postal code,
 country and IANA time zone together. An event takes its own copy. A new
-child event defaults to its convention's venue, zone and start. The organizer
-can override them. Attaching, detaching or moving the parent leaves existing
-events' venues and start times unchanged. Only active
+child event defaults to its convention's venue and start. The organizer can
+override them. A convention and its events share one time zone. An event's
+venue must be in it, a tournament from another zone cannot be attached, and
+the convention cannot change zone while it has events. Attaching, detaching
+or moving the parent leaves existing events' venues and start times
+unchanged. Only active
 organization members can browse saved venues. Anyone allowed to view an
 event can see the address assigned to it.
 

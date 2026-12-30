@@ -249,8 +249,9 @@ function AttachTournamentDialog({
         <DialogHeader>
           <DialogTitle>Attach a tournament</DialogTitle>
           <DialogDescription>
-            Standalone tournaments in this organization that have not started
-            yet. Attaching does not change their settings or registrations.
+            Standalone tournaments in this organization that use the
+            convention’s time zone and have not started yet. Attaching does not
+            change their settings or registrations.
           </DialogDescription>
         </DialogHeader>
         <div className="flex max-h-80 flex-col gap-2 overflow-y-auto">
@@ -258,7 +259,7 @@ function AttachTournamentDialog({
             <TableLoadingSkeleton rows={3} />
           ) : attachable.length === 0 ? (
             <p className="py-4 text-sm text-muted-foreground">
-              No unattached upcoming tournaments in this organization.
+              No tournaments to attach in the convention’s time zone.
             </p>
           ) : (
             attachable.map((tournament) => (

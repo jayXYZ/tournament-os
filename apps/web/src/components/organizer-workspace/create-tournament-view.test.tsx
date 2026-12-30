@@ -35,7 +35,7 @@ vi.mock('./convention-manager/convention-manager-context', () => ({
 vi.mock('./organization-context', () => ({
   useOrganization: () => ({
     selectedOrganization: { organization: { _id: 'org' } },
-    guardOrganizationSwitch: () => () => {},
+    guardDraft: () => () => {},
   }),
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error } }))
@@ -129,12 +129,11 @@ test('copies the saved venue and the precise second occurrence of the parent sta
     expect.objectContaining({
       conventionId: 'con',
       venue: 'hall',
-      timeZone: convention.timeZone,
       startDate: convention.startDate,
     }),
   )
 })
-test('rejects newly ambiguous and skipped times and converts an override in the selected zone', async () => {
+test('rejects newly ambiguous and skipped times and keeps the convention zone without its venue', async () => {
   await open(convention)
   for (const value of ['2027-03-14T02:30', '2027-11-07T01:15']) {
     change('start', value)
@@ -144,12 +143,26 @@ test('rejects newly ambiguous and skipped times and converts an override in the 
     )
   }
   expect(create).not.toHaveBeenCalled()
-  // The venue owns the zone until the organizer clears it.
-  expect(changeZone()).toBeNull()
-  expect(document.body.textContent).toContain(
-    'Times are in America/New_York, the venue’s time zone.',
-  )
-  choose('venue', '')
+  for (const venue of ['hall', 'new', '']) {
+    if (venue !== 'hall') choose('venue', venue)
+    expect(changeZone()).toBeNull()
+    expect(input('zone')).toBeNull()
+    expect(document.body.textContent).toContain(
+      'Times are in America/New_York, the convention’s time zone.',
+    )
+  }
+  change('start', '2027-11-08T09:45')
+  await submit()
+  expect(create.mock.lastCall![0]).toMatchObject({
+    conventionId: 'con',
+    venue: null,
+    startDate: Date.parse('2027-11-08T14:45Z'),
+  })
+  // The server takes the zone from the convention.
+  expect(create.mock.lastCall![0]).not.toHaveProperty('timeZone')
+})
+test('a standalone event without a venue can override the browser zone', async () => {
+  await open()
   expect(input('zone')).toBeNull()
   act(() => changeZone()!.click())
   expect(document.activeElement).toBe(input('zone'))
@@ -158,7 +171,6 @@ test('rejects newly ambiguous and skipped times and converts an override in the 
   await submit()
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({
-      conventionId: 'con',
       venue: null,
       timeZone: 'Asia/Tokyo',
       startDate: Date.parse('2027-11-08T00:45Z'),
@@ -213,14 +225,22 @@ test('leaving a saved venue drops its zone', async () => {
     }),
   )
 })
-test('a convention event returns to the convention zone without its venue', async () => {
+test('a convention event only offers venues in the convention zone', async () => {
   venues.results = [
+    { _id: 'near', timeZone: 'America/New_York', address: convention.venue },
     { _id: 'away', timeZone: 'Asia/Tokyo', address: convention.venue },
   ]
+  const option = (id: string) =>
+    document.querySelector<HTMLOptionElement>(`option[value=${id}]`)!
   await open(convention)
-  choose('venue', 'away')
-  choose('venue', 'new')
-  expect(input('zone').value).toBe(convention.timeZone)
+  expect(option('near').disabled).toBe(false)
+  expect(option('away').disabled).toBe(true)
+  expect(document.body.textContent).toContain(
+    'Only venues in America/New_York are available.',
+  )
+  await act(() => root.render(<span />))
+  await open()
+  expect(option('away').disabled).toBe(false)
 })
 test('standalone creation still requires the organizer to enter a start', async () => {
   await open()
@@ -255,14 +275,13 @@ test('a change to the parent venue refreshes an untouched zone and time even aft
   }
   await render(moved)
   expect(input('venue').value).toBe('')
-  expect(document.body.textContent).toContain('Times are in Europe/London.')
+  expect(document.body.textContent).toContain('Times are in Europe/London,')
   expect(input('start').value).toBe('2027-11-07T06:30')
   expect(input('name').value).toBe('Modern')
   await submit()
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({
       venue: null,
-      timeZone: moved.timeZone,
       startDate: convention.startDate,
     }),
   )
@@ -290,25 +309,22 @@ test('the page keeps its overrides and focus when the convention venue changes',
   await render(london)
   expect(input('start')).toBe(focused)
   expect(input('name').value).toBe('Friday Modern')
-  // Neither venue is in the loaded page. An edit while the two wall
-  // times happen to match must not restore inheritance.
+  // An edit while the two wall times happen to match must not restore
+  // inheritance. The untouched venue and the zone follow the convention.
   change('name', 'Monday Modern')
   await render({ ...london, startDate: Date.parse('2027-11-08T15:30Z') })
   expect(input('start').value).toBe('2027-11-08T14:45')
-  expect(document.body.textContent).toContain('Times are in America/New_York,')
-  expect(input('venue').value).toBe('hall')
-  expect(input('venue').textContent).toContain('Hudson Hall')
-  expect(document.body.textContent).toContain('1 River St')
-  expect(document.body.textContent).not.toContain('Thames Hall')
-  expect(document.body.textContent).not.toContain('2 Bridge St')
+  expect(document.body.textContent).toContain('Times are in Europe/London,')
+  expect(input('venue').value).toBe('london')
+  expect(input('venue').textContent).toContain('Thames Hall')
+  expect(document.body.textContent).toContain('2 Bridge St')
   await submit()
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({
       conventionId: 'con',
       name: 'Monday Modern',
-      startDate: Date.parse('2027-11-08T19:45Z'),
-      timeZone: 'America/New_York',
-      venue: 'hall',
+      startDate: Date.parse('2027-11-08T14:45Z'),
+      venue: 'london',
     }),
   )
 })
@@ -367,6 +383,19 @@ test('returns to the originating list once the draft exists', async () => {
     to: '/admin',
     ignoreBlocker: true,
   })
+})
+
+test('a failed redirect cannot create the tournament twice', async () => {
+  navigate.mockRejectedValueOnce(new Error('offline'))
+  await open(convention)
+  await submit()
+  expect(create).toHaveBeenCalledOnce()
+  expect(error).toHaveBeenCalledWith('Open the new draft from your event list.')
+  expect(document.querySelector('button[type=submit]')).toBeNull()
+  expect(input('name').disabled).toBe(true)
+  expect(document.body.textContent).toContain('View events')
+  // Nothing is unsaved, so following the link doesn't ask.
+  expect(blocker.mock.lastCall![0].disabled).toBe(true)
 })
 
 test('a rejected creation stays on the page with the draft', async () => {

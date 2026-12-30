@@ -16,6 +16,7 @@ import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { TournamentBasicsValue } from '@/components/tournaments'
 import { SectionHeader } from '@/components/shared/section-header'
 import { TournamentBasicsFields } from '@/components/tournaments'
+import { conventionZoneLock } from '@/components/tournaments/venue-fields'
 import { Button } from '@/components/ui/button'
 import {
   Field,
@@ -235,6 +236,7 @@ function SettingsForm({
               organizationId={tournament.organizationId}
               current={tournament.venue}
               defaultTimeZone={tournament.timeZone}
+              zoneLock={tournament.conventionId && conventionZoneLock}
               disabled={disabled}
               idPrefix="settings"
               competition={

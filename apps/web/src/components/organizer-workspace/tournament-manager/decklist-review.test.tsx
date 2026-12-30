@@ -145,6 +145,21 @@ test('editing the venue zone keeps the wall time and saves the corresponding ins
   })
 })
 
+test('a convention event cannot change zone in settings', () => {
+  act(() =>
+    root.render(
+      <TournamentSettingsCard
+        tournament={{
+          ...tournament,
+          conventionId: 'con' as Doc<'conventions'>['_id'],
+        }}
+      />,
+    ),
+  )
+  expect(container.textContent).toContain(', the convention’s time zone.')
+  expect(container.querySelector('[aria-label="Change time zone"]')).toBeNull()
+})
+
 test('an unrelated save preserves a live venue correction by another organizer', async () => {
   const render = (timeZone: string, startDate: number) =>
     act(() =>

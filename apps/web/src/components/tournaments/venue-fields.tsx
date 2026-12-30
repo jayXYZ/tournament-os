@@ -27,6 +27,8 @@ export function initialVenue(
   }
 }
 
+export const conventionZoneLock = 'the convention’s time zone'
+
 const zones = new Set(['UTC', ...Intl.supportedValuesOf('timeZone')])
 const fields = [
   ['name', 'Venue name'],
@@ -43,6 +45,7 @@ export function VenueFields({
   value,
   current,
   defaultTimeZone,
+  zoneLock,
   onChange,
   disabled,
   idPrefix,
@@ -52,6 +55,7 @@ export function VenueFields({
   current?: Address
   // The form's own zone, before any venue was picked.
   defaultTimeZone: string
+  zoneLock?: string
   onChange: (value: VenueValue) => void
   disabled: boolean
   idPrefix: string
@@ -105,7 +109,11 @@ export function VenueFields({
               <option value={venue}>{current?.name ?? 'Selected venue'}</option>
             )}
           {results.map((row) => (
-            <option key={row._id} value={row._id}>
+            <option
+              key={row._id}
+              value={row._id}
+              disabled={Boolean(zoneLock) && row.timeZone !== defaultTimeZone}
+            >
               {formatVenue(row.address)} ({row.timeZone})
             </option>
           ))}
@@ -123,6 +131,12 @@ export function VenueFields({
         {typeof venue === 'string' && address && (
           <FieldDescription>{formatVenue(address)}</FieldDescription>
         )}
+        {zoneLock &&
+          results.some((row) => row.timeZone !== defaultTimeZone) && (
+            <FieldDescription>
+              Only venues in {defaultTimeZone} are available.
+            </FieldDescription>
+          )}
       </Field>
       {draft && (
         <>
@@ -150,18 +164,20 @@ export function VenueFields({
               />
             </Field>
           ))}
-          <Field data-disabled={disabled || undefined}>
-            <FieldLabel htmlFor={idPrefix + '-zone'}>Time zone</FieldLabel>
-            <ZoneSelect
-              id={idPrefix + '-zone'}
-              value={timeZone}
-              disabled={disabled}
-              onChange={(zone) => onChange({ venue, timeZone: zone })}
-            />
-            <FieldDescription>
-              Saved with the venue. Check that it matches the address.
-            </FieldDescription>
-          </Field>
+          {!zoneLock && (
+            <Field data-disabled={disabled || undefined}>
+              <FieldLabel htmlFor={idPrefix + '-zone'}>Time zone</FieldLabel>
+              <ZoneSelect
+                id={idPrefix + '-zone'}
+                value={timeZone}
+                disabled={disabled}
+                onChange={(zone) => onChange({ venue, timeZone: zone })}
+              />
+              <FieldDescription>
+                Saved with the venue. Check that it matches the address.
+              </FieldDescription>
+            </Field>
+          )}
         </>
       )}
     </>
@@ -196,6 +212,8 @@ function ZoneSelect({
 
 type EventTimeZoneProps = {
   value: VenueValue
+  // Why the zone can't change, completing "Times are in <zone>, ...".
+  zoneLock?: string
   onChange: (value: VenueValue) => void
   disabled: boolean
   idPrefix: string
@@ -205,10 +223,10 @@ type EventTimeZoneProps = {
 // editable here for an event without one.
 export function EventTimeZone(props: EventTimeZoneProps) {
   const { venue, timeZone } = props.value
-  if (venue === null) return <ZoneOverride {...props} />
+  if (venue === null && !props.zoneLock) return <ZoneOverride {...props} />
   return (
     <FieldDescription id={props.idPrefix + '-zone-note'}>
-      Times are in {timeZone}, the venue’s time zone.
+      Times are in {timeZone}, {props.zoneLock ?? 'the venue’s time zone'}.
     </FieldDescription>
   )
 }

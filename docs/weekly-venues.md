@@ -2,8 +2,8 @@
 
 Save the address and venue time zone when you create the first tournament.
 For a convention, select that saved venue and check the start. The child
-creation form defaults to the convention's venue, zone and start. A saved
-event keeps its own schedule.
+creation form uses the convention's zone and defaults to its venue and start.
+A saved event keeps its own schedule.
 
 1. On the tournament overview, choose **Copy event**. Check the address,
    new date and local start. The suggested date is a week later. A child

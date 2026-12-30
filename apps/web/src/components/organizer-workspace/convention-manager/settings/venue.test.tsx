@@ -12,14 +12,15 @@ import {
 } from '@/components/conventions/convention-display'
 import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
-const { mutate, error, pages } = vi.hoisted(() => ({
+const { mutate, error, pages, counted } = vi.hoisted(() => ({
   mutate: vi.fn(),
   pages: vi.fn(),
+  counted: vi.fn(),
   error: vi.fn(),
 }))
 vi.mock('convex/react', () => ({
   useMutation: () => mutate,
-  useQuery: () => undefined,
+  useQuery: () => counted(),
   usePaginatedQuery: pages,
 }))
 vi.mock('../convention-manager-context', () => ({
@@ -182,5 +183,38 @@ test('the child row shows its venue and the confirmation names only the event', 
   act(() => detach.click())
   expect(document.querySelector('[role="alertdialog"] h2')?.textContent).toBe(
     'Detach Modern Cup?',
+  )
+})
+
+test('a convention with events keeps its time zone', async () => {
+  counted.mockReturnValue({ count: 0, hasMore: false })
+  const render = () =>
+    act(() => root.render(<ConventionSettingsCard convention={convention} />))
+  const changeZone = () =>
+    container.querySelector<HTMLButtonElement>(
+      '[aria-label="Change time zone"]',
+    )
+  render()
+  act(() => changeZone()!.click())
+  const zone = container.querySelector<HTMLSelectElement>(
+    '#convention-settings-zone',
+  )!
+  act(() => {
+    zone.value = 'Asia/Tokyo'
+    zone.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  // A colleague adds the first event before this form saves.
+  counted.mockReturnValue({ count: 1, hasMore: false })
+  render()
+  expect(changeZone()).toBeNull()
+  expect(container.textContent).toContain(
+    'Times are in America/New_York, which is fixed while the convention has events.',
+  )
+  await submit()
+  expect(mutate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      timeZone: 'America/New_York',
+      startDate: convention.startDate,
+    }),
   )
 })

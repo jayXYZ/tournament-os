@@ -43,10 +43,9 @@ venue. The venue sets the time zone, shown below the start. A new venue asks
 for its zone once. With **No venue**, a standalone event uses the browser
 zone. Choose **Change** below the start to override it. API calls without a
 venue or zone default to UTC on standalone creation. For a new child, omit
-`venue` to inherit or send `null` to opt out. A saved venue supplies its own zone.
-For a new child address or no venue, omitting `timeZone` uses the convention
-zone. Always pair wall times with their zone
-before submitting epoch milliseconds.
+`venue` to inherit or send `null` to opt out. A child always uses its
+convention's zone, so a saved venue must be in that zone. Always pair wall
+times with their zone before submitting epoch milliseconds.
 
 To repeat a tournament, open its organizer overview and choose **Copy
 event**. The date defaults to one week later. A warning flags past starts

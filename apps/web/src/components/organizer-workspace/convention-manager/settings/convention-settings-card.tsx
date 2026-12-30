@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation } from 'convex/react'
+import { useMutation, useQuery } from 'convex/react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
@@ -35,7 +35,17 @@ export function ConventionSettingsCard({
   const updateSetup = useMutation(
     api.conventions.lifecycle.updateConventionSetup,
   )
-  const [place, setPlace] = useState(() => initialVenue(convention))
+  const events = useQuery(api.conventions.events.countChildEvents, {
+    conventionId: convention._id,
+  })
+  const zoneLock = events?.count
+    ? 'which is fixed while the convention has events'
+    : undefined
+  const [draftPlace, setPlace] = useState(() => initialVenue(convention))
+  // Someone may add the first event while this form holds a new zone.
+  const place = zoneLock
+    ? { ...draftPlace, timeZone: convention.timeZone }
+    : draftPlace
   const [name, setName] = useState(convention.name)
   const [startDateTime, setStartDateTime] = useState(
     venueInput(convention.startDate, convention.timeZone),
@@ -107,6 +117,7 @@ export function ConventionSettingsCard({
                 organizationId={convention.organizationId}
                 current={convention.venue}
                 defaultTimeZone={convention.timeZone}
+                zoneLock={zoneLock}
                 value={place}
                 onChange={setPlace}
                 disabled={disabled}
@@ -115,11 +126,10 @@ export function ConventionSettingsCard({
             </div>
             {place.timeZone !== convention.timeZone && (
               <p role="status">
-                Start and end stay at the times shown in the new zone. Existing
-                events and explicit deadlines keep their instants. The default
-                refund cutoff follows the new start. Sales without a set end
-                follow the admission cutoff or, if unset, the new convention
-                end.
+                Start and end stay at the times shown in the new zone. Explicit
+                deadlines keep their instants. The default refund cutoff follows
+                the new start. Sales without a set end follow the admission
+                cutoff or, if unset, the new convention end.
               </p>
             )}
             <div className="grid gap-4 md:grid-cols-3">
@@ -167,6 +177,7 @@ export function ConventionSettingsCard({
             </div>
             <EventTimeZone
               value={place}
+              zoneLock={zoneLock}
               onChange={setPlace}
               disabled={disabled}
               idPrefix="convention-settings"

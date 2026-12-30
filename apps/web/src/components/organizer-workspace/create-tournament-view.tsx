@@ -31,7 +31,10 @@ import {
   TournamentScheduleFields,
 } from '@/components/tournaments'
 import { TournamentPhaseEditor } from '@/components/tournaments/tournament-phase-editor'
-import { initialVenue } from '@/components/tournaments/venue-fields'
+import {
+  conventionZoneLock,
+  initialVenue,
+} from '@/components/tournaments/venue-fields'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -110,6 +113,8 @@ function CreateTournamentForm({
   )
   const navigate = useNavigate()
   const { busy, run } = useBusyAction()
+  const [created, setCreated] = useState(false)
+  const disabled = busy || created
 
   const defaults: TournamentBasicsValue = {
     name: '',
@@ -119,35 +124,17 @@ function CreateTournamentForm({
       ? venueInput(convention.startDate, convention.timeZone)
       : '',
   }
-  const [draft, setDraft] = useState<
-    Partial<TournamentBasicsValue> & { address?: Doc<'venues'>['address'] }
-  >({})
-  const { address, ...edits } = draft
-  const basics = { ...defaults, ...edits }
+  // Only edited fields are recorded. The rest follow a live convention.
+  const [draft, setDraft] = useState<Partial<TournamentBasicsValue>>({})
+  const basics = { ...defaults, ...draft }
   const current =
-    basics.venue === convention?.venueId ? convention.venue : address
+    basics.venue === convention?.venueId ? convention.venue : undefined
 
-  // A live convention reschedule should refresh an untouched start without
-  // resetting the form or replacing an organizer's override.
   function changeBasics(next: TournamentBasicsValue) {
-    const { startDateTime, venue, timeZone, ...fields } = next
-    // Record edits as they happen. A later parent update can happen to
-    // match the draft without making the child inherit again.
-    const changedStart = startDateTime !== basics.startDateTime
-    setDraft({
-      ...draft,
-      ...fields,
-      ...(changedStart && { startDateTime }),
-      ...((changedStart ||
-        venue !== basics.venue ||
-        timeZone !== basics.timeZone) && {
-        venue,
-        timeZone,
-        // Keep the fallback label for an inherited venue outside the
-        // loaded page only while the same venue is selected.
-        address: venue === basics.venue ? current : undefined,
-      }),
-    })
+    const edits = Object.entries(next).filter(
+      ([key, value]) => value !== basics[key as keyof TournamentBasicsValue],
+    )
+    setDraft({ ...draft, ...Object.fromEntries(edits) })
   }
 
   const [settings, setSettings] = useState(initialSettings)
@@ -155,7 +142,8 @@ function CreateTournamentForm({
     setSettings({ ...settings, ...patch })
   const { format, decklistRequired, enforce, isTestEvent, phases } = settings
 
-  const dirty = Object.keys(draft).length > 0 || settings !== initialSettings
+  const dirty =
+    !created && (Object.keys(draft).length > 0 || settings !== initialSettings)
   // Stay until a submission settles, so its outcome is never missed.
   const mayLeave = () =>
     !busy &&
@@ -165,11 +153,18 @@ function CreateTournamentForm({
     enableBeforeUnload: () => dirty,
     disabled: !dirty,
   })
-  // A convention's organization is fixed, so only a standalone draft is
-  // discarded by switching.
-  const { guardOrganizationSwitch } = useOrganization()
+  const { guardDraft } = useOrganization()
   useEffect(() => {
-    if (dirty && !convention) return guardOrganizationSwitch(mayLeave)
+    if (!dirty) return
+    return guardDraft((leaving) => {
+      // A convention's organization is fixed, so its form outlives a switch.
+      if (leaving === 'organization' && convention) return true
+      if (!mayLeave()) return false
+      // Signing out ends in a navigation, which must not ask again.
+      setDraft({})
+      setSettings(initialSettings)
+      return true
+    })
   })
 
   const list = convention
@@ -188,9 +183,7 @@ function CreateTournamentForm({
           basics.startDateTime,
           basics.timeZone,
           draft.startDateTime === undefined ? convention?.startDate : undefined,
-          convention?.timeZone,
         ),
-        timeZone: basics.timeZone,
         venue: basics.venue,
         playerCapacity: Number.parseInt(basics.playerCapacity, 10),
         format,
@@ -201,8 +194,15 @@ function CreateTournamentForm({
       if (convention) {
         await createForConvention({ conventionId: convention._id, ...shared })
       } else {
-        await createTournament({ organizationId, isTestEvent, ...shared })
+        await createTournament({
+          organizationId,
+          isTestEvent,
+          timeZone: basics.timeZone,
+          ...shared,
+        })
       }
+      // If the redirect fails, this form must not create a second one.
+      setCreated(true)
       toast.success('Tournament created.')
       try {
         await navigate({ ...list, ignoreBlocker: true })
@@ -234,7 +234,7 @@ function CreateTournamentForm({
         <FormSection title="Details">
           <FieldGroup className="grid grid-cols-1 sm:grid-cols-[2fr_1fr_1fr]">
             <TournamentDetailsFields
-              disabled={busy}
+              disabled={disabled}
               idPrefix="tournament"
               competition={{
                 format,
@@ -258,7 +258,8 @@ function CreateTournamentForm({
               organizationId={organizationId}
               current={current}
               defaultTimeZone={defaults.timeZone}
-              disabled={busy}
+              zoneLock={convention && conventionZoneLock}
+              disabled={disabled}
               idPrefix="tournament"
               value={basics}
               onChange={changeBasics}
@@ -271,7 +272,7 @@ function CreateTournamentForm({
           description="Phases run in order. You can change them until play begins."
         >
           <TournamentPhaseEditor
-            disabled={busy}
+            disabled={disabled}
             format={format}
             phases={phases}
             onChange={(next) => change({ phases: next })}
@@ -279,14 +280,14 @@ function CreateTournamentForm({
         </FormSection>
 
         <FormSection title="Decklists">
-          <Field orientation="horizontal" data-disabled={busy}>
+          <Field orientation="horizontal" data-disabled={disabled}>
             <Checkbox
               id="tournament-decklist-required"
               checked={decklistRequired}
               onCheckedChange={(checked) =>
                 change({ decklistRequired: checked === true })
               }
-              disabled={busy}
+              disabled={disabled}
             />
             <FieldContent>
               <FieldLabel htmlFor="tournament-decklist-required">
@@ -305,7 +306,7 @@ function CreateTournamentForm({
             <DecklistPolicyField
               format={format}
               checked={enforce}
-              disabled={busy}
+              disabled={disabled}
               onChange={(next) => change({ enforce: next })}
             />
           )}
@@ -313,14 +314,14 @@ function CreateTournamentForm({
 
         {!convention && (
           <FormSection title="Testing">
-            <Field orientation="horizontal" data-disabled={busy}>
+            <Field orientation="horizontal" data-disabled={disabled}>
               <Checkbox
                 id="tournament-test-event"
                 checked={isTestEvent}
                 onCheckedChange={(checked) =>
                   change({ isTestEvent: checked === true })
                 }
-                disabled={busy}
+                disabled={disabled}
               />
               <FieldContent>
                 <FieldLabel htmlFor="tournament-test-event">
@@ -337,19 +338,27 @@ function CreateTournamentForm({
       </SectionStack>
 
       <div className="sticky bottom-0 z-10 flex items-center justify-end gap-2 border-t bg-background py-3">
-        {busy ? (
-          <Button type="button" variant="ghost" disabled>
-            Cancel
+        {created && !busy ? (
+          <Button asChild variant="brand">
+            <Link {...list}>View events</Link>
           </Button>
         ) : (
-          <Button asChild variant="ghost">
-            <Link {...list}>Cancel</Link>
-          </Button>
+          <>
+            {busy ? (
+              <Button type="button" variant="ghost" disabled>
+                Cancel
+              </Button>
+            ) : (
+              <Button asChild variant="ghost">
+                <Link {...list}>Cancel</Link>
+              </Button>
+            )}
+            <Button type="submit" variant="brand" disabled={busy}>
+              {busy && <Spinner data-icon="inline-start" />}
+              Create
+            </Button>
+          </>
         )}
-        <Button type="submit" variant="brand" disabled={busy}>
-          {busy && <Spinner data-icon="inline-start" />}
-          Create
-        </Button>
       </div>
     </form>
   )

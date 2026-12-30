@@ -14,14 +14,17 @@ import type { ReactNode } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { OrganizationRow } from './types'
 
+type DraftGuard = (leaving: 'organization' | 'account') => boolean
+
 type OrganizationContextValue = {
   organizations: Array<OrganizationRow> | undefined
   selectedOrganizationId: Id<'organizations'> | null
   selectedOrganization: OrganizationRow | null
   selectOrganization: (id: Id<'organizations'>) => void
-  // Switching isn't a navigation, so an unsaved form registers here to be
-  // asked first. Returns the cleanup.
-  guardOrganizationSwitch: (mayLeave: () => boolean) => () => void
+  // Switching organization and signing out aren't navigations, so an unsaved
+  // form registers here to be asked first. Returns the cleanup.
+  guardDraft: (guard: DraftGuard) => () => void
+  mayLeaveDraft: DraftGuard
   clearSelectedOrganization: () => void
 }
 
@@ -52,22 +55,26 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
     return explicitOrganizationId
   }, [explicitOrganizationId, organizations])
 
-  const switchGuard = useRef<(() => boolean) | null>(null)
-  const guardOrganizationSwitch = useCallback((mayLeave: () => boolean) => {
-    switchGuard.current = mayLeave
+  const draftGuard = useRef<DraftGuard | null>(null)
+  const guardDraft = useCallback((guard: DraftGuard) => {
+    draftGuard.current = guard
     return () => {
-      if (switchGuard.current === mayLeave) switchGuard.current = null
+      if (draftGuard.current === guard) draftGuard.current = null
     }
   }, [])
+  const mayLeaveDraft = useCallback<DraftGuard>(
+    (leaving) => draftGuard.current?.(leaving) ?? true,
+    [],
+  )
 
   const selectOrganization = useCallback(
     (id: Id<'organizations'>) => {
-      if (id !== selectedOrganizationId && switchGuard.current?.() === false)
+      if (id !== selectedOrganizationId && !mayLeaveDraft('organization'))
         return
       setExplicitOrganizationId(id)
       workspaceSelection.write(id)
     },
-    [selectedOrganizationId],
+    [selectedOrganizationId, mayLeaveDraft],
   )
 
   const selectedOrganization = useMemo(
@@ -84,7 +91,8 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
       selectedOrganizationId,
       selectedOrganization,
       selectOrganization,
-      guardOrganizationSwitch,
+      guardDraft,
+      mayLeaveDraft,
       clearSelectedOrganization,
     }),
     [
@@ -92,7 +100,8 @@ export function OrganizationProvider({ children }: { children: ReactNode }) {
       selectedOrganizationId,
       selectedOrganization,
       selectOrganization,
-      guardOrganizationSwitch,
+      guardDraft,
+      mayLeaveDraft,
       clearSelectedOrganization,
     ],
   )

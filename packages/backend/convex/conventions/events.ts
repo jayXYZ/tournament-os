@@ -21,7 +21,7 @@ import {
 } from "../model/tournaments";
 import { publicTournamentPage } from "../model/discovery";
 import { enforceRateLimit } from "../rateLimits";
-import { tournamentCreationArgs } from "../validators";
+import { childTournamentCreationArgs } from "../validators";
 import { managedTournament, project } from "../model/views";
 
 const childEvent = managedTournament.extend({ registeredCount: v.number() });
@@ -120,7 +120,8 @@ export const countChildEvents = query({
 });
 
 // The organization's tournaments an attach dialog can offer: unattached,
-// not started, newest start first. The conventionId filter is in memory
+// not started, in the convention's time zone, newest start first. The
+// conventionId filter is in memory
 // over a bounded read — no index can express "field absent".
 export const listAttachableTournaments = query({
   args: { conventionId: v.id("conventions") },
@@ -150,6 +151,7 @@ export const listAttachableTournaments = query({
       .filter(
         (tournament) =>
           tournament.conventionId === undefined &&
+          tournament.timeZone === convention.timeZone &&
           tournament.format !== "registration only",
       )
       .map((tournament) => ({
@@ -208,7 +210,7 @@ export const detachTournament = mutation({
 export const createTournamentForConvention = mutation({
   args: {
     conventionId: v.id("conventions"),
-    ...tournamentCreationArgs,
+    ...childTournamentCreationArgs,
     startDate: v.optional(v.number()),
   },
   returns: v.id("tournaments"),
@@ -222,9 +224,9 @@ export const createTournamentForConvention = mutation({
       organizationId: convention.organizationId,
       name: args.name,
       startDate: args.startDate ?? convention.startDate,
+      // A saved venue brings its own zone, which attaching checks.
       timeZone:
-        args.timeZone ??
-        (typeof args.venue === "string" ? undefined : convention.timeZone),
+        typeof args.venue === "string" ? undefined : convention.timeZone,
       venue: args.venue === undefined ? convention.venueId : args.venue,
       playerCapacity: args.playerCapacity,
       format: args.format,

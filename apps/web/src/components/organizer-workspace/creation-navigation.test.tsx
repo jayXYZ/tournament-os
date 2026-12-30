@@ -10,14 +10,17 @@ import {
 } from '@tanstack/react-router'
 import { getFunctionName } from 'convex/server'
 import { AdminBreadcrumb } from './admin-breadcrumb'
+import { AdminHeader } from './admin-sidebar'
 import { CreateTournamentView } from './create-tournament-view'
 import { OrganizationProvider, useOrganization } from './organization-context'
 import type { FunctionReference } from 'convex/server'
 import type { ReactNode } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { SidebarProvider } from '@/components/ui/sidebar'
 import { WorkspaceSubnav } from '@/components/shared/workspace-subnav'
 
-const { create, organizations } = vi.hoisted(() => ({
+const { create, organizations, signOut } = vi.hoisted(() => ({
+  signOut: vi.fn(),
   create: vi.fn(),
   organizations: ['one', 'two'].map((_id) => ({
     organization: { _id, name: _id },
@@ -35,6 +38,10 @@ vi.mock('convex/react', () => ({
   useMutation: () => create,
   usePaginatedQuery: () => ({ results: [], status: 'Exhausted' }),
 }))
+vi.mock('@/lib/use-app-auth', () => ({
+  useAppAuth: () => ({ user: null, signOut }),
+}))
+vi.mock('@/components/mode-toggle', () => ({ ModeToggle: () => null }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 let root: ReturnType<typeof createRoot>
@@ -42,6 +49,11 @@ let container: HTMLDivElement
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('scrollTo', () => {})
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }))
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -109,6 +121,17 @@ test.each([
     ).toEqual([label])
 })
 
+const field = (id: string) =>
+  container.querySelector<HTMLInputElement>('#tournament-' + id)!
+const change = (id: string, value: string) =>
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(field(id), value)
+    field(id).dispatchEvent(new Event('input', { bubbles: true }))
+  })
+
 function Switch() {
   const { selectOrganization, selectedOrganizationId } = useOrganization()
   return (
@@ -132,16 +155,6 @@ test('switching organization asks before discarding a draft, and waits for a sub
     </OrganizationProvider>,
   )
   const button = () => container.querySelector<HTMLButtonElement>('#switch')!
-  const field = (id: string) =>
-    container.querySelector<HTMLInputElement>('#tournament-' + id)!
-  const change = (id: string, value: string) =>
-    act(() => {
-      Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value',
-      )!.set!.call(field(id), value)
-      field(id).dispatchEvent(new Event('input', { bubbles: true }))
-    })
   change('name', 'Modern')
   change('start', '2027-05-10T10:00')
 
@@ -169,5 +182,47 @@ test('switching organization asks before discarding a draft, and waits for a sub
   expect(button().textContent).toBe('two')
   expect(field('name').value).toBe('')
   // The new form is untouched, so nothing asks again.
+  expect(confirm).toHaveBeenCalledTimes(2)
+})
+
+test('signing out asks once before discarding a draft', async () => {
+  const confirm = vi.fn(() => false)
+  vi.stubGlobal('confirm', confirm)
+  await show(
+    '/admin/tournaments/new',
+    <OrganizationProvider>
+      <SidebarProvider>
+        <AdminHeader />
+        <CreateTournamentView />
+      </SidebarProvider>
+    </OrganizationProvider>,
+  )
+  const leave = async () => {
+    const menu = Array.from(container.querySelectorAll('button')).find((node) =>
+      node.textContent.includes('Open user menu'),
+    )!
+    await act(() =>
+      menu.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      ),
+    )
+    const item = Array.from(
+      document.querySelectorAll<HTMLElement>('[role=menuitem]'),
+    ).find((node) => node.textContent === 'Sign out')!
+    await act(() => item.click())
+  }
+  change('name', 'Modern')
+  await leave()
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(signOut).not.toHaveBeenCalled()
+  expect(field('name').value).toBe('Modern')
+
+  confirm.mockReturnValue(true)
+  await leave()
+  expect(signOut).toHaveBeenCalledOnce()
+  // The draft is gone, so the redirect that follows has nothing to ask about.
+  expect(field('name').value).toBe('')
+  await leave()
+  expect(signOut).toHaveBeenCalledTimes(2)
   expect(confirm).toHaveBeenCalledTimes(2)
 })
