@@ -134,7 +134,6 @@ let currentPairings = pairings
 let approved = false
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  Element.prototype.scrollIntoView = vi.fn()
   currentStandings = standings
   currentPairings = pairings
   approved = false
@@ -147,7 +146,6 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await act(() => root.unmount())
-  Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
   host.remove()
   vi.unstubAllGlobals()
 })
