@@ -578,7 +578,7 @@ organization's owners. Sharing is always optional and starts off. See
 An event setting (`registrationRequiresApproval`) under which registering
 files a pending application rather than taking a seat, and the organizer
 decides each one from the Review Queue. On a paid event the player pays
-after approval.
+after approval. A convention has the same setting for its Badges.
 
 **Review Queue**:
 The pending applications an organizer has yet to decide (approve, reject, or
@@ -592,7 +592,9 @@ direct registrations join the queue. In Approval Mode applications still
 enter the Review Queue. Moving one to the automatic waitlist authorizes
 promotion. The next eligible ticket takes a free seat or receives a payment
 offer. Ticket numbers increase in transaction order, including on re-entry.
-They show priority, not the number still ahead. Starting play retires
+They show priority, not the number still ahead. Badges have no automatic
+waitlist: a waitlisted Badge moves only when an organizer approves it.
+Starting play retires
 all outstanding tickets and offers, even after rewind. A Registration-only
 Event must resolve all tickets before closing. Cancellation retires the
 queue in either format. See the
@@ -853,7 +855,14 @@ _Avoid_: umbrella event, series, meta event
 **Badge**:
 A Participant's registration for a convention itself, with one Ticket Type
 and at most one badge per participant per convention. A badge has an Entry
-Status but no competitive state. When a convention requires badges, a
+Status but no competitive state. Badges are sold directly unless the
+convention is in Approval Mode, where a request is pending in the Review
+Queue until an organizer approves, waitlists or rejects it. A request or a
+waitlisted badge holds no place and owes nothing. Approving a free badge
+confirms it; approving a paid one asks for payment, and only a completed
+payment confirms it. A rejected badge stays rejected until an organizer
+approves it. See the [badge approval guide](docs/convention-badge-approval.md).
+When a convention requires badges, a
 confirmed badge whose admission window covers the Child Event's start is
 the admission gate for self-serve registration. The gate holds even when the
 viewer may not see the convention (private or unpublished): the Child Event's
@@ -869,7 +878,8 @@ _Avoid_: convention registration (in UI copy), ticket
 A convention's badge offering, with its own price, optional capacity, sale
 and admission windows, and included Child Events. An included child event
 admits the badge holder without an entry fee. Sale windows determine when
-the type can be purchased; admission windows determine which dates it covers.
+the type can be requested, approved and paid for; admission windows
+determine which dates it covers.
 Each missing admission bound is open-ended, even for child events outside
 the convention dates. Types share the convention's visibility and overall attendee capacity.
 
