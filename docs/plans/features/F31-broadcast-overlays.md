@@ -100,8 +100,8 @@ separate scenes.
 
 The tables are in [schema.ts](../../../packages/backend/convex/schema.ts), with
 logic in `model/broadcasts.ts`, `model/featureTables.ts`,
-`model/tableTrackers.ts`, `model/broadcastScreens.ts` and
-`model/broadcastOutputs.ts`. Lines marked with a phase are not built yet.
+`model/tableTrackers.ts`, `model/broadcastScreens.ts`, `model/broadcastCards.ts`
+and `model/broadcastOutputs.ts`. Lines marked with a phase are not built yet.
 
 ```ts
 broadcasts: {
@@ -120,9 +120,8 @@ broadcastOutputs: {
     | { kind: "commentary", layout: "bar" | "nameplates" }
     | { kind: "standings", page, timed, showDecks }
     | { kind: "bracket", page, timed }       // pages of a top 32 or larger
-    // Phase 4
     | { kind: "deck", featureTableId, side: "left" | "right" }
-    | { kind: "card", card: { printingId, face } | null }
+    | { kind: "card", card: { name, printingId, face, twoSided } | null }
 }
 
 featureTables: {
@@ -149,6 +148,10 @@ tableTrackers: {                             // the device counting life, if any
 broadcastConnections: {                      // last contact from OBS
   outputId, seenAt,
 }
+
+cardImageBuckets: { number, contents }       // from the weekly catalog build
+cardImageReleases: { updatedAt, complete }   // the export they came from
+cardPrintings: { key, printings, fetchedAt } // other printings, looked up
 ```
 
 Five choices matter here.
@@ -184,9 +187,7 @@ tables by itself.
 | Bracket                   | `bracketSeat` on elimination matches, for any cut size                                                                                                |
 | Decklists                 | `tournamentDecklists`, unless outdated                                                                                                                |
 | Card names for search     | The compressed card catalog already cached by the web app                                                                                             |
-
-Card images, type lines and mana values are missing. [Phase 4](#phase-4-cards-and-decks)
-adds them.
+| Card images, types, costs | [`cardImages.ts`](../../../packages/backend/convex/model/cardImages.ts), built with the card catalog                                                  |
 
 Two of these sources can describe something other than the match on camera.
 
@@ -516,6 +517,14 @@ uploads.
 final.
 
 ### Phase 4: cards and decks
+
+Built. See the [setup guide](../../broadcast.md#decks-and-cards) and
+[delivery record](../../delivery-status.md#f31-cards-and-decks-2026-12-30).
+Three things differ from ManaStream. The first two follow Scryfall's image rules.
+The number of copies sits on the art, since it used to cover the artist line.
+Sideboard cards no longer overlap. The usual printing is the oldest one with a
+black border and a frame from 2003 or later, because the names on older ones
+cannot be read at the size a deck shows them.
 
 1. Extend the [weekly catalog build](../../../packages/backend/convex/model/scryfall.ts)
    with a separate image table. Store type, mana value, one preferred printing

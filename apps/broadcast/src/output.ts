@@ -14,6 +14,8 @@ export type TimerData = DataOf<"timer">;
 export type CommentaryData = DataOf<"commentary">;
 export type StandingsData = DataOf<"standings">;
 export type BracketData = DataOf<"bracket">;
+export type DeckData = DataOf<"deck">;
+export type CardData = DataOf<"card">;
 export type OutputData = DataOf<OutputKind>;
 
 // Long enough for a venue's internet to come back, short enough that a source

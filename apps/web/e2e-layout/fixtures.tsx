@@ -575,6 +575,8 @@ const answers: Record<string, unknown> = {
             ['commentary', 'Commentary nameplates'],
             ['standings', 'Standings'],
             ['bracket', 'Bracket'],
+            ['deck', 'Table A left deck'],
+            ['card', 'Card'],
           ].map(([kind, label]) => ({
             outputId: kind,
             label,
@@ -603,6 +605,26 @@ const answers: Record<string, unknown> = {
       held: ['pairings', 'ranks', 'champion'],
       decksOutdated: true,
     },
+  })),
+  'broadcasts/cards:list': [
+    {
+      outputId: 'card',
+      label: 'Card',
+      card: {
+        name: 'Asmoranomardicadaistinaculdacar // Of the Shattered States',
+        printingId: 'card',
+        face: 'front',
+        twoSided: true,
+        image:
+          'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 63 88"/>',
+      },
+    },
+  ],
+  'broadcasts/cards:decks': ['left', 'right'].map((side) => ({
+    featureTableId: 'Table A',
+    side,
+    hasList: side === 'left',
+    withoutPicture: side === 'left' ? ['Asmoranomardicadaistinaculdacar'] : [],
   })),
   'broadcasts/desk:trackers': [{ featureTableId: 'Table A', seenAt: 0 }],
   'broadcasts/desk:get': [

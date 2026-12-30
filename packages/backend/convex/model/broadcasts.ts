@@ -14,7 +14,8 @@ import { requireOrganizerAccess } from "./tournaments";
 // feature tables, and the one tournament they currently show.
 // model/featureTables.ts owns what happens on a table,
 // model/tableTrackers.ts the device beside it, model/broadcastScreens.ts the
-// standings and bracket, and model/broadcastOutputs.ts what OBS receives.
+// standings and bracket, model/broadcastCards.ts cards and decks, and
+// model/broadcastOutputs.ts what OBS receives.
 
 export const MAX_BROADCASTS_PER_ORGANIZATION = 10;
 export const MOVED =
@@ -150,6 +151,11 @@ export async function createBroadcast(
       label: `${label} match`,
       content: { kind: "match", featureTableId },
     });
+    for (const side of ["left", "right"] as const)
+      contents.push({
+        label: `${label} ${side} deck`,
+        content: { kind: "deck", featureTableId, side },
+      });
   }
   const pages = { page: 1, timed: null };
   contents.push(
@@ -167,6 +173,7 @@ export async function createBroadcast(
       content: { kind: "standings", showDecks: true, ...pages },
     },
     { label: "Bracket", content: { kind: "bracket", ...pages } },
+    { label: "Card", content: { kind: "card", card: null } },
   );
   for (const output of contents)
     await ctx.db.insert("broadcastOutputs", {
@@ -275,6 +282,26 @@ async function clearTables(ctx: MutationCtx, broadcastId: Id<"broadcasts">) {
   return writes;
 }
 
+// Leaves nothing the producer chose for one event on screen at the next.
+async function resetOutputs(ctx: MutationCtx, broadcastId: Id<"broadcasts">) {
+  let writes = 0;
+  for (const { _id, content } of await broadcastOutputs(ctx, broadcastId)) {
+    const next =
+      "page" in content && (content.page !== 1 || content.timed)
+        ? { ...content, page: 1, timed: null }
+        : content.kind === "card" && content.card
+          ? { ...content, card: null }
+          : null;
+    if (!next) continue;
+    await ctx.db.patch("broadcastOutputs", _id, {
+      content: next,
+      updatedAt: Date.now(),
+    });
+    writes += 1;
+  }
+  return writes;
+}
+
 // Points a broadcast at another tournament, or at none. This clears both
 // tables, so it names the tournament the producer saw. A press made before
 // someone else moved the broadcast is refused.
@@ -295,12 +322,7 @@ export async function followTournament(
       throw userError("A registration-only event has no matches to show");
   }
   await clearTables(ctx, broadcast._id);
-  for (const { _id, content } of await broadcastOutputs(ctx, broadcast._id))
-    if ("page" in content && (content.page !== 1 || content.timed))
-      await ctx.db.patch("broadcastOutputs", _id, {
-        content: { ...content, page: 1, timed: null },
-        updatedAt: Date.now(),
-      });
+  await resetOutputs(ctx, broadcast._id);
   await ctx.db.patch("broadcasts", broadcast._id, {
     tournamentId: tournamentId ?? undefined,
     updatedAt: Date.now(),
@@ -320,6 +342,7 @@ export async function releaseBroadcasts(
   for (const broadcast of await broadcastsForTournament(ctx, tournamentId)) {
     writes += await clearTables(ctx, broadcast._id);
     if (deleting) {
+      writes += await resetOutputs(ctx, broadcast._id);
       await ctx.db.patch("broadcasts", broadcast._id, {
         tournamentId: undefined,
         updatedAt: Date.now(),

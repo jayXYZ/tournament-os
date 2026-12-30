@@ -61,6 +61,7 @@ import {
   tournamentRoundTimerValidator,
   broadcastCommentatorValidator,
   broadcastContentValidator,
+  cardPrintingValidator,
   broadcastPaletteValidator,
   featureMatchValidator,
   tournamentMatchStatusValidator,
@@ -273,6 +274,25 @@ export default defineSchema({
     "by_number",
     ["number"],
   ),
+
+  // Card pictures for overlays (model/cardImages.ts), published with the
+  // catalog. Apart from it, so deck checks never read them.
+  cardImageBuckets: defineTable({
+    number: v.number(),
+    contents: v.string(),
+  }).index("by_number", ["number"]),
+  // The one export those pictures are from, and whether all of it is in place.
+  cardImageReleases: defineTable({
+    updatedAt: v.number(),
+    complete: v.boolean(),
+  }),
+  // The printings of a card a producer has looked up.
+  cardPrintings: defineTable({
+    // cardNameKey of the full name.
+    key: v.string(),
+    printings: v.array(cardPrintingValidator),
+    fetchedAt: v.number(),
+  }).index("by_key", ["key"]),
 
   users: defineTable({
     tokenIdentifier: v.string(),

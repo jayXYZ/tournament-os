@@ -18,7 +18,7 @@ import { createConvexTest } from "./specHelpers.runtime";
 // Broadcasts (CONTEXT.md "Broadcast", ADR 0005), driven through the public
 // functions: what OBS receives, and what a producer can change.
 
-const { desk, outputs, setup, tracker } = api.broadcasts;
+const { cards, desk, outputs, setup, tracker } = api.broadcasts;
 const { lifecycle, rounds, testing, timer } = api.tournaments;
 const MINUTE = 60_000;
 const NOW = 1_800_000_000_000;
@@ -48,8 +48,13 @@ async function stream(options: SeedOptions = {}) {
   });
   const sources = async () => {
     const [row] = await owner.query(setup.list, { organizationId });
-    const [a, b, clock] = row.outputs;
-    return { a, b, clock };
+    const labelled = (label: string) =>
+      row.outputs.find((output) => output.label === label)!;
+    return {
+      a: labelled("Table A match"),
+      clock: labelled("Round clock"),
+      card: labelled("Card"),
+    };
   };
   const { a, clock } = await sources();
   const table = async (index = 0) => {
@@ -639,7 +644,7 @@ test("every member role runs a broadcast and nobody else can", async () => {
   await owner.mutation(rounds.startTournament, event);
   const { matchId } = await assign();
   const life = { registrationId: ids[0], change: -1 };
-  const { a } = await sources();
+  const { a, card } = await sources();
   const { featureTableId } = await table();
   const [standings] = await owner.query(desk.listScreens, { broadcastId });
   const screen = { ...event, outputId: standings.outputId };
@@ -659,6 +664,15 @@ test("every member role runs a broadcast and nobody else can", async () => {
     () =>
       client.mutation(desk.setTimedPages, { ...screen, pages: 2, seconds: 10 }),
     () => client.mutation(desk.setShowDecks, { ...screen, showDecks: true }),
+    () => client.query(cards.list, { broadcastId }),
+    () => client.query(cards.decks, { broadcastId }),
+    () =>
+      client.mutation(cards.set, {
+        ...event,
+        outputId: card.outputId,
+        card: null,
+        replaces: null,
+      }),
     () => client.query(tracker.state, { trackerId }),
     () => client.mutation(tracker.reportConnected, { trackerId }),
     async () =>
@@ -775,6 +789,10 @@ test("every member role runs a broadcast and nobody else can", async () => {
   const refused = [1, 21, 22].map((number) =>
     t.withIdentity(playerIdentity(number)),
   );
+  for (const client of refused)
+    await expect(
+      client.action(cards.printings, { broadcastId, name: "Island" }),
+    ).rejects.toThrow("Unauthorized");
   for (const client of [...refused, t])
     expect(await client.query(tracker.tables, {})).toEqual([]);
   for (const client of refused)

@@ -1,7 +1,9 @@
 import { Component, useEffect, useState } from "react";
 
 import { BracketOverlay } from "./bracket-overlay";
+import { CardOverlay } from "./card-overlay";
 import { CommentaryOverlay } from "./commentary-overlay";
+import { DeckOverlay } from "./deck-overlay";
 import { MatchOverlay } from "./match-overlay";
 import { openOutput } from "./output";
 import { reportError } from "./report-error";
@@ -9,7 +11,9 @@ import { StandingsOverlay } from "./standings-overlay";
 import { TimerOverlay } from "./timer-overlay";
 import type {
   BracketData,
+  CardData,
   CommentaryData,
+  DeckData,
   MatchData,
   OutputData,
   StandingsData,
@@ -50,11 +54,18 @@ export function App({
         <CommentaryOverlay data={data as CommentaryData} />
       ) : route.kind === "standings" ? (
         <StandingsOverlay data={data as StandingsData} />
-      ) : (
+      ) : route.kind === "bracket" ? (
         <BracketOverlay data={data as BracketData} />
+      ) : route.kind === "deck" ? (
+        <DeckOverlay data={data as DeckData} />
+      ) : (
+        <CardOverlay data={data as CardData} />
       )}
       {guides && route.kind === "timer" && !(data as TimerData).clock && (
         <Notice>Connected. The clock appears when the event starts it.</Notice>
+      )}
+      {guides && route.kind === "card" && !(data as CardData).card && (
+        <Notice>Connected. A card appears when the desk shows one.</Notice>
       )}
     </Blank>
   );

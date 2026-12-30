@@ -134,6 +134,11 @@ export async function featureMatch(
   };
 }
 
+// A producer's text wins over the live value, and a blank one hides it.
+export function shown(typed: string | undefined, live: string | null) {
+  return typed === undefined ? live : typed || null;
+}
+
 export function recordText({
   matchWins,
   matchLosses,

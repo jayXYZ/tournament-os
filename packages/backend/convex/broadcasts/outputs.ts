@@ -36,6 +36,18 @@ export const bracket = query({
   handler: async (ctx, { code }) => await outputs.bracketOutput(ctx, code),
 });
 
+export const deck = query({
+  args: { code: v.string() },
+  returns: outputs.deckOutputValidator,
+  handler: async (ctx, { code }) => await outputs.deckOutput(ctx, code),
+});
+
+export const card = query({
+  args: { code: v.string() },
+  returns: outputs.cardOutputValidator,
+  handler: async (ctx, { code }) => await outputs.cardOutput(ctx, code),
+});
+
 export const reportConnected = mutation({
   args: {
     kind: broadcastOutputKindValidator,

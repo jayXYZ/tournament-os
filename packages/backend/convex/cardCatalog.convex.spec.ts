@@ -8,6 +8,8 @@ import {
 import { checkDecklist } from "@paper-pairings/shared/decklist-legality";
 import { parseDecklist } from "@paper-pairings/shared/decklist";
 import { api, internal } from "./_generated/api";
+import { cardImages, cardImageUrl, IMAGE_BUCKETS } from "./model/cardImages";
+import { rawSeed } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
 afterEach(() => {
@@ -22,6 +24,9 @@ const legalities = Object.fromEntries(
 );
 function card(name: string, overrides: Record<string, unknown> = {}) {
   return JSON.stringify({
+    id: "aa000000",
+    image_status: "highres_scan",
+    image_uris: { png: "https://cards.scryfall.io/png/front/a/a/aa000000.png" },
     name,
     oracle_id: name,
     layout: "normal",
@@ -281,4 +286,210 @@ test("a persistent outage stops after three retries even before the first import
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(fetchMock).toHaveBeenCalledTimes(4);
   expect(await t.query(api.cardCatalog.latest, {})).toBeNull();
+});
+
+test("the refresh keeps one usable printing of each card, front type first", async () => {
+  const t = createConvexTest(true);
+  const picture = (id: string, side: "front" | "back" = "front") => ({
+    image_uris: { png: `${cardImageUrl(id, side, "card")}?1` },
+  });
+  const printing = (
+    name: string,
+    id: string,
+    overrides: Record<string, unknown> = {},
+  ) =>
+    card(name, {
+      id,
+      type_line: "Instant",
+      cmc: 1,
+      released_at: "2010-01-01",
+      collector_number: "50",
+      border_color: "black",
+      frame: "2015",
+      ...picture(id),
+      ...overrides,
+    });
+  const faces = { image_uris: undefined, type_line: "Creature // Land" };
+  const lines = (moved: boolean) =>
+    gzipSync(
+      [
+        ...Array.from({ length: 1000 }, (_, i) => card("Test " + i)),
+        // Each of these but the last loses to it for one reason.
+        printing("Bolt", "b0", {
+          released_at: "2001-01-01",
+          border_color: "white",
+        }),
+        printing("Bolt", "b1", { released_at: "2001-01-01", frame: "1997" }),
+        printing("Bolt", "b2", { released_at: "2001-01-01", promo: true }),
+        printing("Bolt", "b3", { released_at: "2001-01-01", lang: "ja" }),
+        printing("Bolt", "b4", {
+          released_at: "2001-01-01",
+          image_status: "placeholder",
+        }),
+        printing("Bolt", "b5", {
+          released_at: "2001-01-01",
+          games: ["arena"],
+        }),
+        printing("Bolt", "b6", { released_at: "2001-01-01", oversized: true }),
+        printing("Bolt", "b7", { collector_number: "300" }),
+        printing("Bolt", moved ? "b9" : "b8"),
+        printing("Day // Night", "d1", {
+          ...faces,
+          card_faces: [
+            { name: "Day", ...picture("d1") },
+            { name: "Night", ...picture("d1", "back") },
+          ],
+        }),
+        // Its back has moved, so only its front can be shown.
+        printing("Dawn // Dusk", "d2", {
+          ...faces,
+          card_faces: [
+            { name: "Dawn", ...picture("d2") },
+            {
+              name: "Dusk",
+              image_uris: { png: "https://example.com/d2.png" },
+            },
+          ],
+        }),
+        // One picture for both halves.
+        printing("Fire // Ice", "f1", {
+          card_faces: [{ name: "Fire" }, { name: "Ice" }],
+        }),
+        // Not an address at all. The card still counts for legality.
+        printing("Garbled", "a2", { image_uris: { png: 7 } }),
+        // The address no longer follows from the id.
+        printing("Moved", "a1", {
+          image_uris: { png: "https://example.com/a1.png" },
+        }),
+      ].join("\n"),
+    );
+  const updatedAt = Date.now() - 60_000;
+  const refresh = async (at: number, moved = false) => {
+    const bytes = lines(moved);
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({
+            type: "default_cards",
+            updated_at: new Date(at).toISOString(),
+            jsonl_download_uri: source,
+            compressed_size: bytes.length,
+          }),
+        )
+        .mockResolvedValueOnce(new Response(new Uint8Array(bytes))),
+    );
+    await t.action(internal.catalogRefresh.refresh, {});
+  };
+  const found = () =>
+    t.run(async (ctx) => {
+      const names = [
+        "Bolt",
+        "Day // Night",
+        "Dawn // Dusk",
+        "Fire // Ice",
+        "Moved",
+        "Garbled",
+      ];
+      const images = await cardImages(ctx, names);
+      return names.map((name) => images.get(name.toLowerCase()) ?? null);
+    });
+  await refresh(updatedAt);
+  expect(await found()).toEqual([
+    ["Bolt", "Instant", 1, "b8", 0],
+    ["Day // Night", "Creature", 1, "d1", 1],
+    ["Dawn // Dusk", "Creature", 1, "d2", 0],
+    ["Fire // Ice", "Instant", 1, "f1", 0],
+    null,
+    null,
+  ]);
+  const release = await t.query(api.cardCatalog.latest, {});
+  // Legality is unchanged, and the pictures still move.
+  await refresh(updatedAt + 1000, true);
+  expect((await found())[0]).toEqual(["Bolt", "Instant", 1, "b9", 0]);
+  expect((await t.query(api.cardCatalog.latest, {}))?.contentHash).toBe(
+    release?.contentHash,
+  );
+});
+
+test("getting missing pictures again never delays the catalog", async () => {
+  const t = createConvexTest(true);
+  const bytes = archive();
+  const metadata = () =>
+    Response.json({
+      type: "default_cards",
+      updated_at: new Date(updatedAt).toISOString(),
+      jsonl_download_uri: source,
+      compressed_size: bytes.length,
+    });
+  const updatedAt = Date.now() - 1000;
+  const download = () => new Response(new Uint8Array(bytes));
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(metadata())
+    .mockResolvedValueOnce(download());
+  vi.stubGlobal("fetch", fetchMock);
+  const refresh = () => t.action(internal.catalogRefresh.refresh, {});
+  const latest = () => t.query(api.cardCatalog.latest, {});
+  const published = () => t.query(internal.cardImages.published, { updatedAt });
+  const version = await refresh();
+  await rawSeed(t, "stops an upload partway", async (ctx) => {
+    const release = (await ctx.db.query("cardImageReleases").unique())!;
+    await ctx.db.patch("cardImageReleases", release._id, { complete: false });
+  });
+  // An earlier refresh failed for another reason.
+  const { contentHash } = (await latest())!;
+  await t.mutation(internal.cardCatalog.setDelayed, {
+    version,
+    contentHash,
+    delayed: true,
+  });
+  fetchMock
+    .mockResolvedValueOnce(metadata())
+    .mockRejectedValueOnce(new Error("Offline"));
+  expect(await refresh()).toBe(version);
+  expect((await latest())!.delayed).toBeUndefined();
+  expect(await published()).toBe(false);
+  fetchMock.mockResolvedValueOnce(metadata()).mockResolvedValueOnce(download());
+  expect(await refresh()).toBe(version);
+  expect((await latest())!.delayed).toBeUndefined();
+  expect(await published()).toBe(true);
+  // Not even when asking about the pictures fails.
+  await rawSeed(t, "makes the lookup throw", (ctx) =>
+    ctx.db.insert("cardImageReleases", { updatedAt, complete: true }),
+  );
+  fetchMock.mockResolvedValueOnce(metadata());
+  expect(await refresh()).toBe(version);
+  expect((await latest())!.delayed).toBeUndefined();
+});
+
+test("parts of an older export never mix with a newer one", async () => {
+  const t = createConvexTest(true);
+  const publish = (updatedAt: number, start: number, contents: string) =>
+    t.mutation(internal.cardImages.publish, {
+      updatedAt,
+      start,
+      parts: Array.from({ length: IMAGE_BUCKETS / 2 }, () => contents),
+    });
+  const published = (updatedAt: number) =>
+    t.query(internal.cardImages.published, { updatedAt });
+  await publish(1, 0, "old");
+  await publish(2, 0, "new");
+  // The older refresh was slower, and finishes last.
+  await publish(1, IMAGE_BUCKETS / 2, "old");
+  expect(await published(2)).toBe(false);
+  await publish(2, IMAGE_BUCKETS / 2, "new");
+  expect(await published(2)).toBe(true);
+  // Another refresh of the same export starts late.
+  await publish(2, 0, "again");
+  expect(await published(2)).toBe(true);
+  expect(await published(3)).toBe(false);
+  const rows = await t.run((ctx) =>
+    ctx.db.query("cardImageBuckets").take(IMAGE_BUCKETS + 1),
+  );
+  expect(rows).toHaveLength(IMAGE_BUCKETS);
+  expect(new Set(rows.map(({ contents }) => contents))).toEqual(
+    new Set(["new"]),
+  );
 });

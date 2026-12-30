@@ -39,6 +39,7 @@ treated as a scarcity gate because any account can mint its own organization.
 | `stripeOnboarding`                    | Stripe Connect onboarding-link minting (strict: 8 burst, 24/day)         |
 | `refreshStripeStatus`                 | manual Stripe account-status refresh                                     |
 | `createCheckout`                      | Tournament and badge Checkout sessions share this budget                 |
+| `cardPrintings`                       | Looking up a card's other printings (30 burst, 240/hour)                 |
 | `checkChargeFee`                      | Owner or Admin fee check (40 burst, 120/hour, up to two GETs)            |
 | `checkRefundStatus`                   | Owner or Admin refund check (one Stripe refunds list per call)           |
 
@@ -68,6 +69,10 @@ or churn registrations. Tune the budgets in `convex/rateLimits.ts`.
 The checkout budget allows a burst of 10 attempts and restores one every two
 minutes. All tournaments and convention tickets share it for a given player.
 See [Testing](#testing) for repeat Stripe sandbox runs.
+
+`scryfallSearch` is shared by everyone. It allows one printing lookup a second,
+because Scryfall blocks a client that searches more than twice a second. Lookups
+already saved from the last week cost nothing.
 
 ## What is deliberately not limited
 

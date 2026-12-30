@@ -7,10 +7,16 @@ import { v } from "convex/values";
 import { internalAction } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import { maxPreviewBytes } from "@paper-pairings/shared/decklist-coverage";
-import { buildCatalog } from "./model/scryfall";
+import { imageBuckets } from "./model/cardImages";
+import { buildCatalog, SCRYFALL_HEADERS } from "./model/scryfall";
+
+// Well under the 30,000 there are. Fewer means Scryfall changed something.
+const MIN_IMAGES = 1000;
+// Buckets for each mutation, about 400 KB.
+const IMAGE_PART = 256;
 
 const headers = {
-  "User-Agent": "PaperPairings/1.0 (tournament decklist checks)",
+  ...SCRYFALL_HEADERS,
   Accept: "application/json, application/gzip",
 };
 async function get(url: string) {
@@ -33,6 +39,8 @@ export const refresh = internalAction({
     const previous = await ctx.runQuery(api.cardCatalog.latest, {});
     // A successful manual run or another job may have recovered the feed.
     if (retry && previous && !previous.delayed) return previous.version;
+    // Set when the catalog is up to date and only its pictures are missing.
+    let picturesFor: string | null = null;
     try {
       const metadata = await (
         await get("https://api.scryfall.com/bulk-data/default-cards")
@@ -60,7 +68,9 @@ export const refresh = internalAction({
             contentHash: previous.contentHash,
             delayed: false,
           });
-        return previous.version;
+        picturesFor = previous.version;
+        if (await ctx.runQuery(internal.cardImages.published, { updatedAt }))
+          return previous.version;
       }
       const response = await get(source);
       if (!response.body) throw new Error("Missing Scryfall archive");
@@ -82,7 +92,7 @@ export const refresh = internalAction({
           await reader.cancel();
         }
       }
-      const { parts, counts, sorted } = await pipeline(
+      const { parts, counts, images, sorted } = await pipeline(
         Readable.from(chunks()),
         createGunzip().setEncoding("utf8"),
         async (source) => buildCatalog(lines(source)),
@@ -96,7 +106,7 @@ export const refresh = internalAction({
       const gzip = new Uint8Array(gzipSync(json, { level: 9 })).buffer;
       const version =
         "scryfall-" + updatedAt + "-" + digest.digest("hex").slice(0, 16);
-      return await ctx.runMutation(internal.cardCatalog.publish, {
+      const published = await ctx.runMutation(internal.cardCatalog.publish, {
         updatedAt,
         source,
         version,
@@ -105,7 +115,26 @@ export const refresh = internalAction({
         parts,
         counts,
       });
+      // Deck checks matter more than pictures, so a problem here keeps the old
+      // pictures and never delays the catalog. The next refresh tries again.
+      try {
+        if (images.length < MIN_IMAGES) throw new Error("Too few card images");
+        const buckets = imageBuckets(images);
+        for (let start = 0; start < buckets.length; start += IMAGE_PART)
+          await ctx.runMutation(internal.cardImages.publish, {
+            updatedAt,
+            start,
+            parts: buckets.slice(start, start + IMAGE_PART),
+          });
+      } catch (error) {
+        console.error("Card images were not published", error);
+      }
+      return published;
     } catch (error) {
+      if (picturesFor) {
+        console.error("Card images were not published", error);
+        return picturesFor;
+      }
       if (previous)
         await ctx.runMutation(internal.cardCatalog.setDelayed, {
           version: previous.version,

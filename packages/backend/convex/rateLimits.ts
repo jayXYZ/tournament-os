@@ -2,6 +2,7 @@ import {
   DAY,
   HOUR,
   RateLimiter,
+  SECOND,
   type RateLimitConfig,
 } from "@convex-dev/rate-limiter";
 
@@ -217,6 +218,22 @@ const limits = {
     rate: 60,
     period: HOUR,
     capacity: 20,
+  },
+  // Looking up a card's other printings (broadcasts/cards.ts). Only a lookup
+  // that is not already saved counts.
+  cardPrintings: {
+    kind: "token bucket",
+    rate: 240,
+    period: HOUR,
+    capacity: 30,
+  },
+  // The same lookups from everyone together. Scryfall allows two searches a
+  // second and blocks us for 30 seconds past that.
+  scryfallSearch: {
+    kind: "token bucket",
+    rate: 1,
+    period: SECOND,
+    capacity: 1,
   },
   // Each call files a registration/order row pair and mints a Stripe
   // Checkout Session. Sized like registerSelf — churn is the abuse case, and

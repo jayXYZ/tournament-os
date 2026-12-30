@@ -9,11 +9,13 @@
  */
 
 import type * as auth from "../auth.js";
+import type * as broadcasts_cards from "../broadcasts/cards.js";
 import type * as broadcasts_desk from "../broadcasts/desk.js";
 import type * as broadcasts_outputs from "../broadcasts/outputs.js";
 import type * as broadcasts_setup from "../broadcasts/setup.js";
 import type * as broadcasts_tracker from "../broadcasts/tracker.js";
 import type * as cardCatalog from "../cardCatalog.js";
+import type * as cardImages from "../cardImages.js";
 import type * as catalogRefresh from "../catalogRefresh.js";
 import type * as conductValues from "../conductValues.js";
 import type * as conventions_auditLog from "../conventions/auditLog.js";
@@ -34,9 +36,11 @@ import type * as model_attendance from "../model/attendance.js";
 import type * as model_auditLog from "../model/auditLog.js";
 import type * as model_badgeReview from "../model/badgeReview.js";
 import type * as model_batching from "../model/batching.js";
+import type * as model_broadcastCards from "../model/broadcastCards.js";
 import type * as model_broadcastOutputs from "../model/broadcastOutputs.js";
 import type * as model_broadcastScreens from "../model/broadcastScreens.js";
 import type * as model_broadcasts from "../model/broadcasts.js";
+import type * as model_cardImages from "../model/cardImages.js";
 import type * as model_chargeFees from "../model/chargeFees.js";
 import type * as model_cloneTournament from "../model/cloneTournament.js";
 import type * as model_codes from "../model/codes.js";
@@ -156,11 +160,13 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
+  "broadcasts/cards": typeof broadcasts_cards;
   "broadcasts/desk": typeof broadcasts_desk;
   "broadcasts/outputs": typeof broadcasts_outputs;
   "broadcasts/setup": typeof broadcasts_setup;
   "broadcasts/tracker": typeof broadcasts_tracker;
   cardCatalog: typeof cardCatalog;
+  cardImages: typeof cardImages;
   catalogRefresh: typeof catalogRefresh;
   conductValues: typeof conductValues;
   "conventions/auditLog": typeof conventions_auditLog;
@@ -181,9 +187,11 @@ declare const fullApi: ApiFromModules<{
   "model/auditLog": typeof model_auditLog;
   "model/badgeReview": typeof model_badgeReview;
   "model/batching": typeof model_batching;
+  "model/broadcastCards": typeof model_broadcastCards;
   "model/broadcastOutputs": typeof model_broadcastOutputs;
   "model/broadcastScreens": typeof model_broadcastScreens;
   "model/broadcasts": typeof model_broadcasts;
+  "model/cardImages": typeof model_cardImages;
   "model/chargeFees": typeof model_chargeFees;
   "model/cloneTournament": typeof model_cloneTournament;
   "model/codes": typeof model_codes;

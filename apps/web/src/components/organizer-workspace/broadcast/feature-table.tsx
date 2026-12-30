@@ -7,11 +7,13 @@ import {
   maxGameWinsGiven,
   requiredGameWins,
 } from '@paper-pairings/shared/match-structure'
+import { useManagedTournament } from '../tournament-manager/tournament-manager-context'
 import { MatchPicker } from './match-picker'
 import { TrackerStatus } from './output-status'
 import { PlayerTextDialog } from './player-text-dialog'
 import { playerLabel, shownText, withLifeChange } from './desk'
 import type { Match, Player, Table } from './desk'
+import type { FunctionReturnType } from 'convex/server'
 import type { ReactNode } from 'react'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { Button } from '@/components/ui/button'
@@ -31,10 +33,13 @@ const heldForDoubleTap = (press: Promise<unknown>) =>
 // Dialogs render outside the desk's disabled fieldset, so they close themselves
 // while it is offline.
 export function FeatureTable({
+  decks = [],
   offline,
   table,
   trackerSeenAt,
 }: {
+  /** What the deck overlays for this table show. */
+  decks?: FunctionReturnType<typeof api.broadcasts.cards.decks>
   offline: boolean
   table: Table
   /** When the life tracker at this table last reported, if one is connected. */
@@ -42,6 +47,10 @@ export function FeatureTable({
 }) {
   const { assignmentRevision, featureTableId, label, match, state } = table
   const target = { featureTableId, assignmentRevision }
+  const { tournament } = useManagedTournament()
+  const withoutPicture = [
+    ...new Set(decks.flatMap((deck) => deck.withoutPicture)),
+  ]
   const setLeft = useMutation(api.broadcasts.desk.setLeftPlayer)
   const clear = useMutation(api.broadcasts.desk.clear)
   const finish = useMutation(api.broadcasts.desk.finishGame)
@@ -139,6 +148,22 @@ export function FeatureTable({
         <Notice>
           Decks are hidden because the lists are from an earlier draft. Edit a
           player to type one.
+        </Notice>
+      )}
+      {tournament.decklistRequired &&
+        decks.map(
+          ({ hasList, side }) =>
+            !hasList && (
+              <Notice key={side}>
+                The {side} player has no decklist, so the {side} deck overlay
+                shows no cards.
+              </Notice>
+            ),
+        )}
+      {withoutPicture.length > 0 && (
+        <Notice>
+          The deck overlays show a name in place of a picture for{' '}
+          {new Intl.ListFormat('en').format(withoutPicture)}.
         </Notice>
       )}
 
