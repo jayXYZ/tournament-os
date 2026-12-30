@@ -561,8 +561,7 @@ export async function cancelBadgeAsPlayer(
 }
 
 type PaymentEvent =
-  | { tournamentId: Id<"tournaments"> }
-  | { conventionId: Id<"conventions"> };
+  { tournamentId: Id<"tournaments"> } | { conventionId: Id<"conventions"> };
 
 // The entry an order or refund pays for, from whichever table its owner names.
 export async function registrationOf(

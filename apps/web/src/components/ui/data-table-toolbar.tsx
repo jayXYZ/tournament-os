@@ -81,8 +81,7 @@ export type DataTableDateRangeFilterDef = DataTableFilterBase & {
 }
 
 export type DataTableFilterDef =
-  | DataTableOptionsFilterDef
-  | DataTableDateRangeFilterDef
+  DataTableOptionsFilterDef | DataTableDateRangeFilterDef
 
 // Toolbar `search` bound to a TanStack column's string filter, for tables
 // whose search narrows the rows already on the client.

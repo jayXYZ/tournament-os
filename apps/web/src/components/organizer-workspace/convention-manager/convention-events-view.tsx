@@ -142,11 +142,7 @@ function ChildEventRow({
     timeZone: string
     venue?: Doc<'tournaments'>['venue']
     lifecycle:
-      | 'setup'
-      | 'registration'
-      | 'in_progress'
-      | 'completed'
-      | 'cancelled'
+      'setup' | 'registration' | 'in_progress' | 'completed' | 'cancelled'
     draftStarted?: true
     playerCapacity: number
     registeredCount: number
