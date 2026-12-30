@@ -3,7 +3,7 @@ import type { Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { type correction, type facts, type issue } from "../conductValues";
-import { logAuditEvent } from "./auditLog";
+import { auditUserLabel, logAuditEvent } from "./auditLog";
 import { resolvePenalty, type penalty, decisionFor } from "./conductOutcomes";
 import { cutoff } from "./conductRetention";
 import { userError } from "./errors";
@@ -109,7 +109,7 @@ async function append(
     tournamentId,
     registrationId: entrant._id,
     actorUserId: user._id,
-    actorName: user.name,
+    actorName: auditUserLabel(user),
     change,
     previousId: previous?._id,
     originalId: previous?.originalId ?? previous?._id,

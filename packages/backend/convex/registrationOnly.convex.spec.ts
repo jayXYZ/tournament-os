@@ -1575,8 +1575,10 @@ test("required CSV answers stay private through Claim, explicit sharing, downloa
     }),
   ).toBe(2);
   const csv = () => owner.mutation(registrations.exportRoster, event);
-  const names = 'Row,Display name\r\n1,"Alias"\r\n2,"Name withheld"\r\n';
-  expect(await csv()).toBe(names);
+  const imported = 'Row,Display name\r\n1,"Alias"\r\n2,"Name withheld"\r\n';
+  expect(await csv()).toBe(imported);
+  // The Claim below replaces the imported name with the account's.
+  const names = imported.replace("Alias", "Player 1");
   expect(
     (await player.query(lifecycle.getPublicTournament, code))?.joinAccess
       .canClaim,
@@ -1966,4 +1968,24 @@ test("personal invitations and automatic tickets admit in order and copy only th
     vi.unstubAllEnvs();
     vi.useRealTimers();
   }
+});
+
+test("a private roster download lists real names first and withholds enrollment emails", async () => {
+  const { owner, player, event } = await setup();
+  await owner.mutation(lifecycle.publishTournament, event);
+  await player.mutation(api.users.savePlayerNames, {
+    firstName: "Jane",
+    lastName: "Doe",
+    username: "Nightfall",
+    listedAs: "username",
+  });
+  await player.mutation(registrations.registerSelf, event);
+  await owner.mutation(registrations.enrollPlayer, {
+    ...event,
+    email: "private@example.org",
+  });
+  const csv = await owner.mutation(registrations.exportRoster, event);
+  expect(csv).toContain("Jane Doe (Nightfall)");
+  expect(csv).toContain("Name withheld");
+  expect(csv).not.toContain("@");
 });

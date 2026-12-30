@@ -18,7 +18,7 @@ import {
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
-  auditMatchPlayerRef,
+  auditMatchPlayerRefs,
   logAuditEvent,
   type TournamentAuditEvent,
 } from "./auditLog";
@@ -548,7 +548,7 @@ async function logExtensionChange(
       roundId: round._id,
       roundNumber: round.roundNumber,
       tableNumber: match.tableNumber ?? null,
-      players: players.map(auditMatchPlayerRef),
+      players: await auditMatchPlayerRefs(ctx, match, players),
       ...change,
     },
   });

@@ -1,4 +1,5 @@
 import { MountedRead } from "@/lib/mounted-read";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -21,6 +22,8 @@ const mocks = vi.hoisted(() => ({
   state: vi.fn(),
   authView: vi.fn(),
   guest: vi.fn(),
+  needsNames: vi.fn(),
+  cover: vi.fn(),
   write: vi.fn(),
 }));
 vi.mock("@clerk/expo", () => ({
@@ -30,7 +33,12 @@ vi.mock("@clerk/expo", () => ({
 }));
 vi.mock("convex/react", async (original) => ({
   ...(await original<typeof import("convex/react")>()),
-  useQuery: mocks.guest,
+  useQuery: (query: FunctionReference<"query">, args: unknown) =>
+    getFunctionName(query) === "users:needsPlayerNames"
+      ? args === "skip"
+        ? undefined
+        : mocks.needsNames()
+      : mocks.guest(query, args),
   useMutation: () => {
     return () => {
       throw new Error("Unexpected realtime write");
@@ -84,6 +92,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.resetAllMocks();
   mocks.state.mockReturnValue({ remove: vi.fn() });
+  mocks.needsNames.mockReturnValue(false);
   root = createRoot(document.body.appendChild(document.createElement("div")));
   mocks.socket.mockReturnValue({
     connectionCount: 1,
@@ -245,7 +254,7 @@ test("the account setup query can fail without removing navigation or automatica
       root.render(
         <PlayerConnectionProvider>
           <span>Navigation</span>
-          <SessionSetup />
+          <SessionSetup onCover={mocks.cover} />
         </PlayerConnectionProvider>,
       ),
     );
@@ -294,7 +303,7 @@ test.each(["transport", "refusal"])(
       act(async () =>
         root.render(
           <PlayerConnectionProvider>
-            <SessionSetup />
+            <SessionSetup onCover={mocks.cover} />
           </PlayerConnectionProvider>,
         ),
       );
@@ -736,4 +745,137 @@ test("a final recovery can expire while offline and only a matching observation 
   render();
   expect(mocks.restart).toHaveBeenCalledTimes(2);
   expect(state).toMatchObject({ scope, live: false, status: "checking" });
+});
+
+test("account setup covers the app until names are saved, keeps its draft offline and holds back the sign-in", async () => {
+  const show = () =>
+    act(async () =>
+      root.render(
+        <PlayerConnectionProvider>
+          <SessionSetup onCover={mocks.cover} />
+        </PlayerConnectionProvider>,
+      ),
+    );
+  const input = (label: string) =>
+    document.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+  const type = (label: string, value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(input(label), value);
+      input(label).dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  mocks.user.mockReturnValue({
+    user: { id: "a", firstName: "Jane", lastName: "Doe" },
+  });
+  mocks.guest.mockReturnValue(false);
+  mocks.needsNames.mockReturnValue(true);
+  mocks.write.mockResolvedValue("user");
+  await show();
+  expect(document.body.textContent).toContain("Choose your player name");
+  expect(mocks.cover).toHaveBeenLastCalledWith(true);
+  expect(input("First name").value).toBe("Jane");
+
+  tap("Continue");
+  expect(document.body.textContent).toContain("Choose a username.");
+  expect(document.body.textContent).toContain(
+    "Choose how you want to be listed.",
+  );
+  expect(mocks.write).not.toHaveBeenCalled();
+
+  type("Username", "Nightfall");
+  mocks.socket.mockReturnValue({
+    connectionCount: 1,
+    isWebSocketConnected: false,
+  });
+  await show();
+  expect(input("Username").value).toBe("Nightfall");
+  expect(document.body.textContent).toContain("Reconnect to save.");
+  mocks.socket.mockReturnValue({
+    connectionCount: 1,
+    isWebSocketConnected: true,
+  });
+  await show();
+
+  act(() =>
+    document
+      .querySelector<HTMLElement>('[role=radio][aria-label^="Username"]')!
+      .click(),
+  );
+  await act(async () => tap("Continue"));
+  expect(getFunctionName(mocks.write.mock.calls[0][0])).toBe(
+    "users:savePlayerNames",
+  );
+  expect(mocks.write.mock.calls[0][1]).toEqual({
+    username: "Nightfall",
+    firstName: "Jane",
+    lastName: "Doe",
+    listedAs: "username",
+  });
+  expect(mocks.write).toHaveBeenCalledOnce();
+  mocks.needsNames.mockReturnValue(false);
+  await show();
+  expect(getFunctionName(mocks.write.mock.calls[1][0])).toBe("users:upsertMe");
+  expect(mocks.cover).toHaveBeenLastCalledWith(false);
+  expect(document.body.textContent).toBe("");
+});
+
+test("a failed check cannot dismiss account setup, but never locks out a player who has names", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  const show = () =>
+    act(() =>
+      root.render(
+        <PlayerConnectionProvider>
+          <SessionSetup onCover={mocks.cover} />
+        </PlayerConnectionProvider>,
+      ),
+    );
+  const fail = () => {
+    throw new Error("private diagnostic");
+  };
+  const text = () => document.body.textContent;
+  try {
+    mocks.write.mockResolvedValue(undefined);
+    mocks.guest.mockImplementation(fail);
+    mocks.needsNames.mockReturnValue(true);
+    show();
+    expect(text()).toContain("Choose your player name");
+    expect(text()).not.toContain("Dismiss");
+
+    mocks.needsNames.mockImplementation(fail);
+    show();
+    expect(text()).toContain("Couldn’t load your account");
+    expect(text()).toContain("Sign out");
+    expect(text()).not.toContain("Dismiss");
+    expect(text()).not.toContain("private diagnostic");
+    expect(mocks.cover).toHaveBeenLastCalledWith(true);
+
+    // Covered throughout: failed, waiting for an answer, then setup due.
+    mocks.guest.mockReturnValue(false);
+    mocks.needsNames.mockReturnValue(undefined);
+    tap("Try again");
+    expect(text()).toContain("Trying again…");
+    expect(text()).toContain("Sign out");
+    expect(mocks.cover).toHaveBeenLastCalledWith(true);
+    mocks.needsNames.mockReturnValue(true);
+    show();
+    expect(text()).toContain("Choose your player name");
+    expect(mocks.cover).toHaveBeenLastCalledWith(true);
+    expect(mocks.write).not.toHaveBeenCalled();
+
+    mocks.needsNames.mockReturnValue(false);
+    show();
+    expect(mocks.cover).toHaveBeenLastCalledWith(false);
+    expect(mocks.write).toHaveBeenCalledOnce();
+    expect(text()).toBe("");
+
+    mocks.needsNames.mockImplementation(fail);
+    show();
+    expect(text()).toContain("Dismiss");
+    expect(text()).not.toContain("Couldn’t load your account");
+    expect(mocks.cover).toHaveBeenLastCalledWith(false);
+  } finally {
+    quiet.mockRestore();
+  }
 });

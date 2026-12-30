@@ -7,6 +7,7 @@ import { validateAnswers } from "./registrationFields";
 import { enforceRateLimit } from "../rateLimits";
 import { parseEntrants, type CsvRecord } from "./entrantCsv";
 import { UserError, userError } from "./errors";
+import { requireEnrollmentName } from "./nameStamps";
 import {
   latePreview,
   lateTerms,
@@ -18,7 +19,11 @@ import {
 } from "./lateEntry";
 import { recipient } from "./invitationMail";
 import { publicPlayerName } from "./publicResults";
-import { requireRegistration, requireNoDraft } from "./registrations";
+import {
+  registrationKnownNames,
+  requireNoDraft,
+  requireRegistration,
+} from "./registrations";
 import {
   addGuest,
   continueAsGuest,
@@ -27,7 +32,6 @@ import {
   EnrollmentConflict,
   priorRosterEnrollment,
   requiresEmailReview,
-  requireEnrollmentName,
   resolveEnrollmentEmail,
 } from "./roster";
 import type { TournamentAccess } from "./tournaments";
@@ -142,8 +146,7 @@ export async function reviewImport(
   const names = new Map<string, Array<Doc<"tournamentRegistrations">>>();
   const priorEmails = new Map<string, Doc<"tournamentRegistrations">>();
   for (const entry of history) {
-    if (entry.playerName) {
-      const key = nameKey(entry.playerName);
+    for (const key of new Set(registrationKnownNames(entry).map(nameKey))) {
       const matches = names.get(key) ?? [];
       matches.push(entry);
       names.set(key, matches);
@@ -228,7 +231,9 @@ export async function reviewImport(
         !late &&
         name &&
         existing?.playerName &&
-        nameKey(existing.playerName) !== key
+        !registrationKnownNames(existing).some(
+          (known) => nameKey(known) === key,
+        )
       )
         throw userError(
           "Cancelled registration has a different name. Review it individually.",
@@ -250,6 +255,9 @@ export async function reviewImport(
       admissions.push({ name, email, emailKey, existing, late, answers });
       const details = [
         existing ? "Reuse cancelled registration." : "",
+        late?.preview.accountName
+          ? `Uses their account name: ${late.preview.accountName}.`
+          : "",
         !name && !existing?.playerName ? "Awaiting player details." : "",
         late?.preview.reviewDecklist ? "Review missing decklist." : "",
       ];

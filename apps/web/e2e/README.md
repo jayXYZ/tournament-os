@@ -38,7 +38,8 @@ Clerk development instance. This also checks a reused Vite server.
 Sign-in is Google OAuth only, which can't be automated headlessly. The
 `auth.setup.ts` project instead uses the Clerk Backend API to find or create
 the `e2e-organizer@example.com` user, mints a sign-in ticket, activates the
-session through `window.Clerk`, and saves the browser storage state to
+session through `window.Clerk`, completes account setup on a first sign-in
+(listed by real name), and saves the browser storage state to
 `e2e/.auth/organizer.json` (gitignored) for the test projects.
 
 ## Card catalog and browser restart

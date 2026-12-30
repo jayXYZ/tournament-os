@@ -55,6 +55,14 @@ export const userProfileVisibilityValidator = v.union(
   v.literal("private"),
 );
 
+// The names a player chose at account setup (CONTEXT.md "Player Name").
+export const playerNamesValidator = v.object({
+  username: v.string(),
+  firstName: v.string(),
+  lastName: v.string(),
+  listedAs: v.union(v.literal("username"), v.literal("realName")),
+});
+
 export const organizerRoleValidator = v.union(
   v.literal(organizerRoles[0]),
   v.literal(organizerRoles[1]),
@@ -254,6 +262,16 @@ export const registrationFilterValidator = v.union(
   tournamentParticipationStatusValidator,
 );
 export type RegistrationFilter = Infer<typeof registrationFilterValidator>;
+
+// The badge roster's slices, with the same meaning of "awaiting_review".
+export const badgeFilterValidator = v.union(
+  v.literal("awaiting_review"),
+  v.literal("waitlisted"),
+  v.literal("confirmed"),
+  v.literal("cancelled"),
+  v.literal("rejected"),
+);
+export type BadgeFilter = Infer<typeof badgeFilterValidator>;
 
 // A tournament's tally of confirmed entrants in each non-active status
 // (tournaments.participationCounts); "active" is confirmed minus the sum.
@@ -1154,6 +1172,15 @@ export const conventionAuditEventValidator = v.union(
     player: conventionAuditPlayerRefValidator,
   }),
   v.object({
+    // An organizer added a Guest. The ticket is denormalized as it stood:
+    // its name and price stay editable afterwards.
+    type: v.literal("badge_enrolled"),
+    player: conventionAuditPlayerRefValidator,
+    ticketTypeName: v.string(),
+    // Present for a paid ticket: the fee the organizer settles themself.
+    organizerSettledFeeCents: v.optional(v.number()),
+  }),
+  v.object({
     type: v.literal("badge_cancelled"),
     player: conventionAuditPlayerRefValidator,
   }),
@@ -1162,6 +1189,41 @@ export const conventionAuditEventValidator = v.union(
     // removing a confirmed player).
     type: v.literal("badge_removed"),
     player: conventionAuditPlayerRefValidator,
+  }),
+  // The review flow's lines, worded as the tournament log words them.
+  v.object({
+    type: v.literal("badge_requested"),
+    player: conventionAuditPlayerRefValidator,
+  }),
+  v.object({
+    type: v.literal("badge_waitlisted"),
+    player: conventionAuditPlayerRefValidator,
+  }),
+  v.object({
+    // On a paid ticket this asks for payment. The badge is confirmed, and
+    // badge_registered logged, when the payment lands.
+    type: v.literal("badge_approved"),
+    player: conventionAuditPlayerRefValidator,
+    previousEntryStatus: v.union(
+      v.literal("pending"),
+      v.literal("waitlisted"),
+      v.literal("rejected"),
+    ),
+  }),
+  v.object({
+    type: v.literal("badge_rejected"),
+    player: conventionAuditPlayerRefValidator,
+    previousEntryStatus: v.union(
+      v.literal("pending"),
+      v.literal("waitlisted"),
+      v.literal("confirmed"),
+      v.literal("cancelled"),
+    ),
+  }),
+  v.object({
+    type: v.literal("payment_requested"),
+    player: conventionAuditPlayerRefValidator,
+    totalCents: v.number(),
   }),
   v.object({
     type: v.literal("tournament_attached"),

@@ -62,6 +62,7 @@ import {
   tournamentMatchStatusValidator,
   matchTimeExtensionValidator,
   userProfileVisibilityValidator,
+  playerNamesValidator,
 } from "./validators";
 
 // Only the server supplies catalog spellings, never the editor or paste.
@@ -289,18 +290,26 @@ export default defineSchema({
     // enrollment by email resolves an existing account through by_email
     // with the same normalized form invitations and guest claims match on.
     email: v.optional(v.string()),
-    // Required: an account always has a name. The provider asks for one at
-    // sign-up, and upsertUser (model/users.ts) is the backend's own
-    // guarantee — a first sign-in without a usable name is refused, and a
-    // later sign-in without one keeps the stored name — so the name an
-    // entry's stamps copy (registrationNameStamp) is never cleared from
-    // under a roster or standings.
+    // The name other players see, required so the name an entry's stamps copy
+    // (registrationNameStamp) is never cleared from under a roster or
+    // standings. Derived from playerNames once the player has chosen them
+    // (listedName), which the apps require before filing the account. An
+    // account filed any other way has the provider's name until then: a first
+    // sign-in without a usable one is refused, and a later one keeps the
+    // stored name (model/users.ts upsertUser).
     name: v.string(),
+    // The player's own choices from account setup (CONTEXT.md "Player Name").
+    // Absent until setup is finished. The real name of a player listed
+    // by username reaches that player and the organizers of their events only.
+    playerNames: v.optional(playerNamesValidator),
+    // Lowercased playerNames.username, set with it. Unique per account.
+    usernameKey: v.optional(v.string()),
     avatarUrl: v.optional(v.string()),
     updatedAt: v.number(),
   })
     .index("by_tokenIdentifier", ["tokenIdentifier"])
     .index("by_publicCode", ["publicCode"])
+    .index("by_usernameKey", ["usernameKey"])
     .index("by_email", ["email"]),
 
   organizations: defineTable({
@@ -729,6 +738,10 @@ export default defineSchema({
     // Admission gate only: cancelling a badge never revokes child
     // registrations already made, and organizer verbs bypass it.
     badgeRequiredForChildEvents: v.boolean(),
+    // When true, a player applies for a badge and an organizer decides
+    // (CONTEXT.md "Badge", model/badgeReview.ts). Absent = never set, so
+    // only direct sales; turning review off stores false.
+    registrationRequiresApproval: v.optional(v.boolean()),
     // One window per pass with remaining capacity (at most 64). Discovery
     // never has to read ticket descriptions or included-event lists.
     availableTicketWindows: v.array(
@@ -837,8 +850,9 @@ export default defineSchema({
   // a badge has no competitive state (no participationStatus, tiebreaker,
   // decklist, or standings write-through), so it gets a small writer in
   // model/conventions.ts instead of the roster machinery. entryStatus reuses
-  // the tournament validator, but v1 badge flows only write
-  // pending/confirmed/cancelled (no approval or waitlist for badges yet).
+  // the tournament validator: a direct sale writes only
+  // pending/confirmed/cancelled, and the review flow (model/badgeReview.ts)
+  // adds waitlisted and rejected.
   conventionRegistrations: defineTable({
     // Only the purchase that seated this entry. The row may be reused
     // for a new checkout, a free pass or a comp while old orders stay paid.
@@ -850,11 +864,26 @@ export default defineSchema({
     // and a checkout begun for a different type re-stamps the revived row.
     ticketTypeId: v.id("conventionTicketTypes"),
     entryStatus: tournamentEntryStatusValidator,
+    // The ticket price when an organizer added this Guest, for a paid
+    // ticket only. The app never collects it and creates no order, so this
+    // records what was theirs to settle, not that they were paid.
+    organizerSettledFeeCents: v.optional(v.number()),
+    // Present (true) only on a pending application nobody has decided yet,
+    // as on tournamentRegistrations. A pending badge without it is waiting
+    // for its payment, so the review queue never needs an order join.
+    awaitingReview: v.optional(v.literal(true)),
+    // Names the current filing of a badge, and changes with every
+    // transition. Withdrawals, decisions and checkouts compare it, so none
+    // can land on a filing nobody looked at. It starts when a badge is
+    // requested, or first changes after its convention has ever reviewed
+    // badges; elsewhere a direct sale has none.
+    admissionRevision: v.optional(v.string()),
     // Denormalized like tournamentRegistrations.playerName and
     // organizerLabel so the badge roster renders without per-row user joins
     // (see registrationNameStamp in model/registrations.ts).
     playerName: v.optional(v.string()),
     organizerLabel: v.optional(v.string()),
+    accountRealName: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -870,14 +899,20 @@ export default defineSchema({
     // The roster pagination order (newest badge first), mirroring the role
     // by_tournamentId_and_tournamentStartDate plays for tournament rosters.
     .index("by_conventionId_and_createdAt", ["conventionId", "createdAt"])
-    .index("by_conventionId_and_entryStatus", ["conventionId", "entryStatus"])
+    // The roster's status filter and its review queue. The last column is
+    // set only on that queue, so other statuses read as a plain prefix.
+    .index("by_conventionId_and_entryStatus_and_awaitingReview", [
+      "conventionId",
+      "entryStatus",
+      "awaitingReview",
+    ])
     .index("by_participantId_and_entryStatus", ["participantId", "entryStatus"])
     // Over the organizer label — the stamp shared with tournament
-    // registrations (model/nameStamps.ts); for a badge, which only an
-    // account can hold, it is the account's name.
+    // registrations (model/nameStamps.ts): the account's name, or the name
+    // an organizer typed for a Guest.
     .searchIndex("search_organizerLabel", {
       searchField: "organizerLabel",
-      filterFields: ["conventionId"],
+      filterFields: ["conventionId", "entryStatus", "awaitingReview"],
     }),
 
   // Append-only audit trail of convention actions, the parallel of
@@ -1099,7 +1134,7 @@ export default defineSchema({
     // (CONTEXT.md "Enrollment": "Add guest"), whose one registration carries
     // the same name; a guest enrolled by email has none — the name an
     // organizer later gives it belongs to that event's registration
-    // (tournamentRegistrations.organizerNamed), never to the shared guest,
+    // (tournamentRegistrations.playerName), never to the shared guest,
     // so naming a regular in one event never renames them in another. The
     // normalized contact email keys the Claim. A user-linked participant
     // reads name and avatar through its user instead and leaves both unset.
@@ -1132,6 +1167,16 @@ export default defineSchema({
   })
     .index("by_tournamentId", ["tournamentId"])
     .index("by_code", ["code"]),
+
+  // A convention's shared invite code, kept off the convention document for
+  // the same reason and with the same one-row lifecycle. The link carries
+  // the convention's public code beside it, so nothing looks a convention up
+  // by invite code and there is no by_code index: /join is for tournaments.
+  conventionInvites: defineTable({
+    conventionId: v.id("conventions"),
+    code: v.string(),
+    updatedAt: v.number(),
+  }).index("by_conventionId", ["conventionId"]),
 
   // An open roster can see several staff enrollment addresses
   // for one seat. Keep each replay check until closure or cancellation.
@@ -1203,28 +1248,25 @@ export default defineSchema({
     // no email fallback) stamped at registration time and copied onto standings
     // rows, match players, and meeting seats, so roster, standings, and
     // pairings list queries never join through to the user document per
-    // row. Absent when the entry has no usable name yet — an account with no
-    // name, or an entry enrolled by email alone (CONTEXT.md "Awaiting
-    // Player Details"): player-facing readers show nothing for such a row,
-    // and play cannot start while one is in the field
-    // (model/registrations.ts registrationHasUsableName). Kept current by
-    // the sign-in re-stamp (syncRegistrationNameStamps in
-    // model/registrations.ts, which also documents both fields).
+    // row. Absent when the entry has no usable name yet — one enrolled by
+    // email alone (CONTEXT.md "Awaiting Player Details"): player-facing
+    // readers show nothing for such a row, and play cannot start while one
+    // is in the field (model/registrations.ts registrationHasUsableName).
+    // An organizer-typed name lasts only while a guest holds the entry: the
+    // Claim replaces it with the account's.
+    // Kept current as the account signs in or saves its names
+    // (syncRegistrationNameStamps in model/registrations.ts).
+    // model/nameStamps.ts documents the fields.
     playerName: v.optional(v.string()),
-    // Present (true) when an organizer supplied this entry's playerName for
-    // this event ("Add guest", "Continue as guest" — model/roster.ts). The
-    // name is the event's label for the entrant, not the account's: the
-    // sign-in re-stamp and the Claim leave such a row's stamps alone, and
-    // player-facing surfaces show this name rather than a linked account's
-    // profile (publicIdentityForRegistration).
-    organizerNamed: v.optional(v.literal(true)),
-    // The organizer label: the same name, or the enrollment email for an
-    // entry enrolled by email that nobody has named yet (an account always
-    // has a name). The roster search indexes it and the organizer readers
+    // The organizer label: real name first, then a distinct listed name
+    // in parentheses, or the enrollment email for an entry
+    // enrolled by email that nobody has named yet (an account always has a
+    // name). The roster search indexes it and the organizer readers
     // label nameless rows with it. Organizer-only by construction: the
     // registration document is returned to its holder and to organizers
     // only, so this must never be copied onto a row other players read.
     organizerLabel: v.optional(v.string()),
+    accountRealName: v.optional(v.string()),
     // Denormalized from the player's decklist at submission time (see
     // submitDecklist, the shared writer) so the organizer roster
     // shows who has submitted — and which deck — without a per-row decklist

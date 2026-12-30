@@ -5,7 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { AuditActorRole } from "./auditLog";
 import {
-  auditMatchPlayerRef,
+  auditMatchPlayerRefs,
   auditPlayerRef,
   auditResultLine,
   existingResultLines,
@@ -187,8 +187,11 @@ export async function applyMatchResult(
   // The log's reference for each row, built once and shared by every line
   // the row appears in — the result an organizer replaced and the one
   // recorded.
-  const playerOneRef = auditMatchPlayerRef(playerOne);
-  const playerTwoRef = auditMatchPlayerRef(playerTwo);
+  const [playerOneRef, playerTwoRef] = await auditMatchPlayerRefs(
+    ctx,
+    match,
+    players,
+  );
   // Captured before the patches below overwrite the rows: a non-null value
   // means an organizer edited an existing result, which the log must preserve.
   const previousResult =
@@ -302,10 +305,11 @@ export async function applyAwardedMatchLoss(
       gameDraws: 0,
     };
   };
-  const seats = players.map((row) => ({
+  const refs = await auditMatchPlayerRefs(ctx, match, players);
+  const seats = players.map((row, index) => ({
     row,
     line: lineFor(row),
-    ref: auditMatchPlayerRef(row),
+    ref: refs[index],
   }));
   // Captured before the write below overwrites the rows.
   const previousResult = existingResultLines(

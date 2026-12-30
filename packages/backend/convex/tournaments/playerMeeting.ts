@@ -10,6 +10,7 @@ import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "../model/batching";
 import { meetingSeats, requirePhase } from "../model/phases";
 import { startPlayerMeeting as startPlayerMeetingTransition } from "../model/progression";
 import { requireOrganizerAccess } from "../model/tournaments";
+import { organizerPlayerName } from "../model/registrations";
 import { project, storedDoc } from "../model/views";
 import {
   playerMeetingStatusValidator,
@@ -71,6 +72,9 @@ export const listPlayerMeetingSeats = query({
           );
           return {
             ...project(managedSeat, seat),
+            playerName:
+              organizerPlayerName(registration, seat.playerName ?? undefined) ??
+              null,
             // A deleted registration is a different situation from a
             // malformed-but-present row (effectiveRegistrationStatus's own
             // fallback) — label it distinctly so the two never collapse into

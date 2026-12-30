@@ -352,6 +352,96 @@ test("badge checkout files a pending badge and the webhook confirms it, owning t
   ).toBe(1);
 });
 
+test("an invite link admits a first-time payer to a private convention, and revoking it mid-checkout strands nobody", async () => {
+  // Before the convention, whose end is the default ticket-sale deadline.
+  vi.setSystemTime(START - 30 * 24 * 3600 * 1000);
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const args = await seedPaidConvention(t, organizationId);
+  const { conventionId } = args;
+  const organizer = t.withIdentity(organizerIdentity);
+  await organizer.mutation(
+    api.conventions.lifecycle.updateConventionVisibility,
+    { conventionId, visibility: "private" },
+  );
+  const inviteCode = await organizer.mutation(
+    api.conventions.invites.createInviteLink,
+    { conventionId },
+  );
+  await insertPlayerUser(t, 1);
+  await insertPlayerUser(t, 2);
+  const buyer = t.withIdentity(playerIdentity(1));
+  const late = t.withIdentity(playerIdentity(2));
+  const checkout = (player: typeof buyer, code?: string) =>
+    player.action(api.payments.checkout.createBadgeCheckout, {
+      ...args,
+      inviteCode: code,
+    });
+
+  // A refused checkout files no badge, no order and no Stripe session, so it
+  // cannot leave the row that would re-admit the player later.
+  for (const bad of [undefined, "0000000000"]) {
+    await expect(checkout(buyer, bad)).rejects.toThrow(/not open/);
+  }
+  expect(
+    await t.run(async (ctx) => [
+      ...(await ctx.db.query("conventionRegistrations").collect()),
+      ...(await ctx.db.query("paymentOrders").collect()),
+    ]),
+  ).toEqual([]);
+  expect(gatewayState.sessions).toEqual([]);
+
+  // The free path refuses in the same words, not by describing the ticket.
+  await expect(
+    buyer.mutation(
+      api.conventions.registrations.registerSelfForConvention,
+      args,
+    ),
+  ).rejects.toThrow("Convention registration is not open");
+
+  // The invite is not a fee waiver.
+  await expect(
+    buyer.mutation(api.conventions.registrations.registerSelfForConvention, {
+      ...args,
+      inviteCode,
+    }),
+  ).rejects.toThrow(/payment checkout/);
+
+  await checkout(buyer, inviteCode);
+  // The code is a secret: Stripe's return URLs never carry it.
+  expect(JSON.stringify(gatewayState.sessions)).not.toContain(inviteCode);
+  const order = await latestBadgeOrder(t, conventionId, 1);
+  expect(order).toMatchObject({ conventionId, status: "awaiting_payment" });
+  expect(order.amountBreakdown.totalCents).toBeGreaterThan(BADGE_FEE_CENTS);
+
+  await organizer.mutation(api.conventions.invites.disableInviteLink, {
+    conventionId,
+  });
+  await expect(checkout(late, inviteCode)).rejects.toThrow(/not open/);
+  // The pending badge re-admits its buyer: the page still opens, a retry
+  // reuses the order, and the payment confirms exactly one seat.
+  const { publicCode } = (await t.run((ctx) =>
+    ctx.db.get("conventions", conventionId),
+  ))!;
+  expect(
+    await buyer.query(api.conventions.lifecycle.getPublicConvention, {
+      publicCode,
+    }),
+  ).toMatchObject({ invited: false });
+  await checkout(buyer);
+  const retried = await latestBadgeOrder(t, conventionId, 1);
+  expect(retried._id).toBe(order._id);
+  await completePayment(t, retried, "invited");
+  expect(await paymentReturnForPlayer(buyer, { conventionId })).toMatchObject({
+    entry: { entryStatus: "confirmed" },
+    order: { orderId: order._id, status: "paid" },
+  });
+  expect(
+    (await t.run((ctx) => ctx.db.get("conventions", conventionId)))
+      ?.confirmedRegistrationCount,
+  ).toBe(1);
+});
+
 test.each(["attached", "detached"])(
   "a sold-out badge refunds payment on the %s session",
   async (session) => {

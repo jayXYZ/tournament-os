@@ -105,7 +105,7 @@ export async function createTestTournament(
   await page.getByRole('link', { name: 'Create new tournament' }).click()
   await page.waitForURL('**/admin/tournaments/new')
   const form = page.locator('form')
-  await form.getByLabel('Name', { exact: true }).fill(options.name)
+  await form.getByRole('textbox', { name: 'Name' }).fill(options.name)
   await form.getByLabel('Start date').fill(tomorrowAtSixPm())
   await form.getByLabel('Capacity').fill(String(options.playerCount))
   await form.getByLabel('Mark as test event').check()

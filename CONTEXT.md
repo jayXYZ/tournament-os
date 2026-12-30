@@ -326,6 +326,25 @@ tournaments. A Participant is linked to at most one user account; one without
 an account is a Guest.
 _Avoid_: player identity, competitor record
 
+**Player Name**:
+The username, first name and last name an account holder chooses at account
+setup, with the choice of which one lists them. Setup covers the web and
+native apps after a first sign-in until it is finished, and settings can
+change any of it later. The listed name is the account's name everywhere
+other players look: pairings, standings, rosters and the public profile.
+Private organizer views and CSV downloads show the current real name
+first, followed by a distinct listed name, as in “Jane Doe (Nightfall)”.
+Journals keep the organizer label at the time of each action. Public
+results, player views, round printouts and visiting
+staff use only the listed name. Usernames are unique whatever their
+capitalization, and a changed one is free for anyone. The apps file a new
+account and run its first Claim when setup is saved, so the provider's name
+is never listed ahead of the player's choice. A change reaches the account's
+entries and current standings at once. Pairings already made keep the
+earlier name. An entry staff named follows this name once the player
+claims it.
+_Avoid_: display name (for the choice), handle, nickname
+
 **Organizer favorite**:
 A private star an organizer gives a Participant within one organization.
 It follows that Participant across tournaments there. A Claim that moves
@@ -364,13 +383,21 @@ address; the account is consulted only to keep one registration per person
 per event. Enrollment never creates a login account. The fee exemption
 belongs to the entry: reinstating or re-approving it never bills it, even
 after a Claim, until the player re-enters on their own. The name an
-organizer types labels that event's entry only; it never renames a reused
-Guest in other events.
+organizer types labels that event's entry only, and only until a Claim; it
+never renames a reused Guest in other events.
+
+A convention has only the "Add guest" form: a name and one Ticket Type give
+a new Guest a confirmed Badge. The ticket must be on sale, with room in both
+the ticket's and the convention's capacity. Visibility does not apply to
+this organizer verb. A paid ticket creates no order. The badge records the
+ticket price as the organizer's fee to settle outside the app, and never
+whether it was paid. The Guest is not entered in any Child Event. See
+[Guest badges](docs/convention-guests.md).
 
 **CSV import** batches Enrollment for one tournament or open
 Registration-only Event. Before play, a row with both a name and an email enrolls by
 email and immediately names the entry for this event through Continue as
-guest if it needs a name. A batch never checks
+guest if it needs a name. That name too lasts until the Claim. A batch never checks
 anyone in. During play, every imported row follows Late Entry, including
 its reviewed losses and reason. Import skips possible name collisions for
 individual review. A matching name alone never links identities. Optional
@@ -386,8 +413,9 @@ seats themself)
 **Awaiting Player Details**:
 The state of an admitted entry that has no usable name yet — one enrolled
 by email that nobody has named. (An account always has a name: a first
-sign-in without one is refused, and a later sign-in without one keeps the
-stored name, so no account-held entry is ever in this state.) Ordinary pre-start email
+sign-in without one is refused until the player finishes account setup, and
+a later sign-in without one keeps the stored name, so no account-held entry
+is ever in this state.) Ordinary pre-start email
 Enrollment starts here, identically whether or not the address has an
 account, so enrolling is not a way to learn that it does — with one
 exception the organizer can already see: an account holding an entry in
@@ -397,7 +425,9 @@ resolves when the player next uses the app signed in with that email (the
 Claim stamps the account's name onto the entry) or when an organizer names
 the entry for this event with "Continue as guest" —
 the same registration, seat, history, and fee treatment, the contact email
-kept for a later Claim, and no other event's entry renamed. It never
+kept for a later Claim, and no other event's entry renamed. That name
+stands in until the Claim, then the entry follows the account's Player
+Name. An entry nobody claims keeps it. It never
 resolves merely because an account exists or another event has a name for
 the person. Organizer views identify such an entry by its email; no
 player-facing surface ever shows the email as a name. Play preparation —
@@ -410,14 +440,17 @@ _Avoid_: unverified, pending player (it is confirmed and seated), invited
 **Claim**:
 The automatic merge, when an account holder next uses the app (every
 authenticated sign-in or mutation — and opening the app signed in is one,
-since every app runs the sign-in as soon as the viewer is verified, and
+since every app runs the sign-in as soon as the viewer is verified and has
+finished account setup (see Player Name), and
 runs it again when a Guest appears under the viewer's email while the app
 stays open), of every Guest whose contact email matches the account's
 verified email into that account holder's Participant. Each moved entry takes the account's
-name, which is how an email-enrolled entry leaves Awaiting Player Details,
-except a live entry an organizer named for its event, which keeps that
-name. A Guest whose merge would collide — both identities registered in the
-same tournament — stays unclaimed, both entries explicit and intact. A
+name, whatever its status, which is how an email-enrolled entry leaves
+Awaiting Player Details. A name staff typed for it, through Continue as
+guest, a CSV import or a Late Entry, was only a stand-in and gives way,
+publicly and in private organizer views. Pairings already published and
+audit entries keep the name they recorded. A Guest whose merge would collide — both identities registered in
+the same tournament — stays unclaimed, both entries explicit and intact. A
 Guest whose history is too long to merge in one transaction is merged by a
 scheduled walk under the same rule. One exception is targeted: a player's
 own registration or checkout into an event where a Guest carrying their
@@ -428,10 +461,8 @@ for the registration. This also holds if a separate sign-in already claimed
 that seat. Releasing it ends that guarantee. On an event page the player
 can already open, “Claim your seat” links an existing confirmed seat even
 when registration is full, closed or badge-gated. A Claim changes neither
-admission nor fee treatment. An organizer's name for an entry
-labels a Guest's entry: it ends when an account holder's entry is cancelled
-or re-entered by the player, and a cancelled entry handed to an account
-takes the account's name — organizers name guests, not account holders.
+admission nor fee treatment. Organizers name guests, not account
+holders: no entry an account holds carries a name staff typed.
 
 **Formal Ruling**:
 A staff decision to issue a warning or penalty during play. A warning has
@@ -449,6 +480,15 @@ kills every previously shared copy but never unseats a player it admitted.
 It is purely an entry grant: it never overrides an entry decision (a
 rejected player stays rejected), capacity, or lifecycle gates, and it opens
 nothing before publication.
+A convention has one too, managed by its organizing team. It opens the
+convention page, its public and unlisted events, and its ticket types, and
+lets a signed-in player take or request a first Badge while the convention is
+private. Ticket sale windows, capacity and fees still apply. It grants
+nothing at a Child Event: a private one stays unlisted and needs its own
+Invite Link, and a badge-gated one still needs the confirmed Badge. The
+link is the convention page's own URL with the code added, never a `/join`
+URL. Rotating or disabling it leaves existing badges and started checkouts
+alone, and any badge row, even a cancelled one, keeps that player's access.
 _Avoid_: invite code (as a distinct concept — the code is the link's
 URL-embedded, human-readable form)
 
@@ -556,7 +596,7 @@ organization's owners. Sharing is always optional and starts off. See
 An event setting (`registrationRequiresApproval`) under which registering
 files a pending application rather than taking a seat, and the organizer
 decides each one from the Review Queue. On a paid event the player pays
-after approval.
+after approval. A convention has the same setting for its Badges.
 
 **Review Queue**:
 The pending applications an organizer has yet to decide (approve, reject, or
@@ -570,7 +610,9 @@ direct registrations join the queue. In Approval Mode applications still
 enter the Review Queue. Moving one to the automatic waitlist authorizes
 promotion. The next eligible ticket takes a free seat or receives a payment
 offer. Ticket numbers increase in transaction order, including on re-entry.
-They show priority, not the number still ahead. Starting play retires
+They show priority, not the number still ahead. Badges have no automatic
+waitlist: a waitlisted Badge moves only when an organizer approves it.
+Starting play retires
 all outstanding tickets and offers, even after rewind. A Registration-only
 Event must resolve all tickets before closing. Cancellation retires the
 queue in either format. See the
@@ -616,8 +658,11 @@ stays closed. A draft event has no such window either, because its field is
 fixed when the first Draft is seated.
 
 The entrant takes a confirmed, active seat under Enrollment's capacity and
-fee rules. Email is optional for a later Claim. Staff supply the event name
-even with an email and confirm the losses with a reason. Check-in stays
+fee rules. Staff supply a name so the entrant can play at once, and confirm
+the losses with a reason. Email is optional. With one, the typed name stands
+in until the Claim, then the entry follows the account's Player Name. An
+account that already holds a cancelled entry here is listed by its own name
+from the start. Without an email the typed name is final. Check-in stays
 frozen. A missing decklist goes to staff review under the existing deadline.
 A dropped player returns through reinstatement.
 
@@ -743,11 +788,11 @@ unapproved rounds. A replacement needs its own approval in review mode.
 Names are the player-safe name stamps, never an email: a stamp shaped like
 an email address is withheld. Standings carry a player's current name,
 including when an earlier round becomes current again after a Rewind.
-When staff select an older round, they see its stored standings names
-until that round becomes current again.
-An event-local name stays with that entry. Otherwise the name keeps
-following the account after completion or cancellation. The event page’s
-matches keep the name as it stood when the round was paired.
+Older rounds retain the names recorded at the time for printouts.
+Private organizer views still identify accounts by their current real names.
+A Guest's entry keeps the name staff typed until a Claim. An account's
+entry keeps following the account after completion or cancellation. The event
+page’s matches keep the name as it stood when the round was paired.
 _Avoid_: spectator view, live results
 
 **Standings CSV**:
@@ -757,9 +802,9 @@ keeps its approved places and scores. Only the latest completed round
 can be approved again. A later disqualification can therefore leave a
 player in an earlier approved file even after a newer release excludes
 them. Automatic exports and staff printouts always remove disqualified
-players and close the gaps. Each name comes from that round's stored stamp,
-with email-shaped names withheld and the printed event-local number
-appended. A phase export uses the last round of a completed phase.
+players and close the gaps. The private CSV lists real names first where
+available, with email-shaped names withheld and the printed event-local
+number appended. A phase export uses the last round of a completed phase.
 A final export requires completed play and released final standings.
 Rewind invalidates open export previews.
 
@@ -806,8 +851,10 @@ means obscure, not protected. A private event's code opens it only for
 the players and organizers who could already see it. For a private
 tournament, everyone else needs an Invite Link or Personal Invitation.
 Organizers can view the event, but need an invitation for their own first
-registration under the same rules as other players. A private convention has
-no invite, and admits only its organizing team and its badge holders.
+registration under the same rules as other players. A private convention
+opens only for its organizing team, its badge holders and visitors using its
+Invite Link, and a first self-registered badge there takes that link, even
+for an organizer. The public code alone opens nothing.
 Players have a numeric public code of their own for profile URLs, which is
 a different thing.
 _Avoid_: tournament id (the Convex document id, which never reaches a URL)
@@ -828,7 +875,18 @@ _Avoid_: umbrella event, series, meta event
 **Badge**:
 A Participant's registration for a convention itself, with one Ticket Type
 and at most one badge per participant per convention. A badge has an Entry
-Status but no competitive state. When a convention requires badges, a
+Status but no competitive state. Badges are sold directly unless the
+convention is in Approval Mode, where a request is pending in the Review
+Queue until an organizer approves, waitlists or rejects it. A request or a
+waitlisted badge holds no place and owes nothing. Approving a free badge
+confirms it; approving a paid one asks for payment, and only a completed
+payment confirms it. A rejected badge stays rejected until an organizer
+approves it. See the [badge approval guide](docs/convention-badge-approval.md).
+An organizer can give a Guest a badge by name (see Enrollment). Adding one is
+the organizer's own decision, so it is confirmed even in Approval Mode, and
+it is only ever removed, never reviewed. A removed Guest badge is not
+restored: adding the person again makes a new Guest.
+When a convention requires badges, a
 confirmed badge whose admission window covers the Child Event's start is
 the admission gate for self-serve registration. The gate holds even when the
 viewer may not see the convention (private or unpublished): the Child Event's
@@ -844,7 +902,8 @@ _Avoid_: convention registration (in UI copy), ticket
 A convention's badge offering, with its own price, optional capacity, sale
 and admission windows, and included Child Events. An included child event
 admits the badge holder without an entry fee. Sale windows determine when
-the type can be purchased; admission windows determine which dates it covers.
+the type can be requested, approved and paid for; admission windows
+determine which dates it covers.
 Each missing admission bound is open-ended, even for child events outside
 the convention dates. Types share the convention's visibility and overall attendee capacity.
 

@@ -73,7 +73,7 @@ const privateFields = new Set([
   "csvEmailKey",
   "claimedGuestSeat",
   "organizerLabel",
-  "organizerNamed",
+  "organizerSettledFeeCents",
   "seed",
   "tiebreakRandom",
   "participationCounts",

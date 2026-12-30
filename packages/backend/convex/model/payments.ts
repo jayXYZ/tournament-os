@@ -12,6 +12,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { feeConfigFromEnv } from "../stripe/config";
 import type { AuditActorRole } from "./auditLog";
+import { organizerPlayerName } from "./nameStamps";
 import { userError } from "./errors";
 import type { MoneyRowOwner } from "./paidEventOwner";
 import {
@@ -687,7 +688,7 @@ export async function refundsNeedingAttentionPage(
     refunds.push({
       refundId: refund._id,
       status,
-      playerName: registration?.playerName ?? null,
+      playerName: organizerPlayerName(registration) ?? null,
       amountCents: refund.amountCents,
       attemptCount: refund.attemptCount,
       lastError: refund.lastError ?? null,

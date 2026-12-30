@@ -1800,7 +1800,7 @@ test("paying back into an entry an organizer once named files it under the accou
     displayName: "Event Alias",
   });
   const asPlayer = t.withIdentity(playerIdentity(1));
-  // Cancelling claims the entry first; the organizer's label ends with it.
+  // Cancelling claims the entry first, which replaces the organizer's name.
   await cancelRegistrationAsPlayer(asPlayer, tournamentId);
 
   const begin = await beginCheckout(asPlayer, { tournamentId });
@@ -1814,7 +1814,6 @@ test("paying back into an entry an organizer once named files it under the accou
     organizerLabel: "Player 1",
   });
   expect(pending?.entryFeeExempt).toBeUndefined();
-  expect(pending?.organizerNamed).toBeUndefined();
 });
 
 // The mirror reads differently on a confirmed seat, and a seat can be taken

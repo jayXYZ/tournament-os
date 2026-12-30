@@ -48,9 +48,10 @@ export function ConventionDangerZoneCard({
               <div className="grid gap-1 text-sm">
                 <p className="font-medium">Cancel this convention</p>
                 <p className="text-muted-foreground">
-                  Badge payments are refunded. Events at the convention are not
-                  cancelled — they stay attached and keep running unless you
-                  cancel them individually.
+                  Badge payments made in the app are refunded. Guest fees are
+                  yours to return. Events at the convention are not cancelled —
+                  they stay attached and keep running unless you cancel them
+                  individually.
                 </p>
               </div>
               <ConfirmActionDialog
@@ -63,7 +64,7 @@ export function ConventionDangerZoneCard({
                 icon={<Ban />}
                 destructive
                 title={`Cancel ${convention.name}?`}
-                description="Badge registration ends and every badge payment is refunded. Events held at the convention are untouched — cancel any that should not run from their own settings. This cannot be undone."
+                description="Badge registration ends and every badge payment made in the app is refunded. Return any guest fees you collected yourself. Events held at the convention are untouched — cancel any that should not run from their own settings. This cannot be undone."
                 cancelLabel="Keep convention"
                 actionLabel="Cancel convention"
                 failureMessage="Could not cancel convention."

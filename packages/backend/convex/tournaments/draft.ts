@@ -12,6 +12,7 @@ import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "../model/batching";
 import { draftSeats } from "../model/draft";
 import { requirePhase } from "../model/phases";
 import * as progression from "../model/progression";
+import { organizerPlayerName } from "../model/registrations";
 import { requireOrganizerAccess } from "../model/tournaments";
 import {
   draftStatusValidator,
@@ -103,7 +104,7 @@ export const listDraftSeats = query({
             registrationId,
             podNumber,
             seatNumber,
-            playerName: registration?.playerName ?? null,
+            playerName: organizerPlayerName(registration) ?? null,
             registrationStatus: registration
               ? effectiveRegistrationStatus(registration)
               : DELETED_REGISTRATION_STATUS,

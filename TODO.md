@@ -880,6 +880,9 @@ claimed by one.
         replaces `userId` on registrations (indexes renamed to match), every
         user-keyed read hops through `participantForUser`, and seeded test
         players are now Guests — the synthetic test users are gone
+  - [x] Let players choose a username, real name and which one lists them, at
+        account setup and in settings on web and native (CONTEXT.md "Player
+        Name")
   - [x] Define how a guest participant is claimed or merged after account
         creation (ADR 0002): claiming is automatic at sign-in by
         verified-email match, mirroring invitation acceptance —
@@ -1070,9 +1073,8 @@ claimed by one.
       `claimGuestEntryInTournament`), never a second seat, and a confirmed
       entry handed over that way is answered as the registration by both
       — the checkout reports `registered` and takes no payment. "Continue as guest" names an unresolved entry for one event
-      (`organizerNamed`, honored by the re-stamp and by the Claim on a live
-      entry; dropped for the account's name once an account holder's entry
-      is cancelled or re-entered), keeping its seat, history, fee treatment,
+      until the Claim replaces the name with the account's (since
+      2026-12-29), keeping its seat, history, fee treatment,
       and contact email. Starting
       the event and seating a player meeting refuse while any active entrant
       has no name; the organizer board lists them with the resolutions. An
@@ -1148,10 +1150,18 @@ registration, the organizer convention workspace, and the public landing page.
       The convention stays in `registration` throughout its live run until
       completion or cancellation; there is no separate start action.
 - [ ] Convention follow-ups deliberately out of v1
-  - [ ] Badge approval/waitlist flows (the shared entry-status validator
-        already admits the states)
-  - [ ] Convention invite links for private conventions
-  - [ ] Guest badge enrollment
+  - [x] Badge approval/waitlist flows (PR #192):
+        [organizer review and a manual waitlist](docs/convention-badge-approval.md).
+        Automatic promotion is not included.
+  - [x] Convention invite links for private conventions (PR #193):
+        organizers create, rotate and disable `/conventions/<code>?invite=`
+        from convention settings, and it admits a first free or paid badge,
+        or a first badge request ([guide](docs/convention-invites.md)).
+        Covered by `conventionInvites.convex.spec.ts` and the paid case in
+        `conventionPayments.convex.spec.ts`. No browser run against a
+        deployment yet
+  - [x] Guest badge enrollment by name, with any fee settled outside the app
+        (PR #194, [guide](docs/convention-guests.md))
   - [ ] Multiple passes per participant, pass upgrades, and per-type refund
         deadlines, if needed; the current model allows one badge per participant
         ([proposal](docs/plans/advanced-convention-passes.md))
