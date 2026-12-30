@@ -62,13 +62,18 @@ export function splitSessionName(name: string) {
     : { base: name, number: 1 };
 }
 
-// Whether anyone could take a seat in this on-demand session right now.
-function takesPlayers(event: Tournament, now: number) {
+// Whether anyone could take a seat in this session on the day that opens at
+// `day`: right now, or once it begins.
+function takesPlayers(event: Tournament, day: number) {
   return (
     event.pendingCleanup === undefined &&
-    event.onDemand !== undefined &&
+    event.onDemand?.opensAt === day &&
     !event.inviteOnly &&
-    hasOpenSeat(event, event.confirmedRegistrationCount, now)
+    hasOpenSeat(
+      event,
+      event.confirmedRegistrationCount,
+      Math.max(Date.now(), day),
+    )
   );
 }
 
@@ -92,10 +97,17 @@ async function findRegistering(
   return registering.find(matches) ?? null;
 }
 
-export async function openSession(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
-  const now = Date.now();
-  return await findRegistering(ctx, seriesId, (event) =>
-    takesPlayers(event, now),
+// Another day's session never stands in for one on the day the series runs.
+export async function openSession(
+  ctx: QueryCtx,
+  seriesId: Id<"eventSeries">,
+  day: number,
+  except?: Id<"tournaments">,
+) {
+  return await findRegistering(
+    ctx,
+    seriesId,
+    (event) => event._id !== except && takesPlayers(event, day),
   );
 }
 
@@ -139,7 +151,7 @@ export async function requestNextSession(
 // The organizer cancelled, dated or deleted a session. If it was the last one
 // with room on the day the series runs, opening another would undo that, so
 // the series stops until they turn it on again. A full one was not: another
-// may have to open, and its own start no longer asks for it.
+// may have to open.
 export async function sessionTakenAway(
   ctx: MutationCtx,
   tournament: Tournament,
@@ -147,17 +159,10 @@ export async function sessionTakenAway(
   const { seriesId } = tournament;
   if (!seriesId) return;
   const day = (await newestSession(ctx, seriesId))?.onDemand?.opensAt ?? 0;
-  const when = Math.max(Date.now(), day);
-  const hasRoom = (event: Tournament) =>
-    event.onDemand?.opensAt === day && takesPlayers(event, when);
   const tookLastRoom =
     tournament.lifecycle === "setup" ||
-    (hasRoom(tournament) &&
-      !(await findRegistering(
-        ctx,
-        seriesId,
-        (event) => event._id !== tournament._id && hasRoom(event),
-      )));
+    (takesPlayers(tournament, day) &&
+      !(await openSession(ctx, seriesId, day, tournament._id)));
   if (tookLastRoom) await stopRepeating(ctx, seriesId);
   else await requestNextSession(ctx, tournament);
 }

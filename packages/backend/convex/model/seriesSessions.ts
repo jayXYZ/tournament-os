@@ -65,7 +65,7 @@ export async function openNextSession(
   if (organization?.status !== "active") return;
   const source = await newestSession(ctx, seriesId);
   const now = Date.now();
-  if (!source?.onDemand) return;
+  if (!source?.onDemand || source.lifecycle === "setup") return;
   // Asked for ahead of its day, so look again when it begins.
   if (now < source.onDemand.opensAt) {
     await ctx.scheduler.runAt(
@@ -76,10 +76,9 @@ export async function openNextSession(
     return;
   }
   if (
-    source.lifecycle === "setup" ||
     now > source.onDemand.closesAt ||
     limitsAdmission(source) ||
-    (await openSession(ctx, seriesId))
+    (await openSession(ctx, seriesId, source.onDemand.opensAt))
   )
     return;
   // As when a fee is set: money must have somewhere to go.

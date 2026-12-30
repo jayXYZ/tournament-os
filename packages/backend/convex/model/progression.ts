@@ -1008,9 +1008,6 @@ export async function startOnDemand(
       "active"
   )
     return;
-  // Before anything can hold this start, so the next player is never turned
-  // away.
-  await requestNextSession(ctx, tournament);
   const { actions, facts, nextStep } = await analyzeProgression(
     ctx,
     tournament,

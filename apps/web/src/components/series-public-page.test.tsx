@@ -9,6 +9,9 @@ import type { Root } from 'react-dom/client'
 import type * as Core from '@paper-pairings/core'
 
 type State = { read: ReturnType<typeof Core.useSeriesPage> }
+type Resolved = { seriesCode: string; inviteCode?: string } | null
+const join = vi.hoisted((): { resolved: Resolved } => ({ resolved: null }))
+vi.mock('convex/react', () => ({ useQuery: () => join.resolved }))
 const state = vi.hoisted(() => {
   const initial: State = { read: { state: 'loading' } }
   return initial
@@ -127,10 +130,15 @@ test('says when nothing has room', () => {
 
 test('hands the app the code that opened the page', () => {
   const link = () => container.querySelector('a[href^="paperpairings:"]')
+  join.resolved = { seriesCode: 'PDS234', inviteCode: 'ABCDEFGHJK' }
   render([session('AAA')])
   expect(link()).toBeNull()
   render([session('AAA')], true)
   expect(link()?.getAttribute('href')).toBe('paperpairings://join/ABCDEFGHJK')
+  // Replaced since: the app could no longer open it.
+  join.resolved = null
+  render([session('AAA')], true)
+  expect(link()).toBeNull()
 })
 
 test('a hidden series offers sign-in, and an unknown one is not found', () => {

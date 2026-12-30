@@ -322,25 +322,108 @@ describe("a series that keeps running", () => {
     expect(await sessions()).toHaveLength(2);
   });
 
-  test("undoing the newest session's start turns it off", async () => {
-    const { owner, event, tournamentId, as, join, series, sessions } =
+  test.each([false, true])(
+    "undoing the newest session's start turns it off (draft: %s)",
+    async (draft) => {
+      const {
+        t,
+        owner,
+        event,
+        tournamentId,
+        as,
+        join,
+        read,
+        series,
+        sessions,
+      } = await setup({ draft });
+      await owner.mutation(registrations.setCheckInEnabled, {
+        ...event,
+        enabled: true,
+      });
+      await join(tournamentId, 1, 2);
+      await as(1).mutation(registrations.cancelMyRegistration, event);
+      // The first has room again, so nothing follows the second.
+      const second = { tournamentId: (await sessions())[1]._id };
+      await owner.mutation(registrations.setCheckInEnabled, {
+        ...second,
+        enabled: false,
+      });
+      await join(second.tournamentId, 3, 4);
+      expect(await sessions()).toHaveLength(2);
+      expect((await series())!.repeats).toBe(true);
+      if (draft) {
+        const phase = await t.run((ctx) =>
+          ctx.db
+            .query("tournamentPhases")
+            .withIndex("by_tournamentId_and_phaseOrder", (q) =>
+              q.eq("tournamentId", second.tournamentId),
+            )
+            .first(),
+        );
+        await owner.mutation(api.tournaments.draft.undoDraft, {
+          phaseId: phase!._id,
+          expectedRevision:
+            (await read(second.tournamentId)).progressionRevision ?? 0,
+        });
+      } else await owner.mutation(rounds.rewindLatestRound, second);
+      expect((await series())!.repeats).toBe(false);
+    },
+  );
+
+  test("a session that fails to start by itself is still followed", async () => {
+    const { t, owner, event, tournamentId, join, read, sessions } =
       await setup();
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      playerCapacity: 4,
+    });
+    await join(tournamentId, 1, 2, 3);
+    const entries = await t.run((ctx) =>
+      ctx.db
+        .query("tournamentRegistrations")
+        .withIndex("by_tournamentId_and_participantId", (q) =>
+          q.eq("tournamentId", tournamentId),
+        )
+        .take(3),
+    );
+    // Two of the three must meet, and can't sit at two tables.
+    for (const [index, entry] of entries.entries())
+      await owner.mutation(registrations.setFixedTable, {
+        registrationId: entry._id,
+        table: index + 1,
+        expectedTable: null,
+      });
+    await join(tournamentId, 4);
+    expect((await read()).lifecycle).toBe("registration");
+    expect((await sessions())[1]).toMatchObject({
+      name: "Pod #2",
+      lifecycle: "registration",
+    });
+  });
+
+  test("another day's session with room doesn't hold back the next", async () => {
+    const { t, owner, event, tournamentId, as, join, sessions } = await setup();
     await owner.mutation(registrations.setCheckInEnabled, {
       ...event,
       enabled: true,
     });
     await join(tournamentId, 1, 2);
     await as(1).mutation(registrations.cancelMyRegistration, event);
-    // The first has room again, so nothing follows the second.
-    const second = (await sessions())[1]._id;
-    await owner.mutation(registrations.setCheckInEnabled, {
-      tournamentId: second,
-      enabled: false,
-    });
-    await join(second, 3, 4);
-    expect(await sessions()).toHaveLength(2);
-    await owner.mutation(rounds.rewindLatestRound, { tournamentId: second });
-    expect((await series())!.repeats).toBe(false);
+    // The first runs on the same date further west, which is another day.
+    await rawSeed(t, "a session in another time zone", (ctx) =>
+      ctx.db.patch("tournaments", tournamentId, {
+        onDemand: {
+          opensAt: today.opensAt - 3_600_000,
+          closesAt: today.closesAt,
+        },
+      }),
+    );
+    await join((await sessions())[1]._id, 3, 4);
+    expect((await sessions()).map((row) => row.name)).toEqual([
+      "Pod",
+      "Pod #2",
+      "Pod #3",
+    ]);
   });
 
   test("an earlier session with room stays shared after the newest is cancelled", async () => {

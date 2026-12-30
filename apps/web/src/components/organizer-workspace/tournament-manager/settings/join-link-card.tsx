@@ -154,13 +154,13 @@ function InviteLinkSection({
               }
               icon={<RefreshCw />}
               title="Regenerate the invite link?"
-              description={`The current link stops working${everySession}, along with every copy you've shared and every printed QR code. Players it already admitted keep their spots.`}
+              description={`The current link stops working${everySession}, along with every copy of it you've shared and every QR code printed with it. Players it already admitted keep their spots.`}
               actionLabel="Regenerate"
               failureMessage="Could not create an invite link."
               onConfirm={async () => {
                 await regenerateInviteLink({ tournamentId: tournament._id })
                 toast.success(
-                  'New invite link created. Previously shared links no longer work.',
+                  'New invite link created. The previous one no longer works.',
                 )
               }}
             />
@@ -174,7 +174,7 @@ function InviteLinkSection({
               icon={<Link2Off />}
               destructive
               title="Disable the invite link?"
-              description={`The link stops working${everySession}, along with every copy you've shared and every printed QR code, but personal invitations keep working. Players it already admitted keep their spots.`}
+              description={`The link stops working${everySession}, along with every copy of it you've shared and every QR code printed with it, but personal invitations keep working. Players it already admitted keep their spots.`}
               actionLabel="Disable link"
               failureMessage="Could not disable the invite link."
               onConfirm={async () => {

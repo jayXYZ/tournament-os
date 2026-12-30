@@ -23,7 +23,6 @@ import {
   CalendarDays,
   ClipboardList,
   LogIn,
-  Smartphone,
   Swords,
   Users,
 } from 'lucide-react'
@@ -42,6 +41,7 @@ import type {
 import { DetailLine } from '@/components/shared/detail-line'
 import { LoadingCard } from '@/components/shared/loading-card'
 import { MarkdownContent } from '@/components/shared/markdown-content'
+import { OpenInApp } from '@/components/shared/open-in-app'
 import { PageNotFound } from '@/components/shared/page-not-found'
 import { SignInToViewEvent } from '@/components/shared/sign-in-to-view'
 import {
@@ -186,39 +186,6 @@ export function TournamentPublicPageContent({
       decklist={decklist}
       viewer={viewer}
     />
-  )
-}
-
-// Event access can survive a revoked invite (e.g. after registration).
-// Keep the original join resolution live and require both identifiers to
-// match. Never build the scheme URL from the event page's search params.
-function OpenInApp({
-  code,
-  publicCode,
-  inviteCode,
-}: {
-  code: string
-  publicCode: string
-  inviteCode?: string
-}) {
-  const resolved = useQuery(api.tournaments.invites.resolveJoinCode, { code })
-  if (
-    !resolved ||
-    !('publicCode' in resolved) ||
-    resolved.publicCode !== publicCode ||
-    resolved.inviteCode !== inviteCode
-  )
-    return null
-
-  return (
-    <Button asChild variant="outline" size="lg" className="mt-3">
-      <a
-        href={`paperpairings://join/${resolved.inviteCode ?? resolved.publicCode}`}
-      >
-        <Smartphone aria-hidden="true" />
-        Open in the app
-      </a>
-    </Button>
   )
 }
 

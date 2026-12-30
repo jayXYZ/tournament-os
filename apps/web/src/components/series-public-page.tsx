@@ -1,15 +1,15 @@
 import { Link } from '@tanstack/react-router'
 import { describeSession, useSeriesPage } from '@paper-pairings/core'
-import { ChevronRight, Smartphone } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import type { SeriesPage, SeriesSession } from '@paper-pairings/core'
 import { LoadingCard } from '@/components/shared/loading-card'
+import { OpenInApp } from '@/components/shared/open-in-app'
 import { PageNotFound } from '@/components/shared/page-not-found'
 import { SignInToViewEvent } from '@/components/shared/sign-in-to-view'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { UnverifiedViewerEmpty } from '@/components/shared/viewer-unverified'
 import { TournamentLifecycleBadge } from '@/components/tournaments'
 import { formatTournamentStartShort } from '@/components/tournaments/tournament-display'
-import { Button } from '@/components/ui/button'
 import { useClientClock } from '@/hooks/use-client-clock'
 import { formatCents } from '@/lib/money'
 import { useAppAuth } from '@/lib/use-app-auth'
@@ -90,12 +90,11 @@ function SeriesDetails({
           </p>
         )}
         {offerApp && (
-          <Button asChild variant="outline" size="lg" className="mt-3">
-            <a href={`paperpairings://join/${inviteCode ?? page.publicCode}`}>
-              <Smartphone aria-hidden="true" />
-              Open in the app
-            </a>
-          </Button>
+          <OpenInApp
+            code={inviteCode ?? page.publicCode}
+            publicCode={page.publicCode}
+            inviteCode={inviteCode}
+          />
         )}
       </header>
       {mine.length > 0 && (

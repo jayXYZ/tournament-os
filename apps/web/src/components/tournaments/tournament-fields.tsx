@@ -41,8 +41,8 @@ export function KeepRunningDescription() {
     <FieldDescription>
       When a session fills or starts, open another with the same settings, so
       the next player is first in line. Every session keeps the same starting
-      table setting. It stops when the day ends, when you turn this off, or when
-      you cancel the only open session.
+      table setting. It stops when the day ends, when you turn this off, when
+      you cancel the only open session, or when the newest one gets a set start.
     </FieldDescription>
   )
 }
