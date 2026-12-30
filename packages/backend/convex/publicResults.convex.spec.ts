@@ -722,7 +722,6 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
       convention: {
         name: "Convention",
         publicCode: expect.any(String),
-        myBadgeCompsThisEvent: false,
       },
     });
     expect(await read(organizer)).toEqual(anonymous);

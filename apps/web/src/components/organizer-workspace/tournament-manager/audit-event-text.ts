@@ -52,7 +52,7 @@ export function describeAuditEvent(row: AuditEventRow): string {
         : `${absent[0] ?? 'A player'} was a no-show: ${formatAuditScoreline(event.result)} ${matchLocation(event)}`
     }
     case 'player_registered':
-      return `${displayPlayerName(event.player.playerName)} registered for the event${compedSuffix(event)}`
+      return `${displayPlayerName(event.player.playerName)} registered for the event`
     case 'registration_requested':
       return `${displayPlayerName(event.player.playerName)} requested to register for the event`
     case 'player_admitted_late': {
@@ -113,14 +113,11 @@ export function describeAuditEvent(row: AuditEventRow): string {
     case 'registration_approved':
       // previousEntryStatus says which decision the approval was — see the
       // audit event validator.
-      return (
-        (event.previousEntryStatus === 'waitlisted'
-          ? `Promoted ${displayPlayerName(event.player.playerName)} from the waitlist`
-          : event.previousEntryStatus === 'rejected'
-            ? `Reversed ${displayPlayerName(event.player.playerName)}'s rejection and confirmed their registration`
-            : `Approved ${displayPlayerName(event.player.playerName)}'s registration`) +
-        compedSuffix(event)
-      )
+      return event.previousEntryStatus === 'waitlisted'
+        ? `Promoted ${displayPlayerName(event.player.playerName)} from the waitlist`
+        : event.previousEntryStatus === 'rejected'
+          ? `Reversed ${displayPlayerName(event.player.playerName)}'s rejection and confirmed their registration`
+          : `Approved ${displayPlayerName(event.player.playerName)}'s registration`
     case 'registration_rejected':
       return event.previousEntryStatus === 'confirmed'
         ? `Removed ${displayPlayerName(event.player.playerName)} from the event and barred re-entry${invalidated}`
@@ -138,7 +135,7 @@ export function describeAuditEvent(row: AuditEventRow): string {
     case 'match_lost_to_disqualification':
       return `${displayPlayerName(event.player.playerName)} lost by disqualification: ${formatAuditScoreline(event.result)} ${matchLocation(event)}`
     case 'player_reinstated':
-      return `Reinstated ${displayPlayerName(event.player.playerName)}${compedSuffix(event)}`
+      return `Reinstated ${displayPlayerName(event.player.playerName)}`
     case 'tournament_published':
       return 'Published the tournament and opened registration'
     case 'player_meeting_started':
@@ -329,12 +326,6 @@ function describeExtensionChange(event: ExtensionChange) {
   return event.previousExtensionMs === null
     ? `Granted ${players} a ${amount} time extension ${location}${reason}`
     : `Changed the time extension for ${players} from ${formatTimeExtension(event.previousExtensionMs)} to ${amount} ${location}${reason}`
-}
-
-// The comped-entry marker on admission events: a paid event seated this
-// player free because their convention pass comps it (ADR 0004).
-function compedSuffix(event: { compedByBadge?: boolean }) {
-  return event.compedByBadge ? ' — comped by their convention badge' : ''
 }
 
 function formatPairingPlayers(players: Array<{ playerName: string | null }>) {

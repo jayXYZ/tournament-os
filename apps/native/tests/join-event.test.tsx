@@ -117,7 +117,6 @@ const wrongDay = (convention: PlayerTournamentEvent["convention"]) => ({
 const summerCon = {
   name: "Summer Con",
   publicCode: "SUMCON",
-  myBadgeCompsThisEvent: false,
   scheduleWarning: undefined,
 };
 
@@ -183,7 +182,6 @@ test("a guest seat replaces a qualifier form without carrying its draft into Cla
     convention: {
       name: "Weekend",
       publicCode: "SUMCON",
-      myBadgeCompsThisEvent: false,
       scheduleWarning: "same_start",
     },
     tournament: {

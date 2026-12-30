@@ -356,13 +356,6 @@ test("the private preview updates as badge rules, a badge and pass benefits chan
   const admitted = await state();
   expect(admitted).not.toEqual(gated);
   expect((await preview())?.event.badgeGate).toBeNull();
-  await rawSeed(t, "Include the event in the pass", (ctx) =>
-    ctx.db.patch("conventionTicketTypes", pass._id, {
-      includedTournamentIds: [tournamentId],
-    }),
-  );
-  expect(await state()).not.toEqual(admitted);
-  expect((await preview())?.event.convention?.myBadgeCompsThisEvent).toBe(true);
 });
 
 test("a pre-existing Guest seat is claimed, never duplicated", async () => {

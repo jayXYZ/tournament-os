@@ -154,7 +154,6 @@ function ConnectedJoin(props: DraftProps) {
     registration,
     order,
     badgeGate: event.badgeGate,
-    badgeCompsThisEvent: convention?.myBadgeCompsThisEvent ?? false,
     spotsLeft: Math.max(tournament.playerCapacity - event.registeredCount, 0),
   });
 
@@ -304,9 +303,6 @@ function LiveJoin({
         }
       : {};
   const register = async () => {
-    // The action, not the event's approval setting, says whether this files
-    // an application: an approved entry the viewer's badge now comps takes
-    // its seat on an approval-mode event.
     const application = action.kind === "requestToRegister";
     // A direct registration gets no toast: the seat it takes either
     // replaces this route (onOpenEvent) or flips the event page's access
@@ -733,9 +729,7 @@ function ActionSection({
             promotion. No email is sent.
             {action.payable
               ? ` Pay ${total ?? "the entry fee"} within 24 hours of an offer.`
-              : action.comped
-                ? " Included with your badge."
-                : ""}
+              : ""}
           </Text>
         </View>
       );
@@ -757,12 +751,7 @@ function ActionSection({
             busy={busy}
             onPress={onRegister}
           />
-          <Text style={styles.muted}>
-            {spots}
-            {action.comped ? " · included with your convention badge" : ""}
-          </Text>
-          {/* The viewer already holds the pending entry this seats. */}
-          {action.canWithdraw ? withdrawButton : null}
+          <Text style={styles.muted}>{spots}</Text>
         </View>
       );
     case "requestToRegister":
@@ -775,11 +764,7 @@ function ActionSection({
           />
           <Text style={styles.muted}>
             {spots}
-            {action.comped
-              ? " · included with your convention badge"
-              : isPaid && total
-                ? ` · ${total} due after approval`
-                : ""}
+            {isPaid && total ? ` · ${total} due after approval` : ""}
           </Text>
         </View>
       );

@@ -35,7 +35,7 @@ import {
 // registrationRequiresApproval takes applications, and an organizer approves,
 // waitlists or rejects each one. These are the tournament review verbs of
 // model/roster.ts without the parts a badge does not have: competitive
-// state, registration fields, comps, and the automatic waitlist.
+// state, registration fields, and the automatic waitlist.
 //
 // An application is a pending badge with awaitingReview set. It never has a
 // payable order, so nothing here reads payment state to find the queue. An

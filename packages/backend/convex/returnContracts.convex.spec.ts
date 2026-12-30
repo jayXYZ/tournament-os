@@ -25,7 +25,6 @@ const managedReads = new Set([
   "./conventions/lifecycle.ts:getManagedConvention",
   "./conventions/registrations.ts:listBadgePage",
   "./conventions/registrations.ts:searchBadges",
-  "./conventions/ticketTypes.ts:listTicketTypesForOrganizer",
   "./organizations.ts:getById",
   "./organizations.ts:listInvitations",
   "./organizations.ts:listMembers",
@@ -80,7 +79,6 @@ const privateFields = new Set([
   "createdBy",
   "participantId",
   "userId",
-  "includedTournamentIds",
 ]);
 
 // Inspect registered exports so that factories, aliases and nested modules

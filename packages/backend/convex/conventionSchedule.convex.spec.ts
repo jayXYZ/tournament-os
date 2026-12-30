@@ -149,7 +149,6 @@ test("only the player sees a generic warning, with no sibling details or enrollm
     name: "Weekend",
     publicCode: (await t.run((ctx) => ctx.db.get("conventions", conventionId)))!
       .publicCode,
-    myBadgeCompsThisEvent: false,
     scheduleWarning: "same_start",
   });
   const details = JSON.stringify(await read());

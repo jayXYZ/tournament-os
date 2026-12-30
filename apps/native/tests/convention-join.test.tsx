@@ -93,7 +93,6 @@ test.each([
       convention: {
         publicCode: "SUMCON",
         name: "Weekend",
-        myBadgeCompsThisEvent: false,
         scheduleWarning: "same_start",
       },
     };

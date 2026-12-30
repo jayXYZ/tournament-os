@@ -156,7 +156,6 @@ export const retryBlock = v.optional(
     v.literal("full"),
     v.literal("closed"),
     v.literal("badge"),
-    v.literal("included"),
     v.literal("review"),
   ),
 );
@@ -172,7 +171,6 @@ export function paymentRetryBlock(
   if (!admissionOpen(event)) return "closed";
   if (!hasCapacityAvailable(event)) return "full";
   if (details?.badgeGate) return "badge";
-  if (details?.convention?.myBadgeCompsThisEvent) return "included";
   if (
     registration.entryStatus !== "pending" ||
     !intakeComplete(event, registration) ||
@@ -279,9 +277,8 @@ export async function syncRegistrationPaymentStatus(
 // (model/participation.ts setRegistrationState), because what the mirror
 // says depends on the entry's status too: a confirmed seat whose newest
 // order closed unpaid owes nothing for it — the seat was taken another way
-// (a badge that started comping the event closing the order its pending
-// entry held, an organizer enrolling or restoring a cancelled entry whose
-// checkout lapsed) — so the roster reads the row like any entry with no
+// (an organizer enrolling or restoring a cancelled entry whose checkout
+// lapsed) — so the roster reads the row like any entry with no
 // order rather than "Unpaid", and the Payment filter agrees.
 export async function syncRegistrationPaymentStatusFor(
   ctx: MutationCtx,

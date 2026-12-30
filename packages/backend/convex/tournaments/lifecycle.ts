@@ -128,7 +128,6 @@ const parentConvention = v.union(
   v.object({
     name: v.string(),
     publicCode: v.string(),
-    myBadgeCompsThisEvent: v.boolean(),
     scheduleWarning: scheduleWarningValidator,
   }),
 );

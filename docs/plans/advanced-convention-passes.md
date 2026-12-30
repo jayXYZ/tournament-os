@@ -31,11 +31,10 @@ Checked against `main` at `24227329`.
   sales close.
 - **Child events check at entry.** If the convention requires badges, a player
   registering needs a pass that covers the child's start. Organizer approval
-  skips that check. A pass can also include a child event without its fee,
-  whether the player registers or staff approve them. An included event is free
-  even if it starts outside the pass's admission window, when the convention
-  doesn't require badges or when staff approve the entry. Cancelling the badge
-  keeps entries already made.
+  skips that check. Cancelling the badge keeps entries already made. Passes
+  could also include a child event's entry fee when this was written. That was
+  removed on 2026-12-30 (see the
+  [amendment](../adr/0004-composable-convention-ticket-types.md#amendment-no-included-events)).
 - **One refund deadline.** It is `refundDeadline ?? startDate`, inclusive, and
   can't be later than the convention start. Organizers can change it during the
   convention, and the change applies to badges already sold. A player's first

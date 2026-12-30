@@ -80,6 +80,9 @@ deadlines (`refundDeadline` stays on the convention).
 
 Decided 2026-08-29.
 
+Child events are no longer included in a type. See the
+[amendment](#amendment-no-included-events).
+
 **Amended 2026-12-29.** A convention can require approval for badges
 (`registrationRequiresApproval`, off by default). The sale window then
 governs requesting, approving and opening Checkout, so an approval cannot
@@ -115,3 +118,19 @@ registrations only and an email-keyed badge would need its own claim rule.
   decision, so the badge is confirmed even where badges need approval. A
   Guest has no account to pay an approved order or to request again, so a
   Guest badge can be removed but not rejected.
+
+## Amendment: no included events
+
+Decided 2026-12-30.
+
+A ticket type no longer comps child events. `includedTournamentIds` is gone,
+and a badge only ever decides admission. "VIP" is now a type with its own
+price, capacity and dates.
+
+Free entry through a pass touched every way into a paid event: registration,
+Checkout, approval, reinstatement and waitlist promotion, plus a pass edited
+while an entry already owed payment. Few organizers would use it. Each new kind
+of event would have had to define it again, starting with events that repeat.
+
+Staff can still admit someone to a paid event free. They enroll the player
+from the event's **Registrations**, and any fee is settled outside the app.

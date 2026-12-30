@@ -900,10 +900,10 @@ _Avoid_: convention registration (in UI copy), ticket
 
 **Ticket Type**:
 A convention's badge offering, with its own price, optional capacity, sale
-and admission windows, and included Child Events. An included child event
-admits the badge holder without an entry fee. Sale windows determine when
-the type can be requested, approved and paid for; admission windows
-determine which dates it covers.
+and admission windows. It never covers a Child Event's entry fee: to admit
+someone to a paid event free, staff enroll them from its Registrations. Sale
+windows determine when the type can be requested, approved and paid for;
+admission windows determine which dates it covers.
 Each missing admission bound is open-ended, even for child events outside
 the convention dates. Types share the convention's visibility and overall attendee capacity.
 

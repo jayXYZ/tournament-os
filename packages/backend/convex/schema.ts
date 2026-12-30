@@ -734,7 +734,7 @@ export default defineSchema({
     playerCapacity: v.number(),
     isTestEvent: v.boolean(),
     // When true, self-serve registration for a child tournament requires a
-    // confirmed badge (model/conventions.ts resolveChildEventAdmission).
+    // confirmed badge (model/conventions.ts requireChildEventBadge).
     // Admission gate only: cancelling a badge never revokes child
     // registrations already made, and organizer verbs bypass it.
     badgeRequiredForChildEvents: v.boolean(),
@@ -805,9 +805,8 @@ export default defineSchema({
     ])
     .index("by_organizationId_and_startDate", ["organizationId", "startDate"]),
 
-  // A purchasable pass for a convention (ADR 0004). A type composes four
-  // orthogonal fields — price, per-type capacity, admission window, and
-  // comped child events — so "day pass", "weekend pass", and "VIP" are all
+  // A purchasable pass for a convention (ADR 0004). A type composes three
+  // orthogonal fields — price, per-type capacity and admission window — so "day pass", "weekend pass", and "VIP" are all
   // just rows; deliberately no entitlement rules engine. Selling is governed
   // by the sale window plus the convention's "registration" lifecycle
   // (isTicketTypeOnSale in model/ticketTypes.ts); the effective sale end
@@ -838,10 +837,6 @@ export default defineSchema({
     // endDate, and an explicit saleEndDate may never exceed that bound.
     saleStartDate: v.optional(v.number()),
     saleEndDate: v.optional(v.number()),
-    // Child tournaments this pass comps: a confirmed badge of this type
-    // registers for them free (no order). An admission-time perk only —
-    // cancelling the badge never revokes entries already made.
-    includedTournamentIds: v.array(v.id("tournaments")),
     updatedAt: v.number(),
   }).index("by_conventionId_and_sortOrder", ["conventionId", "sortOrder"]),
 
@@ -1288,8 +1283,7 @@ export default defineSchema({
     // write runs through it, so this never lags the orders table. Absent
     // until the row's first order, so always absent on free events, and
     // absent again on a confirmed seat whose newest order closed unpaid
-    // (a comped seat that closed the order it no longer owed, an enrolled
-    // or restored entry whose checkout had lapsed) — re-derived whenever a
+    // (an enrolled or restored entry whose checkout had lapsed) — re-derived whenever a
     // row enters or leaves the confirmed state (model/participation.ts
     // setRegistrationState) as well as on every order write. The
     // roster's Payment filter narrows the list and search walks on this

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, usePaginatedQuery, useQuery } from 'convex/react'
+import { useMutation, useQuery } from 'convex/react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -8,10 +8,7 @@ import { useStableQuery } from '@paper-pairings/core'
 import { isConventionLocked } from './is-convention-locked'
 import type { FormEvent } from 'react'
 import type { FunctionReturnType } from 'convex/server'
-import type {
-  Doc,
-  Id,
-} from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import {
   formatAdmissionWindow,
   formatSaleWindow,
@@ -36,7 +33,6 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -63,8 +59,7 @@ type OrganizerTicketType = FunctionReturnType<
 >[number]
 
 // The convention's passes (ADR 0004): each ticket type composes a price, a
-// per-type capacity, an admission window, a sale window, and the child
-// events it comps. This card lists them and hosts the add/edit dialog.
+// per-type capacity, an admission window and a sale window. This card lists them and hosts the add/edit dialog.
 export function TicketTypesCard({
   convention,
 }: {
@@ -95,7 +90,7 @@ export function TicketTypesCard({
         <CardDescription>
           {locked
             ? 'Ticket settings are locked once the convention is over.'
-            : 'Set the price, capacity, admission times and included events for each pass. Sales close at the admission end time or, if unset, the convention end time. You can set an earlier sales cutoff.'}
+            : 'Set the price, capacity and admission times for each pass. Sales close at the admission end time or, if unset, the convention end time. You can set an earlier sales cutoff.'}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -130,13 +125,6 @@ export function TicketTypesCard({
                     ? ` / ${ticketType.capacity}`
                     : ''}{' '}
                   registered
-                  {ticketType.includedTournamentIds.length > 0
-                    ? ` · includes ${ticketType.includedTournamentIds.length} ${
-                        ticketType.includedTournamentIds.length === 1
-                          ? 'event'
-                          : 'events'
-                      }`
-                    : ''}
                 </p>
                 <p className="text-sm text-muted-foreground">
                   Admission ·{' '}
@@ -245,11 +233,6 @@ function TicketTypeDialog({
     api.payments.connect.getOrganizationPaymentSettings,
     { organizationId: convention.organizationId },
   )
-  const { results: childEvents } = usePaginatedQuery(
-    api.conventions.events.listChildEvents,
-    { conventionId: convention._id },
-    { initialNumItems: 100 },
-  )
   const { busy, run } = useBusyAction()
 
   const [name, setName] = useState(ticketType?.name ?? '')
@@ -277,9 +260,6 @@ function TicketTypeDialog({
     ticketType?.saleEndDate !== undefined
       ? venueInput(ticketType.saleEndDate, convention.timeZone)
       : '',
-  )
-  const [includedIds, setIncludedIds] = useState<Set<Id<'tournaments'>>>(
-    () => new Set(ticketType?.includedTournamentIds ?? []),
   )
 
   const payoutsReady = paymentSettings?.connection?.payoutsReady ?? false
@@ -326,7 +306,6 @@ function TicketTypeDialog({
               ticketType?.saleEndDate,
             )
           : undefined,
-        includedTournamentIds: [...includedIds],
       }
       if (ticketType) {
         await updateTicketType({ ticketTypeId: ticketType._id, ...inputs })
@@ -468,39 +447,6 @@ function TicketTypeDialog({
                 </FieldDescription>
               </Field>
             </div>
-            {childEvents.length > 0 ? (
-              <Field>
-                <FieldLabel>Included events</FieldLabel>
-                <FieldDescription>
-                  Holders of this ticket register for these events free.
-                </FieldDescription>
-                <div className="flex max-h-40 flex-col gap-2 overflow-y-auto rounded-md border p-3">
-                  {childEvents.map((child) => (
-                    <label
-                      key={child._id}
-                      className="flex items-center gap-2 text-sm"
-                    >
-                      <Checkbox
-                        checked={includedIds.has(child._id)}
-                        onCheckedChange={(checked) => {
-                          setIncludedIds((current) => {
-                            const next = new Set(current)
-                            if (checked === true) {
-                              next.add(child._id)
-                            } else {
-                              next.delete(child._id)
-                            }
-                            return next
-                          })
-                        }}
-                      />
-                      {child.name}
-                    </label>
-                  ))}
-                </div>
-              </Field>
-            ) : null}
-
             {paymentSettings !== undefined &&
             !payoutsReady &&
             draftCents > 0 &&

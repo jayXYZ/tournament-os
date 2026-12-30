@@ -3,10 +3,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { auditPlayerRef, logAuditEvent } from "./auditLog";
-import {
-  eventConventionDetails,
-  participantBadgeCompsChildEvent,
-} from "./conventions";
+import { eventConventionDetails } from "./conventions";
 import { userError } from "./errors";
 import { recordFact } from "./outbox";
 import { parseMoneyRowEntry } from "./paidEventOwner";
@@ -62,7 +59,7 @@ export async function configureAdmission(
 }
 
 // An open order can outlive its deadline or registration period until
-// scheduled cleanup runs. Re-check before charging or comping that offer.
+// scheduled cleanup runs. Re-check before charging that offer.
 export function currentOffer(
   t: Tournament,
   order: Doc<"paymentOrders"> | null,
@@ -164,9 +161,6 @@ export async function advanceWaitlist(
       await expireWaiting(ctx, row);
     } else {
       const player = auditPlayerRef(row);
-      const compedByBadge =
-        isPaidEvent(t) &&
-        (await participantBadgeCompsChildEvent(ctx, t, row.participantId));
       await recordFact(ctx, t._id, {
         kind: "approved",
         registrationId: row._id,
@@ -178,10 +172,9 @@ export async function advanceWaitlist(
           type: "registration_approved",
           player,
           previousEntryStatus: "waitlisted",
-          compedByBadge: compedByBadge || undefined,
         },
       });
-      if (isPaidEvent(t) && !compedByBadge && !row.entryFeeExempt) {
+      if (isPaidEvent(t) && !row.entryFeeExempt) {
         await setRegistrationState(ctx, row._id, {
           entryStatus: "pending",
           awaitingReview: false,

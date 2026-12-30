@@ -146,7 +146,7 @@ export async function canViewConvention(
 // canViewConvention's rule for a viewer already in hand, for the reads that
 // resolve the viewer's badge anyway: a public child event's page
 // (getPublicTournament) and the child-event gate's refusal
-// (resolveChildEventAdmission), neither of which may name a convention the
+// (requireChildEventBadge), neither of which may name a convention the
 // viewer could not open. `badge` is the viewer's badge row or a lookup for
 // it, read only when the rule gets that far.
 export async function conventionVisibleTo(
@@ -711,22 +711,6 @@ export async function removeBadge(
   });
 }
 
-// Whether a pass comps the child event (ADR 0004): its
-// includedTournamentIds names the event, and the event still belongs to
-// the pass's convention (a detach leaves stale ids behind; re-checking
-// membership keeps them inert). Comped players enter a paid event free —
-// no order is ever created for them.
-function ticketTypeCompsChildEvent(
-  tournament: Doc<"tournaments">,
-  ticketType: Doc<"conventionTicketTypes"> | null,
-) {
-  return (
-    ticketType !== null &&
-    ticketType.conventionId === tournament.conventionId &&
-    ticketType.includedTournamentIds.includes(tournament._id)
-  );
-}
-
 // Whether a pass's admission window admits the event's day — an unset bound
 // is open-ended on that side.
 function ticketTypeAdmitsChildEventDate(
@@ -741,29 +725,21 @@ function ticketTypeAdmitsChildEventDate(
   );
 }
 
-// The badge gate and the pass comp for a child event, resolved together
-// (CONTEXT.md "Badge", ADR 0004). When the owning convention requires
-// badges, self-serve entry needs a confirmed badge whose pass admits the
-// event's day (a day pass does not gate into an event outside its
-// admission window) — an admission gate only: cancelling a badge never
-// revokes child registrations already made, and organizer verbs (approve,
-// guest enroll) bypass it by simply not calling this. The comp verdict
-// rides along because both answers come from the same convention → badge →
-// ticket type chain — resolving them together keeps the two self-serve
-// entry points (registerSelf, beginEntryCheckout) from re-fetching the
-// chain per question, or checking gate and comp against different rows.
-export async function resolveChildEventAdmission(
+// The badge gate for a child event (CONTEXT.md "Badge", ADR 0004). When the
+// owning convention requires badges, self-serve entry needs a confirmed badge
+// whose pass admits the event's day (a day pass does not gate into an event
+// outside its admission window). An admission gate only: cancelling a badge
+// never revokes child registrations already made, a badge never covers an
+// entry fee, and organizer verbs (approve, guest enroll) bypass the gate by
+// simply not calling this.
+export async function requireChildEventBadge(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   userId: Id<"users">,
-): Promise<{ compedByBadge: boolean }> {
-  if (tournament.conventionId === undefined) {
-    return { compedByBadge: false };
-  }
+): Promise<void> {
+  if (tournament.conventionId === undefined) return;
   const convention = await ctx.db.get("conventions", tournament.conventionId);
-  if (!convention) {
-    return { compedByBadge: false };
-  }
+  if (!convention) return;
   const badge = await badgeForUser(ctx, convention._id, userId);
   const admission = await badgeChildEventAdmission(ctx, tournament, badge);
   const gate = childEventBadgeGate(
@@ -794,13 +770,12 @@ export async function resolveChildEventAdmission(
         : `Your ${name} badge (${admission.ticketType!.name}) does not cover this event's date. Review the convention or contact the organizer.`,
     );
   }
-  return { compedByBadge: admission.compsThisEvent };
 }
 
 // The one gate rule: why a badge-gated child event refuses the viewer's
 // self-serve entry — no confirmed badge, or a pass that does not admit the
 // event's day — or null when the convention requires no badge or the
-// viewer's admits the event. resolveChildEventAdmission throws on it, and
+// viewer's admits the event. requireChildEventBadge throws on it, and
 // getPublicTournament ships it as the page's warning, so the two can never
 // disagree. Independent of whether the viewer may see the convention, so a
 // hidden parent still gates its public child on the page without being
@@ -820,29 +795,26 @@ export function childEventBadgeGate(
   return coversThisEvent ? null : "wrong_day";
 }
 
-// The comp and date-cover verdicts from a badge row already in hand, with
-// the pass they were read from (the gate's refusal names it). Both answers
-// come from the same ticket-type row, and getPublicTournament resolves the
-// viewer's badge for display anyway, so it must not re-walk user →
-// participant → badge to get them.
+// The date-cover verdict from a badge row already in hand, with the pass it
+// was read from (the gate's refusal names it). getPublicTournament resolves
+// the viewer's badge for display anyway, so it must not re-walk user →
+// participant → badge to get it.
 export async function badgeChildEventAdmission(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   badge: Doc<"conventionRegistrations"> | null,
 ): Promise<{
-  compsThisEvent: boolean;
   coversThisEvent: boolean;
   ticketType: Doc<"conventionTicketTypes"> | null;
 }> {
   if (badge?.entryStatus !== "confirmed") {
-    return { compsThisEvent: false, coversThisEvent: false, ticketType: null };
+    return { coversThisEvent: false, ticketType: null };
   }
   const ticketType = await ctx.db.get(
     "conventionTicketTypes",
     badge.ticketTypeId,
   );
   return {
-    compsThisEvent: ticketTypeCompsChildEvent(tournament, ticketType),
     // A confirmed badge whose ticket-type row is gone is not refused for its
     // day: there is no admission window left to fall outside of.
     coversThisEvent:
@@ -994,7 +966,6 @@ export async function eventConventionDetails(
       ? {
           name: parent.name,
           publicCode: parent.publicCode,
-          myBadgeCompsThisEvent: admission.compsThisEvent,
           scheduleWarning: participant
             ? await scheduleWarning(ctx, tournament, participant._id)
             : undefined,
@@ -1002,25 +973,6 @@ export async function eventConventionDetails(
       : null,
     badgeGate: childEventBadgeGate(parent, badge, admission.coversThisEvent),
   };
-}
-
-// The participant shape of the comp check, for the approval verbs
-// (model/roster.ts) that decide entries by participant rather than user.
-export async function participantBadgeCompsChildEvent(
-  ctx: QueryCtx,
-  tournament: Doc<"tournaments">,
-  participantId: Id<"participants">,
-) {
-  if (tournament.conventionId === undefined) {
-    return false;
-  }
-  const badge = await badgeForParticipant(
-    ctx,
-    tournament.conventionId,
-    participantId,
-  );
-  return (await badgeChildEventAdmission(ctx, tournament, badge))
-    .compsThisEvent;
 }
 
 // Attach/detach rules. Both directions require organizer access to the

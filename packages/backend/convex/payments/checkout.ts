@@ -20,7 +20,7 @@ import {
   requireBadgeCapacityAvailable,
   requireBadgeSelfEntry,
   requireConvention,
-  resolveChildEventAdmission,
+  requireChildEventBadge,
   setBadgeEntryStatus,
   upsertBadgeRow,
 } from "../model/conventions";
@@ -153,18 +153,7 @@ export const beginEntryCheckout = internalMutation({
     }
     // A badge-gated child event admits paid self-registration only with a
     // confirmed convention badge, same as registerSelf.
-    const admission = await resolveChildEventAdmission(
-      ctx,
-      tournament,
-      user._id,
-    );
-    // A pass that comps this event registers free through registerSelf —
-    // never through a paid checkout.
-    if (admission.compedByBadge) {
-      throw userError(
-        "Your convention badge includes this event — register directly instead of paying",
-      );
-    }
+    await requireChildEventBadge(ctx, tournament, user._id);
 
     let registration = existing;
     let order =
