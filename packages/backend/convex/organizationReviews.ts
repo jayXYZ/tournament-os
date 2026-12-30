@@ -8,7 +8,11 @@ import {
   internalQuery,
 } from "./_generated/server";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./model/batching";
-import { decideReview, decision } from "./model/organizationReview";
+import {
+  decideReview,
+  decision,
+  lastRejection,
+} from "./model/organizationReview";
 
 // Platform-operator functions. All are internal: run them from the Convex
 // dashboard or CLI (docs/organization-review.md).
@@ -22,7 +26,11 @@ export const listPending = internalQuery({
       name: v.string(),
       // Set when an approved organization asks for a new name.
       approvedName: v.union(v.string(), v.null()),
-      previouslyRejected: v.boolean(),
+      // Set when the organization's latest decision was a rejection.
+      lastRejection: v.union(
+        v.object({ name: v.string(), reason: v.string() }),
+        v.null(),
+      ),
       createdBy: v.union(v.string(), v.null()),
     }),
   ),
@@ -40,7 +48,7 @@ export const listPending = internalQuery({
         name: organization.pendingName ?? organization.name,
         approvedName:
           organization.reviewStatus === "approved" ? organization.name : null,
-        previouslyRejected: organization.reviewStatus === "rejected",
+        lastRejection: await lastRejection(ctx, organization._id),
         createdBy:
           (await ctx.db.get("users", organization.createdBy))?.email ?? null,
       }),
@@ -75,12 +83,18 @@ export const requestText = internalQuery({
     // Already decided, renamed again or archived.
     if (organization?.reviewRequestedAt !== requestedAt) return null;
     const creator = await ctx.db.get("users", organization.createdBy);
+    const rejected = await lastRejection(ctx, organizationId);
     // Names are untrusted. Quote them so line breaks cannot imitate the rest
     // of the message, and keep them out of the arguments to copy.
     return [
       organization.reviewStatus === "approved"
         ? `Rename: ${JSON.stringify(organization.name)} to ${JSON.stringify(organization.pendingName)}`
-        : `Organization${organization.reviewStatus === "rejected" ? " (previously rejected)" : ""}: ${JSON.stringify(organization.name)}`,
+        : `Organization: ${JSON.stringify(organization.name)}`,
+      ...(rejected
+        ? [
+            `Last rejected: ${JSON.stringify(rejected.name)}, because ${JSON.stringify(rejected.reason)}`,
+          ]
+        : []),
       `Organization created by: ${creator?.email ?? "unknown"}`,
       "",
       "In the Convex dashboard, run organizationReviews:approve, or organizationReviews:reject with a reason to show the organizer. Use these arguments and add your name as reviewer:",

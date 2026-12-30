@@ -7,6 +7,7 @@ import type { Locator, Page } from '@playwright/test'
 const ADVANCE_TIMEOUT = 30_000
 
 export const ORGANIZATION_NAME = 'E2E Test Organization'
+export const ORGANIZER_EMAIL = 'e2e-organizer@example.com'
 
 /**
  * The tournament's single advance HoldButton sits in the overview's live
@@ -97,9 +98,9 @@ async function approveOrganization() {
   const { cli } = devDeployment()
   const pending = JSON.parse(
     await cli('run', 'organizationReviews:listPending', '{}'),
-  ) as Array<{ organizationId: string; name: string }>
-  for (const { organizationId, name } of pending) {
-    if (name !== ORGANIZATION_NAME) continue
+  ) as Array<{ organizationId: string; name: string; createdBy: string }>
+  for (const { organizationId, name, createdBy } of pending) {
+    if (name !== ORGANIZATION_NAME || createdBy !== ORGANIZER_EMAIL) continue
     await cli(
       'run',
       'devSeed:approveOrganization',

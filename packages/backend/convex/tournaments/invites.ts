@@ -1,6 +1,8 @@
 import { v } from "convex/values";
 
+import type { Doc } from "../_generated/dataModel";
 import { mutation, query } from "../_generated/server";
+import { userError } from "../model/errors";
 import {
   deleteTournamentInvite,
   inviteForTournament,
@@ -92,10 +94,15 @@ export const resolveJoinCode = query({
   },
 });
 
+function requireNotCancelled(tournament: Doc<"tournaments">) {
+  if (tournament.lifecycle === "cancelled")
+    throw userError("A cancelled tournament cannot get a new invite link.");
+}
+
 // Creates the tournament's invite link, or rotates it: minting and replacing
 // are the same act, because issuing a fresh code always invalidates every
-// previously shared link. Like updateTournamentVisibility this carries no
-// lifecycle gate — an organizer can rotate a leaked code whenever — and no
+// previously shared link. A cancelled event gets no new link, which would
+// reopen a draft that was cancelled unpublished. There is no
 // rate limit: it upserts a single row per tournament, so there is no write
 // amplification to meter (see rateLimits.ts).
 export const regenerateInviteLink = mutation({
@@ -103,6 +110,7 @@ export const regenerateInviteLink = mutation({
   returns: v.string(),
   handler: async (ctx, args): Promise<string> => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    requireNotCancelled(tournament);
     const code = await mintUniqueInviteCode(ctx);
     const existing = await inviteForTournament(ctx, tournament._id);
     const now = Date.now();
@@ -134,6 +142,7 @@ export const createInviteLink = mutation({
   returns: v.string(),
   handler: async (ctx, args): Promise<string> => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    requireNotCancelled(tournament);
     const existing = await inviteForTournament(ctx, tournament._id);
     if (existing) {
       return existing.code;

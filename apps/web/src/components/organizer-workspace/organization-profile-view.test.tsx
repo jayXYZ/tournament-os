@@ -240,7 +240,7 @@ test.each([
   ],
   [
     { reviewStatus: 'rejected', reviewRequestedAt: 1 },
-    'The new name is awaiting review',
+    'awaiting another review',
   ],
   [
     {

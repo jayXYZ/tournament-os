@@ -17,13 +17,9 @@ type Visibility = Doc<"tournaments">["visibility"];
 
 // The approved name stays in place while a rename waits, so approval of one
 // name never covers another. `requestedAt` identifies the exact request an
-// operator looked at, so a request that replaces another always gets a later
-// value, even within one millisecond.
-function requestReview(now: number, replaces = 0) {
-  return {
-    reviewRequestedAt: Math.max(now, replaces + 1),
-    reviewNote: undefined,
-  };
+// operator looked at.
+function requestReview(now: number) {
+  return { reviewRequestedAt: now, reviewNote: undefined };
 }
 
 export function newOrganizationReview(now: number) {
@@ -35,8 +31,9 @@ export async function renameOrganization(
   organization: Organization,
   name: string,
 ) {
-  const now = Date.now();
-  const request = requestReview(now, organization.reviewRequestedAt);
+  // Strictly after the last change, so two requests never share a time even
+  // when one was withdrawn within the same millisecond.
+  const now = Math.max(Date.now(), organization.updatedAt + 1);
   const waiting = organization.reviewRequestedAt !== undefined;
   if (organization.reviewStatus === "approved") {
     if (name === organization.name) {
@@ -55,24 +52,23 @@ export async function renameOrganization(
     if (name === organization.pendingName) return;
     await ctx.db.patch("organizations", organization._id, {
       pendingName: name,
-      ...request,
+      ...requestReview(now),
       updatedAt: now,
     });
   } else {
-    if (name === organization.name) {
-      if (waiting) return;
-      throw userError("This name was not approved. Enter a different one.");
-    }
+    // A rejected name can be requested again, because the organizer may have
+    // proved since that it is theirs. The operator sees the last rejection.
+    if (name === organization.name && waiting) return;
     // A rejected organization keeps that status until a name is approved.
     // Otherwise a new name would be shown to players before anyone read it.
     await ctx.db.patch("organizations", organization._id, {
       name,
       slug: slugifyOrganizationName(name),
-      ...request,
+      ...requestReview(now),
       updatedAt: now,
     });
   }
-  await notifyOperator(ctx, organization._id, request.reviewRequestedAt);
+  await notifyOperator(ctx, organization._id, now);
 }
 
 // The queue in organizationReviews.listPending is authoritative. Email only
@@ -88,6 +84,22 @@ export async function notifyOperator(
     requestedAt,
     attempt: 1,
   });
+}
+
+export async function lastRejection(
+  ctx: QueryCtx,
+  organizationId: Id<"organizations">,
+) {
+  const review = await ctx.db
+    .query("organizationReviews")
+    .withIndex("by_organizationId", (q) =>
+      q.eq("organizationId", organizationId),
+    )
+    .order("desc")
+    .first();
+  return review?.decision === "rejected"
+    ? { name: review.name, reason: review.reason ?? "" }
+    : null;
 }
 
 export const decision = v.object({
@@ -146,7 +158,7 @@ export function publishRefusal(
   if (organization.reviewStatus === "rejected")
     return organization.reviewRequestedAt === undefined
       ? "Your organization's name was not approved. Change it in Organization profile before publishing."
-      : "Your organization's new name must be approved before you can publish.";
+      : "Your organization's name must be approved before you can publish.";
   return visibility === "private"
     ? null
     : "Your organization is awaiting review. Set this event to private to publish it now, or wait for approval.";
@@ -166,9 +178,7 @@ export async function requirePublishable(
 // published event is always allowed.
 export async function requireVisibilityChange(
   ctx: QueryCtx,
-  event: Pick<Doc<"tournaments">, "organizationId"> & {
-    lifecycle: Doc<"tournaments">["lifecycle"];
-  },
+  event: Pick<Doc<"tournaments">, "organizationId" | "lifecycle">,
   visibility: Visibility,
 ) {
   if (event.lifecycle === "setup" || visibility === "private") return;
@@ -182,9 +192,10 @@ export async function requireVisibilityChange(
 // Keep one that could not have been published private.
 export async function visibilityOnCancel(
   ctx: QueryCtx,
-  event: Pick<Doc<"tournaments">, "organizationId" | "visibility"> & {
-    lifecycle: Doc<"tournaments">["lifecycle"];
-  },
+  event: Pick<
+    Doc<"tournaments">,
+    "organizationId" | "visibility" | "lifecycle"
+  >,
 ): Promise<Visibility> {
   if (event.lifecycle !== "setup") return event.visibility;
   const organization = await ctx.db.get("organizations", event.organizationId);

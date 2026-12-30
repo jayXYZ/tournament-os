@@ -20,6 +20,10 @@ impersonation and offensive names off public pages without blocking setup.
   already published. Those events keep running.
 - After a rejection, a new name stays hidden and publishing stays closed until
   the operator approves it.
+- Cancelling a draft that could not have been published makes it private and
+  deletes its invite link, so cancelling never reveals it.
+- A rejected name can be requested again, for example with proof. The queue and
+  the email show the last rejection.
 - Renaming an approved organization keeps the approved name in place until the
   new one is approved. Saving the approved name again withdraws the request.
 - A test event created with automatic start needs what publishing needs. It is

@@ -47,10 +47,11 @@ function reviewMessage({
     return 'This organization is awaiting review. You can run private events now. Public and unlisted events, invitations and Stripe open after approval.'
   if (reviewStatus === 'rejected')
     return waiting
-      ? 'The new name is awaiting review. You can publish events after it is approved.'
-      : `The organization name was not approved: ${reviewNote} Change it to request another review.`
+      ? 'The organization name is awaiting another review. You can publish events after it is approved.'
+      : `Change the organization name to request another review. It was not approved: ${reviewNote}`
   if (pendingName)
     return `The new name “${pendingName}” is awaiting review. Players see the current name until it is approved.`
-  if (reviewNote) return `The new name was not approved: ${reviewNote}`
+  if (reviewNote)
+    return `Players still see the current name. Save it again to dismiss this. The new name was not approved: ${reviewNote}`
   return null
 }

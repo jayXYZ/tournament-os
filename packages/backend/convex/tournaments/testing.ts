@@ -177,13 +177,13 @@ export const createTestTournament = mutation({
     });
 
     if (args.autoStart === true) {
-      // A running event can be rewound into open registration, so starting
-      // one needs what publishing it would.
-      await requirePublishable(ctx, await requireTournament(ctx, tournamentId));
       // Test seeding starts play straight from "setup" (the event is never
       // published), so it skips startTournament's gate and audit trail but
       // shares the one first-round pairing sequence with it.
       const tournament = await requireTournament(ctx, tournamentId);
+      // A running event can be rewound into open registration, so starting
+      // one needs what publishing it would.
+      await requirePublishable(ctx, tournament);
       const registrations = await activeRegistrations(ctx, tournamentId);
       if (tournament.format === "draft") {
         await writeDraftSeats(

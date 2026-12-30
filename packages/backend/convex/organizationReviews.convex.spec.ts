@@ -201,6 +201,19 @@ test("cancelling an unpublished draft does not reveal it", async () => {
     })) !== null,
   ];
   const codes = await cancelled();
+  const row = await t.run((ctx) =>
+    ctx.db
+      .query("tournaments")
+      .withIndex("by_publicCode", (q) => q.eq("publicCode", codes.tournament))
+      .unique(),
+  );
+  for (const create of ["createInviteLink", "regenerateInviteLink"] as const)
+    await expectRefusal(
+      owner.mutation(api.tournaments.invites[create], {
+        tournamentId: row!._id,
+      }),
+      /cancelled/,
+    );
   expect(await visible(codes)).toEqual([false, false]);
   await approveOrganization(t, organizationId);
   expect(await visible(codes)).toEqual([false, false]);
@@ -238,21 +251,26 @@ test("a rejected organization cannot start a test event", async () => {
   await create(false);
 });
 
-test("two names requested in the same millisecond are separate requests", async () => {
+test("a request withdrawn and replaced in the same millisecond is a new one", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   const { t, owner, organizationId } = await setup();
-  const [first] = await pending(t);
-  await owner.mutation(api.organizations.updateProfile, {
-    organizationId,
-    name: "Something Else",
-  });
-  await expect(
-    t.mutation(internal.organizationReviews.approve, {
-      organizationId,
-      requestedAt: first.requestedAt,
-      reviewer: "Operator",
-    }),
-  ).rejects.toThrow("This request has changed");
+  const rename = (name: string) =>
+    owner.mutation(api.organizations.updateProfile, { organizationId, name });
+  const requests = [...(await pending(t))];
+  await rename("Main Street Cards");
+  requests.push(...(await pending(t)));
+  await approveOrganization(t, organizationId);
+  for (const name of ["Second", "Main Street Cards", "Third"]) {
+    await rename(name);
+    requests.push(...(await pending(t)));
+  }
+  expect(requests.map((request) => request.name)).toEqual([
+    "Main Street Games",
+    "Main Street Cards",
+    "Second",
+    "Third",
+  ]);
+  expect(new Set(requests.map((request) => request.requestedAt)).size).toBe(4);
 });
 
 test("invitations and Stripe onboarding wait for approval", async () => {
@@ -286,6 +304,9 @@ test("invitations and Stripe onboarding wait for approval", async () => {
       country: "us",
     });
   await expectRefusal(invite(), /approved before you can send invitations/);
+  const canSend = () =>
+    owner.query(api.personalInvitations.canSend, { tournamentId });
+  expect(await canSend()).toBe(false);
   await expectRefusal(
     invitePlayer(),
     /approved before you can send invitations/,
@@ -293,6 +314,7 @@ test("invitations and Stripe onboarding wait for approval", async () => {
   await expectRefusal(onboard(), /approved before you can connect Stripe/);
   await approveOrganization(t, organizationId);
   await invite();
+  expect(await canSend()).toBe(true);
   await invitePlayer();
   await onboard();
 });
@@ -345,15 +367,22 @@ test("players see an unreviewed label, and never a rejected name", async () => {
     organizerReviewed: false,
   });
 
-  // The same name cannot go back into the queue.
-  await expectRefusal(
-    owner.mutation(api.organizations.updateProfile, {
-      organizationId,
+  // The organizer can ask again, for example after proving the name is
+  // theirs. The operator sees what was rejected before.
+  await owner.mutation(api.organizations.updateProfile, {
+    organizationId,
+    name: "Main Street Games",
+  });
+  expect(await pending(t)).toMatchObject([
+    {
       name: "Main Street Games",
-    }),
-    /not approved/,
-  );
-  expect(await pending(t)).toEqual([]);
+      lastRejection: {
+        name: "Main Street Games",
+        reason: "This name belongs to another store.",
+      },
+    },
+  ]);
+  expect(await view()).toMatchObject({ organizationName: null });
 
   // A new name stays hidden too, and private publishing stays closed.
   await owner.mutation(api.organizations.updateProfile, {
@@ -371,7 +400,7 @@ test("players see an unreviewed label, and never a rejected name", async () => {
   });
   await expectRefusal(
     owner.mutation(lifecycle.publishTournament, { tournamentId: next }),
-    /new name must be approved/,
+    /name must be approved/,
   );
 
   await approveOrganization(t, organizationId);
