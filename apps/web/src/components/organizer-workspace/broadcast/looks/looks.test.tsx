@@ -32,7 +32,9 @@ vi.mock('convex/react', () => ({
     (args: Record<string, unknown>) => {
       const name = getFunctionName(ref).split(':')[1]
       db.calls.push([name, args])
-      return Promise.resolve(name === 'addFile' ? 'new-file' : null)
+      if (name !== 'addFile') return Promise.resolve(null)
+      const known = args.name === 'Frame.png' || args.name === 'Title.woff2'
+      return Promise.resolve(known ? 'new-file' : args.name)
     },
 }))
 vi.mock('@tanstack/react-router', async (original) => ({
@@ -54,6 +56,7 @@ beforeEach(() => {
       disconnect() {}
     },
   )
+  Object.assign(document, { fonts: new EventTarget() })
   db.calls = []
   box = document.body.appendChild(document.createElement('div'))
   root = createRoot(box)
@@ -245,6 +248,30 @@ test('a file for one layer never lands on another', async () => {
   await finish()
   await click('Save')
   expect(saved().layers).toEqual([{ ...text, font: 'new-file' }, layer(20)])
+})
+
+test('an upload never replaces a file chosen after it started', async () => {
+  const image = (file: string): Layer<FileId> => ({
+    type: 'image',
+    file: file as FileId,
+    box: { x: 0, y: 0, w: 100, h: 50 },
+  })
+  await show(1, 20, [image('old')])
+  await click('Image')
+  const choose = (name: string) =>
+    chooseFile(
+      box.querySelectorAll<HTMLInputElement>('input[type=file]')[1],
+      name,
+    )
+  const finishFirst = await choose('Frame.png')
+  // Coming back to the layer, its panel no longer knows of the upload.
+  await click('Box')
+  await click('Image')
+  const finishSecond = await choose('Second.png')
+  await finishSecond()
+  await finishFirst()
+  await click('Save')
+  expect(saved().layers).toEqual([layer(20), image('Second.png')])
 })
 
 test('a file uploaded to the library is kept', async () => {

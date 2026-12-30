@@ -139,7 +139,8 @@ export function FileSelect({
   // What it is called when no file is chosen. Without it, one is required.
   none?: string
   onBusy?: (busy: boolean) => void
-  onChange: (fileId: FileId | null) => void
+  // An upload also says what it was chosen to replace.
+  onChange: (fileId: FileId | null, replaces?: FileId | null) => void
   value: FileId | null
 }) {
   const [uploading, setUploading] = useState(false)
@@ -178,7 +179,7 @@ export function FileSelect({
           setUploading(busy)
           onBusy?.(busy)
         }}
-        onUploaded={onChange}
+        onUploaded={(fileId) => onChange(fileId, value)}
         organizationId={organizationId}
       />
     </div>

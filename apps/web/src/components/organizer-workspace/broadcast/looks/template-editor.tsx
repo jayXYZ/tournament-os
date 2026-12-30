@@ -90,7 +90,12 @@ function Editor({ template }: { template: Template }) {
   const changeLayer: ChangeLayer = (id, changes) =>
     changeLayers((now) =>
       now.map((layer) =>
-        layer.id === id ? ({ ...layer, ...changes } as DraftLayer) : layer,
+        layer.id === id
+          ? ({
+              ...layer,
+              ...(typeof changes === 'function' ? changes(layer) : changes),
+            } as DraftLayer)
+          : layer,
       ),
     )
 

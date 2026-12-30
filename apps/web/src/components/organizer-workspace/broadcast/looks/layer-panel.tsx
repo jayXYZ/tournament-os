@@ -8,8 +8,8 @@ import {
 import { ColorField, NumberField } from './color-field'
 import { FileSelect } from './files'
 import { layerName } from './layers'
-import type { Library } from './files'
-import type { DraftLayer } from './layers'
+import type { FileId, Library } from './files'
+import type { DraftLayer, LayerChanges } from './layers'
 import type { TemplateKind } from '@paper-pairings/shared/broadcast-look'
 import type { ReactNode } from 'react'
 import { SectionHeader } from '@/components/shared/section-header'
@@ -26,8 +26,12 @@ import {
 } from '@/components/ui/select'
 
 type Of<TType extends DraftLayer['type']> = Extract<DraftLayer, { type: TType }>
+type SetFile = (
+  key: 'file' | 'font' | 'lost' | 'won',
+) => (fileId: FileId | null, replaces?: FileId | null) => void
 type PanelProps<TLayer> = {
   change: (changes: Partial<TLayer>) => void
+  setFile: SetFile
   kind: TemplateKind
   layer: TLayer
   library: Library
@@ -43,7 +47,7 @@ export function LayerPanel({
   kind: TemplateKind
   layer: DraftLayer
   library: Library
-  onChange: (changes: Partial<DraftLayer>) => void
+  onChange: (changes: LayerChanges) => void
 }) {
   const { height, width } = TEMPLATE_SIZES[kind]
   const { h, w, x, y } = layer.box
@@ -56,7 +60,16 @@ export function LayerPanel({
       onChange={(value) => onChange({ box: { ...layer.box, [key]: value } })}
     />
   )
-  const props = { change: onChange, kind, library }
+  // Another layer can be selected and this one again while an upload runs, so
+  // it lands only where nothing else was chosen meanwhile.
+  const setFile: SetFile = (key) => (fileId, replaces) =>
+    onChange((now) =>
+      replaces === undefined ||
+      (now as Record<string, unknown>)[key] === replaces
+        ? { [key]: fileId }
+        : {},
+    )
+  const props = { change: onChange, kind, library, setFile }
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader title={layerName(layer, library.files)} />
@@ -70,7 +83,7 @@ export function LayerPanel({
               kind="image"
               library={library}
               value={layer.file}
-              onChange={(file) => file && onChange({ file })}
+              onChange={setFile('file')}
             />
           )}
         </Labelled>
@@ -161,7 +174,13 @@ function Check({
   )
 }
 
-function TextPanel({ change, kind, layer, library }: PanelProps<Of<'text'>>) {
+function TextPanel({
+  change,
+  kind,
+  layer,
+  library,
+  setFile,
+}: PanelProps<Of<'text'>>) {
   const { shadow } = layer
   return (
     <>
@@ -193,7 +212,7 @@ function TextPanel({ change, kind, layer, library }: PanelProps<Of<'text'>>) {
             library={library}
             none="Built-in font"
             value={layer.font}
-            onChange={(font) => change({ font })}
+            onChange={setFile('font')}
           />
         )}
       </Labelled>
@@ -335,6 +354,7 @@ function GamesPanel({
   change,
   layer: { color, lost, side, won },
   library,
+  setFile,
 }: PanelProps<Of<'games'>>) {
   return (
     <>
@@ -359,7 +379,7 @@ function GamesPanel({
               library={library}
               none={won || lost ? 'Nothing' : 'Dot'}
               value={key === 'won' ? won : lost}
-              onChange={(file) => change({ [key]: file })}
+              onChange={setFile(key)}
             />
           )}
         </Labelled>

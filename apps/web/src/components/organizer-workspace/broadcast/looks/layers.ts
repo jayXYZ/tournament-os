@@ -15,7 +15,10 @@ export type DraftLayer = Layer<FileId> & { id: number }
 export type ChangeLayers = (
   change: (layers: Array<DraftLayer>) => Array<DraftLayer>,
 ) => void
-export type ChangeLayer = (id: number, changes: Partial<DraftLayer>) => void
+export type LayerChanges =
+  | Partial<DraftLayer>
+  | ((layer: DraftLayer) => Partial<DraftLayer>)
+export type ChangeLayer = (id: number, changes: LayerChanges) => void
 
 let lastId = 0
 export const withId = (layer: Layer<FileId>): DraftLayer => ({
