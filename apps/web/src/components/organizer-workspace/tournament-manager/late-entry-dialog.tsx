@@ -154,8 +154,7 @@ export function LateEntryDialog({
             <>
               {changed ? (
                 <p role="alert" className="font-medium">
-                  The event changed. Review the updated losses and confirm
-                  again.
+                  The event changed. Review the updated entry and confirm again.
                 </p>
               ) : null}
               <div aria-live="polite" className="space-y-1">

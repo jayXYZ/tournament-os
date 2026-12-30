@@ -421,11 +421,17 @@ test("a late entry readmitted to an account keeps the player's own choice of nam
     reusedRegistrationId: mine!._id,
     accountName: label,
   });
-  await owner.mutation(registrations.admitLatePlayer, {
-    ...late,
-    reason: "Travel delay",
-    expected,
-  });
+  const admit = (preview: typeof expected) =>
+    owner.mutation(registrations.admitLatePlayer, {
+      ...late,
+      reason: "Travel delay",
+      expected: preview,
+    });
+  // A name changed since the review goes back to staff before anyone is seated.
+  expect(
+    await admit({ ...expected, accountName: "Jane Doe (Oldname)" }),
+  ).toMatchObject({ kind: "changed", preview: { accountName: label } });
+  expect(await admit(expected)).toMatchObject({ kind: "admitted" });
   const { entry, audit } = await t.run(async (ctx) => ({
     entry: await ctx.db.get("tournamentRegistrations", mine!._id),
     audit: await ctx.db

@@ -1368,7 +1368,8 @@ async function requireEnrollmentOpen(
 // mode, and the fee exemption rides on the row (schema entryFeeExempt) so a
 // later reinstatement or re-approval keeps the enrollment's payment
 // treatment whoever then holds the entry. Ordinary re-entry retains an existing
-// stamp. Late entry always applies the name staff reviewed for this event.
+// stamp. Late entry always applies the reviewed name: the account's own when
+// there is one, otherwise the name staff typed.
 export async function seatEnrolledEntry(
   ctx: MutationCtx,
   args: {

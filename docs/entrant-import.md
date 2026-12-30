@@ -104,6 +104,9 @@ Jordan Hill,,SYN-0081,yes
   missing names through a claim or **Continue as guest**.
 - Once round one is paired, import is available only while another round
   remains to pair in the first Swiss phase. Every entrant needs a name.
+  With an email, that name lasts until the player claims the entry, which
+  then follows their account. A cancelled entry already tied to an account
+  uses the account's name from the start.
   Review each missed loss, including held or open rounds, and the first
   eligible round. Enter a shared reason for Activity and **Confirm losses
   and import**. Use separate batches for different reasons. Check-in stays

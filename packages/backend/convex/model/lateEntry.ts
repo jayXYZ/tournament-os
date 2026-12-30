@@ -178,6 +178,7 @@ export async function admitLatePlayer(
   if (
     expected.seatsRemaining !== preview.seatsRemaining ||
     expected.reusedRegistrationId !== preview.reusedRegistrationId ||
+    expected.accountName !== preview.accountName ||
     expected.gameLossesPerRound !== preview.gameLossesPerRound ||
     expected.reviewDecklist !== preview.reviewDecklist ||
     expected.rounds.length !== preview.rounds.length ||
