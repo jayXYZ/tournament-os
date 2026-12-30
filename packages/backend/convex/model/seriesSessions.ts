@@ -252,7 +252,7 @@ export async function addSessionTimes(
     throw userError("This event has been cancelled.");
   const series =
     source.seriesId && (await ctx.db.get("eventSeries", source.seriesId));
-  // The next session copies the newest, which would now have a set start.
+  // A series waits on demand or runs to a timetable, never both.
   if (series && series.repeats)
     throw userError("Turn off Keep running before adding start times.");
   if (await conventionEnded(ctx, source))

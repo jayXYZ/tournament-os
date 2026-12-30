@@ -880,7 +880,7 @@ scheduled event gets one when its organizer adds start times.
 Each run is a **Session**: an ordinary tournament with its own players,
 rounds, payments and Public Code. The Series holds a Public Code, an Invite
 Link and whether it keeps running. Its name and sharing are those of its newest
-session, passing over scheduled ones that are over while another isn't. One that keeps running copies that session's settings too, so changing
+session, passing over scheduled ones that are over while another isn't. One that keeps running copies its last on-demand session, so changing
 the open session changes the ones after it.
 
 A Series' code always opens the page that lists its sessions: the viewer's
@@ -913,7 +913,7 @@ demand, unless undoing its start gives it one.
 
 While a Series **keeps running**, another session opens on the same day
 whenever the last one with room fills or starts, even if check-in still holds
-the full one. It copies the newest session and takes the next number (“Pod
+the full one. It copies the last on-demand session and takes the next number (“Pod
 #2”). Players can enter more than one. It stops when the day ends. An organizer
 who turns it off, cancels or deletes the only session with room on its day, or
 gives the newest session a set start (as undoing its start does) stops it until

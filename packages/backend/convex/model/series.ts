@@ -10,7 +10,7 @@ import { mintUniquePublicCode, parsePublicCode } from "./publicCodes";
 // once. Each run is a Session: an ordinary tournament with its own players,
 // rounds, payments and code. The series holds only what they share, a code, an
 // invite link and whether it repeats. Its name and sharing are the newest
-// session's. The next on-demand session copies the newest too, so changing the
+// session's. The next on-demand session copies the last one, so changing the
 // open one changes the ones after it. Scheduled ones keep their own settings.
 
 type Tournament = Doc<"tournaments">;
@@ -45,8 +45,8 @@ export function seriesSessions(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
 }
 
 // The session a series takes its name and sharing from, which a printed code
-// has to match. One that keeps running also takes its settings and day. A
-// scheduled session that is over stops counting while another isn't.
+// has to match. A scheduled session that is over stops counting while another
+// isn't.
 export async function newestSession(
   ctx: QueryCtx,
   seriesId: Id<"eventSeries">,
@@ -230,6 +230,8 @@ export async function sessionTakenAway(
 ) {
   const { seriesId } = tournament;
   if (!seriesId) return;
+  // A timetable never repeats, and has no on-demand session to find.
+  if (!(await ctx.db.get("eventSeries", seriesId))?.repeats) return;
   const last = await lastOnDemand(ctx, seriesId);
   const day = last?.onDemand?.opensAt ?? 0;
   const tookLastRoom =
