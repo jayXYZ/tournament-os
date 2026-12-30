@@ -82,19 +82,14 @@ function takesPlayers(event: Tournament, day: number) {
 // is always among them.
 export const MAX_REGISTERING = 200;
 
-async function findRegistering(
-  ctx: QueryCtx,
-  seriesId: Id<"eventSeries">,
-  matches: (event: Tournament) => boolean,
-) {
-  const registering = await ctx.db
+async function listRegistering(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
+  return await ctx.db
     .query("tournaments")
     .withIndex("by_seriesId_and_lifecycle", (q) =>
       q.eq("seriesId", seriesId).eq("lifecycle", "registration"),
     )
     .order("desc")
     .take(MAX_REGISTERING);
-  return registering.find(matches) ?? null;
 }
 
 // Another day's session never stands in for one on the day the series runs.
@@ -104,9 +99,7 @@ export async function openSession(
   day: number,
   except?: Id<"tournaments">,
 ) {
-  return await findRegistering(
-    ctx,
-    seriesId,
+  return (await listRegistering(ctx, seriesId)).find(
     (event) => event._id !== except && takesPlayers(event, day),
   );
 }
@@ -117,17 +110,18 @@ export async function openSession(
 export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
   const { seriesId } = newest;
   if (!seriesId) return null;
-  const opens = (event: Tournament) =>
-    event.pendingCleanup === undefined &&
-    !event.draftStarted &&
-    (newest.visibility === "private" || event.visibility !== "private");
+  const opened = (await listRegistering(ctx, seriesId)).filter(
+    (event) =>
+      event.pendingCleanup === undefined &&
+      !event.draftStarted &&
+      (newest.visibility === "private" || event.visibility !== "private"),
+  );
   return (
-    (await findRegistering(
-      ctx,
-      seriesId,
-      (event) =>
-        opens(event) && event.confirmedRegistrationCount < event.playerCapacity,
-    )) ?? (await findRegistering(ctx, seriesId, opens))
+    opened.find(
+      (event) => event.confirmedRegistrationCount < event.playerCapacity,
+    ) ??
+    opened[0] ??
+    null
   );
 }
 

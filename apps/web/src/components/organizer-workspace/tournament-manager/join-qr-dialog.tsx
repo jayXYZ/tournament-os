@@ -75,15 +75,14 @@ function JoinQrBody({ tournament: event }: { tournament: Doc<'tournaments'> }) {
   if (series === undefined) {
     return <Skeleton className="mx-auto aspect-square w-full max-w-64" />
   }
-  // A series has one code, whichever session it is printed from. It follows
-  // the newest session's sharing settings, and is worth printing while any
-  // session is registering.
+  // A series has one code, whichever session it is printed from. The newest
+  // session's visibility decides which, and the rest describes the session
+  // players can join.
   const tournament = series
     ? {
         ...(series.registering ?? series.newest),
         name: series.name,
         visibility: series.newest.visibility,
-        inviteOnly: series.newest.inviteOnly,
       }
     : event
   // Only an event open for registration gets a code to print. Before
