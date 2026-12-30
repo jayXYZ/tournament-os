@@ -94,8 +94,9 @@ export function onDemandStartLabel(
   return day && `On demand · ${formatOnDemandDay(day, event.timeZone, style)}`;
 }
 
-// No calendar day is longer: a clock change adds an hour.
-export const LONGEST_DAY_MS = 25 * 60 * 60 * 1000;
+// No calendar day is longer: a clock change adds an hour, or two at Troll
+// station in Antarctica.
+export const LONGEST_DAY_MS = 26 * 60 * 60 * 1000;
 
 // Whether an event could start within a searched range, both ends inclusive.
 // An on-demand event could start at any point in its day, so a viewer in

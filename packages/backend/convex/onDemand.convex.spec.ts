@@ -621,41 +621,24 @@ test("the on-demand list holds only events still waiting, named for their series
   expect(await list({ view: "open", to: noon }, noon + 1)).toHaveLength(1);
 });
 
-test("a day filter finds an on-demand event whose day ends after it", async () => {
-  const { t, owner, organizationId, tournamentId, join } = await setup();
+test("a player's day filter finds an on-demand event whose day ends after it", async () => {
+  const { t, tournamentId, join } = await setup();
   await join(1);
-  // A viewer west of the event's zone: their day ends within the event's.
-  const filters = {
-    from: today.opensAt - 12 * 3_600_000,
-    to: today.opensAt + 12 * 3_600_000 - 1,
-    paginationOpts: { numItems: 10, cursor: null },
-  };
-  const { page } = await owner.query(lifecycle.listForOrganization, {
-    ...filters,
-    organizationId,
-    lifecycle: "registration",
-  });
-  expect(page.map((row) => row._id)).toEqual([tournamentId]);
-  const past = { ...filters, to: today.opensAt - 1 };
-  expect(
+  // A viewer east of the event's zone: their day ends within the event's.
+  const mine = async (to: number) =>
     (
-      await owner.query(lifecycle.listForOrganization, {
-        ...past,
-        organizationId,
-        lifecycle: "registration",
-      })
-    ).page,
-  ).toEqual([]);
-  const mine = await joined(filters);
-  expect(mine).toEqual([tournamentId]);
-  expect(await joined(past)).toEqual([]);
-
-  async function joined(args: typeof filters) {
-    const { page } = await t
-      .withIdentity(playerIdentity(1))
-      .query(registrations.listMyTournaments, args);
-    return page.map((row) => row.tournament._id);
-  }
+      await t
+        .withIdentity(playerIdentity(1))
+        .query(registrations.listMyTournaments, {
+          from: today.opensAt - 12 * 3_600_000,
+          to,
+          paginationOpts: { numItems: 10, cursor: null },
+        })
+    ).page.map((row) => row.tournament._id);
+  expect(await mine(today.opensAt + 12 * 3_600_000 - 1)).toEqual([
+    tournamentId,
+  ]);
+  expect(await mine(today.opensAt - 1)).toEqual([]);
 });
 
 test("a convention's page lists its on-demand events apart, to those who can open it", async () => {

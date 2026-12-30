@@ -76,6 +76,7 @@ export const publicTournamentPage = paginationResultValidator(
     ...organizer,
     // What a list groups an event's sessions by, and calls the group.
     series: v.optional(v.object({ publicCode: v.string(), name: v.string() })),
+    inviteOnly: v.optional(v.boolean()),
   }),
 );
 export const publicConventionPage = paginationResultValidator(
@@ -324,6 +325,7 @@ export async function publicListing(
     ...tournamentRowSummary(event),
     conventionId: event.conventionId,
     organizationName: organizer,
+    inviteOnly: event.inviteOnly,
     series: series
       ? {
           publicCode: series.publicCode,
@@ -441,9 +443,6 @@ export async function organizationTournaments(
 ) {
   const { from, to } = bounds(args);
   if (noMatches(args, from, to)) return emptyPage();
-  // Starts are ordered by the end of an on-demand event's day, which can fall
-  // after a range its day begins in.
-  const last = to + LONGEST_DAY_MS;
   const format = args.formats?.length === 1 ? args.formats[0] : undefined;
   const events = ctx.db.query("tournaments");
   const city = cityKey(args.city ?? "");
@@ -456,7 +455,7 @@ export async function organizationTournaments(
             .eq("lifecycle", args.lifecycle)
             .eq("cityKey", city)
             .gte("startDate", from)
-            .lte("startDate", last),
+            .lte("startDate", to),
       )
     : format
       ? events.withIndex(
@@ -467,23 +466,20 @@ export async function organizationTournaments(
               .eq("lifecycle", args.lifecycle)
               .eq("format", format)
               .gte("startDate", from)
-              .lte("startDate", last),
+              .lte("startDate", to),
         )
       : events.withIndex("by_organizationId_and_lifecycle_and_startDate", (q) =>
           q
             .eq("organizationId", args.organizationId)
             .eq("lifecycle", args.lifecycle)
             .gte("startDate", from)
-            .lte("startDate", last),
+            .lte("startDate", to),
         );
   const result = await range.order("desc").paginate(pageOptions(args));
   return {
     ...result,
     page: result.page
-      .filter(
-        (event) =>
-          startsWithin(event, { from, to }) && matchesTournament(event, args),
-      )
+      .filter((event) => matchesTournament(event, args))
       .map((event) => ({
         ...tournamentRowSummary(event),
         conventionId: event.conventionId,

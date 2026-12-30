@@ -25,6 +25,7 @@ import {
 } from "../model/discovery";
 import { enforceRateLimit } from "../rateLimits";
 import { tournamentCreationArgs } from "../validators";
+import { requirePageSize } from "../model/pagination";
 import { managedTournament, project } from "../model/views";
 
 const childEvent = managedTournament.extend({ registeredCount: v.number() });
@@ -78,6 +79,7 @@ export const listPublicChildEvents = query({
   },
   returns: publicTournamentPage,
   handler: async (ctx, args) => {
+    requirePageSize(args.paginationOpts.numItems, 50);
     const convention = await requireConvention(ctx, args.conventionId);
     if (!(await canViewConvention(ctx, convention, args.inviteCode))) {
       return { page: [], isDone: true, continueCursor: "" };

@@ -81,7 +81,8 @@ export type TournamentTableTournament = Pick<
   | 'playerCapacity'
   | 'isTestEvent'
   | 'conventionId'
->
+> &
+  Partial<Pick<Doc<'tournaments'>, 'inviteOnly'>>
 
 export type TournamentTableItem = {
   key: string
@@ -403,7 +404,7 @@ function buildRows(
     items,
     conventions,
     (events) => events.map((item) => ({ kind: 'tournament', ...item })),
-    (left, right) => direction * (rowStartDate(left) - rowStartDate(right)),
+    (left, right) => direction * compareStarts(left, right),
   )
 }
 
@@ -430,19 +431,18 @@ function buildPublicRows(
         startsWithin(tournament, datesAndName),
     ),
     conventions,
-    (events) => groupSessions(events, now),
-    // An on-demand event can start at any point in its day, so it leads that
-    // day, and on the day itself it leads the list.
-    (left, right) =>
-      Number(startsAnyTime(right)) - Number(startsAnyTime(left)) ||
-      rowStartDate(left) - rowStartDate(right),
+    (events, conventionId) => groupSessions(events, conventionId, now),
+    compareStarts,
   )
 }
 
 function nestRows(
   items: Array<TournamentTableItem>,
   conventions: Array<TournamentTableConvention>,
-  toRows: (items: Array<TournamentTableItem>) => Array<EventRow>,
+  toRows: (
+    items: Array<TournamentTableItem>,
+    conventionId?: string,
+  ) => Array<EventRow>,
   order: (left: TournamentTableRow, right: TournamentTableRow) => number,
 ): Array<TournamentTableRow> {
   const listed = new Map<string, Array<TournamentTableItem>>(
@@ -454,7 +454,10 @@ function nestRows(
   const parents = conventions.map(
     (entry): ConventionRow => ({
       kind: 'convention',
-      events: toRows(listed.get(entry.convention._id) ?? []).sort(order),
+      events: toRows(
+        listed.get(entry.convention._id) ?? [],
+        entry.convention._id,
+      ).sort(order),
       ...entry,
     }),
   )
@@ -464,6 +467,7 @@ function nestRows(
 // One row for each series, however many of its sessions are loaded.
 function groupSessions(
   items: Array<TournamentTableItem>,
+  conventionId: string | undefined,
   now: number,
 ): Array<EventRow> {
   const rows: Array<EventRow> = []
@@ -489,8 +493,8 @@ function groupSessions(
       rows.push({
         ...next,
         kind: 'series',
-        // Its sessions can be at more than one convention, or at none.
-        key: `series:${next.series.publicCode}:${next.tournament.conventionId}`,
+        // Its sessions can be listed under more than one convention.
+        key: `series:${next.series.publicCode}:${conventionId}`,
         series: next.series,
         sessions: sessions.sort(
           (left, right) => rowStartDate(left) - rowStartDate(right),
@@ -507,7 +511,7 @@ function nextSession(sessions: Array<TournamentRow>, now: number) {
     tournament.lifecycle === 'registration' &&
     !tournament.draftStarted &&
     startsWithin(tournament, { from: now })
-      ? registeredCount < tournament.playerCapacity
+      ? registeredCount < tournament.playerCapacity && !tournament.inviteOnly
         ? 0
         : 1
       : tournament.lifecycle === 'cancelled'
@@ -519,6 +523,15 @@ function nextSession(sessions: Array<TournamentRow>, now: number) {
     const later = rowStartDate(session) - rowStartDate(best)
     return (held < 2 ? later <= 0 : later >= 0) ? session : best
   })
+}
+
+// An on-demand event can start at any point in its day, so it leads that day,
+// and on the day itself it leads a public list.
+function compareStarts(left: TournamentTableRow, right: TournamentTableRow) {
+  return (
+    Number(startsAnyTime(right)) - Number(startsAnyTime(left)) ||
+    rowStartDate(left) - rowStartDate(right)
+  )
 }
 
 function startsAnyTime(row: TournamentTableRow) {
@@ -737,6 +750,7 @@ function buildTournamentColumns(
       id: 'startDate',
       accessorFn: rowStartDate,
       filterFn: startsInRange,
+      sortFn: (left, right) => compareStarts(left.original, right.original),
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Start date" />
       ),
@@ -794,6 +808,7 @@ function buildTournamentColumns(
             {publicView === 'upcoming'
               ? item.kind !== 'convention' &&
                 startsAnyTime(item) &&
+                !item.tournament.inviteOnly &&
                 (item.registeredCount ?? 0) < item.tournament.playerCapacity
                 ? 'Open now'
                 : 'Upcoming'
@@ -978,13 +993,7 @@ function TournamentNameCell({
   item: TournamentRow
   grouped: boolean
 }) {
-  const { registration, tournament, series } = item
-  // On its own, a session is simply the event. Beside others it needs its
-  // number.
-  const name =
-    series && row.getParentRow()?.original.kind !== 'series'
-      ? series.name
-      : tournament.name
+  const { registration, tournament } = item
   return (
     <>
       <TreeConnector row={row} table={table} />
@@ -997,7 +1006,7 @@ function TournamentNameCell({
         )}
         style={row.depth ? { paddingLeft: row.depth * NEST_WIDTH } : undefined}
       >
-        <p className="font-medium text-foreground">{name}</p>
+        <p className="font-medium text-foreground">{tournament.name}</p>
         {tournament.isTestEvent ? <Badge variant="outline">Test</Badge> : null}
         {/* Only the registered variant carries a registration; an entry
             still under organizer review is flagged so the listing never

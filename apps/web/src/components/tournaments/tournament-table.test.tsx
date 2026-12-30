@@ -392,10 +392,10 @@ test("today's on-demand events lead a public list, each as one event", () => {
     ],
   })
   expect(nameCells()).toEqual([
-    'Pod',
+    'Pod #3',
     'Already running',
     'Tonight',
-    'Sunday',
+    'Pod #4',
     'Tomorrow',
   ])
   expect(
@@ -403,6 +403,21 @@ test("today's on-demand events lead a public list, each as one event", () => {
       (cell) => cell.textContent,
     ),
   ).toEqual(['Open now', ...Array(4).fill('Upcoming')])
+  // Sorting by start date keeps it first.
+  const header = [...container.querySelectorAll('th button')].find(
+    (button) => button.textContent === 'Start date',
+  ) as HTMLButtonElement
+  act(() => header.click())
+  expect(nameCells().slice(0, 2)).toEqual(['Pod #3', 'Already running'])
+})
+
+test('an event only invited players can enter never says it is open now', () => {
+  render({
+    now: NOON,
+    publicView: 'upcoming',
+    items: [session(1, { ...waiting, inviteOnly: true })],
+  })
+  expect(container.textContent).not.toContain('Open now')
 })
 
 test('sessions of a series share one row and twirl down in order', () => {
@@ -469,7 +484,7 @@ test('a list that keeps its own filters still has its toolbar when none match', 
   type(searchBox(), 'nothing')
   expect(rowNames()).toEqual(['No tournaments match these filters.'])
   type(searchBox(), 'pod')
-  expect(nameCells()).toEqual(['Pod'])
+  expect(nameCells()).toEqual(['Pod #1'])
 })
 
 test('a clock tick keeps the focused control', () => {
@@ -497,8 +512,10 @@ test("the date filter finds an on-demand event by any of the viewer's days it to
     })
     return nameCells()
   }
-  expect(filtered(DAY.opensAt - 12 * HOUR, DAY.opensAt + HOUR)).toEqual(['Pod'])
-  expect(filtered(DAY.closesAt, DAY.closesAt + HOUR)).toEqual(['Pod'])
+  expect(filtered(DAY.opensAt - 12 * HOUR, DAY.opensAt + HOUR)).toEqual([
+    'Pod #1',
+  ])
+  expect(filtered(DAY.closesAt, DAY.closesAt + HOUR)).toEqual(['Pod #1'])
   expect(filtered(DAY.closesAt + 1, DAY.closesAt + HOUR)).toEqual([])
 })
 
@@ -532,7 +549,7 @@ test('sessions stay with their own convention', () => {
       session(2, { ...waiting, conventionId }, 3),
     ],
   })
-  expect(nameCells()).toEqual(['Pod', 'Con1 event loaded', 'Pod'])
+  expect(nameCells()).toEqual(['Pod #1', 'Con1 event loaded', 'Pod #2'])
 })
 
 test("a player's own list keeps each of their seats", () => {
