@@ -35,7 +35,9 @@ cannot.
 3. Check who sits on the left on camera and use **Swap sides** if needed.
 4. Change life as it happens. **Won game** or **Drawn game** starts the next game
    at 20 life. After the deciding game, the final life totals stay up.
-5. When the next round is paired, the old match stays until you change it.
+5. Check **Commentators**. The names stay when a broadcast moves to another
+   event.
+6. When the next round is paired, the old match stays until you change it.
 
 The pencil beside a player changes their name, deck or record on the overlay for
 this match only. An empty box hides that field.

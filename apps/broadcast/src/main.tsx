@@ -22,6 +22,11 @@ async function font() {
 async function start() {
   const route = parseRoute(location.pathname);
   const guides = new URLSearchParams(location.search).get("guides") === "1";
+  // Setup help is read on a laptop or tablet too, where 1920 pixels do not fit.
+  if (guides) {
+    document.documentElement.style.overflow = "auto";
+    document.body.style.overflow = "visible";
+  }
   const root = createRoot(document.getElementById("root")!);
   if (!route) {
     if (guides) root.render(<Notice>This is not an output link.</Notice>);

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { ManagedTournamentProvider } from '../tournament-manager/tournament-manager-context'
 import { BroadcastDesk } from './broadcast-desk'
+import { BroadcastsView } from './broadcasts-view'
 import { withLifeChange } from './desk'
 import { matchesFor } from './match-picker'
 import type { ComponentProps } from 'react'
@@ -58,6 +59,7 @@ vi.mock('../organization-context', () => ({
     organizations: db.role
       ? [{ organization: { _id: 'org' }, membership: { role: db.role } }]
       : [],
+    selectedOrganization: { organization: { _id: 'org' } },
     selectOrganization: () => {},
   }),
 }))
@@ -163,6 +165,84 @@ test('every control names the match and game it was pressed for', async () => {
     ['finishGame', { ...target, gameNumber: 2, winner: 'bo' }],
     ['setLeftPlayer', { ...target, registrationId: 'bo' }],
   ])
+})
+
+test('a double tap ends one game, even when the next is already up', async () => {
+  vi.useFakeTimers()
+  await show(table())
+  await click('Player ada won game 2')
+  await show(
+    table({
+      match: match({
+        gameNumber: 3,
+        players: [player('ada', { gamesWon: 1 }), player('bo')],
+      }),
+    }),
+  )
+  await click('Player ada won game 3')
+  await click('Player bo won game 3')
+  await click('Drawn game')
+  expect(db.calls).toHaveLength(1)
+  await act(() => vi.advanceTimersByTimeAsync(1000))
+  await click('Player bo won game 3')
+  expect(db.calls).toHaveLength(2)
+  await act(() => vi.advanceTimersByTimeAsync(1000))
+  vi.useRealTimers()
+})
+
+test('commentators are saved for the event the desk is on', async () => {
+  await show(table())
+  const input = document.querySelector<HTMLInputElement>('#commentators-cast')!
+  await act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(input, ' Ada,, Grace ')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await click('Save')
+  expect(db.calls).toEqual([
+    [
+      'setCommentators',
+      {
+        broadcastId: 'cast',
+        tournamentId: 'event',
+        commentators: ['Ada', 'Grace'],
+      },
+    ],
+  ])
+  expect(input.value).toBe('Ada, Grace')
+})
+
+test('replacing a link names the link it replaces', async () => {
+  const showLink = async (code: string) => {
+    db.answers.list = [
+      {
+        broadcastId: 'cast',
+        name: 'Main stream',
+        tournament: null,
+        outputs: [
+          {
+            outputId: 'out',
+            label: 'Clock',
+            kind: 'timer',
+            code,
+            palette: 'dark',
+          },
+        ],
+      },
+    ]
+    await act(() => root.render(<BroadcastsView />))
+  }
+  await showLink('OLD')
+  await click('Replace link')
+  expect(text()).toContain('Replace the Clock link?')
+  // Another producer got there first.
+  await showLink('NEW')
+  expect(text()).not.toContain('Replace the Clock link?')
+  await click('Replace link')
+  await click('Replace link')
+  expect(db.calls).toEqual([['replaceCode', { outputId: 'out', code: 'NEW' }]])
 })
 
 test('a decided match takes no more games', async () => {

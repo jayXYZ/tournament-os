@@ -173,6 +173,14 @@ try {
         "The font must survive an offline refresh",
       );
     }
+    if (name === "empty") {
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await page.goto(`${origin}/o/${kind}/TEST?guides=1`);
+      await page.getByText("Right player").waitFor();
+      await page.mouse.move(500, 400);
+      await page.mouse.wheel(900, 0);
+      await page.waitForFunction(() => scrollX > 800);
+    }
     await context.close();
     console.log(`${name}: ok`);
   }

@@ -16,6 +16,8 @@ import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { Button } from '@/components/ui/button'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
+const DOUBLE_TAP_MS = 1000
+
 // One feature table: what is on it, and the live game shown over it.
 // Dialogs render outside the desk's disabled fieldset, so they close themselves
 // while it is offline.
@@ -35,6 +37,21 @@ export function FeatureTable({
   // match meanwhile, the picker closes instead of replacing theirs.
   const [picking, setPicking] = useState<number | null>(null)
   const { busy, run } = useBusyAction()
+  const ending = useBusyAction()
+  // The next game is ready as soon as this one ends, so a double tap would win
+  // both. No real game is over this fast.
+  const endGame = (
+    { gameNumber }: Match,
+    winner: Player['registrationId'] | null,
+  ) =>
+    void ending.run(
+      () =>
+        Promise.all([
+          finish({ ...target, gameNumber, winner }),
+          new Promise((resolve) => setTimeout(resolve, DOUBLE_TAP_MS)),
+        ]),
+      'Could not record the game.',
+    )
 
   return (
     <article
@@ -123,6 +140,8 @@ export function FeatureTable({
               <PlayerControls
                 key={player.registrationId}
                 match={match}
+                ending={ending.busy}
+                onWon={() => endGame(match, player.registrationId)}
                 offline={offline}
                 player={player}
                 side={index === 0 ? 'Left' : 'Right'}
@@ -154,18 +173,8 @@ export function FeatureTable({
               type="button"
               size="lg"
               variant="outline"
-              disabled={busy || isDecided(match)}
-              onClick={() =>
-                void run(
-                  () =>
-                    finish({
-                      ...target,
-                      gameNumber: match.gameNumber,
-                      winner: null,
-                    }),
-                  'Could not record the drawn game.',
-                )
-              }
+              disabled={ending.busy || isDecided(match)}
+              onClick={() => endGame(match, null)}
             >
               Drawn game
             </Button>
@@ -209,14 +218,19 @@ export function Notice({
 }
 
 function PlayerControls({
+  ending,
   match,
   offline,
+  onWon,
   player,
   side,
   table,
 }: {
+  /** Whether a game was just ended, by either player or as a draw. */
+  ending: boolean
   match: Match
   offline: boolean
+  onWon: () => void
   player: Player
   side: 'Left' | 'Right'
   table: Table
@@ -242,7 +256,6 @@ function PlayerControls({
     }
   })
   const setGamesWon = useMutation(api.broadcasts.desk.setGamesWon)
-  const finish = useMutation(api.broadcasts.desk.finishGame)
   const life = useBusyAction()
   const { busy, run } = useBusyAction()
   const [editing, setEditing] = useState<number | null>(null)
@@ -347,14 +360,9 @@ function PlayerControls({
         <Button
           type="button"
           size="lg"
-          disabled={busy || isDecided(match)}
+          disabled={ending || isDecided(match)}
           aria-label={`${name} won game ${match.gameNumber}`}
-          onClick={() =>
-            void run(
-              () => finish({ ...target, winner: registrationId }),
-              'Could not record the game.',
-            )
-          }
+          onClick={onWon}
         >
           Won game
         </Button>
