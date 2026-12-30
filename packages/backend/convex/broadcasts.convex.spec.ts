@@ -655,8 +655,8 @@ test("every member role runs a broadcast and nobody else can", async () => {
         assignmentRevision: (await game()).assignmentRevision,
         gameNumber: 1,
         trackerId,
-        sequence: 1,
-        action: { kind: "finish", winner: null },
+        sequence: 0,
+        action: { kind: "life", changes: [] },
       }),
     () => client.mutation(setup.rename, { broadcastId, name: "Main stream" }),
     () =>
@@ -974,6 +974,13 @@ test("a tracker's changes apply once, in order, and add to the desk's", async ()
       action: life(ids[0], 0.5),
     }),
   ).rejects.toThrow("whole number");
+  // Any size is taken, so a long outage cannot hold up what follows it.
+  await owner.mutation(tracker.send, {
+    ...again,
+    sequence: 3,
+    action: life(ids[0], -1_050),
+  });
+  expect((await state()).match!.players[0].life).toBe(-99);
 });
 
 test("a tracker's late change is dropped without holding up the next one", async () => {
@@ -1050,6 +1057,9 @@ test("connecting another device names the one it replaces and shuts it out", asy
   });
   await owner.mutation(tracker.disconnect, { trackerId });
   expect(await owner.query(tracker.state, { trackerId })).toBeNull();
+  await expect(show.t.query(tracker.state, { trackerId })).rejects.toThrow(
+    "Not authenticated",
+  );
   expect((await onAir())!.match!.players[0]).toMatchObject({ life: 20 });
 
   // Reports closer together than the desk needs are not written.

@@ -88,8 +88,17 @@ vi.mock("expo-file-system", () => ({
     textSync() {
       return mocks.files.get(this.name);
     }
-    write(data: string) {
+    writeSync(data: string) {
       mocks.files.set(this.name, data);
+    }
+    // Returns before the data is on disk, so a restart can lose it.
+    write(data: string) {
+      return new Promise<void>((resolve) =>
+        setTimeout(() => {
+          this.writeSync(data);
+          resolve();
+        }),
+      );
     }
   },
 }));
@@ -363,11 +372,31 @@ test("a failed send is repeated with the same number", async () => {
   expect(serverLife()).toEqual([19, 20]);
 });
 
+test("taps past the lowest total count for nothing, as on the server", async () => {
+  server.match!.players[0].life = -98;
+  await connected();
+  online(false);
+  render();
+  tap("Ada’s", -3);
+  tap("Ada’s", 1);
+  expect(shown("Ada’s")).toBe(-98);
+  online(true);
+  render();
+  publish();
+  deliverAll();
+  expect(serverLife()).toEqual([-98, 20]);
+  expect(savedGame("table-life").changes).not.toContainEqual(
+    expect.objectContaining({ correction: true }),
+  );
+});
+
 test("a desk correction reaches the tracker and its history during taps", async () => {
   await connected();
   tap("Ada’s", -2);
   server.match!.players[0].life += 5;
   publish();
+  // Only the player's own taps flash beside the total.
+  expect(text()).not.toContain("+5");
   expect(shown("Ada’s")).toBe(23);
   deliverAll();
   expect(serverLife()).toEqual([23, 20]);
@@ -389,9 +418,11 @@ test("ending a game offline queues the next game behind it", async () => {
   tap("Ada’s", -6);
   await menu("Reset");
   expect(text()).toContain("Who won game 1?");
-  const again = find("Bo won")!;
-  await press("Bo won");
-  await act(async () => again.click());
+  const won = find("Bo won")!;
+  await act(async () => {
+    won.click();
+    won.click();
+  });
   expect([shown("Ada’s"), shown("Bo’s")]).toEqual([20, 20]);
   expect(text()).toContain("1 win");
   tap("Ada’s", -1);
@@ -413,6 +444,10 @@ test("ending a game offline queues the next game behind it", async () => {
   await menu("Reset");
   await press("Bo won");
   deliverAll();
+  // The match is over, so taps change nothing.
+  tap("Ada’s", -1);
+  expect(shown("Ada’s")).toBe(19);
+  expect(waiting).toEqual([]);
   await menu("Reset");
   expect(text()).toContain("already has a winner");
 });

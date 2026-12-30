@@ -2,6 +2,7 @@ import type { api } from "@paper-pairings/backend/convex/_generated/api";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import {
   applyTrackerAction,
+  clampLife,
   isDecided,
   type TrackerAction,
 } from "@paper-pairings/shared/live-game";
@@ -168,9 +169,11 @@ export function flipTable() {
 export function changeTableLife(side: Side, amount: 1 | -1) {
   const connection = openConnection();
   const match = connection && tableMatch(connection);
-  if (!match) return;
+  if (!match || match.decided) return;
   const { assignmentRevision, gameNumber } = match;
-  const { registrationId } = match[side];
+  const { life, registrationId } = match[side];
+  // Already at the highest or lowest total the server keeps.
+  if (clampLife(life + amount) === life) return;
   const queue = [...connection.queue];
   const changes = new Map<PlayerId, number>();
   const last = queue.at(-1);
@@ -244,7 +247,9 @@ export function refuseTable(trackerId: Connection["trackerId"]) {
 }
 
 // Fixes the oldest change before it is sent. If this device stops here, it
-// repeats the same number later and the server ignores the second copy.
+// repeats the same number later and the server ignores the second copy. That
+// needs the number on disk. If saving fails, the screen warns and the change is
+// still sent, because a restart is less likely than viewers watching stale life.
 export function numberNextAction(
   trackerId: Connection["trackerId"],
   sequence: number,

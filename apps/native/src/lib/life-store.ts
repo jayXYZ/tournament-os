@@ -20,7 +20,8 @@ type Snapshot<Extra> = Save<Extra> & { saved: boolean; resetCount: number };
 function write(file: File, data: unknown) {
   if (!file.exists) file.create();
   const encoded = JSON.stringify(data);
-  file.write(encoded);
+  // Not `write`, which returns before the data is on disk.
+  file.writeSync(encoded);
   return encoded;
 }
 
@@ -137,10 +138,10 @@ export function createLifeStore<Extra>({
       // Save completed games once, before publishing their IDs. Ordinary
       // taps never rewrite previous ledgers, even after hundreds of games.
       for (const [id, completed] of pendingArchives) {
-        const encoded = write(archiveFile(id), completed);
+        const file = archiveFile(id);
+        const encoded = write(file, completed);
         // The archive is the only permanent copy once the save slots rotate.
-        // On iOS, the File that created it can still read it as empty.
-        if (archiveFile(id).textSync() !== encoded)
+        if (file.textSync() !== encoded)
           throw new Error("Incomplete life archive");
         pendingArchives.delete(id);
       }

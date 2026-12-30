@@ -278,7 +278,11 @@ function ConnectTable({
           Another device is counting life at {taken.table.label}. If you take
           over, it stops updating the broadcast.
         </Text>
-        <MenuAction label="Cancel" onPress={() => setTaken(undefined)} />
+        <MenuAction
+          label="Cancel"
+          disabled={busy}
+          onPress={() => setTaken(undefined)}
+        />
         <MenuAction
           label="Take over"
           danger
@@ -325,7 +329,7 @@ function ConnectTable({
           ))}
         </View>
       ))}
-      <MenuAction label="Cancel" onPress={onBack} />
+      <MenuAction label="Cancel" disabled={busy} onPress={onBack} />
     </>
   );
 }

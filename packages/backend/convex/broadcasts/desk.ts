@@ -34,7 +34,7 @@ export const matchChoices = query({
   },
 });
 
-// Separate from `get`, because a connected tracker reports once a minute.
+// Separate from `get`, so a tracker reporting in does not run all of that again.
 export const trackers = query({
   args: { broadcastId: v.id("broadcasts") },
   returns: v.array(

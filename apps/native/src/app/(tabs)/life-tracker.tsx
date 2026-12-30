@@ -113,9 +113,13 @@ function Tracker({ life }: { life: LifeSource }) {
               />
             ) : (
               <LifePanel
+                // A finger held down while the players swap must not count for
+                // the other one.
+                key={table?.match?.[side].registrationId}
                 side={side}
                 inset={insets[side]}
                 player={table?.match?.[side]}
+                decided={table?.match?.decided}
                 onChange={(amount) => life.changeLife(side, amount)}
                 total={totals[side]}
                 change={current.changes.findLast(
@@ -197,7 +201,7 @@ function FadingDelta({ change }: { change: LifeChange }) {
 }
 
 const problems = {
-  connecting: "Connecting…",
+  connecting: "Connecting. Life changes will be sent later.",
   offline: "Offline. Life changes will be sent later.",
   refused: "Sign in as a member of the organization to update the broadcast.",
   lost: "No longer connected",
@@ -287,18 +291,21 @@ function LifeButton({
   label,
   total,
   inset,
+  disabled,
   onChange,
 }: {
   amount: 1 | -1;
   label: string;
   total: number;
   inset: number;
+  disabled: boolean;
   onChange: (amount: 1 | -1) => void;
 }) {
   const [pressed, setPressed] = useState(false);
   const change = () => onChange(amount);
   const tap = useTapGesture({
     disableReanimated: true,
+    enabled: !disabled,
     // A slow press still counts. Sliding off the button cancels it.
     maxDuration: 60_000,
     onBegin: () => setPressed(true),
@@ -312,6 +319,7 @@ function LifeButton({
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityValue={{ text: `${total} life` }}
+        accessibilityState={{ disabled }}
         onAccessibilityTap={change}
         accessibilityActions={[{ name: "activate" }]}
         onAccessibilityAction={({ nativeEvent }) => {
@@ -322,6 +330,7 @@ function LifeButton({
           { paddingBottom: inset },
           amount > 0 && styles.plus,
           pressed && styles.targetPressed,
+          disabled && styles.targetDisabled,
         ]}
       >
         <Text style={styles.sign} allowFontScaling={false}>
@@ -335,6 +344,7 @@ function LifeButton({
 function LifePanel({
   side,
   player,
+  decided = false,
   total,
   change,
   inset,
@@ -344,6 +354,8 @@ function LifePanel({
   side: Side;
   // Only for a broadcast.
   player?: TableMatch[Side];
+  // The match has a winner, so its totals stay as they are.
+  decided?: boolean;
   total: number;
   change?: LifeChange;
   inset: number;
@@ -365,6 +377,7 @@ function LifePanel({
           } life`}
           total={total}
           inset={inset}
+          disabled={decided}
           onChange={onChange}
         />
       ))}
@@ -382,7 +395,9 @@ function LifePanel({
         >
           {total}
         </Text>
-        {change && change.delta !== 0 && <FadingDelta change={change} />}
+        {change && change.delta !== 0 && !change.correction && (
+          <FadingDelta change={change} />
+        )}
       </View>
       {player && (
         <View
@@ -453,6 +468,7 @@ const styles = StyleSheet.create({
   },
   plus: { alignItems: "flex-end" },
   targetPressed: { backgroundColor: "rgba(0,0,0,0.1)" },
+  targetDisabled: { opacity: 0.4 },
   sign: { color: palette.foreground, opacity: 0.8, fontSize: 42 },
   gear: {
     position: "absolute",

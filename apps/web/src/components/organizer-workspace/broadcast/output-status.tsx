@@ -35,23 +35,29 @@ export function OutputStatus({
 // says nothing.
 export function TrackerStatus({ seenAt }: { seenAt: number | undefined }) {
   return seenAt === undefined ? null : (
-    <span className="inline-flex items-center gap-2 text-sm">
+    <span className="inline-flex flex-wrap items-center gap-x-2 text-sm">
       Life tracker
-      <Seen at={seenAt} />
+      <Seen
+        at={seenAt}
+        note="Life counted there is added when it reconnects."
+      />
     </span>
   )
 }
 
-function Seen({ at: seenAt }: { at: number }) {
+function Seen({ at: seenAt, note }: { at: number; note?: string }) {
   const now = useClientClock({ resolutionMs: 15_000 })
   if (now - seenAt < CONNECTED_MS)
     return <StatusDot tone="live">Connected</StatusDot>
   return (
-    <StatusDot tone="warning">
-      {`Last seen ${new Date(seenAt).toLocaleString(undefined, {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-      })}`}
-    </StatusDot>
+    <>
+      <StatusDot tone="warning">
+        {`Last seen ${new Date(seenAt).toLocaleString(undefined, {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        })}`}
+      </StatusDot>
+      {note && <span className="text-xs text-muted-foreground">{note}</span>}
+    </>
   )
 }

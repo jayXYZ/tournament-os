@@ -212,6 +212,7 @@ test('the desk shows whether the device at a table is still reporting', async ()
   db.answers.trackers = [{ featureTableId: 'tableA', seenAt }]
   await show(table())
   expect(text()).toContain('Life trackerLast seen')
+  expect(text()).toContain('added when it reconnects')
 })
 
 test('commentators are saved for the event the desk is on', async () => {

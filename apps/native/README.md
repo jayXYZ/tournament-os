@@ -114,7 +114,7 @@ src/
                            #   (see "Headless sign-in for test runs")
   components/
     life-history.tsx     # Game ledger for each half of the tracker
-    table-tracker-sync.tsx # Sends that queue while the app is open, on any tab
+    table-tracker-sync.tsx # Sends a connected tracker's changes, on any tab
     player-tabs.tsx      # Native iOS tabs
     player-tabs.android.tsx # Floating tabs with live blur on Android 12+
     player/              # Standings, history, drop confirmation and deck editing

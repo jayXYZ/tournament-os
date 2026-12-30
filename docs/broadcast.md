@@ -53,18 +53,27 @@ an Android tablet or a phone between the players.
 2. Open the life tracker, press a gear, and choose **Connect to broadcast**. Pick
    the table. If another device is counting there, you are asked before you take
    over from it.
-3. Check who sits at which end. **Switch ends** turns the players around.
+3. Check who sits at which end. **Switch ends** turns the players around. If left
+   and right are wrong on the overlay too, press **Swap sides** on the desk first,
+   because it also turns the tracker.
 
 The players then count as usual. **Reset** asks who won the game. A new match
 from the desk appears by itself, so nobody needs to touch the device between
 rounds. **Disconnect** brings back the device owner's own game.
 
 The desk shows **Life tracker** and its connection beside the table. Its buttons
-keep working, and a correction appears on the device and in its history.
+keep working, and a correction appears on the device and in its history. Once the
+match has a winner, only the desk can change its life totals.
 
 If the device loses its connection it keeps counting and says so. The overlay
 catches up when the connection returns, even after a restart. Life changed for a
 game or match that has since ended is dropped.
+
+**Do not correct life on the desk to make up for a tracker that is offline.** Its
+own changes are added when it reconnects, so the same damage would count twice.
+The desk can take two and a half minutes to notice, so look at the device. If it
+will not come back, connect another device to the table first. That drops what the
+old one had not sent.
 
 ### What to expect
 

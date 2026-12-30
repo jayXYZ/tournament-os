@@ -1,6 +1,5 @@
 import {
   applyTrackerAction,
-  MAX_LIFE_CHANGE,
   type TrackerAction,
 } from "@paper-pairings/shared/live-game";
 import { canRunBroadcast } from "@paper-pairings/shared/organizer-utils";
@@ -9,7 +8,7 @@ import { type Infer, v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { tournamentPhaseBestOfValidator } from "../validators";
-import { currentUserOrNull } from "./access";
+import { currentUserOrNull, requireCurrentUser } from "./access";
 import {
   broadcastTables,
   liveGameFor,
@@ -109,6 +108,8 @@ export async function connectTracker(
 
 // Null once another device took over or the broadcast was deleted.
 async function openTracker(ctx: QueryCtx, trackerId: Id<"tableTrackers">) {
+  // First, so a signed-out device is refused rather than told it was replaced.
+  await requireCurrentUser(ctx);
   const tracker = await ctx.db.get("tableTrackers", trackerId);
   const table =
     tracker && (await ctx.db.get("featureTables", tracker.featureTableId));
@@ -188,12 +189,11 @@ export async function sendTrackerAction(
   },
 ) {
   const { action } = args;
+  // No limit on size. The total has one, and a refused change would hold up
+  // everything behind it.
   if (
     action.kind === "life" &&
-    !action.changes.every(
-      ({ change }) =>
-        Number.isInteger(change) && Math.abs(change) <= MAX_LIFE_CHANGE,
-    )
+    !action.changes.every(({ change }) => Number.isInteger(change))
   )
     throw userError("Life changes by a whole number");
   const open = await openTracker(ctx, args.trackerId);
@@ -204,7 +204,7 @@ export async function sendTrackerAction(
     throw new Error("An earlier change is missing");
   await ctx.db.patch("tableTrackers", tracker._id, {
     lastSequence: args.sequence,
-    ...seenNow(tracker.seenAt),
+    ...(seenIsOld(tracker.seenAt) && { seenAt: Date.now() }),
   });
   if (table.assignmentRevision !== args.assignmentRevision) return;
   const assigned = await assignedMatch(ctx, broadcast, table);
@@ -219,10 +219,9 @@ export async function sendTrackerAction(
     });
 }
 
-// The desk watches this, so it moves at most once a minute or so.
-function seenNow(seenAt: number) {
-  const now = Date.now();
-  return now - seenAt >= SEEN_INTERVAL_MS ? { seenAt: now } : {};
+// The desk shows this, so it moves at most once a minute or so.
+function seenIsOld(seenAt: number) {
+  return Date.now() - seenAt >= SEEN_INTERVAL_MS;
 }
 
 export async function reportTracker(
@@ -230,12 +229,8 @@ export async function reportTracker(
   trackerId: Id<"tableTrackers">,
 ) {
   const open = await openTracker(ctx, trackerId);
-  if (open)
-    await ctx.db.patch(
-      "tableTrackers",
-      trackerId,
-      seenNow(open.tracker.seenAt),
-    );
+  if (open && seenIsOld(open.tracker.seenAt))
+    await ctx.db.patch("tableTrackers", trackerId, { seenAt: Date.now() });
 }
 
 export async function disconnectTracker(

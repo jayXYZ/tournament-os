@@ -26,7 +26,7 @@ test("a tracker action changes only the game it was meant for", () => {
   expect(applyTrackerAction(next, 3, 1, won)).toBeNull();
 });
 
-test("the deciding game keeps its totals and cannot be won again", () => {
+test("the deciding game keeps its totals and takes no more changes", () => {
   const hit = applyTrackerAction(start, 1, 1, life(-4))!;
   const over = applyTrackerAction(hit, 1, 1, won)!;
   expect(over).toEqual({
@@ -34,7 +34,12 @@ test("the deciding game keeps its totals and cannot be won again", () => {
     players: [player("a", 16, 1), player("b")],
   });
   expect(applyTrackerAction(over, 1, 1, won)).toBeNull();
-  expect(applyTrackerAction(over, 1, 1, life(-1))!.players[0].life).toBe(15);
+  expect(applyTrackerAction(over, 1, 1, life(-1))).toBeNull();
+});
+
+test("a winner who is not in the match changes nothing", () => {
+  const winner: TrackerAction<string> = { kind: "finish", winner: "c" };
+  expect(applyTrackerAction(start, 3, 1, winner)).toBeNull();
 });
 
 test("a drawn game adds no win and life stays within three digits", () => {

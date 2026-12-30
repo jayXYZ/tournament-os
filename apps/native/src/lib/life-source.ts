@@ -12,7 +12,7 @@ import {
 // What the tracker screen shows: the player's own game, or the one at a
 // broadcast's Feature Table while this device is connected.
 export type LifeSource = {
-  // Changes with every game, which closes anything open over the last one.
+  // Changes with every game, so nothing on screen carries over to the next.
   id: string;
   current: LifeGame;
   archives: number[];

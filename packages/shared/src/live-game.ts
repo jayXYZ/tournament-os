@@ -48,19 +48,23 @@ export function endGame<Id, Player extends Line<Id>>(
   };
 }
 
-// Null when the action no longer applies: it was meant for an earlier game, or
-// the match already has a winner.
+// Null when the action does not apply: it was meant for an earlier game, the
+// match already has a winner, or it names a winner who is not playing.
 export function applyTrackerAction<Id, Player extends Line<Id>>(
   game: Game<Id, Player>,
   bestOf: BestOf,
   gameNumber: number,
   action: TrackerAction<Id>,
 ): Game<Id, Player> | null {
-  if (game.gameNumber !== gameNumber) return null;
-  if (action.kind === "finish")
-    return isDecided(bestOf, game.players)
-      ? null
-      : endGame(game, bestOf, action.winner);
+  if (game.gameNumber !== gameNumber || isDecided(bestOf, game.players))
+    return null;
+  if (action.kind === "finish") {
+    const { winner } = action;
+    return winner === null ||
+      game.players.some(({ registrationId }) => registrationId === winner)
+      ? endGame(game, bestOf, winner)
+      : null;
+  }
   return {
     gameNumber,
     players: game.players.map((line) => {
