@@ -33,7 +33,7 @@ never asked for it.
 - The deck drew again in full after a refresh with no internet.
 - A card was found, turned over, given another printing and cleared from the desk.
 
-Not run: OBS, a deployed backend or a real tablet.
+This ran at `ebdabb1b`. Not run: OBS, a deployed backend or a real tablet.
 
 ## F31 commentary, standings and bracket, 2026-12-30
 
