@@ -21,6 +21,16 @@ export function venueTimestamp(value: string, timeZone: string) {
   }
 }
 
+// An instant on a calendar day at the venue. The server takes the whole day
+// around it, and no zone skips or repeats noon.
+export function venueDayTimestamp(day: string, timeZone: string) {
+  return venueTimestamp(`${day}T12:00`, timeZone)
+}
+
+export function venueDay(timestamp: number, timeZone: string) {
+  return venueInput(timestamp, timeZone).slice(0, 10)
+}
+
 // Keep the stored instant (including seconds and the side of a DST fold)
 // when an edit hasn't changed the displayed wall time or zone.
 export function editedTimestamp(

@@ -3,7 +3,12 @@ import { usePlayerConnection } from "@/lib/player-connection";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import { RegistrationInputs, RegistrationPrivacy } from "./registration-fields";
 import type { Doc } from "@paper-pairings/backend/convex/_generated/dataModel";
-import { formatVenue } from "@paper-pairings/shared";
+import {
+  awaitsOnDemandStart,
+  formatOnDemandDay,
+  onDemandDay,
+  formatVenue,
+} from "@paper-pairings/shared";
 import {
   decklistSharingLabel,
   scheduleWarningText,
@@ -36,12 +41,14 @@ import { useEntryCheckout, useOfferExpired } from "@/lib/use-entry-checkout";
 import { PublicDecklists } from "@/components/public-decklists";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
+import { SeriesLink } from "@/components/series-link";
 import { SignInButton } from "@/components/sign-in-button";
 import { Toast, useToast } from "@/components/toast";
 import { useClientClock } from "@/lib/client-clock";
 import {
   formatCents,
   formatEventDate,
+  formatEventStart,
   repeatCancellationWarning,
 } from "@/lib/format";
 import { palette } from "@/lib/palette";
@@ -137,7 +144,7 @@ type ActionProps = DraftProps & {
 
 function ConnectedJoin(props: DraftProps) {
   const { event, signedIn, registration } = props;
-  const { tournament, convention } = event;
+  const { tournament } = event;
   const isPaid = (tournament.entryFeeCents ?? 0) > 0;
   // Rounded up, as on the web: the order's cancel outcome reads as a
   // promise, so its clock never runs behind the server's. The order is the
@@ -147,14 +154,16 @@ function ConnectedJoin(props: DraftProps) {
   const wantsOrder = isPaid && signedIn;
   const now = useClientClock({ round: "up", enabled: wantsOrder });
   const order = useMyEntryOrder(wantsOrder ? tournament._id : null, now);
+  // Registration for an on-demand event opens and closes with its day.
+  const today = useClientClock({ enabled: awaitsOnDemandStart(tournament) });
   const action = deriveJoinAction({
     tournament,
+    now: today,
     signedIn,
     joinAccess: event.joinAccess,
     registration,
     order,
     badgeGate: event.badgeGate,
-    badgeCompsThisEvent: convention?.myBadgeCompsThisEvent ?? false,
     spotsLeft: Math.max(tournament.playerCapacity - event.registeredCount, 0),
   });
 
@@ -304,9 +313,6 @@ function LiveJoin({
         }
       : {};
   const register = async () => {
-    // The action, not the event's approval setting, says whether this files
-    // an application: an approved entry the viewer's badge now comps takes
-    // its seat on an approval-mode event.
     const application = action.kind === "requestToRegister";
     // A direct registration gets no toast: the seat it takes either
     // replaces this route (onOpenEvent) or flips the event page's access
@@ -381,10 +387,7 @@ function LiveJoin({
             </Text>
           ) : null}
           <Text style={styles.title}>{tournament.name}</Text>
-          <Detail
-            label="Starts"
-            value={formatEventDate(tournament.startDate, tournament.timeZone)}
-          />
+          <Detail label="Starts" value={formatEventStart(tournament)} />
           {tournament.venue && (
             <Detail label="Venue" value={formatVenue(tournament.venue)} />
           )}
@@ -436,6 +439,11 @@ function LiveJoin({
               The organizer approves each registration.
             </Text>
           ) : null}
+          {event.series && (
+            <SeriesLink
+              code={event.series.inviteCode ?? event.series.publicCode}
+            />
+          )}
         </View>
 
         {!registrationOnly &&
@@ -520,8 +528,21 @@ function LiveJoin({
             (action.kind === "joinQueue" && action.payable)) && (
             <Text style={styles.muted}>{repeatCancellationWarning}</Text>
           )}
+        {awaitsOnDemandStart(tournament) &&
+          (action.kind === "pay" || action.kind === "completePayment") && (
+            <Text style={styles.muted}>
+              Your card is held now and charged when play starts. Cancel on the
+              web before then and you won’t be charged.
+            </Text>
+          )}
+        {!awaitsOnDemandStart(tournament) &&
+          action.kind === "completePayment" && (
+            <Text style={styles.muted}>Your card is charged when you pay.</Text>
+          )}
         <ActionSection
           registrationOnly={registrationOnly}
+          onDemand={awaitsOnDemandStart(tournament)}
+          timeZone={tournament.timeZone}
           action={action}
           busy={busy || !!checkout?.busy}
           offerExpired={offerExpired}
@@ -540,6 +561,8 @@ function LiveJoin({
                         tournamentId: tournament._id,
                         inviteCode,
                         expectedRevision: registration?.admissionRevision,
+                        expectedHoldDay:
+                          onDemandDay(tournament)?.closesAt ?? null,
                         ...filing,
                         previousOrderId:
                           action.kind === "pay" ? order?.orderId : undefined,
@@ -623,6 +646,8 @@ function CancelRegistration({
 
 function ActionSection({
   registrationOnly,
+  onDemand,
+  timeZone,
   action,
   appCheckout,
   offerExpired,
@@ -639,6 +664,9 @@ function ActionSection({
   onOpenWeb,
 }: {
   registrationOnly: boolean;
+  // Still waiting for its field to fill.
+  onDemand: boolean;
+  timeZone: string;
   action: JoinAction;
   offerExpired?: boolean;
   appCheckout: React.ReactNode;
@@ -732,10 +760,8 @@ function ActionSection({
             When full, eligible entries wait in order. Check back here for
             promotion. No email is sent.
             {action.payable
-              ? ` Pay ${total ?? "the entry fee"} within 24 hours of an offer.`
-              : action.comped
-                ? " Included with your badge."
-                : ""}
+              ? ` Pay ${total ?? "the entry fee"} ${onDemand ? "before the day ends" : "within 24 hours of an offer"}.`
+              : ""}
           </Text>
         </View>
       );
@@ -757,12 +783,7 @@ function ActionSection({
             busy={busy}
             onPress={onRegister}
           />
-          <Text style={styles.muted}>
-            {spots}
-            {action.comped ? " · included with your convention badge" : ""}
-          </Text>
-          {/* The viewer already holds the pending entry this seats. */}
-          {action.canWithdraw ? withdrawButton : null}
+          <Text style={styles.muted}>{spots}</Text>
         </View>
       );
     case "requestToRegister":
@@ -775,11 +796,7 @@ function ActionSection({
           />
           <Text style={styles.muted}>
             {spots}
-            {action.comped
-              ? " · included with your convention badge"
-              : isPaid && total
-                ? ` · ${total} due after approval`
-                : ""}
+            {isPaid && total ? ` · ${total} due after approval` : ""}
           </Text>
         </View>
       );
@@ -860,6 +877,16 @@ function ActionSection({
       );
     case "closed":
       return <View style={styles.section}>{closedNote}</View>;
+    case "opensLater":
+      return (
+        <View style={styles.section}>
+          <Text style={styles.muted}>
+            Registration opens on{" "}
+            {formatOnDemandDay(action.day, timeZone, "long")}.
+          </Text>
+          {action.canWithdraw ? withdrawButton : null}
+        </View>
+      );
     // A parent the viewer may not open (conventionName null) is neither
     // named nor linked.
     case "badgeBlocked":

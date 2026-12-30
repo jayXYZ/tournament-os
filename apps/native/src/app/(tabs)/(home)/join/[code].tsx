@@ -5,7 +5,7 @@ import { ConnectionStatus } from "@/components/connection-status";
 import { EventBoundary, EventMessage } from "@/components/event-recovery";
 import { ui } from "@/components/player/controls";
 import { useAuth } from "@clerk/expo";
-import { useJoinCode } from "@paper-pairings/core";
+import { useJoinCode, useSeriesPage } from "@paper-pairings/core";
 import type {
   JoinCodeResolution,
   PlayerTournamentAccess,
@@ -16,6 +16,7 @@ import { useEffect } from "react";
 import { ActivityIndicator, Text } from "react-native";
 
 import { JoinEventView } from "@/components/join-event-view";
+import { SeriesView } from "@/components/series-view";
 import { SignInButton } from "@/components/sign-in-button";
 import { UnverifiedViewerShell } from "@/components/unverified-viewer-shell";
 import { palette } from "@/lib/palette";
@@ -66,6 +67,15 @@ function ResolvedJoin({ resolution }: { resolution: JoinCodeResolution }) {
   const { userId } = useAuth();
   const { live } = usePlayerConnection();
 
+  if (resolution.state === "series") {
+    return (
+      <JoinSeries
+        key={`${userId}:${resolution.seriesCode}:${resolution.inviteCode ?? ""}`}
+        seriesCode={resolution.seriesCode}
+        inviteCode={resolution.inviteCode}
+      />
+    );
+  }
   if (!live && resolution.state !== "resolved")
     return (
       <EventMessage>
@@ -102,6 +112,54 @@ function ResolvedJoin({ resolution }: { resolution: JoinCodeResolution }) {
       )}
     </EventAccess>
   );
+}
+
+// A series' code opens its list of sessions. Each opens its own event page,
+// which registers the player; back from there returns here.
+function JoinSeries({
+  seriesCode,
+  inviteCode,
+}: {
+  seriesCode: string;
+  inviteCode?: string;
+}) {
+  const { live } = usePlayerConnection();
+  const router = useRouter();
+  const navigation = useNavigation();
+  const read = useSeriesPage(seriesCode, inviteCode, useAppAuth());
+  const name = read.state === "ready" ? read.page.name : undefined;
+  useEffect(() => {
+    navigation.setOptions({ title: name ?? "Join event" });
+    return () => navigation.setOptions({ title: "Join event" });
+  }, [navigation, name]);
+  if (!live)
+    return (
+      <EventMessage>
+        <ConnectionStatus />
+      </EventMessage>
+    );
+  switch (read.state) {
+    case "loading":
+      return <Loading />;
+    case "notFound":
+      return <CodeNotFound />;
+    case "unverified":
+      return <UnverifiedViewerShell />;
+    case "signInToView":
+      return <SignInToView />;
+    case "ready":
+      return (
+        <SeriesView
+          page={read.page}
+          onOpen={(code) =>
+            router.push({
+              pathname: "/tournaments/[code]",
+              params: { code, ...(inviteCode && { invite: inviteCode }) },
+            })
+          }
+        />
+      );
+  }
 }
 
 function JoinEvent({

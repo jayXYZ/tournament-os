@@ -29,6 +29,7 @@ import { SectionHeader } from '@/components/shared/section-header'
 import { SectionStack } from '@/components/shared/section-stack'
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
 import {
+  KeepRunningDescription,
   TournamentDetailsFields,
   TournamentScheduleFields,
 } from '@/components/tournaments'
@@ -59,7 +60,12 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { cn } from '@/lib/utils'
-import { editedTimestamp, venueInput } from '@/lib/venue-time'
+import {
+  editedTimestamp,
+  venueDay,
+  venueDayTimestamp,
+  venueInput,
+} from '@/lib/venue-time'
 
 const swissOnly = tournamentStructures.find(({ id }) => id === 'swiss')!
 const initialSettings = {
@@ -70,6 +76,7 @@ const initialSettings = {
   enforce: true,
   isTestEvent: false,
   phases: swissOnly.phases,
+  repeats: true,
 }
 const constructedOrSealed = competitiveFormats.filter(
   (format) => format !== 'draft',
@@ -134,8 +141,11 @@ function CreateTournamentForm({
   const [settings, setSettings] = useState(initialSettings)
   const change = (patch: Partial<typeof initialSettings>) =>
     setSettings({ ...settings, ...patch })
-  const { format, decklistRequired, enforce, isTestEvent, phases } = settings
+  const { format, decklistRequired, enforce, isTestEvent, repeats, phases } =
+    settings
 
+  // Only edited fields are recorded. The rest follow a live convention.
+  const [draft, setDraft] = useState<Partial<TournamentBasicsValue>>({})
   const defaults: TournamentBasicsValue = {
     name: '',
     playerCapacity: settings.playerCapacity,
@@ -143,9 +153,12 @@ function CreateTournamentForm({
     startDateTime: convention
       ? venueInput(convention.startDate, convention.timeZone)
       : '',
+    onDemand: false,
+    // A start the organizer typed already names the day.
+    day:
+      draft.startDateTime?.slice(0, 10) ||
+      (convention ? venueDay(convention.startDate, convention.timeZone) : ''),
   }
-  // Only edited fields are recorded. The rest follow a live convention.
-  const [draft, setDraft] = useState<Partial<TournamentBasicsValue>>({})
   const basics = { ...defaults, ...draft }
   const current =
     basics.venue === convention?.venueId ? convention.venue : undefined
@@ -166,7 +179,12 @@ function CreateTournamentForm({
     const invalid =
       phaseFields.current?.querySelector<HTMLInputElement>('input:invalid')
     // Wait for the click or key press to finish, or it takes the focus back.
-    if (invalid) setTimeout(() => invalid.reportValidity())
+    if (invalid)
+      setTimeout(() => {
+        // Not always the form's first invalid field (see revealFirstInvalid).
+        invalid.scrollIntoView({ block: 'nearest' })
+        invalid.reportValidity()
+      })
     else setMode(next)
   }
   const simple = mode === 'simple'
@@ -249,11 +267,16 @@ function CreateTournamentForm({
     await run(async () => {
       const shared = {
         name: basics.name,
-        startDate: editedTimestamp(
-          basics.startDateTime,
-          basics.timeZone,
-          draft.startDateTime === undefined ? convention?.startDate : undefined,
-        ),
+        startDate: basics.onDemand
+          ? venueDayTimestamp(basics.day, basics.timeZone)
+          : editedTimestamp(
+              basics.startDateTime,
+              basics.timeZone,
+              draft.startDateTime === undefined
+                ? convention?.startDate
+                : undefined,
+            ),
+        ...(basics.onDemand && { onDemand: true, repeats }),
         timeZone: basics.timeZone,
         venue: basics.venue,
         playerCapacity: Number.parseInt(basics.playerCapacity, 10),
@@ -285,6 +308,7 @@ function CreateTournamentForm({
   return (
     <form
       onSubmit={handleSubmit}
+      onInvalidCapture={revealFirstInvalid}
       // Focused controls scroll clear of the action bar.
       className={cn(
         readingColumnClasses,
@@ -337,6 +361,7 @@ function CreateTournamentForm({
                   />
                 )}
                 <TournamentDetailsFields
+                  allowOnDemand
                   disabled={disabled}
                   capacityDisabled={capacityDisabled}
                   idPrefix="tournament"
@@ -371,6 +396,7 @@ function CreateTournamentForm({
             >
               <FieldGroup className="grid grid-cols-1 sm:grid-cols-2">
                 <TournamentScheduleFields
+                  allowOnDemand
                   organizationId={organizationId}
                   current={current}
                   defaultTimeZone={defaults.timeZone}
@@ -381,6 +407,24 @@ function CreateTournamentForm({
                   onChange={changeBasics}
                 />
               </FieldGroup>
+              {basics.onDemand && (
+                <Field orientation="horizontal" data-disabled={disabled}>
+                  <Checkbox
+                    id="tournament-keep-running"
+                    checked={repeats}
+                    onCheckedChange={(checked) =>
+                      change({ repeats: checked === true })
+                    }
+                    disabled={disabled}
+                  />
+                  <FieldContent>
+                    <FieldLabel htmlFor="tournament-keep-running">
+                      Keep running
+                    </FieldLabel>
+                    <KeepRunningDescription />
+                  </FieldContent>
+                </Field>
+              )}
             </FormSection>
 
             {!simple && (
@@ -490,6 +534,13 @@ function CreateTournamentForm({
       </div>
     </form>
   )
+}
+
+// The browser focuses the first invalid field, but WebKit on Linux ignores its
+// scroll margin and leaves it behind the action bar.
+function revealFirstInvalid(event: FormEvent<HTMLFormElement>) {
+  const first = event.currentTarget.querySelector(':is(input,select):invalid')
+  if (event.target === first) first.scrollIntoView({ block: 'nearest' })
 }
 
 // The Create button this replaces had focus.

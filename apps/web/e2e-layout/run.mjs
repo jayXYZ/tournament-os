@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdir } from 'node:fs/promises'
 import { chromium, webkit } from '@playwright/test'
-import { originalViewport, resize, serve } from './harness.mjs'
+import { launch, originalViewport, resize, serve } from './harness.mjs'
 import { checkMotion } from './motion.mjs'
 
 const motion = process.argv.includes('--motion')
@@ -15,6 +15,7 @@ const cases = {
   '/invitation': 'Reopen the link',
   '/users/PLAYER': 'Casey Player',
   '/join/LOCAL': 'Code not found',
+  '/series/LOCAL': 'Open now',
   '/sign-in': 'Sign in',
   '/sign-up': 'Sign up',
   '/dev/theme': 'Generate pairings',
@@ -42,6 +43,7 @@ const cases = {
   '/admin/tournaments/new': '4 Swiss rounds',
   '/admin/tournaments/LOCAL': 'QR code',
   '/admin/tournaments/LOCAL/settings': 'Phase settings',
+  '/admin/tournaments/LOCAL/settings?series': 'Keep running',
   '/admin/tournaments/LOCAL/log': 'No activity yet',
   '/admin/tournaments/LOCAL/registrations': 'Casey Player',
   '/admin/tournaments/LOCAL/pairings': 'Avery Player',
@@ -597,7 +599,7 @@ async function exerciseCreation(page) {
     el.scrollTop = 0
   })
   const submit = button('Create')
-  const bar = await submit.boundingBox()
+  const bar = await submit.locator('..').boundingBox()
   assert(bar.y + bar.height <= sizes[0][1] - sizes[0][4])
   await submit.click()
   assert(await cut.evaluate((el) => el.validity.rangeUnderflow))
@@ -605,6 +607,8 @@ async function exerciseCreation(page) {
     (el) => document.activeElement === el,
     await cut.elementHandle(),
   )
+  // WebKit can scroll again just after the focus, so measure where it settles.
+  await page.waitForTimeout(300)
   const field = await cut.boundingBox()
   assert(field.y >= 0 && field.y + field.height <= bar.y, 'field behind bar')
   // Leaving with unsaved edits asks first.
@@ -618,7 +622,7 @@ async function exerciseCreation(page) {
 }
 
 async function run(engine) {
-  const browser = await engine.launch()
+  const browser = await launch(engine)
   const errors = []
   const fail = (message) => {
     errors.push(message)

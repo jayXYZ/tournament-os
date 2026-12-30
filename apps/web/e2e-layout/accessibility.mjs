@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { parseArgs } from 'node:util'
 import { chromium } from '@playwright/test'
-import { resize, serve } from './harness.mjs'
+import { launch, resize, serve } from './harness.mjs'
 import { checkText } from './text-contrast.mjs'
 import { checkStates } from './state-contrast.mjs'
 import { sample } from './sample.mjs'
@@ -569,7 +569,7 @@ async function exercise(page, session, [path, , role, name, controls], id) {
     )
 }
 
-const browser = await chromium.launch()
+const browser = await launch(chromium)
 const errors = []
 try {
   const page = await browser.newPage({

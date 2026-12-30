@@ -146,6 +146,23 @@ describe('/join/$code', () => {
     )
   })
 
+  test('a series code opens the page of its sessions, with its invite', () => {
+    render({
+      state: 'series',
+      seriesCode: 'PDS234',
+      inviteCode: 'ABCDEFGHJK',
+    })
+    expect(state.navigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: '/series/$code',
+        params: { code: 'PDS234' },
+        search: { invite: 'ABCDEFGHJK' },
+        state: { joinCode: 'ABCDEFGHJK' },
+        replace: true,
+      }),
+    )
+  })
+
   test('a code still resolving shows the loading shell', () => {
     render({ state: 'loading' })
     expect(text()).toContain('Opening event')

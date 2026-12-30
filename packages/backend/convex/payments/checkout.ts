@@ -20,11 +20,14 @@ import {
   requireBadgeCapacityAvailable,
   requireBadgeSelfEntry,
   requireConvention,
-  resolveChildEventAdmission,
+  requireChildEventBadge,
   setBadgeEntryStatus,
   upsertBadgeRow,
 } from "../model/conventions";
 import { userError } from "../model/errors";
+import { onDemandDay } from "@paper-pairings/shared/event-start";
+import { requireOnDemandOpen } from "../model/onDemand";
+import { ownerOrdersQuery } from "../model/paidEventOwner";
 import { inviteCodeGrantsAccess } from "../model/invites";
 import { ensureParticipantForUser } from "../model/participants";
 import { setRegistrationState } from "../model/participation";
@@ -105,6 +108,10 @@ type EntryCheckoutBegin =
   | ({ kind: "checkout"; tournamentPublicCode: string } & CheckoutBegin)
   | { kind: "registered"; registrationId: Id<"tournamentRegistrations"> };
 
+// The payment terms the player saw: the day their card hold is for (its
+// closesAt), or null for a charge at checkout.
+const expectedHoldDay = v.optional(v.union(v.number(), v.null()));
+
 export const beginEntryCheckout = internalMutation({
   args: {
     expectedOrderId: v.optional(v.union(v.id("paymentOrders"), v.null())),
@@ -115,6 +122,7 @@ export const beginEntryCheckout = internalMutation({
     answers: v.optional(registrationAnswers),
     personalInvitation: v.optional(v.string()),
     expectedRevision: v.optional(v.string()),
+    expectedHoldDay,
   },
   handler: async (ctx, args): Promise<EntryCheckoutBegin> => {
     await enforceRateLimit(ctx, "createCheckout");
@@ -151,20 +159,19 @@ export const beginEntryCheckout = internalMutation({
     ) {
       throw userError("Tournament is not open for registration");
     }
+    requireOnDemandOpen(tournament);
+    // The day a card hold is for, or none when the card is charged at once.
+    const holdDay = onDemandDay(tournament)?.closesAt;
+    if (
+      args.expectedHoldDay !== undefined &&
+      args.expectedHoldDay !== (holdDay ?? null)
+    )
+      throw userError(
+        "This event's start changed. Check when your card is charged, then try again.",
+      );
     // A badge-gated child event admits paid self-registration only with a
     // confirmed convention badge, same as registerSelf.
-    const admission = await resolveChildEventAdmission(
-      ctx,
-      tournament,
-      user._id,
-    );
-    // A pass that comps this event registers free through registerSelf —
-    // never through a paid checkout.
-    if (admission.compedByBadge) {
-      throw userError(
-        "Your convention badge includes this event — register directly instead of paying",
-      );
-    }
+    await requireChildEventBadge(ctx, tournament, user._id);
 
     let registration = existing;
     let order =
@@ -315,9 +322,12 @@ export const beginEntryCheckout = internalMutation({
       purpose: "registration",
     });
 
+    // Set at each attempt: an order can wait unpaid while the event switches
+    // to or from on demand.
     const { checkoutAttempt, existingSessionId } = await bumpCheckoutAttempt(
       ctx,
       order,
+      holdDay,
     );
 
     return {
@@ -327,6 +337,7 @@ export const beginEntryCheckout = internalMutation({
       transferGroup: orderTransferGroup(order._id),
       totalCents: order.amountBreakdown.totalCents,
       productName: `${tournament.name} — entry`,
+      holdDay,
       tournamentPublicCode: tournament.publicCode,
       // A previous session to expire before minting the replacement, so two
       // live sessions can never both pay for one order.
@@ -359,12 +370,15 @@ export const beginEntryCheckout = internalMutation({
 async function bumpCheckoutAttempt(
   ctx: MutationCtx,
   order: Doc<"paymentOrders">,
+  holdDay?: number,
 ) {
   const checkoutAttempt = (order.checkoutAttempt ?? 0) + 1;
   const existingSessionId =
     order.stripeCheckoutSessionId ?? order.supersededSessionId ?? null;
   await patchOrder(ctx, order, {
     checkoutAttempt,
+    hold: holdDay === undefined ? undefined : "requested",
+    holdDay,
     stripeCheckoutSessionId: undefined,
     supersededSessionId: existingSessionId ?? undefined,
     ...(order.status === "awaiting_payment"
@@ -514,8 +528,13 @@ export const attachCheckoutSession = internalMutation({
     if (!isOpenOrderStatus(order.status)) {
       return false;
     }
+    const t =
+      order.tournamentId &&
+      (await ctx.db.get("tournaments", order.tournamentId));
+    // The event changed day, or switched to or from on demand, since this
+    // attempt began.
+    if (t && order.holdDay !== onDemandDay(t)?.closesAt) return false;
     if (order.offerExpiresAt && order.tournamentId) {
-      const t = await ctx.db.get("tournaments", order.tournamentId);
       if (
         !t ||
         !admissionOpen(t) ||
@@ -555,12 +574,59 @@ export const expireAbandonedSession = internalAction({
   },
 });
 
+// Closes the checkouts open when an event moved to another day, or to or from
+// on demand. Expiring the session settles the order (payments/webhooks.ts), and
+// the player starts again on the new terms. A held card that completes first
+// takes no seat. Checkouts opened since the change already carry its day.
+export const expireStaleCheckouts = internalMutation({
+  args: {
+    tournamentId: v.id("tournaments"),
+    // A retry that failed leaves its last session open on an unpaid order. The
+    // order's day may be the retry's by now, so all of these close.
+    parked: v.optional(v.boolean()),
+    cursor: v.optional(v.union(v.string(), v.null())),
+  },
+  returns: v.null(),
+  handler: async (ctx, { tournamentId, parked = false, cursor }) => {
+    const tournament = await ctx.db.get("tournaments", tournamentId);
+    if (!tournament) return null;
+    const day = onDemandDay(tournament)?.closesAt;
+    const { page, isDone, continueCursor } = await ownerOrdersQuery(
+      ctx,
+      { kind: "tournament", tournamentId },
+      parked ? "requires_payment" : "awaiting_payment",
+    ).paginate({ numItems: 64, cursor: cursor ?? null });
+    for (const order of page) {
+      const sessionId = parked
+        ? order.supersededSessionId
+        : order.holdDay !== day && order.stripeCheckoutSessionId;
+      if (sessionId)
+        await ctx.scheduler.runAfter(
+          0,
+          internal.payments.checkout.expireAbandonedSession,
+          { sessionId },
+        );
+    }
+    if (!isDone || !parked)
+      await ctx.scheduler.runAfter(
+        0,
+        internal.payments.checkout.expireStaleCheckouts,
+        isDone
+          ? { tournamentId, parked: true }
+          : { tournamentId, parked, cursor: continueCursor },
+      );
+    return null;
+  },
+});
+
 type CheckoutBegin = {
   orderId: Id<"paymentOrders">;
   checkoutAttempt: number;
   transferGroup: string;
   totalCents: number;
   productName: string;
+  // Hold the card and charge it when the event starts, on this day.
+  holdDay?: number;
   existingSessionId: string | null;
 };
 
@@ -604,6 +670,7 @@ async function mintAndAttachSession(
     orderId: begin.orderId,
     productName: begin.productName,
     totalCents: begin.totalCents,
+    holdDay: begin.holdDay,
     transferGroup: begin.transferGroup,
     successUrl: appReturnId
       ? `${eventUrl}/payment?returnTo=app&attempt=${appReturnId}`
@@ -669,6 +736,7 @@ export const createEntryCheckout = action({
     answers: v.optional(registrationAnswers),
     personalInvitation: v.optional(v.string()),
     expectedRevision: v.optional(v.string()),
+    expectedHoldDay,
   },
   returns: entryCheckoutOutcome,
   handler: async (ctx, args): Promise<EntryCheckoutOutcome> => {
@@ -718,6 +786,7 @@ export const createEntryCheckout = action({
         inviteCode: args.inviteCode,
         personalInvitation: args.personalInvitation,
         expectedRevision: args.expectedRevision,
+        expectedHoldDay: args.expectedHoldDay,
         answers: args.answers,
       },
     );

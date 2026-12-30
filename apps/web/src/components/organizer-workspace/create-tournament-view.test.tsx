@@ -8,16 +8,16 @@ import {
 } from './create-tournament-view'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 
-const { create, error, managed, navigate, blocker, venues } = vi.hoisted(
-  () => ({
+const { reveal, create, error, managed, navigate, blocker, venues } =
+  vi.hoisted(() => ({
     venues: { results: [] as Array<unknown> },
     navigate: vi.fn(),
+    reveal: vi.fn(),
     blocker: vi.fn(),
     create: vi.fn(),
     managed: vi.fn(),
     error: vi.fn(),
-  }),
-)
+  }))
 vi.mock('convex/react', () => ({
   useQuery: (_: unknown, args: unknown) =>
     args === 'skip' ? undefined : managed(),
@@ -78,6 +78,7 @@ beforeEach(() => {
     },
   )
   vi.clearAllMocks()
+  Element.prototype.scrollIntoView = reveal
   venues.results = []
   container = document.body.appendChild(document.createElement('div'))
   root = createRoot(container)
@@ -282,8 +283,11 @@ test('standalone creation still requires the organizer to enter a start', async 
   await open()
   expect(input('start').value).toBe('')
   expect(input('start').required).toBe(true)
+  change('capacity', '1')
   await submit()
   expect(create).not.toHaveBeenCalled()
+  // Of the two invalid fields, only the first scrolls into view.
+  expect(reveal.mock.contexts).toEqual([input('capacity')])
 })
 
 test('a live reschedule updates only the inherited start and retains the draft', async () => {
@@ -401,6 +405,66 @@ test('adds a seeded playoff in one action and submits the displayed cut', async 
         expect.objectContaining({ phaseType: 'single_elimination' }),
       ],
     }),
+  )
+})
+
+test('an on-demand event trades its start for a day and the players it needs', async () => {
+  await open(convention)
+  act(() => input('on-demand').click())
+  expect(input('start')).toBeNull()
+  // The convention's day, until the organizer picks another.
+  expect(input('day').value).toBe('2027-11-07')
+  const note = input('day').getAttribute('aria-describedby')!
+  expect(document.getElementById(note)?.textContent).toContain(
+    'Times are in America/New_York, the convention’s time zone.',
+  )
+  await render({ ...convention, startDate: Date.parse('2027-11-08T15:00Z') })
+  expect(input('day').value).toBe('2027-11-08')
+  change('day', '2027-11-06')
+  await render(convention)
+  expect(input('day').value).toBe('2027-11-06')
+  expect(document.body.textContent).toContain('Players needed to start')
+  change('capacity', '8')
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      conventionId: 'con',
+      startDate: Date.parse('2027-11-06T16:00Z'),
+      onDemand: true,
+      playerCapacity: 8,
+    }),
+  )
+})
+
+test('switching to on demand keeps the date typed as the start', async () => {
+  await open(convention)
+  change('start', '2027-11-06T10:00')
+  act(() => input('on-demand').click())
+  expect(input('day').value).toBe('2027-11-06')
+  // A cleared start falls back to the convention's day.
+  act(() => input('on-demand').click())
+  change('start', '')
+  act(() => input('on-demand').click())
+  expect(input('day').value).toBe('2027-11-07')
+})
+
+test('an on-demand event keeps running unless the organizer turns it off', async () => {
+  await open()
+  expect(input('keep-running')).toBeNull()
+  change('start', '2027-05-10T10:00')
+  act(() => input('on-demand').click())
+  expect(input('day').value).toBe('2027-05-10')
+  await submit()
+  expect(create).toHaveBeenLastCalledWith(
+    expect.objectContaining({ onDemand: true, repeats: true }),
+  )
+  await act(() => root.render(<span />))
+  await open(convention)
+  act(() => input('on-demand').click())
+  act(() => input('keep-running').click())
+  await submit()
+  expect(create).toHaveBeenLastCalledWith(
+    expect.objectContaining({ onDemand: true, repeats: false }),
   )
 })
 
@@ -585,6 +649,29 @@ test('Draft fixes the format and size, then gives back the organizer’s own', a
   press('Simple')
   pick('swiss_top_8')
   expect(input('format').textContent).toBe('modern')
+})
+
+test('a Draft can start on demand from Simple, and keeps that in Advanced', async () => {
+  await open()
+  pick('draft')
+  change('start', '2027-05-10T10:00')
+  act(() => input('on-demand').click())
+  expect(container.textContent).toContain('Players needed to start')
+  expect(input('capacity').disabled).toBe(true)
+  act(() => input('keep-running').click())
+  press('Advanced')
+  expect(input('day').value).toBe('2027-05-10')
+  press('Simple')
+  expect(picked()).toBe('Draft')
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      format: 'draft',
+      playerCapacity: 8,
+      onDemand: true,
+      repeats: false,
+    }),
+  )
 })
 
 test('a cleared capacity takes the next structure’s suggestion', async () => {

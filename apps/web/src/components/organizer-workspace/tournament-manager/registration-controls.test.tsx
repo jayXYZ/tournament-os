@@ -26,7 +26,8 @@ vi.mock('convex/react', async (original) => ({
     getFunctionName(ref).endsWith(':exportRoster')
       ? mocks.download
       : mocks.close,
-  useQuery: (ref: FunctionReference<'query'>) => {
+  useQuery: (ref: FunctionReference<'query'>, args: unknown) => {
+    if (args === 'skip') return undefined
     const name = getFunctionName(ref)
     if (name.endsWith(':getTournamentSetup')) return { tournament, phases: [] }
     if (name.endsWith(':getInviteLink')) return null

@@ -7,8 +7,10 @@ import type {
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
 
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Field,
+  FieldContent,
   FieldDescription,
   FieldGroup,
   FieldLabel,
@@ -28,9 +30,26 @@ export type TournamentBasicsValue = VenueValue & {
   name: string
   playerCapacity: string
   startDateTime: string
+  // No start time: play begins when confirmed players fill the capacity.
+  onDemand: boolean
+  // On demand only: the date players register and play, YYYY-MM-DD.
+  day: string
+}
+
+export function KeepRunningDescription() {
+  return (
+    <FieldDescription>
+      When a session fills or starts, open another with the same settings, so
+      the next player is first in line. Every session keeps the same starting
+      table setting. It stops when the day ends, when you turn this off, when
+      you cancel or delete the only open session, or when the newest one gets a
+      set start.
+    </FieldDescription>
+  )
 }
 
 type BasicsProps = {
+  allowOnDemand: boolean
   disabled: boolean
   idPrefix: string
   onChange: (value: TournamentBasicsValue) => void
@@ -50,6 +69,8 @@ type ScheduleProps = BasicsProps & {
   current?: Doc<'venues'>['address']
   defaultTimeZone: string
   zoneLock?: string
+  // The start already happened, so only it is fixed.
+  startDisabled?: boolean
 }
 
 export function TournamentBasicsFields(props: DetailsProps & ScheduleProps) {
@@ -63,6 +84,7 @@ export function TournamentBasicsFields(props: DetailsProps & ScheduleProps) {
 
 // These render bare fields so the page's own grid can place them.
 export function TournamentDetailsFields({
+  allowOnDemand,
   capacityDisabled,
   competition,
   disabled,
@@ -84,7 +106,11 @@ export function TournamentDetailsFields({
         />
       </Field>
       <Field data-disabled={disabled || capacityDisabled || undefined}>
-        <FieldLabel htmlFor={`${idPrefix}-capacity`}>Capacity</FieldLabel>
+        <FieldLabel htmlFor={`${idPrefix}-capacity`}>
+          {allowOnDemand && value.onDemand
+            ? 'Players needed to start'
+            : 'Capacity'}
+        </FieldLabel>
         <Input
           id={`${idPrefix}-capacity`}
           value={value.playerCapacity}
@@ -138,31 +164,55 @@ export function TournamentDetailsFields({
 
 export function TournamentScheduleFields({
   organizationId,
+  allowOnDemand,
   current,
   defaultTimeZone,
   zoneLock,
   disabled,
+  startDisabled,
   idPrefix,
   onChange,
   value,
 }: ScheduleProps) {
+  const onDemand = allowOnDemand && value.onDemand
+  const dateDisabled = disabled || (!onDemand && startDisabled)
   return (
     <>
-      <Field data-disabled={disabled || undefined}>
-        <FieldLabel htmlFor={`${idPrefix}-start`}>
-          Start date and time
-        </FieldLabel>
-        <Input
-          id={`${idPrefix}-start`}
-          value={value.startDateTime}
-          onChange={(event) =>
-            onChange({ ...value, startDateTime: event.target.value })
-          }
-          type="datetime-local"
-          aria-describedby={`${idPrefix}-zone-note`}
-          disabled={disabled}
-          required
-        />
+      <div className="flex flex-col gap-2">
+        <Field data-disabled={dateDisabled || undefined}>
+          <FieldLabel htmlFor={`${idPrefix}-${onDemand ? 'day' : 'start'}`}>
+            {onDemand ? 'Day' : 'Start date and time'}
+          </FieldLabel>
+          {onDemand ? (
+            <Input
+              key="day"
+              id={`${idPrefix}-day`}
+              value={value.day}
+              onChange={(event) =>
+                onChange({ ...value, day: event.target.value })
+              }
+              type="date"
+              max="9999-12-31"
+              aria-describedby={`${idPrefix}-zone-note`}
+              disabled={dateDisabled}
+              required
+            />
+          ) : (
+            <Input
+              key="start"
+              id={`${idPrefix}-start`}
+              value={value.startDateTime}
+              onChange={(event) =>
+                onChange({ ...value, startDateTime: event.target.value })
+              }
+              type="datetime-local"
+              aria-describedby={`${idPrefix}-zone-note`}
+              disabled={dateDisabled}
+              required
+            />
+          )}
+        </Field>
+        {/* Outside the field, so a fixed start doesn't dim the zone. */}
         <EventTimeZone
           value={value}
           zoneLock={zoneLock}
@@ -170,7 +220,7 @@ export function TournamentScheduleFields({
           idPrefix={idPrefix}
           onChange={(next) => onChange({ ...value, ...next })}
         />
-      </Field>
+      </div>
       <VenueFields
         organizationId={organizationId}
         current={current}
@@ -181,6 +231,36 @@ export function TournamentScheduleFields({
         idPrefix={idPrefix}
         onChange={(next) => onChange({ ...value, ...next })}
       />
+      {allowOnDemand && (
+        <Field
+          orientation="horizontal"
+          data-disabled={disabled || undefined}
+          className="col-span-full"
+        >
+          <Checkbox
+            id={`${idPrefix}-on-demand`}
+            checked={value.onDemand}
+            onCheckedChange={(checked) =>
+              onChange({
+                ...value,
+                onDemand: checked === true,
+                day: value.day || value.startDateTime.slice(0, 10),
+              })
+            }
+            disabled={disabled}
+          />
+          <FieldContent>
+            <FieldLabel htmlFor={`${idPrefix}-on-demand`}>On demand</FieldLabel>
+            <FieldDescription>
+              No start time. Players register on the day only. Once enough are
+              confirmed, registration closes and round one is paired
+              automatically, or the pods are seated in a draft event. A player
+              meeting or unfinished check-in holds the start for you. An event
+              that hasn’t filled by the end of the day is cancelled.
+            </FieldDescription>
+          </FieldContent>
+        </Field>
+      )}
     </>
   )
 }

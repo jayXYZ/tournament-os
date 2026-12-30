@@ -3,9 +3,10 @@ import { useQuery } from "convex/react";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 
 import { useViewerAuthGate } from "./auth-readiness";
-import type { AppAuthSnapshot } from "./auth-readiness";
+import type { AppAuthSnapshot, ViewerAuthGate } from "./auth-readiness";
 
-export type JoinCodeResolution =
+// Why a code or link has nothing to show yet, or at all.
+export type Unopened =
   | { state: "loading" }
   // Unknown, malformed, revoked, hidden, and pre-publication codes alike:
   // the server answers each one the same way, so the screen can't say which.
@@ -19,10 +20,15 @@ export type JoinCodeResolution =
   // public code resolves only for viewers it admits, so the code is not
   // known to be wrong: the screen offers sign-in, after which the code may
   // open the event.
-  | { state: "signInToView" }
+  | { state: "signInToView" };
+
+export type JoinCodeResolution =
+  | Unopened
   // The event the code opens, plus the invite code when it was one, which
   // the event lookup and registerSelf both need on a private event.
-  | { state: "resolved"; publicCode: string; inviteCode?: string };
+  | { state: "resolved"; publicCode: string; inviteCode?: string }
+  // A series (CONTEXT.md "Series"), whose page lists its sessions.
+  | { state: "series"; seriesCode: string; inviteCode?: string };
 
 // Resolves the code from a /join/<code> link (CONTEXT.md "Join QR") through
 // resolveJoinCode. A public code for a private event resolves only for
@@ -42,22 +48,21 @@ export function useJoinCode(
   const resolved = useQuery(api.tournaments.invites.resolveJoinCode, {
     code,
   });
-  if (
-    appAuth.loading ||
-    resolved === undefined ||
-    (resolved === null && gate === "pending")
-  ) {
-    return { state: "loading" };
+  if (appAuth.loading || !resolved) return unopened(resolved, gate);
+  return "seriesCode" in resolved
+    ? { state: "series", ...resolved }
+    : { state: "resolved", ...resolved };
+}
+
+// What a missing answer (undefined while it loads) means for this viewer.
+export function unopened(answer: unknown, gate: ViewerAuthGate): Unopened {
+  if (answer !== null || gate === "pending") return { state: "loading" };
+  switch (gate) {
+    case "unverified":
+      return { state: "unverified" };
+    case "signedOut":
+      return { state: "signInToView" };
+    default:
+      return { state: "notFound" };
   }
-  if (resolved === null) {
-    switch (gate) {
-      case "unverified":
-        return { state: "unverified" };
-      case "signedOut":
-        return { state: "signInToView" };
-      default:
-        return { state: "notFound" };
-    }
-  }
-  return { state: "resolved", ...resolved };
 }

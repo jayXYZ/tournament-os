@@ -61,6 +61,7 @@ import {
   tournamentRoundTimerValidator,
   tournamentMatchStatusValidator,
   matchTimeExtensionValidator,
+  onDemandDayValidator,
   userProfileVisibilityValidator,
   playerNamesValidator,
 } from "./validators";
@@ -483,6 +484,14 @@ export default defineSchema({
     // over twice. Cleared when a replacement session attaches.
     supersededSessionId: v.optional(v.string()),
     stripePaymentIntentId: v.optional(v.string()),
+    // Set when Checkout holds the card instead of charging it (an on-demand
+    // event). Follows what Stripe holds (payments/holds.ts).
+    hold: v.optional(
+      v.union(v.literal("requested"), v.literal("held"), v.literal("settled")),
+    ),
+    // The end of the on-demand day its latest checkout was for, unset when that
+    // checkout charges at once. Each Checkout Session also carries its own.
+    holdDay: v.optional(v.number()),
     // source_transaction for the payout transfer (phase E).
     stripeChargeId: v.optional(v.string()),
     // Reporting only. Settlement always uses the original amountBreakdown.
@@ -518,6 +527,9 @@ export default defineSchema({
     .index("by_conventionId_and_status", ["conventionId", "status"])
     // The per-type price freeze and delete guard read this.
     .index("by_ticketTypeId", ["ticketTypeId"])
+    .index("by_tournamentId_and_hold", ["tournamentId", "hold"])
+    // A lapsed card hold is reported by its PaymentIntent.
+    .index("by_stripePaymentIntentId", ["stripePaymentIntentId"])
     // Dispute webhooks arrive keyed by charge, not by order metadata.
     .index("by_stripeChargeId", ["stripeChargeId"]),
 
@@ -734,7 +746,7 @@ export default defineSchema({
     playerCapacity: v.number(),
     isTestEvent: v.boolean(),
     // When true, self-serve registration for a child tournament requires a
-    // confirmed badge (model/conventions.ts resolveChildEventAdmission).
+    // confirmed badge (model/conventions.ts requireChildEventBadge).
     // Admission gate only: cancelling a badge never revokes child
     // registrations already made, and organizer verbs bypass it.
     badgeRequiredForChildEvents: v.boolean(),
@@ -743,7 +755,7 @@ export default defineSchema({
     // only direct sales; turning review off stores false.
     registrationRequiresApproval: v.optional(v.boolean()),
     // One window per pass with remaining capacity (at most 64). Discovery
-    // never has to read ticket descriptions or included-event lists.
+    // never has to read ticket descriptions.
     availableTicketWindows: v.array(
       v.object({
         ticketTypeId: v.id("conventionTicketTypes"),
@@ -805,9 +817,8 @@ export default defineSchema({
     ])
     .index("by_organizationId_and_startDate", ["organizationId", "startDate"]),
 
-  // A purchasable pass for a convention (ADR 0004). A type composes four
-  // orthogonal fields — price, per-type capacity, admission window, and
-  // comped child events — so "day pass", "weekend pass", and "VIP" are all
+  // A purchasable pass for a convention (ADR 0004). A type composes three
+  // orthogonal fields — price, per-type capacity and admission window — so "day pass", "weekend pass", and "VIP" are all
   // just rows; deliberately no entitlement rules engine. Selling is governed
   // by the sale window plus the convention's "registration" lifecycle
   // (isTicketTypeOnSale in model/ticketTypes.ts); the effective sale end
@@ -838,10 +849,6 @@ export default defineSchema({
     // endDate, and an explicit saleEndDate may never exceed that bound.
     saleStartDate: v.optional(v.number()),
     saleEndDate: v.optional(v.number()),
-    // Child tournaments this pass comps: a confirmed badge of this type
-    // registers for them free (no order). An admission-time perk only —
-    // cancelling the badge never revokes entries already made.
-    includedTournamentIds: v.array(v.id("tournaments")),
     updatedAt: v.number(),
   }).index("by_conventionId_and_sortOrder", ["conventionId", "sortOrder"]),
 
@@ -855,7 +862,7 @@ export default defineSchema({
   // adds waitlisted and rejected.
   conventionRegistrations: defineTable({
     // Only the purchase that seated this entry. The row may be reused
-    // for a new checkout, a free pass or a comp while old orders stay paid.
+    // for a new checkout or a free pass while old orders stay paid.
     seatOrderId: v.optional(v.id("paymentOrders")),
     conventionId: v.id("conventions"),
     participantId: v.id("participants"),
@@ -947,6 +954,18 @@ export default defineSchema({
     .index("by_userId", ["userId"])
     .index("by_link", ["link"]),
 
+  // The parent of an event that runs more than once (model/series.ts). Its
+  // name and settings are those of its newest session, a tournament.
+  eventSeries: defineTable({
+    // Shares /join/<code> with tournaments, so no tournament holds it either.
+    publicCode: v.string(),
+    organizationId: v.id("organizations"),
+    createdBy: v.id("users"),
+    // Open another on-demand session whenever none is taking players.
+    repeats: v.boolean(),
+    updatedAt: v.number(),
+  }).index("by_publicCode", ["publicCode"]),
+
   tournaments: defineTable({
     name: v.string(),
     // Random URL identity (CONTEXT.md "Public Code", model/publicCodes.ts):
@@ -963,7 +982,16 @@ export default defineSchema({
     // independent axes; see validators.ts for the semantics of each value.
     visibility: tournamentVisibilityValidator,
     lifecycle: tournamentLifecycleValidator,
+    // While an on-demand event waits for players this is the end of its day
+    // (shared/event-start), and the actual start once play begins.
     startDate: v.number(),
+    // Play begins once confirmed entries fill playerCapacity (CONTEXT.md
+    // "On-demand Event"). Kept after the start so a copy waits for players
+    // too. Rewinding round one clears it: the organizer then runs the start.
+    // Holds the one day it takes players and can start, in its time zone.
+    onDemand: v.optional(onDemandDayValidator),
+    // Set once the event has been on demand, and kept if it takes a set start.
+    seriesId: v.optional(v.id("eventSeries")),
     ...eventVenue,
     playerCapacity: v.number(),
     format: tournamentFormatValidator,
@@ -1109,6 +1137,10 @@ export default defineSchema({
     // A convention's child events, schedule-ordered. Rows without a
     // conventionId never appear when querying a concrete convention.
     .index("by_conventionId_and_startDate", ["conventionId", "startDate"])
+    // Sorts a series' sessions by age.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
+    .index("by_seriesId", ["seriesId"])
+    .index("by_seriesId_and_lifecycle", ["seriesId", "lifecycle"])
     .index("by_conventionId_and_lifecycle_and_meetingTable", [
       "conventionId",
       "lifecycle",
@@ -1168,6 +1200,16 @@ export default defineSchema({
     .index("by_tournamentId", ["tournamentId"])
     .index("by_code", ["code"]),
 
+  // The invite code of a series, with the same one-row lifecycle. A session
+  // has no invite of its own: this one opens them all.
+  eventSeriesInvites: defineTable({
+    seriesId: v.id("eventSeries"),
+    code: v.string(),
+    updatedAt: v.number(),
+  })
+    .index("by_seriesId", ["seriesId"])
+    .index("by_code", ["code"]),
+
   // A convention's shared invite code, kept off the convention document for
   // the same reason and with the same one-row lifecycle. The link carries
   // the convention's public code beside it, so nothing looks a convention up
@@ -1210,7 +1252,7 @@ export default defineSchema({
     // Staff-only request. Player and paper views use the actual match table.
     fixedTable: v.optional(v.number()),
     // Only the purchase that seated this entry. The row may be reused
-    // for a new checkout, a free pass or a comp while old orders stay paid.
+    // for a new checkout or a free pass while old orders stay paid.
     seatOrderId: v.optional(v.id("paymentOrders")),
     alertsAfter: v.optional(v.number()),
     tournamentId: v.id("tournaments"),
@@ -1288,8 +1330,7 @@ export default defineSchema({
     // write runs through it, so this never lags the orders table. Absent
     // until the row's first order, so always absent on free events, and
     // absent again on a confirmed seat whose newest order closed unpaid
-    // (a comped seat that closed the order it no longer owed, an enrolled
-    // or restored entry whose checkout had lapsed) — re-derived whenever a
+    // (an enrolled or restored entry whose checkout had lapsed) — re-derived whenever a
     // row enters or leaves the confirmed state (model/participation.ts
     // setRegistrationState) as well as on every order write. The
     // roster's Payment filter narrows the list and search walks on this

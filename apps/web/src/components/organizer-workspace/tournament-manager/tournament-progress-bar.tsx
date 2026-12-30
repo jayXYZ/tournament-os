@@ -15,9 +15,10 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
+import { awaitsOnDemandStart } from '@paper-pairings/shared/event-start'
 import { useFixedTableNotices } from './fixed-table-notices'
 import { AwaitingLink } from './attendance'
-import { describeNextStep } from './next-step'
+import { describeNextStep, untilOnDemandDay } from './next-step'
 import { LiveStatusBand } from './live-status-band'
 import { phaseLabel } from './phase-label'
 import {
@@ -44,6 +45,7 @@ import type {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { HoldButton } from '@/components/ui/hold-button'
+import { useClientClock } from '@/hooks/use-client-clock'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Tooltip,
@@ -64,9 +66,13 @@ export function TournamentProgressBar({
   publicCode: string
   density?: ProgressBarDensity
 }) {
-  const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
+  const live = useQuery(api.tournaments.rounds.getPairingsBoard, {
     tournamentId,
   })
+  const now = useClientClock({
+    enabled: !!live && awaitsOnDemandStart(live.tournament),
+  })
+  const board = live && untilOnDemandDay(live, now)
   // Registrations has a local count button that also clears search and payment.
   const onRoster = useLocation({
     select: (location) => /\/registrations\/?$/.test(location.pathname),

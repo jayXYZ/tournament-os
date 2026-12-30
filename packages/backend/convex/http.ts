@@ -49,9 +49,12 @@ http.route({
       case "checkout.session.completed":
       case "checkout.session.async_payment_succeeded": {
         const session = event.data.object;
+        const holdDay = Number(session.metadata?.holdDay ?? NaN);
+        const holds = Number.isFinite(holdDay);
         // Delayed-notification methods complete the session while unpaid;
         // the async_payment_succeeded/failed event that follows settles it.
-        if (session.payment_status === "unpaid") {
+        // A card hold is unpaid too, and its PaymentIntent tells them apart.
+        if (session.payment_status === "unpaid" && !holds) {
           break;
         }
         const orderId = session.metadata?.orderId;
@@ -62,6 +65,34 @@ http.route({
           typeof session.payment_intent === "string"
             ? session.payment_intent
             : (session.payment_intent?.id ?? null);
+        if (holds) {
+          const { state, chargeId } = stripePaymentIntentId
+            ? await gateway.retrieveHold({
+                paymentIntentId: stripePaymentIntentId,
+              })
+            : { state: "released" as const, chargeId: null };
+          const completed = {
+            stripeEventId: event.id,
+            orderId,
+            sessionId: session.id,
+          };
+          if (state === "released")
+            await ctx.runMutation(
+              internal.payments.webhooks.handleCheckoutHoldLost,
+              completed,
+            );
+          else
+            await ctx.runMutation(
+              internal.payments.webhooks.handleCheckoutCompleted,
+              {
+                ...completed,
+                stripePaymentIntentId,
+                stripeChargeId: chargeId,
+                held: state === "held" ? { day: holdDay } : undefined,
+              },
+            );
+          break;
+        }
         // The one Stripe read fulfillment needs: the charge that will anchor
         // refunds and the payout transfer.
         const stripeChargeId = stripePaymentIntentId
@@ -115,6 +146,18 @@ http.route({
         );
         break;
       }
+      case "payment_intent.canceled": {
+        // Expired sessions cancel ordinary PaymentIntents too; only a hold
+        // has anything to give up.
+        const intent = event.data.object;
+        if (intent.capture_method === "manual") {
+          await ctx.runMutation(
+            internal.payments.webhooks.handlePaymentIntentCanceled,
+            { stripePaymentIntentId: intent.id },
+          );
+        }
+        break;
+      }
       case "charge.dispute.created": {
         const dispute = event.data.object;
         const chargeId =
@@ -124,6 +167,10 @@ http.route({
         await ctx.runMutation(internal.payments.webhooks.handleDisputeCreated, {
           stripeEventId: event.id,
           stripeChargeId: chargeId,
+          stripePaymentIntentId:
+            typeof dispute.payment_intent === "string"
+              ? dispute.payment_intent
+              : dispute.payment_intent?.id,
         });
         break;
       }

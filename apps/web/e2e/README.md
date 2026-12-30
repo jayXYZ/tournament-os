@@ -5,7 +5,8 @@ dev Convex deployment.
 
 For the **isolated responsive suite**, run
 `pnpm --filter @paper-pairings/web test:layout` instead. It uses Chromium
-and WebKit with synthetic data and in-memory request handling. See the
+and WebKit with synthetic data and in-memory request handling, and
+[CI](../../../docs/ci.md) runs it on every pull request. See the
 [setup and coverage](../../../docs/design/web-safe-areas.md).
 
 ## Running

@@ -17,7 +17,7 @@ import { TableEmptyState } from '@/components/shared/table-empty-state'
 import { TableLoadingSkeleton } from '@/components/shared/table-loading-skeleton'
 import {
   TournamentLifecycleBadge,
-  formatTournamentDateShort,
+  formatTournamentStartShort,
 } from '@/components/tournaments'
 import { Button } from '@/components/ui/button'
 import {
@@ -138,6 +138,7 @@ function ChildEventRow({
     name: string
     publicCode: string
     startDate: number
+    onDemand?: Doc<'tournaments'>['onDemand']
     timeZone: string
     venue?: Doc<'tournaments'>['venue']
     lifecycle:
@@ -175,7 +176,7 @@ function ChildEventRow({
         </Link>
       </TableCell>
       <TableCell className="text-muted-foreground">
-        {formatTournamentDateShort(tournament.startDate, tournament.timeZone)}
+        {formatTournamentStartShort(tournament)}
       </TableCell>
       <TableCell>
         <TournamentLifecycleBadge
@@ -277,10 +278,7 @@ function AttachTournamentDialog({
                     )}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {formatTournamentDateShort(
-                      tournament.startDate,
-                      tournament.timeZone,
-                    )}
+                    {formatTournamentStartShort(tournament)}
                   </p>
                 </div>
                 <Button

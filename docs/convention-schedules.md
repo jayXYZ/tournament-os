@@ -25,6 +25,18 @@ have started can't be detached, so the zone is then permanent.
   keeps yours even if the convention's changes. An API `timeZone` for a child
   must match the convention's. Send it with a start so the request is refused
   if the convention has moved. Saved children keep their schedules.
+- Choose **On demand** for an event that starts when it fills. Pick its day,
+  which defaults to the date of a start you've typed, or else the
+  convention's first. Players register on that day only.
+  A badge admits when its admission window overlaps the day, and the event
+  never causes a same-start warning. Through the API, send `onDemand: true`
+  and any `startDate` on that day. See
+  [On-demand Event](../CONTEXT.md#containers).
+- **Keep running** opens another session each time an on-demand event fills
+  or starts. Each one is attached to the convention. Print the join QR once:
+  it lists every session. Turn it off under **Sessions** in any session's
+  settings. Through the API, send `repeats: true`. See
+  [Series](../CONTEXT.md#containers).
 - Check badge admission windows against the child's actual start. A child
   may fall outside the convention dates. The convention end does not give
   the tournament an end time.

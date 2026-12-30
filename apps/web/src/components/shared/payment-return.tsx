@@ -1,7 +1,11 @@
 import { useState } from 'react'
 import { ConvexError } from 'convex/values'
 import { toast } from 'sonner'
-import { paymentReturnState, useViewerAuthGate } from '@paper-pairings/core'
+import {
+  paymentReturnState,
+  unpaidEntry,
+  useViewerAuthGate,
+} from '@paper-pairings/core'
 import {
   BadgeCheck,
   Clock,
@@ -78,10 +82,12 @@ export function RepeatCancellationNote({ cost }: { cost: 'entry' | 'badge' }) {
 // mutation won't do. Only the partial-refund line differs per entry kind
 // (repeat drop vs repeat cancellation), so callers supply it.
 export function cancelOutcomeNote(
-  outcome: 'full_refund' | 'entry_only_refund' | 'no_refund',
+  outcome: 'hold_released' | 'full_refund' | 'entry_only_refund' | 'no_refund',
   entryOnlyNote: string,
 ) {
   switch (outcome) {
+    case 'hold_released':
+      return 'Your card is on hold until play starts. Cancelling releases it, or refunds you in full if you were just charged.'
     case 'full_refund':
       return 'Cancelling refunds your payment in full.'
     case 'entry_only_refund':
@@ -131,7 +137,9 @@ function Cancellation({
   const outcome = correction ?? order?.cancelOutcome
   const quote =
     order && outcome ? { orderId: order.orderId, outcome } : undefined
-  const loading = order === undefined || (order?.status === 'paid' && !quote)
+  const loading =
+    order === undefined ||
+    ((order?.status === 'paid' || order?.status === 'authorized') && !quote)
   const note = quote && cancelOutcomeNote(quote.outcome, entryOnlyNote)
   async function cancel() {
     try {
@@ -148,7 +156,8 @@ function Cancellation({
         'kind' in data &&
         data.kind === 'CancellationChanged' &&
         'outcome' in data &&
-        (data.outcome === 'full_refund' ||
+        (data.outcome === 'hold_released' ||
+          data.outcome === 'full_refund' ||
           data.outcome === 'entry_only_refund' ||
           data.outcome === 'no_refund')
       ) {
@@ -342,6 +351,15 @@ export function PaymentReturnOutcome({
           backLink={backLink}
         />
       )
+    case 'held':
+      return (
+        <PaymentOutcomeCard
+          icon={<BadgeCheck aria-hidden="true" />}
+          title="You're registered!"
+          description="Your card is on hold, not charged. You pay when play starts, and cancelling before then releases the hold."
+          backLink={backLink}
+        />
+      )
     case 'unconfirmed':
       // A failed seat check with a queued refund and a late cancellation
       // without a refund can both leave a paid order and no confirmed entry.
@@ -377,6 +395,15 @@ export function PaymentReturnOutcome({
           icon={<Clock aria-hidden="true" />}
           title="Payment not yet confirmed"
           description="If you just paid, don’t pay again. Confirmation may still arrive, and this page updates automatically. If you’re unsure, contact the organizer. If you haven’t paid, go back to review your payment options."
+          backLink={backLink}
+        />
+      )
+    case 'unpaid':
+      return (
+        <PaymentOutcomeCard
+          icon={<ReceiptText aria-hidden="true" />}
+          title="Payment failed"
+          description={unpaidEntry}
           backLink={backLink}
         />
       )
