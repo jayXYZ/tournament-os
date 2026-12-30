@@ -1543,8 +1543,8 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
           through "Open the event" and back home on the simulator.
     - [ ] Run the suite in CI or EAS Workflows. The opt-in
           [native-e2e workflow](docs/native-e2e-ci.md) is written and tested
-          with stand-in services. Set up its environment, then record a
-          passing hosted run.
+          with stand-in services, and its environment is set up. Record a
+          passing hosted run, then put it on a schedule.
 - [ ] Add real safe-area support to the web app chrome; ship all parts together
   - [ ] Add `viewport-fit=cover` to the root viewport meta in `apps/web/src/routes/__root.tsx`
   - [ ] Add bottom safe-area padding to SiteShell's fixed bottom-bar chrome
