@@ -30,6 +30,7 @@ import {
   isOver,
   limitsAdmission,
   MAX_REGISTERING,
+  newestOf,
   newestSession,
   openSession,
   seriesSessions,
@@ -506,13 +507,10 @@ export async function viewSeries(
 ) {
   const sessions = await visibleSessions(ctx, series, inviteCode);
   if (!sessions.length) return null;
-  const newest = sessions.reduce((a, b) =>
-    b._creationTime > a._creationTime ? b : a,
-  );
   const viewer = await currentUserOrNull(ctx);
   const organization = await ctx.db.get("organizations", series.organizationId);
   return {
-    name: splitSessionName(newest.name).base,
+    name: splitSessionName(newestOf(sessions).name).base,
     publicCode: series.publicCode,
     organizationName: organization?.name ?? null,
     sessions: await Promise.all(

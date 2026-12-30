@@ -51,13 +51,38 @@ export async function newestSession(
   ctx: QueryCtx,
   seriesId: Id<"eventSeries">,
 ) {
-  let over: Tournament | null = null;
-  for await (const event of seriesSessions(ctx, seriesId)) {
-    if (event.pendingCleanup !== undefined) continue;
-    if (event.onDemand || !isOver(event)) return event;
-    over ??= event;
-  }
-  return over;
+  const latest = await firstKept(seriesSessions(ctx, seriesId));
+  if (!latest || latest.onDemand || !isOver(latest)) return latest;
+  // Looked up by state, so a long history is never read through.
+  const live = await Promise.all(
+    (["setup", "registration", "in_progress"] as const).map((lifecycle) =>
+      firstKept(
+        ctx.db
+          .query("tournaments")
+          .withIndex("by_seriesId_and_lifecycle", (q) =>
+            q.eq("seriesId", seriesId).eq("lifecycle", lifecycle),
+          )
+          .order("desc"),
+      ),
+    ),
+  );
+  return newestOf([latest, ...live.filter((event) => event !== null)]);
+}
+
+async function firstKept(events: AsyncIterable<Tournament>) {
+  for await (const event of events)
+    if (event.pendingCleanup === undefined) return event;
+  return null;
+}
+
+// The same choice among sessions already read.
+export function newestOf(events: Tournament[]) {
+  const [latest, ...older] = [...events].sort(
+    (a, b) => b._creationTime - a._creationTime,
+  );
+  return latest.onDemand || !isOver(latest)
+    ? latest
+    : (older.find((event) => !isOver(event)) ?? latest);
 }
 
 export function isOver({ lifecycle }: Tournament) {
@@ -237,6 +262,16 @@ export async function editedSeries(
 ): Promise<Id<"eventSeries"> | undefined> {
   const { seriesId: current } = before;
   if (!after.onDemand) {
+    if (
+      before.onDemand &&
+      current &&
+      (await upcomingSessions(ctx, current)).some(
+        (event) => event._id !== before._id && event.onDemand,
+      )
+    )
+      throw userError(
+        "Another session of this event is waiting on demand, so this one can't take a set start.",
+      );
     if (!(await stopRepeatingDated(ctx, before)) && before.onDemand)
       await sessionTakenAway(ctx, before);
     return current;

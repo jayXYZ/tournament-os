@@ -908,7 +908,8 @@ registration at once. Each starts by hand, takes payment at signup and keeps
 its own settings from then on. A Series waits on demand or runs to a
 timetable: it takes no start times while it keeps running or an on-demand
 session waits, and it can't keep running, nor a session go on demand, while
-others wait at set times.
+others wait at set times. Nor can one take a set start while another waits on
+demand, unless undoing its start gives it one.
 
 While a Series **keeps running**, another session opens on the same day
 whenever the last one with room fills or starts, even if check-in still holds

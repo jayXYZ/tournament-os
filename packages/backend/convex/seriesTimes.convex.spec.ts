@@ -318,10 +318,23 @@ describe("a scheduled series", () => {
       other._id,
     );
     await expect(waiting.addTimes(two)).rejects.toThrow("on-demand session");
+    // Nor can one of two on-demand sessions take a set start.
+    await waiting.patch({
+      onDemand: { opensAt: noon - HOUR, closesAt: noon },
+    });
+    await expect(
+      waiting.owner.mutation(lifecycle.updateTournamentSetup, {
+        ...waiting.event,
+        onDemand: false,
+        startDate: two,
+      }),
+    ).rejects.toThrow("waiting on demand");
   });
 
   test("sharing follows a live session once the newest is over", async () => {
-    const { owner, event, addTimes, sessions } = await setup({ publish: true });
+    const { t, owner, event, addTimes, sessions } = await setup({
+      publish: true,
+    });
     await addTimes(noon, two);
     const [first, second, third] = await sessions();
     await owner.mutation(lifecycle.cancelTournament, {
@@ -336,9 +349,25 @@ describe("a scheduled series", () => {
       newest: { _id: second._id, visibility: "private" },
       registering: { _id: first._id },
     });
+    // The page takes its name from the same session, as players see it.
+    for (const { _id } of [first, second])
+      await owner.mutation(lifecycle.updateTournamentSetup, {
+        tournamentId: _id,
+        name: "Beginner Pod",
+      });
+    const { publicCode } = (await owner.query(
+      api.series.forTournament,
+      event,
+    ))!;
+    const inviteCode = await owner.mutation(invites.createInviteLink, event);
+    const page = await t.query(api.series.get, { publicCode, inviteCode });
+    expect(page?.name).toBe("Beginner Pod");
+    expect((await t.query(api.series.get, { publicCode }))?.name).toBe(
+      "Learn to Play",
+    );
     // The cancelled one keeps its number.
     await addTimes(two + HOUR);
-    expect((await sessions()).at(-1)?.name).toBe("Learn to Play #4");
+    expect((await sessions()).at(-1)?.name).toBe("Beginner Pod #4");
   });
 
   test("it can't keep running while a session waits at a set time", async () => {
