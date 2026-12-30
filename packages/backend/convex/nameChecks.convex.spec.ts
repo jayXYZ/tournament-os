@@ -26,6 +26,7 @@ test.each([
   "fa\u0301ggot",
   "𝓃𝒾𝑔𝑔𝑒𝓇",
   "Retard_Games",
+  "Fag™",
 ])("the slur filter refuses %j", (name) => {
   expect(() => requireAllowedName(name, "Name")).toThrow(UserError);
 });
@@ -175,6 +176,8 @@ test("the review queue warns about known brands and approved lookalikes", async 
   await create(4, "Smtgames");
   await create(6, "Kike's Cards");
   await create(7, "M.T.G. at P@X");
+  await create(8, "K1ke Cards");
+  await create(9, "Magic Is Fun");
   expect(await warnings()).toEqual([
     ["Main Street Games", []],
     ["Official W1zards of the Coast", ["Resembles Wizards of the Coast"]],
@@ -182,6 +185,8 @@ test("the review queue warns about known brands and approved lookalikes", async 
     ["Smtgames", []],
     ["Kike's Cards", ["Contains a word that can be a slur: Kike"]],
     ["M.T.G. at P@X", ["Contains MTG", "Contains PAX"]],
+    ["K1ke Cards", ["Contains a word that can be a slur: Kike"]],
+    ["Magic Is Fun", []],
   ]);
 
   const [, brand] = await t.query(internal.organizationReviews.listPending, {});

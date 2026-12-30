@@ -147,6 +147,31 @@ test("a suspended event sends no alerts and takes no player results", async () =
   ).rejects.toThrow("This event is suspended");
 });
 
+test("a clock that runs out during a suspension reminds nobody", async () => {
+  const { t, player, event, check, reminders } = await timed();
+  const { organizationId } = (await t.run((ctx) =>
+    ctx.db.get("tournaments", event.tournamentId),
+  ))!;
+  await t.mutation(internal.organizationReviews.suspend, {
+    organizationId,
+    reviewer: "Operator",
+    reason: "Impersonation",
+  });
+  await t.mutation(internal.organizationReviews.copySuspension, {
+    organizationId,
+    table: "tournaments",
+  });
+  vi.setSystemTime(now + 480000);
+  await check();
+  expect(await reminders()).toEqual([]);
+  expect(
+    await player.query(api.tournaments.player.getMyCurrentMatch, event),
+  ).toMatchObject({
+    tournament: { suspended: true },
+    alerts: { reminder: false },
+  });
+});
+
 test("permission recovery, reinstall, idempotent refresh and shared phone transfer never expose a token", async () => {
   const { player, opponent, devices, t, optIn, start, claim, deliveries } =
     await fixture();

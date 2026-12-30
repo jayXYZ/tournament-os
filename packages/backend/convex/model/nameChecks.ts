@@ -47,6 +47,13 @@ const slurMatcher = new RegExpMatcher({
   ...slurs.build(),
   ...englishRecommendedTransformers,
 });
+// Also a common Spanish nickname, so it is left to the reviewer.
+const ambiguousMatcher = new RegExpMatcher({
+  ...new DataSet<{ originalWord: string }>()
+    .addPhrase((phrase) => phrase.addPattern(pattern`|kike[s]|`))
+    .build(),
+  ...englishRecommendedTransformers,
+});
 // The matcher reads whole words, so check letters spaced out one by one too.
 const spacedSlur = new RegExp(
   ["nigger", "nigga", "faggot"]
@@ -59,6 +66,7 @@ const spacedSlur = new RegExp(
 // invisible characters are dropped.
 function visibleText(name: string) {
   return name
+    .replace(/[™℠№]/g, " ") // would become the letters TM, SM and No
     .normalize("NFKD")
     .replace(/[\p{M}\p{Cf}]/gu, "")
     .replaceAll("_", " ");
@@ -127,7 +135,7 @@ const KNOWN_NAMES = [
   "Paper Pairings",
 ];
 // Too short to look for inside a longer word.
-const KNOWN_WORDS = ["WotC", "MTG", "SCG", "CFB", "WPN", "DCI", "PAX", "LSS"];
+const KNOWN_WORDS = ["WotC", "MTG", "SCG", "CFB", "WPN", "DCI", "PAX"];
 
 const knownNames = KNOWN_NAMES.map((name) => ({ name, key: nameKey(name) }));
 const knownWords = new Map(KNOWN_WORDS.map((word) => [nameKey(word), word]));
@@ -150,8 +158,7 @@ export async function nameWarnings(
     const known = knownWords.get(word);
     if (known) warnings.push(`Contains ${known}`);
   }
-  // Also a common Spanish nickname, so it is not refused.
-  if (/\bkikes?\b/i.test(visibleText(name)))
+  if (ambiguousMatcher.hasMatch(visibleText(name)))
     warnings.push("Contains a word that can be a slur: Kike");
   if (!key) return ["Has no letters or digits"];
   const approved = await ctx.db

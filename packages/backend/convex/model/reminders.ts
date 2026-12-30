@@ -52,6 +52,7 @@ export function schedule(
   const timer = extendRoundTimer(tournament.roundTimer, match.timeExtension);
   if (
     tournament.pendingCleanup ||
+    tournament.suspended ||
     tournament.lifecycle !== "in_progress" ||
     match.tableEmpty ||
     match.matchStatus !== "upcoming" ||

@@ -214,7 +214,8 @@ export function reportAction(
   if (
     currentMatch === undefined ||
     currentMatch.kind !== "match" ||
-    currentMatch.tournament.lifecycle !== "in_progress"
+    currentMatch.tournament.lifecycle !== "in_progress" ||
+    currentMatch.tournament.suspended
   ) {
     return null;
   }
@@ -380,7 +381,9 @@ function describeActiveMatch(
       label,
       title,
       subtitle,
-      body: "Play your match, then report the result here. Either player can report.",
+      body: currentMatch.tournament.suspended
+        ? null
+        : "Play your match, then report the result here. Either player can report.",
       scoreline: null,
       badge: null,
       note: null,

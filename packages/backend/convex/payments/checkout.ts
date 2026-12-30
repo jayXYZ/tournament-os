@@ -641,7 +641,7 @@ async function mintAndAttachSession(
       // Nothing left to protect; the webhook owns any late event.
     }
     throw userError(
-      "Another checkout for this entry is already in progress — please try again",
+      "Checkout could not be opened. Refresh the event and try again.",
     );
   }
 

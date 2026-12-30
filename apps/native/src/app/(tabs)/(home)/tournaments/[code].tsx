@@ -381,13 +381,15 @@ function TournamentContent({
   return (
     <SafeAreaView style={styles.container} edges={["left", "right", "bottom"]}>
       {!live && <ConnectionStatus />}
-      {event.suspended && event.tournament.lifecycle !== "completed" && (
-        <Text style={[ui.muted, { padding: 8 }]}>
-          {event.tournament.lifecycle === "in_progress"
-            ? "This event is suspended. Results cannot be reported."
-            : "This event is suspended. To withdraw while registration is open, open it on the web."}
-        </Text>
-      )}
+      {event.suspended &&
+        (event.tournament.lifecycle === "in_progress" ||
+          event.tournament.lifecycle === "registration") && (
+          <Text style={[ui.muted, { padding: 8 }]}>
+            {event.tournament.lifecycle === "in_progress"
+              ? "This event is suspended. Results cannot be reported."
+              : "This event is suspended. To withdraw while registration is open, open it on the web."}
+          </Text>
+        )}
       {tabBar}
       {live && (event.publication.decklists?.canView || decklist) && (
         <View style={{ paddingHorizontal: 8, paddingTop: 4 }}>

@@ -263,6 +263,23 @@ test("reportAction carries the phase's draw rule to the entry controls", () => {
   ).toMatchObject({ kind: "report", allowDraws: false });
 });
 
+test("a suspended event shows the pairing without a way to report", () => {
+  const view = {
+    ...activeMatch({ match: { matchStatus: "upcoming" } }),
+    tournament: {
+      name: "Test Open",
+      lifecycle: "in_progress",
+      suspended: true,
+    },
+  } as MyActiveMatch;
+  expect(reportAction(view)).toBeNull();
+  expect(describeCurrentMatch(view)).toMatchObject({
+    kind: "card",
+    body: null,
+    action: null,
+  });
+});
+
 test("the final round is flagged in the card label", () => {
   const description = describeCurrentMatch(
     activeMatch({ round: { isFinalRound: true } }),

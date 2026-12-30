@@ -505,9 +505,11 @@ function BadgePanel({
     return (
       <div className="flex flex-wrap items-center gap-3">
         <Badge variant="outline" className={wrappingBadge}>
-          {heldTicketName
-            ? `Payment required to finish registering — ${heldTicketName}`
-            : 'Payment required to finish registering'}
+          {suspended
+            ? 'Registration not finished'
+            : heldTicketName
+              ? `Payment required to finish registering — ${heldTicketName}`
+              : 'Payment required to finish registering'}
         </Badge>
         {paymentDue && registrationOpen ? (
           <Button
