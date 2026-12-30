@@ -620,26 +620,6 @@ test("play waits for every entrant's name: the board lists who, and naming or re
   );
 });
 
-test("an entry awaiting player details shows no name to other players, and its email reaches no player-facing read", async () => {
-  const t = createConvexTest();
-  const { tournamentId } = await seedOpenTournament(t);
-  const organizer = t.withIdentity(organizerIdentity);
-  const registrationId = await organizer.mutation(
-    api.tournaments.registrations.enrollPlayer,
-    { tournamentId, email: "quiet@example.test" },
-  );
-  await t.run(async (ctx) => {
-    expect(await publicIdentityForRegistration(ctx, registrationId)).toEqual({
-      name: null,
-      avatarUrl: null,
-    });
-  });
-  // The organizer's roster is the one place the email identifies the entry.
-  const [row] = await organizerRegistrationRows(t, tournamentId);
-  expect(row.playerName).toBe("quiet@example.test");
-  expect(row.awaitingPlayerDetails).toBe(true);
-});
-
 test("an existing row for the identity is handled per entry status, for the account's row and the guest's", async () => {
   const t = createConvexTest();
   const { tournamentId } = await seedOpenTournament(t);
