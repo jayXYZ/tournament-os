@@ -8,7 +8,6 @@ import {
 } from "@paper-pairings/shared/event-start";
 import {
   onDemandFieldComplete,
-  requestNextOnDemand,
   requestOnDemandStart,
   requireDayAhead,
   scheduleOnDemandDay,
@@ -945,13 +944,7 @@ export async function closeOnDemandDay(
   )
     return;
   const phase = await swissPhaseByOrder(ctx, tournamentId, 1);
-  if (phase?.playerMeetingStatus === "in_progress") {
-    // It has a free seat nobody can take, so its run looks past it.
-    await ctx.db.patch("tournaments", tournamentId, {
-      onDemand: { ...day, over: true },
-    });
-    return;
-  }
+  if (phase?.playerMeetingStatus === "in_progress") return;
   await cancelTournament(ctx, { tournament, user: null });
 }
 
@@ -1090,8 +1083,6 @@ export async function pairFirstRoundOfTournament(
       internal.tournaments.lifecycle.continueRegistrationStartDateSync,
       { tournamentId: tournament._id },
     );
-  // An organizer can start short of a full field.
-  await requestNextOnDemand(ctx, tournament);
   await startPhase(ctx, phase, roundId);
   await recordPairing(ctx, tournament, roundId, true);
   return roundId;
@@ -1829,7 +1820,6 @@ export async function rewindLatestRound(
       attendanceAtStart: undefined,
       // Never start again behind the organizer who just undid it.
       onDemand: undefined,
-      onDemandRepeat: undefined,
     }),
     roundTimer: undefined,
     progressionRevision: (tournament.progressionRevision ?? 0) + 1,

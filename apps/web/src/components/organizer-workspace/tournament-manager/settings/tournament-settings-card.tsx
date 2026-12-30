@@ -90,10 +90,6 @@ function SettingsForm({
       : venueInput(tournament.startDate, tournament.timeZone),
     onDemand: waiting !== null,
     day: waiting ? venueDay(onDemandMidday(waiting), tournament.timeZone) : '',
-    // Switching to on demand keeps running unless admission rules out others.
-    onDemandRepeat: waiting
-      ? !!tournament.onDemandRepeat
-      : !tournament.inviteOnly && !tournament.automaticWaitlist,
     timeZone: tournament.timeZone,
     venue: tournament.venueId ?? null,
   }
@@ -115,9 +111,6 @@ function SettingsForm({
       }),
       ...(next.onDemand !== saved.onDemand && { onDemand: next.onDemand }),
       ...(next.day !== saved.day && { day: next.day }),
-      ...(next.onDemandRepeat !== saved.onDemandRepeat && {
-        onDemandRepeat: next.onDemandRepeat,
-      }),
     })
   }
   const [nextFormat, setFormat] = useState<CompetitiveFormat>()
@@ -170,14 +163,9 @@ function SettingsForm({
         // An on-demand event keeps its calendar day when only the zone moves,
         // so just the switch and the day itself are edits.
         ...(basics.onDemand
-          ? {
-              ...((draft.onDemand || draft.day !== undefined) && {
-                onDemand: true,
-                startDate: venueDayTimestamp(basics.day, basics.timeZone),
-              }),
-              ...((draft.onDemand || draft.onDemandRepeat !== undefined) && {
-                onDemandRepeat: basics.onDemandRepeat,
-              }),
+          ? (draft.onDemand || draft.day !== undefined) && {
+              onDemand: true,
+              startDate: venueDayTimestamp(basics.day, basics.timeZone),
             }
           : (draft.timeZone !== undefined || draft.onDemand !== undefined) && {
               ...(waiting && { onDemand: false }),

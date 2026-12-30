@@ -21,7 +21,7 @@ type State = {
 const state = vi.hoisted(() => {
   const answers: State = { resolution: { state: 'loading' }, viewer: 'ready' }
   const history: Router.HistoryState = {}
-  const search: { invite?: string; join?: string } = {}
+  const search: { invite?: string } = {}
   return {
     answers,
     refreshAuth: vi.fn(),
@@ -146,32 +146,6 @@ describe('/join/$code', () => {
     )
   })
 
-  test('a code that may open another event after sign-in is resolved again', () => {
-    state.answers.viewer = 'signedOut'
-    render({ state: 'resolved', publicCode: 'NEXT22', provisional: true })
-    expect(state.navigate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        params: { tournamentId: 'NEXT22' },
-        search: { invite: undefined, join: '7K3M9Q' },
-        state: { joinCode: '7K3M9Q' },
-      }),
-    )
-    state.search = { join: '7K3M9Q' }
-    state.mobile = true
-    state.history = { joinCode: '7K3M9Q' }
-    act(() => root.render(<EventRoute />))
-    expect(state.page.mock.calls[0][0].joinCode).toBe('7K3M9Q')
-    expect(state.navigate).toHaveBeenCalledTimes(1)
-    state.answers.viewer = 'ready'
-    act(() => root.render(<EventRoute key="signed in" />))
-    expect(state.navigate).toHaveBeenLastCalledWith({
-      to: '/join/$code',
-      params: { code: '7K3M9Q' },
-      replace: true,
-    })
-    state.search = {}
-  })
-
   test('a code still resolving shows the loading shell', () => {
     render({ state: 'loading' })
     expect(text()).toContain('Opening event')
@@ -246,7 +220,7 @@ describe('event route after a join', () => {
     for (const code of ['123456', undefined]) {
       page.decklist!.select(code)
       expect(state.navigate).toHaveBeenLastCalledWith({
-        search: { invite, decklist: code, join: undefined },
+        search: { invite, decklist: code },
         state: true,
         replace: true,
         resetScroll: false,

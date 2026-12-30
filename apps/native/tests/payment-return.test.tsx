@@ -12,7 +12,6 @@ import { JoinEventView } from "@/components/join-event-view";
 const mock = vi.hoisted(() => ({
   platform: "ios",
   code: "ABC123",
-  invite: undefined as string | undefined,
   user: "p1",
   gate: "ready",
   connected: true,
@@ -79,7 +78,6 @@ vi.mock("expo-router", () => ({
   useIsFocused: () => mock.focused,
   useLocalSearchParams: () => ({
     code: mock.code,
-    invite: mock.invite,
     cancelled: "true",
     success: "true",
   }),
@@ -221,7 +219,6 @@ beforeEach(() => {
   Object.assign(mock, {
     platform: "ios",
     code: "ABC123",
-    invite: undefined,
     user: "p1",
     gate: "ready",
     connected: true,
@@ -270,7 +267,7 @@ test.each([true, false])(
     mock.code = "PRIVATE123";
     const eventRoute = {
       pathname: "/tournaments/[code]",
-      params: { code: "ABC123", invite: "PRIVATE123" },
+      params: { code: "ABC123" },
     };
     mock.back.mockImplementationOnce((route) => {
       expect(route).toBe("/");
@@ -281,7 +278,7 @@ test.each([true, false])(
       stack.splice(-1, 1, route.pathname);
     });
     mock.push.mockImplementation((route) => {
-      expect(route.params).toEqual(eventRoute.params);
+      expect(route.params).toEqual({ code: "ABC123" });
       stack.push(route.pathname);
     });
     render(<JoinScreen />);
@@ -343,7 +340,7 @@ test("one private join tap owns the iOS browser, duplicate and late links cannot
   });
   expect(mock.push).toHaveBeenCalledExactlyOnceWith({
     pathname: "/tournaments/[code]/payment",
-    params: { code: "ABC123", invite: "PRIVATE123" },
+    params: { code: "ABC123" },
   });
   expect(mock.open).toHaveBeenCalledExactlyOnceWith(result.url);
   await act(async () =>
@@ -393,12 +390,10 @@ test("one private join tap owns the iOS browser, duplicate and late links cannot
   expect(text()).not.toContain("Retry");
   expect(mock.push).toHaveBeenCalledTimes(1);
   expect(mock.start).toHaveBeenCalledTimes(2);
-  mock.invite = "PRIVATE123";
-  render();
   act(() => click("Back to event"));
   expect(mock.back).toHaveBeenCalledWith({
     pathname: "/tournaments/[code]",
-    params: { code: "ABC123", invite: "PRIVATE123" },
+    params: { code: "ABC123" },
   });
 });
 
@@ -720,7 +715,7 @@ test("sandbox direct entry keeps required answers on the filing, never on naviga
   expect(mock.open).toHaveBeenCalledExactlyOnceWith(result.url);
   expect(mock.push).toHaveBeenCalledExactlyOnceWith({
     pathname: "/tournaments/[code]/payment",
-    params: { code: "ABC123", invite: "PRIVATE123" },
+    params: { code: "ABC123" },
   });
   status("awaiting_payment");
   render();

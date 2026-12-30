@@ -2,11 +2,7 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 vi.mock("@/lib/player-connection", () => ({
   usePlayerConnection: () => ({ live: true, scope: "fixture", subject: "a" }),
 }));
-const push = vi.hoisted(() => vi.fn());
-vi.mock("expo-router", () => ({
-  useIsFocused: () => true,
-  useRouter: () => ({ push }),
-}));
+vi.mock("expo-router", () => ({ useIsFocused: () => true }));
 vi.mock("@/components/unverified-viewer-actions", () => ({
   UnverifiedViewerActions: () => null,
 }));
@@ -119,29 +115,6 @@ test("an on-demand event waits for its day, then takes entries", () => {
   expect(on(0, Date.UTC(2099, 0, 1))?.textContent).toBe(
     "Register for this event",
   );
-});
-
-test("a full on-demand event opens the next one with the same invite", () => {
-  const button = render({
-    ...event,
-    registeredCount: 8,
-    joinAccess: { invited: true, canClaim: false },
-    nextEvent: {
-      name: "Friday Modern #2",
-      publicCode: "NEXT22",
-      registeredCount: 1,
-      playerCapacity: 8,
-    },
-  });
-  expect(document.body.textContent).toContain(
-    "Friday Modern #2 is next: 1 of 8 registered.",
-  );
-  expect(button?.textContent).toBe("Go to next event");
-  act(() => button?.click());
-  expect(push).toHaveBeenCalledWith({
-    pathname: "/tournaments/[code]",
-    params: { code: "NEXT22", invite: "ABCDEFGHJK" },
-  });
 });
 
 test.each(["closed", "full", "badge"])(

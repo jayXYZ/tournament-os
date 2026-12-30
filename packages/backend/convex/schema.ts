@@ -931,13 +931,6 @@ export default defineSchema({
     // too. Rewinding round one clears it: the organizer then runs the start.
     // Holds the one day it takes players and can start, in its time zone.
     onDemand: v.optional(onDemandDayValidator),
-    // Open another on-demand event with these settings once this one fills or
-    // starts (model/onDemandSeries.ts).
-    onDemandRepeat: v.optional(v.boolean()),
-    // The first event of a repeating run, set on every event in it (the first
-    // included) once a second one opens. The run shares that first event's
-    // invite link.
-    onDemandSeries: v.optional(v.id("tournaments")),
     ...eventVenue,
     playerCapacity: v.number(),
     format: tournamentFormatValidator,
@@ -1069,10 +1062,7 @@ export default defineSchema({
     ])
     // A convention's child events, schedule-ordered. Rows without a
     // conventionId never appear when querying a concrete convention.
-    .index("by_conventionId_and_startDate", ["conventionId", "startDate"])
-    // Newest first is the run's order: each event opens after the last.
-    .index("by_onDemandSeries", ["onDemandSeries"])
-    .index("by_onDemandSeries_and_lifecycle", ["onDemandSeries", "lifecycle"]),
+    .index("by_conventionId_and_startDate", ["conventionId", "startDate"]),
 
   appCounters: defineTable({
     key: v.string(),

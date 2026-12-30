@@ -13,7 +13,6 @@ type OnDemandState = Pick<
   Doc<"tournaments">,
   | "_id"
   | "onDemand"
-  | "onDemandRepeat"
   | "lifecycle"
   | "pendingCleanup"
   | "confirmedRegistrationCount"
@@ -59,19 +58,6 @@ export function requireDayAhead(day: OnDemandDay) {
     );
 }
 
-// A run (model/onDemandSeries.ts) shares its first event's invite link, which
-// looks for on-demand events. A later event leaves it once it takes a set start
-// or round one is rewound.
-export function leftOnDemandRun(
-  event: Pick<Doc<"tournaments">, "_id" | "onDemand" | "onDemandSeries">,
-) {
-  return (
-    !event.onDemand &&
-    event.onDemandSeries !== undefined &&
-    event.onDemandSeries !== event._id
-  );
-}
-
 // Every seat in a waiting event is taken on its day, whoever takes it, so the
 // event can never fill and start before then.
 export function requireOnDemandOpen(tournament: Doc<"tournaments">) {
@@ -88,20 +74,15 @@ export function requireOnDemandOpen(tournament: Doc<"tournaments">) {
 
 // Scheduled once an event on this day can take players. As the day opens (now,
 // if it already has), a field filled by test players or before the event was on
-// demand starts, a full one opens its successor, and a waitlist moves. An
-// unfilled event ends with the day. Each job checks the event's current day,
-// so moving it only adds jobs.
+// demand starts, and a waitlist moves. An unfilled event ends with the day.
+// Each job checks the event's current day, so moving it only adds jobs.
 export async function scheduleOnDemandDay(
   ctx: MutationCtx,
   tournamentId: Id<"tournaments">,
   day: OnDemandDay,
 ) {
   const { lifecycle, registrations } = internal.tournaments;
-  for (const job of [
-    lifecycle.startOnDemand,
-    lifecycle.openNextOnDemand,
-    registrations.advanceWaitlist,
-  ])
+  for (const job of [lifecycle.startOnDemand, registrations.advanceWaitlist])
     await ctx.scheduler.runAt(Math.max(day.opensAt, Date.now()), job, {
       tournamentId,
     });
@@ -138,9 +119,6 @@ export async function requestOnDemandStart(
     internal.tournaments.lifecycle.startOnDemand,
     { tournamentId: tournament._id },
   );
-  // Opened even while check-in or a meeting holds this start: the next player
-  // should never be turned away.
-  await requestNextOnDemand(ctx, tournament);
 }
 
 // A full event outlives its day for the organizer to start. Once it loses a
@@ -154,36 +132,5 @@ export async function requestOnDemandClose(
       0,
       internal.tournaments.lifecycle.closeOnDemandDay,
       { tournamentId: tournament._id },
-    );
-}
-
-// Asks for the next event of a repeating run (model/onDemandSeries.ts). Its
-// own transaction, so a failure there never blocks a seat or a start.
-export async function requestNextOnDemand(
-  ctx: MutationCtx,
-  tournament: Pick<OnDemandState, "_id" | "onDemandRepeat">,
-) {
-  if (tournament.onDemandRepeat)
-    await ctx.scheduler.runAfter(
-      0,
-      internal.tournaments.lifecycle.openNextOnDemand,
-      { tournamentId: tournament._id },
-    );
-}
-
-// A repeating event sends latecomers to the next one, so it can neither queue
-// them here nor admit only people invited to this event.
-export function requireRepeatable(event: {
-  onDemand?: boolean | OnDemandDay;
-  onDemandRepeat?: boolean;
-  inviteOnly?: boolean;
-  automaticWaitlist?: boolean;
-}) {
-  if (!event.onDemandRepeat) return;
-  if (!event.onDemand)
-    throw userError("Only on-demand events can keep running.");
-  if (event.inviteOnly || event.automaticWaitlist)
-    throw userError(
-      "An event that keeps running can't use personal invitations or an automatic waitlist. Turn off Keep running first.",
     );
 }

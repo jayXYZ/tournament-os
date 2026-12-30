@@ -56,7 +56,6 @@ export const managedTournament = storedDoc("tournaments").pick(
   "lifecycle",
   "startDate",
   "onDemand",
-  "onDemandRepeat",
   "timeZone",
   "venue",
   "playerCapacity",

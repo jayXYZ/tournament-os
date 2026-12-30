@@ -55,7 +55,6 @@ import type * as model_matchResults from "../model/matchResults.js";
 import type * as model_nameStamps from "../model/nameStamps.js";
 import type * as model_nextStep from "../model/nextStep.js";
 import type * as model_onDemand from "../model/onDemand.js";
-import type * as model_onDemandSeries from "../model/onDemandSeries.js";
 import type * as model_outbox from "../model/outbox.js";
 import type * as model_pagination from "../model/pagination.js";
 import type * as model_paidEventOwner from "../model/paidEventOwner.js";
@@ -190,7 +189,6 @@ declare const fullApi: ApiFromModules<{
   "model/nameStamps": typeof model_nameStamps;
   "model/nextStep": typeof model_nextStep;
   "model/onDemand": typeof model_onDemand;
-  "model/onDemandSeries": typeof model_onDemandSeries;
   "model/outbox": typeof model_outbox;
   "model/pagination": typeof model_pagination;
   "model/paidEventOwner": typeof model_paidEventOwner;

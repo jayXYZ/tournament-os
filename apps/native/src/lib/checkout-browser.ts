@@ -10,8 +10,7 @@ export function nativeCheckoutEnabled() {
 }
 
 // One system browser. Only this attempt's close, foreground or deep link
-// can release it. No URL or account token goes into navigation state,
-// and the only grant that does is the event's shared invite.
+// can release it. No URL, account token or grant goes into navigation state.
 type Browser = {
   code: string;
   subject: string;

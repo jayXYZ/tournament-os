@@ -338,8 +338,6 @@ export const tournamentCreationArgs = {
   // Starts when it fills instead of at a set time. startDate is then any
   // instant within the day it runs.
   onDemand: v.optional(v.boolean()),
-  // On demand only: open another event each time one fills or starts.
-  onDemandRepeat: v.optional(v.boolean()),
   timeZone: v.optional(v.string()),
   venue: v.optional(venueChoice),
   playerCapacity: v.number(),
@@ -456,7 +454,6 @@ export const auditActorRoleValidator = v.union(
 export const onDemandDayValidator = v.object({
   opensAt: v.number(),
   closesAt: v.number(),
-  over: v.optional(v.literal(true)),
 });
 
 // Payment order lifecycle. "requires_payment" is an order with no open

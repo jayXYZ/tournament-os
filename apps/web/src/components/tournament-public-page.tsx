@@ -62,7 +62,6 @@ import { useBusyAction } from '@/hooks/use-busy-action'
 import { useClientClock } from '@/hooks/use-client-clock'
 import { useLiveConvention } from '@/hooks/use-live-convention'
 import { useMyEntryOrder } from '@/hooks/use-my-order'
-import { rememberCheckoutInvite } from '@/lib/checkout-invite'
 import { useAppAuth } from '@/lib/use-app-auth'
 import {
   UNVERIFIED_VIEWER_DESCRIPTION,
@@ -181,7 +180,6 @@ export function TournamentPublicPageContent({
       convention={event.convention}
       badgeGate={event.badgeGate}
       joinAccess={event.joinAccess}
-      nextEvent={event.nextEvent}
       inviteCode={inviteCode}
       personalInvitation={invitation?.reference}
       decklist={decklist}
@@ -213,7 +211,7 @@ function OpenInApp({
   return (
     <Button asChild variant="outline" size="lg" className="mt-3">
       <a
-        href={`paperpairings://join/${resolved.inviteCode ?? encodeURIComponent(code)}`}
+        href={`paperpairings://join/${resolved.inviteCode ?? resolved.publicCode}`}
       >
         <Smartphone aria-hidden="true" />
         Open in the app
@@ -231,7 +229,6 @@ function TournamentDetails({
   convention: summary,
   badgeGate,
   joinAccess,
-  nextEvent,
   inviteCode,
   personalInvitation,
   decklist,
@@ -251,7 +248,6 @@ function TournamentDetails({
   // except when the viewer can claim an already admitted seat.
   badgeGate: BadgeGate
   joinAccess: PlayerTournamentEvent['joinAccess']
-  nextEvent: PlayerTournamentEvent['nextEvent']
   inviteCode?: string
   personalInvitation?: string
   // The viewer auth gate the notice waits on (below) and the panel reads.
@@ -438,23 +434,6 @@ function TournamentDetails({
           joinAccess={joinAccess}
           viewer={viewer}
         />
-        {nextEvent && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/50 px-4 py-3 text-sm">
-            <p>
-              {nextEvent.name} is next: {nextEvent.registeredCount} of{' '}
-              {nextEvent.playerCapacity} registered.
-            </p>
-            <Button asChild variant="outline">
-              <Link
-                to="/tournaments/$tournamentId"
-                params={{ tournamentId: nextEvent.publicCode }}
-                search={{ invite: inviteCode }}
-              >
-                Go to next event
-              </Link>
-            </Button>
-          </div>
-        )}
         {tournament.detailsMarkdown ? (
           <>
             <Separator />
@@ -583,7 +562,7 @@ function RegistrationPanel({
   // with the badge-gate notice so the two can never disagree for a frame.
   viewer: ViewerAuthGate
 }) {
-  const { refreshAuth, userId } = useAppAuth()
+  const { refreshAuth } = useAppAuth()
   // Held at `undefined` until Convex auth settles (see useMyRegistration), so
   // an already-registered player never sees a flash of the register button.
   // The order and refund flag wait the same way.
@@ -727,7 +706,6 @@ function RegistrationPanel({
         setCheckoutPending(false)
         return
       }
-      rememberCheckoutInvite(tournament.publicCode, userId, inviteCode)
       window.location.assign(outcome.url)
     } catch (error) {
       toast.error(mutationErrorMessage(error, 'Could not start checkout.'))

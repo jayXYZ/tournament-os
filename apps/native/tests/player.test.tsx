@@ -26,7 +26,6 @@ const mocks = vi.hoisted(() => ({
   params: vi.fn(),
   publishTabTournament: vi.fn(),
   setParams: vi.fn(),
-  push: vi.fn(),
   dismissTo: vi.fn(),
   appAuth: vi.fn(),
   connection: vi.fn(),
@@ -79,7 +78,6 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: mocks.params,
   useRouter: () => ({
     setParams: mocks.setParams,
-    push: mocks.push,
     dismissTo: mocks.dismissTo,
   }),
   useNavigation: () => ({ setOptions: mocks.setOptions }),
@@ -95,10 +93,9 @@ vi.mock("@/lib/use-app-auth", () => ({ useAppAuth: mocks.appAuth }));
 vi.mock("@/lib/client-clock", () => ({ useClientClock: mocks.clock }));
 vi.mock("expo-web-browser", () => ({ openBrowserAsync: vi.fn() }));
 vi.mock("@/components/join-event-view", async (original) => {
-  const { JoinEventView, NextEvent } =
+  const { JoinEventView } =
     await original<typeof import("@/components/join-event-view")>();
   return {
-    NextEvent,
     JoinEventView: (props: React.ComponentProps<typeof JoinEventView>) =>
       props.event.tournament.format === "registration only" ? (
         <JoinEventView {...props} />
@@ -1502,31 +1499,6 @@ test.each([
   mocks.saved.mockReturnValue({ ...saved, deadline: Date.parse(instant) });
   await tap("Deck");
   expect(document.body.textContent).toContain(expected + " (America/New_York)");
-});
-
-test("a seated player can go on to the next event of a run", async () => {
-  mocks.params.mockReturnValue({ code: "ABC123", invite: "ABCDEFGHJK" });
-  mocks.access.mockReturnValue({
-    ...access,
-    event: {
-      ...access.event,
-      nextEvent: {
-        name: "Friday draft #3",
-        publicCode: "NEXT22",
-        registeredCount: 1,
-        playerCapacity: 8,
-      },
-    },
-  });
-  render();
-  expect(document.body.textContent).toContain(
-    "Friday draft #3 is next: 1 of 8 registered.",
-  );
-  await tap("Go to next event");
-  expect(mocks.push).toHaveBeenCalledWith({
-    pathname: "/tournaments/[code]",
-    params: { code: "NEXT22", invite: "ABCDEFGHJK" },
-  });
 });
 
 test("registration shows the venue and local time from a direct tournament link", () => {

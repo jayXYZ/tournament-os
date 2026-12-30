@@ -21,7 +21,7 @@ import {
   writePhases,
 } from "./phases";
 import { inviteCodeGrantsAccess } from "./invites";
-import { onDemandStart, requireRepeatable } from "./onDemand";
+import { onDemandStart } from "./onDemand";
 import { mintUniquePublicCode, parsePublicCode } from "./publicCodes";
 import { MAX_TOURNAMENT_PLAYERS, registrationForUser } from "./registrations";
 
@@ -474,7 +474,6 @@ export async function createTournament(
     // On demand, any instant within the event's day.
     startDate: number;
     onDemand?: boolean;
-    onDemandRepeat?: boolean;
     playerCapacity: number;
     format: TournamentFormat;
     isTestEvent: boolean;
@@ -486,7 +485,6 @@ export async function createTournament(
   },
 ) {
   const { user } = await requireActiveMembership(ctx, args.organizationId);
-  requireRepeatable(args);
   const now = Date.now();
   const publicCode = await mintUniquePublicCode(ctx, "tournaments");
   const venue = await venuePatch(ctx, args.organizationId, args);
@@ -502,7 +500,6 @@ export async function createTournament(
     ...(args.onDemand
       ? onDemandStart(startDate, venue.timeZone)
       : { startDate }),
-    ...(args.onDemandRepeat && { onDemandRepeat: true }),
     playerCapacity: validCapacity(args.playerCapacity),
     format: args.format,
     isTestEvent: args.isTestEvent,

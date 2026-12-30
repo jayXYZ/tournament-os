@@ -195,7 +195,6 @@ test('switching a scheduled event to on demand keeps its day, and an unrelated s
   expect(mutate.mock.calls[0][0]).toMatchObject({
     startDate: expect.any(Number),
     onDemand: true,
-    onDemandRepeat: true,
   })
 
   act(() =>
@@ -208,7 +207,6 @@ test('switching a scheduled event to on demand keeps its day, and an unrelated s
   click('#settings-registration-approval')
   await submit()
   expect(mutate.mock.calls[1][0]).not.toHaveProperty('startDate')
-  expect(mutate.mock.calls[1][0]).not.toHaveProperty('onDemandRepeat')
   click('#settings-on-demand')
   const start = container.querySelector<HTMLInputElement>('#settings-start')!
   expect(start.value).toBe('')
@@ -225,33 +223,6 @@ test('switching a scheduled event to on demand keeps its day, and an unrelated s
     onDemand: false,
     startDate: Date.UTC(2027, 0, 2, 15),
   })
-})
-
-test('keep running can be switched on its own', async () => {
-  act(() =>
-    root.render(
-      <TournamentSettingsCard
-        tournament={{
-          ...tournament,
-          startDate: onDemand.closesAt,
-          onDemand,
-          onDemandRepeat: true,
-        }}
-      />,
-    ),
-  )
-  act(() =>
-    container
-      .querySelector<HTMLButtonElement>('#settings-on-demand-repeat')!
-      .click(),
-  )
-  await act(() => {
-    container
-      .querySelector('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-  })
-  expect(mutate.mock.calls[0][0].onDemandRepeat).toBe(false)
-  expect(mutate.mock.calls[0][0]).not.toHaveProperty('startDate')
 })
 
 test('an untouched deadline is omitted, clearing sends null and disabling collection omits the cutoff', async () => {

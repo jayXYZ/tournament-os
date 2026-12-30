@@ -472,9 +472,7 @@ function TicketTypeDialog({
               <Field>
                 <FieldLabel>Included events</FieldLabel>
                 <FieldDescription>
-                  Holders of this ticket register for these events free. An
-                  on-demand event that keeps running also includes every event
-                  it opens after it.
+                  Holders of this ticket register for these events free.
                 </FieldDescription>
                 <div className="flex max-h-40 flex-col gap-2 overflow-y-auto rounded-md border p-3">
                   {childEvents.map((child) => (

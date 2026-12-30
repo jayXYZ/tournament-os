@@ -24,7 +24,6 @@ import type {
   PlayerRegistration,
   PlayerTournamentEvent,
 } from "@paper-pairings/core";
-import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -220,40 +219,6 @@ function SandboxJoin(props: ActionProps) {
       offerExpired={offerExpired}
       refundFlag={refundFlag}
     />
-  );
-}
-
-// A repeating on-demand event that filled or started points at the open one.
-export function NextEvent({
-  next,
-  inviteCode,
-  variant,
-}: {
-  next: NonNullable<PlayerTournamentEvent["nextEvent"]>;
-  inviteCode?: string;
-  variant?: "outline";
-}) {
-  const router = useRouter();
-  return (
-    <View style={styles.card}>
-      <Text style={styles.detailValue}>
-        {next.name} is next: {next.registeredCount} of {next.playerCapacity}{" "}
-        registered.
-      </Text>
-      <Button
-        label="Go to next event"
-        variant={variant}
-        onPress={() =>
-          router.push({
-            pathname: "/tournaments/[code]",
-            params: {
-              code: next.publicCode,
-              ...(inviteCode && { invite: inviteCode }),
-            },
-          })
-        }
-      />
-    </View>
   );
 }
 
@@ -479,9 +444,6 @@ function LiveJoin({
           ) : null}
         </View>
 
-        {event.nextEvent && (
-          <NextEvent next={event.nextEvent} inviteCode={inviteCode} />
-        )}
         {!registrationOnly &&
           registration !== undefined &&
           (event.publication.decklists?.canView || decklist) && (

@@ -366,11 +366,7 @@ mode) whatever the event's visibility, except that Invite Only requires a Person
 kills every previously shared copy but never unseats a player it admitted.
 It is purely an entry grant: it never overrides an entry decision (a
 rejected player stays rejected), capacity, or lifecycle gates, and it opens
-nothing before publication. The events of an On-demand run share one link,
-which opens the event registering on the earliest day, or the one where the
-player already has a seat. Rotating or disabling it from any of them covers them all.
-A later event that takes a start time leaves that link and needs its own, which
-ends if the event goes back to on demand.
+nothing before publication.
 _Avoid_: invite code (as a distinct concept — the code is the link's
 URL-embedded, human-readable form)
 
@@ -454,8 +450,7 @@ printed poster uses the configured site for the event and shows the selected ven
 and start in the tournament's IANA time zone. A public or unlisted event's QR code encodes its Public Code; a private
 event's encodes its Invite Link. An event gets
 one only while registration is open: before publication its code opens
-nothing, and once registration closes there is nothing left to join. A poster
-for an On-demand Event that keeps running still works: it opens the next one.
+nothing, and once registration closes there is nothing left to join.
 Revoking one depends on which code it carries: going private revokes a
 public poster, and rotating or disabling the invite revokes a private one.
 
@@ -733,28 +728,6 @@ pays nothing. The day cannot change while cards are on hold. Changing the day,
 or switching to or from on demand, closes checkouts already open, and has to
 wait while a waitlisted player holds a payment offer. A player who reviewed
 the old terms has to review the new ones before Checkout opens.
-
-An On-demand Event can **keep running**, which is the default in the create
-form. When it fills, or an organizer starts it early, the next event opens for
-registration on the same day with the same settings and a numbered name
-(“Friday draft #2”). A full event waiting on check-in has already opened its
-successor. Each event in the run has its own field, board and Public Code. The
-setting carries forward, so turn it off on the event that is open, or cancel
-that event, to end the run. The end of the day also ends it. A settings change
-also applies from the open event onward. An event that keeps running cannot
-use Invite Only or an automatic waitlist. Archiving the organization, or
-ending the convention, stops new events.
-
-Once an event in a run takes no more players, its Public Code opens the next
-one that still does, and its page links there. The earliest day comes first,
-then the oldest event. An event moved to a later day also links to one open
-sooner, though its own code still opens it. An event kept past its day by a
-Player Meeting takes no more players. A player confirmed in
-the original keeps opening the original, and one still playing in a later event
-opens that. A Ticket Type that includes an event
-in the run includes the events after it too, so its holders enter each one
-free. Every event uses the same starting table number. A decklist deadline and
-[visiting staff](docs/event-staff.md) do not carry over. Rewinding round one stops that event repeating but keeps the next one.
 _Avoid_: queue, pickup event, side event
 
 **Card Hold**:

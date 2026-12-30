@@ -47,11 +47,8 @@ import {
   onDemandStart,
   onDemandStartInZone,
   requestOnDemandStart,
-  requireRepeatable,
   scheduleOnDemandDay,
 } from "../model/onDemand";
-import { dropOwnInvite } from "../model/invites";
-import { onDemandSuccessor, openNext } from "../model/onDemandSeries";
 import {
   deleteTournamentOperationalDataBatch,
   eraseRosterEmails,
@@ -151,15 +148,6 @@ const tournamentPageView = v.object({
     cancelledGuestFiling: v.optional(v.string()),
   }),
   badgeGate: v.union(v.null(), v.literal("missing"), v.literal("wrong_day")),
-  // Where a repeating on-demand event sends players once it takes no more.
-  nextEvent: v.optional(
-    v.object({
-      name: v.string(),
-      publicCode: v.string(),
-      registeredCount: v.number(),
-      playerCapacity: v.number(),
-    }),
-  ),
 });
 
 export const getPublicTournament = query({
@@ -167,23 +155,7 @@ export const getPublicTournament = query({
   returns: v.union(v.null(), tournamentPageView),
   handler: async (ctx, args) => {
     const access = await eventPublication(ctx, args);
-    if (!access) return null;
-    const next = await onDemandSuccessor(
-      ctx,
-      access.tournament,
-      args.inviteCode,
-    );
-    return {
-      ...(await tournamentDetails(ctx, access)),
-      ...(next && {
-        nextEvent: {
-          name: next.name,
-          publicCode: next.publicCode,
-          registeredCount: next.confirmedRegistrationCount,
-          playerCapacity: next.playerCapacity,
-        },
-      }),
-    };
+    return access ? tournamentDetails(ctx, access) : null;
   },
 });
 
@@ -379,7 +351,6 @@ export const createTournamentWithPhases = mutation({
       name: args.name,
       startDate: args.startDate,
       onDemand: args.onDemand,
-      onDemandRepeat: args.onDemandRepeat,
       timeZone: args.timeZone,
       venue: args.venue,
       playerCapacity: args.playerCapacity,
@@ -401,7 +372,6 @@ export const updateTournamentSetup = mutation({
     // True makes the event on demand, on startDate's day. False needs a
     // startDate to schedule it again.
     onDemand: v.optional(v.boolean()),
-    onDemandRepeat: v.optional(v.boolean()),
     timeZone: v.optional(v.string()),
     venue: v.optional(venueChoice),
     playerCapacity: v.optional(v.number()),
@@ -466,10 +436,7 @@ export const updateTournamentSetup = mutation({
         onDemand?.opensAt !== tournament.onDemand?.opensAt ||
         onDemand?.closesAt !== tournament.onDemand?.closesAt
       ) {
-        if (onDemand) {
-          requireCompetition(tournament);
-          await dropOwnInvite(ctx, tournament);
-        }
+        if (onDemand) requireCompetition(tournament);
         await requireNoCardHolds(ctx, tournament._id);
         if (tournament.openOffers)
           throw userError(
@@ -482,10 +449,7 @@ export const updateTournamentSetup = mutation({
             { tournamentId: tournament._id },
           );
         patch.onDemand = onDemand;
-        if (!onDemand) {
-          patch.onDemandRepeat = undefined;
-          await requestPromotion(ctx, tournament);
-        }
+        if (!onDemand) await requestPromotion(ctx, tournament);
         if (onDemand && tournament.lifecycle === "registration")
           await scheduleOnDemandDay(ctx, tournament._id, onDemand);
       }
@@ -514,9 +478,6 @@ export const updateTournamentSetup = mutation({
         }
       }
     }
-    if (args.onDemandRepeat !== undefined)
-      patch.onDemandRepeat = args.onDemandRepeat || undefined;
-    requireRepeatable({ ...tournament, ...patch });
     if (args.playerCapacity !== undefined) {
       const playerCapacity = validCapacity(args.playerCapacity);
       if (playerCapacity < tournament.confirmedRegistrationCount) {
@@ -692,15 +653,6 @@ export const startOnDemand = internalMutation({
   returns: v.null(),
   handler: async (ctx, { tournamentId }) => {
     await startOnDemandTransition(ctx, tournamentId);
-    return null;
-  },
-});
-
-export const openNextOnDemand = internalMutation({
-  args: { tournamentId: v.id("tournaments") },
-  returns: v.null(),
-  handler: async (ctx, { tournamentId }) => {
-    await openNext(ctx, tournamentId);
     return null;
   },
 });

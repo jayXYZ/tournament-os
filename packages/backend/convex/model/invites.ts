@@ -1,7 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { mintUniqueCode, normalizeCode } from "./codes";
-import { leftOnDemandRun } from "./onDemand";
 
 // Invite links (see CONTEXT.md "Invite Link"): one shared join code per
 // tournament that grants view and registration access whatever the event's
@@ -21,41 +20,16 @@ export function normalizeInviteCode(value: string): string | null {
   return normalizeCode(value, INVITE_CODE_LENGTH);
 }
 
-// The event an invite row hangs on. A repeating on-demand run shares its first
-// event's link, so one shared link or poster keeps working, and rotating or
-// disabling it from any event in the run covers them all. That link looks only
-// for on-demand events, so one that took a start time has its own.
-export function inviteOwner(
-  tournament: Pick<Doc<"tournaments">, "_id" | "onDemand" | "onDemandSeries">,
-): Id<"tournaments"> {
-  return leftOnDemandRun(tournament)
-    ? tournament._id
-    : (tournament.onDemandSeries ?? tournament._id);
-}
-
-// At most one invite row exists per owner (the management mutations upsert
-// through this index), so unique() is safe.
+// At most one invite row exists per tournament (the management mutations
+// upsert through this index), so unique() is safe.
 export async function inviteForTournament(
   ctx: QueryCtx,
-  tournament: Pick<Doc<"tournaments">, "_id" | "onDemand" | "onDemandSeries">,
+  tournamentId: Id<"tournaments">,
 ) {
   return await ctx.db
     .query("tournamentInvites")
-    .withIndex("by_tournamentId", (q) =>
-      q.eq("tournamentId", inviteOwner(tournament)),
-    )
+    .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
     .unique();
-}
-
-// Ends the link an event had to itself as it goes back to its run's. Nobody
-// could see or disable it from then on, and leaving again would revive it.
-export async function dropOwnInvite(
-  ctx: MutationCtx,
-  tournament: Doc<"tournaments">,
-) {
-  if (!leftOnDemandRun(tournament)) return;
-  const own = await inviteForTournament(ctx, tournament);
-  if (own) await ctx.db.delete(own._id);
 }
 
 // Whether a caller-supplied code is the tournament's live invite code. Setup
@@ -76,7 +50,7 @@ export async function inviteCodeGrantsAccess(
   if (code === null) {
     return false;
   }
-  const invite = await inviteForTournament(ctx, tournament);
+  const invite = await inviteForTournament(ctx, tournament._id);
   return invite !== null && invite.code === code;
 }
 

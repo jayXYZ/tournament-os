@@ -47,17 +47,8 @@ function RouteComponent() {
       <Navigate
         to="/tournaments/$tournamentId"
         params={{ tournamentId: resolution.publicCode }}
-        search={{
-          invite: resolution.inviteCode,
-          join: resolution.provisional && code,
-        }}
-        state={{
-          // The app may be signed in when this browser isn't, so it gets the
-          // scanned code to resolve for itself.
-          joinCode:
-            resolution.inviteCode ??
-            (resolution.provisional ? code : resolution.publicCode),
-        }}
+        search={{ invite: resolution.inviteCode }}
+        state={{ joinCode: resolution.inviteCode ?? resolution.publicCode }}
         replace
       />
     )

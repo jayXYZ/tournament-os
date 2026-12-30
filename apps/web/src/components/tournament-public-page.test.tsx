@@ -13,7 +13,6 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
-import { useCheckoutInvite } from '@/lib/checkout-invite'
 
 // Characterization rows for the public event page's RegistrationPanel
 // (docs/plans/qr-join.md PR 3): one row per branch the panel has, asserting
@@ -218,7 +217,6 @@ type Scenario = {
   feePreview?: 'loaded' | 'loading'
   convention?: Convention | null
   badgeGate?: BadgeGate
-  nextEvent?: Core.PlayerTournamentEvent['nextEvent']
   onDemand?: Doc<'tournaments'>['onDemand']
 }
 
@@ -264,7 +262,6 @@ function setScenario(scenario: Scenario) {
     convention: scenario.convention ?? null,
     badgeGate: scenario.badgeGate ?? null,
     joinAccess: scenario.joinAccess ?? { invited: false, canClaim: false },
-    nextEvent: scenario.nextEvent,
   }
   state.answers.viewer = scenario.viewer ?? 'ready'
   state.answers.registration =
@@ -530,14 +527,6 @@ describe('Open in the app', () => {
     expect(clean(appLink()!.textContent)).toBe('Open in the app')
     await click('Sign in to register')
     expect(state.refreshAuth).toHaveBeenCalledWith({ ensureSignedIn: true })
-  })
-
-  test('the app gets the scanned code when it opened the next event', () => {
-    setScenario({ viewer: 'signedOut' })
-    state.resolveJoinCode.mockReturnValue({ publicCode, provisional: true })
-    show('FIRST2')
-    expect(state.resolveJoinCode).toHaveBeenCalledWith({ code: 'FIRST2' })
-    expect(appLink()?.getAttribute('href')).toBe('paperpairings://join/FIRST2')
   })
 
   test('a live invite opens the same code and still registers on the web', async () => {
@@ -1414,24 +1403,6 @@ describe('RegistrationPanel actions', () => {
     )
   })
 
-  test('a started on-demand event links to the one that is open', () => {
-    render({
-      lifecycle: 'in_progress',
-      nextEvent: {
-        name: 'Friday draft #2',
-        publicCode: 'NEXT22',
-        registeredCount: 1,
-        playerCapacity: 8,
-      },
-    })
-    expect(panel()).toEqual(
-      expect.arrayContaining([
-        'note: Friday draft #2 is next: 1 of 8 registered.',
-        'link(/tournaments/NEXT22): Go to next event',
-      ]),
-    )
-  })
-
   test('a private page and a supplied code do not establish an invitation', () => {
     render({ visibility: 'private' })
     expect(panel()).toEqual([
@@ -1606,24 +1577,6 @@ describe('RegistrationPanel actions', () => {
     })
     expect(assign).toHaveBeenCalledWith('https://checkout.stripe.test/session')
     expect(state.registerSelf).not.toHaveBeenCalled()
-    // Stripe returns to the public URL, where the tab still has the invite.
-    const seen: Array<string | undefined> = []
-    function Returned() {
-      seen.push(
-        useCheckoutInvite(publicCode, 'player'),
-        useCheckoutInvite('OTHER2', 'player'),
-        useCheckoutInvite(publicCode, 'someone else'),
-        useCheckoutInvite(publicCode, undefined),
-      )
-      return null
-    }
-    act(() => root.render(<Returned />))
-    expect(seen.slice(-4)).toEqual([
-      inviteCode,
-      undefined,
-      undefined,
-      undefined,
-    ])
   })
 
   test('a Checkout that finds an enrolled seat says there is nothing to pay', async () => {

@@ -59,7 +59,6 @@ export function CreateTournamentDialog({
       : '',
     onDemand: false,
     day: convention ? venueDay(convention.startDate, convention.timeZone) : '',
-    onDemandRepeat: true,
   }
   const { selectedOrganizationId } = useOrganization()
   const createTournament = useMutation(
@@ -165,10 +164,7 @@ export function CreateTournamentDialog({
       } else {
         const shared = {
           ...details,
-          ...(onDemand && {
-            onDemand,
-            onDemandRepeat: basics.onDemandRepeat,
-          }),
+          ...(onDemand && { onDemand }),
           format,
           decklistRequired,
           enforceDecklistLegality: decklistRequired ? enforce : true,

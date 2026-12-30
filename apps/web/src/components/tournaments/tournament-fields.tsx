@@ -34,8 +34,6 @@ export type TournamentBasicsValue = VenueValue & {
   onDemand: boolean
   // On demand only: the date players register and play, YYYY-MM-DD.
   day: string
-  // On demand only: open another event each time one fills or starts.
-  onDemandRepeat: boolean
 }
 
 export function TournamentBasicsFields({
@@ -199,33 +197,6 @@ export function TournamentBasicsFields({
               automatically. A player meeting or unfinished check-in holds the
               start for you. An event that hasn’t filled by the end of the day
               is cancelled.
-            </FieldDescription>
-          </FieldContent>
-        </Field>
-      )}
-      {onDemand && (
-        <Field
-          orientation="horizontal"
-          data-disabled={disabled || undefined}
-          className="col-span-full"
-        >
-          <Checkbox
-            id={`${idPrefix}-on-demand-repeat`}
-            checked={value.onDemandRepeat}
-            onCheckedChange={(checked) =>
-              onChange({ ...value, onDemandRepeat: checked === true })
-            }
-            disabled={disabled}
-          />
-          <FieldContent>
-            <FieldLabel htmlFor={`${idPrefix}-on-demand-repeat`}>
-              Keep running
-            </FieldLabel>
-            <FieldDescription>
-              When this event fills or starts, open another with the same
-              settings, so the next player is first in the next one. Every one
-              uses the same starting table number. It stops at the end of the
-              day, or when you turn this off or cancel the event that is open.
             </FieldDescription>
           </FieldContent>
         </Field>
