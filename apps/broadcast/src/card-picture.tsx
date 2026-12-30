@@ -73,7 +73,10 @@ export function CardPicture({
               display: "-webkit-box",
               overflow: "hidden",
               WebkitBoxOrient: "vertical",
-              WebkitLineClamp: Math.floor(nameHeight / (nameFont * LINE)),
+              WebkitLineClamp: Math.max(
+                1,
+                Math.floor(nameHeight / (nameFont * LINE)),
+              ),
             }}
           >
             {name}

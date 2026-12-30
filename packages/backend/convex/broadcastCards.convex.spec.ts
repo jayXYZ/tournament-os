@@ -96,9 +96,15 @@ async function stream(options: SeedOptions = {}) {
       name: string,
       printingId: string | null = null,
       face: "front" | "back" = "front",
+      replaces: string | null = null,
     ) =>
-      owner.mutation(cards.set, { ...card, card: { name, printingId, face } }),
-    clear: () => owner.mutation(cards.set, { ...card, card: null }),
+      owner.mutation(cards.set, {
+        ...card,
+        card: { name, printingId, face },
+        replaces,
+      }),
+    clear: (replaces: string) =>
+      owner.mutation(cards.set, { ...card, card: null, replaces }),
     printings: (name: string) =>
       owner.action(cards.printings, { broadcastId, name }),
     submit: (
@@ -313,7 +319,7 @@ test("the desk shows, turns over and clears a card", async () => {
   // Fire // Ice is one picture, whatever is asked for.
   await show("Fire // Ice", null, "back");
   expect((await cardOnAir())!.image).toBe(url("f1e", "front", "png", "png"));
-  await clear();
+  await clear("f1e");
   expect(await cardOnAir()).toBeNull();
 });
 
@@ -330,6 +336,20 @@ test("a card needs a known name and printing, and leaves with the event", async 
   });
   expect(await cardOnAir()).toBeNull();
   await expect(show("Island")).rejects.toThrow("moved");
+});
+
+test("a late press never undoes another producer's card", async () => {
+  const { cardOnAir, clear, show } = await stream();
+  const delver = CATALOG[0][0];
+  await show(delver);
+  await show("Island");
+  const changed = "The card changed";
+  await expect(show(delver, "de1", "back", "de1")).rejects.toThrow(changed);
+  await expect(clear("de1")).rejects.toThrow(changed);
+  expect((await cardOnAir())!.name).toBe("Island");
+  await clear("151");
+  await expect(show(delver, "de1", "back", "de1")).rejects.toThrow(changed);
+  expect(await cardOnAir()).toBeNull();
 });
 
 test("two spellings of one card are one card", async () => {
@@ -441,6 +461,7 @@ test("deleting the event takes its card off the overlay", async () => {
     outputId: (await onDesk())[0].outputId,
     tournamentId,
     card: { name: "Island", printingId: null, face: "front" },
+    replaces: null,
   });
   expect(await cardOnAir()).not.toBeNull();
   await owner.mutation(lifecycle.deleteTournament, { tournamentId });

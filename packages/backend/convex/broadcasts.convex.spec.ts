@@ -671,6 +671,7 @@ test("every member role runs a broadcast and nobody else can", async () => {
         ...event,
         outputId: card.outputId,
         card: null,
+        replaces: null,
       }),
     () => client.query(tracker.state, { trackerId }),
     () => client.mutation(tracker.reportConnected, { trackerId }),

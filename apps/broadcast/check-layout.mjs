@@ -4,6 +4,7 @@
 // that refreshes with no internet still shows its last picture.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
+import { createServer } from "node:http";
 import { chromium } from "@playwright/test";
 import { PNG } from "pngjs";
 import { preview } from "vite";
@@ -268,7 +269,78 @@ const server = await preview({
 });
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
 const browser = await chromium.launch();
+// Saved once, so a refresh fails if the page loses its saved copy.
+const saved = (kind, data) => ({
+  cookies: [],
+  origins: [
+    {
+      origin,
+      localStorage: [
+        {
+          name: `output:1:${kind}:TEST`,
+          value: JSON.stringify({ at: Date.now(), data }),
+        },
+      ],
+    },
+  ],
+});
+
+// Pictures come back from the browser's own cache, which Playwright turns off
+// for a page with routes. So a local server stands in for Scryfall here.
+async function checkPicturesOffline() {
+  const files = createServer((_, response) => {
+    response.writeHead(200, {
+      "Cache-Control": "public, max-age=31536000",
+      "Content-Type": "image/png",
+    });
+    response.end(pictureFile);
+  });
+  await new Promise((resolve) => files.listen(0, "127.0.0.1", resolve));
+  const host = `http://127.0.0.1:${files.address().port}`;
+  try {
+    for (const name of ["deck-80", "card"]) {
+      const { kind } = cases[name];
+      const data = JSON.parse(
+        JSON.stringify(cases[name].data).replaceAll(
+          "https://cards.scryfall.io",
+          host,
+        ),
+      );
+      const context = await browser.newContext({
+        storageState: saved(kind, data),
+      });
+      await context.routeWebSocket(/.*/, () => {});
+      const page = await context.newPage();
+      const drawn = async () => {
+        await page.locator("[data-card]").first().waitFor({ timeout: 13_000 });
+        return await page.evaluate(
+          () =>
+            [...document.querySelectorAll("[data-card] img")].filter(
+              (image) => image.naturalWidth,
+            ).length,
+        );
+      };
+      await page.goto(`${origin}/o/${kind}/TEST`);
+      const online = await drawn();
+      assert.equal(
+        online,
+        kind === "card" ? 1 : data.deck.main.length + data.deck.side.length + 1,
+      );
+      await page.evaluate(() => navigator.serviceWorker.ready);
+      await context.setOffline(true);
+      await page.reload();
+      assert.equal(await drawn(), online, `${name}: pictures lost offline`);
+      await context.close();
+      console.log(`${name} offline: ok`);
+    }
+  } finally {
+    files.closeAllConnections();
+    files.close();
+  }
+}
+
 try {
+  await checkPicturesOffline();
   for (const [name, { data, kind }] of Object.entries(cases)) {
     const isMatch = kind === "match";
     const isClock = kind === "timer";
@@ -278,21 +350,7 @@ try {
         : kind === "card"
           ? { width: 757, height: 1052 }
           : { width: 1920, height: 1080 },
-      // Saved once, so a refresh fails if the page loses its saved copy.
-      storageState: {
-        cookies: [],
-        origins: [
-          {
-            origin,
-            localStorage: [
-              {
-                name: `output:1:${kind}:TEST`,
-                value: JSON.stringify({ at: Date.now(), data }),
-              },
-            ],
-          },
-        ],
-      },
+      storageState: saved(kind, data),
     });
     // No backend answers, whatever is running on this computer.
     await context.routeWebSocket(/.*/, () => {});

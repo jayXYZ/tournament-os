@@ -455,6 +455,13 @@ test("getting missing pictures again never delays the catalog", async () => {
   expect(await refresh()).toBe(version);
   expect((await latest())!.delayed).toBeUndefined();
   expect(await published()).toBe(true);
+  // Not even when asking about the pictures fails.
+  await rawSeed(t, "makes the lookup throw", (ctx) =>
+    ctx.db.insert("cardImageReleases", { updatedAt, complete: true }),
+  );
+  fetchMock.mockResolvedValueOnce(metadata());
+  expect(await refresh()).toBe(version);
+  expect((await latest())!.delayed).toBeUndefined();
 });
 
 test("parts of an older export never mix with a newer one", async () => {

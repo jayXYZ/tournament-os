@@ -68,9 +68,9 @@ export const refresh = internalAction({
             contentHash: previous.contentHash,
             delayed: false,
           });
+        picturesFor = previous.version;
         if (await ctx.runQuery(internal.cardImages.published, { updatedAt }))
           return previous.version;
-        picturesFor = previous.version;
       }
       const response = await get(source);
       if (!response.body) throw new Error("Missing Scryfall archive");

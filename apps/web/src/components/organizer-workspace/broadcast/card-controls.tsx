@@ -77,13 +77,15 @@ export function CardControls({
       printingId: string | null
       face: Card['face']
     } | null,
+    // The card this press was about. A new card goes up whatever is there.
+    replaces: string | null,
   ) =>
     void run(async () => {
-      await setCard({ outputId, tournamentId, card: next })
+      await setCard({ outputId, tournamentId, card: next, replaces })
       setSearch('')
     }, 'Could not change the card.')
   const choose = (name: string) =>
-    show({ name, printingId: null, face: 'front' })
+    show({ name, printingId: null, face: 'front' }, null)
   const id = `card-${outputId}`
 
   return (
@@ -116,11 +118,14 @@ export function CardControls({
                 variant="outline"
                 disabled={busy}
                 onClick={() =>
-                  show({
-                    name: card.name,
-                    printingId: card.printingId,
-                    face: card.face === 'front' ? 'back' : 'front',
-                  })
+                  show(
+                    {
+                      name: card.name,
+                      printingId: card.printingId,
+                      face: card.face === 'front' ? 'back' : 'front',
+                    },
+                    card.printingId,
+                  )
                 }
               >
                 {card.face === 'front' ? 'Show the back' : 'Show the front'}
@@ -133,7 +138,10 @@ export function CardControls({
               card={card}
               offline={offline}
               onChoose={(printingId) =>
-                show({ name: card.name, printingId, face: card.face })
+                show(
+                  { name: card.name, printingId, face: card.face },
+                  card.printingId,
+                )
               }
             />
             <Button
@@ -141,7 +149,7 @@ export function CardControls({
               size="lg"
               variant="ghost"
               disabled={busy}
-              onClick={() => show(null)}
+              onClick={() => show(null, card.printingId)}
             >
               Clear card
             </Button>

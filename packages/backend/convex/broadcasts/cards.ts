@@ -49,6 +49,7 @@ export const set = mutation({
         face: cardFaceValidator,
       }),
     ),
+    replaces: v.union(v.string(), v.null()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {

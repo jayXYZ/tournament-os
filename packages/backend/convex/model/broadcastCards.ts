@@ -244,6 +244,10 @@ export async function setCard(
     // The event the producer was on, so a late press never reaches the next.
     tournamentId: Id<"tournaments">;
     card: { name: string; printingId: string | null; face: CardFace } | null;
+    // The printing on the overlay that this turns over, changes or clears, so
+    // a late press never undoes another producer's choice. Null to put up a
+    // card whatever is there.
+    replaces: string | null;
   },
 ) {
   const output = await requireOutput(ctx, args.outputId);
@@ -251,10 +255,12 @@ export async function setCard(
   if (broadcast?.tournamentId !== args.tournamentId) throw userError(MOVED);
   if (output.content.kind !== "card")
     throw new Error("This output does not show a card");
+  const current = output.content.card;
+  if (args.replaces && current?.printingId !== args.replaces)
+    throw userError("The card changed. Check it and try again.");
   let card: Extract<Content, { kind: "card" }>["card"] = null;
   if (args.card) {
     const { face, name, printingId } = args.card;
-    const current = output.content.card;
     // What is on the overlay stays good after a refresh stops listing it.
     if (current?.name === name && current.printingId === printingId)
       card = { ...current, face: current.twoSided ? face : "front" };

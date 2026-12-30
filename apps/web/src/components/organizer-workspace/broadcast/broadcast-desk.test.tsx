@@ -430,10 +430,24 @@ test('the desk shows a card at once and asks for printings only on request', asy
   expect(printing().getAttribute('aria-expanded')).toBe('false')
   await click('Clear card')
   expect(db.calls).toEqual([
-    ['set', { ...target, card: { name, printingId: null, face: 'front' } }],
-    ['set', { ...target, card: { name, printingId: 'old', face: 'back' } }],
+    [
+      'set',
+      {
+        ...target,
+        card: { name, printingId: null, face: 'front' },
+        replaces: null,
+      },
+    ],
+    [
+      'set',
+      {
+        ...target,
+        card: { name, printingId: 'old', face: 'back' },
+        replaces: 'old',
+      },
+    ],
     ['printings', { broadcastId: 'cast', name }],
-    ['set', { ...target, card: null }],
+    ['set', { ...target, card: null, replaces: 'old' }],
   ])
 })
 

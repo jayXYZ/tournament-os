@@ -88,7 +88,8 @@ also names any card that has no picture and shows its name instead.
 **Card** shows one card. Under **Find a card**, type part of a name and choose
 it. It goes on the overlay at once, so switch to its scene in OBS after that.
 **Show the back** turns over a double-faced card. **Other printings** lists the
-newest 175. **Clear card** empties the overlay, and so does moving the broadcast
+newest 175. If someone else changed the card first, the desk says so and leaves
+theirs up. **Clear card** empties the overlay, and so does moving the broadcast
 to another event.
 
 A new card or deck appears when all its pictures have loaded, or after ten
