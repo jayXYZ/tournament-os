@@ -1351,7 +1351,7 @@ describe('RegistrationPanel actions', () => {
       order: order('authorized', 'registration', 'hold_released'),
     })
     expect(panel()).toContain(
-      'note: Your card is on hold until play starts. Cancelling releases it, and you won’t be charged.',
+      'note: Your card is on hold until play starts. Cancelling releases it, or refunds you in full if you were just charged.',
     )
   })
 

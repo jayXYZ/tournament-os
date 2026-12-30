@@ -87,7 +87,7 @@ export function cancelOutcomeNote(
 ) {
   switch (outcome) {
     case 'hold_released':
-      return 'Your card is on hold until play starts. Cancelling releases it, and you won’t be charged.'
+      return 'Your card is on hold until play starts. Cancelling releases it, or refunds you in full if you were just charged.'
     case 'full_refund':
       return 'Cancelling refunds your payment in full.'
     case 'entry_only_refund':

@@ -82,7 +82,7 @@ function cancellationDescription(
   if (!review) return 'Checking payments and refunds…'
   const { refundCount } = review
   const released = review.cardHeld
-    ? ' The hold on their card will be released, so they won’t be charged.'
+    ? ' The hold on their card will be released, or they’ll be refunded in full if they were just charged.'
     : ''
   if (refundCount > 0) {
     const payments =

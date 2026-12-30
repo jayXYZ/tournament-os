@@ -1439,7 +1439,7 @@ function ManagePlayerMenu({
               ? `${rejectDescription.remove} A full refund will be requested for their payment.`
               : row.rejectEffect === 'remove' &&
                   row.paymentStatus === 'authorized'
-                ? `${rejectDescription.remove} The hold on their card will be released, so they won’t be charged.`
+                ? `${rejectDescription.remove} The hold on their card will be released, or they’ll be refunded in full if they were just charged.`
                 : rejectDescription[row.rejectEffect]
           }
           actionLabel="Reject registration"
