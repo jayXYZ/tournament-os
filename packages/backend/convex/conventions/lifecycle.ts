@@ -226,6 +226,17 @@ export const updateConventionSetup = mutation({
         patch,
         await venuePatch(ctx, convention.organizationId, args, convention),
       );
+    if (
+      patch.timeZone !== undefined &&
+      patch.timeZone !== convention.timeZone &&
+      (await ctx.db
+        .query("tournaments")
+        .withIndex("by_conventionId_and_startDate", (q) =>
+          q.eq("conventionId", convention._id),
+        )
+        .first())
+    )
+      throw userError("A convention's time zone is fixed while it has events.");
     if (args.name !== undefined) {
       patch.name = cleanListingName(args.name, "Convention name");
     }

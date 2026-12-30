@@ -185,11 +185,7 @@ type Order = {
   status: string
   purpose: 'registration' | 'post_approval'
   cancelOutcome:
-    | 'hold_released'
-    | 'full_refund'
-    | 'entry_only_refund'
-    | 'no_refund'
-    | null
+    'hold_released' | 'full_refund' | 'entry_only_refund' | 'no_refund' | null
 }
 type Convention = {
   name: string

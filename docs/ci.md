@@ -33,9 +33,9 @@ The `main` ruleset, under **Settings → Rules**, applies to everyone, including
 the owner:
 
 - Changes arrive by pull request. No approval is required.
-- The required checks must pass on a branch that is up to date with `main`.
-  When another pull request merges first, update the branch and let CI run
-  again. Two branches can each pass alone and still break when combined.
+- The `ci` check must pass. It fails if any other job in the workflow does.
+- A branch doesn't have to be up to date with `main`. Two branches can each pass
+  alone and still break when combined, so check the run on `main` after a merge.
 - `main` can't be force-pushed or deleted.
 
 To merge past a broken check in an emergency, edit the ruleset, then restore it.

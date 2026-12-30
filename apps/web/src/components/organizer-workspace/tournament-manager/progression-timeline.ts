@@ -64,10 +64,7 @@ export function phaseOpening(
 }
 
 export type ActiveRoundStep =
-  | 'pairingsReady'
-  | 'timerReady'
-  | 'playing'
-  | 'readyToComplete'
+  'pairingsReady' | 'timerReady' | 'playing' | 'readyToComplete'
 
 export type ActiveRoundProgress = {
   roundId: Id<'tournamentRounds'>

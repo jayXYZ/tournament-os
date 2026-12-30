@@ -1,3 +1,4 @@
+import { powerPairsFinalRound } from "@paper-pairings/shared/tournament-creation-utils";
 import { playerSeatHistory } from "./tournaments";
 import { planTables } from "./fixedTables";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -330,7 +331,7 @@ export async function createRoundWithPairings(
     seed: args.tournament.seed,
     roundNumber: args.roundNumber,
     finalRound,
-    powerPairFinalRound: args.phase.powerPairFinalRound ?? true,
+    powerPairFinalRound: powerPairsFinalRound(args.tournament, args.phase),
   };
   const pairings = drafted
     ? buildPodPairings(ranked, await draftSeats(ctx, drafted._id), {

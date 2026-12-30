@@ -29,6 +29,7 @@
     "./venue": "./src/venue.ts",
     "./timer-utils": "./src/timer-utils.ts",
     "./tournament-creation-utils": "./src/tournament-creation-utils.ts",
+    "./tournament-structures": "./src/tournament-structures.ts",
     "./organization-profile-image": "./src/organization-profile-image.ts"
   },
   "devDependencies": {

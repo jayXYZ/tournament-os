@@ -12,21 +12,19 @@ import {
 } from '@/components/conventions/convention-display'
 import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
-const { mutate, error, pages } = vi.hoisted(() => ({
+const { mutate, error, pages, counted } = vi.hoisted(() => ({
   mutate: vi.fn(),
   pages: vi.fn(),
+  counted: vi.fn(),
   error: vi.fn(),
 }))
 vi.mock('convex/react', () => ({
   useMutation: () => mutate,
-  useQuery: () => undefined,
+  useQuery: () => counted(),
   usePaginatedQuery: pages,
 }))
 vi.mock('../convention-manager-context', () => ({
   useManagedConvention: () => ({ conventionId: 'con', publicCode: 'ABC123' }),
-}))
-vi.mock('@/components/organizer-workspace/create-tournament-dialog', () => ({
-  CreateTournamentDialog: () => null,
 }))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
@@ -185,5 +183,62 @@ test('the child row shows its venue and the confirmation names only the event', 
   act(() => detach.click())
   expect(document.querySelector('[role="alertdialog"] h2')?.textContent).toBe(
     'Detach Modern Cup?',
+  )
+})
+
+test('a convention with events keeps its time zone', async () => {
+  counted.mockReturnValue({ count: 0, hasMore: false })
+  const render = () =>
+    act(() => root.render(<ConventionSettingsCard convention={convention} />))
+  const changeZone = () =>
+    container.querySelector<HTMLButtonElement>(
+      '[aria-label="Change time zone"]',
+    )
+  render()
+  act(() => changeZone()!.click())
+  const zone = container.querySelector<HTMLSelectElement>(
+    '#convention-settings-zone',
+  )!
+  act(() => {
+    zone.value = 'Asia/Tokyo'
+    zone.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  const venue = container.querySelector<HTMLSelectElement>(
+    '#convention-settings-venue',
+  )!
+  act(() => {
+    venue.value = 'new'
+    venue.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  change('convention-settings-name', 'Renamed')
+  // A colleague adds the first event before this form saves.
+  counted.mockReturnValue({ count: 1, hasMore: false })
+  render()
+  expect(changeZone()).toBeNull()
+  expect(venue.value).toBe('')
+  expect(container.querySelector('[role=status]')?.textContent).toContain(
+    'venue and time zone changes were removed',
+  )
+  expect(container.textContent).toContain(
+    'Times are in America/New_York, which is fixed while the convention has events.',
+  )
+  await submit()
+  expect(mutate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      name: 'Renamed',
+      venue: null,
+      timeZone: 'America/New_York',
+      startDate: convention.startDate,
+    }),
+  )
+  // The saved form lets go of the notice, and the zone never comes back.
+  expect(container.querySelector('[role=status]')).toBeNull()
+  counted.mockReturnValue({ count: 0, hasMore: false })
+  render()
+  expect(changeZone()).not.toBeNull()
+  expect(container.textContent).toContain('Times are in America/New_York.')
+  await submit()
+  expect(mutate).toHaveBeenLastCalledWith(
+    expect.objectContaining({ venue: null, timeZone: 'America/New_York' }),
   )
 })

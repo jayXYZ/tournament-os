@@ -64,8 +64,7 @@ export function parseMoneyRowOwner(row: OwnerColumns): MoneyRowOwner {
 export function parseMoneyRowEntry(
   row: OwnerColumns & {
     registrationId:
-      | Id<"tournamentRegistrations">
-      | Id<"conventionRegistrations">;
+      Id<"tournamentRegistrations"> | Id<"conventionRegistrations">;
   },
 ): MoneyRowEntry {
   const owner = parseMoneyRowOwner(row);

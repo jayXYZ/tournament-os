@@ -1,9 +1,9 @@
 'use client'
 
-import * as React from 'react'
 import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui'
 
 import { CheckIcon, ChevronRightIcon } from 'lucide-react'
+import type * as React from 'react'
 import { useSafeAreaPadding } from '@/components/shared/safe-area'
 import { cn } from '@/lib/utils'
 

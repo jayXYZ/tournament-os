@@ -70,8 +70,7 @@ export async function logAuditEvent(
     tournamentId: Id<"tournaments">;
     event: TournamentAuditEvent;
   } & (
-    | AuditActorArgs
-    | { actor: Doc<"users">; actorRole: "judge" | "scorekeeper" }
+    AuditActorArgs | { actor: Doc<"users">; actorRole: "judge" | "scorekeeper" }
   ),
 ) {
   const actor = "actor" in args ? args.actor : null;
@@ -268,8 +267,7 @@ export async function logEventPayoutAudit(
       conventionId?: Id<"conventions">;
     };
     event:
-      | { type: "payout_sent"; netCents: number }
-      | { type: "payout_failed" };
+      { type: "payout_sent"; netCents: number } | { type: "payout_failed" };
   },
 ) {
   const owner = parseMoneyRowOwner(args.owner);

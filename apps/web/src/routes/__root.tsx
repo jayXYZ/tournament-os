@@ -9,12 +9,12 @@ import { ClerkProvider, useAuth } from '@clerk/tanstack-react-start'
 import { shadcn } from '@clerk/themes'
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
 import { createServerFn } from '@tanstack/react-start'
-import * as React from 'react'
 import { auth } from '@clerk/tanstack-react-start/server'
 import {
   ConvexClerkAuthProvider,
   convexTokenOptions,
 } from '@paper-pairings/core'
+import type * as React from 'react'
 import type { ConvexQueryClient } from '@convex-dev/react-query'
 import type { ConvexReactClient } from 'convex/react'
 import type { QueryClient } from '@tanstack/react-query'

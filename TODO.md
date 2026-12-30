@@ -695,8 +695,9 @@ Staff make participation decisions separately from score corrections (§5).
         pilot build and record the [scorekeeper review](docs/rehearsals.md#swiss-pairing-review).
         The [local checks and larger-field benchmarks](docs/delivery-status.md#swiss-rematch-avoidance-2026-12-17)
         passed on the dev branch (#96).
-- [ ] Decide whether to expose final-round power pairing as a pre-start
-      option and how to explain structure-relative bye scores to players.
+- [ ] Expose final-round [Power Pairing](CONTEXT.md) as a pre-start option
+      on each Swiss phase except in draft events. It stays on by default.
+- [ ] Decide how to explain structure-relative bye scores to players.
       Preserve the current [engine rules](CONTEXT.md) pending that decision.
 - [x] Result corrections are active-round-only by design (decided 2026-08-12):
       organizers override results in the open round, and rewinding the latest

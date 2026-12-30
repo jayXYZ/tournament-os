@@ -20,6 +20,7 @@ import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { TournamentBasicsValue } from '@/components/tournaments'
 import { SectionHeader } from '@/components/shared/section-header'
 import { TournamentBasicsFields } from '@/components/tournaments'
+import { conventionZoneLock } from '@/components/tournaments/venue-fields'
 import { Button } from '@/components/ui/button'
 import {
   Field,
@@ -110,13 +111,21 @@ function SettingsForm({
         playerCapacity: next.playerCapacity,
       }),
       ...((next.timeZone !== saved.timeZone ||
-        next.startDateTime !== saved.startDateTime) && {
+        (!startIsFact && next.startDateTime !== saved.startDateTime)) && {
         timeZone: next.timeZone,
         startDateTime: next.startDateTime,
       }),
       ...(next.onDemand !== saved.onDemand && { onDemand: next.onDemand }),
       ...(next.day !== saved.day && { day: next.day }),
     })
+  }
+  // Someone may attach the event to a convention while this form holds a new
+  // zone. The venue came with that zone, so both go back for good. The notice
+  // stays until the organizer saves.
+  const [dropped, setDropped] = useState(false)
+  if (tournament.conventionId && basics.timeZone !== tournament.timeZone) {
+    editBasics({ ...basics, venue: saved.venue, timeZone: saved.timeZone })
+    setDropped(true)
   }
   const [formatChange, setFormat] = useState<CompetitiveFormat>()
   const format = formatChange ?? tournament.format
@@ -211,6 +220,7 @@ function SettingsForm({
         registrationFields: editable ? change : undefined,
       })
       setDraft({})
+      setDropped(false)
       setChange(undefined)
       setRegistrationRequiresApproval(undefined)
       setInviteOnly(undefined)
@@ -270,6 +280,8 @@ function SettingsForm({
                 (!!waiting || !locked)
               }
               current={tournament.venue}
+              defaultTimeZone={tournament.timeZone}
+              zoneLock={tournament.conventionId && conventionZoneLock}
               disabled={disabled}
               startDisabled={startIsFact}
               idPrefix="settings"
@@ -285,6 +297,13 @@ function SettingsForm({
               value={basics}
               onChange={editBasics}
             />
+            {dropped && (
+              <FieldDescription role="status">
+                This event joined a convention, so your venue and time zone
+                changes were removed. Check that the start and any deadlines are
+                right in {tournament.timeZone}.
+              </FieldDescription>
+            )}
             {!registrationOnly && (
               <>
                 {basics.timeZone !== tournament.timeZone &&

@@ -3,9 +3,14 @@
 Use this format for a free standalone sign-up list. An Owner, Admin or Staff
 member of the active organization can run it on the web.
 
-1. Choose **Create new tournament** and select **Registration only**. Enter the
-   name, local start, time zone and capacity (2–2,048). The start is for the
-   schedule. Registration stays open until staff close or cancel it.
+The web form for creating these events was removed in December 2026 until
+organizers ask for it. Existing events still work and can be copied. To
+create one, call `tournaments.lifecycle.createRegistrationEvent`.
+
+1. Create the event through the API with a name, start, time zone and
+   capacity (2–2,048), or use **Copy event** to repeat one on a new date and
+   change the rest in **Settings**. The start is for the schedule.
+   Registration stays open until staff close or cancel it.
 2. In **Settings**, choose visibility, approval, invitation, waitlist and
    registration field rules. Review the public details, then **Publish**.
    Use the event page, invite link or join QR. Private events need an

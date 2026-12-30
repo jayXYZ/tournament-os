@@ -122,6 +122,11 @@ test('publication waits for qualifier fields to save', async () => {
 test('editing the venue zone keeps the wall time and saves the corresponding instant', async () => {
   act(() => root.render(<TournamentSettingsCard tournament={tournament} />))
   const start = container.querySelector<HTMLInputElement>('#settings-start')!
+  act(() =>
+    container
+      .querySelector<HTMLButtonElement>('[aria-label="Change time zone"]')!
+      .click(),
+  )
   const zone = container.querySelector<HTMLSelectElement>('#settings-zone')!
   expect(start.value).toBe('2027-01-01T19:00')
   act(() => {
@@ -140,6 +145,102 @@ test('editing the venue zone keeps the wall time and saves the corresponding ins
   })
 })
 
+test('joining a convention drops an unsaved zone and keeps the other edits', async () => {
+  const changeZone = () =>
+    container.querySelector<HTMLButtonElement>(
+      '[aria-label="Change time zone"]',
+    )
+  act(() => root.render(<TournamentSettingsCard tournament={tournament} />))
+  act(() => changeZone()!.click())
+  const zone = container.querySelector<HTMLSelectElement>('#settings-zone')!
+  act(() => {
+    zone.value = 'Asia/Tokyo'
+    zone.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  act(() =>
+    container
+      .querySelector<HTMLButtonElement>('#settings-registration-approval')!
+      .click(),
+  )
+  const conventionId = 'con' as Doc<'conventions'>['_id']
+  act(() =>
+    root.render(
+      <TournamentSettingsCard tournament={{ ...tournament, conventionId }} />,
+    ),
+  )
+  expect(changeZone()).toBeNull()
+  expect(container.textContent).toContain(
+    `Times are in ${tournament.timeZone}, the convention’s time zone.`,
+  )
+  const notice = 'venue and time zone changes were removed'
+  expect(container.textContent).toContain(notice)
+  // Another edit keeps the notice, and detaching never restores the zone.
+  const name = container.querySelector<HTMLInputElement>('#settings-name')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(name, 'Renamed')
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(container.textContent).toContain(notice)
+  act(() => root.render(<TournamentSettingsCard tournament={tournament} />))
+  expect(changeZone()).not.toBeNull()
+  expect(container.textContent).toContain(
+    `Times are in ${tournament.timeZone}.`,
+  )
+  await act(() => {
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  // The schedule is untouched again, so the save leaves it out.
+  expect(mutate.mock.calls[0][0]).toMatchObject({
+    name: 'Renamed',
+    registrationRequiresApproval: true,
+  })
+  expect(mutate.mock.calls[0][0]).not.toHaveProperty('timeZone')
+  expect(mutate.mock.calls[0][0]).not.toHaveProperty('startDate')
+  expect(container.textContent).not.toContain(notice)
+})
+
+test('joining a convention leaves no hidden edit on a seated on-demand draft', async () => {
+  const seated = { ...tournament, onDemand, draftStarted: true as const }
+  act(() => root.render(<TournamentSettingsCard tournament={seated} />))
+  const start = container.querySelector<HTMLInputElement>('#settings-start')!
+  expect(start.disabled).toBe(true)
+  act(() =>
+    container
+      .querySelector<HTMLButtonElement>('[aria-label="Change time zone"]')!
+      .click(),
+  )
+  const zone = container.querySelector<HTMLSelectElement>('#settings-zone')!
+  // Only the start is fixed, so the zone isn't dimmed with it.
+  expect(zone.closest('[data-disabled]')).toBeNull()
+  act(() => {
+    zone.value = 'Asia/Tokyo'
+    zone.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  const conventionId = 'con' as Doc<'conventions'>['_id']
+  act(() =>
+    root.render(
+      <TournamentSettingsCard tournament={{ ...seated, conventionId }} />,
+    ),
+  )
+  expect(container.textContent).toContain(
+    'venue and time zone changes were removed',
+  )
+  await act(() => {
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  const args = mutate.mock.calls[0][0]
+  expect(args).not.toHaveProperty('venue')
+  expect(args).not.toHaveProperty('timeZone')
+  expect(args).not.toHaveProperty('startDate')
+})
+
 test('an unrelated save preserves a live venue correction by another organizer', async () => {
   const render = (timeZone: string, startDate: number) =>
     act(() =>
@@ -151,7 +252,6 @@ test('an unrelated save preserves a live venue correction by another organizer',
     )
   render('America/New_York', Date.UTC(2027, 0, 2, 15))
   const start = container.querySelector<HTMLInputElement>('#settings-start')!
-  const zone = container.querySelector<HTMLSelectElement>('#settings-zone')!
   expect(start.value).toBe('2027-01-02T10:00')
   act(() =>
     container
@@ -159,7 +259,7 @@ test('an unrelated save preserves a live venue correction by another organizer',
       .click(),
   )
   render('America/Los_Angeles', Date.UTC(2027, 0, 2, 18))
-  expect(zone.value).toBe('America/Los_Angeles')
+  expect(container.textContent).toContain('Times are in America/Los_Angeles.')
   expect(start.value).toBe('2027-01-02T10:00')
   render('America/Los_Angeles', Date.UTC(2027, 0, 2, 18, 30))
   expect(start.value).toBe('2027-01-02T10:30')
@@ -439,9 +539,10 @@ test('choosing a saved venue locks the zone and saves its local start', async ()
     venue.value = 'hall'
     venue.dispatchEvent(new Event('change', { bubbles: true }))
   })
-  expect(
-    container.querySelector<HTMLSelectElement>('#settings-zone')!.disabled,
-  ).toBe(true)
+  expect(container.textContent).toContain(
+    'Times are in America/Los_Angeles, the venue’s time zone.',
+  )
+  expect(container.querySelector('[aria-label="Change time zone"]')).toBeNull()
   expect(container.textContent).toContain('Games Hall, 1 Pine, Oakland, CA, US')
   await act(() => {
     container
@@ -489,9 +590,7 @@ test('a same-zone venue draft saves the start shown after another organizer move
   expect(
     container.querySelector<HTMLInputElement>('#settings-start')!.value,
   ).toBe('2027-01-02T10:00')
-  expect(
-    container.querySelector<HTMLSelectElement>('#settings-zone')!.value,
-  ).toBe('America/New_York')
+  expect(container.textContent).toContain('Times are in America/New_York,')
   await act(() => {
     container
       .querySelector('form')!

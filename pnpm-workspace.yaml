@@ -53,13 +53,13 @@ overrides:
 # are Expo-managed, so bump them here when upgrading the SDK.
 catalog:
   convex: ^1.52.0
-  expo: ~58.1.4
+  expo: ~58.1.5
   react: 19.3.0
   react-dom: 19.3.0
   react-native: 0.88.2
   typescript: ^6.0.3
-  vite: ^8.4.4
-  vitest: ^4.1.12
+  vite: ^8.4.6
+  vitest: ^5.1.2
 allowBuilds:
   "@clerk/shared": true
   "@sentry/cli": true

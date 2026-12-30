@@ -42,14 +42,20 @@ const fall = {
 
 async function createSources(page, owner, organizationId) {
   const dialog = page.getByRole("dialog");
-  const submit = async () => {
-    await button(dialog, "Create").click();
-    await expect(dialog).toBeHidden();
+  const form = page.locator("form");
+  const link = (name) => page.getByRole("link", { name, exact: true });
+  // Copying must keep a dynamic phase unresolved, which no Swiss-only
+  // structure has.
+  const dynamicRounds = async () => {
+    await form.getByRole("tab", { name: "Advanced" }).click();
+    await form.getByLabel("Rounds", { exact: true }).click();
+    await page.getByRole("option", { name: "Dynamic rounds" }).click();
   };
-  await button(page, "Create new tournament").click();
-  await dialog.locator("#tournament-name").fill(spring.name);
-  await dialog.locator("#tournament-venue").selectOption("new");
-  await dialog.locator("#tournament-zone").selectOption(zone);
+  await link("Create new tournament").click();
+  await dynamicRounds();
+  await form.locator("#tournament-name").fill(spring.name);
+  await form.locator("#tournament-venue").selectOption("new");
+  await form.locator("#tournament-zone").selectOption(zone);
   for (const [key, value] of Object.entries({
     name: "Weekly Hall",
     street: "1 Sample Way",
@@ -58,9 +64,10 @@ async function createSources(page, owner, organizationId) {
     postalCode: "90001",
     country: "US",
   }))
-    await dialog.locator("#tournament-venue-" + key).fill(value);
-  await dialog.locator("#tournament-start").fill(spring.date + "T22:30");
-  await submit();
+    await form.locator("#tournament-venue-" + key).fill(value);
+  await form.locator("#tournament-start").fill(spring.date + "T22:30");
+  await button(form, "Create").click();
+  await expect(link("Create new tournament")).toBeVisible();
   const list = {
     organizationId,
     paginationOpts: { cursor: null, numItems: 10 },
@@ -75,24 +82,28 @@ async function createSources(page, owner, organizationId) {
   await dialog
     .locator("#convention-venue")
     .selectOption({ label: address + " (" + zone + ")" });
-  await expect(dialog.locator("#convention-zone")).toHaveValue(zone);
+  await expect(dialog).toContainText("Times are in " + zone);
   await expect(dialog.locator("#convention-start")).toHaveValue(
     fall.date + "T22:30",
   );
   await dialog.locator("#convention-end").fill(fall.next + "T23:30");
-  await submit();
+  await button(dialog, "Create").click();
+  await expect(dialog).toBeHidden();
   const {
     page: [parent],
   } = await owner.query(api.conventions.lifecycle.listForOrganization, list);
   await page.goto("/admin/conventions/" + parent.publicCode + "/events");
-  await button(page, "Create event").click();
-  await expect(dialog.locator("#tournament-venue")).toHaveValue(venue._id);
-  await expect(dialog.locator("#tournament-zone")).toHaveValue(zone);
-  await expect(dialog.locator("#tournament-start")).toHaveValue(
+  await link("Create event").click();
+  await dynamicRounds();
+  await expect(form.locator("#tournament-venue")).toHaveValue(venue._id);
+  await expect(form).toContainText("Times are in " + zone);
+  await expect(form.locator("#tournament-start")).toHaveValue(
     fall.date + "T22:30",
   );
-  await dialog.locator("#tournament-name").fill(fall.name);
-  await submit();
+  await form.locator("#tournament-name").fill(fall.name);
+  await button(form, "Create").click();
+  // The form's breadcrumb is also a "Create event" link.
+  await page.waitForURL("**/events");
   const { page: sources } = await owner.query(lifecycle.listForOrganization, {
     ...list,
     lifecycle: "setup",

@@ -26,8 +26,7 @@ export default function SettingsStack() {
         name="notifications"
         options={({ route }) => {
           const params = route.params as
-            | { code?: string; scope?: string }
-            | undefined;
+            { code?: string; scope?: string } | undefined;
           return {
             title:
               params?.code && params.scope !== "account"

@@ -19,9 +19,9 @@ export function storedDoc<Table extends Exclude<keyof Tables, "deliveries">>(
   table: Table,
 ) {
   return v
-    .object<
-      Tables[Table]["validator"]["fields"]
-    >(schema.tables[table].validator.fields)
+    .object<Tables[Table]["validator"]["fields"]>(
+      schema.tables[table].validator.fields,
+    )
     .extend({ _id: v.id(table), _creationTime: v.number() });
 }
 

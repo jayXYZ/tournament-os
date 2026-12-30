@@ -212,9 +212,7 @@ export function pairingsNextStep(
 }
 
 type OpeningStepKind =
-  | "startPlayerMeeting"
-  | "startDraft"
-  | "startDeckBuilding";
+  "startPlayerMeeting" | "startDraft" | "startDeckBuilding";
 
 // What a phase still has to hold before its first round can be paired.
 function openingStepKind(

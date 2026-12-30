@@ -77,23 +77,16 @@ export async function copiedPhases(
   }));
 }
 
-// Creation supplies defaults for names and Swiss power pairing. Preserve
-// any explicit overrides without rewriting the usual generated values.
+// Creation names every phase by its order. Preserve explicit overrides.
 export async function restorePhaseOverrides(
   ctx: MutationCtx,
   phases: Awaited<ReturnType<typeof copiedPhases>>,
   phaseIds: Id<"tournamentPhases">[],
 ) {
   for (const [index, phase] of phases.entries()) {
-    if (
-      phase.phaseName === `Phase ${phase.phaseOrder}` &&
-      phase.powerPairFinalRound ===
-        (phase.phaseType === "swiss" ? true : undefined)
-    )
-      continue;
+    if (phase.phaseName === `Phase ${phase.phaseOrder}`) continue;
     await ctx.db.patch("tournamentPhases", phaseIds[index], {
       phaseName: phase.phaseName,
-      powerPairFinalRound: phase.powerPairFinalRound,
     });
   }
 }

@@ -23,7 +23,7 @@ A fresh user can self-serve everything: create an organization from the breadcru
 
 ## Building a tournament with rounds
 
-1. In Admin, choose "Create new tournament". Enter the name, start date and capacity. Check "Mark as test event". Expand "Rounds and playoffs" to set fixed rounds or add phases.
+1. In Admin, choose "Create new tournament". Pick a structure, then switch to "Advanced" (it keeps the structure's settings). Enter the name, start date and capacity. Check "Mark as test event". Use "Rounds and playoffs" to change rounds or add phases.
 2. Manager → Registrations → gear ("Registration settings") → "Generate Test Users" fills to capacity with dummy players (test events only).
 3. Click the progression button to review and confirm each step, or hold it for about 1.3 seconds. Choose "Generate & publish pairings" or, for manual publication, "Generate pairings" followed by "Publish pairings". In "Pairings settings", choose "Simulate Match Results". Use "End round & post standings" or "End round" if standings require review. Repeat until "Complete tournament".
 

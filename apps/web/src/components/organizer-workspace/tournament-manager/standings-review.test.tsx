@@ -58,9 +58,7 @@ function button(label: string) {
     (node) => node.textContent === label,
   )!
 }
-const scrollIntoView = HTMLElement.prototype.scrollIntoView
 beforeEach(() => {
-  HTMLElement.prototype.scrollIntoView = vi.fn()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   container = document.createElement('div')
   document.body.append(container)
@@ -68,7 +66,6 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await unmountDialogRoot(root)
-  HTMLElement.prototype.scrollIntoView = scrollIntoView
   container.remove()
   vi.unstubAllGlobals()
   vi.resetAllMocks()
