@@ -37,8 +37,13 @@ built overlay site.
 - A refresh with no internet drew exactly the same picture, uploads included.
 - With simulated touch at iPad size, a tap selected a layer without moving it, and
   dragging and resizing did not scroll the page.
+- After the reviews: a layer 7 × 18 pixels on screen moved by finger and a second
+  finger did not disturb it, edits made during a slow upload stayed, and images
+  that never arrived left the old look up, also after a refresh with no internet.
+- Moving layers by keyboard kept the focus, in Chromium and WebKit.
 
-This ran at `9d55a8ea`. Not run: OBS, a deployed backend or a real tablet.
+The first run was at `9d55a8ea`. All but the rebuild and the theme setup ran again
+at `d8176f30`. Not run: OBS, a deployed backend or a real tablet.
 
 ## F31 cards and decks, 2026-12-30
 
