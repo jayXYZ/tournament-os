@@ -554,6 +554,15 @@ describe("organization review", () => {
     });
     const publish = () => owner.mutation(lifecycle.publishTournament, event);
     await expect(publish()).rejects.toThrow("Learn to Play #2: ");
+    // The organizer's board says so before they try.
+    const nextStep = async () =>
+      (await owner.query(api.tournaments.rounds.getPairingsBoard, event))
+        .nextStep;
+    expect(await nextStep()).toMatchObject({
+      kind: "publishTournament",
+      ready: false,
+      reason: expect.stringContaining("Learn to Play #2: "),
+    });
     expect((await sessions()).map((row) => row.lifecycle)).toEqual([
       "setup",
       "setup",
@@ -562,11 +571,31 @@ describe("organization review", () => {
       tournamentId: (await sessions())[1]._id,
       visibility: "private",
     });
+    expect(await nextStep()).toMatchObject({ ready: true, reason: null });
     await publish();
     expect((await sessions()).map((row) => row.lifecycle)).toEqual([
       "registration",
       "registration",
     ]);
+  });
+
+  test("a refusal that covers this session doesn't blame another", async () => {
+    const { t, owner, event, addTimes, read } = await setup();
+    await addTimes(noon);
+    await review(t, (await read()).organizationId, "rejected");
+    await expect(
+      owner.mutation(lifecycle.publishTournament, event),
+    ).rejects.toThrow(/^Your organization's name was not approved/);
+  });
+
+  test("a name shortened for its number is checked again", async () => {
+    const { owner, event, addTimes, read } = await setup();
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      name: `${"Learn to Play ".repeat(13)}and Other Spice`.padStart(198, "A"),
+    });
+    await expect(addTimes(noon)).rejects.toThrow("not allowed");
+    expect((await read()).seriesId).toBeUndefined();
   });
 
   test("a cancelled draft leaves the timetable and the others stay", async () => {

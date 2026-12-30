@@ -18,6 +18,7 @@ import {
   moveInviteToSeries,
   normalizeInviteCode,
 } from "./invites";
+import { requireAllowedName } from "./nameChecks";
 import { scheduleOnDemandDay } from "./onDemand";
 import {
   playerFacingOrganizer,
@@ -159,6 +160,8 @@ async function copySession(
       0,
       MAX_LISTING_NAME_LENGTH - suffix.length,
     ) + suffix;
+  // Shortening a long name can leave a word the source's name didn't have.
+  requireAllowedName(name, "Tournament name");
   const tournamentId = await ctx.db.insert("tournaments", {
     ...project(basics, source),
     ...project(policies, source),

@@ -17,12 +17,7 @@ import {
   podDraft,
   writeDraftSeats,
 } from "./draft";
-import {
-  publishRefusal,
-  publishRefusalFor,
-  requirePublishable,
-  visibilityOnCancel,
-} from "./organizationReview";
+import { publishRefusal, visibilityOnCancel } from "./organizationReview";
 import { deleteInvite } from "./invites";
 import {
   onDemandDay,
@@ -184,7 +179,8 @@ export type PhaseBoard = {
 // place the same question gets answered from fresh reads.
 export type ProgressionFacts = {
   tournament: Doc<"tournaments">;
-  // Why review of the organization's name keeps this draft from publishing.
+  // Why review of the organization's name keeps this draft, or a start time
+  // published with it, from publishing.
   // Loaded only during setup.
   publishRefusal: string | null;
   phases: Doc<"tournamentPhases">[];
@@ -459,14 +455,16 @@ export async function analyzeProgression(
     undrafted = entering.filter(({ _id }) => !seated.has(_id));
   }
 
-  const organization =
-    tournament.lifecycle === "setup"
-      ? await ctx.db.get("organizations", tournament.organizationId)
-      : null;
   const facts: ProgressionFacts = {
     tournament,
     publishRefusal:
-      organization && publishRefusal(organization, tournament.visibility),
+      tournament.lifecycle === "setup"
+        ? timetableRefusal(
+            tournament,
+            await unpublishedTimes(ctx, tournament),
+            await ctx.db.get("organizations", tournament.organizationId),
+          )
+        : null,
     phases,
     phase,
     round,
@@ -971,17 +969,36 @@ export async function closeRegistration(
   });
 }
 
+// Why review keeps this draft, or a start time published with it, from being
+// shown. Each session has its own visibility, so this says which one.
+function timetableRefusal(
+  tournament: Doc<"tournaments">,
+  others: Doc<"tournaments">[],
+  organization: Doc<"organizations"> | null,
+) {
+  if (!organization) throw new Error("Organization not found");
+  const refusal = publishRefusal(organization, tournament.visibility);
+  if (refusal) return refusal;
+  for (const { name, visibility } of others) {
+    const other = publishRefusal(organization, visibility);
+    if (other) return `${name}: ${other}`;
+  }
+  return null;
+}
+
 // Publishing one session of a scheduled series publishes them all.
 export async function publishTournament(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
 ): Promise<Id<"tournaments">> {
+  requireSetupEditable(tournament);
   const others = await unpublishedTimes(ctx, tournament);
-  // Each session has its own visibility, so say which one can't be shown.
-  for (const session of others) {
-    const refusal = await publishRefusalFor(ctx, session);
-    if (refusal) throw userError(`${session.name}: ${refusal}`);
-  }
+  const refusal = timetableRefusal(
+    tournament,
+    others,
+    await ctx.db.get("organizations", tournament.organizationId),
+  );
+  if (refusal) throw userError(refusal);
   for (const session of [tournament, ...others])
     await publishOne(ctx, { tournament: session, user });
   return tournament._id;
@@ -991,8 +1008,6 @@ async function publishOne(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
 ) {
-  requireSetupEditable(tournament);
-  await requirePublishable(ctx, tournament);
   if (tournament.format !== "registration only")
     await requireCurrentPhase(ctx, tournament._id);
   if (tournament.onDemand) {

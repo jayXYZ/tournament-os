@@ -6,14 +6,15 @@ impersonation and offensive names off public pages without blocking setup.
 
 ## What each state allows
 
-|                                    | Unreviewed | Approved | Rejected |
-| ---------------------------------- | ---------- | -------- | -------- |
-| Drafts and test events             | Yes        | Yes      | Yes      |
-| Publish a private event            | Yes        | Yes      | No       |
-| Publish a public or unlisted event | No         | Yes      | No       |
-| Open the next session of a series  | If private | Yes      | No       |
-| Staff and player invitations       | No         | Yes      | No       |
-| Start Stripe onboarding            | No         | Yes      | No       |
+|                                      | Unreviewed | Approved | Rejected |
+| ------------------------------------ | ---------- | -------- | -------- |
+| Drafts and test events               | Yes        | Yes      | Yes      |
+| Publish a private event              | Yes        | Yes      | No       |
+| Publish a public or unlisted event   | No         | Yes      | No       |
+| Open the next session of a series    | If private | Yes      | No       |
+| Add start times to a published event | If private | Yes      | No       |
+| Staff and player invitations         | No         | Yes      | No       |
+| Start Stripe onboarding              | No         | Yes      | No       |
 
 - Event pages and a player's own event list label the organizer **Unreviewed
   organizer** until approval.
@@ -29,6 +30,8 @@ impersonation and offensive names off public pages without blocking setup.
   new one is approved. Saving the approved name again withdraws the request.
 - A series that keeps running opens nothing after a rejection. Once a new name
   is approved, turning **Keep running** off and on opens the next session.
+- Publishing an event that repeats at set times publishes every start time, so
+  one that can't be published holds back the rest. The organizer sees which.
 - A test event created with automatic start needs what publishing needs. It is
   private if created before approval and stays private. One created after
   approval is unlisted.
