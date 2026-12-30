@@ -240,7 +240,7 @@ type is bought next. Here it could be reused only for its own type.
   Checking all of that person's rows in the webhook transaction makes Convex
   retry one of two conflicting writes.
 - **Other readers.** The current lookup throws if it finds two rows. Child
-  registration, checkout, approval and waitlist promotion depend on it. So do
+  registration, checkout and waitlist promotion depend on it. So do
   the child and convention pages, private convention access, invitation
   previews, notification settings and payment return. The roster doesn't, and
   would list the attendee once per pass.
@@ -260,8 +260,6 @@ stays taken. Cancelling Sunday releases it.
   refuse Saturday.
 - Cancelling one pass refunds only its order and leaves the other pass, its
   child access and private convention access intact.
-- For a player eligible to register, child approval and waitlist promotion give
-  the same fee result as self-registration.
 - The roster groups passes by attendee, and attendee totals count people.
 - Payout creates one row per paid pass order. Each positive net amount is sent
   once, and a row reduced to zero by absorbed fees is skipped.

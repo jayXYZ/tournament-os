@@ -146,7 +146,7 @@ to check acceptance, waitlist promotion, private answers and CSV downloads.
    Guest Claim, badge gate and simulated paid approval. Stop registration
    and rewind. The old link must stay unavailable. Revocation leaves existing
    entries and payment orders intact.
-5. Change badge benefits and fill a seat from another session while the
+5. Change the badge requirement and fill a seat from another session while the
    preview is open. Check the refreshed registration controls, then verify
    the player sees an existing entry and success feedback after submitting.
 
