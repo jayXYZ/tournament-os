@@ -60,13 +60,15 @@ decks out.
 
 **Bracket** appears when the playoff's first round is paired, for any cut size.
 The numbers beside the first column are where players finished before the
-playoff. A disqualified player has no number and is never named champion. Later rounds stay empty until they are paired. Up to a top 16 fits on
-one screen. A larger playoff shows eight matches to a page, with the same page
-controls, until its round of 16.
+playoff. A disqualified player has no number and is never named champion, and
+everyone who finished below them moves up one. Later rounds stay empty until
+they are paired. Up to a top 16 fits on one screen. A larger playoff shows eight
+matches to a page, with the same page controls, until its round of 16.
 
 Both follow the event by themselves, so results, corrections and rewinds appear
 as they happen. The desk says **Not released yet** when viewers can see something
-players cannot. It never blocks anything.
+players cannot, and names it. With staff review on, that includes the champion
+until final standings are released. It never blocks anything.
 
 ### Count life on a tablet
 

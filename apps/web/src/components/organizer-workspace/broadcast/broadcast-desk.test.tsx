@@ -272,7 +272,7 @@ test('the desk turns pages by number and says what is not released', async () =>
         showing: {
           round: 'Round 3',
           pageCount: 3,
-          unreleased: true,
+          held: ['pairings', 'ranks'],
           decksOutdated: false,
         },
         ...rest,
@@ -282,7 +282,7 @@ test('the desk turns pages by number and says what is not released', async () =>
   }
   await screen()
   expect(text()).toContain('After Round 3 · Page 2 of 3')
-  expect(text()).toContain('Not released yet')
+  expect(text()).toContain('Players cannot see the pairings and ranks on')
   await click('Next page')
   await type('Seconds each', '20')
   await click('Turn pages automatically')
@@ -311,7 +311,7 @@ test('the desk turns pages by number and says what is not released', async () =>
   const left = (pageCount: number) => ({
     round: 'Round 3',
     pageCount,
-    unreleased: false,
+    held: [],
     decksOutdated: false,
   })
   await screen({ timed, showing: left(2) })

@@ -90,6 +90,17 @@ async function stream(options: Partial<SeedOptions> = {}) {
     },
     playRound: () => playOutCurrentRound(t, tournamentId),
     next: () => owner.mutation(rounds.generateNextRound, event),
+    release: async () => {
+      const { _id: roundId } = (await owner.query(
+        rounds.getCurrentRound,
+        event,
+      ))!;
+      const review = await owner.query(rounds.previewStandings, { roundId });
+      await owner.mutation(rounds.releaseStandings, {
+        roundId,
+        expectedToken: review!.token,
+      });
+    },
   };
 }
 
@@ -246,26 +257,22 @@ test("a page of disqualified players is never counted", async () => {
 });
 
 test("the desk marks standings and a bracket the event has not shown", async () => {
-  const { t, owner, event, bracket, onDesk, playRound, next } = await stream({
-    playerCount: 4,
-    phases: topCut(2),
-  });
+  const { t, owner, event, bracket, onDesk, playRound, next, release } =
+    await stream({
+      playerCount: 4,
+      phases: topCut(2),
+    });
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
     reviewStandings: true,
   });
   await owner.mutation(rounds.startTournament, event);
   await playRound();
-  const unreleased = async (kind: "standings" | "bracket") =>
-    (await onDesk(kind)).showing?.unreleased;
-  expect(await unreleased("standings")).toBe(true);
-  const { _id: roundId } = (await owner.query(rounds.getCurrentRound, event))!;
-  const review = await owner.query(rounds.previewStandings, { roundId });
-  await owner.mutation(rounds.releaseStandings, {
-    roundId,
-    expectedToken: review!.token,
-  });
-  expect(await unreleased("standings")).toBe(false);
+  const held = async (kind: "standings" | "bracket") =>
+    (await onDesk(kind)).showing?.held;
+  expect(await held("standings")).toEqual(["standings"]);
+  await release();
+  expect(await held("standings")).toEqual([]);
 
   await owner.mutation(lifecycle.updatePairingsAutoPublish, {
     ...event,
@@ -277,10 +284,10 @@ test("the desk marks standings and a bracket the event has not shown", async () 
   expect((await bracket.onAir()).bracket!.pages[0][0][0].players).toHaveLength(
     2,
   );
-  expect(await unreleased("bracket")).toBe(true);
+  expect(await held("bracket")).toEqual(["pairings"]);
   const { _id: finals } = (await owner.query(rounds.getCurrentRound, event))!;
   await owner.mutation(rounds.publishPairings, { roundId: finals });
-  expect(await unreleased("bracket")).toBe(false);
+  expect(await held("bracket")).toEqual([]);
 
   await rawSeed(
     t,
@@ -294,10 +301,12 @@ test("the desk marks standings and a bracket the event has not shown", async () 
   expect((await bracket.onAir()).bracket).toBeNull();
 });
 
-test("the desk marks a bracket whose ranks are not released", async () => {
-  const { owner, event, onDesk, playRound, next } = await stream({
-    phases: topCut(2),
-  });
+test("the desk marks ranks and a champion that are not released", async () => {
+  const { owner, event, bracket, onDesk, playRound, next, release } =
+    await stream({
+      phases: topCut(2),
+    });
+  const held = async () => (await onDesk("bracket")).showing!.held;
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
     reviewStandings: true,
@@ -306,10 +315,39 @@ test("the desk marks a bracket whose ranks are not released", async () => {
   await playRound();
   // Published pairings, from standings nobody has released.
   await next();
-  expect((await onDesk("bracket")).showing).toMatchObject({
-    round: "Finals",
-    unreleased: true,
+  expect(await held()).toEqual(["ranks"]);
+  await playRound();
+  expect((await bracket.onAir()).bracket!.champion).not.toBeNull();
+  expect(await held()).toEqual(["ranks", "champion"]);
+  // Only the release made after the event closes names the champion.
+  await release();
+  expect(await held()).toContain("champion");
+  await owner.mutation(lifecycle.completeTournament, event);
+  await release();
+  expect(await held()).toEqual(["ranks"]);
+});
+
+test("a disqualification from released standings is marked", async () => {
+  const { owner, event, ids, standings, onDesk, playRound, release } =
+    await stream();
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    reviewStandings: true,
   });
+  await owner.mutation(rounds.startTournament, event);
+  await playRound();
+  await release();
+  // The last place, so nobody else's rank changes.
+  const last = (await standings.onAir()).standings!.pages[0].at(-1)!.name!;
+  await adjudicate(owner, {
+    kind: "dq",
+    registrationId: ids[Number(last.replace("Player ", "")) - 1],
+    reason: "Test decision",
+  });
+  expect((await standings.onAir()).standings!.pages[0]).toHaveLength(3);
+  expect((await onDesk("standings")).showing!.held).toEqual(["standings"]);
+  await release();
+  expect((await onDesk("standings")).showing!.held).toEqual([]);
 });
 
 type Drawn = NonNullable<
@@ -423,6 +461,11 @@ test("a disqualification takes the rank and the title but moves nobody", async (
   await disqualify(champion!.name!);
   const after = (await bracket.onAir()).bracket!;
   expect(after.champion).toBeNull();
+  // The Swiss standings stay as they were by now, and the gap still closes.
+  const places = after.pages[0][0].flatMap((match) =>
+    match.players.flatMap((player) => player?.rank ?? []),
+  );
+  expect(places.sort()).toEqual([1, 2]);
   expect(after.pages[0][1][0].players.find((row) => row!.won)!.name).toBe(
     champion!.name,
   );

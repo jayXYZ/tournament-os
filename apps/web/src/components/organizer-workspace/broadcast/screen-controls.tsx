@@ -29,9 +29,12 @@ export function ScreenControls({ screen }: { screen: Screen }) {
   const setPage = useMutation(api.broadcasts.desk.setPage)
   const setShowDecks = useMutation(api.broadcasts.desk.setShowDecks)
   const { busy, run } = useBusyAction()
-  // As often as the overlay checks.
-  const now = useClientClock({ resolutionMs: 250, enabled: !!timed })
   const pageCount = showing?.pageCount ?? 1
+  // As often as the overlay checks.
+  const now = useClientClock({
+    resolutionMs: 250,
+    enabled: !!timed && pageCount > 1,
+  })
   const timedPages = Math.min(timed?.pages ?? 1, pageCount)
   const pageAt = (time: number) =>
     timed ? timedPage(timed, timedPages, time) + 1 : screen.page
@@ -61,11 +64,10 @@ export function ScreenControls({ screen }: { screen: Screen }) {
               : 'Appears when the playoff is paired'}
         </p>
       </div>
-      {showing?.unreleased && (
+      {showing && showing.held.length > 0 && (
         <Notice>
-          Not released yet. The overlay shows{' '}
-          {kind === 'standings' ? 'standings' : 'pairings or ranks'} that
-          players cannot see.
+          Not released yet. Players cannot see the{' '}
+          {new Intl.ListFormat('en').format(showing.held)} on the overlay.
         </Notice>
       )}
       {showing?.decksOutdated && showDecks !== false && (

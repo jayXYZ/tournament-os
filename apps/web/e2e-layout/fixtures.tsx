@@ -600,7 +600,7 @@ const answers: Record<string, unknown> = {
     showing: {
       round: round.roundName,
       pageCount: 5,
-      unreleased: true,
+      held: ['pairings', 'ranks', 'champion'],
       decksOutdated: true,
     },
   })),

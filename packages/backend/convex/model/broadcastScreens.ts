@@ -72,6 +72,23 @@ async function lastRank(ctx: QueryCtx, roundId: Id<"tournamentRounds">) {
   return null;
 }
 
+// What the desk warns that players cannot see yet.
+const heldValidator = v.union(
+  v.literal("standings"),
+  v.literal("pairings"),
+  v.literal("ranks"),
+  v.literal("champion"),
+);
+type Held = Infer<typeof heldValidator>;
+
+// Whether the approved standings give a player another place. Null once
+// disqualified. Only asked when staff review standings.
+function placeHeld({ released }: Doc<"roundStandings">, place: number | null) {
+  const approved =
+    released?.registrationStatus === "disqualified" ? null : released?.rank;
+  return approved !== place;
+}
+
 // The latest completed round's standings.
 export async function standingsScreen(
   ctx: QueryCtx,
@@ -89,7 +106,7 @@ export async function standingsScreen(
   const phase = phases.find(({ _id }) => _id === round.tournamentPhaseId);
   const decksOutdated = !!phase && listsOutdated(phases, phase);
   const pageCount = Math.ceil(last / STANDINGS_PAGE_ROWS);
-  let unreleased = !isPairingsVisibleToPlayers(round);
+  let held = !isPairingsVisibleToPlayers(round);
   const pages: Infer<typeof standingsRowValidator>[][] = [];
   for (const page of shownPages(content, pageCount)) {
     const end = page * STANDINGS_PAGE_ROWS;
@@ -102,14 +119,18 @@ export async function standingsScreen(
           .lte("rank", end),
       )
       .take(STANDINGS_PAGE_ROWS);
+    // A correction, a late entrant or a disqualification changes a round
+    // already released.
+    if (tournament.reviewStandings)
+      held ||= rows.some(
+        (row) =>
+          !row.released ||
+          placeHeld(row, isRanked(row) ? row.rank : null) ||
+          recordText(row.released) !== recordText(row),
+      );
     pages.push(
       await Promise.all(
         rows.filter(isRanked).map(async (row) => {
-          // A correction or a late entrant changes a round already released.
-          if (tournament.reviewStandings)
-            unreleased ||=
-              row.released?.rank !== row.rank ||
-              recordText(row.released) !== recordText(row);
           return {
             rank: row.rank,
             name: publicPlayerName(row.playerName),
@@ -128,7 +149,7 @@ export async function standingsScreen(
   return {
     round: round.roundName,
     pageCount,
-    unreleased,
+    held: held ? ["standings" as const] : [],
     decksOutdated,
     pages,
   };
@@ -191,6 +212,54 @@ async function seatedMatches(
   );
 }
 
+// Where players finished in the round before the bracket. A disqualification
+// after the bracket's first round leaves those standings as they were, so the
+// gap it makes is closed here, as it is on the organizer's own list.
+async function swissFinish(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  round: Doc<"tournamentRounds"> | null,
+) {
+  const standingOf = async (playerId: Id<"tournamentRegistrations">) =>
+    round &&
+    (await ctx.db
+      .query("roundStandings")
+      .withIndex("by_tournamentRoundId_and_playerId", (q) =>
+        q.eq("tournamentRoundId", round._id).eq("playerId", playerId),
+      )
+      .unique());
+  const removed = await ctx.db
+    .query("tournamentRegistrations")
+    .withIndex(
+      "by_tournamentId_and_participationStatus_and_attendance_kind",
+      (q) =>
+        q
+          .eq("tournamentId", tournament._id)
+          .eq("participationStatus", "disqualified"),
+    )
+    .take(MAX_TOURNAMENT_PLAYERS);
+  const disqualified = new Set(removed.map(({ _id }) => _id));
+  const gaps = (
+    await Promise.all(removed.map(({ _id }) => standingOf(_id)))
+  ).flatMap((row) => (row && isRanked(row) ? row.rank : []));
+  return {
+    disqualified,
+    finishOf: async (playerId: Id<"tournamentRegistrations">) => {
+      const row = await standingOf(playerId);
+      if (!round || !row) return { place: null, held: false };
+      const place = disqualified.has(playerId)
+        ? null
+        : row.rank - gaps.filter((rank) => rank < row.rank).length;
+      return {
+        place,
+        held:
+          !isPairingsVisibleToPlayers(round) ||
+          (!!tournament.reviewStandings && placeHeld(row, place)),
+      };
+    },
+  };
+}
+
 // The bracket as it is being played, drawn from bracketSeat: the matches in
 // seats 2n-1 and 2n feed seat n of the next round. It starts at the round of
 // 16 or the first round, whichever is later. While an earlier round is
@@ -222,23 +291,14 @@ export async function bracketScreen(
   const pageCount = 2 ** (roundCount - firstColumn) / pageMatches;
   const decksOutdated = listsOutdated(phases, phase);
   const before = await previousTournamentRound(ctx, rounds[0]);
-  let unreleased = rounds
-    .slice(firstColumn - 1)
-    .some((round) => !isPairingsVisibleToPlayers(round));
-  const rankOf = async (playerId: Id<"tournamentRegistrations">) => {
-    if (!before) return null;
-    const row = await ctx.db
-      .query("roundStandings")
-      .withIndex("by_tournamentRoundId_and_playerId", (q) =>
-        q.eq("tournamentRoundId", before._id).eq("playerId", playerId),
-      )
-      .unique();
-    if (!row) return null;
-    unreleased ||=
-      !isPairingsVisibleToPlayers(before) ||
-      (tournament.reviewStandings === true && row.released?.rank !== row.rank);
-    return row.rank;
-  };
+  const { disqualified, finishOf } = await swissFinish(ctx, tournament, before);
+  const held = new Set<Held>();
+  if (
+    rounds
+      .slice(firstColumn - 1)
+      .some((round) => !isPairingsVisibleToPlayers(round))
+  )
+    held.add("pairings");
   const drawPlayer = async (
     row: Doc<"tournamentMatchPlayers">,
     winner: Doc<"tournamentMatchPlayers"> | null | undefined,
@@ -248,15 +308,14 @@ export async function bracketScreen(
       "tournamentRegistrations",
       row.playerId,
     );
-    // Results stand after a disqualification, but every place is lost.
-    const placed = registration?.participationStatus !== "disqualified";
+    const finish = showRank ? await finishOf(row.playerId) : null;
+    if (finish?.held) held.add("ranks");
     return {
       row,
-      placed,
       view: {
         name: publicPlayerName(row.playerName),
         deck: decksOutdated ? null : deckOf(registration),
-        rank: showRank && placed ? await rankOf(row.playerId) : null,
+        rank: finish?.place ?? null,
         gamesWon:
           winner === undefined || row.isBye ? null : (row.gameWins ?? 0),
         won: winner === undefined ? null : winner?._id === row._id,
@@ -316,19 +375,30 @@ export async function bracketScreen(
         }),
       );
       const won = field[0].find(({ view }) => view.won);
-      if (roundIndex === roundCount && won?.placed)
+      // Results stand after a disqualification, but every place is lost.
+      if (
+        roundIndex === roundCount &&
+        won &&
+        !disqualified.has(won.row.playerId)
+      )
         champion = { name: won.view.name, deck: won.view.deck };
       feeders = seated;
     }
     pages.push(drawn);
   }
+  if (
+    champion &&
+    tournament.reviewStandings &&
+    !current.standingsRelease?.final
+  )
+    held.add("champion");
   return {
     round: current.roundName,
     rounds: Array.from({ length: columns }, (_, column) =>
       singleEliminationRoundName(roundCount - firstColumn - column + 1),
     ),
     pageCount,
-    unreleased,
+    held: [...held],
     decksOutdated,
     pages,
     champion,
@@ -357,7 +427,7 @@ export const deskScreensValidator = v.array(
       v.object({
         round: v.string(),
         pageCount: v.number(),
-        unreleased: v.boolean(),
+        held: v.array(heldValidator),
         decksOutdated: v.boolean(),
       }),
     ),
@@ -396,7 +466,7 @@ export async function deskScreens(
       showing: screen && {
         round: screen.round,
         pageCount: screen.pageCount,
-        unreleased: screen.unreleased,
+        held: screen.held,
         decksOutdated: screen.decksOutdated,
       },
     });

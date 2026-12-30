@@ -26,6 +26,8 @@ export function FitText({
     <div
       ref={ref}
       style={{
+        // Until it is fitted, so a neighbor measures its real size.
+        fontSize: max,
         maxWidth: "100%",
         overflow: "hidden",
         textOverflow: "ellipsis",

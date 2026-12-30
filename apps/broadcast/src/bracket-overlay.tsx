@@ -63,8 +63,10 @@ function Rounds({
   const sizes = columns.length > 3 ? tight : roomy;
   const widths = COLUMN_WIDTHS[columns.length - 1];
   // A bracket that opened the event has no standings to take ranks from.
-  const ranks = columns[0].some((match) =>
-    match.players.some((player) => player && player.rank !== null),
+  const ranks = pages.some(([first]) =>
+    first.some((match) =>
+      match.players.some((player) => player && player.rank !== null),
+    ),
   )
     ? RANKS
     : 0;
