@@ -34,6 +34,10 @@ standings and bracket overlays stayed open the whole time.
 - The desk in the web app changed the page, started and stopped the timed pages
   and hid the decks.
 
+This ran at `02c00009`. The event was played again at `ae5881d7`, and names on the
+commentary bar also resized as a third commentator joined. The desk was not
+opened again.
+
 Not tried: OBS itself, a deployed backend, or a playoff larger than 32.
 
 ## F31 life tracker on tablets, 2026-12-30
