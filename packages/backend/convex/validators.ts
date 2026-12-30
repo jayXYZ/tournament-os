@@ -1172,6 +1172,15 @@ export const conventionAuditEventValidator = v.union(
     player: conventionAuditPlayerRefValidator,
   }),
   v.object({
+    // An organizer added a Guest. The ticket is denormalized as it stood:
+    // its name and price stay editable afterwards.
+    type: v.literal("badge_enrolled"),
+    player: conventionAuditPlayerRefValidator,
+    ticketTypeName: v.string(),
+    // Present for a paid ticket: the fee the organizer settles themself.
+    organizerSettledFeeCents: v.optional(v.number()),
+  }),
+  v.object({
     type: v.literal("badge_cancelled"),
     player: conventionAuditPlayerRefValidator,
   }),

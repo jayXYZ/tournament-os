@@ -15,6 +15,7 @@ import {
 } from "./conventions";
 import { userError } from "./errors";
 import { recordFact } from "./outbox";
+import { isGuestParticipant } from "./participants";
 import { createEntryOrder } from "./payments";
 import {
   PENDING_REVIEW_COUNT_CAP,
@@ -78,11 +79,16 @@ function badgeApproveEffect(
     : null;
 }
 
+// A Guest's badge is the organizer's own admission, and there is nobody to
+// decline or bar: a Guest cannot request again, and could not pay for an
+// approval that reversed it. The organizer removes it instead.
 function badgeRejectEffect(
   convention: Convention,
   badge: Badge,
+  isGuest: boolean,
 ): "decline" | "remove" | "bar" | null {
   if (
+    isGuest ||
     !isConventionRegistrationOpen(convention) ||
     !underReview(convention, badge)
   )
@@ -118,6 +124,7 @@ export function badgeReviewActions(
   convention: Convention,
   ticketType: Doc<"conventionTicketTypes"> | null,
   badge: Badge,
+  isGuest: boolean,
 ) {
   const approveEffect = badgeApproveEffect(convention, badge);
   const hasRoom =
@@ -128,7 +135,7 @@ export function badgeReviewActions(
     approveEffect: hasRoom ? approveEffect : null,
     // Only capacity stands in the way, so the roster can say so.
     approveSoldOut: approveEffect !== null && !hasRoom,
-    rejectEffect: badgeRejectEffect(convention, badge),
+    rejectEffect: badgeRejectEffect(convention, badge, isGuest),
     waitlistEffect: badgeWaitlistEffect(convention, badge),
   };
 }
@@ -259,8 +266,9 @@ export async function rejectBadge(
   { convention, badge, actor }: ReviewArgs,
 ) {
   const { entryStatus: previousEntryStatus } = badge;
+  const isGuest = await isGuestParticipant(ctx, badge.participantId);
   if (
-    badgeRejectEffect(convention, badge) === null ||
+    badgeRejectEffect(convention, badge, isGuest) === null ||
     previousEntryStatus === "rejected"
   ) {
     throw userError("This badge cannot be rejected in its current state");

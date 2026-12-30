@@ -46,7 +46,9 @@ into the past; hard-deleting a type is allowed only while no order
 references it. Ticket types have no visibility of their own — they are
 public exactly when their convention is (`isConventionPubliclyViewable`),
 so a private or unpublished convention exposes no types, prices, or
-availability through any public read.
+availability through any public read. (Since amended: a published private
+convention shows them to a visitor carrying its live
+[invite link](../convention-invites.md), who may also buy a first badge.)
 
 Money changes stay at the seam, because the order's snapshotted
 `amountBreakdown` already insulates refunds, payouts, and sweeps from
@@ -87,3 +89,29 @@ participant still holds, and an approval covers only the ticket type that was
 requested. Badges have a manual waitlist, without the tournaments' automatic
 promotion and timed offers. See the
 [badge approval guide](../convention-badge-approval.md).
+
+## Amendment: Guest badges
+
+Decided 2026-12-29.
+
+An organizer can add a named Guest to a convention on one ticket type, with
+the name-only "Add guest" semantics of
+[ADR 0002](0002-participant-identity-and-guest-claim.md): each submission
+creates a Guest with one confirmed badge, and nothing is matched by name.
+Email enrollment is not offered, because the Claim moves tournament
+registrations only and an email-keyed badge would need its own claim rule.
+
+- **The ticket's rules hold.** The sale window and both capacities apply to
+  the organizer as they do to a buyer. To admit someone on a closed ticket,
+  the organizer reopens its sale. The convention's visibility does not
+  apply.
+- **The fee is recorded, not billed.** A paid type creates no order, since a
+  Guest has no account to pay from. The caller sends the price it showed and
+  a mismatch is refused. The badge and its audit event keep that price as
+  `organizerSettledFeeCents`. The app does not track collection.
+- **The price freeze is unchanged.** It protects order breakdowns. A Guest
+  badge has none, and its recorded fee does not follow later price edits.
+- **Approval does not apply.** Adding a Guest is already the organizer's
+  decision, so the badge is confirmed even where badges need approval. A
+  Guest has no account to pay an approved order or to request again, so a
+  Guest badge can be removed but not rejected.

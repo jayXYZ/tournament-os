@@ -44,6 +44,9 @@ page.
 If the page says the registration changed, the player or another organizer
 acted first. Review the current badge before trying again.
 
+A [Guest badge](convention-guests.md) you add yourself is confirmed without
+review, and its only action is **Remove**.
+
 ## Capacity and the waitlist
 
 A request, a waitlisted badge and an unpaid approval hold no place. The
@@ -74,8 +77,9 @@ before the sale ended still counts.
 - They can withdraw while pending, waitlisted or approved but unpaid.
 - Only a confirmed badge admits a player to events that require one or
   includes entry to an event.
-- A private convention takes no first requests from its page. A player who
-  already has a badge record there can request again unless rejected.
+- A private convention takes a first request only through its
+  [invite link](convention-invites.md). A player who already has a badge
+  record there can request again without it, unless rejected.
 
 ## Completing or cancelling
 

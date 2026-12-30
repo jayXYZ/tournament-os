@@ -864,6 +864,10 @@ export default defineSchema({
     // and a checkout begun for a different type re-stamps the revived row.
     ticketTypeId: v.id("conventionTicketTypes"),
     entryStatus: tournamentEntryStatusValidator,
+    // The ticket price when an organizer added this Guest, for a paid
+    // ticket only. The app never collects it and creates no order, so this
+    // records what was theirs to settle, not that they were paid.
+    organizerSettledFeeCents: v.optional(v.number()),
     // Present (true) only on a pending application nobody has decided yet,
     // as on tournamentRegistrations. A pending badge without it is waiting
     // for its payment, so the review queue never needs an order join.
@@ -904,8 +908,8 @@ export default defineSchema({
     ])
     .index("by_participantId_and_entryStatus", ["participantId", "entryStatus"])
     // Over the organizer label — the stamp shared with tournament
-    // registrations (model/nameStamps.ts); for a badge, which only an
-    // account can hold, it is the account's name.
+    // registrations (model/nameStamps.ts): the account's name, or the name
+    // an organizer typed for a Guest.
     .searchIndex("search_organizerLabel", {
       searchField: "organizerLabel",
       filterFields: ["conventionId", "entryStatus", "awaitingReview"],
@@ -1163,6 +1167,16 @@ export default defineSchema({
   })
     .index("by_tournamentId", ["tournamentId"])
     .index("by_code", ["code"]),
+
+  // A convention's shared invite code, kept off the convention document for
+  // the same reason and with the same one-row lifecycle. The link carries
+  // the convention's public code beside it, so nothing looks a convention up
+  // by invite code and there is no by_code index: /join is for tournaments.
+  conventionInvites: defineTable({
+    conventionId: v.id("conventions"),
+    code: v.string(),
+    updatedAt: v.number(),
+  }).index("by_conventionId", ["conventionId"]),
 
   // An open roster can see several staff enrollment addresses
   // for one seat. Keep each replay check until closure or cancellation.

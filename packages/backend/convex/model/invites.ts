@@ -1,12 +1,13 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { mintUniqueCode, normalizeCode } from "./codes";
+import { generateCode, mintUniqueCode, normalizeCode } from "./codes";
 
 // Invite links (see CONTEXT.md "Invite Link"): one shared join code per
 // tournament that grants view and registration access whatever the event's
 // visibility — the way into a private event. The code is a bearer secret, so
 // it lives in its own table (see schema.ts "tournamentInvites") and only the
-// organizer invite endpoints ever return it.
+// organizer invite endpoints ever return it. A convention's link is the same
+// grant for its page and its badges, kept in "conventionInvites".
 
 // 10 characters × 5 bits = 50 bits of entropy: far beyond guessable for a
 // tournament join code, short enough to read aloud. Fixed apart from the
@@ -65,4 +66,70 @@ export async function mintUniqueInviteCode(ctx: MutationCtx): Promise<string> {
       .unique();
     return taken !== null;
   });
+}
+
+// At most one invite row exists per convention, as for tournaments.
+export async function inviteForConvention(
+  ctx: QueryCtx,
+  conventionId: Id<"conventions">,
+) {
+  return await ctx.db
+    .query("conventionInvites")
+    .withIndex("by_conventionId", (q) => q.eq("conventionId", conventionId))
+    .unique();
+}
+
+// Whether a caller-supplied code is the convention's live invite code. It
+// opens the convention page and first-time badge entry, nothing else: ticket
+// sale windows, capacity, payment, the badge gate, and each child event's own
+// visibility all still apply. An unpublished convention stays hidden.
+export async function conventionInviteGrantsAccess(
+  ctx: QueryCtx,
+  convention: Doc<"conventions">,
+  rawCode: string | undefined,
+): Promise<boolean> {
+  if (rawCode === undefined || convention.lifecycle === "setup") {
+    return false;
+  }
+  const code = normalizeInviteCode(rawCode);
+  if (code === null) {
+    return false;
+  }
+  const invite = await inviteForConvention(ctx, convention._id);
+  return invite !== null && invite.code === code;
+}
+
+export async function deleteConventionInvite(
+  ctx: MutationCtx,
+  conventionId: Id<"conventions">,
+) {
+  const existing = await inviteForConvention(ctx, conventionId);
+  if (existing) {
+    await ctx.db.delete("conventionInvites", existing._id);
+  }
+}
+
+// Issues the convention a fresh code, replacing any code it had. A code is
+// only ever compared with its own convention's row, so it needs no
+// uniqueness check against the others.
+export async function issueConventionInvite(
+  ctx: MutationCtx,
+  conventionId: Id<"conventions">,
+): Promise<string> {
+  const code = generateCode(INVITE_CODE_LENGTH);
+  const existing = await inviteForConvention(ctx, conventionId);
+  const now = Date.now();
+  if (existing) {
+    await ctx.db.patch("conventionInvites", existing._id, {
+      code,
+      updatedAt: now,
+    });
+  } else {
+    await ctx.db.insert("conventionInvites", {
+      conventionId,
+      code,
+      updatedAt: now,
+    });
+  }
+  return code;
 }

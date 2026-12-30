@@ -1,15 +1,18 @@
 import { useMutation, useQuery } from 'convex/react'
-import { Copy, Link2, Link2Off, QrCodeIcon, RefreshCw } from 'lucide-react'
+import { Link2, Link2Off, QrCodeIcon, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { JoinQrDialog, JoinQrTrigger } from '../join-qr-dialog'
 import { joinUrl, missingJoinOrigin } from '../join-link'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import {
+  CopyLinkButton,
+  LinkField,
+} from '@/components/organizer-workspace/paid-event/share-link'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { SectionHeader } from '@/components/shared/section-header'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
@@ -165,41 +168,6 @@ function ShareLink({ code, label }: { code: string; label: string }) {
       <CopyLinkButton url={url} copiedMessage={`${label} copied.`} />
       <ShowQrButton />
     </>
-  )
-}
-
-function LinkField({ label, value }: { label: string; value: string }) {
-  return (
-    <Input
-      readOnly
-      value={value}
-      onFocus={(event) => event.currentTarget.select()}
-      aria-label={label}
-      className="max-w-md font-mono text-sm"
-    />
-  )
-}
-
-function CopyLinkButton({
-  url,
-  copiedMessage,
-}: {
-  url: string
-  copiedMessage: string
-}) {
-  async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(url)
-      toast.success(copiedMessage)
-    } catch {
-      toast.error('Could not copy the link — copy it from the field instead.')
-    }
-  }
-  return (
-    <Button type="button" variant="outline" onClick={handleCopy}>
-      <Copy data-icon="inline-start" />
-      Copy
-    </Button>
   )
 }
 

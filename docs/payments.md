@@ -510,7 +510,9 @@ owning event and related records before returning references.
 All Stripe I/O funnels through `convex/stripe/client.ts` (fetch HTTP client +
 SubtleCrypto webhook verification — no Node runtime), which is also the mock
 seam for the specs. Guests cannot pay (self-serve only); test events cannot
-charge.
+charge. A Guest badge on a paid ticket keeps its price in
+`organizerSettledFeeCents` and has no order, refund or payout share
+([Guest badges](convention-guests.md)).
 
 ## Native tournament Checkout
 

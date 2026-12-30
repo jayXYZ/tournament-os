@@ -386,6 +386,14 @@ after a Claim, until the player re-enters on their own. The name an
 organizer types labels that event's entry only, and only until a Claim; it
 never renames a reused Guest in other events.
 
+A convention has only the "Add guest" form: a name and one Ticket Type give
+a new Guest a confirmed Badge. The ticket must be on sale, with room in both
+the ticket's and the convention's capacity. Visibility does not apply to
+this organizer verb. A paid ticket creates no order. The badge records the
+ticket price as the organizer's fee to settle outside the app, and never
+whether it was paid. The Guest is not entered in any Child Event. See
+[Guest badges](docs/convention-guests.md).
+
 **CSV import** batches Enrollment for one tournament or open
 Registration-only Event. Before play, a row with both a name and an email enrolls by
 email and immediately names the entry for this event through Continue as
@@ -472,6 +480,15 @@ kills every previously shared copy but never unseats a player it admitted.
 It is purely an entry grant: it never overrides an entry decision (a
 rejected player stays rejected), capacity, or lifecycle gates, and it opens
 nothing before publication.
+A convention has one too, managed by its organizing team. It opens the
+convention page, its public and unlisted events, and its ticket types, and
+lets a signed-in player take or request a first Badge while the convention is
+private. Ticket sale windows, capacity and fees still apply. It grants
+nothing at a Child Event: a private one stays unlisted and needs its own
+Invite Link, and a badge-gated one still needs the confirmed Badge. The
+link is the convention page's own URL with the code added, never a `/join`
+URL. Rotating or disabling it leaves existing badges and started checkouts
+alone, and any badge row, even a cancelled one, keeps that player's access.
 _Avoid_: invite code (as a distinct concept — the code is the link's
 URL-embedded, human-readable form)
 
@@ -834,8 +851,10 @@ means obscure, not protected. A private event's code opens it only for
 the players and organizers who could already see it. For a private
 tournament, everyone else needs an Invite Link or Personal Invitation.
 Organizers can view the event, but need an invitation for their own first
-registration under the same rules as other players. A private convention has
-no invite, and admits only its organizing team and its badge holders.
+registration under the same rules as other players. A private convention
+opens only for its organizing team, its badge holders and visitors using its
+Invite Link, and a first self-registered badge there takes that link, even
+for an organizer. The public code alone opens nothing.
 Players have a numeric public code of their own for profile URLs, which is
 a different thing.
 _Avoid_: tournament id (the Convex document id, which never reaches a URL)
@@ -863,6 +882,10 @@ waitlisted badge holds no place and owes nothing. Approving a free badge
 confirms it; approving a paid one asks for payment, and only a completed
 payment confirms it. A rejected badge stays rejected until an organizer
 approves it. See the [badge approval guide](docs/convention-badge-approval.md).
+An organizer can give a Guest a badge by name (see Enrollment). Adding one is
+the organizer's own decision, so it is confirmed even in Approval Mode, and
+it is only ever removed, never reviewed. A removed Guest badge is not
+restored: adding the person again makes a new Guest.
 When a convention requires badges, a
 confirmed badge whose admission window covers the Child Event's start is
 the admission gate for self-serve registration. The gate holds even when the

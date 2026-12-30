@@ -403,6 +403,15 @@ export async function deleteConventionOperationalDataBatch(
 ): Promise<boolean> {
   const pass = newDeletionPass();
 
+  // The invite goes first: the convention document outlives this batch, and
+  // a live code would keep opening its page until the last one.
+  const invites = await ctx.db
+    .query("conventionInvites")
+    .withIndex("by_conventionId", (q) => q.eq("conventionId", conventionId))
+    .take(16);
+  if (!(await drainPage(ctx, pass, "conventionInvites", invites, 16)))
+    return false;
+
   if (!(await drainOutbox(ctx, pass, conventionId))) return false;
   // Force-detach children first so no tournament ever points at a deleted
   // convention. Patches spend the same write budget as deletes.
@@ -439,8 +448,24 @@ export async function deleteConventionOperationalDataBatch(
       q.eq("conventionId", conventionId),
     )
     .take(512);
-  if (!(await drainPage(ctx, pass, "conventionRegistrations", badges, 512))) {
-    return false;
+  pass.sawFullPage ||= badges.length === 512;
+  for (const badge of badges) {
+    if (pass.budget < 2) {
+      return false;
+    }
+    const participant = await ctx.db.get("participants", badge.participantId);
+    await ctx.db.delete("conventionRegistrations", badge._id);
+    pass.budget -= 1;
+    // A Guest added by name belongs to this convention alone, so the typed
+    // name goes with its badge. An account's participant stays.
+    if (
+      participant &&
+      participant.userId === undefined &&
+      participant.contactEmail === undefined
+    ) {
+      await ctx.db.delete("participants", participant._id);
+      pass.budget -= 1;
+    }
   }
 
   // Ticket types die with their convention (the money and badge rows that
