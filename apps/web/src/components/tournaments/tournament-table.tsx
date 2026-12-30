@@ -508,8 +508,8 @@ function groupSessions(
   return rows
 }
 
-// The session a player would want: the soonest still to come, with room if any
-// has, or else the latest to start.
+// The session a player would want: the soonest still to come, with room for
+// anyone if any has, or else the latest to start.
 function nextSession(sessions: Array<TournamentRow>, now: number) {
   const rank = ({ tournament, registeredCount = 0 }: TournamentRow) =>
     tournament.lifecycle === 'registration' &&
