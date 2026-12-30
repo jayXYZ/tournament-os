@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import {
   organizerIdentity,
   playerIdentity,
@@ -128,7 +128,10 @@ describe("a scheduled series", () => {
     const own = log.filter((entry) => entry.tournamentId === added[0]._id);
     expect(
       own.map(({ event: { type }, actorRole }) => [type, actorRole]),
-    ).toEqual([["decklist_policy_changed", "organizer"]]);
+    ).toEqual([
+      ["decklist_policy_changed", "organizer"],
+      ["decklist_settings_changed", "organizer"],
+    ]);
   });
 
   test("publishing one session publishes the whole timetable", async () => {
@@ -407,6 +410,52 @@ describe("a scheduled series", () => {
         .reverse()
         .slice(0, 10),
     );
+  });
+
+  // Its only other session is cancelled, so the first can keep running.
+  async function keepsRunning() {
+    const helper = await setup({ publish: true });
+    const { t, owner, event, addTimes, read, sessions } = helper;
+    await addTimes(noon);
+    const [, second] = await sessions();
+    await owner.mutation(lifecycle.cancelTournament, {
+      tournamentId: second._id,
+    });
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      onDemand: true,
+    });
+    await owner.mutation(api.series.setRepeats, { ...event, repeats: true });
+    const seriesId = (await read()).seriesId!;
+    const series = () => t.run((ctx) => ctx.db.get("eventSeries", seriesId));
+    return { ...helper, seriesId, series };
+  }
+
+  test("the next on-demand session never takes a cancelled one's number", async () => {
+    const { t, seriesId, sessions, patch } = await keepsRunning();
+    vi.setSystemTime(ten);
+    await patch({ confirmedRegistrationCount: 8 });
+    await t.mutation(internal.series.openNext, { seriesId });
+    expect((await sessions()).at(-1)?.name).toBe("Learn to Play #3");
+  });
+
+  test("cancelling the only on-demand session stops the series", async () => {
+    const { owner, event, series } = await keepsRunning();
+    expect(await series()).toMatchObject({ repeats: true });
+    await owner.mutation(lifecycle.cancelTournament, event);
+    expect(await series()).toMatchObject({ repeats: false });
+  });
+
+  test("a public session links to its series past newer private ones", async () => {
+    const { t, addTimes, read, sessions, patch } = await setup({
+      publish: true,
+    });
+    await addTimes(...Array.from({ length: 11 }, (_, i) => noon + i * HOUR));
+    for (const { _id } of (await sessions()).slice(-10))
+      await patch({ visibility: "private" }, _id);
+    const { publicCode } = await read();
+    const page = await t.query(lifecycle.getPublicTournament, { publicCode });
+    expect(page?.series).toMatchObject({ publicCode: expect.any(String) });
   });
 
   test("a session started early leaves its time free for another", async () => {

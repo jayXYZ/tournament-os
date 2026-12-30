@@ -107,12 +107,27 @@ export async function openNextSession(
     return;
   if (await conventionEnded(ctx, source)) return;
 
-  await copySession(ctx, source, splitSessionName(source.name).number + 1, {
+  const number = (await lastNumber(ctx, seriesId, [source])) + 1;
+  await copySession(ctx, source, number, {
     seriesId,
     lifecycle: "registration",
     startDate: source.onDemand.closesAt,
     onDemand: source.onDemand,
   });
+}
+
+// The highest number among these sessions and the last one added, over or not.
+async function lastNumber(
+  ctx: QueryCtx,
+  seriesId: Id<"eventSeries">,
+  sessions: Doc<"tournaments">[],
+) {
+  const last = await seriesSessions(ctx, seriesId).first();
+  return Math.max(
+    ...[...sessions, ...(last ? [last] : [])].map(
+      (event) => splitSessionName(event.name).number,
+    ),
+  );
 }
 
 // Adds a session with the source's settings and none of its play. A session
@@ -170,6 +185,20 @@ async function copySession(
         type: "decklist_policy_changed",
         enforced: false,
         format: source.format,
+      },
+    });
+  if (run.decklistDeadline)
+    await logAuditEvent(ctx, {
+      tournamentId,
+      ...actor,
+      event: {
+        type: "decklist_settings_changed",
+        format: source.format,
+        enforced: source.enforceDecklistLegality,
+        wasEnabled: source.decklistRequired,
+        enabled: source.decklistRequired,
+        previous: null,
+        deadline: run.decklistDeadline,
       },
     });
   if (run.lifecycle === "registration")
@@ -264,13 +293,7 @@ export async function addSessionTimes(
     await moveInviteToSeries(ctx, source._id, seriesId);
     await ctx.db.patch("tournaments", source._id, { seriesId, updatedAt: now });
   }
-  // On from the highest number still waiting, and the last session added.
-  const last = await seriesSessions(ctx, seriesId).first();
-  let number = Math.max(
-    ...[source, ...upcoming, ...(last ? [last] : [])].map(
-      (event) => splitSessionName(event.name).number,
-    ),
-  );
+  let number = await lastNumber(ctx, seriesId, [source, ...upcoming]);
   for (const startDate of [...startDates].sort((a, b) => a - b))
     await copySession(
       ctx,
@@ -477,9 +500,11 @@ export async function linkToSeries(
     event._id !== tournament._id &&
     event.lifecycle !== "setup" &&
     event.pendingCleanup !== "delete";
-  const others = (
-    await seriesSessions(ctx, series._id).take(MAX_LINKED)
-  ).filter(isAnother);
+  // The latest added can all be private while others wait to start.
+  const others = [
+    ...(await seriesSessions(ctx, series._id).take(MAX_LINKED)),
+    ...(await upcomingSessions(ctx, series._id)),
+  ].filter(isAnother);
   if (!others.length) return null;
   const inviteCode = await openedByInvite(ctx, series._id, rawInvite);
   if (inviteCode) return { publicCode, inviteCode };

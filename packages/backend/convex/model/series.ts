@@ -222,7 +222,8 @@ export async function sessionTakenAway(
 ) {
   const { seriesId } = tournament;
   if (!seriesId) return;
-  const day = (await newestSession(ctx, seriesId))?.onDemand?.opensAt ?? 0;
+  const { onDemand } = (await newestSession(ctx, seriesId)) ?? tournament;
+  const day = (onDemand ?? tournament.onDemand)?.opensAt ?? 0;
   const tookLastRoom =
     tournament.lifecycle === "setup" ||
     (takesPlayers(tournament, day) &&
