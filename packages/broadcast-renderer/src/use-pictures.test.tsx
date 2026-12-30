@@ -202,4 +202,12 @@ test("a look with a missing file never replaces one that is whole", async () => 
   expect(box.textContent).toBe("second");
   wear(null);
   expect(box.textContent).toBe("");
+
+  // A refreshed source hears of the new look before its saved one is drawn.
+  act(() => root.render(<Worn key="refreshed" look={frame("saved")} />));
+  act(() => root.render(<Worn key="refreshed" look={frame("never")} />));
+  await settle("saved");
+  expect(box.textContent).toBe("saved");
+  await settle("never", "fail");
+  expect(box.textContent).toBe("saved");
 });
