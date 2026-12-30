@@ -1,0 +1,42 @@
+import { useQuery } from 'convex/react'
+
+import { api } from '@paper-pairings/backend/convex/_generated/api'
+import type {
+  Doc,
+  Id,
+} from '@paper-pairings/backend/convex/_generated/dataModel'
+import { StatusDot } from '@/components/shared/status-dot'
+import { useClientClock } from '@/hooks/use-client-clock'
+
+// Sources report once a minute. Two missed reports mean something is wrong.
+const CONNECTED_MS = 150_000
+
+export function useConnections(broadcastId: Id<'broadcasts'>) {
+  return useQuery(api.broadcasts.setup.connections, { broadcastId })
+}
+
+// Whether OBS has this output open, so a producer never has to walk over to
+// the streaming computer to find out.
+export function OutputStatus({
+  connections,
+  outputId,
+}: {
+  connections: ReturnType<typeof useConnections>
+  outputId: Doc<'broadcastOutputs'>['_id']
+}) {
+  const now = useClientClock()
+  if (!connections) return null
+  const seenAt = connections.find((row) => row.outputId === outputId)?.seenAt
+  if (seenAt === undefined)
+    return <StatusDot tone="muted">Not opened in OBS yet</StatusDot>
+  if (now - seenAt < CONNECTED_MS)
+    return <StatusDot tone="live">Connected</StatusDot>
+  return (
+    <StatusDot tone="warning">
+      {`Last seen ${new Date(seenAt).toLocaleString(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      })}`}
+    </StatusDot>
+  )
+}

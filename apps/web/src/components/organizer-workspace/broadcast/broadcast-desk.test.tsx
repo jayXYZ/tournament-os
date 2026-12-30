@@ -1,0 +1,267 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { getFunctionName } from 'convex/server'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+
+import { ManagedTournamentProvider } from '../tournament-manager/tournament-manager-context'
+import { BroadcastDesk } from './broadcast-desk'
+import { withLifeChange } from './desk'
+import { matchesFor } from './match-picker'
+import type { ComponentProps } from 'react'
+import type { Root } from 'react-dom/client'
+import type { Desk, Match, Player, Table } from './desk'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
+
+type Db = {
+  answers: Record<string, unknown>
+  calls: Array<[string, unknown]>
+  role: string | null
+}
+const db = vi.hoisted((): Db => ({ answers: {}, calls: [], role: 'staff' }))
+vi.mock('convex/react', () => ({
+  useQuery: (ref: Parameters<typeof getFunctionName>[0]) =>
+    db.answers[getFunctionName(ref).split(':')[1]],
+  useMutation: (ref: Parameters<typeof getFunctionName>[0]) => {
+    const call = (args: unknown) => {
+      db.calls.push([getFunctionName(ref).split(':')[1], args])
+      return Promise.resolve(null)
+    }
+    return Object.assign(call, { withOptimisticUpdate: () => call })
+  },
+}))
+vi.mock('@tanstack/react-router', async (original) => ({
+  ...(await original<object>()),
+  Link: 'a',
+}))
+vi.mock('../organization-context', () => ({
+  useOrganization: () => ({
+    organizations: db.role
+      ? [{ organization: { _id: 'org' }, membership: { role: db.role } }]
+      : [],
+  }),
+}))
+
+const player = (id: string, rest: object = {}) =>
+  ({
+    registrationId: id,
+    live: { name: `Player ${id}`, deck: 'Burn', record: '2-0' },
+    display: {},
+    life: 20,
+    gamesWon: 0,
+    officialGamesWon: null,
+    ...rest,
+  }) as Player
+const match = (rest: object = {}) =>
+  ({
+    roundName: 'Round 3',
+    isCurrentRound: true,
+    held: false,
+    tableNumber: 12,
+    bestOf: 3,
+    decksOutdated: false,
+    gameNumber: 2,
+    players: [player('ada'), player('bo')],
+    ...rest,
+  }) as Match
+const table = (rest: object = {}) =>
+  ({
+    featureTableId: 'tableA',
+    label: 'Table A',
+    assignmentRevision: 7,
+    state: 'assigned',
+    match: match(),
+    ...rest,
+  }) as Table
+const desk = (...tables: Array<Table>) =>
+  [
+    { broadcastId: 'cast', name: 'Main stream', commentators: [], tables },
+  ] as unknown as Desk
+
+let root: Root
+const text = () => document.body.textContent
+const button = (label: string) =>
+  // The last match, since a dialog opens after the desk behind it.
+  Array.from(document.querySelectorAll('button'))
+    .filter(
+      (node) => (node.getAttribute('aria-label') ?? node.textContent) === label,
+    )
+    .at(-1)!
+const click = (label: string) => act(() => button(label).click())
+const show = (tables: Table) => {
+  db.answers.get = desk(tables)
+  return act(() =>
+    root.render(
+      <ManagedTournamentProvider
+        value={
+          {
+            publicCode: 'ABC123',
+            tournamentId: 'event',
+            tournament: { organizationId: 'org' },
+          } as ComponentProps<typeof ManagedTournamentProvider>['value']
+        }
+      >
+        <BroadcastDesk />
+      </ManagedTournamentProvider>,
+    ),
+  )
+}
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+  db.role = 'staff'
+  db.calls = []
+  db.answers = { list: [], connections: [] }
+  root = createRoot(document.body.appendChild(document.createElement('div')))
+})
+afterEach(async () => {
+  await unmountDialogRoot(root)
+  document.body.innerHTML = ''
+  vi.unstubAllGlobals()
+})
+
+test('every control names the match and game it was pressed for', async () => {
+  await show(table())
+  await click('Player ada: lose 5 life')
+  await click('Player bo won game 2')
+  await click('Swap sides')
+  const target = { featureTableId: 'tableA', assignmentRevision: 7 }
+  expect(db.calls).toEqual([
+    [
+      'changeLife',
+      { ...target, gameNumber: 2, registrationId: 'ada', change: -5 },
+    ],
+    ['finishGame', { ...target, gameNumber: 2, winner: 'bo' }],
+    ['setLeftPlayer', { ...target, registrationId: 'bo' }],
+  ])
+})
+
+test('a decided match takes no more games', async () => {
+  await show(
+    table({
+      match: match({ players: [player('ada', { gamesWon: 2 }), player('bo')] }),
+    }),
+  )
+  expect(button('Player bo won game 2').disabled).toBe(true)
+  expect(button('Drawn game').disabled).toBe(true)
+  expect(button('Player ada: remove a game win').disabled).toBe(false)
+})
+
+test('the desk says what viewers see that the event has not shown', async () => {
+  await show(
+    table({
+      match: match({
+        held: true,
+        isCurrentRound: false,
+        players: [
+          player('ada', { gamesWon: 1, officialGamesWon: 2 }),
+          player('bo'),
+        ],
+      }),
+    }),
+  )
+  expect(text()).toContain('Players cannot see these pairings yet')
+  expect(text()).toContain('This match is from Round 3')
+  expect(text()).toContain('The official result says 2 games')
+
+  await show(table({ state: 'gone', match: null }))
+  expect(document.querySelector('[role=alert]')?.textContent).toContain(
+    'no longer paired',
+  )
+})
+
+test('a match is found by table or player and assigned', async () => {
+  const players = [
+    { registrationId: 'cy', name: 'Cy' },
+    { registrationId: 'di', name: null },
+  ]
+  db.answers.matchChoices = {
+    roundName: 'Round 3',
+    held: true,
+    matches: [
+      { matchId: 'm12', tableNumber: 12, finished: false, players },
+      { matchId: 'm1', tableNumber: 1, finished: true, players: [] },
+    ],
+  }
+  const choices = db.answers.matchChoices as Parameters<typeof matchesFor>[0]
+  const ids = (search: string) =>
+    matchesFor(choices, search).map(({ matchId }) => matchId)
+  expect(ids('1')).toEqual(['m1', 'm12'])
+  expect(ids('12')).toEqual(['m12'])
+  expect(ids(' CY')).toEqual(['m12'])
+
+  await show(table({ state: 'empty', match: null }))
+  await click('Choose match')
+  await click('12Cy vs Hidden name')
+  expect(db.calls).toEqual([
+    [
+      'assign',
+      {
+        featureTableId: 'tableA',
+        assignmentRevision: 7,
+        matchId: 'm12',
+        leftRegistrationId: 'cy',
+      },
+    ],
+  ])
+})
+
+test('typed text hides or replaces a field and leaves the others live', async () => {
+  await show(table())
+  await click('Edit Player ada')
+  const [, deck] = document.querySelectorAll<HTMLElement>('[role=checkbox]')
+  await act(() => deck.click())
+  const input = document.querySelector<HTMLInputElement>('#overlay-deck-ada')!
+  expect(input.value).toBe('Burn')
+  await act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(input, '')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await click('Save')
+  expect(db.calls).toEqual([
+    [
+      'setPlayerDisplay',
+      {
+        featureTableId: 'tableA',
+        assignmentRevision: 7,
+        registrationId: 'ada',
+        display: { deck: '' },
+      },
+    ],
+  ])
+})
+
+test('visiting staff cannot open the desk', async () => {
+  db.role = null
+  await show(table())
+  expect(text()).toContain('Only members of the organization')
+  expect(text()).not.toContain('Table A')
+})
+
+test('a quick tap shows only on the game it was made for', () => {
+  const change = {
+    featureTableId: table().featureTableId,
+    registrationId: player('ada').registrationId,
+    assignmentRevision: 7,
+    gameNumber: 2,
+    change: -3,
+  }
+  const life = (args: typeof change) =>
+    withLifeChange(desk(table()), args)[0].tables[0].match!.players.map(
+      (row) => row.life,
+    )
+  expect(life(change)).toEqual([17, 20])
+  expect(life({ ...change, gameNumber: 1 })).toEqual([20, 20])
+  expect(life({ ...change, assignmentRevision: 6 })).toEqual([20, 20])
+})
