@@ -50,9 +50,12 @@ function open(first: Look | null = BUILT_IN) {
     mutation: report,
   } as unknown as ConvexClient;
   const shown: Array<Opened | null> = [];
-  const close = openOutput(client, route, (opened) => shown.push(opened));
+  const { close, keepLook } = openOutput(client, route, (opened) =>
+    shown.push(opened),
+  );
   return {
     close,
+    keepLook,
     report,
     shown,
     push: (data: OutputData | null) => push(data),
@@ -167,4 +170,25 @@ test("a source draws nothing until it knows its look, and keeps the last one", (
   third.failLook();
   expect(third.shown).toEqual([plain]);
   third.close();
+});
+
+test("a design that never finished loading does not replace the saved one", () => {
+  const offline = () => {
+    const source = open(null);
+    source.close();
+    return source.shown;
+  };
+  const first = open();
+  first.push(match);
+  first.keepLook(BUILT_IN);
+  first.look(template);
+  // It goes up, and the match keeps being saved, but its files are not here.
+  const later = { ...match, event: "Open" };
+  first.push(later);
+  vi.advanceTimersByTime(60_000);
+  expect(first.shown.at(-1)).toEqual({ data: later, look: template });
+  expect(offline()).toEqual([{ data: later, look: BUILT_IN }]);
+  first.keepLook(template);
+  first.close();
+  expect(offline()).toEqual([{ data: later, look: template }]);
 });

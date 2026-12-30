@@ -46,7 +46,7 @@ export function writeSaved(route: OutputRoute, opened: Opened | null) {
 
 // Calls onUpdate with the saved copy, if it is recent enough, and then with
 // every live update. A dropped connection calls nothing, so the last picture
-// stays up.
+// stays up. The page calls keepLook once a look is drawn with all its files.
 export function openOutput(
   client: ConvexClient,
   route: OutputRoute,
@@ -57,12 +57,19 @@ export function openOutput(
 
   let live: OutputData | null | undefined;
   let look = saved?.look;
+  // A new design may never finish loading. Until it has, a refresh without
+  // internet goes back to the last one that did.
+  let whole = look;
   // Before its first look arrives, a source has nothing right to draw.
   const opened = () => (live && look ? { data: live, look } : null);
+  const save = () => {
+    const next = opened();
+    writeSaved(route, next && { ...next, look: whole ?? next.look });
+  };
   const changed = () => {
     const next = opened();
     if (!next && live) return;
-    writeSaved(route, next);
+    save();
     onUpdate(next);
   };
   const update = (data: OutputData | null) => {
@@ -103,7 +110,7 @@ export function openOutput(
   // An unchanged overlay hears nothing new, so its saved copy would age out
   // during a long match without this.
   const renew = setInterval(() => {
-    if (live && connected()) writeSaved(route, opened());
+    if (live && look && connected()) save();
   }, RENEW_INTERVAL_MS);
 
   // Only OBS counts as connected, not a producer looking in a browser tab.
@@ -116,11 +123,17 @@ export function openOutput(
   const first = setTimeout(report, 5000);
   const reports = setInterval(report, REPORT_INTERVAL_MS);
 
-  return () => {
-    stop();
-    stopLook();
-    clearInterval(renew);
-    clearTimeout(first);
-    clearInterval(reports);
+  return {
+    keepLook: (drawn: Look) => {
+      whole = drawn;
+      if (live && look) save();
+    },
+    close: () => {
+      stop();
+      stopLook();
+      clearInterval(renew);
+      clearTimeout(first);
+      clearInterval(reports);
+    },
   };
 }

@@ -10,5 +10,5 @@ export { StandingsOverlay } from "./standings-overlay";
 export type { TemplateData } from "./template-content";
 export { TemplateOverlay } from "./template-overlay";
 export { TimerOverlay } from "./timer-overlay";
-export { BUILT_IN, useLook } from "./use-look";
+export { BUILT_IN, isWhole, useLook } from "./use-look";
 export { usePictures } from "./use-pictures";

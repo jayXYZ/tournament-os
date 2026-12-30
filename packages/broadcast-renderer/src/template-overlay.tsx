@@ -239,13 +239,16 @@ function Text({
     // On every render, since a font can arrive after its text.
     const least = Math.round(size * SMALLEST);
     text.style.overflowWrap = "normal";
-    for (let next = size; !fits(next); next -= Math.max(1, size / 50))
+    let next = size;
+    while (!fits(next)) {
       if (next <= least) {
         // Only a word too long even now breaks in the middle.
         text.style.overflowWrap = "anywhere";
         fits(least);
         break;
       }
+      next = Math.max(least, next - Math.max(1, size / 50));
+    }
   });
   return (
     <div

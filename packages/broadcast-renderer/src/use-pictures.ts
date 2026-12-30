@@ -68,7 +68,7 @@ export function usePictures<TValue>(
     };
     const each = (urls: Array<string | null>, open: (url: string) => unknown) =>
       [...new Set(urls)]
-        .filter((url) => url !== null)
+        .filter((url): url is string => Boolean(url))
         .map((url) => load(url, open));
     void Promise.race([
       Promise.all([

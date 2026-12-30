@@ -7,11 +7,12 @@ import {
   StandingsOverlay,
   TemplateOverlay,
   TimerOverlay,
+  isWhole,
   palettes,
   themePalette,
   useLook,
 } from "@paper-pairings/broadcast-renderer";
-import { Component, useEffect, useState } from "react";
+import { Component, useEffect, useRef, useState } from "react";
 
 import { openOutput } from "./output";
 import { reportError } from "./report-error";
@@ -43,8 +44,16 @@ export function App({
   route: OutputRoute;
 }) {
   const [opened, setOpened] = useState<Opened | null>();
-  useEffect(() => openOutput(client, route, setOpened), [client, route]);
+  const output = useRef<ReturnType<typeof openOutput>>(null);
+  useEffect(() => {
+    output.current = openOutput(client, route, setOpened);
+    return output.current.close;
+  }, [client, route]);
   const look = useLook(opened?.look ?? null);
+  useEffect(() => {
+    if (look && isWhole(look.value, look.loaded))
+      output.current?.keepLook(look.value);
+  }, [look]);
   if (!opened || !look)
     return guides ? (
       <Notice>
