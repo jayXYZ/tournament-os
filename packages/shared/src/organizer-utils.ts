@@ -40,6 +40,11 @@ export function canManageOrganizationPayments(role: OrganizerRole) {
   return role === "owner" || role === "admin";
 }
 
+// Every member may run the stream. Tighten it here if that changes.
+export function canRunBroadcast(role: OrganizerRole) {
+  return role === "owner" || role === "admin" || role === "staff";
+}
+
 export function canArchiveOrganization(role: OrganizerRole) {
   return role === "owner";
 }

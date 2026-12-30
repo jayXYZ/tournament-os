@@ -660,6 +660,39 @@ export const tournamentRoundTimerValidator = v.union(
   }),
 );
 
+export const broadcastPaletteValidator = v.union(
+  v.literal("dark"),
+  v.literal("maroon"),
+);
+
+// What an output draws. The kind is also in its URL and picks its query.
+export const broadcastContentValidator = v.union(
+  v.object({
+    kind: v.literal("match"),
+    featureTableId: v.id("featureTables"),
+  }),
+  v.object({ kind: v.literal("timer") }),
+);
+
+// Text a producer typed over the live value. Absent shows the live value and
+// a blank string hides the field.
+export const playerDisplayValidator = v.object({
+  name: v.optional(v.string()),
+  deck: v.optional(v.string()),
+  record: v.optional(v.string()),
+});
+
+export const featureMatchValidator = v.object({
+  matchId: v.id("tournamentMatches"),
+  // Left then right, as the camera sees them.
+  seats: v.array(
+    v.object({
+      registrationId: v.id("tournamentRegistrations"),
+      display: playerDisplayValidator,
+    }),
+  ),
+});
+
 // A Match Time Extension (see CONTEXT.md) as stored on its match. The timer
 // math reads only extensionMs and overtimeCreditMs (shared timer-utils
 // extendRoundTimer); the rest is the record of who set it and why. The

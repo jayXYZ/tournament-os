@@ -1,3 +1,4 @@
+import { releaseBroadcasts } from "./broadcasts";
 import { expireStaff } from "./eventStaff";
 import { purgeConductBatch } from "./conductRetention";
 import type { Id, TableNames } from "../_generated/dataModel";
@@ -184,6 +185,8 @@ export async function deleteTournamentOperationalDataBatch(
   tournamentId: Id<"tournaments">,
 ): Promise<boolean> {
   const pass = newDeletionPass();
+  // Overlays stop naming these matches before any of them disappear.
+  pass.budget -= await releaseBroadcasts(ctx, tournamentId);
   const answers = await ctx.db
     .query("registrationAnswers")
     .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))

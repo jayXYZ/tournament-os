@@ -59,6 +59,9 @@ import {
   tournamentAuditEventValidator,
   tournamentRoundStatusValidator,
   tournamentRoundTimerValidator,
+  broadcastContentValidator,
+  broadcastPaletteValidator,
+  featureMatchValidator,
   tournamentMatchStatusValidator,
   matchTimeExtensionValidator,
   userProfileVisibilityValidator,
@@ -1740,6 +1743,65 @@ export default defineSchema({
     // The newest row is the latest completed one unless a rewind
     // invalidated it. In that case the second newest is current.
     .index("by_playerId", ["playerId"]),
+
+  // An organization's stream setup (CONTEXT.md "Broadcast", ADR 0005). It
+  // belongs to the organization so OBS keeps its scenes between events.
+  broadcasts: defineTable({
+    organizationId: v.id("organizations"),
+    name: v.string(),
+    tournamentId: v.optional(v.id("tournaments")),
+    commentators: v.array(v.string()),
+    updatedAt: v.number(),
+  })
+    .index("by_organizationId", ["organizationId"])
+    .index("by_tournamentId", ["tournamentId"]),
+
+  // One OBS browser source. The code is the only thing guarding live data, so
+  // only the setup page's member query returns it.
+  broadcastOutputs: defineTable({
+    broadcastId: v.id("broadcasts"),
+    label: v.string(),
+    code: v.string(),
+    palette: broadcastPaletteValidator,
+    content: broadcastContentValidator,
+    updatedAt: v.number(),
+  })
+    .index("by_broadcastId", ["broadcastId"])
+    .index("by_code", ["code"]),
+
+  // When OBS last had an output open. Kept apart from the output so that a
+  // check-in never reruns the overlay's own query.
+  broadcastConnections: defineTable({
+    outputId: v.id("broadcastOutputs"),
+    seenAt: v.number(),
+  }).index("by_outputId", ["outputId"]),
+
+  // A physical table with cameras. Its match always belongs to the
+  // Broadcast's tournament: following another one clears the assignment.
+  featureTables: defineTable({
+    broadcastId: v.id("broadcasts"),
+    label: v.string(),
+    assignment: v.union(v.null(), featureMatchValidator),
+    // Raised by every assignment, so a control pressed for the last match
+    // cannot change this one.
+    assignmentRevision: v.number(),
+    updatedAt: v.number(),
+  }).index("by_broadcastId", ["broadcastId"]),
+
+  // What the overlay counts for the assigned match, never an official result.
+  // Players are keyed by registration, so swapping sides cannot move a score.
+  liveGames: defineTable({
+    featureTableId: v.id("featureTables"),
+    gameNumber: v.number(),
+    players: v.array(
+      v.object({
+        registrationId: v.id("tournamentRegistrations"),
+        life: v.number(),
+        gamesWon: v.number(),
+      }),
+    ),
+    updatedAt: v.number(),
+  }).index("by_featureTableId", ["featureTableId"]),
 
   // One index entry per registration with formal history. A Claim moves
   // just this pointer, regardless of the number of private revisions.
