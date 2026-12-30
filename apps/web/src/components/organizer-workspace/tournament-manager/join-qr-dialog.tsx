@@ -220,7 +220,9 @@ function JoinQrSheet({
       </div>
       <p className="text-xs/relaxed text-muted-foreground">
         {tournament.inviteOnly
-          ? 'Anyone with this code can view the event. Registration requires a personal email invitation.'
+          ? `Anyone with this code can view the event. Registration ${
+              tournament.seriesId ? 'for an invite-only session ' : ''
+            }requires a personal email invitation.`
           : trustNote}
       </p>
       <DialogFooter>

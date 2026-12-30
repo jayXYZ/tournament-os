@@ -43,7 +43,7 @@ export const forTournament = query({
       publicCode: v.string(),
       repeats: v.boolean(),
       newest: managedTournament,
-      // The newest one still registering, whose day a printed code shows.
+      // The one whose day and price a printed code shows, if any can be joined.
       registering: v.union(v.null(), managedTournament),
     }),
   ),

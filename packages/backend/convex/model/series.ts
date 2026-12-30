@@ -111,20 +111,23 @@ export async function openSession(
   );
 }
 
-// The newest session the shared code could still bring players to, full or
-// not. While the newest is public that is its Public Code, which opens no
-// private session.
+// The session a printed code describes: the newest it could bring players to,
+// with room if any has. While the newest is public the code is the Public
+// Code, which opens no private session.
 export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
+  const { seriesId } = newest;
+  if (!seriesId) return null;
+  const opens = (event: Tournament) =>
+    event.pendingCleanup === undefined &&
+    !event.draftStarted &&
+    (newest.visibility === "private" || event.visibility !== "private");
   return (
-    newest.seriesId &&
     (await findRegistering(
       ctx,
-      newest.seriesId,
+      seriesId,
       (event) =>
-        event.pendingCleanup === undefined &&
-        !event.draftStarted &&
-        (newest.visibility === "private" || event.visibility !== "private"),
-    ))
+        opens(event) && event.confirmedRegistrationCount < event.playerCapacity,
+    )) ?? (await findRegistering(ctx, seriesId, opens))
   );
 }
 
@@ -150,8 +153,8 @@ export async function requestNextSession(
 
 // The organizer cancelled, dated or deleted a session. If it was the last one
 // with room on the day the series runs, opening another would undo that, so
-// the series stops until they turn it on again. A full one was not: another
-// may have to open.
+// the series stops until they turn it on again. A full one was not: the next
+// was asked for as it filled.
 export async function sessionTakenAway(
   ctx: MutationCtx,
   tournament: Tournament,
@@ -164,7 +167,6 @@ export async function sessionTakenAway(
     (takesPlayers(tournament, day) &&
       !(await openSession(ctx, seriesId, day, tournament._id)));
   if (tookLastRoom) await stopRepeating(ctx, seriesId);
-  else await requestNextSession(ctx, tournament);
 }
 
 // A series follows its newest session, so it can't repeat one that no longer
@@ -207,7 +209,7 @@ export async function editedSeries(
     const series = await ctx.db.get("eventSeries", current);
     if (series?.repeats && limitsAdmission(after) && !limitsAdmission(before))
       throw userError(
-        "An event that keeps running can't use personal invitations or an automatic waitlist. Turn off Keep running first.",
+        "An event that keeps running can't use Invite only or Automatic waitlist. Turn off Keep running first.",
       );
     // Moving a session to another day can leave this one with none open.
     if (before.onDemand?.opensAt !== after.onDemand.opensAt)

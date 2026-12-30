@@ -285,7 +285,7 @@ describe("a series that keeps running", () => {
       await setup();
     for (const n of [1, 2])
       await as(n).mutation(registrations.registerSelf, { tournamentId });
-    // Before its own start could ask for the next one.
+    // Before it could start.
     await owner.mutation(lifecycle.cancelTournament, event);
     await settle();
     expect((await series())!.repeats).toBe(true);
@@ -427,7 +427,7 @@ describe("a series that keeps running", () => {
   });
 
   test("an earlier session with room stays shared after the newest is cancelled", async () => {
-    const { owner, event, tournamentId, as, join, series, sessions } =
+    const { t, owner, event, tournamentId, as, join, series, sessions } =
       await setup();
     await owner.mutation(registrations.setCheckInEnabled, {
       ...event,
@@ -442,6 +442,22 @@ describe("a series that keeps running", () => {
       newest: { _id: next.tournamentId, lifecycle: "cancelled" },
       registering: { _id: tournamentId },
     });
+    // One with room is described ahead of a newer full one.
+    await rawSeed(t, "a newer full session at another price", (ctx) =>
+      ctx.db.patch("tournaments", next.tournamentId, {
+        lifecycle: "registration",
+        confirmedRegistrationCount: 2,
+        entryFeeCents: 900,
+      }),
+    );
+    expect(await owner.query(api.series.forTournament, next)).toMatchObject({
+      registering: { _id: tournamentId },
+    });
+    await rawSeed(t, "the newest cancelled again", (ctx) =>
+      ctx.db.patch("tournaments", next.tournamentId, {
+        lifecycle: "cancelled",
+      }),
+    );
     // The public code of the newest session opens no private one.
     await owner.mutation(lifecycle.updateTournamentVisibility, {
       ...event,
