@@ -123,8 +123,8 @@ repeat captured cancellation of the entrance with no exit event for the
 dialog or backdrop. The earlier passes above missed this intermittent case.
 The runner now checks a regular dismissal, a switch immediately after
 Escape and three switches after detecting an exit animation in every
-normal-motion case. To reproduce manually, open Create new tournament on
-`/admin`, press Escape immediately and enable
+normal-motion case. To reproduce manually, open Create new convention on
+`/admin/conventions`, press Escape immediately and enable
 reduced motion during the exit. Check that the dialog and backdrop detach,
 focus returns and the menu opens.
 

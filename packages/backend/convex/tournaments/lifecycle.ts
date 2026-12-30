@@ -448,6 +448,15 @@ export const updateTournamentSetup = mutation({
         patch,
         await venuePatch(ctx, tournament.organizationId, args, tournament),
       );
+    // A child already shares its convention's zone, so any change breaks that.
+    if (
+      tournament.conventionId !== undefined &&
+      patch.timeZone !== undefined &&
+      patch.timeZone !== tournament.timeZone
+    )
+      throw userError(
+        `Convention events use the convention's time zone, ${tournament.timeZone}.`,
+      );
     if (args.name !== undefined) {
       patch.name = cleanListingName(args.name, "Tournament name");
     }

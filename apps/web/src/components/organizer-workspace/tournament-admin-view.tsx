@@ -1,6 +1,7 @@
+import { Link } from '@tanstack/react-router'
+import { Plus } from 'lucide-react'
 import { useEventPages } from '@paper-pairings/core'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { CreateTournamentDialog } from './create-tournament-dialog'
 import { useOrganization } from './organization-context'
 import { OrganizationEventsPlaceholder } from './organization-events-placeholder'
 import type {
@@ -10,6 +11,7 @@ import type {
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
 import { TournamentTable, eventFilters } from '@/components/tournaments'
 import { eventPaging } from '@/components/tournaments/event-paging'
+import { Button } from '@/components/ui/button'
 
 function useLifecyclePages(
   lifecycle: TournamentLifecycle,
@@ -74,7 +76,12 @@ export function TournamentAdminView({
       <WorkspacePageHeader
         title="Tournaments"
         actions={
-          <CreateTournamentDialog key={selectedOrganization.organization._id} />
+          <Button asChild variant="brand">
+            <Link to="/admin/tournaments/new">
+              <Plus data-icon="inline-start" />
+              Create new tournament
+            </Link>
+          </Button>
         }
       />
       <TournamentTable

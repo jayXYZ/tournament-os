@@ -1,0 +1,511 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import {
+  CreateConventionEventView,
+  CreateTournamentView,
+} from './create-tournament-view'
+import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+
+const { reveal, create, error, managed, navigate, blocker, venues } =
+  vi.hoisted(() => ({
+    venues: { results: [] as Array<unknown> },
+    navigate: vi.fn(),
+    reveal: vi.fn(),
+    blocker: vi.fn(),
+    create: vi.fn(),
+    managed: vi.fn(),
+    error: vi.fn(),
+  }))
+vi.mock('convex/react', () => ({
+  useQuery: (_: unknown, args: unknown) =>
+    args === 'skip' ? undefined : managed(),
+  useMutation: () => create,
+  usePaginatedQuery: () => ({ ...venues, status: 'Exhausted' }),
+}))
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({
+    children,
+    ref,
+  }: {
+    children: React.ReactNode
+    ref?: React.Ref<HTMLAnchorElement>
+  }) => (
+    <a href="/" ref={ref}>
+      {children}
+    </a>
+  ),
+  useNavigate: () => navigate,
+  useBlocker: blocker,
+}))
+vi.mock('./convention-manager/convention-manager-context', () => ({
+  useManagedConvention: () => ({ conventionId: 'con', publicCode: 'SUMCON' }),
+}))
+vi.mock('./organization-context', () => ({
+  useOrganization: () => ({
+    selectedOrganization: { organization: { _id: 'org' } },
+    guardDraft: () => () => {},
+  }),
+}))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error } }))
+const convention = {
+  _id: 'con',
+  publicCode: 'SUMCON',
+  organizationId: 'org',
+  venueId: 'hall',
+  venue: {
+    name: 'Hudson Hall',
+    street: '1 River St',
+    city: 'New York',
+    region: 'NY',
+    postalCode: '',
+    country: 'US',
+  },
+  timeZone: 'America/New_York',
+  startDate: Date.parse('2027-11-07T06:30:41.123Z'),
+} as Doc<'conventions'>
+let root: ReturnType<typeof createRoot>
+let container: HTMLDivElement
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+  vi.clearAllMocks()
+  Element.prototype.scrollIntoView = reveal
+  venues.results = []
+  container = document.body.appendChild(document.createElement('div'))
+  root = createRoot(container)
+})
+afterEach(async () => {
+  await act(() => root.unmount())
+  container.remove()
+  vi.unstubAllGlobals()
+})
+function input(id: string) {
+  return document.querySelector<HTMLInputElement>('#tournament-' + id)!
+}
+function change(id: string, value: string) {
+  act(() => {
+    const field = input(id)
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(field, value)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+function choose(id: string, value: string) {
+  act(() => {
+    const select = input(id)
+    select.value = value
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+function changeZone() {
+  return document.querySelector<HTMLButtonElement>(
+    '[aria-label="Change time zone"]',
+  )
+}
+async function render(parent?: Doc<'conventions'>) {
+  managed.mockReturnValue(parent && { convention: parent })
+  await act(() =>
+    root.render(
+      parent ? <CreateConventionEventView /> : <CreateTournamentView />,
+    ),
+  )
+}
+async function open(parent?: Doc<'conventions'>) {
+  await render(parent)
+  change('name', 'Modern')
+}
+async function submit() {
+  await act(() =>
+    document.querySelector<HTMLButtonElement>('button[type=submit]')!.click(),
+  )
+}
+
+test('copies the saved venue and the precise second occurrence of the parent start', async () => {
+  await open(convention)
+  expect(input('start').value).toBe('2027-11-07T01:30')
+  expect(input('venue').value).toBe('hall')
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      conventionId: 'con',
+      venue: 'hall',
+      startDate: convention.startDate,
+    }),
+  )
+})
+test('rejects newly ambiguous and skipped times and keeps the convention zone without its venue', async () => {
+  await open(convention)
+  for (const value of ['2027-03-14T02:30', '2027-11-07T01:15']) {
+    change('start', value)
+    await submit()
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining('skipped or repeated'),
+    )
+  }
+  expect(create).not.toHaveBeenCalled()
+  for (const venue of ['hall', 'new', '']) {
+    if (venue !== 'hall') choose('venue', venue)
+    expect(changeZone()).toBeNull()
+    expect(input('zone')).toBeNull()
+    expect(document.body.textContent).toContain(
+      'Times are in America/New_York, the convention’s time zone.',
+    )
+  }
+  change('start', '2027-11-08T09:45')
+  await submit()
+  expect(create.mock.lastCall![0]).toMatchObject({
+    conventionId: 'con',
+    venue: null,
+    timeZone: 'America/New_York',
+    startDate: Date.parse('2027-11-08T14:45Z'),
+  })
+})
+test('a standalone event without a venue can override the browser zone', async () => {
+  await open()
+  expect(input('zone')).toBeNull()
+  act(() => changeZone()!.click())
+  expect(document.activeElement).toBe(input('zone'))
+  choose('zone', 'Asia/Tokyo')
+  change('start', '2027-11-08T09:45')
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      venue: null,
+      timeZone: 'Asia/Tokyo',
+      startDate: Date.parse('2027-11-08T00:45Z'),
+    }),
+  )
+})
+test('a new venue asks for the zone it is saved with', async () => {
+  await open()
+  choose('venue', 'new')
+  expect(changeZone()).toBeNull()
+  choose('zone', 'Asia/Tokyo')
+  expect(document.body.textContent).toContain('Times are in Asia/Tokyo,')
+  for (const [key, value] of [
+    ['name', 'Hall'],
+    ['street', '1 Main'],
+    ['city', 'Tokyo'],
+    ['country', 'JP'],
+  ])
+    change('venue-' + key, value)
+  change('start', '2027-11-08T09:45')
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      venue: expect.objectContaining({ city: 'Tokyo' }),
+      timeZone: 'Asia/Tokyo',
+      startDate: Date.parse('2027-11-08T00:45Z'),
+    }),
+  )
+})
+test('leaving a saved venue drops its zone', async () => {
+  const { timeZone } = Intl.DateTimeFormat().resolvedOptions()
+  const other = timeZone === 'Asia/Tokyo' ? 'Europe/London' : 'Asia/Tokyo'
+  venues.results = [{ _id: 'away', timeZone: other, address: convention.venue }]
+  await open()
+  choose('venue', 'away')
+  expect(document.body.textContent).toContain(`Times are in ${other},`)
+  choose('venue', 'new')
+  expect(input('zone').value).toBe(timeZone)
+  choose('venue', 'away')
+  choose('venue', '')
+  change('start', '2027-05-10T10:00')
+  const note = document.getElementById(
+    input('start').getAttribute('aria-describedby')!,
+  )
+  expect(note?.textContent).toBe(`Times are in ${timeZone}.`)
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      venue: null,
+      timeZone,
+      startDate: new Date('2027-05-10T10:00').getTime(),
+    }),
+  )
+})
+test('a convention event only offers venues in the convention zone', async () => {
+  venues.results = [
+    { _id: 'near', timeZone: 'America/New_York', address: convention.venue },
+    { _id: 'away', timeZone: 'Asia/Tokyo', address: convention.venue },
+  ]
+  const option = (id: string) =>
+    document.querySelector<HTMLOptionElement>(`option[value=${id}]`)!
+  await open(convention)
+  expect(option('near').disabled).toBe(false)
+  expect(option('away').disabled).toBe(true)
+  expect(document.body.textContent).toContain(
+    'Only venues in America/New_York are available.',
+  )
+  await act(() => root.render(<span />))
+  await open()
+  expect(option('away').disabled).toBe(false)
+})
+test('standalone creation still requires the organizer to enter a start', async () => {
+  await open()
+  expect(input('start').value).toBe('')
+  expect(input('start').required).toBe(true)
+  change('capacity', '1')
+  await submit()
+  expect(create).not.toHaveBeenCalled()
+  // Of the two invalid fields, only the first scrolls into view.
+  expect(reveal.mock.contexts).toEqual([input('capacity')])
+})
+
+test('a live reschedule updates only the inherited start and retains the draft', async () => {
+  await open(convention)
+  const moved = { ...convention, startDate: Date.parse('2027-11-07T15:00Z') }
+  await render(moved)
+  expect(input('start').value).toBe('2027-11-07T10:00')
+  change('start', '2027-11-07T11:15')
+  await render(convention)
+  expect(input('start').value).toBe('2027-11-07T11:15')
+  expect(input('name').value).toBe('Modern')
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ startDate: Date.parse('2027-11-07T16:15Z') }),
+  )
+})
+
+test('a change to the parent venue refreshes an untouched zone and time even after editing the child name', async () => {
+  await open(convention)
+  const moved = {
+    ...convention,
+    venueId: undefined,
+    venue: undefined,
+    timeZone: 'Europe/London',
+  }
+  await render(moved)
+  expect(input('venue').value).toBe('')
+  expect(document.body.textContent).toContain('Times are in Europe/London,')
+  expect(input('start').value).toBe('2027-11-07T06:30')
+  expect(input('name').value).toBe('Modern')
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      venue: null,
+      startDate: convention.startDate,
+    }),
+  )
+})
+
+test('the page keeps its overrides and focus when the convention venue changes', async () => {
+  await render(convention)
+  change('name', 'Friday Modern')
+  change('start', '2027-11-08T14:45')
+  const focused = input('start')
+  const london = {
+    ...convention,
+    venueId: 'london' as Doc<'venues'>['_id'],
+    venue: {
+      name: 'Thames Hall',
+      street: '2 Bridge St',
+      city: 'London',
+      region: '',
+      postalCode: '',
+      country: 'GB',
+    },
+    timeZone: 'Europe/London',
+    startDate: Date.parse('2027-11-08T14:45Z'),
+  }
+  await render(london)
+  expect(input('start')).toBe(focused)
+  expect(input('name').value).toBe('Friday Modern')
+  // An edit while the two wall times happen to match must not restore
+  // inheritance. The untouched venue and the zone follow the convention.
+  change('name', 'Monday Modern')
+  await render({ ...london, startDate: Date.parse('2027-11-08T15:30Z') })
+  expect(input('start').value).toBe('2027-11-08T14:45')
+  expect(document.body.textContent).toContain('Times are in Europe/London,')
+  expect(input('venue').value).toBe('london')
+  expect(input('venue').textContent).toContain('Thames Hall')
+  expect(document.body.textContent).toContain('2 Bridge St')
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      conventionId: 'con',
+      name: 'Monday Modern',
+      startDate: Date.parse('2027-11-08T14:45Z'),
+      venue: 'london',
+    }),
+  )
+})
+
+test('a typed start never picks up seconds from a later parent reschedule', async () => {
+  await open(convention)
+  change('start', '2027-11-08T14:45')
+  const moved = { ...convention, startDate: Date.parse('2027-11-08T19:45:50Z') }
+  await render(moved)
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ startDate: Date.parse('2027-11-08T19:45Z') }),
+  )
+})
+
+test('adds a seeded playoff in one action and submits the displayed cut', async () => {
+  await open()
+  change('start', '2027-05-10T10:00')
+  const button = (label: string) =>
+    Array.from(container.querySelectorAll('button')).find(
+      (node) => node.textContent.trim() === label,
+    )
+  act(() => button('Add playoff')!.click())
+  expect(button('Add playoff')).toBeUndefined()
+  expect(container.querySelectorAll('[id$="-round-mode"]')).toHaveLength(1)
+  expect(
+    container.querySelector<HTMLInputElement>('[id$="-cutoff-value"]')!.value,
+  ).toBe('8')
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      phases: [
+        expect.objectContaining({
+          phaseType: 'swiss',
+          phaseCutoff: { kind: 'top_X_players', playerCount: 8 },
+        }),
+        expect.objectContaining({ phaseType: 'single_elimination' }),
+      ],
+    }),
+  )
+})
+
+test('an on-demand event trades its start for a day and the players it needs', async () => {
+  await open(convention)
+  act(() => input('on-demand').click())
+  expect(input('start')).toBeNull()
+  // The convention's day, until the organizer picks another.
+  expect(input('day').value).toBe('2027-11-07')
+  const note = input('day').getAttribute('aria-describedby')!
+  expect(document.getElementById(note)?.textContent).toContain(
+    'Times are in America/New_York, the convention’s time zone.',
+  )
+  await render({ ...convention, startDate: Date.parse('2027-11-08T15:00Z') })
+  expect(input('day').value).toBe('2027-11-08')
+  change('day', '2027-11-06')
+  await render(convention)
+  expect(input('day').value).toBe('2027-11-06')
+  expect(document.body.textContent).toContain('Players needed to start')
+  change('capacity', '8')
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      conventionId: 'con',
+      startDate: Date.parse('2027-11-06T16:00Z'),
+      onDemand: true,
+      playerCapacity: 8,
+    }),
+  )
+})
+
+test('switching to on demand keeps the date typed as the start', async () => {
+  await open(convention)
+  change('start', '2027-11-06T10:00')
+  act(() => input('on-demand').click())
+  expect(input('day').value).toBe('2027-11-06')
+  // A cleared start falls back to the convention's day.
+  act(() => input('on-demand').click())
+  change('start', '')
+  act(() => input('on-demand').click())
+  expect(input('day').value).toBe('2027-11-07')
+})
+
+test('an on-demand event keeps running unless the organizer turns it off', async () => {
+  await open()
+  expect(input('keep-running')).toBeNull()
+  change('start', '2027-05-10T10:00')
+  act(() => input('on-demand').click())
+  expect(input('day').value).toBe('2027-05-10')
+  await submit()
+  expect(create).toHaveBeenLastCalledWith(
+    expect.objectContaining({ onDemand: true, repeats: true }),
+  )
+  await act(() => root.render(<span />))
+  await open(convention)
+  act(() => input('on-demand').click())
+  act(() => input('keep-running').click())
+  await submit()
+  expect(create).toHaveBeenLastCalledWith(
+    expect.objectContaining({ onDemand: true, repeats: false }),
+  )
+})
+
+test('returns to the originating list once the draft exists', async () => {
+  await open(convention)
+  await submit()
+  expect(navigate).toHaveBeenCalledWith({
+    to: '/admin/conventions/$conventionId/events',
+    params: { conventionId: 'SUMCON' },
+    ignoreBlocker: true,
+  })
+  await act(() => root.render(<span />))
+  await open()
+  change('start', '2027-05-10T10:00')
+  await submit()
+  expect(navigate).toHaveBeenLastCalledWith({
+    to: '/admin',
+    ignoreBlocker: true,
+  })
+})
+
+test('a failed redirect cannot create the tournament twice', async () => {
+  navigate.mockRejectedValueOnce(new Error('offline'))
+  await open(convention)
+  await submit()
+  expect(create).toHaveBeenCalledOnce()
+  expect(error).toHaveBeenCalledWith('Open the new draft from your event list.')
+  expect(document.querySelector('button[type=submit]')).toBeNull()
+  expect(input('name').disabled).toBe(true)
+  expect(document.activeElement?.textContent).toBe('View events')
+  // Nothing is unsaved, so following the link doesn't ask.
+  expect(blocker.mock.lastCall![0].disabled).toBe(true)
+})
+
+test('a rejected creation stays on the page with the draft', async () => {
+  create.mockRejectedValueOnce(new Error('offline'))
+  await open(convention)
+  await submit()
+  expect(error).toHaveBeenCalled()
+  expect(navigate).not.toHaveBeenCalled()
+  expect(input('name').value).toBe('Modern')
+})
+
+test('only an edited form asks before leaving, and never mid-submission', async () => {
+  const confirm = vi.fn(() => false)
+  vi.stubGlobal('confirm', confirm)
+  const guard = () => blocker.mock.lastCall![0]
+  await render()
+  expect(guard().disabled).toBe(true)
+  act(() =>
+    document
+      .querySelector<HTMLButtonElement>('#tournament-decklist-required')!
+      .click(),
+  )
+  expect(guard().disabled).toBe(false)
+  expect(guard().shouldBlockFn()).toBe(true)
+  confirm.mockReturnValue(true)
+  expect(guard().shouldBlockFn()).toBe(false)
+  confirm.mockClear()
+
+  let finish!: () => void
+  create.mockReturnValueOnce(new Promise<void>((done) => (finish = done)))
+  change('name', 'Modern')
+  change('start', '2027-05-10T10:00')
+  await submit()
+  expect(guard().shouldBlockFn()).toBe(true)
+  expect(confirm).not.toHaveBeenCalled()
+  await act(async () => {
+    finish()
+    await Promise.resolve()
+  })
+})
