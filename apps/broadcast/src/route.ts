@@ -1,7 +1,13 @@
-export type OutputKind = "match" | "timer";
+import type { api } from "@paper-pairings/backend/convex/_generated/api";
+
+export type OutputKind = Exclude<
+  keyof typeof api.broadcasts.outputs,
+  "reportConnected"
+>;
 export type OutputRoute = { kind: OutputKind; code: string };
 
-const PATH = /^\/o\/(match|timer)\/([0-9A-Z]+)\/?$/;
+const PATH =
+  /^\/o\/(match|timer|commentary|standings|bracket)\/([0-9A-Z]+)\/?$/;
 
 // An output's URL is /o/<kind>/<code>. Anything else shows nothing on air.
 export function parseRoute(pathname: string): OutputRoute | null {

@@ -35,6 +35,7 @@ import type * as model_auditLog from "../model/auditLog.js";
 import type * as model_badgeReview from "../model/badgeReview.js";
 import type * as model_batching from "../model/batching.js";
 import type * as model_broadcastOutputs from "../model/broadcastOutputs.js";
+import type * as model_broadcastScreens from "../model/broadcastScreens.js";
 import type * as model_broadcasts from "../model/broadcasts.js";
 import type * as model_chargeFees from "../model/chargeFees.js";
 import type * as model_cloneTournament from "../model/cloneTournament.js";
@@ -181,6 +182,7 @@ declare const fullApi: ApiFromModules<{
   "model/badgeReview": typeof model_badgeReview;
   "model/batching": typeof model_batching;
   "model/broadcastOutputs": typeof model_broadcastOutputs;
+  "model/broadcastScreens": typeof model_broadcastScreens;
   "model/broadcasts": typeof model_broadcasts;
   "model/chargeFees": typeof model_chargeFees;
   "model/cloneTournament": typeof model_cloneTournament;

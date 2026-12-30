@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import { mutation, query } from "../_generated/server";
 import * as outputs from "../model/broadcastOutputs";
+import { broadcastOutputKindValidator } from "../validators";
 
 // The only broadcast functions an OBS page calls. It has no account.
 
@@ -17,9 +18,27 @@ export const timer = query({
   handler: async (ctx, { code }) => await outputs.timerOutput(ctx, code),
 });
 
+export const commentary = query({
+  args: { code: v.string() },
+  returns: outputs.commentaryOutputValidator,
+  handler: async (ctx, { code }) => await outputs.commentaryOutput(ctx, code),
+});
+
+export const standings = query({
+  args: { code: v.string() },
+  returns: outputs.standingsOutputValidator,
+  handler: async (ctx, { code }) => await outputs.standingsOutput(ctx, code),
+});
+
+export const bracket = query({
+  args: { code: v.string() },
+  returns: outputs.bracketOutputValidator,
+  handler: async (ctx, { code }) => await outputs.bracketOutput(ctx, code),
+});
+
 export const reportConnected = mutation({
   args: {
-    kind: v.union(v.literal("match"), v.literal("timer")),
+    kind: broadcastOutputKindValidator,
     code: v.string(),
   },
   returns: v.null(),

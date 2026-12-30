@@ -560,6 +560,7 @@ This does not block the pilot. See the
         Built. Still to do: a real iPad and Android tablet, a tablet in the
         automated device tests, and iPad store screenshots.
   - [ ] Phase 3: commentary, standings and bracket.
+        Built. Still to do: run them in OBS and against a deployed backend.
   - [ ] Phase 4: cards and decks.
   - [ ] Phase 5: themes and image templates.
   - [ ] Phase 6: a data feed for custom pages.

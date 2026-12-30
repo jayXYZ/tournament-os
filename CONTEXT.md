@@ -814,8 +814,8 @@ Rewind invalidates open export previews.
 ### Broadcast
 
 See [running a broadcast](docs/broadcast.md) and
-[ADR 0005](docs/adr/0005-broadcast-app-reads-live-data.md). Match and clock
-outputs exist. The other kinds are
+[ADR 0005](docs/adr/0005-broadcast-app-reads-live-data.md). Match, clock,
+commentary, standings and bracket outputs exist. Cards and decks are
 [planned](docs/plans/features/F31-broadcast-overlays.md).
 
 **Broadcast**:

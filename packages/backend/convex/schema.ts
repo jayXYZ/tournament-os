@@ -59,6 +59,7 @@ import {
   tournamentAuditEventValidator,
   tournamentRoundStatusValidator,
   tournamentRoundTimerValidator,
+  broadcastCommentatorValidator,
   broadcastContentValidator,
   broadcastPaletteValidator,
   featureMatchValidator,
@@ -1620,6 +1621,11 @@ export default defineSchema({
     .index("by_tournamentRoundId_and_tableNumber", [
       "tournamentRoundId",
       "tableNumber",
+    ])
+    // One screen of a large bracket (model/broadcastScreens.ts).
+    .index("by_tournamentRoundId_and_bracketSeat", [
+      "tournamentRoundId",
+      "bracketSeat",
     ]),
 
   // Append-only history of every result a match has carried, one row per
@@ -1750,7 +1756,7 @@ export default defineSchema({
     organizationId: v.id("organizations"),
     name: v.string(),
     tournamentId: v.optional(v.id("tournaments")),
-    commentators: v.array(v.string()),
+    commentators: v.array(broadcastCommentatorValidator),
     updatedAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])

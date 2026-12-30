@@ -1,7 +1,10 @@
+import type { Infer } from "convex/values";
+
 import { canRunBroadcast } from "@paper-pairings/shared/organizer-utils";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import type { broadcastCommentatorValidator } from "../validators";
 import { requireActiveMembership } from "./access";
 import { mintUniqueCode } from "./codes";
 import { userError } from "./errors";
@@ -10,11 +13,11 @@ import { requireOrganizerAccess } from "./tournaments";
 // Broadcasts (CONTEXT.md "Broadcast", ADR 0005): an organization's outputs and
 // feature tables, and the one tournament they currently show.
 // model/featureTables.ts owns what happens on a table,
-// model/tableTrackers.ts the device beside it, and model/broadcastOutputs.ts
-// what OBS receives.
+// model/tableTrackers.ts the device beside it, model/broadcastScreens.ts the
+// standings and bracket, and model/broadcastOutputs.ts what OBS receives.
 
 export const MAX_BROADCASTS_PER_ORGANIZATION = 10;
-const MOVED =
+export const MOVED =
   "This broadcast was just moved to another event. Check it and try again.";
 export const MAX_COMMENTATORS = 4;
 const FEATURE_TABLE_LABELS = ["Table A", "Table B"];
@@ -116,7 +119,7 @@ async function mintOutputCode(ctx: MutationCtx) {
 }
 
 // Every broadcast starts with two feature tables, because larger shows film
-// two matches at once, and one output for each source a match needs.
+// two matches at once, and one output for each thing it can show.
 export async function createBroadcast(
   ctx: MutationCtx,
   organizationId: Id<"organizations">,
@@ -148,7 +151,23 @@ export async function createBroadcast(
       content: { kind: "match", featureTableId },
     });
   }
-  contents.push({ label: "Round clock", content: { kind: "timer" } });
+  const pages = { page: 1, timed: null };
+  contents.push(
+    { label: "Round clock", content: { kind: "timer" } },
+    {
+      label: "Commentary bar",
+      content: { kind: "commentary", layout: "bar" },
+    },
+    {
+      label: "Commentary nameplates",
+      content: { kind: "commentary", layout: "nameplates" },
+    },
+    {
+      label: "Standings",
+      content: { kind: "standings", showDecks: true, ...pages },
+    },
+    { label: "Bracket", content: { kind: "bracket", ...pages } },
+  );
   for (const output of contents)
     await ctx.db.insert("broadcastOutputs", {
       ...output,
@@ -177,13 +196,20 @@ export async function setCommentators(
   ctx: MutationCtx,
   broadcast: Doc<"broadcasts">,
   tournamentId: Id<"tournaments">,
-  names: string[],
+  entered: Infer<typeof broadcastCommentatorValidator>[],
 ) {
   if (broadcast.tournamentId !== tournamentId) throw userError(MOVED);
-  const commentators = names
-    .map((name) => name.trim())
-    .filter(Boolean)
-    .map((name) => cleanLabel(name, "Commentator"));
+  const commentators = entered.flatMap(({ detail, name }) => {
+    if (!name.trim() && !detail?.trim()) return [];
+    return [
+      {
+        name: cleanLabel(name, "Commentator"),
+        ...(detail?.trim() && {
+          detail: cleanLabel(detail, "The line under a name"),
+        }),
+      },
+    ];
+  });
   if (commentators.length > MAX_COMMENTATORS)
     throw userError(`Add up to ${MAX_COMMENTATORS} commentators`);
   await ctx.db.patch("broadcasts", broadcast._id, {
@@ -269,6 +295,12 @@ export async function followTournament(
       throw userError("A registration-only event has no matches to show");
   }
   await clearTables(ctx, broadcast._id);
+  for (const { _id, content } of await broadcastOutputs(ctx, broadcast._id))
+    if ("page" in content && (content.page !== 1 || content.timed))
+      await ctx.db.patch("broadcastOutputs", _id, {
+        content: { ...content, page: 1, timed: null },
+        updatedAt: Date.now(),
+      });
   await ctx.db.patch("broadcasts", broadcast._id, {
     tournamentId: tournamentId ?? undefined,
     updatedAt: Date.now(),

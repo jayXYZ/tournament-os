@@ -7,10 +7,14 @@ import {
   requireBroadcastPermission,
   setCommentators as saveCommentators,
 } from "../model/broadcasts";
+import * as screens from "../model/broadcastScreens";
 import * as tables from "../model/featureTables";
 import { broadcastTrackers } from "../model/tableTrackers";
 import { requireTournament } from "../model/tournaments";
-import { playerDisplayChangesValidator } from "../validators";
+import {
+  broadcastCommentatorValidator,
+  playerDisplayChangesValidator,
+} from "../validators";
 
 // The desk that runs one event's broadcasts.
 
@@ -46,11 +50,53 @@ export const trackers = query({
   },
 });
 
+// Separate from `get` too, so a life tap does not read the standings again.
+export const listScreens = query({
+  args: { broadcastId: v.id("broadcasts") },
+  returns: screens.deskScreensValidator,
+  handler: async (ctx, { broadcastId }) => {
+    const broadcast = await requireBroadcast(ctx, broadcastId);
+    return await screens.deskScreens(ctx, broadcast);
+  },
+});
+
+const screenArgs = {
+  outputId: v.id("broadcastOutputs"),
+  tournamentId: v.id("tournaments"),
+};
+
+export const setPage = mutation({
+  args: { ...screenArgs, page: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await screens.setPage(ctx, args);
+    return null;
+  },
+});
+
+export const setTimedPages = mutation({
+  args: { ...screenArgs, pages: v.number(), seconds: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await screens.setTimedPages(ctx, args);
+    return null;
+  },
+});
+
+export const setShowDecks = mutation({
+  args: { ...screenArgs, showDecks: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await screens.setShowDecks(ctx, args);
+    return null;
+  },
+});
+
 export const setCommentators = mutation({
   args: {
     broadcastId: v.id("broadcasts"),
     tournamentId: v.id("tournaments"),
-    commentators: v.array(v.string()),
+    commentators: v.array(broadcastCommentatorValidator),
   },
   returns: v.null(),
   handler: async (ctx, { broadcastId, commentators, tournamentId }) => {

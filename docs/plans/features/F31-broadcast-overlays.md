@@ -1,6 +1,6 @@
 # F31 · Broadcast overlays for OBS
 
-**Phases 1 and 2 are built. The later phases are proposals.** It rebuilds
+**Phases 1 to 3 are built. The later phases are proposals.** It rebuilds
 [ManaStream](https://github.com/jayXYZ/manastream) inside Paper Pairings. The
 owner settled the [decisions](#decisions) on 2026-12-29.
 
@@ -100,13 +100,14 @@ separate scenes.
 
 The tables are in [schema.ts](../../../packages/backend/convex/schema.ts), with
 logic in `model/broadcasts.ts`, `model/featureTables.ts`,
-`model/tableTrackers.ts` and `model/broadcastOutputs.ts`. Lines marked with a phase are not built yet.
+`model/tableTrackers.ts`, `model/broadcastScreens.ts` and
+`model/broadcastOutputs.ts`. Lines marked with a phase are not built yet.
 
 ```ts
 broadcasts: {
   organizationId, name,
   tournamentId?: Id<"tournaments">,          // what the stream covers now
-  commentators: string[],                    // at most 4
+  commentators: { name, detail? }[],         // at most 4
 }
 
 broadcastOutputs: {
@@ -116,11 +117,12 @@ broadcastOutputs: {
   content:                                   // discriminated by kind
     | { kind: "match", featureTableId }
     | { kind: "timer" }
-    // Phases 3 and 4
+    | { kind: "commentary", layout: "bar" | "nameplates" }
+    | { kind: "standings", page, timed, showDecks }
+    | { kind: "bracket", page, timed }       // pages of a top 32 or larger
+    // Phase 4
     | { kind: "deck", featureTableId, side: "left" | "right" }
     | { kind: "card", card: { printingId, face } | null }
-    | { kind: "standings", page, showDecks }
-    | { kind: "bracket" | "commentary" },
 }
 
 featureTables: {
@@ -221,8 +223,9 @@ is showing. An unknown or replaced code returns `null` after one index read. So
 does a code of another kind, or one whose organization is archived. Every read
 has a fixed bound, because the
 [rate limiter](../../../packages/backend/convex/rateLimits.ts) cannot meter
-queries. Standings needs a new reader for one page of ranks. The existing
-standings readers load the whole field.
+queries. Standings and the bracket are read a page at a time. When pages turn by
+themselves, the query sends all of them, at most eight, and the overlay picks one
+from the clock. It keeps turning them while offline.
 
 ### What may go on air
 
@@ -498,6 +501,11 @@ for a minute and restart, and the overlay still ends on the same totals as the
 tracker. Personal life totals must be unchanged after disconnecting.
 
 ### Phase 3: remaining event overlays
+
+Built. See the [setup guide](../../broadcast.md#commentary-standings-and-the-bracket)
+and [delivery record](../../delivery-status.md#f31-commentary-standings-and-bracket-2026-12-30).
+The commentary bar leaves out the original's center logo until phase 5 adds
+uploads.
 
 1. Add solo and duo commentary in Braun Dark.
 2. Add standings with pages and optional timed page changes.

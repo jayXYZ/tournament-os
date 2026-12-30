@@ -1,6 +1,6 @@
 # Running a broadcast
 
-Shows live tournament data in OBS. This covers setup, running a match and
+Shows live tournament data in OBS. This covers setup, running an event and
 deploying the overlay site. The reasons behind it are in
 [ADR 0005](adr/0005-broadcast-app-reads-live-data.md), and what comes next is in
 the [F31 plan](plans/features/F31-broadcast-overlays.md).
@@ -8,10 +8,12 @@ the [F31 plan](plans/features/F31-broadcast-overlays.md).
 ## Set up once
 
 1. In Admin, open **Broadcasts** and create one for each stream you run at the
-   same time. It comes with two feature tables and a round clock.
-2. In OBS, add a Browser source for each link. Match overlays are 1920 × 1080
-   and the clock is 640 × 240.
-3. Put the match overlay above your cameras. **Camera positions** opens the
+   same time. It comes with links for two feature tables, the round clock,
+   commentary, standings and the bracket.
+2. In OBS, add a Browser source for each link. The clock is 640 × 240 and the
+   rest are 1920 × 1080.
+3. Put match and commentary overlays above your cameras. Standings and brackets
+   fill the whole picture, so give each its own scene. **Camera positions** opens the
    overlay with the exact position and size of each camera area.
 4. Leave **Shutdown source when not visible** and **Refresh browser when scene
    becomes active** off. The [OBS trial](obs-trial.md) shows what they do.
@@ -35,12 +37,40 @@ cannot.
 3. Check who sits on the left on camera and use **Swap sides** if needed.
 4. Change life as it happens. **Won game** or **Drawn game** starts the next game
    at 20 life. After the deciding game, the final life totals stay up.
-5. Check **Commentators**. The names stay when a broadcast moves to another
-   event.
+5. Check **Commentators**, up to four. The line under a name, such as a handle or
+   pronouns, shows on commentary overlays only. The names stay when a broadcast
+   moves to another event.
 6. When the next round is paired, the old match stays until you change it.
 
 The pencil beside a player changes their name, deck or record on the overlay for
 this match only. An empty box hides that field.
+
+### Commentary, standings and the bracket
+
+Use whichever commentary link suits the shot. **Commentary bar** is one bar
+across the bottom. **Commentary nameplates** puts the first name bottom left and
+the second bottom right, with more stacked above. Both work with one name and
+show nothing without any.
+
+**Standings** shows the latest completed round, 16 players to a page. **Next
+page** and **Previous page** change it at once. To let it run, set the last page,
+at most page 8, and the seconds for each, then choose **Turn pages
+automatically**. **Stay on this page** stops it. Turn **Show decks** off to leave
+decks out.
+
+**Bracket** appears when the playoff's first round is paired, for any cut size.
+The numbers beside the first column are where players finished before the
+playoff. A disqualified player has no number and is never named champion, and
+everyone who finished below them moves up one. Later rounds stay empty until
+they are paired. Up to a top 16 fits on one screen. A larger playoff shows eight
+matches to a page, with the same page controls, until its round of 16.
+
+Both follow the event by themselves, so results, corrections and rewinds appear
+as they happen. The desk says **Not released yet** when viewers can see
+something players cannot, and names it. With staff review on, that includes the
+champion until final standings are released. It never blocks anything. It does
+not mention deck names, which the app never shows to other players. They go on
+air even while decklists are private.
 
 ### Count life on a tablet
 
@@ -113,7 +143,8 @@ neither during a show.
 
 - `pnpm perf:broadcast` builds the site, checks its size, and opens it in
   Chromium. It fails if a camera area is not see-through, text leaves its box, or
-  an offline refresh loses the picture. Run
+  a full-screen
+  overlay is not opaque, or an offline refresh loses the picture. Run
   `node apps/broadcast/check-layout.mjs <folder>` after a build to keep the
   screenshots.
 - `pnpm dev:broadcast` serves it at `http://localhost:3001`.

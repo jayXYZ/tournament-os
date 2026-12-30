@@ -1,10 +1,20 @@
 import { Component, useEffect, useState } from "react";
 
+import { BracketOverlay } from "./bracket-overlay";
+import { CommentaryOverlay } from "./commentary-overlay";
 import { MatchOverlay } from "./match-overlay";
 import { openOutput } from "./output";
 import { reportError } from "./report-error";
+import { StandingsOverlay } from "./standings-overlay";
 import { TimerOverlay } from "./timer-overlay";
-import type { MatchData, OutputData, TimerData } from "./output";
+import type {
+  BracketData,
+  CommentaryData,
+  MatchData,
+  OutputData,
+  StandingsData,
+  TimerData,
+} from "./output";
 import type { ReactNode } from "react";
 import type { OutputRoute } from "./route";
 import type { ConvexClient } from "convex/browser";
@@ -34,8 +44,14 @@ export function App({
     <Blank data={data}>
       {route.kind === "match" ? (
         <MatchOverlay data={data as MatchData} guides={guides} />
-      ) : (
+      ) : route.kind === "timer" ? (
         <TimerOverlay data={data as TimerData} />
+      ) : route.kind === "commentary" ? (
+        <CommentaryOverlay data={data as CommentaryData} />
+      ) : route.kind === "standings" ? (
+        <StandingsOverlay data={data as StandingsData} />
+      ) : (
+        <BracketOverlay data={data as BracketData} />
       )}
       {guides && route.kind === "timer" && !(data as TimerData).clock && (
         <Notice>Connected. The clock appears when the event starts it.</Notice>

@@ -20,11 +20,14 @@ export function FitText({
     box.style.fontSize = `${max}px`;
     if (box.scrollWidth > box.clientWidth)
       box.style.fontSize = `${Math.max(min, Math.floor((max * box.clientWidth) / box.scrollWidth))}px`;
-  }, [children, max, min]);
+    // On every render, since a neighbor coming or going changes the box too.
+  });
   return (
     <div
       ref={ref}
       style={{
+        // Until it is fitted, so a neighbor measures its real size.
+        fontSize: max,
         maxWidth: "100%",
         overflow: "hidden",
         textOverflow: "ellipsis",

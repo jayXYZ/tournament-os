@@ -563,15 +563,21 @@ const answers: Record<string, unknown> = {
         {
           broadcastId: 'broadcast',
           name: 'Main stream',
-          commentators: ['Avery Player'],
+          commentators: [{ name: 'Avery Player', detail: 'she/her' }],
           tournament: {
             tournamentId: 'cup',
             publicCode: 'LOCAL',
             name: tournament.name,
           },
-          outputs: ['match', 'timer'].map((kind) => ({
+          outputs: [
+            ['match', 'Table A match'],
+            ['timer', 'Round clock'],
+            ['commentary', 'Commentary nameplates'],
+            ['standings', 'Standings'],
+            ['bracket', 'Bracket'],
+          ].map(([kind, label]) => ({
             outputId: kind,
-            label: kind === 'match' ? 'Table A match' : 'Round clock',
+            label,
             kind,
             code: 'LOCALLOCALLOCALLOCAL',
             palette: 'dark',
@@ -579,12 +585,31 @@ const answers: Record<string, unknown> = {
         },
       ],
   'broadcasts/setup:connections': [{ outputId: 'match', seenAt: Date.now() }],
+  'broadcasts/desk:listScreens': [
+    { kind: 'standings', timed: null, showDecks: true },
+    {
+      kind: 'bracket',
+      timed: { pages: 2, seconds: 20, startedAt: 0 },
+      showDecks: null,
+    },
+  ].map((screen) => ({
+    ...screen,
+    outputId: screen.kind,
+    label: screen.kind === 'standings' ? 'Standings' : 'Bracket',
+    page: 1,
+    showing: {
+      round: round.roundName,
+      pageCount: 5,
+      held: ['pairings', 'ranks', 'champion'],
+      decksOutdated: true,
+    },
+  })),
   'broadcasts/desk:trackers': [{ featureTableId: 'Table A', seenAt: 0 }],
   'broadcasts/desk:get': [
     {
       broadcastId: 'broadcast',
       name: 'Main stream',
-      commentators: ['Avery Player'],
+      commentators: [{ name: 'Avery Player', detail: 'she/her' }],
       tables: ['Table A', 'Table B'].map((label) => ({
         featureTableId: label,
         label,

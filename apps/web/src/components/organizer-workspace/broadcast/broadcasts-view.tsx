@@ -72,8 +72,9 @@ function Broadcasts({
                 </EmptyMedia>
                 <EmptyTitle>No broadcasts yet</EmptyTitle>
                 <EmptyDescription>
-                  A broadcast gives OBS links for two feature tables and the
-                  round clock. The links stay the same from event to event.
+                  A broadcast gives OBS links for two feature tables, the round
+                  clock, commentators, standings and the bracket. The links stay
+                  the same from event to event.
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -184,7 +185,7 @@ function BroadcastSection({ broadcast }: { broadcast: Broadcast }) {
                     </Button>
                   }
                   title={`Stop showing ${tournament.name}?`}
-                  description="Its feature matches and clock disappear from the stream. The links stay the same."
+                  description="Its matches, clock, standings and bracket disappear from the stream. The links stay the same."
                   actionLabel="Stop showing event"
                   onConfirm={async () => {
                     await follow({
@@ -273,7 +274,7 @@ function OutputRow({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h3 className="text-sm font-medium">{label}</h3>
         <span className="text-xs text-muted-foreground">
-          {kind === 'match' ? '1920 × 1080' : '640 × 240'}
+          {kind === 'timer' ? '640 × 240' : '1920 × 1080'}
         </span>
         <OutputStatus connections={connections} outputId={outputId} />
       </div>
@@ -348,7 +349,10 @@ function ObsSetup() {
       <ol className="flex max-w-prose list-decimal flex-col gap-1 pl-5 text-sm">
         <li>Add a Browser source and paste the link as its URL.</li>
         <li>Set the width and height shown beside the link.</li>
-        <li>Put the source above your cameras, which show through it.</li>
+        <li>
+          Put match and commentary sources above your cameras, which show
+          through them. Standings and brackets fill the whole picture.
+        </li>
         <li>
           Leave “Shutdown source when not visible” and “Refresh browser when
           scene becomes active” off. With either on, the overlay goes blank for
