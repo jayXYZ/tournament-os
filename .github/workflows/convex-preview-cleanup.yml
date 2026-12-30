@@ -3,21 +3,22 @@ name: convex-preview-cleanup
 # Every Vercel preview build claims a Convex preview deployment named after its
 # branch, and each one counts toward the team's deployment quota until it
 # expires. This deletes a branch's preview when its pull request closes, merged
-# or not.
+# or not. Fork previews are left to expire.
 #
 # Setup: create a team access token in the Convex dashboard and save it as the
 # CONVEX_TEAM_ACCESS_TOKEN Actions secret. A preview deploy key is not enough:
-# it can delete deployments but cannot list them.
+# it can delete deployments but cannot list them. The token has full access to
+# the Convex team, so give it an expiry date.
 #
 # Deleted previews cannot be recovered. Reopening a pull request needs a new
 # Vercel build to recreate its backend. A build still running when the pull
 # request closes can recreate the preview; Convex's own expiry removes that one.
 #
-# pull_request_target, because pull_request does not run for a pull request
-# with merge conflicts. It has access to secrets, so never check out or run
-# pull request code here.
+# GitHub does not run this for a pull request closed with merge conflicts, so
+# those previews also wait for expiry. pull_request_target would cover them, but
+# GitHub blocks it by default in public repositories.
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
 
 permissions:
@@ -25,7 +26,7 @@ permissions:
 
 jobs:
   delete-preview:
-    # A fork's branch can share a name with one of ours.
+    # Fork runs get no secrets, and a fork's branch can share a name with ours.
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -37,7 +38,6 @@ jobs:
           CONVEX_PROJECT: tournament-os
           CONVEX_TEAM: jayxyz
           CONVEX_TOKEN: ${{ secrets.CONVEX_TEAM_ACCESS_TOKEN }}
-          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -47,16 +47,21 @@ jobs:
             exit 1
           fi
 
-          open="$(gh pr list --head "$BRANCH" --state open --json isCrossRepository \
-            --jq 'map(select(.isCrossRepository | not)) | length')"
+          open="$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" --jq length)"
           if [ "$open" -gt 0 ]; then
             echo "Another open pull request uses $BRANCH; keeping its preview."
             exit 0
           fi
 
           convex() {
-            curl --silent --show-error --fail-with-body --max-time 30 \
-              --header "Authorization: Bearer $CONVEX_TOKEN" "$@"
+            local body
+            if ! body="$(curl --silent --show-error --fail-with-body --max-time 30 \
+              --header "Authorization: Bearer $CONVEX_TOKEN" "$@")"; then
+              echo "$body" >&2
+              return 1
+            fi
+            echo "$body"
           }
 
           project_id="$(convex "$CONVEX_API/teams/$CONVEX_TEAM/projects/$CONVEX_PROJECT" | jq -er '.id')"
@@ -73,6 +78,6 @@ jobs:
           fi
 
           for name in $names; do
-            convex --request POST "$CONVEX_API/deployments/$name/delete"
+            convex --request POST "$CONVEX_API/deployments/$name/delete" >/dev/null
             echo "Deleted $name ($BRANCH)."
           done
