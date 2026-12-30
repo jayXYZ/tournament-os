@@ -6,10 +6,7 @@ import {
 } from "./tournament-creation-utils";
 
 export type TournamentStructureId =
-  | "draft"
-  | "swiss"
-  | "swiss_top_8"
-  | "two_day";
+  "draft" | "swiss" | "swiss_top_8" | "two_day";
 
 export type TournamentStructure = {
   id: TournamentStructureId;
