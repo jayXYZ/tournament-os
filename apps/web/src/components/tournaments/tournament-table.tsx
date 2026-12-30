@@ -63,6 +63,7 @@ export type TournamentTableTournament = Pick<
   | 'publicCode'
   | 'format'
   | 'lifecycle'
+  | 'draftStarted'
   | 'startDate'
   | 'timeZone'
   | 'venue'
@@ -639,6 +640,10 @@ function buildTournamentColumns(
                 ? row.original.convention.lifecycle
                 : row.original.tournament.lifecycle
             }
+            draftStarted={
+              row.original.kind !== 'convention' &&
+              row.original.tournament.draftStarted
+            }
           />
         ),
     },
@@ -661,6 +666,7 @@ function buildTournamentColumns(
           <TournamentTableAction
             publicCode={row.original.tournament.publicCode}
             tournament={row.original.tournament}
+            entryStatus={row.original.registration?.entryStatus}
             variant={variant}
           />
         ),
@@ -890,10 +896,12 @@ function ConventionTableAction({
 function TournamentTableAction({
   publicCode,
   tournament,
+  entryStatus,
   variant,
 }: {
   publicCode: string
   tournament: TournamentTableTournament
+  entryStatus?: Doc<'tournamentRegistrations'>['entryStatus']
   variant: TournamentTableVariant
 }) {
   if (variant === 'manage') {
@@ -908,7 +916,12 @@ function TournamentTableAction({
   }
 
   if (variant === 'registered') {
-    if (tournament.lifecycle === 'in_progress') {
+    // The player view admits confirmed entries only.
+    if (
+      entryStatus === 'confirmed' &&
+      (tournament.lifecycle === 'in_progress' ||
+        (tournament.lifecycle === 'registration' && tournament.draftStarted))
+    ) {
       return (
         <Button asChild type="button" variant="brand">
           <Link

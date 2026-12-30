@@ -48,6 +48,7 @@ import {
   syncOrganizationPaymentHold,
 } from "../model/payments";
 import { clampPageSize } from "../model/pagination";
+import { admissionOpen } from "../model/registrations";
 import { enforceRateLimit } from "../rateLimits";
 import {
   getStripeGateway,
@@ -249,9 +250,22 @@ const SWEEP_BATCH = 32;
 // when it reset the order), so logging it there would fabricate or repeat
 // the event. The withdrawal itself still applies to both.
 export const closeOpenOrdersSweep = internalMutation({
-  args: { ...moneyRowOwnerArgs, offerGeneration: v.optional(v.number()) },
+  args: {
+    ...moneyRowOwnerArgs,
+    offerGeneration: v.optional(v.number()),
+    closedAt: v.optional(v.number()),
+  },
   handler: async (ctx, args) => {
     const owner = parseMoneyRowOwner(args);
+    // Undoing a draft or rewinding round one can reopen registration before
+    // this runs. Then only orders from before it closed lapse, not a checkout
+    // opened since.
+    const tournament =
+      owner.kind === "tournament"
+        ? await ctx.db.get("tournaments", owner.tournamentId)
+        : null;
+    const closedAt =
+      tournament && admissionOpen(tournament) ? args.closedAt : undefined;
     let sawFullPage = false;
     for (const status of OPEN_ORDER_STATUSES) {
       // A rewind may already have opened a new generation of offers.
@@ -267,7 +281,7 @@ export const closeOpenOrdersSweep = internalMutation({
                     .eq("status", status)
                     .eq("offerGeneration", args.offerGeneration),
               )
-          : ownerOrdersQuery(ctx, owner, status)
+          : ownerOrdersQuery(ctx, owner, status, closedAt)
       ).take(SWEEP_BATCH);
       sawFullPage ||= orders.length === SWEEP_BATCH;
       for (const order of orders) {

@@ -17,7 +17,13 @@ export function RoundTimerIndicator({
   className?: string
 }) {
   const snapshot = useRoundTimer(timer)
-  return <RoundTimerPill snapshot={snapshot} className={className} />
+  return (
+    <RoundTimerPill
+      snapshot={snapshot}
+      label={timer?.roundId ? undefined : 'Deck building'}
+      className={className}
+    />
+  )
 }
 
 // Presentational half of RoundTimerIndicator, for surfaces that show one
@@ -27,12 +33,15 @@ export function RoundTimerIndicator({
 // null — no wrapper element — while idle, so `:empty`-collapsed containers
 // still see nothing. A snapshot taken with a match time extension counts
 // down to that match's deadline and carries a "+5 min" marker so the player
-// can tell why their clock differs from the room's.
+// can tell why their clock differs from the room's. `label` names a clock
+// that isn't a round's, where nothing beside the pill does.
 export function RoundTimerPill({
   snapshot,
+  label,
   className,
 }: {
   snapshot: ReturnType<typeof useRoundTimer>
+  label?: string
   className?: string
 }) {
   const { phase, remainingMs, formatted, extensionMs } = snapshot
@@ -52,6 +61,9 @@ export function RoundTimerPill({
       )}
     >
       <Timer className="size-3.5 shrink-0" aria-hidden="true" />
+      {label ? (
+        <span className="font-normal text-muted-foreground">{label} </span>
+      ) : null}
       {phase === 'paused' ? (
         <span className="font-normal text-muted-foreground">Paused </span>
       ) : null}

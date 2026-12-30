@@ -70,6 +70,7 @@ import {
   registrationNameEffect,
   registrationOrganizerLabel,
   registrationReinstateEffect,
+  rosterLifecycle,
   reinstatementReview,
   requireRegistration,
   searchRegistrationHistory,
@@ -230,7 +231,10 @@ async function registrationRows(
       tournament.lifecycle,
       registration,
     ),
-    dropEffect: registrationDropEffect(tournament.lifecycle, registration),
+    dropEffect: registrationDropEffect(
+      rosterLifecycle(tournament),
+      registration,
+    ),
     // Whether that drop would also concede the row's unfinished match in
     // the open round — same predicate the drop applies, so the dialog's
     // wording always matches what confirming it will do.
@@ -244,7 +248,7 @@ async function registrationRows(
       : {}),
     dropWouldConcede: concededByDrop.has(registration._id),
     ...(reenrollment?.[index] ? { canReenrollByEmail: true } : {}),
-    ...reinstatementReview(tournament.lifecycle, registration),
+    ...reinstatementReview(rosterLifecycle(tournament), registration),
     // The entry-review actions available on this row (null when
     // unavailable), from the same projections and capacity rule the verbs
     // enforce, so the approve/reject/waitlist menu items and their wording
@@ -709,7 +713,7 @@ export const reinstateRegistration = mutation({
     // old restore request undo a later withdrawal on the same row.
     requireCompetition(tournament);
     const reinstateEffect = registrationReinstateEffect(
-      tournament.lifecycle,
+      rosterLifecycle(tournament),
       registration,
     );
     if (
@@ -723,7 +727,8 @@ export const reinstateRegistration = mutation({
     requireRevision(registration, args.expectedRevision);
     if (
       args.expectedReinstateVersion !==
-      reinstatementReview(tournament.lifecycle, registration).reinstateVersion
+      reinstatementReview(rosterLifecycle(tournament), registration)
+        .reinstateVersion
     ) {
       throw userError(
         "Registration changed. Review the current drop before reinstating.",

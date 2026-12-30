@@ -48,6 +48,7 @@ import {
   cancelledFiling,
   registrationNameStamp,
   requireCapacityAvailable,
+  admissionOpen,
 } from "../model/registrations";
 import {
   admissionContext,
@@ -141,7 +142,7 @@ export const beginEntryCheckout = internalMutation({
     // event admits a first-time payer through either invitation. An
     // existing row is the standing re-admission for a player already let in.
     if (
-      tournament.lifecycle !== "registration" ||
+      !admissionOpen(tournament) ||
       (tournament.visibility === "private" &&
         existing === null &&
         args.personalInvitation === undefined &&
@@ -498,7 +499,7 @@ export const attachCheckoutSession = internalMutation({
       const t = await ctx.db.get("tournaments", order.tournamentId);
       if (
         !t ||
-        t.lifecycle !== "registration" ||
+        !admissionOpen(t) ||
         (t.offerGeneration ?? 0) !== order.offerGeneration ||
         order.offerExpiresAt <= Date.now()
       )

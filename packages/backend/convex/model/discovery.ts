@@ -15,7 +15,7 @@ import {
 import { currentUserOrNull } from "./access";
 import { requirePageSize } from "./pagination";
 import { participantForUser } from "./participants";
-import { hasCapacityAvailable } from "./registrations";
+import { admissionOpen, hasCapacityAvailable } from "./registrations";
 import { MAX_LISTING_NAME_LENGTH, tournamentSummary } from "./tournaments";
 import { isTicketTypeOnSale } from "./ticketTypes";
 
@@ -56,7 +56,7 @@ const eventFields = [
   "isTestEvent",
 ] as const;
 const tournamentRow = schema.tables.tournaments.validator
-  .pick(...eventFields, "format", "conventionId")
+  .pick(...eventFields, "format", "conventionId", "draftStarted")
   .extend({ _id: v.id("tournaments"), registeredCount: v.number() });
 const conventionRow = schema.tables.conventions.validator
   .pick(...eventFields, "endDate")
@@ -214,7 +214,8 @@ export async function publicTournaments(
       .filter(
         (event) =>
           matchesTournament(event, args) &&
-          (args.view === "upcoming" || hasCapacityAvailable(event)),
+          (args.view === "upcoming" ||
+            (admissionOpen(event) && hasCapacityAvailable(event))),
       )
       .map(async (event) => {
         // A public child stays discoverable on its own without disclosing

@@ -18,7 +18,11 @@ import {
 } from "./lateEntry";
 import { recipient } from "./invitationMail";
 import { publicPlayerName } from "./publicResults";
-import { registrationKnownNames, requireRegistration } from "./registrations";
+import {
+  registrationKnownNames,
+  requireNoDraft,
+  requireRegistration,
+} from "./registrations";
 import {
   addGuest,
   continueAsGuest,
@@ -111,6 +115,8 @@ export async function reviewImport(
     tournament.lifecycle !== "in_progress"
   )
     throw userError("CSV import is closed for this tournament.");
+  if (tournament.lifecycle === "registration")
+    requireNoDraft(tournament, "importing players");
   const { records, columns } = parseEntrants(
     csv,
     tournament.registrationFields,

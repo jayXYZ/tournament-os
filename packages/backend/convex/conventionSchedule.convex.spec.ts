@@ -345,6 +345,29 @@ test.each([false, true])(
   },
 );
 
+test("a seated first draft counts as live play", async () => {
+  const { t, owner, a, b, register, warning } = await fixture();
+  await register(b);
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    tournamentId: b,
+    startDate: startDate - 1,
+  });
+  await rawSeed(t, "A sibling in play", (ctx) =>
+    ctx.db.patch("tournaments", b, { lifecycle: "in_progress" }),
+  );
+  const mine = await register(a);
+  expect(await warning()).toBeUndefined();
+  await rawSeed(t, "Isolate a seated draft without its pods", (ctx) =>
+    ctx.db.patch("tournaments", a, { format: "draft", draftStarted: true }),
+  );
+  expect(await warning()).toBe("both_live");
+  // Nobody can join it any more, so an undecided entry conflicts with nothing.
+  await rawSeed(t, "An application the draft left undecided", (ctx) =>
+    ctx.db.patch("tournamentRegistrations", mine, { entryStatus: "pending" }),
+  );
+  expect(await warning()).toBeUndefined();
+});
+
 test("only simultaneous live play proves overlap at different starts", async () => {
   const { t, owner, a, b, register, warning } = await fixture();
   const mine = await register(a);

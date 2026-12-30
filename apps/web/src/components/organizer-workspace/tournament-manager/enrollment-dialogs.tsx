@@ -51,6 +51,7 @@ export function canEnroll(tournament: Doc<'tournaments'> | undefined) {
   return (
     tournament !== undefined &&
     tournament.lifecycle === 'registration' &&
+    !tournament.draftStarted &&
     tournament.confirmedRegistrationCount < tournament.playerCapacity
   )
 }

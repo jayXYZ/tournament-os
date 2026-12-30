@@ -152,11 +152,13 @@ function DeckReview({
                 </>
               ) : (
                 <p>
-                  {exception
-                    ? decklistExceptionText(exception)
-                    : data.collecting
-                      ? 'No decklist submitted.'
-                      : 'This event is not collecting decklists.'}
+                  {data.outdated
+                    ? 'No list for this deck. Players have drafted again since lists were collected.'
+                    : exception
+                      ? decklistExceptionText(exception)
+                      : data.collecting
+                        ? 'No decklist submitted.'
+                        : 'This event is not collecting decklists.'}
                 </p>
               )}
             </section>

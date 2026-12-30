@@ -358,6 +358,7 @@ export const tournamentCreationArgs = {
       bestOf: v.optional(tournamentPhaseBestOfValidator),
       phaseCutoff: v.optional(tournamentPhaseCutoffValidator),
       playerMeeting: v.optional(v.boolean()),
+      keepDecks: v.optional(v.boolean()),
     }),
   ),
 };
@@ -376,6 +377,18 @@ export const tournamentCreationArgs = {
 // phase.
 export const playerMeetingStatusValidator = v.union(
   v.literal("in_progress"),
+  v.literal("completed"),
+  v.literal("superseded"),
+);
+
+// Where a drafting phase stands before its first round (CONTEXT.md "Draft").
+// Absent means the pods have not been seated. "drafting" and "building" are
+// live: the seats are the phase's entry field. Pairing the first round stamps
+// "completed", and rewinding that round stamps "superseded", with the same
+// meaning those two have on a player meeting above.
+export const draftStatusValidator = v.union(
+  v.literal("drafting"),
+  v.literal("building"),
   v.literal("completed"),
   v.literal("superseded"),
 );
@@ -619,7 +632,8 @@ export const matchResultLineValidator = v.object({
 export const tournamentRoundTimerValidator = v.union(
   v.object({
     kind: v.literal("running"),
-    roundId: v.id("tournamentRounds"),
+    // Absent on the deck building clock, which runs before a round exists.
+    roundId: v.optional(v.id("tournamentRounds")),
     // Epoch ms when remaining time hits zero; clients tick against this.
     endsAt: v.number(),
     // Configured length including adjustments, for "12:34 of 50:00" displays.
@@ -628,7 +642,7 @@ export const tournamentRoundTimerValidator = v.union(
   }),
   v.object({
     kind: v.literal("paused"),
-    roundId: v.id("tournamentRounds"),
+    roundId: v.optional(v.id("tournamentRounds")),
     // Frozen remainder; negative when paused while already in overtime.
     remainingMs: v.number(),
     durationMs: v.number(),
@@ -928,6 +942,24 @@ export const tournamentAuditEventValidator = v.union(
     type: v.literal("player_meeting_started"),
     phaseOrder: v.number(),
     playerCount: v.number(),
+  }),
+  v.object({
+    type: v.literal("draft_started"),
+    phaseOrder: v.number(),
+    playerCount: v.number(),
+    podCount: v.number(),
+  }),
+  v.object({
+    type: v.literal("deck_building_started"),
+    phaseOrder: v.number(),
+    durationMs: v.number(),
+  }),
+  v.object({ type: v.literal("draft_undone"), phaseOrder: v.number() }),
+  v.object({
+    // Null when the event had never set one (the platform default applied).
+    type: v.literal("build_duration_changed"),
+    previousDurationMs: v.union(v.number(), v.null()),
+    durationMs: v.number(),
   }),
   v.object({ type: v.literal("tournament_started"), playerCount: v.number() }),
   v.object({
