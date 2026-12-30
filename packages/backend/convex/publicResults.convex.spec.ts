@@ -1078,7 +1078,9 @@ test("an email address typed as a player's name is withheld from the public", as
     registrationId,
     displayName: "walkup@example.test",
   });
-  const stamped = await t.run(async (ctx) => await ctx.db.get(registrationId));
+  const stamped = await t.run(
+    async (ctx) => await ctx.db.get("tournamentRegistrations", registrationId),
+  );
   expect(stamped?.playerName).toBe("walkup@example.test");
   // Enrollment takes an address without a dotted domain too.
   const localId = await organizer.mutation(
@@ -1191,7 +1193,8 @@ test("a cancelled event's public results are frozen", async () => {
   ).rejects.toThrow("Tournament is not in progress");
   // Nor through a test event's simulated results.
   await t.run(
-    async (ctx) => await ctx.db.patch(liveEvent, { isTestEvent: true }),
+    async (ctx) =>
+      await ctx.db.patch("tournaments", liveEvent, { isTestEvent: true }),
   );
   await expect(
     organizer.mutation(api.tournaments.testing.generateTestRoundResults, {
@@ -1216,7 +1219,9 @@ async function start(t: Convex, tournamentId: Id<"tournaments">) {
 }
 
 async function publicCodeOf(t: Convex, tournamentId: Id<"tournaments">) {
-  const tournament = await t.run(async (ctx) => await ctx.db.get(tournamentId));
+  const tournament = await t.run(
+    async (ctx) => await ctx.db.get("tournaments", tournamentId),
+  );
   if (!tournament) {
     throw new Error("Tournament not found in test setup");
   }
@@ -1251,7 +1256,9 @@ async function seedEventBeside(
   name: string,
   playerCount: number,
 ) {
-  const first = await t.run(async (ctx) => await ctx.db.get(firstTournamentId));
+  const first = await t.run(
+    async (ctx) => await ctx.db.get("tournaments", firstTournamentId),
+  );
   const organizer = t.withIdentity(organizerIdentity);
   const tournamentId: Id<"tournaments"> = await organizer.mutation(
     api.tournaments.lifecycle.createTournamentWithPhases,

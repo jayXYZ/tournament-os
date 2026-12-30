@@ -2275,3 +2275,37 @@ test("a failed previous deck read leaves the current deck usable and retry start
     quiet.mockRestore();
   }
 });
+
+test("a draft shows the player's seat on a diagram of their table", () => {
+  const names = ["Ada", "Bo", "Cy", "Di"];
+  mocks.current.mockReturnValue({
+    ...match,
+    kind: "draft",
+    tournament: { ...match.tournament, lifecycle: "registration" },
+    draft: {
+      stage: "building",
+      phaseName: "Phase 1",
+      podNumber: 2,
+      seatNumber: 3,
+      seats: names.map((name, index) => ({
+        seatNumber: index + 1,
+        name,
+        left: name === "Bo",
+      })),
+    },
+  });
+  render();
+  const text = document.body.textContent;
+  expect(text).toContain("Deck building");
+  expect(text).toContain("Pod 2 · Seat 3");
+  expect(
+    [...document.querySelectorAll('[aria-label^="Seat "]')].map((seat) =>
+      seat.getAttribute("aria-label"),
+    ),
+  ).toEqual([
+    "Seat 1, Ada",
+    "Seat 2, Left the event",
+    "Seat 3, You",
+    "Seat 4, Di",
+  ]);
+});

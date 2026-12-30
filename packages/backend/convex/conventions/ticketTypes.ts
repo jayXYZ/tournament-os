@@ -73,11 +73,15 @@ const publicTicketType = v.object({
 // advances, so the client refreshes it rather than the handler reading
 // Date.now().
 export const listPublicTicketTypes = query({
-  args: { conventionId: v.id("conventions"), now: v.number() },
+  args: {
+    conventionId: v.id("conventions"),
+    inviteCode: v.optional(v.string()),
+    now: v.number(),
+  },
   returns: v.array(publicTicketType),
   handler: async (ctx, args) => {
     const convention = await requireConvention(ctx, args.conventionId);
-    if (!(await canViewConvention(ctx, convention))) {
+    if (!(await canViewConvention(ctx, convention, args.inviteCode))) {
       return [];
     }
     const now = args.now;
@@ -280,7 +284,7 @@ export const updateTicketType = mutation({
         "Ticket capacity cannot be lower than its confirmed badge count",
       );
     }
-    await ctx.db.patch(ticketType._id, {
+    await ctx.db.patch("conventionTicketTypes", ticketType._id, {
       name: inputs.name,
       description: inputs.description,
       priceCents: inputs.priceCents,
@@ -308,7 +312,7 @@ export const deleteTicketType = mutation({
     );
     requireConventionEditable(convention);
     await requireTicketTypeDeletable(ctx, args.ticketTypeId);
-    await ctx.db.delete(args.ticketTypeId);
+    await ctx.db.delete("conventionTicketTypes", args.ticketTypeId);
     await syncTicketWindow(ctx, ticketType.conventionId, ticketType._id);
     return args.ticketTypeId;
   },

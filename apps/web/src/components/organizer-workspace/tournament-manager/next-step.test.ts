@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { describeNextStep } from './next-step'
+import { fieldIsSet } from './pairings-board'
 import type { PairingsBoard } from './pairings-board'
 
 // Only the slice of the board describeNextStep reads: the step, the
@@ -132,4 +133,63 @@ test('the action and confirmation say when ending a round posts standings', () =
     actionLabel: 'End round',
     reviewLabel: 'Complete round',
   })
+})
+
+test('a draft event walks through seating, drafting and deck building', () => {
+  const phaseId = 'phase-a' as PairingsBoard['phases'][number]['phase']['_id']
+  const drafting = (
+    nextStep: PairingsBoard['nextStep'],
+    draftStatus?: 'drafting' | 'building',
+    draftStarted = draftStatus !== undefined,
+  ) => {
+    const base = board(nextStep)
+    return describeNextStep({
+      ...base,
+      tournament: {
+        ...base.tournament,
+        format: 'draft',
+        lifecycle: 'registration',
+        playerCapacity: 16,
+        draftStarted: draftStarted || undefined,
+      },
+      field: { ...base.field, active: 14, confirmed: 14 },
+      phases: [
+        {
+          ...base.phases[0],
+          rounds: [],
+          phase: { ...base.phases[0].phase, draftStatus },
+        },
+      ],
+    })
+  }
+  const ready = { ready: true, reason: null }
+  expect(drafting({ kind: 'startDraft', phaseId, ...ready })).toMatchObject({
+    actionLabel: 'Seat the draft',
+    hint: 'Seats 14 players at random in 2 pods (8, 6) and closes registration.',
+    body: 'registration',
+  })
+  expect(
+    drafting({ kind: 'startDeckBuilding', phaseId, ...ready }, 'drafting'),
+  ).toMatchObject({
+    headline: 'Drafting',
+    actionLabel: 'Start deck building',
+    hint: 'Starts a 25:00 clock. Do this when every pod has finished drafting.',
+    body: 'draft',
+  })
+  expect(
+    drafting({ kind: 'startTournament', ...ready }, 'building'),
+  ).toMatchObject({ headline: 'Deck building', body: 'draft' })
+  // After a rewind the seats remain but nobody is building.
+  expect(
+    drafting({ kind: 'startTournament', ...ready }, undefined, true),
+  ).toMatchObject({ headline: 'Ready to pair round 1', body: 'draft' })
+})
+
+test('the field counts who is still in from the first draft, not round one', () => {
+  expect(fieldIsSet({ lifecycle: 'registration' })).toBe(false)
+  expect(fieldIsSet({ lifecycle: 'registration', draftStarted: true })).toBe(
+    true,
+  )
+  expect(fieldIsSet({ lifecycle: 'in_progress' })).toBe(true)
+  expect(fieldIsSet({ lifecycle: 'cancelled', draftStarted: true })).toBe(false)
 })

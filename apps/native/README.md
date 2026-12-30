@@ -132,6 +132,7 @@ src/
     life-history.ts      # Group taps and reconstruct both scores
     life-totals.ts       # Shared on-device game and archived games
     convex.ts            # ConvexReactClient singleton
+    dev-session.ts       # Clerk half of the development session links
     palette.ts           # Native dark theme with a black background
     typography.ts        # Scoreboard numeral face (Geist), loaded without gating start
 ```
@@ -182,8 +183,19 @@ cannot drive. Development builds accept two session links instead
 
 - `paperpairings://dev/sign-in?ticket=<ticket>` ends any current session,
   redeems a Clerk sign-in ticket (`signIn.create({ strategy: "ticket" })`,
-  then `setActive`), and returns to the screen it opened over, or home.
-- `paperpairings://dev/sign-out` ends the session the same way.
+  then `setActive`), waits until Convex answers for the new session, and
+  returns to the screen it opened over, or home. The link's screen stays up
+  and says why if the ticket fails, Convex refuses the session, or Clerk drops
+  it during the wait and can't be asked about it.
+- `paperpairings://dev/sign-out` ends the session the same way, without the
+  wait.
+
+Links run one at a time. Afterwards `src/lib/dev-session.ts` keeps the app on
+the link's session, or signed out, if a late response from Clerk changes it.
+A sign-out or sign-in from anywhere else ends that.
+[The sign-in record](../../docs/delivery-status.md#session-link-sign-in-race-2026-12-29)
+explains why. After upgrading `@clerk/expo`, run
+`tests/session-link-clerk.test.tsx`. It loads Clerk's own sync code by path.
 
 Mint a ticket with the Clerk Backend API and `CLERK_SECRET_KEY` from
 `apps/web/.env.local` (development instance only), as the web `verify` skill
@@ -260,7 +272,7 @@ Each run:
 2. seeds a fresh organization and its events on the dev deployment named by
    `packages/backend/.env.local` (it refuses anything but a `dev:`
    deployment, pins the CLI to it by clearing deploy keys and Vercel OIDC
-   exchange inputs, and requires a Clerk development issuer), through
+   exchange inputs other than CI's matching `E2E_CONVEX_DEPLOY_KEY`, and requires a Clerk development issuer), through
    the public mutations called with
    `convex run --identity`, plus `devSeed:markOrganizationPayoutsReady`, a
    stand-in Stripe account that paid events need and that refuses to run
@@ -304,7 +316,13 @@ Prerequisites:
   Use a dedicated test emulator. The camera permission flow clears the
   Android app's local data before sign-in to reset Expo's permission history.
   Release any active UI automation session first. Maestro needs exclusive
-  access to Android's UI automation service.
+  access to Android's UI automation service. `26-android-cold-start`
+  also clears local data, before each of its ten cold starts, so the
+  launcher shows its server list instead of reopening the last bundle.
+  It fails if the client skips straight to the app, and adds about three
+  minutes to a full run.
+  Rebuild the client after changing the react-native-screens version.
+  This flow does nothing on iOS.
 - Metro running on `http://127.0.0.1:8081` (override with `E2E_METRO_URL`).
   Start Metro and the runner with the same `EXPO_PUBLIC_WEB_ORIGIN` and
   `EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT` (shell, then native `.env.local`).
@@ -316,6 +334,10 @@ Prerequisites:
 - `apps/web/.env.local` with the development `CLERK_SECRET_KEY`, and a
   logged-in Convex CLI for the dev deployment, with this branch's functions
   pushed (`pnpm --filter @paper-pairings/backend exec convex dev --once`).
+
+Maintainers can also run the iOS suite on GitHub with the opt-in
+[native-e2e workflow](../../docs/native-e2e-ci.md). It publishes only flow
+names and results, so debug a failure with a local run.
 
 Runs accumulate organizations named `E2E Native Join <run id>` in the dev
 deployment; `pnpm db:wipe` clears them. Seeded paid events use a stand-in

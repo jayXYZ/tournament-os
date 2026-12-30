@@ -18,8 +18,20 @@ export const setRoundDuration = mutation({
   },
 });
 
+export const setBuildDuration = mutation({
+  args: { tournamentId: v.id("tournaments"), durationMs: v.number() },
+  returns: v.id("tournaments"),
+  handler: async (ctx, args) => {
+    const access = await requireOrganizerAccess(ctx, args.tournamentId);
+    return await timer.setBuildDuration(ctx, access, args);
+  },
+});
+
 const expectedTimer = v.optional(
-  v.object({ roundId: v.id("tournamentRounds"), revision: v.number() }),
+  v.object({
+    roundId: v.optional(v.id("tournamentRounds")),
+    revision: v.number(),
+  }),
 );
 
 export const startTimer = mutation({

@@ -171,7 +171,7 @@ test("standings and pairings fall back to match history for legacy rows", async 
       )
       .collect();
     for (const standing of standings) {
-      await ctx.db.patch(standing._id, {
+      await ctx.db.patch("roundStandings", standing._id, {
         gameWins: undefined,
         gameLosses: undefined,
         gameDraws: undefined,
@@ -304,7 +304,9 @@ test("dropped players keep feeding their opponents' tiebreakers", async () => {
       const rows = (
         await ctx.db
           .query("tournamentMatchPlayers")
-          .withIndex("by_playerId", (q) => q.eq("playerId", playerId))
+          .withIndex("by_playerId_and_tournamentRoundId", (q) =>
+            q.eq("playerId", playerId),
+          )
           .collect()
       ).filter((row) => row.matchPointsEarned !== undefined);
       const points = rows.reduce(

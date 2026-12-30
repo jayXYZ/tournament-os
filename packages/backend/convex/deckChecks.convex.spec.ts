@@ -178,7 +178,9 @@ test.each(["admin", "staff"] as const)(
     expect((await member.query(check, pairing))?.players).toHaveLength(2);
     await member.mutation(timer.setMatchTimeExtension, grant);
     await rawSeed(t, "No membership removal mutation exists", (ctx) =>
-      ctx.db.patch(membership._id, { status: "inactive" }),
+      ctx.db.patch("organizationMemberships", membership._id, {
+        status: "inactive",
+      }),
     );
     expect(await member.query(check, pairing)).toBeNull();
     await expect(
@@ -254,9 +256,13 @@ test("a profile rename keeps the pairing and deck check on the same round name",
     .withIdentity({ ...playerIdentity(1), name: "New name" })
     .mutation(api.users.upsertMe, {});
   const registrationId = registrationIds[0];
-  expect((await t.run((ctx) => ctx.db.get(registrationId)))?.playerName).toBe(
-    "New name",
-  );
+  expect(
+    (
+      await t.run((ctx) =>
+        ctx.db.get("tournamentRegistrations", registrationId),
+      )
+    )?.playerName,
+  ).toBe("New name");
   const view = await owner.query(check, {
     ...pairing,
     observation: "reopened",
@@ -311,7 +317,7 @@ test("an active membership cannot keep private checks open during cleanup or arc
     tournament: { organizationId },
   } = await owner.query(lifecycle.getTournamentSetup, { tournamentId });
   await rawSeed(t, "Pause deletion before its scheduled cleanup", (ctx) =>
-    ctx.db.patch(tournamentId, { pendingCleanup: "delete" }),
+    ctx.db.patch("tournaments", tournamentId, { pendingCleanup: "delete" }),
   );
   expect(await owner.query(check, pairing)).toBeNull();
   await expect(
@@ -321,8 +327,12 @@ test("an active membership cannot keep private checks open during cleanup or arc
     t,
     "Model archive with an active event and surviving membership",
     async (ctx) => {
-      await ctx.db.patch(tournamentId, { pendingCleanup: undefined });
-      await ctx.db.patch(organizationId, { status: "archived" });
+      await ctx.db.patch("tournaments", tournamentId, {
+        pendingCleanup: undefined,
+      });
+      await ctx.db.patch("organizations", organizationId, {
+        status: "archived",
+      });
     },
   );
   expect(await owner.query(check, pairing)).toBeNull();
@@ -336,7 +346,10 @@ test("a mismatched list reference fails closed as a data error", async () => {
   await rawSeed(
     t,
     "Break the atomic decklist stamp to exercise the invariant",
-    (ctx) => ctx.db.patch(registrationIds[0], { decklistId: undefined }),
+    (ctx) =>
+      ctx.db.patch("tournamentRegistrations", registrationIds[0], {
+        decklistId: undefined,
+      }),
   );
   await expect(owner.query(check, pairing)).rejects.toThrow(
     "no longer matches",

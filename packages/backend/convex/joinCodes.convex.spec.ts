@@ -333,7 +333,9 @@ async function tournamentPublicCode(
   t: TestConvex<typeof schema>,
   tournamentId: Id<"tournaments">,
 ): Promise<string> {
-  const tournament = await t.run(async (ctx) => await ctx.db.get(tournamentId));
+  const tournament = await t.run(
+    async (ctx) => await ctx.db.get("tournaments", tournamentId),
+  );
   if (!tournament) {
     throw new Error("Tournament not found");
   }

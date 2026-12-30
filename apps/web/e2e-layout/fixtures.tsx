@@ -71,9 +71,16 @@ const player = {
   publicCode: 'PLAYER',
   historyVisible: true,
 }
+const params = new URLSearchParams(location.search)
+const contrast = params.has('contrast')
+// A finished paid event whose transfer failed.
+const payout = params.has('payout')
 const organization = { _id: 'org', name: 'Local Games' }
 const startDate = Date.now() + 86400000
+// The states of a convention that approves badges.
+const badges = params.get('badges')
 const convention = {
+  registrationRequiresApproval: badges !== null,
   _id: 'con',
   publicCode: 'LOCAL',
   name: 'Local Convention',
@@ -81,15 +88,15 @@ const convention = {
   startDate,
   endDate: startDate + 86400000,
   organizationId: 'org',
-  lifecycle: 'registration',
+  lifecycle: payout ? 'completed' : 'registration',
   visibility: 'public',
   playerCapacity: 120,
   confirmedRegistrationCount: 24,
 }
-const params = new URLSearchParams(location.search)
-const contrast = params.has('contrast')
 const roster = location.search.includes('roster')
 const timerState = params.get('timer')
+// Players at their draft tables, or building decks from ?draft=building.
+const draftStage = params.get('draft')
 const clock = {
   roundId: 'r2',
   durationMs: 3000000,
@@ -102,21 +109,31 @@ const tournament = {
   ...convention,
   _id: 'cup',
   name: 'Friday Night Championship',
-  format: roster ? 'registration only' : 'modern',
+  format: roster ? 'registration only' : draftStage ? 'draft' : 'modern',
+  draftStarted: draftStage ? true : undefined,
   decklistRequired: !roster,
-  lifecycle:
-    roster || (contrast && location.pathname.endsWith('/settings'))
+  entryFeeCents: payout ? 1500 : undefined,
+  lifecycle: payout
+    ? 'completed'
+    : roster ||
+        draftStage ||
+        (contrast && location.pathname.endsWith('/settings'))
       ? 'registration'
       : 'in_progress',
   roundTimer:
-    timerState === 'idle'
+    timerState === 'idle' || draftStage === 'drafting'
       ? undefined
-      : timerState === 'paused'
-        ? { ...clock, kind: 'paused', remainingMs: 754000 }
+      : timerState?.startsWith('paused')
+        ? {
+            ...clock,
+            kind: 'paused',
+            remainingMs: timerState === 'paused' ? 754000 : -125000,
+          }
         : {
             ...clock,
+            ...(draftStage && { roundId: undefined, durationMs: 1500000 }),
             kind: 'running',
-            endsAt: clock.startedAt + clock.durationMs,
+            endsAt: clock.startedAt + (draftStage ? 1500000 : clock.durationMs),
           },
 }
 const registration = {
@@ -129,7 +146,13 @@ const event = {
   tournament,
   organizationName: organization.name,
   registeredCount: 24,
-  publication: { standings: true, pairings: true },
+  publication: {
+    standings: true,
+    pairings: true,
+    decklists: params.has('decklists')
+      ? { audience: 'public', timing: 'start', canView: true }
+      : undefined,
+  },
   convention:
     signedIn && !roster && location.search.includes('conflict')
       ? {
@@ -142,7 +165,9 @@ const event = {
   badgeGate: null,
   joinAccess: { invited: false, canClaim: false },
 }
-const plannedRounds = location.search.includes('ready') ? 15 : 5
+const late = params.has('late')
+const currentRound = late ? 13 : 2
+const plannedRounds = late || location.search.includes('ready') ? 15 : 5
 const meetings = params.has('meetings')
 const phase = {
   _id: 'phase',
@@ -151,6 +176,8 @@ const phase = {
   phaseCutoff: null,
   phaseRoundMode: 'fixed',
   phaseTotalRounds: plannedRounds,
+  phaseStatus: draftStage ? 'upcoming' : 'in_progress',
+  draftStatus: draftStage ?? undefined,
   roundCount: plannedRounds,
   bestOf: 3,
   ...(meetings && { playerMeeting: true, playerMeetingStatus: 'completed' }),
@@ -159,11 +186,20 @@ const manualPairing = location.search.includes('unpaired')
 const round = {
   _id: 'r2',
   tournamentPhaseId: 'phase',
-  roundNumber: 2,
-  roundName: 'Round 2',
+  roundNumber: currentRound,
+  roundName: 'Round ' + currentRound,
   roundStatus: 'in_progress',
   pairingsPublishedAt: manualPairing ? undefined : 1,
 }
+const draftSeats = Array.from({ length: 18 }, (_, i) => ({
+  _id: 'seat' + i,
+  registrationId: 'reg' + i,
+  podNumber: i < 10 ? 1 : 2,
+  seatNumber: i < 10 ? i + 1 : i - 9,
+  playerName:
+    i === 5 ? 'Maximiliana Featherstonehaugh-Montgomery' : 'Player ' + (i + 1),
+  registrationStatus: i === 7 ? 'dropped' : 'active',
+}))
 const rows = Array.from({ length: 24 }, (_, i) => ({
   rank: i + 1,
   playerId: 'reg' + i,
@@ -193,7 +229,18 @@ const players = [player.name, 'Avery Player'].map((name, i) => ({
   gameLosses: null,
   gameDraws: null,
 }))
+const failedPayout = {
+  status: 'failed',
+  error: 'Stripe could not complete this transfer.',
+  totalEntryCents: 36000,
+  absorbedFeeCents: 0,
+  remainingDeductionCents: 0,
+  netCents: 36000,
+}
 const answers: Record<string, unknown> = {
+  'payments/queries:getFeePreview': null,
+  'payments/payouts:getTournamentPayout': failedPayout,
+  'payments/payouts:getConventionPayout': failedPayout,
   'cardCatalog:latest': null,
   'tournaments/eventStaff:manage': [],
   'tournaments/eventStaff:board': {
@@ -215,7 +262,20 @@ const answers: Record<string, unknown> = {
     },
   },
   'tournaments/invites:resolveJoinCode': null,
-  'conventions/registrations:getMyBadge': null,
+  'conventions/registrations:getMyBadge':
+    badges === 'waitlisted'
+      ? { ticketTypeId: 'weekend', entryStatus: 'waitlisted' }
+      : badges === 'pending'
+        ? {
+            ticketTypeId: 'weekend',
+            entryStatus: 'pending',
+            awaitingReview: true,
+          }
+        : null,
+  'conventions/badgeReview:getPendingReviewCount': {
+    count: badges === null ? 0 : 99,
+    capped: badges !== null,
+  },
   'payments/queries:getMyBadgeOrder': null,
   'payments/queries:getMyBadgeRefundFlag': null,
   'payments/queries:getMyEntryOrder': null,
@@ -243,7 +303,12 @@ const answers: Record<string, unknown> = {
     canManage: true,
     connection: null,
   },
-  'tournaments/decklists:listMissingDecklists': [],
+  'tournaments/decklists:listMissingDecklists': params.has('decklists')
+    ? rows.map((row) => ({
+        registrationId: row.playerId,
+        playerName: row.name,
+      }))
+    : [],
   'users:hasUnclaimedGuest': false,
   'users:me': player,
   'users:viewerSubject': signedIn ? 'fixture-player' : null,
@@ -253,12 +318,41 @@ const answers: Record<string, unknown> = {
   'organizations:listInvitations': [],
   'conventions/lifecycle:getPublicConvention': {
     convention,
+    invited: false,
     organizationName: organization.name,
     registeredCount: 5,
   },
   'conventions/lifecycle:getManagedConvention': { convention },
-  'conventions/ticketTypes:listTicketTypesForOrganizer': [],
-  'conventions/ticketTypes:listPublicTicketTypes': [],
+  'conventions/invites:getInviteLink': { code: 'ABCDEFGHJK' },
+  'conventions/ticketTypes:listTicketTypesForOrganizer': payout
+    ? [
+        {
+          _id: 'ticket',
+          name: 'Weekend badge',
+          priceCents: 1500,
+          confirmedCount: 24,
+          includedTournamentIds: [],
+        },
+      ]
+    : [],
+  'conventions/ticketTypes:listPublicTicketTypes':
+    badges === null
+      ? []
+      : [
+          {
+            ticketTypeId: 'weekend',
+            name: 'General admission',
+            description: 'Admission for all convention days.',
+            priceCents: 2000,
+            totalWithFeesCents: 2194,
+            onSale: true,
+            soldOut: false,
+            saleStartDate: null,
+            saleEndDate: convention.endDate,
+            admissionStartDate: null,
+            admissionEndDate: null,
+          },
+        ],
   'conventions/events:countChildEvents': { count: 0, hasMore: false },
   'tournaments/lifecycle:previewTournamentCopy': {
     name: tournament.name,
@@ -313,8 +407,25 @@ const answers: Record<string, unknown> = {
     checkInEnabled: false,
     canConfigure: false,
   },
+  'tournaments/draft:listDraftSeats': {
+    draftStatus: draftStage,
+    seats: draftSeats,
+  },
   'tournaments/player:getMyCurrentMatch': {
-    kind: 'match',
+    kind: draftStage ? 'draft' : 'match',
+    draft: {
+      stage: draftStage,
+      phaseName: 'Phase 1',
+      podNumber: 1,
+      seatNumber: 3,
+      seats: draftSeats
+        .filter((seat) => seat.podNumber === 1)
+        .map((seat) => ({
+          seatNumber: seat.seatNumber,
+          name: seat.playerName,
+          left: seat.registrationStatus !== 'active',
+        })),
+    },
     myRegistrationId: 'reg',
     myRegistrationStatus: 'active',
     tournament,
@@ -336,6 +447,8 @@ const answers: Record<string, unknown> = {
   'tournaments/rounds:getPairingsBoard': {
     tournament,
     advanceTarget: 'local-round-2',
+    nextStartingTable: 1,
+    playersAwaitingDetails: [],
     rewind: { eligible: false },
     field: {
       active: 24,
@@ -344,13 +457,15 @@ const answers: Record<string, unknown> = {
       eliminated: 0,
       disqualified: 0,
     },
-    liveRound: {
-      tableCount: 12,
-      resultsIn: location.search.includes('ready') ? 12 : 11,
-      activeTableCount: 1,
-      byeCount: 0,
-      playerReportedCount: 0,
-    },
+    liveRound: draftStage
+      ? null
+      : {
+          tableCount: 12,
+          resultsIn: location.search.includes('ready') ? 12 : 11,
+          activeTableCount: 1,
+          byeCount: 0,
+          playerReportedCount: 0,
+        },
     phases: [
       {
         phase,
@@ -358,16 +473,18 @@ const answers: Record<string, unknown> = {
           startRoundNumber: 1,
           plannedRoundCount: meetings ? null : plannedRounds,
         },
-        rounds: [
-          {
-            ...round,
-            _id: 'r1',
-            roundNumber: 1,
-            roundName: 'Round 1',
-            roundStatus: 'completed',
-          },
-          round,
-        ],
+        rounds: draftStage
+          ? []
+          : [
+              ...Array.from({ length: currentRound - 1 }, (_, i) => ({
+                ...round,
+                _id: 'r' + (late ? 'past' : '') + (i + 1),
+                roundNumber: i + 1,
+                roundName: 'Round ' + (i + 1),
+                roundStatus: 'completed',
+              })),
+              round,
+            ],
       },
       ...(meetings
         ? [
@@ -387,14 +504,31 @@ const answers: Record<string, unknown> = {
           ]
         : []),
     ],
-    nextStep: {
-      roundId: round._id,
-      kind: manualPairing ? 'publishPairings' : 'completeRound',
-      ready: location.search.includes('ready'),
-      reason: manualPairing ? '2 unpaired players' : 'Matches pending',
-    },
+    nextStep: draftStage
+      ? {
+          kind:
+            draftStage === 'drafting' ? 'startDeckBuilding' : 'startTournament',
+          phaseId: 'phase',
+          ready: true,
+          reason: null,
+        }
+      : {
+          roundId: round._id,
+          kind: manualPairing ? 'publishPairings' : 'completeRound',
+          ready: location.search.includes('ready'),
+          reason: manualPairing ? '2 unpaired players' : 'Matches pending',
+        },
   },
   'tournaments/rounds:listRoundPairings': [{ match, players }],
+  'tournaments/publicResults:listPublicDecklists': rows.map((row) => ({
+    code: row.playerId,
+    name: row.name,
+  })),
+  'tournaments/publicResults:getPublicDecklist': {
+    name: 'Local deck',
+    maindeck: [{ name: 'Island', quantity: 60 }],
+    sideboard: [],
+  },
   'tournaments/publicResults:getPublicStandings': {
     standings: {
       roundName: 'Round 1',
@@ -474,6 +608,42 @@ const empty = {
   isLoading: false,
 }
 const pages: Record<string, Array<unknown>> = {
+  'conventions/registrations:listBadgePage':
+    badges === null
+      ? []
+      : [
+          {
+            registration: {
+              _id: 'request',
+              entryStatus: 'pending',
+              awaitingReview: true,
+            },
+            playerName: 'Alexandra Morgan Stephenson Ramirez',
+            paymentStatus: null,
+            approveEffect: 'pending',
+            waitlistEffect: 'waitlist',
+          },
+          {
+            registration: { _id: 'full', entryStatus: 'waitlisted' },
+            playerName: 'Avery Player',
+            paymentStatus: null,
+            approveEffect: null,
+            waitlistEffect: null,
+          },
+          {
+            registration: { _id: 'paid', entryStatus: 'confirmed' },
+            playerName: player.name,
+            paymentStatus: 'paid',
+            approveEffect: null,
+            waitlistEffect: null,
+          },
+        ].map((row) => ({
+          ...row,
+          ticketTypeName: 'General admission',
+          approveSoldOut: row.registration._id === 'full',
+          rejectEffect:
+            row.registration.entryStatus === 'confirmed' ? 'remove' : 'decline',
+        })),
   'tournaments/lifecycle:listPublic': [
     {
       ...tournament,
@@ -503,6 +673,8 @@ const pages: Record<string, Array<unknown>> = {
     {
       registration,
       canSetFixedTable: contrast && !roster,
+      dropEffect: contrast ? 'drop' : undefined,
+      dropToken: 'local-drop',
       playerName: player.name,
       favorite: true,
       favoriteMembershipId: 'member',
@@ -574,7 +746,14 @@ export function useMutation(ref: FunctionReference<'mutation'>) {
     return () => Promise.reject(new Error('Table unavailable'))
   return name === 'tournaments/rounds:advance' ? advance : write
 }
-export const useAction = () => write
+export function useAction(ref: FunctionReference<'action'>) {
+  if (
+    contrast &&
+    getFunctionName(ref) === 'payments/connect:refreshAccountStatus'
+  )
+    return () => Promise.reject(new Error('Stripe is unavailable'))
+  return write
+}
 export const useConvex = () => ({
   query: (ref: FunctionReference<'query'>, args: unknown) => {
     const name = getFunctionName(ref)

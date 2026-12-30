@@ -213,7 +213,9 @@ test.each(["owner", "admin", "staff"] as const)(
       organizationId,
     });
     await rawSeed(t, "No membership revocation mutation", (ctx) =>
-      ctx.db.patch(membership._id, { status: "inactive" }),
+      ctx.db.patch("organizationMemberships", membership._id, {
+        status: "inactive",
+      }),
     );
     await denied();
   },
@@ -252,12 +254,16 @@ test("malformed pairings cannot transfer a decision to another event or a duplic
     },
   );
   await rawSeed(t, "Simulate a cross-event opponent", (ctx) =>
-    ctx.db.patch(players[1].playerId, { tournamentId: other }),
+    ctx.db.patch("tournamentRegistrations", players[1].playerId, {
+      tournamentId: other,
+    }),
   );
   for (const args of [award, dq])
     await expect(staff.mutation(adjudication.record, args)).rejects.toThrow();
   await rawSeed(t, "Simulate duplicate seats", (ctx) =>
-    ctx.db.patch(players[1]._id, { playerId: registrationId }),
+    ctx.db.patch("tournamentMatchPlayers", players[1]._id, {
+      playerId: registrationId,
+    }),
   );
   await expect(staff.mutation(adjudication.record, award)).rejects.toThrow();
   expect((await matchState(t, matchId)).revisions).toHaveLength(0);
@@ -288,8 +294,9 @@ test("DQ at a held cut keeps pairings private and closes gaps in standings and p
   const roundId = await staff.mutation(rounds.startTournament, {
     tournamentId,
   });
-  const publicCode = (await t.run((ctx) => ctx.db.get(tournamentId)))!
-    .publicCode;
+  const publicCode = (await t.run((ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  ))!.publicCode;
   await playOutCurrentRound(t, tournamentId);
   await staff.mutation(rounds.generateNextRound, { tournamentId });
   const [table] = await currentPairings(t, tournamentId);
@@ -494,8 +501,12 @@ test("a missed round has no table to adjudicate or flag, even under a malformed 
     t,
     "Manual pairing cannot seat a missed-round entrant",
     async (ctx) => {
-      await ctx.db.patch(players[0]._id, { playerId: registrationId });
-      await ctx.db.patch(players[1]._id, { opponentPlayerId: registrationId });
+      await ctx.db.patch("tournamentMatchPlayers", players[0]._id, {
+        playerId: registrationId,
+      });
+      await ctx.db.patch("tournamentMatchPlayers", players[1]._id, {
+        opponentPlayerId: registrationId,
+      });
     },
   );
   await expect(

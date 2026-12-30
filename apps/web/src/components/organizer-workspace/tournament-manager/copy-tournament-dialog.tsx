@@ -199,8 +199,9 @@ function CopyForm({
         </span>
         {source.format !== 'registration only' && (
           <span>
-            Starting table {source.startingTable ?? 1}. Fixed requests and table
-            moves stay with the original.
+            Starting table{' '}
+            {source.startingTable ?? (source.conventionId ? 'automatic' : 1)}.
+            Fixed requests and table moves stay with the original.
           </span>
         )}
         {source.registrationFields && (

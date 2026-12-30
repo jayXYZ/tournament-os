@@ -15,7 +15,9 @@ unlisted or private convention.
    charge the guest.** Agree and collect it yourself. The badge is confirmed
    whether or not you have been paid.
 5. Select **Add guest**. The badge takes a place in both the ticket's and
-   the convention's capacity right away.
+   the convention's capacity right away. This is true even if the convention
+   [approves badges](convention-badge-approval.md): adding a guest is already
+   your decision, so it skips the review queue.
 
 If the ticket's price changes or it goes off sale while the form is open, the
 form asks you to choose a ticket again. If the convention sells out, the form
@@ -49,8 +51,9 @@ separate Guest, and included events do not carry over to it.
 Choose **Remove** on their row, then **Remove badge**. This frees the place
 and keeps the cancelled row and the journal entry. There is no payment for
 the app to refund, so return any fee yourself. Tournament entries stay as
-they are. To admit them again, use **Add guest**, which makes a new badge at
-the current price.
+they are. A Guest badge can be removed but not rejected or waitlisted, since
+a guest cannot request another one. To admit them again, use **Add guest**,
+which makes a new badge at the current price.
 
 Adding and removing guests stops when the convention is completed or
 cancelled. A convention that ever had a Guest badge cannot be deleted unless

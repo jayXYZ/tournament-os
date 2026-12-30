@@ -33,6 +33,10 @@ import {
 import { deleteConventionOperationalDataBatch } from "../model/deletion";
 import { userError } from "../model/errors";
 import {
+  conventionInviteGrantsAccess,
+  deleteConventionInvite,
+} from "../model/invites";
+import {
   eventPaymentHold,
   requireEventPaymentsSettled,
   syncOrganizationPaymentHold,
@@ -124,26 +128,41 @@ async function conventionByPublicCode(ctx: QueryCtx, rawPublicCode: string) {
 }
 
 // The public convention page's read, mirroring getPublicTournament's access
-// rules minus invite codes (conventions have none in v1): a private
-// convention resolves only for the organizing team and badge holders
-// (canViewConvention — the rule every public convention read shares).
+// rules: a private convention resolves only for the organizing team, badge
+// holders, and visitors carrying its live invite code (canViewConvention —
+// the rule every public convention read shares). `invited` says whether a
+// private convention's code was live, so the page can tell a viewer who can
+// only look (staff without a badge) from one who can also register.
 export const getPublicConvention = query({
-  args: { publicCode: v.string() },
+  args: { publicCode: v.string(), inviteCode: v.optional(v.string()) },
   returns: v.union(
     v.null(),
-    v.object({ convention: publicConvention, ...eventSummaryFields }),
+    v.object({
+      convention: publicConvention,
+      invited: v.boolean(),
+      ...eventSummaryFields,
+    }),
   ),
   handler: async (ctx, args) => {
     const convention = await conventionByPublicCode(ctx, args.publicCode);
-    if (!convention || !(await canViewConvention(ctx, convention))) {
+    if (
+      !convention ||
+      !(await canViewConvention(ctx, convention, args.inviteCode))
+    ) {
       return null;
     }
 
-    const organization = await ctx.db.get(convention.organizationId);
+    const organization = await ctx.db.get(
+      "organizations",
+      convention.organizationId,
+    );
     // Ticket availability is returned by listPublicTicketTypes. Keep the
     // discovery projection out of the public convention document.
     return {
       convention: project(publicConvention, convention),
+      invited:
+        convention.visibility === "private" &&
+        (await conventionInviteGrantsAccess(ctx, convention, args.inviteCode)),
       organizationName: organization?.name ?? null,
       registeredCount: convention.confirmedRegistrationCount,
     };
@@ -179,6 +198,7 @@ export const updateConventionSetup = mutation({
     endDate: v.optional(v.number()),
     playerCapacity: v.optional(v.number()),
     badgeRequiredForChildEvents: v.optional(v.boolean()),
+    registrationRequiresApproval: v.optional(v.boolean()),
     // Refund cutoff for player cancellations: null clears it (the default
     // then anchors to the start date — paidEntryRefundWindowOpen), a
     // timestamp at or before startDate sets it. Pricing is not here: it
@@ -245,6 +265,11 @@ export const updateConventionSetup = mutation({
       // standing entitlement).
       patch.badgeRequiredForChildEvents = args.badgeRequiredForChildEvents;
     }
+    if (args.registrationRequiresApproval !== undefined) {
+      // Turning review off never admits the applications already filed. Each
+      // still waits for its own decision, as on a tournament.
+      patch.registrationRequiresApproval = args.registrationRequiresApproval;
+    }
     if (args.refundDeadline !== undefined) {
       // A policy input, not a price snapshot: editable while the convention
       // runs (no freeze), since refund decisions read it live.
@@ -266,7 +291,7 @@ export const updateConventionSetup = mutation({
       }
     }
 
-    await ctx.db.patch(args.conventionId, patch);
+    await ctx.db.patch("conventions", args.conventionId, patch);
     return args.conventionId;
   },
 });
@@ -287,7 +312,7 @@ export const updateConventionDetails = mutation({
     if (convention.lifecycle === "cancelled") {
       throw userError("Convention has been cancelled");
     }
-    await ctx.db.patch(args.conventionId, {
+    await ctx.db.patch("conventions", args.conventionId, {
       detailsMarkdown: validDetailsMarkdown(args.detailsMarkdown),
       updatedAt: Date.now(),
     });
@@ -303,7 +328,7 @@ export const updateConventionVisibility = mutation({
   returns: v.id("conventions"),
   handler: async (ctx, args) => {
     await requireConventionOrganizerAccess(ctx, args.conventionId);
-    await ctx.db.patch(args.conventionId, {
+    await ctx.db.patch("conventions", args.conventionId, {
       visibility: args.visibility,
       updatedAt: Date.now(),
     });
@@ -320,7 +345,7 @@ export const publishConvention = mutation({
       args.conventionId,
     );
     requireConventionSetupEditable(convention);
-    await ctx.db.patch(args.conventionId, {
+    await ctx.db.patch("conventions", args.conventionId, {
       lifecycle: "registration",
       updatedAt: Date.now(),
     });
@@ -350,7 +375,7 @@ export const completeConvention = mutation({
     if (convention.lifecycle !== "registration") {
       throw userError("Convention cannot be completed in its current state");
     }
-    await ctx.db.patch(args.conventionId, {
+    await ctx.db.patch("conventions", args.conventionId, {
       lifecycle: "completed",
       updatedAt: Date.now(),
     });
@@ -403,7 +428,12 @@ export const cancelConvention = mutation({
     if (convention.lifecycle === "cancelled") {
       throw userError("Convention is already cancelled");
     }
-    await ctx.db.patch(args.conventionId, {
+    // Leaving setup is what makes a link work, and a draft cancelled before
+    // publication was never meant to be seen: a link prepared for it goes too.
+    if (convention.lifecycle === "setup") {
+      await deleteConventionInvite(ctx, args.conventionId);
+    }
+    await ctx.db.patch("conventions", args.conventionId, {
       lifecycle: "cancelled",
       updatedAt: Date.now(),
     });
@@ -451,7 +481,7 @@ export const deleteConvention = mutation({
       kind: "convention",
       event: convention,
     });
-    await ctx.db.patch(args.conventionId, {
+    await ctx.db.patch("conventions", args.conventionId, {
       // A completed event is already closed. Keep that fact through every
       // batch so late refunds cannot turn retained fees into cancellation debt.
       lifecycle:
@@ -461,7 +491,7 @@ export const deleteConvention = mutation({
     });
 
     if (await deleteConventionOperationalDataBatch(ctx, args.conventionId)) {
-      await ctx.db.delete(args.conventionId);
+      await ctx.db.delete("conventions", args.conventionId);
     } else {
       await ctx.scheduler.runAfter(
         0,
@@ -476,7 +506,7 @@ export const deleteConvention = mutation({
 export const continueDeleteConvention = internalMutation({
   args: { conventionId: v.id("conventions") },
   handler: async (ctx, args) => {
-    const convention = await ctx.db.get(args.conventionId);
+    const convention = await ctx.db.get("conventions", args.conventionId);
     if (!convention || (await retainConventionHistory(ctx, convention))) {
       return null;
     }
@@ -492,7 +522,7 @@ export const continueDeleteConvention = internalMutation({
       );
       return null;
     }
-    await ctx.db.delete(args.conventionId);
+    await ctx.db.delete("conventions", args.conventionId);
     return null;
   },
 });

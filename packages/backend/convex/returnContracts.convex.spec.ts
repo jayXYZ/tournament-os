@@ -202,8 +202,11 @@ test("public and participant views keep organizer fields and new columns private
   const player = t.withIdentity(playerIdentity(1));
   const organizer = t.withIdentity(organizerIdentity);
   const stored = await t.run(async (ctx) => ({
-    tournament: (await ctx.db.get(tournamentId))!,
-    registration: (await ctx.db.get(registrationIds[0]))!,
+    tournament: (await ctx.db.get("tournaments", tournamentId))!,
+    registration: (await ctx.db.get(
+      "tournamentRegistrations",
+      registrationIds[0],
+    ))!,
   }));
   const { publicCode } = stored.tournament;
   const managed = await organizer.query(
@@ -290,7 +293,9 @@ test("the runtime contract rejects an accidental document return", async () => {
     name: "Leaky projection",
     playerCount: 1,
   });
-  const tournament = await t.run((ctx) => ctx.db.get(tournamentId));
+  const tournament = await t.run((ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  );
   // Structurally valid in TypeScript, but contains private fields such as seed.
   const view = vi
     .spyOn(views, "publicTournamentView")
@@ -345,7 +350,7 @@ test("public profiles redact an email used as a guest name just like public matc
   });
   const player = t.withIdentity(playerIdentity(1));
   const me = await player.query(api.users.me, {});
-  const event = await t.run((ctx) => ctx.db.get(tournamentId));
+  const event = await t.run((ctx) => ctx.db.get("tournaments", tournamentId));
   const matches = await t.query(
     api.tournaments.publicResults.getPublicMatches,
     { publicCode: event!.publicCode },

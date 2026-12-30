@@ -51,7 +51,12 @@ export async function lateEntryWindow(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
 ) {
-  if (tournament.lifecycle !== "in_progress" || tournament.pendingCleanup)
+  // Nobody can join a drafted field: there is no seat and no deck for them.
+  if (
+    tournament.lifecycle !== "in_progress" ||
+    tournament.pendingCleanup ||
+    tournament.draftStarted
+  )
     return null;
   const phase = await swissPhaseByOrder(ctx, tournament._id, 1);
   if (
@@ -83,6 +88,8 @@ export async function requireLateWindow(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
 ) {
+  if (tournament.draftStarted)
+    throw userError("Late entry is closed. Players have already drafted.");
   const window = await lateEntryWindow(ctx, tournament);
   if (!window)
     throw userError(

@@ -22,6 +22,7 @@ export {
   usePreviousDecklists,
   useCardCatalog,
   useCatalogClock,
+  useDeckClock,
   useStaffDecklist,
   useMyEntryOrder,
   useMyMatchHistory,
@@ -100,6 +101,7 @@ export type {
   BadgeTone,
   CurrentMatchAction,
   CurrentMatchDescription,
+  DraftTable,
   PlayerBadge,
 } from "./player-view";
 export { useRoundTimer } from "./use-round-timer";

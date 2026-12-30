@@ -4,7 +4,8 @@ import { internal } from "./_generated/api";
 const crons = cronJobs();
 crons.cron(
   "Refresh tabletop card legality",
-  "0 12 * * 4", // Thursday at noon UTC, ahead of weekend events.
+  // Thursday at 12:17 UTC, ahead of weekend events and off the busy hour.
+  "17 12 * * 4",
   internal.catalogRefresh.refresh,
   {},
 );

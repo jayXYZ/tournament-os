@@ -119,8 +119,10 @@ async function state(t: T, conventionId: Id<"conventions">) {
       )
       .take(20);
     return {
-      confirmed: (await ctx.db.get(conventionId))!.confirmedRegistrationCount,
+      confirmed: (await ctx.db.get("conventions", conventionId))!
+        .confirmedRegistrationCount,
       typeConfirmed: (await ctx.db.get(
+        "conventionTicketTypes",
         (await ctx.db
           .query("conventionTicketTypes")
           .withIndex("by_conventionId_and_sortOrder", (q) =>
@@ -351,7 +353,7 @@ test("only the convention's organizing team can add a guest", async () => {
     });
   });
   await outsider.mutation(addGuestBadge, args);
-  await t.run((ctx) => ctx.db.delete(membershipId));
+  await t.run((ctx) => ctx.db.delete("organizationMemberships", membershipId));
   await expect(outsider.mutation(addGuestBadge, args)).rejects.toThrow();
   expect((await state(t, conventionId)).confirmed).toBe(before.confirmed + 1);
 });
@@ -468,6 +470,59 @@ test("a paid ticket's fee is reviewed, recorded and left to the organizer throug
   expect(transfers).not.toHaveBeenCalled();
 });
 
+test("a convention that approves badges confirms a guest, who is removed rather than reviewed", async () => {
+  const t = createConvexTest();
+  const { conventionId, organizer, add } = await seed(t, { priceCents: 2000 });
+  await organizer.mutation(api.conventions.lifecycle.updateConventionSetup, {
+    conventionId,
+    registrationRequiresApproval: true,
+  });
+  const registrationId = await add("Gail Guest");
+  const roster = async () =>
+    (
+      await organizer.query(api.conventions.registrations.listBadgePage, {
+        conventionId,
+        paginationOpts: { numItems: 10, cursor: null },
+      })
+    ).page[0]!;
+  const noReview = {
+    approveEffect: null,
+    approveSoldOut: false,
+    rejectEffect: null,
+    waitlistEffect: null,
+  };
+  const reject = async () =>
+    organizer.mutation(api.conventions.badgeReview.rejectBadge, {
+      registrationId,
+      expectedRevision: (await roster()).registration.admissionRevision,
+    });
+  expect(await roster()).toMatchObject({
+    ...noReview,
+    isGuest: true,
+    registration: { entryStatus: "confirmed" },
+  });
+  await expect(reject()).rejects.toThrow("cannot be rejected");
+  expect(await state(t, conventionId)).toMatchObject({
+    confirmed: 1,
+    typeConfirmed: 1,
+  });
+
+  await organizer.mutation(api.conventions.registrations.removeBadge, {
+    registrationId,
+    expectedRevision: (await roster()).registration.admissionRevision,
+  });
+  expect(await roster()).toMatchObject({
+    ...noReview,
+    registration: { entryStatus: "cancelled" },
+  });
+  await expect(reject()).rejects.toThrow("cannot be rejected");
+  expect(await state(t, conventionId)).toMatchObject({
+    confirmed: 0,
+    typeConfirmed: 0,
+    orders: [],
+  });
+});
+
 test("a private convention admits a guest without exposing them or entering a child event", async () => {
   const t = createConvexTest();
   const { conventionId, organizer, add } = await seed(t);
@@ -498,7 +553,9 @@ test("a private convention admits a guest without exposing them or entering a ch
         .take(5),
     ),
   ).toEqual([]);
-  const { publicCode } = (await t.run((ctx) => ctx.db.get(conventionId)))!;
+  const { publicCode } = (await t.run((ctx) =>
+    ctx.db.get("conventions", conventionId),
+  ))!;
   const outsider = t.withIdentity(playerIdentity(1));
   for (const viewer of [t, outsider]) {
     expect(
@@ -537,13 +594,15 @@ test("deleting a test convention takes its guests' names with it and keeps accou
   await organizer.mutation(api.conventions.registrations.removeBadge, {
     registrationId: await add("Riley Park"),
   });
-  await t.run((ctx) => ctx.db.patch(conventionId, { isTestEvent: true }));
+  await t.run((ctx) =>
+    ctx.db.patch("conventions", conventionId, { isTestEvent: true }),
+  );
   await organizer.mutation(api.conventions.lifecycle.deleteConvention, {
     conventionId,
   });
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   await t.run(async (ctx) => {
-    expect(await ctx.db.get(conventionId)).toBeNull();
+    expect(await ctx.db.get("conventions", conventionId)).toBeNull();
     expect(await ctx.db.query("conventionRegistrations").take(5)).toEqual([]);
     const participants = await ctx.db.query("participants").take(5);
     expect(participants).toHaveLength(1);

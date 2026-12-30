@@ -256,7 +256,9 @@ test("setRoundDuration validates bounds and rejects cancelled events", async () 
     tournamentId,
     durationMs: MAX_ROUND_DURATION_MS,
   });
-  const stored = await t.run(async (ctx) => await ctx.db.get(tournamentId));
+  const stored = await t.run(
+    async (ctx) => await ctx.db.get("tournaments", tournamentId),
+  );
   expect(stored?.roundDurationMs).toBe(MAX_ROUND_DURATION_MS);
 
   for (const durationMs of [
@@ -372,7 +374,7 @@ test("timer state rides on the public tournament query alone", async () => {
   await organizer.mutation(api.tournaments.timer.startTimer, { tournamentId });
 
   const publicCode = await t.run(async (ctx) => {
-    const tournament = await ctx.db.get(tournamentId);
+    const tournament = await ctx.db.get("tournaments", tournamentId);
     return tournament!.publicCode;
   });
   const publicView = await t.query(
@@ -398,7 +400,9 @@ async function storedTimer(
 ) {
   // Read the field outside t.run: its return value is serialized, which would
   // turn a top-level undefined (timer removed) into null.
-  const tournament = await t.run(async (ctx) => await ctx.db.get(tournamentId));
+  const tournament = await t.run(
+    async (ctx) => await ctx.db.get("tournaments", tournamentId),
+  );
   return tournament?.roundTimer;
 }
 
@@ -408,12 +412,12 @@ async function forceTimerIntoOvertime(
   overtimeMs: number,
 ) {
   await t.run(async (ctx) => {
-    const tournament = await ctx.db.get(tournamentId);
+    const tournament = await ctx.db.get("tournaments", tournamentId);
     const timer = tournament?.roundTimer;
     if (timer?.kind !== "running") {
       throw new Error("Expected a running timer in test setup");
     }
-    await ctx.db.patch(tournamentId, {
+    await ctx.db.patch("tournaments", tournamentId, {
       roundTimer: { ...timer, endsAt: Date.now() - overtimeMs },
     });
   });

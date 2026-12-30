@@ -104,7 +104,7 @@ export const updateMyProfileSettings = mutation({
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "updateProfileSettings");
     const user = await ensureCurrentUser(ctx);
-    await ctx.db.patch(user._id, {
+    await ctx.db.patch("users", user._id, {
       ...(args.profileVisibility !== undefined
         ? { profileVisibility: args.profileVisibility }
         : {}),

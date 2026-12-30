@@ -229,8 +229,11 @@ test("drops during the meeting strike the seat, keep it on reinstate, and shrink
     tournamentId,
   });
   const roundOnePlayerIds = await t.run(async (ctx) => {
-    const phase = await ctx.db.get(phaseId);
-    const round = await ctx.db.get(phase!.phaseCurrentRound!);
+    const phase = await ctx.db.get("tournamentPhases", phaseId);
+    const round = await ctx.db.get(
+      "tournamentRounds",
+      phase!.phaseCurrentRound!,
+    );
     const matches = await ctx.db
       .query("tournamentMatches")
       .withIndex("by_tournamentRoundId", (q) =>
@@ -268,11 +271,13 @@ test("a seat's registrationStatus distinguishes a deleted registration from a ma
   // real write path pairs the two (see setRegistrationState), so this can
   // only happen if the row is corrupt.
   await t.run(async (ctx) => {
-    await ctx.db.patch(registrationIds[0], { participationStatus: undefined });
+    await ctx.db.patch("tournamentRegistrations", registrationIds[0], {
+      participationStatus: undefined,
+    });
   });
   // A registration that no longer exists at all.
   await t.run(async (ctx) => {
-    await ctx.db.delete(registrationIds[1]);
+    await ctx.db.delete("tournamentRegistrations", registrationIds[1]);
   });
 
   const seating = await organizer.query(
@@ -625,7 +630,9 @@ test("a rewound next phase still cuts against its meeting seats when re-paired",
   // The rewind returns phase two to "upcoming" and stamps its meeting
   // "superseded": the seats are still on disk but the standings they were
   // drawn from are gone, and the stamp is what routes the re-drawn cut.
-  const rewoundPhaseTwo = await t.run(async (ctx) => ctx.db.get(phaseTwoId));
+  const rewoundPhaseTwo = await t.run(async (ctx) =>
+    ctx.db.get("tournamentPhases", phaseTwoId),
+  );
   expect(rewoundPhaseTwo?.phaseStatus).toBe("upcoming");
   expect(rewoundPhaseTwo?.playerMeetingStatus).toBe("superseded");
 
@@ -635,7 +642,9 @@ test("a rewound next phase still cuts against its meeting seats when re-paired",
   });
 
   // Re-pairing consumed the superseded snapshot and re-completed the meeting.
-  const repairedPhaseTwo = await t.run(async (ctx) => ctx.db.get(phaseTwoId));
+  const repairedPhaseTwo = await t.run(async (ctx) =>
+    ctx.db.get("tournamentPhases", phaseTwoId),
+  );
   expect(repairedPhaseTwo?.phaseStatus).toBe("in_progress");
   expect(repairedPhaseTwo?.playerMeetingStatus).toBe("completed");
 
@@ -678,7 +687,7 @@ test("a rewound next phase still cuts against its meeting seats when re-paired",
   ).toBeUndefined();
   await organizerReinstate(organizer, droppedSeatedId);
   const reinstated = await t.run(
-    async (ctx) => await ctx.db.get(droppedSeatedId),
+    async (ctx) => await ctx.db.get("tournamentRegistrations", droppedSeatedId),
   );
   expect(reinstated?.participationStatus).toBe("active");
   // The unseated players are still cut, stamped by the phase-one final round.
@@ -729,7 +738,9 @@ test("an upcoming next phase with a 'completed' meeting fails the cut loudly", a
   // Simulate a rogue future code path completing the meeting without pairing
   // the phase's first round.
   await t.run(async (ctx) => {
-    await ctx.db.patch(phaseTwoId, { playerMeetingStatus: "completed" });
+    await ctx.db.patch("tournamentPhases", phaseTwoId, {
+      playerMeetingStatus: "completed",
+    });
   });
 
   await expect(
@@ -767,7 +778,9 @@ test("rewinding round 1 supersedes a phase-1 meeting; restarting re-completes it
   await organizer.mutation(api.tournaments.rounds.rewindLatestRound, {
     tournamentId,
   });
-  const rewound = await t.run(async (ctx) => ctx.db.get(phaseId));
+  const rewound = await t.run(async (ctx) =>
+    ctx.db.get("tournamentPhases", phaseId),
+  );
   expect(rewound?.phaseStatus).toBe("upcoming");
   expect(rewound?.playerMeetingStatus).toBe("superseded");
 
@@ -783,7 +796,9 @@ test("rewinding round 1 supersedes a phase-1 meeting; restarting re-completes it
   await organizer.mutation(api.tournaments.rounds.startTournament, {
     tournamentId,
   });
-  const restarted = await t.run(async (ctx) => ctx.db.get(phaseId));
+  const restarted = await t.run(async (ctx) =>
+    ctx.db.get("tournamentPhases", phaseId),
+  );
   expect(restarted?.phaseStatus).toBe("in_progress");
   expect(restarted?.playerMeetingStatus).toBe("completed");
 });
@@ -1333,7 +1348,8 @@ async function supersededCutWithHeldPlaceBelowTwo(
     roundId: finalRoundId,
   });
   expect(
-    (await t.run(async (ctx) => ctx.db.get(phaseTwoId)))?.playerMeetingStatus,
+    (await t.run(async (ctx) => ctx.db.get("tournamentPhases", phaseTwoId)))
+      ?.playerMeetingStatus,
   ).toBe("superseded");
 
   // One of the two seat holders drops. Their rank still clears the top-2
@@ -1385,7 +1401,9 @@ test("a superseded cut short of two qualifiers names its recovery, and reinstati
 
   // The held place is real: the drop is unstamped, so reinstating
   // returns them to play...
-  const dropped = await t.run(async (ctx) => ctx.db.get(droppedSeatedId));
+  const dropped = await t.run(async (ctx) =>
+    ctx.db.get("tournamentRegistrations", droppedSeatedId),
+  );
   expect(dropped?.participationStatus).toBe("dropped");
   expect(dropped?.eliminatedByRoundId).toBeUndefined();
   await organizerReinstate(organizer, droppedSeatedId);
@@ -1408,7 +1426,11 @@ test("a superseded cut short of two qualifiers names its recovery, and reinstati
   for (const unseatedId of registrationIds.filter(
     (id) => !seatedIds.includes(id),
   )) {
-    expect(await t.run(async (ctx) => ctx.db.get(unseatedId))).toMatchObject({
+    expect(
+      await t.run(async (ctx) =>
+        ctx.db.get("tournamentRegistrations", unseatedId),
+      ),
+    ).toMatchObject({
       participationStatus: "eliminated",
       eliminatedByRoundId: finalRoundId,
     });
@@ -1485,8 +1507,11 @@ test("players see their meeting seat, late registrants see none, and pairing is 
   // The alphabetical seating never enters pairing history: round 1 pairs all
   // five actives (late registrant included) as a normal Swiss round.
   const roundOneCount = await t.run(async (ctx) => {
-    const phase = await ctx.db.get(phaseId);
-    const round = await ctx.db.get(phase!.phaseCurrentRound!);
+    const phase = await ctx.db.get("tournamentPhases", phaseId);
+    const round = await ctx.db.get(
+      "tournamentRounds",
+      phase!.phaseCurrentRound!,
+    );
     const matches = await ctx.db
       .query("tournamentMatches")
       .withIndex("by_tournamentRoundId", (q) =>
@@ -1523,7 +1548,7 @@ test("deleteTournament clears meeting seats", async () => {
     t,
     "only a test event may be deleted once it has players; the seat purge under test is the same for both kinds",
     async (ctx) => {
-      await ctx.db.patch(tournamentId, { isTestEvent: true });
+      await ctx.db.patch("tournaments", tournamentId, { isTestEvent: true });
     },
   );
 
@@ -1578,7 +1603,7 @@ test("a meeting cut stamps only its own tournament's drops", async () => {
   // this row belongs to the cut below, and no standings row of this
   // tournament's ever mentions it.
   const otherRegistrationId = await t.run(async (ctx) => {
-    const source = await ctx.db.get(tournamentId);
+    const source = await ctx.db.get("tournaments", tournamentId);
     if (!source) {
       throw new Error("Tournament not found in test setup");
     }
@@ -1619,8 +1644,8 @@ test("a meeting cut stamps only its own tournament's drops", async () => {
   });
 
   const rows = await t.run(async (ctx) => ({
-    cut: await ctx.db.get(ranked[4]),
-    other: await ctx.db.get(otherRegistrationId),
+    cut: await ctx.db.get("tournamentRegistrations", ranked[4]),
+    other: await ctx.db.get("tournamentRegistrations", otherRegistrationId),
   }));
   expect(rows.cut).toMatchObject({
     participationStatus: "dropped",

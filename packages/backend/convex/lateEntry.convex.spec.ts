@@ -348,9 +348,10 @@ test("rewind drops only the deleted miss and restores a previously older standin
   const late = await admit();
   await oracle(second, 2);
   expect(await rewind()).toBe(second);
-  expect((await t.run((ctx) => ctx.db.get(late)))?.lateEntry?.roundIds).toEqual(
-    [first, second],
-  );
+  expect(
+    (await t.run((ctx) => ctx.db.get("tournamentRegistrations", late)))
+      ?.lateEntry?.roundIds,
+  ).toEqual([first, second]);
   await oracle(first, 1);
   expect(await standings(second)).toEqual([]);
   await complete();
@@ -382,7 +383,7 @@ test("frozen check-in resumes on a round-one rewind and the admitted seat surviv
   expect(await owner.query(roster.getAttendance, args)).toEqual(summary);
   await expect(record(late)).rejects.toThrow("closed");
   await rewind();
-  const row = await t.run((ctx) => ctx.db.get(late));
+  const row = await t.run((ctx) => ctx.db.get("tournamentRegistrations", late));
   expect(row?.lateEntry).toBeUndefined();
   expect(row).toMatchObject({
     participationStatus: "active",
@@ -472,15 +473,15 @@ test.each(["owner", "staff", "admin"] as const)(
     );
     await expect(read()).rejects.toThrow("Unauthorized");
     await rawSeed(t, "Accept membership locally", (ctx) =>
-      ctx.db.patch(id, { status: "active" }),
+      ctx.db.patch("organizationMemberships", id, { status: "active" }),
     );
     expect(await read()).toEqual(expected);
     await rawSeed(t, "Revoke access with the form open", (ctx) =>
-      ctx.db.patch(id, { status: "inactive" }),
+      ctx.db.patch("organizationMemberships", id, { status: "inactive" }),
     );
     await expect(write()).rejects.toThrow("Unauthorized");
     await rawSeed(t, "Restore membership", (ctx) =>
-      ctx.db.patch(id, { status: "active" }),
+      ctx.db.patch("organizationMemberships", id, { status: "active" }),
     );
     expect(await write()).toMatchObject({ kind: "admitted" });
   },
@@ -500,7 +501,7 @@ test("last seat and name-only duplicate confirmations serialize", async () => {
   const results = await Promise.allSettled([write(), write()]);
   expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
   expect(
-    (await t.run((ctx) => ctx.db.get(args.tournamentId)))
+    (await t.run((ctx) => ctx.db.get("tournaments", args.tournamentId)))
       ?.confirmedRegistrationCount,
   ).toBe(16);
   await expect(preview()).rejects.toThrow("capacity");
@@ -585,7 +586,9 @@ test("a cancelled row re-enters with an event name without changing historical p
   const late = await admit(player);
   expect(late).toBe(registrationIds[0]);
   expect(await sheet(roundId)).toEqual(original);
-  expect(await t.run((ctx) => ctx.db.get(late))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("tournamentRegistrations", late)),
+  ).toMatchObject({
     playerName: arrival.displayName,
     entryFeeExempt: true,
   });
@@ -619,9 +622,14 @@ test("payment and application guards survive the override while new seats stay e
     t,
     "Model an unresolved checkout on an old cancelled entry without Stripe",
     async (ctx) => {
-      await ctx.db.patch(args.tournamentId, { entryFeeCents: 2000 });
-      const event = (await ctx.db.get(args.tournamentId))!;
-      const registration = (await ctx.db.get(registrationIds[0]))!;
+      await ctx.db.patch("tournaments", args.tournamentId, {
+        entryFeeCents: 2000,
+      });
+      const event = (await ctx.db.get("tournaments", args.tournamentId))!;
+      const registration = (await ctx.db.get(
+        "tournamentRegistrations",
+        registrationIds[0],
+      ))!;
       await createEntryOrder(ctx, {
         owner: { kind: "tournament", event },
         registration,
@@ -633,7 +641,9 @@ test("payment and application guards survive the override while new seats stay e
     preview({ ...arrival, email: playerIdentity(1).email }),
   ).rejects.toThrow("payment");
   const late = await admit();
-  expect(await t.run((ctx) => ctx.db.get(late))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("tournamentRegistrations", late)),
+  ).toMatchObject({
     entryFeeExempt: true,
   });
   expect(
@@ -664,9 +674,10 @@ test("a miss leaves the bye available and re-opening round one preserves the fir
   await next();
   const late = await admit({ displayName: "Walk up" });
   expect(await rewind()).toBe(first);
-  expect((await t.run((ctx) => ctx.db.get(late)))?.lateEntry?.roundIds).toEqual(
-    [first],
-  );
+  expect(
+    (await t.run((ctx) => ctx.db.get("tournamentRegistrations", late)))
+      ?.lateEntry?.roundIds,
+  ).toEqual([first]);
   await complete();
   await oracle(first, 1);
   const roundId = await next();
@@ -740,7 +751,7 @@ test("the held first round completes without assigning a table and the next pair
   if (result.kind === "changed") {
     expect(result.preview.rounds.at(-1)?.roundId).toBe(roundId);
     expect(
-      (await t.run((ctx) => ctx.db.get(args.tournamentId)))
+      (await t.run((ctx) => ctx.db.get("tournaments", args.tournamentId)))
         ?.confirmedRegistrationCount,
     ).toBe(5);
   } else {
@@ -769,7 +780,7 @@ test("identical name-only requests cannot consume two available seats from one p
     "changed",
   ]);
   expect(
-    (await t.run((ctx) => ctx.db.get(args.tournamentId)))
+    (await t.run((ctx) => ctx.db.get("tournaments", args.tournamentId)))
       ?.confirmedRegistrationCount,
   ).toBe(5);
 });
