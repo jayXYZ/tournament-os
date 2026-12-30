@@ -37,6 +37,11 @@ followed, the app was restarted while offline, and both halves were tapped again
 | Overlay during the outage  | Kept the last totals | Kept the last totals |
 | Overlay after reconnecting | Matched within 12 s  | Matched within 4 s   |
 
+**Again at `f54bc1fe`, which changed how the device saves.** The Android tablet
+repeated the run with a 62-second outage and a restart straight after the last
+tap. The overlay matched within 8 seconds. A finished match ignored further taps.
+The iPad kept its personal totals through a restart and reset without a save error.
+
 **Other checks, made while the fixes in `fe079fc9` were being written.** Both
 tablets connected from the tracker menu, asked who won before starting game two,
 and picked up the next match from the desk. The Android tablet took the table over
