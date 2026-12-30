@@ -32,6 +32,9 @@ export const latePreview = v.object({
   seatsRemaining: v.number(),
   // Bind reuse to the reviewed event row without exposing account details.
   reusedRegistrationId: v.optional(v.id("tournamentRegistrations")),
+  // Set when that row belongs to an account, which lists the player in place
+  // of the typed name. The roster already shows organizers this label.
+  accountName: v.optional(v.string()),
   gameLossesPerRound: v.number(),
   reviewDecklist: v.boolean(),
   rounds: v.array(
@@ -112,6 +115,11 @@ export async function reviewLateEntry(
   const { participant, existing } = email
     ? await resolveEnrollmentEmail(ctx, tournament, email)
     : { participant: null, existing: null };
+  // Only a player already on this roster resolves to an account here, so an
+  // organizer cannot learn that any other email has one.
+  const account = participant?.userId
+    ? await ctx.db.get("users", participant.userId)
+    : null;
   if (existing) {
     const orders = await ordersForRegistration(ctx, existing._id);
     if (
@@ -131,13 +139,25 @@ export async function reviewLateEntry(
   const preview: Infer<typeof latePreview> = {
     seatsRemaining: window.seatsRemaining,
     reusedRegistrationId: existing?._id,
+    accountName: account
+      ? registrationNameStamp(account).organizerLabel
+      : undefined,
     reviewDecklist:
       tournament.decklistRequired &&
       !existing?.decklistId &&
       !existing?.decklistException,
     ...lateTerms(window),
   };
-  return { preview, window, name, email, participant, existing, answers };
+  return {
+    preview,
+    window,
+    name,
+    email,
+    participant,
+    account,
+    existing,
+    answers,
+  };
 }
 
 export async function admitLatePlayer(
@@ -203,6 +223,7 @@ export async function seatLatePlayer(
     name,
     email,
     participant,
+    account,
     existing,
   }: Awaited<ReturnType<typeof reviewLateEntry>>,
   reason: string,
@@ -217,19 +238,16 @@ export async function seatLatePlayer(
         email ? { contactEmail: email } : { displayName: name },
       ),
     ));
-  // The event name lists them. Organizers still see whose account it is.
-  const account = entrant.userId && (await ctx.db.get("users", entrant.userId));
   return await seatEnrolledEntry(ctx, {
     tournament,
     actor: user,
     answers,
     participant: entrant,
     existing,
-    nameStamp: registrationNameStamp({
-      name,
-      playerNames: account?.playerNames,
-    }),
-    organizerNamed: true,
+    // An account lists its own name. An email lets the player claim the seat,
+    // so the typed name stands in only until then. With no email it is final.
+    nameStamp: registrationNameStamp(account ?? { name }),
+    organizerNamed: email ? undefined : true,
     tiebreakKey: String(entrant._id),
     by: email ? "email" : "name",
     late: {

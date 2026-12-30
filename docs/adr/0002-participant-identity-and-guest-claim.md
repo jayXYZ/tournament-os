@@ -67,6 +67,12 @@ admission, a usable display name, and account association.
   Guest Participants enrolled by email therefore carry no `displayName` of
   their own. After a Claim, the private organizer label pairs the account's
   real name with the event name. The public name stays unchanged.
+- **A late entry follows the account it belongs to.** Decided 2026-12-29.
+  Staff type a name because play has started and a Guest needs one at once.
+  With an email that name is a stand-in without `organizerNamed`, so the
+  Claim replaces it with the account's. An account readmitted to its own
+  cancelled row is listed by its own name from the start. A late entry with
+  no email cannot be claimed and keeps the typed name.
 
 - **An account always has a name.** `users.name` is required. The identity
   provider asks for a first and last name at sign-up, and `upsertUser` is

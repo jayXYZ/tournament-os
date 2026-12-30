@@ -249,6 +249,9 @@ export async function reviewImport(
       admissions.push({ name, email, emailKey, existing, late, answers });
       const details = [
         existing ? "Reuse cancelled registration." : "",
+        late?.preview.accountName
+          ? `Uses their account name: ${late.preview.accountName}.`
+          : "",
         !name && !existing?.playerName ? "Awaiting player details." : "",
         late?.preview.reviewDecklist ? "Review missing decklist." : "",
       ];

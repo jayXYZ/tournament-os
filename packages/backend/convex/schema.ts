@@ -1206,11 +1206,12 @@ export default defineSchema({
     // model/nameStamps.ts documents the fields.
     playerName: v.optional(v.string()),
     // Present (true) when an organizer supplied this entry's playerName for
-    // this event ("Add guest", "Continue as guest" — model/roster.ts). The
-    // name is the event's label for the entrant, not the account's: the
-    // sign-in re-stamp and the Claim keep the public name, and
-    // player-facing surfaces show this name rather than a linked account's
-    // profile (publicIdentityForRegistration).
+    // this event ("Add guest", "Continue as guest" in model/roster.ts, or a
+    // late entry with no email in model/lateEntry.ts). The name is the
+    // event's label for the entrant, not the account's: the sign-in re-stamp
+    // and the Claim keep the public name, and player-facing surfaces show
+    // this name rather than a linked account's profile
+    // (publicIdentityForRegistration).
     organizerNamed: v.optional(v.literal(true)),
     // The organizer label: real name first, then a distinct listed name
     // in parentheses, or the enrollment email for an entry

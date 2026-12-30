@@ -1406,7 +1406,9 @@ export async function seatEnrolledEntry(
     registrationId = existing._id;
     await setRegistrationState(ctx, existing._id, {
       ...admission,
-      ...(args.late ? { ...nameStamp, organizerNamed: true as const } : {}),
+      ...(args.late
+        ? { ...nameStamp, organizerNamed: args.organizerNamed }
+        : {}),
       tournamentStartDate: tournament.startDate,
       updatedAt: now,
     });

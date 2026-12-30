@@ -109,7 +109,7 @@ export function LateEntryDialog({
         return
       }
       toast.success(
-        `${player.displayName} can play from round ${result.firstEligibleRound}.`,
+        `${preview.accountName ?? player.displayName} can play from round ${result.firstEligibleRound}.`,
       )
       reset()
       onAdmitted(result.registrationId)
@@ -160,11 +160,14 @@ export function LateEntryDialog({
               ) : null}
               <div aria-live="polite" className="space-y-1">
                 <p className="font-medium wrap-anywhere">
-                  {name.trim()}
+                  {preview.accountName ?? name.trim()}
                   {email.trim() ? ` · ${email.trim()}` : ''}
                 </p>
                 {preview.reusedRegistrationId ? (
                   <p>This will reuse a cancelled registration.</p>
+                ) : null}
+                {preview.accountName ? (
+                  <p>Listed by the name on their account.</p>
                 ) : null}
                 <p>First eligible pairing in round {count + 1}</p>
                 <p className="text-muted-foreground">
@@ -244,8 +247,8 @@ export function LateEntryDialog({
                   }}
                 />
                 <FieldDescription>
-                  Include an email so the player can claim this entry later. A
-                  name alone creates a new guest.
+                  Include an email so the player can claim this entry later and
+                  be listed by their own name. A name alone creates a new guest.
                 </FieldDescription>
               </Field>
               {inputs}

@@ -387,8 +387,9 @@ stays open), of every Guest whose contact email matches the account's
 verified email into that account holder's Participant. Each moved entry takes the account's
 name, which is how an email-enrolled entry leaves Awaiting Player Details,
 except a live entry an organizer named for its event, which keeps that
-name. A Guest whose merge would collide — both identities registered in the
-same tournament — stays unclaimed, both entries explicit and intact. A
+name. A Late Entry's typed name is only a stand-in, so it gives way to the
+account's. A Guest whose merge would collide — both identities registered in
+the same tournament — stays unclaimed, both entries explicit and intact. A
 Guest whose history is too long to merge in one transaction is merged by a
 scheduled walk under the same rule. One exception is targeted: a player's
 own registration or checkout into an event where a Guest carrying their
@@ -586,8 +587,11 @@ has no such window. The planned round count stays fixed. Self-registration
 stays closed.
 
 The entrant takes a confirmed, active seat under Enrollment's capacity and
-fee rules. Email is optional for a later Claim. Staff supply the event name
-even with an email and confirm the losses with a reason. Check-in stays
+fee rules. Staff supply a name so the entrant can play at once, and confirm
+the losses with a reason. Email is optional. With one, the typed name stands
+in until the Claim, then the entry follows the account's Player Name. An
+account that already holds a cancelled entry here is listed by its own name
+from the start. Without an email the typed name is final. Check-in stays
 frozen. A missing decklist goes to staff review under the existing deadline.
 A dropped player returns through reinstatement.
 

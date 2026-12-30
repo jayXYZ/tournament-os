@@ -1140,7 +1140,7 @@ test("approved standings keep ranks private until release while CSV claims, name
       ]);
     }
     expect(JSON.stringify([preview, result])).not.toMatch(
-      /SYN-|publisherId|eligible"|staffFiled|staffFilingToken|answerId|intakeChecked|shared"|@example.test|Private account name|Hidden by alias/,
+      /SYN-|publisherId|eligible"|staffFiled|staffFilingToken|answerId|intakeChecked|shared"|@example.test|Late alias|Hidden by alias/,
     );
     return result!;
   };
@@ -1188,7 +1188,7 @@ test("approved standings keep ranks private until release while CSV claims, name
   await expect(release(second, old.token)).rejects.toThrow("changed");
   const late = t.withIdentity({
     ...playerIdentity(3),
-    name: "Private account name",
+    name: "Late account",
   });
   const lateId = await late.mutation(roster.registerSelf, claim);
   expect(
@@ -1199,7 +1199,8 @@ test("approved standings keep ranks private until release while CSV claims, name
   expect(frozen?.rows).toHaveLength(4);
   expect(frozen?.rows.some((r) => r.isMe)).toBe(false);
 
-  // Account names follow sign-in. A name assigned for this event wins.
+  // Account names follow sign-in, a claimed late entry included. A name
+  // assigned for this event before play wins.
   const beforeRename = (await preview(second))!;
   const renamed = t.withIdentity({
     ...playerIdentity(1),
@@ -1220,7 +1221,7 @@ test("approved standings keep ranks private until release while CSV claims, name
     "Current name",
     "Event alias",
     "Lane",
-    "Late alias",
+    "Late account",
     "Morgan",
     "River",
   ]);
@@ -1349,7 +1350,7 @@ test("approved standings keep ranks private until release while CSV claims, name
     await t.run((ctx) => ctx.db.query("domainEvents").take(60)),
   ];
   expect(JSON.stringify(surfaces)).not.toMatch(
-    /SYN-|publisherId|eligible"|staffFiled|answerId|intakeChecked|@example.test|Private account name|Hidden by alias/,
+    /SYN-|publisherId|eligible"|staffFiled|answerId|intakeChecked|@example.test|Late alias|Hidden by alias/,
   );
   expect(await sheet(finalRound, "final")).toBeNull();
   const finalReview = (await preview(finalRound))!;
@@ -1508,9 +1509,9 @@ test("Swiss rewind skips an unapproved round and keeps CSV filings through defer
     const promoted = (await preview(second))!;
     expect(promoted.rows).toHaveLength(1026);
     expect(promoted.rows.some((row) => row.name === "After rewind")).toBe(true);
-    expect(promoted.rows.some((row) => row.name === "Desk alias")).toBe(true);
+    expect(promoted.rows.some((row) => row.name === "Account only")).toBe(true);
     expect(JSON.stringify([reviewed, promoted, rows])).not.toMatch(
-      /SYN-|publisherId|eligible"|staffFiled|answerId|Account only/,
+      /SYN-|publisherId|eligible"|staffFiled|answerId|Desk alias/,
     );
     await owner.mutation(rounds.completeRound, { roundId: third });
     await expect(release(third, reviewed.token)).rejects.toThrow("changed");
@@ -1541,7 +1542,7 @@ test("Swiss rewind skips an unapproved round and keeps CSV filings through defer
         history.filter((row) => row.missedRound).map((row) => row.roundNumber),
       ).toEqual([1, 2]);
       expect(JSON.stringify([topEight, history, current])).not.toMatch(
-        /SYN-|publisherId|eligible"|staffFiled|answerId|Account only/,
+        /SYN-|publisherId|eligible"|staffFiled|answerId|Desk alias/,
       );
     };
     await checkDerivedResults();

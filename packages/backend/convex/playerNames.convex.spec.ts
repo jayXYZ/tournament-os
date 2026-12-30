@@ -392,7 +392,7 @@ test.each(["cancelled", "rejected", "completed"] as const)(
   },
 );
 
-test("late readmission under an event name keeps the account's real name for organizers", async () => {
+test("a late entry readmitted to an account keeps the player's own choice of name", async () => {
   const t = createConvexTest(true);
   const owner = t.withIdentity(organizerIdentity);
   const identity = { ...playerIdentity(3), emailVerified: true };
@@ -410,18 +410,22 @@ test("late readmission under an event name keeps the account's real name for org
     expectedRevision: mine!.admissionRevision,
   });
   await owner.mutation(rounds.startTournament, { tournamentId });
+  // The organizer sees the real name on the roster and may type it.
   const late = {
     tournamentId,
-    player: { displayName: "Late Guest", email: identity.email },
+    player: { displayName: "Jane Doe", email: identity.email },
   };
+  const label = "Jane Doe (Nightfall)";
   const expected = await owner.query(registrations.previewLateEntry, late);
-  expect(expected.reusedRegistrationId).toBe(mine!._id);
+  expect(expected).toMatchObject({
+    reusedRegistrationId: mine!._id,
+    accountName: label,
+  });
   await owner.mutation(registrations.admitLatePlayer, {
     ...late,
     reason: "Travel delay",
     expected,
   });
-  const label = "Jane Doe (Late Guest)";
   const { entry, audit } = await t.run(async (ctx) => ({
     entry: await ctx.db.get("tournamentRegistrations", mine!._id),
     audit: await ctx.db
@@ -430,15 +434,55 @@ test("late readmission under an event name keeps the account's real name for org
       .collect(),
   }));
   expect(entry).toMatchObject({
-    playerName: "Late Guest",
+    playerName: "Nightfall",
     organizerLabel: label,
-    accountRealName: "Jane Doe",
   });
+  expect(entry?.organizerNamed).toBeUndefined();
   expect(
     JSON.stringify(
       audit.find((row) => row.event.type === "player_admitted_late"),
     ),
   ).toContain(label);
+});
+
+test("a late guest's typed name gives way to the account that claims the entry", async () => {
+  const t = createConvexTest(true);
+  const owner = t.withIdentity(organizerIdentity);
+  const identity = { ...playerIdentity(9), emailVerified: true };
+  const viewer = t.withIdentity(identity);
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Late guest",
+    playerCount: 2,
+  });
+  // The email has an account, which the preview must not reveal.
+  await viewer.mutation(api.users.savePlayerNames, names());
+  await owner.mutation(rounds.startTournament, { tournamentId });
+  const late = {
+    tournamentId,
+    player: { displayName: "Jane D", email: identity.email },
+  };
+  const expected = await owner.query(registrations.previewLateEntry, late);
+  expect(expected.accountName).toBeUndefined();
+  const admitted = await owner.mutation(registrations.admitLatePlayer, {
+    ...late,
+    reason: "Travel delay",
+    expected,
+  });
+  if (admitted.kind !== "admitted") throw new Error("Preview changed");
+  const entry = () =>
+    t.run((ctx) =>
+      ctx.db.get("tournamentRegistrations", admitted.registrationId),
+    );
+  expect(await entry()).toMatchObject({
+    playerName: "Jane D",
+    organizerLabel: "Jane D",
+  });
+  await viewer.mutation(api.users.upsertMe, {});
+  expect(await entry()).toMatchObject({
+    entryStatus: "confirmed",
+    playerName: "Nightfall",
+    organizerLabel: "Jane Doe (Nightfall)",
+  });
 });
 
 test("private CSVs check each name for an address before joining them", async () => {
