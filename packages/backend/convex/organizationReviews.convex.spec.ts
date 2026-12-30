@@ -179,9 +179,14 @@ test("cancelling an unpublished draft does not reveal it", async () => {
       conventions.createConvention,
       convention(organizationId),
     );
+    const inviteCode = await owner.mutation(
+      api.tournaments.invites.createInviteLink,
+      { tournamentId },
+    );
     await owner.mutation(lifecycle.cancelTournament, { tournamentId });
     await owner.mutation(conventions.cancelConvention, { conventionId });
     return await t.run(async (ctx) => ({
+      inviteCode,
       tournament: (await ctx.db.get("tournaments", tournamentId))!.publicCode,
       convention: (await ctx.db.get("conventions", conventionId))!.publicCode,
     }));
@@ -189,6 +194,7 @@ test("cancelling an unpublished draft does not reveal it", async () => {
   const visible = async (codes: Awaited<ReturnType<typeof cancelled>>) => [
     (await t.query(lifecycle.getPublicTournament, {
       publicCode: codes.tournament,
+      inviteCode: codes.inviteCode,
     })) !== null,
     (await t.query(conventions.getPublicConvention, {
       publicCode: codes.convention,
@@ -338,6 +344,16 @@ test("players see an unreviewed label, and never a rejected name", async () => {
     organizationName: null,
     organizerReviewed: false,
   });
+
+  // The same name cannot go back into the queue.
+  await expectRefusal(
+    owner.mutation(api.organizations.updateProfile, {
+      organizationId,
+      name: "Main Street Games",
+    }),
+    /not approved/,
+  );
+  expect(await pending(t)).toEqual([]);
 
   // A new name stays hidden too, and private publishing stays closed.
   await owner.mutation(api.organizations.updateProfile, {

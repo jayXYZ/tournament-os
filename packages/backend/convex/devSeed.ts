@@ -103,7 +103,10 @@ export const approveOrganization = internalMutation({
     requireDevelopmentDeployment();
     const organization = await ctx.db.get("organizations", organizationId);
     if (!organization) throw new Error("Organization not found");
-    if (organization.reviewRequestedAt === undefined) return null;
+    if (organization.reviewRequestedAt === undefined) {
+      if (organization.reviewStatus === "approved") return null;
+      throw new Error("The organization has no name awaiting review");
+    }
     await decideReview(
       ctx,
       {

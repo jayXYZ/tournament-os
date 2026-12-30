@@ -59,7 +59,10 @@ export async function renameOrganization(
       updatedAt: now,
     });
   } else {
-    if (name === organization.name && waiting) return;
+    if (name === organization.name) {
+      if (waiting) return;
+      throw userError("This name was not approved. Enter a different one.");
+    }
     // A rejected organization keeps that status until a name is approved.
     // Otherwise a new name would be shown to players before anyone read it.
     await ctx.db.patch("organizations", organization._id, {

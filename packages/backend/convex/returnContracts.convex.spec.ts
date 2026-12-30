@@ -81,6 +81,10 @@ const privateFields = new Set([
   "participantId",
   "userId",
   "includedTournamentIds",
+  "reviewStatus",
+  "reviewRequestedAt",
+  "reviewNote",
+  "pendingName",
 ]);
 
 // Inspect registered exports so that factories, aliases and nested modules

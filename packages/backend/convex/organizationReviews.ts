@@ -80,7 +80,7 @@ export const requestText = internalQuery({
     return [
       organization.reviewStatus === "approved"
         ? `Rename: ${JSON.stringify(organization.name)} to ${JSON.stringify(organization.pendingName)}`
-        : `Organization: ${JSON.stringify(organization.name)}`,
+        : `Organization${organization.reviewStatus === "rejected" ? " (previously rejected)" : ""}: ${JSON.stringify(organization.name)}`,
       `Organization created by: ${creator?.email ?? "unknown"}`,
       "",
       "In the Convex dashboard, run organizationReviews:approve, or organizationReviews:reject with a reason to show the organizer. Use these arguments and add your name as reviewer:",

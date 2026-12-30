@@ -75,9 +75,15 @@ function Profile({ workspace }: { workspace: OrganizationRow }) {
   const profileAction = useBusyAction()
   const imageAction = useBusyAction()
   const archiveAction = useBusyAction()
-  const [profileName, setProfileName] = useState(
-    organization.pendingName ?? organization.name,
-  )
+  const savedName = organization.pendingName ?? organization.name
+  const [profileName, setProfileName] = useState(savedName)
+  // A review decision can change the name while this page is open. Keeping the
+  // old value would let Save request the rejected name again.
+  const [shownName, setShownName] = useState(savedName)
+  if (shownName !== savedName) {
+    setShownName(savedName)
+    setProfileName(savedName)
+  }
   const [archiveConfirmationName, setArchiveConfirmationName] = useState('')
 
   async function handleUpdateProfile(event: FormEvent<HTMLFormElement>) {

@@ -22,6 +22,7 @@ import {
   requirePublishable,
   visibilityOnCancel,
 } from "./organizationReview";
+import { deleteTournamentInvite } from "./invites";
 import { recordFact, recordPairing } from "./outbox";
 import { closeConductHistory } from "./conductRetention";
 import { phaseDrafts } from "@paper-pairings/shared/draft";
@@ -1627,6 +1628,9 @@ export async function cancelTournament(
     }
   }
   await recordTimerClear(ctx, tournament);
+  // As for a convention, a link prepared for an unpublished draft goes too.
+  if (tournament.lifecycle === "setup")
+    await deleteTournamentInvite(ctx, tournament._id);
   await recordFact(ctx, tournament._id, { kind: "tournament_cancelled" });
   await closeWaiting(ctx, tournament);
   await ctx.db.patch("tournaments", tournament._id, {

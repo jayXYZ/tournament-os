@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import { mutation, query } from "../_generated/server";
 import {
+  deleteTournamentInvite,
   inviteForTournament,
   mintUniqueInviteCode,
   normalizeInviteCode,
@@ -155,10 +156,7 @@ export const disableInviteLink = mutation({
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
-    const existing = await inviteForTournament(ctx, tournament._id);
-    if (existing) {
-      await ctx.db.delete("tournamentInvites", existing._id);
-    }
+    await deleteTournamentInvite(ctx, tournament._id);
     return tournament._id;
   },
 });

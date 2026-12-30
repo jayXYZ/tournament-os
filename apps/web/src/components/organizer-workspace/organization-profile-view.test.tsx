@@ -277,6 +277,28 @@ test.each([
   }
 })
 
+test('the name field follows a review decision made while the page is open', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const renaming = { reviewStatus: 'approved', pendingName: 'Side Street' }
+  const name = () =>
+    container.querySelector<HTMLInputElement>('#profile-organization-name')
+      ?.value
+  try {
+    workspace.review = renaming
+    await act(() => root.render(<OrganizationProfileView />))
+    expect(name()).toBe('Side Street')
+    workspace.review = { reviewStatus: 'approved' }
+    await act(() => root.render(<OrganizationProfileView />))
+    expect(name()).toBe(workspace.organizationId)
+  } finally {
+    workspace.review = { reviewStatus: 'approved' }
+    await act(() => root.unmount())
+    vi.unstubAllGlobals()
+  }
+})
+
 test.each(['convention', 'tournament'] as const)(
   'archive links to the blocking %s by public code',
   async (kind) => {

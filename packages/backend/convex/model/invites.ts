@@ -33,6 +33,14 @@ export async function inviteForTournament(
     .unique();
 }
 
+export async function deleteTournamentInvite(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  const existing = await inviteForTournament(ctx, tournamentId);
+  if (existing) await ctx.db.delete("tournamentInvites", existing._id);
+}
+
 // Whether a caller-supplied code is the tournament's live invite code. Setup
 // events are excluded outright: an invite link is a sharing surface, and
 // nothing is shareable before publication (matching isPubliclyViewable).
