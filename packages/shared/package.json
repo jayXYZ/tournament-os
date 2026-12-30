@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
+    "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit"
   },
   "main": "./src/index.ts",
@@ -30,7 +31,9 @@
     "./organization-profile-image": "./src/organization-profile-image.ts"
   },
   "devDependencies": {
+    "eslint": "^9.39.4",
     "typescript": "catalog:",
+    "typescript-eslint": "^8.60.0",
     "vite": "catalog:",
     "vitest": "catalog:"
   }
