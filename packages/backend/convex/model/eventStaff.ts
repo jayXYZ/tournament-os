@@ -3,6 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { canInviteMembers } from "../validators";
 import {
+  canOperate,
   currentUserOrNull,
   getActiveMembership,
   requireCurrentUser,
@@ -211,8 +212,7 @@ async function activeTournament(ctx: QueryCtx, row: Assignment) {
   if (
     !event ||
     !open(event) ||
-    (await ctx.db.get("organizations", event.organizationId))?.status !==
-      "active" ||
+    !(await canOperate(ctx, event.organizationId)) ||
     (await competing(ctx, event._id, row.userId))
   )
     return null;

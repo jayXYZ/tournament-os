@@ -4,6 +4,7 @@ import * as waitlist from "./model/waitlist";
 import type { FunctionReturnType } from "convex/server";
 import { api, internal } from "./_generated/api";
 import {
+  approveOrganization,
   organizerIdentity,
   playerIdentity,
   playOutCurrentRound,
@@ -84,13 +85,12 @@ test("one participant across events and renames, separate scopes for organizatio
       .sort(),
   ).toEqual([false, true]);
   const sibling = await next();
-  const other = await next(
-    (
-      await owner.mutation(api.organizations.createOrganizerOrganization, {
-        name: "Elsewhere",
-      })
-    ).organizationId,
+  const elsewhere = await owner.mutation(
+    api.organizations.createOrganizerOrganization,
+    { name: "Elsewhere" },
   );
+  await approveOrganization(t, elsewhere.organizationId);
+  const other = await next(elsewhere.organizationId);
   const player = t.withIdentity({
     ...playerIdentity(1),
     name: "New Name",

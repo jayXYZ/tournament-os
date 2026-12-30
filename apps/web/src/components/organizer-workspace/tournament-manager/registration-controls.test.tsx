@@ -19,6 +19,9 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   download: vi.fn(),
 }))
+vi.mock('../organization-context', () => ({
+  useOrganization: () => ({ selectedOrganizationId: 'org' }),
+}))
 vi.mock('convex/react', async (original) => ({
   ...(await original<typeof Convex>()),
   usePaginatedQuery: () => ({ results: [], status: 'Exhausted' }),
@@ -34,6 +37,7 @@ vi.mock('convex/react', async (original) => ({
     if (name.endsWith(':getManagedTournament')) return mocks.managed()
     if (name.endsWith(':getPendingReviewCount')) return { count: 0 }
     if (name === 'cardCatalog:latest') return null
+    if (name === 'organizations:listSuspended') return []
     throw new Error(name)
   },
 }))

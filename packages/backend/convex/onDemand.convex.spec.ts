@@ -683,6 +683,27 @@ test("a convention's page lists its on-demand events apart, to those who can ope
   });
   expect(await list()).toEqual(["Pod"]);
   expect(await list(today.closesAt + 1)).toEqual([]);
+
+  // Both of the page's lists name the organizer as players may see it.
+  const organizers = async () =>
+    [
+      ...(
+        await t.query(api.conventions.events.listPublicChildEvents, {
+          conventionId,
+          paginationOpts: { numItems: 10, cursor: null },
+        })
+      ).page,
+      ...(await t.query(api.conventions.events.listPublicOnDemandEvents, {
+        conventionId,
+        now: Date.now(),
+      })),
+    ].map((row) => row.organizationName);
+  expect(await organizers()).toEqual(["Test Org", "Test Org"]);
+  await t.run((ctx) =>
+    ctx.db.patch("organizations", organizationId, { reviewStatus: "rejected" }),
+  );
+  expect(await organizers()).toEqual([null, null]);
+
   await owner.mutation(lifecycle.updateTournamentVisibility, {
     ...event,
     visibility: "private",

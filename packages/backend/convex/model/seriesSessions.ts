@@ -4,7 +4,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { enforceRateLimit } from "../rateLimits";
-import { currentUserOrNull } from "./access";
+import { currentUserOrNull, mayActAlone } from "./access";
 import { logAuditEvent, logConventionAuditEvent } from "./auditLog";
 import {
   basics,
@@ -19,6 +19,11 @@ import {
   normalizeInviteCode,
 } from "./invites";
 import { scheduleOnDemandDay } from "./onDemand";
+import {
+  playerFacingOrganizer,
+  publishRefusalFor,
+  requirePublishable,
+} from "./organizationReview";
 import { participantForUser } from "./participants";
 import { requireTournamentFee } from "./payments";
 import { writePhases } from "./phases";
@@ -45,7 +50,7 @@ import {
   requireCompetition,
   validStartDate,
 } from "./tournaments";
-import { project, storedDoc } from "./views";
+import { eventSummaryFields, project, storedDoc } from "./views";
 import { queueBusy } from "./waitlist";
 import {
   tournamentEntryStatusValidator,
@@ -78,11 +83,10 @@ export async function openNextSession(
 ): Promise<void> {
   const series = await ctx.db.get("eventSeries", seriesId);
   if (!series?.repeats) return;
-  const organization = await ctx.db.get("organizations", series.organizationId);
-  if (organization?.status !== "active") return;
   const source = await repeatSource(ctx, seriesId);
   const now = Date.now();
   if (!source?.onDemand || source.lifecycle === "setup") return;
+  if (!(await mayActAlone(ctx, source))) return;
   // Asked for ahead of its day, so look again when it begins.
   if (now < source.onDemand.opensAt) {
     await ctx.scheduler.runAt(
@@ -106,6 +110,8 @@ export async function openNextSession(
   )
     return;
   if (await conventionEnded(ctx, source)) return;
+  // The name can have been rejected since the last session was published.
+  if ((await publishRefusalFor(ctx, source)) !== null) return;
 
   const number = (await lastNumber(ctx, seriesId, [source])) + 1;
   await copySession(ctx, source, number, {
@@ -255,6 +261,8 @@ export async function addSessionTimes(
   // A series waits on demand or runs to a timetable, never both.
   if (series && series.repeats)
     throw userError("Turn off Keep running before adding start times.");
+  // The name can have been rejected since this event was published.
+  if (source.lifecycle !== "setup") await requirePublishable(ctx, source);
   if (await conventionEnded(ctx, source))
     throw userError("This event's convention is over.");
   if (source.entryFeeCents)
@@ -364,7 +372,9 @@ const session = storedDoc("tournaments")
 export const seriesPage = v.object({
   name: v.string(),
   publicCode: v.string(),
-  organizationName: v.union(v.string(), v.null()),
+  organizationName: eventSummaryFields.organizationName,
+  organizerReviewed: eventSummaryFields.organizerReviewed,
+  suspended: eventSummaryFields.suspended,
   sessions: v.array(session),
 });
 
@@ -377,13 +387,15 @@ const MAX_LINKED = 10;
 
 async function openedByInvite(
   ctx: QueryCtx,
-  seriesId: Id<"eventSeries">,
+  series: Doc<"eventSeries">,
   rawInvite: string | undefined,
 ) {
   const code = rawInvite === undefined ? null : normalizeInviteCode(rawInvite);
-  const works =
-    code !== null && (await inviteForSeries(ctx, seriesId))?.code === code;
-  return works ? code : null;
+  if (code === null || (await inviteForSeries(ctx, series._id))?.code !== code)
+    return null;
+  // As for a single event, the link stops working during a suspension.
+  const organization = await ctx.db.get("organizations", series.organizationId);
+  return organization?.suspensionReason === undefined ? code : null;
 }
 
 // Soonest first, then those already over, latest first. Sessions waiting on the
@@ -435,7 +447,7 @@ async function visibleSessions(
     .filter((event) => event.pendingCleanup !== "delete")
     .sort((a, b) => b._creationTime - a._creationTime)
     .sort(bySchedule);
-  const invited = await openedByInvite(ctx, series._id, rawInvite);
+  const invited = await openedByInvite(ctx, series, rawInvite);
   const visible = await Promise.all(
     sessions.map(
       (event) => invited || canViewTournament(ctx, event, rawInvite),
@@ -504,7 +516,7 @@ export async function linkToSeries(
     await seriesSessions(ctx, series._id).take(MAX_LINKED)
   ).filter(isAnother);
   if (!others.length) return null;
-  const inviteCode = await openedByInvite(ctx, series._id, rawInvite);
+  const inviteCode = await openedByInvite(ctx, series, rawInvite);
   if (inviteCode) return { publicCode, inviteCode };
   for (const event of others)
     if (await canViewTournament(ctx, event, undefined)) return { publicCode };
@@ -536,7 +548,7 @@ export async function viewSeries(
   return {
     name: splitSessionName(newestOf(sessions).name).base,
     publicCode: series.publicCode,
-    organizationName: organization?.name ?? null,
+    ...playerFacingOrganizer(organization),
     sessions: await Promise.all(
       sessions.map(async (event) => {
         const entry =

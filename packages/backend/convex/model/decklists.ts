@@ -128,6 +128,7 @@ function submissionOpen(
 ) {
   return (
     tournament.decklistRequired &&
+    !tournament.suspended &&
     tournament.lifecycle === "registration" &&
     (tournament.decklistDeadline === undefined ||
       now < tournament.decklistDeadline) &&

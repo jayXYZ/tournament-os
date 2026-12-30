@@ -168,7 +168,9 @@ export async function conventionVisibleTo(
   if (userId === null) {
     return false;
   }
+  // A suspended organization's members see only what they entered.
   if (
+    !convention.suspended &&
     (await getActiveMembership(ctx, convention.organizationId, userId)) !== null
   ) {
     return true;
@@ -191,6 +193,7 @@ export async function requireBadgeSelfEntry(
 ) {
   if (
     !isConventionRegistrationOpen(convention) ||
+    convention.suspended ||
     (convention.visibility === "private" &&
       existing === null &&
       !(await conventionInviteGrantsAccess(ctx, convention, inviteCode)))

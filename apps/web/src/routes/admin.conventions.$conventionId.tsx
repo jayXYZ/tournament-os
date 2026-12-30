@@ -27,7 +27,9 @@ function ConventionManagerLayout() {
         />
       )}
 
-      <AdminViewsLayout>
+      <AdminViewsLayout
+        organizationId={managed?.convention.organizationId ?? null}
+      >
         {managed === undefined ? (
           <Skeleton className="h-72" />
         ) : managed === null ? (

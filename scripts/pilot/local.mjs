@@ -1,6 +1,6 @@
 import { copyFileSync, writeFileSync } from "node:fs";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { isolated } from "../field-size/local.mjs";
+import { approveOrganization, isolated } from "../field-size/local.mjs";
 import { internal } from "../../packages/backend/convex/_generated/api.js";
 
 const issuer = "https://field.invalid";
@@ -60,8 +60,11 @@ export async function local(
         if (sub) http.setAuth(token(sub));
         return http;
       };
+      const approve = (organizationId) =>
+        approveOrganization(fixture, organizationId);
       if (weekly)
         return run({
+          approve,
           actor,
           url,
           token,
@@ -75,6 +78,7 @@ export async function local(
         });
       if (roster)
         return run({
+          approve,
           actor,
           url,
           token,
@@ -84,8 +88,9 @@ export async function local(
           counts: () => fixture.query(internal.fixture.counts, {}),
         });
       // The delivery rehearsal calls the operator functions in outbox.ts too.
-      if (delivery) return run({ actor, url, token, system: fixture });
+      if (delivery) return run({ actor, url, token, approve, system: fixture });
       await run({
+        approve,
         actor,
         url,
         token,

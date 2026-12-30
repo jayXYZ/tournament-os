@@ -49,7 +49,6 @@ import {
   syncOrganizationPaymentHold,
 } from "../model/payments";
 import { clampPageSize } from "../model/pagination";
-import { admissionOpen } from "../model/registrations";
 import { releaseHold } from "./holds";
 import { enforceRateLimit } from "../rateLimits";
 import {
@@ -278,8 +277,9 @@ export const closeOpenOrdersSweep = internalMutation({
       owner.kind === "tournament"
         ? await ctx.db.get("tournaments", owner.tournamentId)
         : null;
-    const closedAt =
-      tournament && admissionOpen(tournament) ? args.closedAt : undefined;
+    const reopened =
+      tournament?.lifecycle === "registration" && !tournament.draftStarted;
+    const closedAt = reopened ? args.closedAt : undefined;
     let sawFullPage = false;
     for (const status of OPEN_ORDER_STATUSES) {
       // A rewind may already have opened a new generation of offers.

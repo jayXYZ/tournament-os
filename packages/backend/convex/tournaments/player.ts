@@ -219,6 +219,7 @@ async function requireMatchParticipant(
   if (tournament.lifecycle !== "in_progress") {
     throw userError("Tournament is not in progress");
   }
+  if (tournament.suspended) throw userError("This event is suspended");
   const round = await requireRound(ctx, match.tournamentRoundId);
   if (!isPairingsVisibleToPlayers(round)) {
     throw userError("Pairings have not been published");

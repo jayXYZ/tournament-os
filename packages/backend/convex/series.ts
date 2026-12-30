@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { userError } from "./model/errors";
 import { requireDayAhead } from "./model/onDemand";
+import { requirePublishable } from "./model/organizationReview";
 import { requireTournamentFee } from "./model/payments";
 import {
   limitsAdmission,
@@ -122,6 +123,7 @@ export const setRepeats = mutation({
           `${tournament.name} isn't on demand, so there is nothing to keep running.`,
         );
       requireDayAhead(source.onDemand);
+      if (source.lifecycle !== "setup") await requirePublishable(ctx, source);
       if (
         (await upcomingSessions(ctx, seriesId)).some((event) => !event.onDemand)
       )

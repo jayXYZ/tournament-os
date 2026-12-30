@@ -93,6 +93,13 @@ const limits = {
     period: DAY,
     capacity: 3,
   },
+  // Each new name joins the operator's review queue and can send an email.
+  renameOrganization: {
+    kind: "token bucket",
+    rate: 12,
+    period: DAY,
+    capacity: 5,
+  },
   // An organizer can fill a full event in one burst. Revocation remains
   // available even at zero balance, and consumes an existing grant.
   eventStaffCode: {

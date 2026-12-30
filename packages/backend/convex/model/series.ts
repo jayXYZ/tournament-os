@@ -317,7 +317,7 @@ export async function editedSeries(
   return seriesId;
 }
 
-// Called once a session's row is gone.
+// Called once a session is deleted or leaves the series.
 export async function deleteEmptySeries(
   ctx: MutationCtx,
   seriesId: Id<"eventSeries"> | undefined,

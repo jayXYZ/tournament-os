@@ -1157,3 +1157,41 @@ test("a stale restoration cannot undo a later competitive drop", async () => {
   await owner.mutation(registrations.reinstateRegistration, secondDrop);
   expect((await entry(1))?.participationStatus).toBe("active");
 });
+
+test("suspending the organization pauses the waitlist until it is reinstated", async () => {
+  const { t, tournament, register, cancel, entry } = await fixture();
+  const { organizationId } = (await tournament())!;
+  const decision = { organizationId, reviewer: "Operator" };
+  const reviews = internal.organizationReviews;
+  const settle = () => t.finishAllScheduledFunctions(vi.runAllTimers);
+  for (const n of [1, 2, 3]) await register(n);
+  await t.mutation(reviews.suspend, { ...decision, reason: "Impersonation" });
+  await settle();
+  await cancel(1);
+  await settle();
+  expect(await entry(3)).toMatchObject({ entryStatus: "waitlisted" });
+  await t.mutation(reviews.reinstate, decision);
+  await settle();
+  expect(await entry(3)).toMatchObject({ entryStatus: "confirmed" });
+});
+
+test("a promotion that lands between suspension and its sweep is not lost", async () => {
+  const { t, tournament, register, cancel, entry, advance } = await fixture();
+  const { organizationId } = (await tournament())!;
+  const decision = { organizationId, reviewer: "Operator" };
+  const reviews = internal.organizationReviews;
+  for (const n of [1, 2, 3]) await register(n);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await cancel(1);
+  await t.mutation(reviews.suspend, { ...decision, reason: "Impersonation" });
+  const { _id } = (await tournament())!;
+  await rawSeed(t, "an event the sweep has not reached", (ctx) =>
+    ctx.db.patch("tournaments", _id, { suspended: undefined }),
+  );
+  await advance();
+  expect(await entry(3)).toMatchObject({ entryStatus: "waitlisted" });
+  expect(await tournament()).toMatchObject({ suspended: true });
+  await t.mutation(reviews.reinstate, decision);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await entry(3)).toMatchObject({ entryStatus: "confirmed" });
+});

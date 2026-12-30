@@ -11,7 +11,7 @@ import {
   tally,
   watchSocket,
 } from "./attempts.mjs";
-import { isolated } from "./local.mjs";
+import { approveOrganization, isolated } from "./local.mjs";
 
 // Registration alone, so a burst can repeat without a whole tournament.
 // Every confirmed entry updates the seat count on the tournament document,
@@ -50,6 +50,7 @@ async function rehearse({ client, socket, functionLogs, roster, data }, size) {
     api.organizations.createOrganizerOrganization,
     { name: "Local Field" },
   );
+  await approveOrganization(owner, organizationId);
   const event = {
     tournamentId: await owner.mutation(lifecycle.createTournamentWithPhases, {
       organizationId,

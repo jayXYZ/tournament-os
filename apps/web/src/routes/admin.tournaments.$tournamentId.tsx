@@ -64,7 +64,9 @@ function TournamentManagerLayout() {
           />
         )}
 
-        <AdminViewsLayout>
+        <AdminViewsLayout
+          organizationId={managed?.tournament.organizationId ?? null}
+        >
           {managed === undefined ? (
             <Skeleton className="h-72" />
           ) : managed === null ? (

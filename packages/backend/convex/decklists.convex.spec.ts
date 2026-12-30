@@ -3,7 +3,7 @@
 import type { TestConvex } from "convex-test";
 import { expect, test, vi } from "vitest";
 
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
 import {
@@ -123,6 +123,34 @@ test("submitMyDecklist normalizes the boards and getMyDecklist returns them", as
     sideboardCardCount: 4,
     isUpdate: false,
   });
+});
+
+test("a suspended event takes no decklists", async () => {
+  const t = createConvexTest();
+  const { tournamentId } = await seedOpenTournament(t, 1);
+  const { organizationId } = (await t.run((ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  ))!;
+  await t.mutation(internal.organizationReviews.suspend, {
+    organizationId,
+    reviewer: "Operator",
+    reason: "Impersonation",
+  });
+  await t.mutation(internal.organizationReviews.copySuspension, {
+    organizationId,
+    table: "tournaments",
+  });
+  await expect(
+    t
+      .withIdentity(playerIdentity(1))
+      .mutation(api.tournaments.decklists.submitMyDecklist, {
+        tournamentId,
+        expectedRevision: 0,
+        maindeck: [{ name: "Island", quantity: 60 }],
+        sideboard: [],
+        rawText: "60 Island",
+      }),
+  ).rejects.toThrow();
 });
 
 test("resubmitting replaces the list in place and clears omitted fields", async () => {

@@ -832,6 +832,20 @@ Rewind invalidates open export previews.
 
 ### Containers
 
+**Organization Review**:
+The platform operator's decision on an organization's name. An unreviewed
+organization can publish only private events, which players see marked
+“Unreviewed organizer”. Approval covers one exact name, so a rename waits for
+its own decision. See [organization review](docs/organization-review.md).
+_Avoid_: verified, verification (approval does not confirm identity)
+
+**Organization Suspension**:
+The platform operator's stop on an organization, separate from review and
+reversible. It closes management, hides the organization's events and stops new
+entries, checkouts, payouts, automatic starts and new sessions of a Series. Players who entered keep access and can
+withdraw. See [suspending an organization](docs/organization-review.md#suspending-an-organization).
+_Avoid_: archive (an Owner's own closing of a finished workspace), ban
+
 **Event**:
 A tournament, a registration-only event or a convention. Tournaments and
 conventions can sell entries. The paid-event rules (fee presence, capacity, refund window, the fee freeze)
@@ -932,10 +946,11 @@ only session with room on its day, gives an on-demand session a set start in its
 settings, or undoes the start of the newest one, stops it until they turn it on
 again. Cancelling a full session leaves it on. Moving the newest on-demand
 session to another day moves the Series there. A Series that keeps running can't
-use an automatic waitlist or Invite Only. It opens nothing for an archived
-organization or a finished convention, or a paid session while the organization
-can't be paid. Once it can be, turning the setting off and on opens the next
-one.
+use an automatic waitlist or Invite Only. It opens nothing for an archived or
+suspended organization, one whose name was rejected or a finished convention, or
+a paid session while the organization can't be paid. Reinstating the
+organization resumes it that day. After the other blocks clear, turning the
+setting off and on opens the next one.
 _Avoid_: run, recurring event, Child Event (a tournament at a convention)
 
 **Card Hold**:

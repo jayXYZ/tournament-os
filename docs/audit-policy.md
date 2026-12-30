@@ -229,7 +229,9 @@ Convention setup, details, visibility, ticket types, and invite links
 to the convention-specific deletion rules above.
 
 `organizations.ts` and `users.ts` (organization setup, membership invites,
-profiles) belong to no event and write no journal.
+profiles) belong to no event and write no journal. Operator decisions on
+organization names go to the separate `organizationReviews` table. See
+[organization review](organization-review.md).
 
 ## Adding a mutating entry point
 

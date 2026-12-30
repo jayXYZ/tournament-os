@@ -18,7 +18,7 @@ async function preview(client, decision) {
 
 // Set up the same field in the rehearsal and in the empty recovery database.
 export async function prepare(env) {
-  const { actor, seed } = env;
+  const { actor, approve, seed } = env;
   const [owner, admin, staff, second, other, a, b] = [
     "Owner",
     "Admin",
@@ -33,6 +33,7 @@ export async function prepare(env) {
       api.organizations.createOrganizerOrganization,
       { name },
     );
+    await approve(organizationId);
     for (const name of members)
       await owner.mutation(api.organizations.inviteMember, {
         organizationId,

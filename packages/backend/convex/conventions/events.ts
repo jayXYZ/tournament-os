@@ -25,6 +25,7 @@ import {
   publicTournamentPage,
 } from "../model/discovery";
 import { userError } from "../model/errors";
+import { playerFacingOrganizer } from "../model/organizationReview";
 import { enforceRateLimit } from "../rateLimits";
 import { tournamentCreationArgs } from "../validators";
 import { managedTournament, project } from "../model/views";
@@ -91,9 +92,8 @@ export const listPublicChildEvents = query({
       )
       .order("asc")
       .paginate(pageOptions(args, 50));
-    const organization = await ctx.db.get(
-      "organizations",
-      convention.organizationId,
+    const { organizationName } = playerFacingOrganizer(
+      await ctx.db.get("organizations", convention.organizationId),
     );
     return {
       ...result,
@@ -101,7 +101,7 @@ export const listPublicChildEvents = query({
         result.page
           .filter((tournament) => isPubliclyViewable(tournament))
           .map((tournament) =>
-            publicListing(ctx, tournament, organization?.name ?? null),
+            publicListing(ctx, tournament, organizationName),
           ),
       ),
     };
@@ -120,17 +120,14 @@ export const listPublicOnDemandEvents = query({
   handler: async (ctx, args) => {
     const convention = await requireConvention(ctx, args.conventionId);
     if (!(await canViewConvention(ctx, convention, args.inviteCode))) return [];
-    const organization = await ctx.db.get(
-      "organizations",
-      convention.organizationId,
+    const { organizationName } = playerFacingOrganizer(
+      await ctx.db.get("organizations", convention.organizationId),
     );
     const events = await conventionOnDemand(ctx, convention._id, args.now);
     return await Promise.all(
       events
         .filter((tournament) => isPubliclyViewable(tournament))
-        .map((tournament) =>
-          publicListing(ctx, tournament, organization?.name ?? null),
-        ),
+        .map((tournament) => publicListing(ctx, tournament, organizationName)),
     );
   },
 });

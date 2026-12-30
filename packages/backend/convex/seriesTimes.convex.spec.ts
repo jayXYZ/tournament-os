@@ -374,7 +374,9 @@ describe("a scheduled series", () => {
   });
 
   test("it can't keep running while a session waits at a set time", async () => {
-    const { t, owner, event, addTimes, sessions, patch } = await setup();
+    const { t, owner, event, addTimes, sessions, patch } = await setup({
+      publish: true,
+    });
     await addTimes(noon);
     const [, second] = await sessions();
     const day = { opensAt: noon - HOUR, closesAt: noon };
@@ -522,5 +524,62 @@ describe("a scheduled series", () => {
     const { addTimes, patch } = await setup({ publish: true });
     await patch({ entryFeeCents: 500 });
     await expect(addTimes(noon)).rejects.toThrow("Stripe account");
+  });
+});
+
+describe("organization review", () => {
+  const review = (
+    t: Awaited<ReturnType<typeof setup>>["t"],
+    organizationId: Awaited<ReturnType<typeof seedOrganizer>>["organizationId"],
+    reviewStatus: "unreviewed" | "rejected",
+  ) =>
+    rawSeed(t, "the operator's decision", (ctx) =>
+      ctx.db.patch("organizations", organizationId, { reviewStatus }),
+    );
+
+  test("a published event takes no more times once its organizer's name is rejected", async () => {
+    const { t, addTimes, read } = await setup({ publish: true });
+    await review(t, (await read()).organizationId, "rejected");
+    await expect(addTimes(noon)).rejects.toThrow("was not approved");
+    expect((await read()).seriesId).toBeUndefined();
+  });
+
+  test("publishing names the session that can't be shown yet", async () => {
+    const { t, owner, event, addTimes, read, sessions } = await setup();
+    await addTimes(noon);
+    await review(t, (await read()).organizationId, "unreviewed");
+    await owner.mutation(lifecycle.updateTournamentVisibility, {
+      ...event,
+      visibility: "private",
+    });
+    const publish = () => owner.mutation(lifecycle.publishTournament, event);
+    await expect(publish()).rejects.toThrow("Learn to Play #2: ");
+    expect((await sessions()).map((row) => row.lifecycle)).toEqual([
+      "setup",
+      "setup",
+    ]);
+    await owner.mutation(lifecycle.updateTournamentVisibility, {
+      tournamentId: (await sessions())[1]._id,
+      visibility: "private",
+    });
+    await publish();
+    expect((await sessions()).map((row) => row.lifecycle)).toEqual([
+      "registration",
+      "registration",
+    ]);
+  });
+
+  test("a cancelled draft leaves the timetable and the others stay", async () => {
+    const { owner, event, addTimes, read, sessions } = await setup();
+    await addTimes(noon);
+    const [, second] = await sessions();
+    await owner.mutation(lifecycle.cancelTournament, {
+      tournamentId: second._id,
+    });
+    expect((await read(second._id)).seriesId).toBeUndefined();
+    await owner.mutation(lifecycle.publishTournament, event);
+    expect((await sessions()).map((row) => row.lifecycle)).toEqual([
+      "registration",
+    ]);
   });
 });

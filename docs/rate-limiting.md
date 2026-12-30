@@ -13,35 +13,36 @@ an authenticated account can call without holding a privileged role, plus the
 membership-gated mutations that create rows or storage. Membership is not
 treated as a scarcity gate because any account can mint its own organization.
 
-| Bucket                                | Mutations                                                                |
-| ------------------------------------- | ------------------------------------------------------------------------ |
-| `upsertMe`                            | `users.upsertMe` (runs on every sign-in)                                 |
-| `pushDevice`                          | `push.register` and `push.prefer`                                        |
-| `notifications`                       | `push.save` and `push.override`                                          |
-| `updateProfileSettings`               | `users.updateMyProfileSettings`                                          |
-| `savePlayerNames`                     | `users.savePlayerNames` (10 burst, 20/hour)                              |
-| `registerSelf` / `cancelRegistration` | Tournament and badge entries and requests share these two budgets        |
-| `shareRegistration`                   | New sharing grants only. Revocation and erasure stay available.          |
-| `dropSelf`                            | `tournaments.player.dropSelf`                                            |
-| `reportResult`                        | `tournaments.player.reportMyMatchResult`                                 |
-| `submitDecklist`                      | `tournaments.decklists.submitMyDecklist`                                 |
-| `createOrganization`                  | `organizations.createOrganizerOrganization` (strictest: 3 burst, 12/day) |
-| `eventStaffCode`                      | `tournaments.eventStaff.issueCode` (10 burst, 30/hour)                   |
-| `assignEventStaff`                    | `tournaments.eventStaff.assign` (32 burst, 120/hour)                     |
-| `inviteMember`                        | All sends and resends, plus staff invitation edits and revocations       |
-| `profileImageUpload`                  | upload-URL minting + image swap (storage abuse)                          |
-| `createTournament`                    | `createTournament`, `createTournamentWithPhases`, `createTestTournament` |
-| `addSessionTimes`                     | `series.addTimes`, once per session added (150 burst, 150/hour)          |
-| `createConvention`                    | `conventions.lifecycle.createConvention`                                 |
-| `seedTestPlayers`                     | guest participant/registration row growth                                |
-| `enrollPlayer`                        | `enrollPlayer`, `addGuest`, `admitLatePlayer`, `entrantImport.confirm`   |
-| `enrollPlayer` (same budget)          | `conventions.registrations.addGuestBadge`                                |
-| `exportRoster`                        | Standalone roster downloads (20 burst, 60/hour)                          |
-| `stripeOnboarding`                    | Stripe Connect onboarding-link minting (strict: 8 burst, 24/day)         |
-| `refreshStripeStatus`                 | manual Stripe account-status refresh                                     |
-| `createCheckout`                      | Tournament and badge Checkout sessions share this budget                 |
-| `checkChargeFee`                      | Owner or Admin fee check (40 burst, 120/hour, up to two GETs)            |
-| `checkRefundStatus`                   | Owner or Admin refund check (one Stripe refunds list per call)           |
+| Bucket                                | Mutations                                                                                                      |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `upsertMe`                            | `users.upsertMe` (runs on every sign-in)                                                                       |
+| `pushDevice`                          | `push.register` and `push.prefer`                                                                              |
+| `notifications`                       | `push.save` and `push.override`                                                                                |
+| `updateProfileSettings`               | `users.updateMyProfileSettings`                                                                                |
+| `savePlayerNames`                     | `users.savePlayerNames` (10 burst, 20/hour)                                                                    |
+| `registerSelf` / `cancelRegistration` | Tournament and badge entries and requests share these two budgets                                              |
+| `shareRegistration`                   | New sharing grants only. Revocation and erasure stay available.                                                |
+| `dropSelf`                            | `tournaments.player.dropSelf`                                                                                  |
+| `reportResult`                        | `tournaments.player.reportMyMatchResult`                                                                       |
+| `submitDecklist`                      | `tournaments.decklists.submitMyDecklist`                                                                       |
+| `createOrganization`                  | `organizations.createOrganizerOrganization` (strictest: 3 burst, 12/day)                                       |
+| `renameOrganization`                  | `organizations.updateProfile` (5 burst, 12/day). Each new name needs operator [review](organization-review.md) |
+| `eventStaffCode`                      | `tournaments.eventStaff.issueCode` (10 burst, 30/hour)                                                         |
+| `assignEventStaff`                    | `tournaments.eventStaff.assign` (32 burst, 120/hour)                                                           |
+| `inviteMember`                        | All sends and resends, plus staff invitation edits and revocations                                             |
+| `profileImageUpload`                  | upload-URL minting + image swap (storage abuse)                                                                |
+| `createTournament`                    | `createTournament`, `createTournamentWithPhases`, `createTestTournament`                                       |
+| `addSessionTimes`                     | `series.addTimes`, once per session added (150 burst, 150/hour)                                                |
+| `createConvention`                    | `conventions.lifecycle.createConvention`                                                                       |
+| `seedTestPlayers`                     | guest participant/registration row growth                                                                      |
+| `enrollPlayer`                        | `enrollPlayer`, `addGuest`, `admitLatePlayer`, `entrantImport.confirm`                                         |
+| `enrollPlayer` (same budget)          | `conventions.registrations.addGuestBadge`                                                                      |
+| `exportRoster`                        | Standalone roster downloads (20 burst, 60/hour)                                                                |
+| `stripeOnboarding`                    | Stripe Connect onboarding-link minting (strict: 8 burst, 24/day)                                               |
+| `refreshStripeStatus`                 | manual Stripe account-status refresh                                                                           |
+| `createCheckout`                      | Tournament and badge Checkout sessions share this budget                                                       |
+| `checkChargeFee`                      | Owner or Admin fee check (40 burst, 120/hour, up to two GETs)                                                  |
+| `checkRefundStatus`                   | Owner or Admin refund check (one Stripe refunds list per call)                                                 |
 
 CSV confirmation rechecks the preview first to determine the exact number of
 admissions. It debits the enrollment bucket once per ready row in a single

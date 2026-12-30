@@ -1,4 +1,5 @@
 import { onDemandRegistration } from "@paper-pairings/shared/event-start";
+import { mayActAlone } from "./access";
 import { intakeComplete } from "./registrationFields";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -149,7 +150,7 @@ export async function advanceWaitlist(
       // An on-demand event's seats are taken on its day.
       onDemandRegistration(t, Date.now()) !== "open" ||
       !roomForOffer(t) ||
-      (await ctx.db.get("organizations", t.organizationId))?.status !== "active"
+      !(await mayActAlone(ctx, t))
     )
       return;
     const participant = await ctx.db.get("participants", row.participantId);

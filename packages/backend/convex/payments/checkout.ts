@@ -531,6 +531,10 @@ export const attachCheckoutSession = internalMutation({
     const t =
       order.tournamentId &&
       (await ctx.db.get("tournaments", order.tournamentId));
+    const convention =
+      order.conventionId &&
+      (await ctx.db.get("conventions", order.conventionId));
+    if (t?.suspended || convention?.suspended) return false;
     // The event changed day, or switched to or from on demand, since this
     // attempt began.
     if (t && order.holdDay !== onDemandDay(t)?.closesAt) return false;
@@ -702,7 +706,7 @@ async function mintAndAttachSession(
       // Nothing left to protect; the webhook owns any late event.
     }
     throw userError(
-      "Another checkout for this entry is already in progress — please try again",
+      "Checkout could not be opened. Refresh the event and try again.",
     );
   }
 

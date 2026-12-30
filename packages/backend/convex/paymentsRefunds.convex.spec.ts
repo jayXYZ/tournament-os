@@ -911,6 +911,7 @@ async function seedOtherOrganization(t: TestConvex<typeof schema>) {
       slug: "other-org",
       createdBy: userId,
       status: "active",
+      reviewStatus: "approved",
       updatedAt: now,
     });
     await ctx.db.insert("organizationMemberships", {
