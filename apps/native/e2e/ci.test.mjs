@@ -249,9 +249,17 @@ const expoStandIn = `${calls}
 record("expo");
 if (mode === "metro") { console.error("::error::Unable to resolve module"); process.exit(1); }
 const port = args[args.indexOf("--port") + 1];
+let stalled = false;
 require("node:http").createServer((request, response) => {
-  if (request.url === "/status") return response.end("packager-status:running");
-  if (request.url === "/index.bundle") { record("bundle"); return response.end("bundle"); }
+  if (request.url === "/status") {
+    if (mode === "slow status" && !stalled) { stalled = true; return response.write("packager-"); }
+    return response.end("packager-status:running");
+  }
+  if (mode === "manifest") { response.statusCode = 500; return response.end("{}"); }
+  if (request.url === "/index.bundle") {
+    if (mode === "bundle") process.kill(process.pid, "SIGKILL");
+    record("bundle"); return response.end("bundle");
+  }
   response.end(JSON.stringify({ launchAsset: { url: "http://127.0.0.1:" + port + "/index.bundle" } }));
 }).listen(port, "127.0.0.1");
 `;
@@ -382,6 +390,22 @@ const refreshed = ({ recorded }) =>
 const seeded = ({ recorded }) =>
   recorded.some(({ args }) => args.some((arg) => arg.includes(":create")));
 
+async function assertStopped({ recorded }) {
+  const alive = (pid) => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+  for (const { tool, pid } of recorded) {
+    if (tool === "expo" || tool === "maestro") {
+      for (let tries = 0; alive(pid) && tries < 50; tries++) await sleep(100);
+      assert.ok(!alive(pid), `${tool} is still running`);
+    }
+  }
+}
+
 describe("fixture runs", { concurrency: 4 }, () => {
   test("passes the whole suite without exposing a credential", async () => {
     const result = await runFixture("pass");
@@ -427,27 +451,22 @@ describe("fixture runs", { concurrency: 4 }, () => {
     assert.ok(!refreshed(result));
   });
 
+  test("keeps waiting when Metro stalls partway through a status reply", async () => {
+    const result = await runFixture("slow status", "01-free.yaml");
+    assert.equal(result.code, 0, result.output);
+  });
+
   test("cancelling stops Metro and Maestro and deletes the logs", async () => {
     const result = await runFixture("cancel");
     assert.equal(result.code, 143, result.output);
     assert.match(result.output, /Stopped by SIGTERM/);
-    const alive = (pid) => {
-      try {
-        return process.kill(pid, 0);
-      } catch {
-        return false;
-      }
-    };
-    for (const { tool, pid } of result.recorded) {
-      if (tool === "expo" || tool === "maestro") {
-        for (let tries = 0; alive(pid) && tries < 50; tries++) await sleep(100);
-        assert.ok(!alive(pid), `${tool} is still running`);
-      }
-    }
+    await assertStopped(result);
   });
 
   for (const [mode, message, expected] of [
     ["metro", /\| ::error::Unable to resolve module[\s\S]*could not serve/, {}],
+    ["manifest", /manifest request returned 500[\s\S]*still running/, {}],
+    ["bundle", /\| TypeError: fetch failed[\s\S]*process: SIGKILL/, {}],
     ["issuer", /CLERK_JWT_ISSUER_DOMAIN is not/, {}],
     ["bare issuer", /CLERK_JWT_ISSUER_DOMAIN is not/, {}],
     ["push", /Push this revision's Convex functions: failed/, { push: true }],
@@ -480,6 +499,7 @@ describe("fixture runs", { concurrency: 4 }, () => {
       assert.equal(pushed(result), expected.push ?? false);
       assert.equal(seeded(result), expected.seed ?? false);
       assert.equal(refreshed(result), expected.refresh ?? false);
+      await assertStopped(result);
     });
   }
 });
