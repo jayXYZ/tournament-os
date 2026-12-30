@@ -6,7 +6,7 @@ import { formatCents } from '@/lib/money'
 // code is the event's public code, or for a private event its invite code;
 // the route passes it through and the server (resolveJoinCode) tells the
 // two apart.
-export function joinPath(code: string) {
+function joinPath(code: string) {
   return `/join/${code}`
 }
 

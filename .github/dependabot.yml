@@ -1,0 +1,13 @@
+# Keeps the pinned action commits current. npm packages are upgraded by hand
+# (docs/dependency-advisories.md), so they have no entry here.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories: ["/", "/.github/actions/*"]
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

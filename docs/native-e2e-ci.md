@@ -6,7 +6,9 @@ functions to a dev deployment kept for CI and runs the
 [Maestro suite](../apps/native/README.md#device-e2e-maestro) with the
 existing `e2e/run.mjs`. It covers iOS only.
 
-**It has not run on GitHub yet.** See [what has been tested](#what-has-been-tested).
+**It has not run on GitHub yet.** It was set up on 2026-12-30, but GitHub gave
+up on the first two runs after 15 minutes without a free Mac. If the job ends
+with "not acquired by Runner", start it again. See [what has been tested](#what-has-been-tested).
 
 ## Who can run it
 
@@ -27,7 +29,8 @@ The log and the run summary show flow file names, results and durations.
 
 ## Set up once
 
-A repository admin does this. Nothing here has been provisioned.
+A repository admin does this. All four steps were done on 2026-12-30, using
+the `dev/native-e2e` deployment. Repeat them only to replace something.
 
 1. Create a Convex dev deployment only for CI. Runs push code, add events
    and are not isolated from each other, so do not use a personal deployment.
