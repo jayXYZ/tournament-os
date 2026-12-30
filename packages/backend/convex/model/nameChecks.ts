@@ -22,7 +22,6 @@ const slurs = new DataSet<{ originalWord: string }>().addPhrase((phrase) =>
     pattern`|niggaz|`,
     pattern`faggot`,
     pattern`|fag[s]|`,
-    pattern`|kike[s]|`,
     pattern`|chink[s]|`,
     pattern`|gook[s]|`,
     pattern`|spic[s]|`,
@@ -39,6 +38,8 @@ const slurs = new DataSet<{ originalWord: string }>().addPhrase((phrase) =>
     phrase
       .addWhitelistedTerm("snigger")
       .addWhitelistedTerm("spic and span")
+      .addWhitelistedTerm("spic & span")
+      .addWhitelistedTerm("spic-and-span")
       .addWhitelistedTerm("chink in the"),
   ),
 );
@@ -49,13 +50,23 @@ const slurMatcher = new RegExpMatcher({
 // The matcher reads whole words, so check letters spaced out one by one too.
 const spacedSlur = new RegExp(
   ["nigger", "nigga", "faggot"]
-    .map((word) => [...word].join("[^a-z]+"))
+    .map((word) => "(?<![a-z])" + [...word].join("[^a-z]+"))
     .join("|"),
   "i",
 );
 
+// The letters a reader sees: styled letters become plain ones, and accents and
+// invisible characters are dropped.
+function visibleText(name: string) {
+  return name
+    .normalize("NFKD")
+    .replace(/[\p{M}\p{Cf}]/gu, "")
+    .replaceAll("_", " ");
+}
+
 export function requireAllowedName(name: string, label: string) {
-  if (slurMatcher.hasMatch(name) || spacedSlur.test(name))
+  const text = visibleText(name);
+  if (slurMatcher.hasMatch(text) || spacedSlur.test(text))
     throw userError(`${label} contains a word that is not allowed`);
 }
 
@@ -131,10 +142,17 @@ export async function nameWarnings(
   const warnings = knownNames
     .filter((known) => key.includes(known.key))
     .map((known) => `Resembles ${known.name}`);
-  for (const word of new Set(name.split(/[^\p{L}\p{N}\p{M}]+/u).map(nameKey))) {
+  // Split at spaces too, so "M.T.G." and "P@X" stay whole.
+  const words = [/[^\p{L}\p{N}\p{M}]+/u, /\s+/u].flatMap((separator) =>
+    name.split(separator).map(nameKey),
+  );
+  for (const word of new Set(words)) {
     const known = knownWords.get(word);
     if (known) warnings.push(`Contains ${known}`);
   }
+  // Also a common Spanish nickname, so it is not refused.
+  if (/\bkikes?\b/i.test(visibleText(name)))
+    warnings.push("Contains a word that can be a slur: Kike");
   if (!key) return ["Has no letters or digits"];
   const approved = await ctx.db
     .query("organizations")

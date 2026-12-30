@@ -27,6 +27,7 @@ import type { ReactNode } from 'react'
 import type { MyCurrentMatch, RoundTimer } from '@paper-pairings/core'
 import type { MatchTimeExtension } from '@paper-pairings/shared/timer-utils'
 import type { PlayerTournamentEvent } from './use-player-tournament-access'
+import { SuspendedEventNotice } from '@/components/suspended-event-notice'
 import { ScheduleWarning } from '@/components/tournaments/schedule-warning'
 import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
 import { PublicDecklists } from '@/components/public-decklists'
@@ -307,6 +308,10 @@ function ControllerReady({
         <div className="hidden pt-8 lg:block">
           <WorkspacePageHeader title={event.tournament.name} />
         </div>
+        <SuspendedEventNotice
+          suspended={event.suspended}
+          lifecycle={event.tournament.lifecycle}
+        />
 
         {/* Desktop stand-in for the phone app bar: no site chrome is sticky
             at `lg`, so the live round status rides this slim strip, which

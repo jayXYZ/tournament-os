@@ -30,6 +30,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.useRealTimers();
 });
 
@@ -151,7 +152,7 @@ test("suspension closes management and tells the members why", async () => {
 
 test("a suspended organization's tournament is hidden from everyone but its entrants", async () => {
   const context = await setup();
-  const { t, suspend, reinstate } = context;
+  const { t, owner, suspend, reinstate } = context;
   const event = await openTournament(context);
   const { tournamentId, inviteCode, publicCode } = event;
   const entrant = t.withIdentity(playerIdentity(1));
@@ -178,6 +179,7 @@ test("a suspended organization's tournament is hidden from everyone but its entr
   await suspend();
   expect(await listed()).toEqual([]);
   expect(await open(stranger)).toBeNull();
+  expect(await open(owner)).toBeNull();
   expect(await resolve(publicCode)).toBeNull();
   expect(await resolve(inviteCode)).toBeNull();
   await expect(
@@ -206,7 +208,7 @@ test("a suspended organization's tournament is hidden from everyone but its entr
 
 test("a suspended organization's convention sells no badges, and holders can still withdraw", async () => {
   const context = await setup();
-  const { t, suspend, reinstate } = context;
+  const { t, owner, suspend, reinstate } = context;
   const { conventionId, inviteCode, publicCode } =
     await openConvention(context);
   const holder = t.withIdentity(playerIdentity(1));
@@ -242,6 +244,7 @@ test("a suspended organization's convention sells no badges, and holders can sti
   await suspend();
   expect(await listed()).toEqual([]);
   expect(await open(stranger)).toBeNull();
+  expect(await open(owner)).toBeNull();
   expect(await open(holder)).toMatchObject({
     organizationName: null,
     suspended: true,
@@ -261,6 +264,26 @@ test("a suspended organization's convention sells no badges, and holders can sti
   await reinstate();
   expect(await listed()).toEqual(["Winter Con"]);
   await register(stranger);
+});
+
+test("a staff invitation outlives a suspension", async () => {
+  vi.stubEnv("INVITATION_MAIL_MODE", "capture");
+  vi.stubEnv("WEB_APP_ORIGIN", "https://app.example.test");
+  const { t, owner, organizationId, suspend, reinstate } = await setup();
+  await owner.mutation(api.organizations.inviteMember, {
+    organizationId,
+    email: playerIdentity(1).email,
+    role: "staff",
+  });
+  const invitee = t.withIdentity({ ...playerIdentity(1), emailVerified: true });
+  const signIn = async () => {
+    await invitee.mutation(api.users.upsertMe, {});
+    return await invitee.query(api.organizations.listMine, {});
+  };
+  await suspend();
+  expect(await signIn()).toEqual([]);
+  await reinstate();
+  expect(await signIn()).toMatchObject([{ membership: { role: "staff" } }]);
 });
 
 test("visiting staff lose a suspended event and get it back", async () => {

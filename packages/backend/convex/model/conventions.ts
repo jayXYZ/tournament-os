@@ -164,7 +164,9 @@ export async function conventionVisibleTo(
   if (userId === null) {
     return false;
   }
+  // A suspended organization's members see only what they entered.
   if (
+    !convention.suspended &&
     (await getActiveMembership(ctx, convention.organizationId, userId)) !== null
   ) {
     return true;

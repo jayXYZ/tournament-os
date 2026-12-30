@@ -337,6 +337,8 @@ async function acceptPendingInvitations(
       "organizations",
       invitation.organizationId,
     );
+    // Keep the invitation for when the organization is reinstated.
+    if (organization?.suspensionReason !== undefined) continue;
     if (
       !isOperating(organization) ||
       invitation.invitationEpoch !== organization.invitationEpoch ||

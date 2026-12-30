@@ -36,6 +36,7 @@ const cases = {
   '/admin?suspended': 'is suspended',
   '/conventions/LOCAL?suspended': 'This event is suspended',
   '/tournaments/LOCAL?suspended': 'This event is suspended',
+  '/tournaments/LOCAL/play?suspended': 'This event is suspended',
   '/admin/staff': 'Invite staff',
   '/admin/organization': 'Organization profile',
   '/admin/stripe-return': 'Back to organization',

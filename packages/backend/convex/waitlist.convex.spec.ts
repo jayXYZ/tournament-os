@@ -1269,3 +1269,18 @@ test("suspending the organization pauses the waitlist until it is reinstated", a
   await settle();
   expect(await entry(3)).toMatchObject({ entryStatus: "confirmed" });
 });
+
+test("a promotion that lands between suspension and its sweep is not lost", async () => {
+  const { t, tournament, register, cancel, entry, advance } = await fixture();
+  const { organizationId } = (await tournament())!;
+  const decision = { organizationId, reviewer: "Operator" };
+  const reviews = internal.organizationReviews;
+  for (const n of [1, 2, 3]) await register(n);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await cancel(1);
+  await t.mutation(reviews.suspend, { ...decision, reason: "Impersonation" });
+  await advance();
+  await t.mutation(reviews.reinstate, decision);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await entry(3)).toMatchObject({ entryStatus: "confirmed" });
+});

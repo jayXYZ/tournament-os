@@ -21,6 +21,11 @@ test.each([
   "n.i.g.g.e.r",
   "F A G G O T",
   "Tranny Tuesday",
+  "N\u200bigger Night", // zero-width space
+  "Fa\u00adggot Fest", // soft hyphen
+  "fa\u0301ggot",
+  "𝓃𝒾𝑔𝑔𝑒𝓇",
+  "Retard_Games",
 ])("the slur filter refuses %j", (name) => {
   expect(() => requireAllowedName(name, "Name")).toThrow(UserError);
 });
@@ -41,6 +46,12 @@ test.each([
   "Pakistan Nationals",
   "Kill the Dickens",
   "Damnation Sealed",
+  "Kike's Cards",
+  "Spic & Span Sealed",
+  "Spic-and-Span Sealed",
+  "Fun I.G.G.E.R.",
+  "Pokémon Night",
+  "日本ゲーム",
 ])("the slur filter allows %j", (name) => {
   expect(() => requireAllowedName(name, "Name")).not.toThrow();
 });
@@ -109,6 +120,40 @@ test("every name an organizer publishes goes through the slur filter", async () 
       playerCapacity: 100,
     }),
   );
+  const conventionId = await owner.mutation(
+    api.conventions.lifecycle.createConvention,
+    {
+      organizationId,
+      name: "Winter Con",
+      startDate,
+      endDate: startDate + 86_400_000,
+      playerCapacity: 100,
+    },
+  );
+  await refused(
+    owner.mutation(api.conventions.lifecycle.updateConventionSetup, {
+      conventionId,
+      name,
+    }),
+  );
+  await refused(
+    owner.mutation(api.conventions.ticketTypes.createTicketType, {
+      conventionId,
+      name,
+      priceCents: 0,
+    }),
+  );
+  const [{ _id: ticketTypeId }] = await owner.query(
+    api.conventions.ticketTypes.listTicketTypesForOrganizer,
+    { conventionId, now: Date.now() },
+  );
+  await refused(
+    owner.mutation(api.conventions.ticketTypes.updateTicketType, {
+      ticketTypeId,
+      name,
+      priceCents: 0,
+    }),
+  );
 });
 
 test("the review queue warns about known brands and approved lookalikes", async () => {
@@ -128,11 +173,15 @@ test("the review queue warns about known brands and approved lookalikes", async 
   await create(2, "Official W1zards of the Coast");
   await create(3, "MTG Night");
   await create(4, "Smtgames");
+  await create(6, "Kike's Cards");
+  await create(7, "M.T.G. at P@X");
   expect(await warnings()).toEqual([
     ["Main Street Games", []],
     ["Official W1zards of the Coast", ["Resembles Wizards of the Coast"]],
     ["MTG Night", ["Contains MTG"]],
     ["Smtgames", []],
+    ["Kike's Cards", ["Contains a word that can be a slur: Kike"]],
+    ["M.T.G. at P@X", ["Contains MTG", "Contains PAX"]],
   ]);
 
   const [, brand] = await t.query(internal.organizationReviews.listPending, {});

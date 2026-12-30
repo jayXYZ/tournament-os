@@ -42,11 +42,13 @@ members. To reverse an approval, [suspend the organization](#suspending-an-organ
 Organization, event, convention and ticket names that contain a slur are
 refused when they are saved. The list in `model/nameChecks.ts` is short on
 purpose. It holds words that are slurs in almost any name, because an
-organizer cannot appeal a refusal. Reviewers must still read every
-organization name. Player names are not checked.
+organizer cannot appeal a refusal. It misses some spellings, such as two words
+run together. Reviewers must still read every organization name. Player names
+are not checked.
 
 A name that resembles a known brand or an already approved organization is not
-refused. The queue and the email list a warning, so you can ask for proof.
+refused. The queue and the email list a warning, so you can ask for proof. They also
+warn about words that are a slur only in some names, such as "Kike".
 The comparison ignores case, accents, spacing, repeated letters and lookalike
 characters. Add brands to `KNOWN_NAMES` in the same file.
 
@@ -88,18 +90,22 @@ Run `organizationReviews:suspend`. Every member sees the `reason`.
 - Its events leave public listings within seconds. Their pages, join codes and
   invite links stop working for everyone who has not entered.
 - Nobody can enter, buy a badge or start a checkout. A payment already under
-  way is refunded when it arrives. Automatic waitlists pause.
+  way is refunded when it arrives. Automatic waitlists stop moving. An
+  unpaid waitlist offer still lapses after 24 hours, and that player must join
+  the waitlist again.
 - Players who entered still see the event, marked **Suspended** without the
   organizer's name. They can withdraw. The event's normal refund deadline
   applies.
 - Payouts stop. A payout that comes due shows as blocked.
 
 Suspension does not cancel events or refund every player. Play stops in a
-running event because staff cannot open it. To refund everyone, reinstate the
+running event. Staff cannot open it, players cannot report results or submit
+decklists, and pairing alerts and reminders stop. To refund everyone, reinstate the
 organization and have an Owner cancel its events.
 
 `organizationReviews:reinstate` takes `organizationId` and `reviewer` and
-restores all of this. The Owner must retry any blocked payout. Both decisions
+lifts all of this. An Owner or Admin must retry any blocked payout and resend any
+invitation email that was still waiting to go out. Both decisions
 are kept in the `organizationReviews` table. Suspending again replaces the
 reason.
 

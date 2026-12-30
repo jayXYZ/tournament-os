@@ -62,6 +62,7 @@ function derive(setup: Setup, scenario: Scenario = {}): JoinAction {
     joinAccess: { invited: false, canClaim: false },
     badgeCompsThisEvent: false,
     spotsLeft: 10,
+    suspended: false,
     ...rest,
   });
 }
@@ -75,6 +76,7 @@ describe("viewer-specific admission", () => {
     badgeGate: null,
     badgeCompsThisEvent: false,
     spotsLeft: 1,
+    suspended: false,
   };
   function both(
     input: Omit<JoinActionInput, "signedIn">,
@@ -468,6 +470,7 @@ describe("deriveJoinAction", () => {
             registration: row("pending"),
             order: { status: "awaiting_payment", purpose: "registration" },
             spotsLeft: 0,
+            suspended: false,
           }),
         ).toEqual({ kind: "full", canWithdraw: true });
         expect(
@@ -475,6 +478,7 @@ describe("deriveJoinAction", () => {
             registration: row("pending"),
             order: { status: "requires_payment", purpose: "post_approval" },
             spotsLeft: 0,
+            suspended: false,
           }),
         ).toEqual({ kind: "full", canWithdraw: true });
       },
@@ -492,6 +496,7 @@ describe("deriveJoinAction", () => {
             order: { status: "awaiting_payment", purpose: "registration" },
             badgeCompsThisEvent: true,
             spotsLeft: 0,
+            suspended: false,
           }),
         ).toEqual({ kind: "full", canWithdraw: true });
       },
@@ -546,6 +551,7 @@ describe("deriveRegistrationAction", () => {
       joinAccess: { invited: false, canClaim: false },
       badgeCompsThisEvent: false,
       spotsLeft: 10,
+      suspended: false,
       ...rest,
     });
   }
@@ -956,6 +962,7 @@ describe("deriveRegistrationAction", () => {
               registration: row("pending"),
               order,
               spotsLeft: 0,
+              suspended: false,
             }),
           ).toEqual({
             kind: "completePayment",
@@ -1027,6 +1034,7 @@ describe("deriveRegistrationAction", () => {
                 order,
                 badgeCompsThisEvent: true,
                 spotsLeft: 0,
+                suspended: false,
               }),
             ).toEqual({
               kind: "completePayment",
@@ -1126,6 +1134,7 @@ it("web and native agree on shared-link restrictions, review, badge gates and au
     badgeGate: null,
     badgeCompsThisEvent: false,
     spotsLeft: 0,
+    suspended: false,
   };
   const privateEvent = {
     ...input,
@@ -1182,8 +1191,26 @@ it("web and native agree on shared-link restrictions, review, badge gates and au
       registration: row("pending"),
       order: { purpose: "registration", status: "requires_payment" },
       spotsLeft: 1,
+      suspended: false,
     }).kind,
   ).toBe("completePayment");
+});
+
+it("offers only withdrawal while the organizer is suspended", () => {
+  const order = {
+    purpose: "registration",
+    status: "awaiting_payment",
+  } as const;
+  expect(derive("free", { suspended: true })).toEqual({ kind: "closed" });
+  expect(
+    derive("paid", { suspended: true, registration: row("cancelled") }),
+  ).toEqual({ kind: "closed" });
+  expect(
+    derive("paid", { suspended: true, registration: row("pending"), order }),
+  ).toEqual({ kind: "suspended", canWithdraw: true });
+  expect(
+    derive("free", { suspended: true, registration: row("waitlisted") }),
+  ).toEqual({ kind: "waitlisted", canWithdraw: true });
 });
 
 describe("a seated first draft", () => {
@@ -1206,6 +1233,7 @@ describe("a seated first draft", () => {
       joinAccess: { invited: false, canClaim: false },
       badgeCompsThisEvent: false,
       spotsLeft: 10,
+      suspended: false,
     });
 
   it("closes registration and sends its players to their seats", () => {

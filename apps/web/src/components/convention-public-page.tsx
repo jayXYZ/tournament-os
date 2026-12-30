@@ -196,7 +196,10 @@ function ConventionDetails({
             {organizationName ? ` hosted by ${organizationName}` : ''}
             {organizerReviewed ? '' : ' · Unreviewed organizer'}
           </CardDescription>
-          {suspended && <SuspendedEventNotice />}
+          <SuspendedEventNotice
+            suspended={suspended}
+            lifecycle={convention.lifecycle}
+          />
         </CardHeader>
         <CardContent className="grid gap-4">
           <div className="grid gap-3 text-sm sm:grid-cols-2">
@@ -250,6 +253,7 @@ function ConventionDetails({
             badgesLeft={badgesLeft}
             inviteCode={inviteCode}
             invited={invited}
+            suspended={suspended}
           />
           {convention.detailsMarkdown ? (
             <>
@@ -294,9 +298,11 @@ function BadgePanel({
   badgesLeft,
   inviteCode,
   invited,
+  suspended,
 }: {
   convention: Convention
   badgesLeft: number
+  suspended: boolean
   inviteCode?: string
   // Whether inviteCode is the convention's live one, as the server sees it.
   invited: boolean
@@ -485,8 +491,9 @@ function BadgePanel({
   // Any other pending badge is waiting for payment, which takes the badge.
   if (badge?.entryStatus === 'pending') {
     const orderOpen =
-      myOrder?.status === 'requires_payment' ||
-      myOrder?.status === 'awaiting_payment'
+      !suspended &&
+      (myOrder?.status === 'requires_payment' ||
+        myOrder?.status === 'awaiting_payment')
     // An approval holds no place, and can outlast the ticket's sale. Until
     // the tickets load, neither payment nor its absence is offered.
     const payable =
@@ -534,7 +541,7 @@ function BadgePanel({
     )
   }
 
-  if (!registrationOpen) {
+  if (!registrationOpen || suspended) {
     return closedNote
   }
 

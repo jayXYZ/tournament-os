@@ -296,7 +296,10 @@ function TournamentDetails({
             </>
           ) : null}
         </p>
-        {suspended && <SuspendedEventNotice />}
+        <SuspendedEventNotice
+          suspended={suspended}
+          lifecycle={tournament.lifecycle}
+        />
         {joinCode && (
           <OpenInApp
             code={joinCode}
@@ -440,6 +443,7 @@ function TournamentDetails({
           inviteCode={inviteCode}
           personalInvitation={personalInvitation}
           badgeCompsThisEvent={summary?.myBadgeCompsThisEvent ?? false}
+          suspended={suspended}
           badgeGate={badgeGate}
           joinAccess={joinAccess}
           viewer={viewer}
@@ -555,10 +559,12 @@ function RegistrationPanel({
   badgeCompsThisEvent,
   badgeGate,
   joinAccess,
+  suspended,
   viewer,
 }: {
   tournament: Tournament
   spotsLeft: number
+  suspended: boolean
   inviteCode?: string
   personalInvitation?: string
   // The viewer's convention pass comps this paid event (ADR 0004): the
@@ -607,6 +613,7 @@ function RegistrationPanel({
     joinAccess,
     badgeCompsThisEvent,
     spotsLeft,
+    suspended,
   })
 
   const fresh = !registration || registration.entryStatus === 'cancelled'
@@ -867,6 +874,14 @@ function RegistrationPanel({
           {action.blocked === null && refundFlag?.repeatDropFeesKept ? (
             <RepeatCancellationNote cost="entry" />
           ) : null}
+        </div>
+      )
+
+    case 'suspended':
+      return (
+        <div className="flex flex-wrap items-center gap-3">
+          {details}
+          {action.canWithdraw ? withdrawButton : closedNote}
         </div>
       )
 

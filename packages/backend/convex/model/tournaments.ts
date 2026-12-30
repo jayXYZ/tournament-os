@@ -662,7 +662,11 @@ export async function tournamentViewAccess(
   if (!viewer) {
     return { allowed: false, viewer: null };
   }
-  if (await getActiveMembership(ctx, tournament.organizationId, viewer._id)) {
+  // A suspended organization's members see only what they entered.
+  if (
+    !tournament.suspended &&
+    (await getActiveMembership(ctx, tournament.organizationId, viewer._id))
+  ) {
     return { allowed: true, viewer };
   }
   if (tournament.lifecycle === "setup") {

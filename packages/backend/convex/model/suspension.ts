@@ -80,7 +80,7 @@ export async function copySuspension(
       .take(BATCH);
     for (const event of events) {
       await ctx.db.patch("tournaments", event._id, { suspended: to });
-      // Offers paused with the event.
+      // The waitlist stopped moving with the event.
       if (!to) await requestPromotion(ctx, event);
     }
     copied = events.length;

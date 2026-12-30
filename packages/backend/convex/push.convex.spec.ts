@@ -7,6 +7,7 @@ import { defaults, quietAt } from "./model/push";
 import { message, send, sendBatch, receipt } from "./model/pushProvider";
 import { createConvexTest } from "./specHelpers.runtime";
 import {
+  matchForPlayer,
   organizerDrop,
   organizerIdentity,
   playerIdentity,
@@ -104,6 +105,47 @@ async function fixture(autoPublishPairings = true, playerCount = 2) {
     optIn,
   };
 }
+
+test("a suspended event sends no alerts and takes no player results", async () => {
+  const {
+    t,
+    player,
+    tournamentId,
+    registrationIds,
+    optIn,
+    start,
+    claim,
+    deliveries,
+  } = await fixture();
+  await optIn();
+  await start();
+  const lease = await claim();
+  const { organizationId } = (await t.run((ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  ))!;
+  await t.mutation(internal.organizationReviews.suspend, {
+    organizationId,
+    reviewer: "Operator",
+    reason: "Impersonation",
+  });
+  await t.mutation(internal.organizationReviews.copySuspension, {
+    organizationId,
+    table: "tournaments",
+  });
+  expect(await t.mutation(jobs.begin, lease)).toBeNull();
+  expect(await deliveries()).toMatchObject([
+    { state: "suppressed", suppression: "access" },
+  ]);
+  const match = await matchForPlayer(t, tournamentId, 1, registrationIds[0]);
+  await expect(
+    player.mutation(api.tournaments.player.reportMyMatchResult, {
+      matchId: match._id,
+      myGameWins: 2,
+      opponentGameWins: 0,
+      gameDraws: 0,
+    }),
+  ).rejects.toThrow("This event is suspended");
+});
 
 test("permission recovery, reinstall, idempotent refresh and shared phone transfer never expose a token", async () => {
   const { player, opponent, devices, t, optIn, start, claim, deliveries } =

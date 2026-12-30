@@ -584,6 +584,33 @@ test("capacity race: the losing payment is auto-refunded in full", async ({
   });
 });
 
+test("a checkout already opening when the organization is suspended never becomes payable", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  await insertPlayerUser(t, 1);
+  const { orderId, checkoutAttempt } = await beginCheckout(
+    t.withIdentity(playerIdentity(1)),
+    { tournamentId },
+  );
+  await t.mutation(internal.organizationReviews.suspend, {
+    organizationId,
+    reviewer: "Operator",
+    reason: "Impersonation",
+  });
+  await t.mutation(internal.organizationReviews.copySuspension, {
+    organizationId,
+    table: "tournaments",
+  });
+  expect(
+    await t.mutation(internal.payments.checkout.attachCheckoutSession, {
+      orderId,
+      stripeCheckoutSessionId: "cs_late",
+      checkoutAttempt,
+    }),
+  ).toBe(false);
+});
+
 test("a payment that lands after suspension is refunded, and no new checkout starts", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);

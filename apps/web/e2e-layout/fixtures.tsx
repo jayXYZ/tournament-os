@@ -159,7 +159,7 @@ const registration = {
 }
 const event = {
   tournament,
-  organizationName: organization.name,
+  organizationName: suspended ? null : organization.name,
   organizerReviewed: !unreviewed,
   suspended,
   registeredCount: 24,
@@ -345,7 +345,7 @@ const answers: Record<string, unknown> = {
   'conventions/lifecycle:getPublicConvention': {
     convention,
     invited: false,
-    organizationName: organization.name,
+    organizationName: suspended ? null : organization.name,
     organizerReviewed: !unreviewed,
     suspended,
     registeredCount: 5,
@@ -693,7 +693,7 @@ const pages: Record<string, Array<unknown>> = {
   'tournaments/registrations:listMyTournaments': [
     {
       tournament: { ...tournament, registeredCount: 24 },
-      organizationName: organization.name,
+      organizationName: suspended ? null : organization.name,
       organizerReviewed: !unreviewed,
       suspended,
       registration,

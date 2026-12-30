@@ -514,8 +514,14 @@ export const attachCheckoutSession = internalMutation({
     if (!isOpenOrderStatus(order.status)) {
       return false;
     }
+    const t =
+      order.tournamentId &&
+      (await ctx.db.get("tournaments", order.tournamentId));
+    const convention =
+      order.conventionId &&
+      (await ctx.db.get("conventions", order.conventionId));
+    if (t?.suspended || convention?.suspended) return false;
     if (order.offerExpiresAt && order.tournamentId) {
-      const t = await ctx.db.get("tournaments", order.tournamentId);
       if (
         !t ||
         !admissionOpen(t) ||

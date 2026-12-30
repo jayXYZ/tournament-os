@@ -33,6 +33,7 @@ export const listPending = internalQuery({
       name: v.string(),
       // Set when an approved organization asks for a new name.
       approvedName: v.union(v.string(), v.null()),
+      suspended: v.boolean(),
       // The organization's most recent rejection, even if another name was
       // approved since.
       lastRejection: v.union(
@@ -57,6 +58,7 @@ export const listPending = internalQuery({
         request: organization.reviewRequest!,
         requestedAt: organization.reviewRequestedAt!,
         name: organization.pendingName ?? organization.name,
+        suspended: organization.suspensionReason !== undefined,
         approvedName:
           organization.reviewStatus === "approved" ? organization.name : null,
         lastRejection: await lastRejection(ctx, organization._id),

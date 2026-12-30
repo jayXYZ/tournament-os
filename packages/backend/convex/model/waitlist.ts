@@ -1,4 +1,4 @@
-import { canOperate } from "./access";
+import { isOperating } from "./access";
 import { intakeComplete } from "./registrationFields";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -147,12 +147,15 @@ export async function advanceWaitlist(
   if (row.waitlistTicket! <= (t.closedThrough ?? 0)) {
     await expireWaiting(ctx, row);
   } else {
-    if (
-      !admissionOpen(t) ||
-      !roomForOffer(t) ||
-      !(await canOperate(ctx, t.organizationId))
-    )
+    if (!admissionOpen(t) || !roomForOffer(t)) return;
+    const organization = await ctx.db.get("organizations", t.organizationId);
+    if (organization?.suspensionReason !== undefined) {
+      // Mark the event now, in case the organization is reinstated before the
+      // sweep gets here. Reinstating restarts the waitlist of marked events.
+      await ctx.db.patch("tournaments", t._id, { suspended: true });
       return;
+    }
+    if (!isOperating(organization)) return;
     const participant = await ctx.db.get("participants", row.participantId);
     const user =
       participant?.userId && (await ctx.db.get("users", participant.userId));

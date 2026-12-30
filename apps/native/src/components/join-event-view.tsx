@@ -156,6 +156,7 @@ function ConnectedJoin(props: DraftProps) {
     badgeGate: event.badgeGate,
     badgeCompsThisEvent: convention?.myBadgeCompsThisEvent ?? false,
     spotsLeft: Math.max(tournament.playerCapacity - event.registeredCount, 0),
+    suspended: event.suspended,
   });
 
   if (nativeCheckoutEnabled() && wantsOrder)
@@ -384,7 +385,7 @@ function LiveJoin({
             </Text>
           ) : null}
           <Text style={styles.title}>{tournament.name}</Text>
-          {suspended ? (
+          {suspended && tournament.lifecycle === "registration" ? (
             <Detail
               label="Suspended"
               value="No new entries. You can still withdraw while registration is open."
@@ -824,6 +825,12 @@ function ActionSection({
                 : "Complete payment",
           )}
           {withdrawButton}
+        </View>
+      );
+    case "suspended":
+      return (
+        <View style={styles.section}>
+          {action.canWithdraw ? withdrawButton : closedNote}
         </View>
       );
     case "pendingReview":

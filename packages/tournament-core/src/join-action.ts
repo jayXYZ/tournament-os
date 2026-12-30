@@ -51,6 +51,8 @@ export type RegistrationAction =
       purpose: EntryOrderPurpose;
       blocked: PaymentBlock;
     }
+  // A pending entry that owes payment while the organizer is suspended.
+  | { kind: "suspended"; canWithdraw: boolean }
   // An application waiting on the organizer. `canWithdraw` while
   // registration is open (cancelMyRegistration).
   | { kind: "pendingReview"; canWithdraw: boolean }
@@ -134,6 +136,8 @@ export type JoinAction =
   // (`post_approval`) or the viewer's own unfinished checkout
   // (`registration`). Payment takes the seat.
   | { kind: "completePayment"; purpose: EntryOrderPurpose }
+  // A pending entry that owes payment while the organizer is suspended.
+  | { kind: "suspended"; canWithdraw: boolean }
   // An application waiting on the organizer. `canWithdraw` while
   // registration is open (cancelMyRegistration).
   | { kind: "pendingReview"; canWithdraw: boolean }
@@ -211,6 +215,8 @@ export type RegistrationActionInput = {
   // has no convention summary.
   badgeCompsThisEvent: boolean;
   spotsLeft: number;
+  // The organizer is suspended: no entry or payment, but withdrawing works.
+  suspended: boolean;
 };
 
 export function deriveRegistrationAction(
@@ -292,6 +298,7 @@ function deriveForViewer(
     badgeGate,
     badgeCompsThisEvent,
     spotsLeft,
+    suspended,
     personalInvitation,
   }: Omit<RegistrationActionInput, "viewer">,
   signedIn: boolean,
@@ -352,6 +359,7 @@ function deriveForViewer(
         order?.status === "requires_payment" ||
         order?.status === "awaiting_payment"
       ) {
+        if (suspended) return { kind: "suspended", canWithdraw: open };
         // A pass that started comping the event after the entry came to
         // owe payment: Checkout refuses a comped viewer, and registerSelf
         // seats the entry free and closes the order (model/roster.ts
@@ -395,6 +403,7 @@ function deriveForViewer(
       );
   }
 
+  if (suspended) return { kind: "closed" };
   // A Claim links a seat the organizer already admitted. No account
   // row may be overwritten, even a cancelled one.
   if (registration === null && joinAccess.canClaim) return { kind: "claim" };

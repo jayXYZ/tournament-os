@@ -1,9 +1,20 @@
+import type { TournamentLifecycle } from '@/components/tournaments/tournament-display'
+import { isTournamentEnded } from '@/components/tournaments/tournament-display'
+
 // Only players who already entered can still open a suspended event.
-export function SuspendedEventNotice() {
+export function SuspendedEventNotice({
+  suspended,
+  lifecycle,
+}: {
+  suspended: boolean
+  lifecycle: TournamentLifecycle
+}) {
+  if (!suspended || isTournamentEnded(lifecycle)) return null
   return (
     <p className="mt-2 rounded-md border bg-muted/50 px-4 py-3 text-sm">
-      This event is suspended and takes no new entries. You can still withdraw
-      while registration is open.
+      {lifecycle === 'in_progress'
+        ? 'This event is suspended. Results cannot be reported.'
+        : 'This event is suspended and takes no new entries. You can still withdraw while registration is open.'}
     </p>
   )
 }
