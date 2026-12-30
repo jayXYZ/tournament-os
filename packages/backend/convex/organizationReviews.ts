@@ -23,11 +23,14 @@ export const listPending = internalQuery({
   returns: v.array(
     v.object({
       organizationId: v.id("organizations"),
+      // Copy this into the decision.
+      request: v.number(),
       requestedAt: v.number(),
       name: v.string(),
       // Set when an approved organization asks for a new name.
       approvedName: v.union(v.string(), v.null()),
-      // Set when the organization's latest decision was a rejection.
+      // The organization's most recent rejection, even if another name was
+      // approved since.
       lastRejection: v.union(
         v.object({ name: v.string(), reason: v.string() }),
         v.null(),
@@ -47,6 +50,7 @@ export const listPending = internalQuery({
       DATABASE_IO_BATCH_SIZE,
       async (organization) => ({
         organizationId: organization._id,
+        request: organization.reviewRequest!,
         requestedAt: organization.reviewRequestedAt!,
         name: organization.pendingName ?? organization.name,
         approvedName:
@@ -84,12 +88,16 @@ export const reject = internalMutation({
 });
 
 export const requestText = internalQuery({
-  args: { organizationId: v.id("organizations"), requestedAt: v.number() },
+  args: { organizationId: v.id("organizations"), request: v.number() },
   returns: v.union(v.string(), v.null()),
-  handler: async (ctx, { organizationId, requestedAt }) => {
+  handler: async (ctx, { organizationId, request }) => {
     const organization = await ctx.db.get("organizations", organizationId);
     // Already decided, renamed again or archived.
-    if (organization?.reviewRequestedAt !== requestedAt) return null;
+    if (
+      !organization?.reviewRequestedAt ||
+      organization.reviewRequest !== request
+    )
+      return null;
     const creator = await ctx.db.get("users", organization.createdBy);
     const rejected = await lastRejection(ctx, organizationId);
     const warnings = await nameWarnings(
@@ -112,7 +120,7 @@ export const requestText = internalQuery({
       `Organization created by: ${creator?.email ?? "unknown"}`,
       "",
       "In the Convex dashboard, run organizationReviews:approve, or organizationReviews:reject with a reason to show the organizer. Use these arguments and add your name as reviewer:",
-      JSON.stringify({ organizationId, requestedAt }),
+      JSON.stringify({ organizationId, request }),
     ].join("\n");
   },
 });
@@ -122,11 +130,11 @@ const MAX_ATTEMPTS = 5;
 export const notify = internalAction({
   args: {
     organizationId: v.id("organizations"),
-    requestedAt: v.number(),
+    request: v.number(),
     attempt: v.number(),
   },
   returns: v.null(),
-  handler: async (ctx, { attempt, ...request }) => {
+  handler: async (ctx, { attempt, ...target }) => {
     const { ORGANIZATION_REVIEW_EMAIL, RESEND_API_KEY, INVITATION_MAIL_FROM } =
       env;
     if (!ORGANIZATION_REVIEW_EMAIL) return null;
@@ -136,7 +144,7 @@ export const notify = internalAction({
       );
     const text: string | null = await ctx.runQuery(
       internal.organizationReviews.requestText,
-      request,
+      target,
     );
     if (text === null) return null;
 
@@ -151,7 +159,7 @@ export const notify = internalAction({
           "Content-Type": "application/json",
           // Retries of one request share a key, so an accepted message whose
           // response was lost is not sent twice.
-          "Idempotency-Key": `organization-review/${request.organizationId}/${request.requestedAt}`,
+          "Idempotency-Key": `organization-review/${target.organizationId}/${target.request}`,
         },
         body: JSON.stringify({
           from: INVITATION_MAIL_FROM,
@@ -174,7 +182,7 @@ export const notify = internalAction({
       await ctx.scheduler.runAfter(
         30_000 * 4 ** (attempt - 1),
         internal.organizationReviews.notify,
-        { ...request, attempt: attempt + 1 },
+        { ...target, attempt: attempt + 1 },
       );
       return null;
     }

@@ -62,14 +62,14 @@ command. The arguments never need it.
 1. Run `organizationReviews:listPending`. It returns the oldest 100 requests.
    `approvedName` is set when an approved organization wants a new name.
 2. Run `organizationReviews:approve` or `organizationReviews:reject`. Copy
-   `organizationId` and `requestedAt` from the list and enter your name as
+   `organizationId` and `request` from the list and enter your name as
    `reviewer`. A rejection also needs a `reason`, which the organizer sees.
 
 ```json
-{ "organizationId": "…", "requestedAt": 1798632000000, "reviewer": "Sam" }
+{ "organizationId": "…", "request": 1, "reviewer": "Sam" }
 ```
 
-`requestedAt` ties the decision to the name you read. If the organizer changed
+`request` ties the decision to the name you read. If the organizer changed
 it since, the call refuses and you list the queue again.
 
 The `organizationReviews` table keeps each decision with its name, reviewer

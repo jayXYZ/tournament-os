@@ -42,10 +42,10 @@ async function pending(t: Test) {
 }
 
 async function reject(t: Test, reason: string) {
-  const [{ organizationId, requestedAt }] = await pending(t);
+  const [{ organizationId, request }] = await pending(t);
   await t.mutation(internal.organizationReviews.reject, {
     organizationId,
-    requestedAt,
+    request,
     reviewer: "Operator",
     reason,
   });
@@ -251,8 +251,7 @@ test("a rejected organization cannot start a test event", async () => {
   await create(false);
 });
 
-test("a request withdrawn and replaced in the same millisecond is a new one", async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
+test("every requested name gets its own number, whatever happens between", async () => {
   const { t, owner, organizationId } = await setup();
   const rename = (name: string) =>
     owner.mutation(api.organizations.updateProfile, { organizationId, name });
@@ -260,17 +259,17 @@ test("a request withdrawn and replaced in the same millisecond is a new one", as
   await rename("Main Street Cards");
   requests.push(...(await pending(t)));
   await approveOrganization(t, organizationId);
+  // The last name but one withdraws the request before it.
   for (const name of ["Second", "Main Street Cards", "Third"]) {
     await rename(name);
     requests.push(...(await pending(t)));
   }
-  expect(requests.map((request) => request.name)).toEqual([
-    "Main Street Games",
-    "Main Street Cards",
-    "Second",
-    "Third",
+  expect(requests.map(({ name, request }) => [name, request])).toEqual([
+    ["Main Street Games", 1],
+    ["Main Street Cards", 2],
+    ["Second", 3],
+    ["Third", 4],
   ]);
-  expect(new Set(requests.map((request) => request.requestedAt)).size).toBe(4);
 });
 
 test("invitations and Stripe onboarding wait for approval", async () => {
@@ -456,14 +455,7 @@ test("a rename of an approved organization waits for its own approval", async ()
   });
 
   expect(
-    await t.run((ctx) =>
-      ctx.db
-        .query("organizationReviews")
-        .withIndex("by_organizationId", (q) =>
-          q.eq("organizationId", organizationId),
-        )
-        .take(10),
-    ),
+    await t.run((ctx) => ctx.db.query("organizationReviews").take(10)),
   ).toMatchObject([
     { name: "Main Street Games", decision: "approved", reviewer: "Operator" },
     {
@@ -476,18 +468,15 @@ test("a rename of an approved organization waits for its own approval", async ()
 });
 
 test("a decision cannot land on a name changed after the operator read it", async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date("2027-01-01T12:00:00Z"));
   const { t, owner, organizationId } = await setup();
   const [request] = await pending(t);
-  vi.setSystemTime(new Date("2027-01-01T12:01:00Z"));
   await owner.mutation(api.organizations.updateProfile, {
     organizationId,
     name: "Something Else",
   });
   const args = {
     organizationId,
-    requestedAt: request.requestedAt,
+    request: request.request,
     reviewer: "Operator",
   };
   await expect(
@@ -498,14 +487,14 @@ test("a decision cannot land on a name changed after the operator read it", asyn
   await expect(
     t.mutation(internal.organizationReviews.reject, {
       ...args,
-      requestedAt: current.requestedAt,
+      request: current.request,
       reason: " ",
     }),
   ).rejects.toThrow("Enter a reason");
   await expect(
     t.mutation(internal.organizationReviews.approve, {
       ...args,
-      requestedAt: current.requestedAt,
+      request: current.request,
       reviewer: " ",
     }),
   ).rejects.toThrow("reviewer");
@@ -553,7 +542,7 @@ test("a new name emails the operator, quoted and without copying it into argumen
   );
   const [request] = await pending(t);
   expect(body.text.split("\n").at(-1)).toBe(
-    JSON.stringify({ organizationId, requestedAt: request.requestedAt }),
+    JSON.stringify({ organizationId, request: request.request }),
   );
 });
 

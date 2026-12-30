@@ -139,7 +139,7 @@ test("the review queue warns about known brands and approved lookalikes", async 
   expect(
     await t.query(internal.organizationReviews.requestText, {
       organizationId: brand.organizationId,
-      requestedAt: brand.requestedAt,
+      request: brand.request,
     }),
   ).toContain("\nCheck: Resembles Wizards of the Coast\n");
 

@@ -82,6 +82,7 @@ const privateFields = new Set([
   "userId",
   "includedTournamentIds",
   "reviewStatus",
+  "reviewRequest",
   "reviewRequestedAt",
   "reviewNote",
   "pendingName",

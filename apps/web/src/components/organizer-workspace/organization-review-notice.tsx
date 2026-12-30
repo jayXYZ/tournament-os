@@ -48,7 +48,7 @@ function reviewMessage({
   if (reviewStatus === 'rejected')
     return waiting
       ? 'The organization name is awaiting another review. You can publish events after it is approved.'
-      : `Change the organization name to request another review. It was not approved: ${reviewNote}`
+      : `To request another review of the organization name, change it or save it again. It was not approved: ${reviewNote}`
   if (pendingName)
     return `The new name “${pendingName}” is awaiting review. Players see the current name until it is approved.`
   if (reviewNote)

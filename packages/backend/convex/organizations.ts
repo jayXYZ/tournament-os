@@ -240,7 +240,7 @@ export const createOrganizerOrganization = mutation({
       ...newOrganizationReview(now),
       updatedAt: now,
     });
-    await notifyOperator(ctx, organizationId, now);
+    await notifyOperator(ctx, organizationId, 1);
 
     await ctx.db.insert("organizationMemberships", {
       organizationId,

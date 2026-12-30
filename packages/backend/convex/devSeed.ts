@@ -111,7 +111,7 @@ export const approveOrganization = internalMutation({
       ctx,
       {
         organizationId,
-        requestedAt: organization.reviewRequestedAt,
+        request: organization.reviewRequest!,
         reviewer: "devSeed",
       },
       { approved: true },

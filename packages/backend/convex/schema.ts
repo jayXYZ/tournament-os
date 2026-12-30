@@ -324,7 +324,10 @@ export default defineSchema({
     invitationEpoch: v.optional(v.number()),
     // Operator review of the name (model/organizationReview.ts).
     reviewStatus: organizationReviewStatusValidator,
-    // Set while a name waits for a decision.
+    // Counts the names this organization has requested, and never goes back,
+    // so a decision can say exactly which one it is about.
+    reviewRequest: v.optional(v.number()),
+    // Set while a name waits for a decision. Orders the queue.
     reviewRequestedAt: v.optional(v.number()),
     // The new name an approved organization has asked for.
     pendingName: v.optional(v.string()),
@@ -345,7 +348,7 @@ export default defineSchema({
     decision: v.union(v.literal("approved"), v.literal("rejected")),
     reviewer: v.string(),
     reason: v.optional(v.string()),
-  }).index("by_organizationId", ["organizationId"]),
+  }).index("by_organizationId_and_decision", ["organizationId", "decision"]),
 
   // One row per closed event with unfinished payments. Keep this separate
   // from public event documents and independent of organization history size.

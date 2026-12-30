@@ -151,7 +151,7 @@ export async function approveOrganization(
   }
   await t.mutation(internal.organizationReviews.approve, {
     organizationId,
-    requestedAt: request.requestedAt,
+    request: request.request,
     reviewer: "Operator",
   });
 }

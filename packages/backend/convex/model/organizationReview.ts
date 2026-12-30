@@ -17,14 +17,18 @@ type Organization = Doc<"organizations">;
 type Visibility = Doc<"tournaments">["visibility"];
 
 // The approved name stays in place while a rename waits, so approval of one
-// name never covers another. `requestedAt` identifies the exact request an
+// name never covers another. `request` identifies the exact request an
 // operator looked at.
-function requestReview(now: number) {
-  return { reviewRequestedAt: now, reviewNote: undefined };
+function requestReview(now: number, request: number) {
+  return {
+    reviewRequest: request,
+    reviewRequestedAt: now,
+    reviewNote: undefined,
+  };
 }
 
 export function newOrganizationReview(now: number) {
-  return { reviewStatus: "unreviewed" as const, ...requestReview(now) };
+  return { reviewStatus: "unreviewed" as const, ...requestReview(now, 1) };
 }
 
 export async function renameOrganization(
@@ -32,9 +36,8 @@ export async function renameOrganization(
   organization: Organization,
   name: string,
 ) {
-  // Strictly after the last change, so two requests never share a time even
-  // when one was withdrawn within the same millisecond.
-  const now = Math.max(Date.now(), organization.updatedAt + 1);
+  const now = Date.now();
+  const request = (organization.reviewRequest ?? 0) + 1;
   const waiting = organization.reviewRequestedAt !== undefined;
   if (organization.reviewStatus === "approved") {
     if (name === organization.name) {
@@ -53,7 +56,7 @@ export async function renameOrganization(
     if (name === organization.pendingName) return;
     await ctx.db.patch("organizations", organization._id, {
       pendingName: name,
-      ...requestReview(now),
+      ...requestReview(now, request),
       updatedAt: now,
     });
   } else {
@@ -65,11 +68,11 @@ export async function renameOrganization(
     await ctx.db.patch("organizations", organization._id, {
       name,
       slug: slugifyOrganizationName(name),
-      ...requestReview(now),
+      ...requestReview(now, request),
       updatedAt: now,
     });
   }
-  await notifyOperator(ctx, organization._id, now);
+  await notifyOperator(ctx, organization._id, request);
 }
 
 // The queue in organizationReviews.listPending is authoritative. Email only
@@ -77,12 +80,12 @@ export async function renameOrganization(
 export async function notifyOperator(
   ctx: MutationCtx,
   organizationId: Id<"organizations">,
-  requestedAt: number,
+  request: number,
 ) {
   if (!env.ORGANIZATION_REVIEW_EMAIL) return;
   await ctx.scheduler.runAfter(0, internal.organizationReviews.notify, {
     organizationId,
-    requestedAt,
+    request,
     attempt: 1,
   });
 }
@@ -93,32 +96,33 @@ export async function lastRejection(
 ) {
   const review = await ctx.db
     .query("organizationReviews")
-    .withIndex("by_organizationId", (q) =>
-      q.eq("organizationId", organizationId),
+    .withIndex("by_organizationId_and_decision", (q) =>
+      q.eq("organizationId", organizationId).eq("decision", "rejected"),
     )
     .order("desc")
     .first();
-  return review?.decision === "rejected"
-    ? { name: review.name, reason: review.reason ?? "" }
-    : null;
+  return review && { name: review.name, reason: review.reason ?? "" };
 }
 
 export const decision = v.object({
   organizationId: v.id("organizations"),
   // Copied from listPending. Refuses a decision on a name that has changed.
-  requestedAt: v.number(),
+  request: v.number(),
   // The dashboard and CLI carry no identity, so the operator signs the row.
   reviewer: v.string(),
 });
 
 export async function decideReview(
   ctx: MutationCtx,
-  { organizationId, requestedAt, reviewer }: Infer<typeof decision>,
+  { organizationId, request, reviewer }: Infer<typeof decision>,
   outcome: { approved: true } | { approved: false; reason: string },
 ) {
   const organization = await ctx.db.get("organizations", organizationId);
   if (!organization) throw new Error("Organization not found");
-  if (organization.reviewRequestedAt !== requestedAt)
+  if (
+    organization.reviewRequestedAt === undefined ||
+    organization.reviewRequest !== request
+  )
     throw new Error("This request has changed. List pending reviews again.");
   if (!reviewer.trim()) throw new Error("Enter the reviewer's name");
   const reason = outcome.approved ? undefined : outcome.reason.trim();

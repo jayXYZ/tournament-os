@@ -31,7 +31,7 @@ export async function approveOrganization(admin, organizationId) {
   );
   await admin.mutation(reviews.approve, {
     organizationId,
-    requestedAt: request.requestedAt,
+    request: request.request,
     reviewer: "Rehearsal",
   });
 }
