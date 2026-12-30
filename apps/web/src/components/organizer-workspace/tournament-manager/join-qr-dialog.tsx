@@ -13,9 +13,10 @@ import {
   joinUrl,
   missingJoinOrigin,
 } from './join-link'
+import { useEventSeries } from './use-event-series'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { ReactNode } from 'react'
-import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
+import { formatTournamentStartLong } from '@/components/tournaments/tournament-display'
 import { QR_CODE_OPTIONS, QrCode } from '@/components/shared/qr-code'
 import { Button } from '@/components/ui/button'
 import {
@@ -48,6 +49,7 @@ export function JoinQrDialog({
   tournament: Doc<'tournaments'>
   children: ReactNode
 }) {
+  const series = useEventSeries(tournament)
   return (
     <Dialog>
       {children}
@@ -56,7 +58,9 @@ export function JoinQrDialog({
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Join QR code</DialogTitle>
-          <DialogDescription>{tournament.name}</DialogDescription>
+          <DialogDescription>
+            {series?.name ?? tournament.name}
+          </DialogDescription>
         </DialogHeader>
         <JoinQrBody tournament={tournament} />
       </DialogContent>
@@ -66,7 +70,21 @@ export function JoinQrDialog({
 
 export const JoinQrTrigger = DialogTrigger
 
-function JoinQrBody({ tournament }: { tournament: Doc<'tournaments'> }) {
+function JoinQrBody({ tournament: event }: { tournament: Doc<'tournaments'> }) {
+  const series = useEventSeries(event)
+  if (series === undefined) {
+    return <Skeleton className="mx-auto aspect-square w-full max-w-64" />
+  }
+  // A series has one code, whichever session it is printed from. The newest
+  // session's visibility decides which, and the rest describes the session
+  // players can join.
+  const tournament = series
+    ? {
+        ...(series.registering ?? series.newest),
+        name: series.name,
+        visibility: series.newest.visibility,
+      }
+    : event
   // Only an event open for registration gets a code to print. Before
   // publication the code opens nothing, so a printed one would scan as "Code
   // not found" and look broken; once registration closes, registerSelf
@@ -84,12 +102,17 @@ function JoinQrBody({ tournament }: { tournament: Doc<'tournaments'> }) {
   if (tournament.visibility === 'private') {
     return <PrivateJoinQr tournament={tournament} />
   }
+  const code = series?.publicCode ?? tournament.publicCode
   return (
     <JoinQrSheet
       tournament={tournament}
-      code={tournament.publicCode}
-      displayCode={tournament.publicCode}
-      trustNote="Making the event private stops this code from admitting anyone."
+      code={code}
+      displayCode={code}
+      trustNote={
+        series
+          ? 'This code opens the list of sessions. It keeps working while any session is public or unlisted.'
+          : 'Making the event private stops this code from admitting anyone.'
+      }
     />
   )
 }
@@ -196,7 +219,9 @@ function JoinQrSheet({
       </div>
       <p className="text-xs/relaxed text-muted-foreground">
         {tournament.inviteOnly
-          ? 'Anyone with this code can view the event. Registration requires a personal email invitation.'
+          ? `Anyone with this code can view the event. Registration ${
+              tournament.seriesId ? 'for an invite-only session ' : ''
+            }requires a personal email invitation.`
           : trustNote}
       </p>
       <DialogFooter>
@@ -221,10 +246,7 @@ function JoinQrSheet({
       <JoinQrPrintSheet
         venue={tournament.venue && formatVenue(tournament.venue)}
         name={tournament.name}
-        start={formatTournamentDateLong(
-          tournament.startDate,
-          tournament.timeZone,
-        )}
+        start={formatTournamentStartLong(tournament)}
         url={url}
         caption={caption}
         displayCode={displayCode}

@@ -75,8 +75,7 @@ before the sale ended still counts.
 - A player has one badge or request at a time. To switch tickets, they
   withdraw and request the other one, which needs its own approval.
 - They can withdraw while pending, waitlisted or approved but unpaid.
-- Only a confirmed badge admits a player to events that require one or
-  includes entry to an event.
+- Only a confirmed badge admits a player to events that require one.
 - A private convention takes a first request only through its
   [invite link](convention-invites.md). A player who already has a badge
   record there can request again without it, unless rejected.

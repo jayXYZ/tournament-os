@@ -2,6 +2,7 @@ import {
   reviewAfter,
   type Catalog,
 } from "@paper-pairings/shared/decklist-coverage";
+import { onDemandStartLabel } from "@paper-pairings/shared/event-start";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   useConvex,
@@ -305,15 +306,16 @@ export function usePreviousDecklists(
       row.deckName,
       row.tournamentName,
       row.format.charAt(0).toUpperCase() + row.format.slice(1),
-      new Date(row.startDate).toLocaleString(undefined, {
-        timeZone: row.timeZone,
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-        timeZoneName: "short",
-      }),
+      onDemandStartLabel({ ...row, onDemand: row.onDemandDay }, "short") ??
+        new Date(row.startDate).toLocaleString(undefined, {
+          timeZone: row.timeZone,
+          year: "numeric",
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+          timeZoneName: "short",
+        }),
     ]
       .filter(Boolean)
       .join(" · "),

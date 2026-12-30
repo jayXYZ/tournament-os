@@ -1023,7 +1023,7 @@ claimed by one.
         reads it too, never the orders table). A confirmed seat whose
         newest order closed unpaid (canceled or expired) mirrors nothing,
         since the seat was taken another way and owes nothing for that
-        order — a comped seat, an enrolled or restored entry whose checkout
+        order — an enrolled or restored entry whose checkout
         lapsed. A search-index filter field, and a row-budgeted post-filter
         on the list (reset the dev DB: a registration whose order predates
         the mirror shows no payment state and never matches the chip until
@@ -1146,7 +1146,8 @@ registration, the organizer convention workspace, and the public landing page.
   - [x] Preserve direct tournament URLs and standalone discovery for child events
 - [x] Add composable convention ticket types and door sales (ADR 0004,
       merged in PR #23): per-type price/capacity, sale and admission windows,
-      included child events, and ticket selection at registration/Checkout.
+      and ticket selection at registration/Checkout. Passes no longer include
+      child event entries (ADR 0004 amendment, 2026-12-30).
       The convention stays in `registration` throughout its live run until
       completion or cancellation; there is no separate start action.
 - [ ] Convention follow-ups deliberately out of v1

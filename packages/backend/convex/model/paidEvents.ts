@@ -1,3 +1,4 @@
+import { onDemandRegistration } from "@paper-pairings/shared/event-start";
 import { intakeComplete } from "./registrationFields";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -10,6 +11,7 @@ import {
 import { setBadgeEntryStatus } from "./conventions";
 import { parseMoneyRowEntry, parseMoneyRowOwner } from "./paidEventOwner";
 import { setRegistrationState } from "./participation";
+import { requestPromotion } from "./waitlist";
 import type { PaidEventRef } from "./payments";
 import {
   adjustConfirmedRegistrationCount,
@@ -84,6 +86,9 @@ export async function isEntrySeatable(
 ) {
   if (
     !admissionOpen(owner.event) ||
+    // Checkout can finish after an on-demand event's day has ended.
+    (owner.kind === "tournament" &&
+      onDemandRegistration(owner.event, Date.now()) !== "open") ||
     (owner.kind === "tournament" &&
       entry.kind === "tournament" &&
       !intakeComplete(owner.event, entry.registration)) ||
@@ -166,6 +171,37 @@ export async function confirmPaidEntry(
     return;
   }
   throw new Error("Order owner and registration tables disagree");
+}
+
+// Gives back the seat of a player whose card hold ended before play.
+export async function releaseLapsedSeat(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+  registration: Doc<"tournamentRegistrations">,
+  orderId: Id<"paymentOrders">,
+) {
+  if (
+    registration.entryStatus !== "confirmed" ||
+    registration.seatOrderId !== orderId
+  )
+    return;
+  const now = Date.now();
+  await setRegistrationState(ctx, registration._id, {
+    entryStatus: "cancelled",
+    cancellationFact: "checkout_closed",
+    updatedAt: now,
+  });
+  await adjustConfirmedRegistrationCount(ctx, tournament, -1, now);
+  await requestPromotion(ctx, tournament);
+  await logAuditEvent(ctx, {
+    tournamentId: tournament._id,
+    actorRole: "system",
+    event: {
+      type: "registration_cancelled",
+      voidedAttendance: registration.attendance?.kind,
+      player: auditPlayerRef(registration),
+    },
+  });
 }
 
 // Withdraws a pending entry whose payment could not seat it (or whose

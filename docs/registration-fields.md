@@ -114,8 +114,8 @@ release its replacement separately.
 - A private row belongs to one filing. The server checks both its unique
   ID and decision revision on player changes. Admission, claims and retries
   cannot grant consent. A separate completion flag on the registration
-  lets the same application proceed through waitlisting, approval, a badge
-  comp, payment retries and settlement after erasure. It records no values.
+  lets the same application proceed through waitlisting, approval, payment
+  retries and settlement after erasure. It records no values.
 - Withdrawal, cancellation of an entry, checkout expiry that cancels an
   entry, and rejection erase the answers and consent in the same transaction.
   Re-entry, restoring a cancelled entry and reversing a rejection require a

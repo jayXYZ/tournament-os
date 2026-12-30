@@ -222,6 +222,8 @@ export const createTournamentForConvention = mutation({
       organizationId: convention.organizationId,
       name: args.name,
       startDate: args.startDate ?? convention.startDate,
+      onDemand: args.onDemand,
+      repeats: args.repeats,
       timeZone:
         args.timeZone ??
         (typeof args.venue === "string" ? undefined : convention.timeZone),

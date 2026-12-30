@@ -1,11 +1,28 @@
 import { useMutation } from 'convex/react'
 import { Ban } from 'lucide-react'
 import { toast } from 'sonner'
-
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { useEventSeries } from '../use-event-series'
+
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { Button } from '@/components/ui/button'
+
+// Cancelling a session with room stops a series that has no other that day
+// (the backend's sessionTakenAway).
+function couldBeLastWithRoom(
+  tournament: Doc<'tournaments'>,
+  newest: Pick<Doc<'tournaments'>, 'onDemand'>,
+) {
+  return (
+    tournament.lifecycle === 'setup' ||
+    (tournament.lifecycle === 'registration' &&
+      !tournament.draftStarted &&
+      tournament.onDemand !== undefined &&
+      tournament.onDemand.opensAt === newest.onDemand?.opensAt &&
+      tournament.confirmedRegistrationCount < tournament.playerCapacity)
+  )
+}
 
 export function CancelTournamentButton({
   tournament,
@@ -15,6 +32,8 @@ export function CancelTournamentButton({
   const cancelTournament = useMutation(
     api.tournaments.lifecycle.cancelTournament,
   )
+
+  const series = useEventSeries(tournament)
 
   return (
     <ConfirmActionDialog
@@ -30,7 +49,11 @@ export function CancelTournamentButton({
       description={
         tournament.format === 'registration only'
           ? 'Registration ends and downloads stop. The roster remains in your workspace. This cannot be undone.'
-          : 'The event ends immediately and no further rounds can be played. Registered players will see the event as cancelled. This cannot be undone.'
+          : `The event ends immediately and no further rounds can be played. Registered players will see the event as cancelled. This cannot be undone.${
+              series?.repeats && couldBeLastWithRoom(tournament, series.newest)
+                ? ' If no other session has room that day, Keep running turns off too.'
+                : ''
+            }`
       }
       cancelLabel="Keep event"
       actionLabel="Cancel event"
