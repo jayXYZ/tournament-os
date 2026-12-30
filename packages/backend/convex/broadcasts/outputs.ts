@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 
 import { mutation, query } from "../_generated/server";
+import { outputLookValidator } from "../model/broadcastLooks";
 import * as outputs from "../model/broadcastOutputs";
 import { broadcastOutputKindValidator } from "../validators";
 
@@ -46,6 +47,13 @@ export const card = query({
   args: { code: v.string() },
   returns: outputs.cardOutputValidator,
   handler: async (ctx, { code }) => await outputs.cardOutput(ctx, code),
+});
+
+export const look = query({
+  args: { kind: broadcastOutputKindValidator, code: v.string() },
+  returns: v.union(v.null(), outputLookValidator),
+  handler: async (ctx, { code, kind }) =>
+    await outputs.lookOutput(ctx, kind, code),
 });
 
 export const reportConnected = mutation({

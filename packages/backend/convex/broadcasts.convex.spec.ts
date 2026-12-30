@@ -696,11 +696,6 @@ test("every member role runs a broadcast and nobody else can", async () => {
         ...event,
         expectedTournamentId: event.tournamentId,
       }),
-    () =>
-      client.mutation(setup.setPalette, {
-        outputId: a.outputId,
-        palette: "dark",
-      }),
     async () =>
       await client.mutation(desk.changeLife, { ...(await game()), ...life }),
   ];

@@ -1,5 +1,9 @@
-import { type Infer, v } from "convex/values";
+import { type Infer, v, type Validator } from "convex/values";
 
+import {
+  TEMPLATE_FIELDS,
+  type TemplateField,
+} from "@paper-pairings/shared/broadcast-look";
 import {
   invitationStatuses,
   membershipStatuses,
@@ -664,6 +668,92 @@ export const broadcastPaletteValidator = v.union(
   v.literal("dark"),
   v.literal("maroon"),
 );
+
+// Everything else about a theme's colors is worked out from these.
+export const broadcastThemeColorsValidator = v.object({
+  background: v.string(),
+  text: v.string(),
+  muted: v.string(),
+  accent: v.string(),
+});
+
+// Absent on an output that uses its palette.
+export const broadcastStoredLookValidator = v.union(
+  v.object({ kind: v.literal("theme"), themeId: v.id("broadcastThemes") }),
+  v.object({
+    kind: v.literal("template"),
+    templateId: v.id("broadcastTemplates"),
+  }),
+);
+
+export const broadcastTemplateKindValidator = v.union(
+  v.literal("match"),
+  v.literal("commentary"),
+  v.literal("timer"),
+  v.literal("card"),
+);
+
+const box = v.object({
+  x: v.number(),
+  y: v.number(),
+  w: v.number(),
+  h: v.number(),
+});
+
+// One layer of a template, back to front. A file is an id in the database and
+// an address in an overlay. The shared templateProblem checks the rest.
+export const broadcastLayerValidator = <
+  TFile extends Validator<string, "required", string>,
+>(
+  file: TFile,
+) =>
+  v.union(
+    v.object({ type: v.literal("image"), file, box }),
+    v.object({
+      type: v.literal("text"),
+      field: v.union(
+        ...(Object.keys(TEMPLATE_FIELDS) as TemplateField[]).map((field) =>
+          v.literal(field),
+        ),
+      ),
+      text: v.string(),
+      box,
+      font: v.union(file, v.null()),
+      size: v.number(),
+      weight: v.number(),
+      lines: v.number(),
+      color: v.string(),
+      align: v.union(
+        v.literal("left"),
+        v.literal("center"),
+        v.literal("right"),
+      ),
+      uppercase: v.boolean(),
+      spacing: v.number(),
+      shadow: v.union(
+        v.object({ color: v.string(), offset: v.number() }),
+        v.null(),
+      ),
+    }),
+    v.object({
+      type: v.literal("box"),
+      box,
+      fill: v.union(v.string(), v.null()),
+      border: v.union(
+        v.object({ color: v.string(), width: v.number() }),
+        v.null(),
+      ),
+    }),
+    v.object({
+      type: v.literal("games"),
+      side: v.union(v.literal("left"), v.literal("right")),
+      box,
+      color: v.string(),
+      won: v.union(file, v.null()),
+      lost: v.union(file, v.null()),
+    }),
+    v.object({ type: v.literal("card"), box }),
+  );
 
 export const broadcastCommentaryLayoutValidator = v.union(
   v.literal("bar"),

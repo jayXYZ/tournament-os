@@ -219,6 +219,14 @@ const limits = {
     period: HOUR,
     capacity: 20,
   },
+  // Upload addresses for overlay images and fonts (broadcasts/looks.ts). A
+  // design can take a dozen files in one sitting.
+  broadcastUpload: {
+    kind: "token bucket",
+    rate: 60,
+    period: HOUR,
+    capacity: 40,
+  },
   // Looking up a card's other printings (broadcasts/cards.ts). Only a lookup
   // that is not already saved counts.
   cardPrintings: {

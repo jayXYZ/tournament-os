@@ -6,6 +6,7 @@ import {
   broadcastCommentatorValidator,
   broadcastOutputKindValidator,
   broadcastPaletteValidator,
+  broadcastStoredLookValidator,
 } from "../validators";
 
 // The organization's broadcast setup page.
@@ -32,6 +33,7 @@ export const list = query({
           kind: broadcastOutputKindValidator,
           code: v.string(),
           palette: broadcastPaletteValidator,
+          look: v.union(broadcastStoredLookValidator, v.null()),
         }),
       ),
     }),
@@ -60,6 +62,7 @@ export const list = query({
             kind: output.content.kind,
             code: output.code,
             palette: output.palette,
+            look: output.look ?? null,
           })),
         };
       }),
@@ -129,22 +132,6 @@ export const remove = mutation({
   handler: async (ctx, { broadcastId }) => {
     const broadcast = await broadcasts.requireBroadcast(ctx, broadcastId);
     await broadcasts.deleteBroadcast(ctx, broadcast);
-    return null;
-  },
-});
-
-export const setPalette = mutation({
-  args: {
-    outputId: v.id("broadcastOutputs"),
-    palette: broadcastPaletteValidator,
-  },
-  returns: v.null(),
-  handler: async (ctx, { outputId, palette }) => {
-    await broadcasts.requireOutput(ctx, outputId);
-    await ctx.db.patch("broadcastOutputs", outputId, {
-      palette,
-      updatedAt: Date.now(),
-    });
     return null;
   },
 });
