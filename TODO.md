@@ -564,6 +564,8 @@ This does not block the pilot. See the
   - [ ] Phase 4: cards and decks.
         Built. Still to do: run them in OBS and against a deployed backend.
   - [ ] Phase 5: themes and image templates.
+        Built. Still to do: run them in OBS and against a deployed backend,
+        and use the editor on a real tablet.
   - [ ] Phase 6: a data feed for custom pages.
 
 ### Deferred integrations

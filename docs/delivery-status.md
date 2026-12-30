@@ -19,6 +19,27 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F31 themes and templates, 2026-12-30
+
+**Passed in Chromium** against a local Convex backend, in the web app and in the
+built overlay site.
+
+- A match overlay from an earlier show was rebuilt as a template from its own PNG
+  files and fonts, with no code change. Its files are not in this repository. A
+  script saved most of the layers. An automated browser also added an image and a
+  text layer in the editor, then dragged and resized the text.
+- A theme was made with an uploaded font, logo and sponsor, then used for every
+  link at once. The match, commentary, standings, deck and card overlays drew
+  with it. The clock was off at that event.
+- With uploads slowed to 2.5 seconds, the old look stayed up, a life change still
+  showed at once, and the new design appeared whole.
+- A saved template change reached an open overlay in under a tenth of a second.
+- A refresh with no internet drew exactly the same picture, uploads included.
+- With simulated touch at iPad size, a tap selected a layer without moving it, and
+  dragging and resizing did not scroll the page.
+
+This ran at `9d55a8ea`. Not run: OBS, a deployed backend or a real tablet.
+
 ## F31 cards and decks, 2026-12-30
 
 **Passed in Chromium** against a local Convex backend with Scryfall's real
