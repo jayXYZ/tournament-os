@@ -14,7 +14,7 @@ import { createConvexTest } from "./specHelpers.runtime";
 // public functions.
 
 const { cards, desk, outputs, setup } = api.broadcasts;
-const { decklists, lifecycle, rounds } = api.tournaments;
+const { decklists, lifecycle, rounds, testing } = api.tournaments;
 
 const NOW = 1_800_000_000_000;
 const DAY = 24 * 60 * 60 * 1000;
@@ -333,6 +333,32 @@ test("a card needs a known name and printing, and leaves with the event", async 
   });
   expect(await cardOnAir()).toBeNull();
   await expect(show("Island")).rejects.toThrow("moved");
+});
+
+test("deleting the event takes its card off the overlay", async () => {
+  const { broadcastId, cardOnAir, event, onDesk, organizationId, owner, t } =
+    await stream();
+  const tournamentId = await owner.mutation(testing.createTestTournament, {
+    organizationId,
+    name: "Practice",
+    startDate: Date.now(),
+    dummyPlayerCount: 4,
+  });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await owner.mutation(setup.follow, {
+    broadcastId,
+    tournamentId,
+    expectedTournamentId: event.tournamentId,
+  });
+  await owner.mutation(cards.set, {
+    outputId: (await onDesk()).cards[0].outputId,
+    tournamentId,
+    card: { name: "Island", printingId: null, face: "front" },
+  });
+  expect(await cardOnAir()).not.toBeNull();
+  await owner.mutation(lifecycle.deleteTournament, { tournamentId });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await cardOnAir()).toBeNull();
 });
 
 test("printings are looked up once a week and survive Scryfall being away", async () => {
