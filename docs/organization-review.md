@@ -93,6 +93,7 @@ Run `organizationReviews:suspend`. Every member sees the `reason`.
 - Its events leave public listings at once. Their pages, join codes and invite
   links stop working for everyone who has not entered. An organization with more
   than 64 events has the newest closed at once and the rest within seconds.
+  Until then the older ones can still take an entry or a payment.
 - Nobody can enter, buy a badge or start a checkout. A payment already under
   way is refunded when it arrives, or its card hold is released. Automatic
   waitlists stop moving. An unpaid waitlist offer still lapses, and that player
