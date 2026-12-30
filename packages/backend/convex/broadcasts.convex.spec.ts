@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import {
   currentRound,
   matchForPlayer,
@@ -17,7 +18,7 @@ import { createConvexTest } from "./specHelpers.runtime";
 // Broadcasts (CONTEXT.md "Broadcast", ADR 0005), driven through the public
 // functions: what OBS receives, and what a producer can change.
 
-const { desk, outputs, setup } = api.broadcasts;
+const { desk, outputs, setup, tracker } = api.broadcasts;
 const { lifecycle, rounds, testing, timer } = api.tournaments;
 const MINUTE = 60_000;
 const NOW = 1_800_000_000_000;
@@ -635,12 +636,28 @@ test("every member role runs a broadcast and nobody else can", async () => {
   const { matchId } = await assign();
   const life = { registrationId: ids[0], change: -1 };
   const { a } = await sources();
+  const { featureTableId } = await table();
+  const trackerId = await owner.mutation(tracker.connect, {
+    featureTableId,
+    replacing: null,
+  });
   // Changes nothing, so every allowed account can run the list in turn.
   const attempts = (client: Pick<typeof owner, "query" | "mutation">) => [
     () => client.query(setup.list, { organizationId }),
     () => client.query(setup.connections, { broadcastId }),
     () => client.query(desk.get, event),
     () => client.query(desk.matchChoices, event),
+    () => client.query(desk.trackers, { broadcastId }),
+    () => client.query(tracker.state, { trackerId }),
+    () => client.mutation(tracker.reportConnected, { trackerId }),
+    async () =>
+      await client.mutation(tracker.send, {
+        assignmentRevision: (await game()).assignmentRevision,
+        gameNumber: 1,
+        trackerId,
+        sequence: 1,
+        action: { kind: "finish", winner: null },
+      }),
     () => client.mutation(setup.rename, { broadcastId, name: "Main stream" }),
     () =>
       client.mutation(desk.setCommentators, {
@@ -671,6 +688,12 @@ test("every member role runs a broadcast and nobody else can", async () => {
         code: a.code,
       }),
     () => client.mutation(setup.remove, { broadcastId }),
+    () => client.mutation(tracker.disconnect, { trackerId }),
+    () =>
+      client.mutation(tracker.connect, {
+        featureTableId,
+        replacing: trackerId,
+      }),
     async () => await client.mutation(desk.clear, (await table()).args),
     async () =>
       await client.mutation(desk.assign, {
@@ -714,6 +737,7 @@ test("every member role runs a broadcast and nobody else can", async () => {
     });
     await member.mutation(api.users.upsertMe, {});
     for (const attempt of attempts(member)) await attempt();
+    expect(await member.query(tracker.tables, {})).toHaveLength(1);
   }
   await rawSeed(t, "no public function ends a membership yet", async (ctx) => {
     const rows = await ctx.db
@@ -740,6 +764,8 @@ test("every member role runs a broadcast and nobody else can", async () => {
   const refused = [1, 21, 22].map((number) =>
     t.withIdentity(playerIdentity(number)),
   );
+  for (const client of [...refused, t])
+    expect(await client.query(tracker.tables, {})).toEqual([]);
   for (const client of refused)
     for (const attempt of [...attempts(client), ...destructive(client)])
       await expect(attempt()).rejects.toThrow("Unauthorized");
@@ -848,11 +874,16 @@ test("check-ins are kept per output, at most once a minute", async () => {
 });
 
 test("deleting a broadcast removes everything it owned", async () => {
-  const { t, owner, event, broadcastId, assign, sources } = await stream();
+  const show = await stream();
+  const { t, owner, event, broadcastId, assign, sources, table } = show;
   await owner.mutation(rounds.startTournament, event);
   await assign();
   const { a } = await sources();
   await t.mutation(outputs.reportConnected, { kind: "match", code: a.code });
+  await owner.mutation(tracker.connect, {
+    featureTableId: (await table()).featureTableId,
+    replacing: null,
+  });
   await owner.mutation(setup.remove, { broadcastId });
   const left = await t.run(async (ctx) => {
     const counts: Record<string, number> = {};
@@ -862,9 +893,189 @@ test("deleting a broadcast removes everything it owned", async () => {
       "broadcastConnections",
       "featureTables",
       "liveGames",
+      "tableTrackers",
     ] as const)
       counts[table] = (await ctx.db.query(table).take(5)).length;
     return counts;
   });
   expect(new Set(Object.values(left))).toEqual(new Set([0]));
+});
+
+// The device at the table. `send` numbers each change as the app does.
+async function connected(options: SeedOptions = {}) {
+  const show = await stream(options);
+  const { owner, event, table } = show;
+  await owner.mutation(rounds.startTournament, event);
+  const featureTableId = (await table()).featureTableId;
+  const connect = (replacing: Id<"tableTrackers"> | null) =>
+    owner.mutation(tracker.connect, { featureTableId, replacing });
+  const trackerId = await connect(null);
+  const state = async () => (await owner.query(tracker.state, { trackerId }))!;
+  const target = async () => {
+    const { assignmentRevision, match } = await state();
+    return { trackerId, assignmentRevision, gameNumber: match!.gameNumber };
+  };
+  const life = (
+    registrationId: Id<"tournamentRegistrations">,
+    change: number,
+  ) => ({ kind: "life" as const, changes: [{ registrationId, change }] });
+  return { ...show, connect, featureTableId, life, state, target, trackerId };
+}
+
+test("a tracker's changes apply once, in order, and add to the desk's", async () => {
+  const { owner, ids, assign, game, life, onAir, state, target } =
+    await connected();
+  expect(await state()).toMatchObject({ lastSequence: 0, match: null });
+  const { right } = await assign();
+  const now = await target();
+  const other = right.registrationId;
+  await owner.mutation(tracker.send, {
+    ...now,
+    sequence: 1,
+    action: {
+      kind: "life",
+      changes: [
+        { registrationId: ids[0], change: -3 },
+        { registrationId: other, change: 2 },
+      ],
+    },
+  });
+  const again = { ...now, sequence: 1, action: life(ids[0], -3) };
+  await owner.mutation(tracker.send, again);
+  await expect(
+    owner.mutation(tracker.send, { ...again, sequence: 3 }),
+  ).rejects.toThrow("An earlier change is missing");
+  await owner.mutation(desk.changeLife, {
+    ...(await game()),
+    registrationId: ids[0],
+    change: -5,
+  });
+  await owner.mutation(tracker.send, { ...again, sequence: 2 });
+  expect(await state()).toEqual({
+    lastSequence: 2,
+    assignmentRevision: now.assignmentRevision,
+    match: {
+      bestOf: 3,
+      gameNumber: 1,
+      players: [
+        { registrationId: ids[0], name: "Player 1", life: 9, gamesWon: 0 },
+        { registrationId: other, name: right.name, life: 22, gamesWon: 0 },
+      ],
+    },
+  });
+  expect((await onAir())!.match!.players).toMatchObject([
+    { life: 9 },
+    { life: 22 },
+  ]);
+  await expect(
+    owner.mutation(tracker.send, {
+      ...again,
+      sequence: 3,
+      action: life(ids[0], 0.5),
+    }),
+  ).rejects.toThrow("whole number");
+});
+
+test("a tracker's late change is dropped without holding up the next one", async () => {
+  const { owner, ids, assign, game, life, onAir, state, table, target } =
+    await connected();
+  await assign();
+  const first = await target();
+  // The desk ends game one while the device is offline and still counting.
+  await owner.mutation(desk.finishGame, { ...(await game()), winner: ids[0] });
+  let sequence = 0;
+  const send = (args: typeof first, action: ReturnType<typeof life>) =>
+    owner.mutation(tracker.send, { ...args, action, sequence: ++sequence });
+  const finish = { kind: "finish" as const, winner: ids[0] };
+  await send(first, life(ids[0], -4));
+  await owner.mutation(tracker.send, {
+    ...first,
+    sequence: ++sequence,
+    action: finish,
+  });
+  expect(await state()).toMatchObject({
+    lastSequence: 2,
+    match: { gameNumber: 2, players: [{ life: 20, gamesWon: 1 }, {}] },
+  });
+  await send(await target(), life(ids[0], -6));
+  // The deciding game ends the match once, and its totals stay up.
+  const second = await target();
+  for (let press = 0; press < 2; press++)
+    await owner.mutation(tracker.send, {
+      ...second,
+      sequence: ++sequence,
+      action: finish,
+    });
+  expect((await onAir())!.match!.players[0]).toMatchObject({
+    life: 14,
+    gamesWon: 2,
+  });
+  // The connection carries on through the next match.
+  await assign(ids[0]);
+  await send(second, life(ids[0], -9));
+  await send(await target(), life(ids[0], -1));
+  expect(await state()).toMatchObject({
+    lastSequence: 7,
+    match: { gameNumber: 1, players: [{ life: 19, gamesWon: 0 }, {}] },
+  });
+  await owner.mutation(desk.clear, (await table()).args);
+  await send(second, life(ids[0], -1));
+  expect(await state()).toMatchObject({ lastSequence: 8, match: null });
+});
+
+test("connecting another device names the one it replaces and shuts it out", async () => {
+  const show = await connected();
+  const { owner, ids, assign, broadcastId, connect, life, target } = show;
+  const { featureTableId, onAir, trackerId } = show;
+  await assign();
+  const old = await target();
+  await expect(connect(null)).rejects.toThrow("just changed");
+  const [listed] = await owner.query(tracker.tables, {});
+  expect(listed).toEqual({
+    broadcastId,
+    name: "Main stream",
+    organization: expect.any(String),
+    event: "Regional",
+    tables: [
+      { featureTableId, label: "Table A", trackerId },
+      { featureTableId: expect.any(String), label: "Table B", trackerId: null },
+    ],
+  });
+  const next = await connect(trackerId);
+  await expect(connect(trackerId)).rejects.toThrow("just changed");
+  await owner.mutation(tracker.send, {
+    ...old,
+    sequence: 1,
+    action: life(ids[0], -4),
+  });
+  await owner.mutation(tracker.disconnect, { trackerId });
+  expect(await owner.query(tracker.state, { trackerId })).toBeNull();
+  expect((await onAir())!.match!.players[0]).toMatchObject({ life: 20 });
+
+  // Reports closer together than the desk needs are not written.
+  const seen = () => owner.query(desk.trackers, { broadcastId });
+  const [first] = await seen();
+  expect(first.featureTableId).toBe(featureTableId);
+  const report = async (after: number) => {
+    vi.setSystemTime(first.seenAt + after);
+    await owner.mutation(tracker.reportConnected, { trackerId: next });
+    return (await seen())[0].seenAt - first.seenAt;
+  };
+  expect(await report(20_000)).toBe(0);
+  expect(await report(MINUTE)).toBeGreaterThanOrEqual(MINUTE);
+  await owner.mutation(tracker.disconnect, { trackerId: next });
+  expect(await seen()).toEqual([]);
+});
+
+test("a rewound match empties the tracker and the device stays connected", async () => {
+  const { t, owner, event, assign, state } = await connected();
+  await assign();
+  expect((await state()).match).not.toBeNull();
+  await playOutCurrentRound(t, event.tournamentId);
+  await owner.mutation(rounds.generateNextRound, event);
+  await assign();
+  await owner.mutation(rounds.rewindLatestRound, event);
+  expect((await state()).match).toBeNull();
+  await assign();
+  expect((await state()).match).not.toBeNull();
 });

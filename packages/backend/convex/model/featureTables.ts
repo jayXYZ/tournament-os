@@ -1,7 +1,11 @@
 import {
-  maxGameWinsGiven,
-  requiredGameWins,
-} from "@paper-pairings/shared/match-structure";
+  clampLife,
+  endGame,
+  isDecided,
+  MAX_LIFE_CHANGE,
+  STARTING_LIFE,
+} from "@paper-pairings/shared/live-game";
+import { maxGameWinsGiven } from "@paper-pairings/shared/match-structure";
 import { type Infer, v } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
@@ -33,9 +37,6 @@ import {
 // The match on a feature table and its Live Game. Nothing here writes an
 // official result, and an official result always wins on screen.
 
-export const STARTING_LIFE = 20;
-const MIN_LIFE = -99;
-const MAX_LIFE = 999;
 const MAX_DISPLAY_LENGTH = 80;
 
 const STALE = "The match on this table changed. Check it and try again.";
@@ -43,7 +44,7 @@ const STALE = "The match on this table changed. Check it and try again.";
 // The table's match while it is still the one that was assigned. A rewind
 // deletes matches and a manual edit can reseat one, and then nobody should be
 // named on stream until a producer looks at it.
-async function assignedMatch(
+export async function assignedMatch(
   ctx: QueryCtx,
   broadcast: Doc<"broadcasts">,
   table: Doc<"featureTables">,
@@ -342,11 +343,11 @@ export async function changeLife(
     change: number;
   },
 ) {
-  if (!Number.isInteger(args.change) || Math.abs(args.change) > MAX_LIFE)
+  if (!Number.isInteger(args.change) || Math.abs(args.change) > MAX_LIFE_CHANGE)
     throw userError("Life changes by a whole number");
   const { game } = await requireGame(ctx, args);
   await writeLine(ctx, game, args.registrationId, ({ life }) => ({
-    life: Math.min(MAX_LIFE, Math.max(MIN_LIFE, life + args.change)),
+    life: clampLife(life + args.change),
   }));
 }
 
@@ -373,31 +374,21 @@ export async function setGamesWon(
   }));
 }
 
-// Ends the numbered game, so a double press records one win. The last game's
-// life totals stay up, since viewers are still looking at how it ended.
+// Ends the numbered game, so a double press records one win.
 export async function finishGame(
   ctx: MutationCtx,
   args: GameArgs & { winner: Id<"tournamentRegistrations"> | null },
 ) {
   const { bestOf, game } = await requireGame(ctx, args);
-  const winsNeeded = requiredGameWins(bestOf);
   if (
     args.winner &&
     !game.players.some((line) => line.registrationId === args.winner)
   )
     throw userError(STALE);
-  if (game.players.some((line) => line.gamesWon >= winsNeeded))
+  if (isDecided(bestOf, game.players))
     throw userError("This match already has a winner");
-  const players = game.players.map((line) => ({
-    ...line,
-    gamesWon: line.gamesWon + (line.registrationId === args.winner ? 1 : 0),
-  }));
-  const decided = players.some((line) => line.gamesWon >= winsNeeded);
   await ctx.db.patch("liveGames", game._id, {
-    players: decided
-      ? players
-      : players.map((line) => ({ ...line, life: STARTING_LIFE })),
-    gameNumber: decided ? game.gameNumber : game.gameNumber + 1,
+    ...endGame(game, bestOf, args.winner),
     updatedAt: Date.now(),
   });
 }

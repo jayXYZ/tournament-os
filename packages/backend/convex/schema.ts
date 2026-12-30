@@ -1803,6 +1803,16 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_featureTableId", ["featureTableId"]),
 
+  // The one device counting life at a feature table. It outlives matches, so
+  // nobody has to touch the device between rounds. Connecting another device
+  // replaces the document, which is what shuts the first one out.
+  tableTrackers: defineTable({
+    featureTableId: v.id("featureTables"),
+    // The last change handled, whether it applied or came too late.
+    lastSequence: v.number(),
+    seenAt: v.number(),
+  }).index("by_featureTableId", ["featureTableId"]),
+
   // One index entry per registration with formal history. A Claim moves
   // just this pointer, regardless of the number of private revisions.
   conductSubjects: defineTable({
