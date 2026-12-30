@@ -219,8 +219,8 @@ export function layerFiles<TFile>(layers: readonly Layer<TFile>[]) {
   return { images, fonts };
 }
 
-// The same layers with an address for each file. An image without one is left
-// out, and text without one uses the built-in font.
+// The layers to draw, with an address for each file. An image without one is
+// left out, and text without one uses the built-in font.
 export function withAddresses<TFile>(
   layers: readonly Layer<TFile>[],
   addressOf: (file: TFile) => string | undefined,
@@ -234,7 +234,14 @@ export function withAddresses<TFile>(
         return file === null ? [] : [{ ...layer, file }];
       }
       case "text":
-        return [{ ...layer, font: address(layer.font) }];
+        return [
+          {
+            ...layer,
+            font: address(layer.font),
+            // Typed before the layer followed the event, and never drawn.
+            text: layer.field === "text" ? layer.text : "",
+          },
+        ];
       case "games":
         return [
           { ...layer, won: address(layer.won), lost: address(layer.lost) },

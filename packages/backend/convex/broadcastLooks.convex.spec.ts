@@ -96,6 +96,7 @@ test("a theme restyles every overlay and OBS gets addresses, not ids", async () 
     logoId,
     fontId,
     sponsorIds: [logoId],
+    backgroundId: await add("image", "Leaves.png"),
   });
   expect(await look("Standings")).toEqual({ kind: "palette" });
   await owner.mutation(looks.setEveryLook, {
@@ -104,15 +105,22 @@ test("a theme restyles every overlay and OBS gets addresses, not ids", async () 
   });
   const { files } = await owner.query(looks.list, org);
   const url = (name: string) => files.find((file) => file.name === name)!.url;
-  for (const label of ["Standings", "Table A match", "Card"])
-    expect(await look(label)).toEqual({
-      kind: "theme",
-      colors: COLORS,
-      font: url("Title.woff2"),
-      logo: url("Logo.png"),
-      sponsors: [url("Logo.png")],
-      background: null,
-    });
+  // Each link gets only the images its layout has a place for.
+  const logo = url("Logo.png");
+  const drawn = {
+    kind: "theme",
+    colors: COLORS,
+    font: url("Title.woff2"),
+    logo,
+    sponsors: [logo],
+    background: url("Leaves.png"),
+  };
+  expect(await look("Standings")).toEqual(drawn);
+  expect(await look("Table A match")).toEqual({ ...drawn, background: null });
+  const plain = { ...drawn, sponsors: [], background: null };
+  expect(await look("Commentary bar")).toEqual(plain);
+  for (const label of ["Commentary nameplates", "Card"])
+    expect(await look(label)).toEqual({ ...plain, logo: null });
   // One link can go back to a built-in look.
   await owner.mutation(looks.setLook, {
     outputId: source("Card").outputId,
@@ -142,7 +150,8 @@ test("a template draws only its own kind, and a save reaches open overlays", asy
     });
   await use("Table A match");
   await expect(use("Card")).rejects.toThrow("another kind");
-  expect(await look("Table A match")).toEqual({ kind: "template", layers: [] });
+  // Until it has something to draw, the built-in layout stays up.
+  expect(await look("Table A match")).toEqual({ kind: "palette" });
   const save = (saved: typeof layers, revision: number) =>
     owner.mutation(looks.saveTemplate, {
       templateId,
@@ -152,7 +161,7 @@ test("a template draws only its own kind, and a save reaches open overlays", asy
     });
   const layers: Layer<Id<"broadcastFiles">>[] = [
     { type: "image", file, box: { x: 0, y: 0, w: 1920, h: 1080 } },
-    { ...NAME, font },
+    { ...NAME, font, text: "Typed before it followed a player" },
     {
       type: "games",
       side: "left",
@@ -269,6 +278,39 @@ test("only an image or font of a sensible size is kept, once", async () => {
   await expect(
     owner.mutation(looks.addFile, { ...file, storageId }),
   ).rejects.toThrow("already added");
+});
+
+test("a profile image and a broadcast file never share an upload", async () => {
+  const { org, owner, store, t } = await studio();
+  const file = { kind: "image" as const, name: "Logo.png" };
+  const rival = t.withIdentity(playerIdentity(30));
+  await rival.mutation(api.users.upsertMe, {});
+  const { organizationId } = await rival.mutation(
+    api.organizations.createOrganizerOrganization,
+    { name: "Rival" },
+  );
+  const profile = await store("image/png");
+  const setProfile = (profileImageStorageId: Id<"_storage">) =>
+    owner.mutation(api.organizations.updateProfileImage, {
+      ...org,
+      profileImageStorageId,
+    });
+  await setProfile(profile);
+  // Deleting the file would delete the image from the organization's page.
+  for (const attempt of [
+    owner.mutation(looks.addFile, { ...org, ...file, storageId: profile }),
+    rival.mutation(looks.addFile, {
+      organizationId,
+      ...file,
+      storageId: profile,
+    }),
+  ])
+    await expect(attempt).rejects.toThrow("already added");
+  const storageId = await store("image/png");
+  await owner.mutation(looks.addFile, { ...org, ...file, storageId });
+  await expect(setProfile(storageId)).rejects.toThrow("already added");
+  const [{ organization }] = await owner.query(api.organizations.listMine, {});
+  expect(organization).not.toHaveProperty("profileImageStorageId");
 });
 
 test("nothing on air can be deleted from under it", async () => {

@@ -60,7 +60,7 @@ export async function lookOutput(
   code: string,
 ): Promise<Infer<typeof outputLookValidator> | null> {
   const open = await openOutput(ctx, code, kind);
-  return open && (await outputLook(ctx, open.output.look));
+  return open && (await outputLook(ctx, open.output));
 }
 
 const clockValidator = v.union(

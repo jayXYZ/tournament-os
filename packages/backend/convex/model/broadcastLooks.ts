@@ -23,6 +23,7 @@ import {
   requireBroadcastPermission,
 } from "./broadcasts";
 import { userError } from "./errors";
+import { requireUnusedUpload } from "./uploads";
 
 // How an organization's overlays look (docs/broadcast.md "Your own design"):
 // uploaded files, themes for the built-in layouts, and templates that replace
@@ -101,12 +102,7 @@ export async function addFile(
 ) {
   const metadata = await ctx.db.system.get("_storage", storageId);
   if (!metadata) throw new Error("Uploaded file was not found");
-  // Deleting a file deletes its upload, so two never share one.
-  const taken = await ctx.db
-    .query("broadcastFiles")
-    .withIndex("by_storageId", (q) => q.eq("storageId", storageId))
-    .first();
-  if (taken) throw new Error("This upload was already added");
+  await requireUnusedUpload(ctx, storageId);
   const problem = fileProblem(kind, {
     size: metadata.size,
     type: metadata.contentType,
@@ -347,10 +343,32 @@ export const outputLookValidator = v.union(
   }),
 );
 
+// The theme images a built-in layout has a place for. An overlay waits for all
+// it is sent, so it gets no others.
+function themeImages(content: Doc<"broadcastOutputs">["content"]) {
+  switch (content.kind) {
+    case "match":
+      return { logo: true, sponsors: true, background: false };
+    case "commentary":
+      return {
+        logo: content.layout === "bar",
+        sponsors: false,
+        background: false,
+      };
+    case "standings":
+    case "bracket":
+    case "deck":
+      return { logo: true, sponsors: true, background: true };
+    case "timer":
+    case "card":
+      return { logo: false, sponsors: false, background: false };
+  }
+}
+
 // A look with the address of each file in place of its id.
 export async function outputLook(
   ctx: QueryCtx,
-  look: Doc<"broadcastOutputs">["look"],
+  { content, look }: Pick<Doc<"broadcastOutputs">, "content" | "look">,
 ): Promise<Infer<typeof outputLookValidator>> {
   const addresses = async (ids: (FileId | null)[]) => {
     const urls = new Map<FileId, string>();
@@ -364,15 +382,22 @@ export async function outputLook(
   if (look?.kind === "theme") {
     const theme = await ctx.db.get("broadcastThemes", look.themeId);
     if (theme) {
-      const urls = await addresses(themeFiles(theme));
+      const draws = themeImages(content);
+      const { colors, fontId } = theme;
+      const logoId = draws.logo ? theme.logoId : null;
+      const sponsorIds = draws.sponsors ? theme.sponsorIds : [];
+      const backgroundId = draws.background ? theme.backgroundId : null;
+      const urls = await addresses(
+        themeFiles({ backgroundId, fontId, logoId, sponsorIds }),
+      );
       const address = (id: FileId | null) => (id && urls.get(id)) ?? null;
       return {
         kind: "theme",
-        colors: theme.colors,
-        font: address(theme.fontId),
-        logo: address(theme.logoId),
-        sponsors: theme.sponsorIds.map(address).filter((url) => url !== null),
-        background: address(theme.backgroundId),
+        colors,
+        font: address(fontId),
+        logo: address(logoId),
+        sponsors: sponsorIds.map(address).filter((url) => url !== null),
+        background: address(backgroundId),
       };
     }
   }
@@ -381,10 +406,9 @@ export async function outputLook(
     if (template) {
       const { fonts, images } = layerFiles(template.layers);
       const urls = await addresses([...fonts, ...images]);
-      return {
-        kind: "template",
-        layers: withAddresses(template.layers, (id) => urls.get(id)),
-      };
+      const layers = withAddresses(template.layers, (id) => urls.get(id));
+      // One nobody has filled in yet must not blank the overlay.
+      if (layers.length > 0) return { kind: "template", layers };
     }
   }
   return { kind: "palette" };

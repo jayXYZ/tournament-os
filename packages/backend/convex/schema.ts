@@ -350,7 +350,9 @@ export default defineSchema({
     // resurrect invitations or their pending email.
     invitationEpoch: v.optional(v.number()),
     updatedAt: v.number(),
-  }).index("by_slug", ["slug"]),
+  })
+    .index("by_slug", ["slug"])
+    .index("by_profileImageStorageId", ["profileImageStorageId"]),
 
   // One row per closed event with unfinished payments. Keep this separate
   // from public event documents and independent of organization history size.

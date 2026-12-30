@@ -132,11 +132,14 @@ images.
 images. **Card picture** is always in front, because Scryfall does not allow
 anything over a card. A template draws nothing when the built-in layout would:
 commentary without commentators, a clock that is off or no card. **Camera
-positions** describes the built-in match layout only.
+positions** describes the built-in match layout only. A link whose template has
+nothing in it yet keeps the built-in layout.
 
 A save changes every overlay that uses the design at once. During a show, edit a
 copy, then switch the link to it. An overlay keeps its old look until the new
-files have loaded, for at most ten seconds, and scores keep moving meanwhile. If
+files have loaded, for at most ten seconds, and scores keep moving meanwhile. A
+source refreshed without internet comes back in the last look that loaded
+completely. If
 someone else saved first, yours is refused so nothing is lost without you
 knowing. A design or file in use cannot be deleted.
 

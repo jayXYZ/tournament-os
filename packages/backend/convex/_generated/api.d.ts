@@ -109,6 +109,7 @@ import type * as model_testing from "../model/testing.js";
 import type * as model_ticketTypes from "../model/ticketTypes.js";
 import type * as model_timer from "../model/timer.js";
 import type * as model_tournaments from "../model/tournaments.js";
+import type * as model_uploads from "../model/uploads.js";
 import type * as model_users from "../model/users.js";
 import type * as model_venues from "../model/venues.js";
 import type * as model_views from "../model/views.js";
@@ -262,6 +263,7 @@ declare const fullApi: ApiFromModules<{
   "model/ticketTypes": typeof model_ticketTypes;
   "model/timer": typeof model_timer;
   "model/tournaments": typeof model_tournaments;
+  "model/uploads": typeof model_uploads;
   "model/users": typeof model_users;
   "model/venues": typeof model_venues;
   "model/views": typeof model_views;

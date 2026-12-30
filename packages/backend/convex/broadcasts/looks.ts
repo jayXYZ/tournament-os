@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import type { Doc } from "../_generated/dataModel";
 import { mutation, type QueryCtx, query } from "../_generated/server";
+import { requireCurrentUser } from "../model/access";
 import * as looks from "../model/broadcastLooks";
 import {
   broadcastOutputs,
@@ -112,6 +113,7 @@ export const template = query({
     }),
   ),
   handler: async (ctx, { templateId }) => {
+    await requireCurrentUser(ctx);
     const id = ctx.db.normalizeId("broadcastTemplates", templateId);
     const row = id && (await ctx.db.get("broadcastTemplates", id));
     if (!row) return null;
