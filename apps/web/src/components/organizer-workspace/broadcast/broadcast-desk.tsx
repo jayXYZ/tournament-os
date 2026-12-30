@@ -233,7 +233,8 @@ function Commentators({
   broadcastId: Desk['broadcastId']
   saved: Desk['commentators']
 }) {
-  const update = useMutation(api.broadcasts.setup.update)
+  const { tournamentId } = useManagedTournament()
+  const save = useMutation(api.broadcasts.desk.setCommentators)
   const [text, setText] = useState(saved.join(', '))
   const { busy, run } = useBusyAction()
   const id = `commentators-${broadcastId}`
@@ -245,7 +246,7 @@ function Commentators({
         .split(',')
         .map((name) => name.trim())
         .filter(Boolean)
-      await update({ broadcastId, commentators: names })
+      await save({ broadcastId, tournamentId, commentators: names })
       setText(names.join(', '))
       toast.success('Commentators saved')
     }, 'Could not save the commentators.')

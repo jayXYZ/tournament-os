@@ -90,16 +90,12 @@ export const create = mutation({
   },
 });
 
-export const update = mutation({
-  args: {
-    broadcastId: v.id("broadcasts"),
-    name: v.optional(v.string()),
-    commentators: v.optional(v.array(v.string())),
-  },
+export const rename = mutation({
+  args: { broadcastId: v.id("broadcasts"), name: v.string() },
   returns: v.null(),
-  handler: async (ctx, { broadcastId, ...changes }) => {
+  handler: async (ctx, { broadcastId, name }) => {
     const broadcast = await broadcasts.requireBroadcast(ctx, broadcastId);
-    await broadcasts.updateBroadcast(ctx, broadcast, changes);
+    await broadcasts.renameBroadcast(ctx, broadcast, name);
     return null;
   },
 });
@@ -150,11 +146,12 @@ export const setPalette = mutation({
 });
 
 export const replaceCode = mutation({
-  args: { outputId: v.id("broadcastOutputs") },
+  // The code being replaced.
+  args: { outputId: v.id("broadcastOutputs"), code: v.string() },
   returns: v.null(),
-  handler: async (ctx, { outputId }) => {
+  handler: async (ctx, { code, outputId }) => {
     const output = await broadcasts.requireOutput(ctx, outputId);
-    await broadcasts.replaceOutputCode(ctx, output);
+    await broadcasts.replaceOutputCode(ctx, output, code);
     return null;
   },
 });

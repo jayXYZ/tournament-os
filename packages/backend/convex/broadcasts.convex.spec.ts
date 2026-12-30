@@ -109,7 +109,8 @@ test("an overlay receives one exact object and nothing that identifies a record"
     commentators: [],
     match: null,
   });
-  await owner.mutation(setup.update, {
+  await owner.mutation(desk.setCommentators, {
+    ...event,
     broadcastId,
     commentators: [" Ada ", "", "Grace"],
   });
@@ -205,6 +206,20 @@ test("the desk marks a record staff have not released, including a late entrant'
     for (const { name, registrationId } of players)
       if (name?.startsWith("Late")) late.push(registrationId);
   await assign(late[0]);
+  expect((await table()).match).toMatchObject({ recordsHeld: true });
+  // Text typed over every record leaves nothing unreleased on air.
+  const { args, match } = await table();
+  const type = async (record: string | null) => {
+    for (const { registrationId } of match!.players)
+      await owner.mutation(desk.setPlayerDisplay, {
+        ...args,
+        registrationId,
+        changes: { record },
+      });
+  };
+  await type("");
+  expect((await table()).match).toMatchObject({ recordsHeld: false });
+  await type(null);
   expect((await table()).match).toMatchObject({ recordsHeld: true });
   await release();
   expect((await table()).match).toMatchObject({ recordsHeld: false });
@@ -574,6 +589,13 @@ test("moving to another event, a reset and a deletion all clear the tables", asy
       expectedTournamentId: following,
     }),
   ).rejects.toThrow("just moved to another event");
+  await expect(
+    owner.mutation(desk.setCommentators, {
+      broadcastId,
+      tournamentId: following,
+      commentators: ["Ada"],
+    }),
+  ).rejects.toThrow("just moved to another event");
   await owner.mutation(setup.follow, {
     broadcastId,
     tournamentId,
@@ -619,7 +641,13 @@ test("every member role runs a broadcast and nobody else can", async () => {
     () => client.query(setup.connections, { broadcastId }),
     () => client.query(desk.get, event),
     () => client.query(desk.matchChoices, event),
-    () => client.mutation(setup.update, { broadcastId, name: "Main stream" }),
+    () => client.mutation(setup.rename, { broadcastId, name: "Main stream" }),
+    () =>
+      client.mutation(desk.setCommentators, {
+        ...event,
+        broadcastId,
+        commentators: [],
+      }),
     () =>
       client.mutation(setup.follow, {
         broadcastId,
@@ -637,7 +665,11 @@ test("every member role runs a broadcast and nobody else can", async () => {
   // These would take the match or the link away from the next account.
   const destructive = (client: Pick<typeof owner, "query" | "mutation">) => [
     () => client.mutation(setup.create, { organizationId, name: "Mine" }),
-    () => client.mutation(setup.replaceCode, { outputId: a.outputId }),
+    () =>
+      client.mutation(setup.replaceCode, {
+        outputId: a.outputId,
+        code: a.code,
+      }),
     () => client.mutation(setup.remove, { broadcastId }),
     async () => await client.mutation(desk.clear, (await table()).args),
     async () =>
@@ -769,9 +801,14 @@ test("a replaced code, another kind and an archived organization show nothing", 
   expect(await t.query(outputs.match, { code: "" })).toBeNull();
 
   await t.mutation(outputs.reportConnected, { kind: "match", code: a.code });
-  await owner.mutation(setup.replaceCode, { outputId: a.outputId });
+  const replace = () =>
+    owner.mutation(setup.replaceCode, { outputId: a.outputId, code: a.code });
+  await replace();
   expect(await onAir()).toBeNull();
   const { a: replaced } = await sources();
+  // Someone else confirming the same dialog leaves the new link alone.
+  await expect(replace()).rejects.toThrow("already replaced");
+  expect((await sources()).a.code).toBe(replaced.code);
   expect(await t.query(outputs.match, { code: replaced.code })).not.toBeNull();
   await rawSeed(
     t,
@@ -803,7 +840,10 @@ test("check-ins are kept per output, at most once a minute", async () => {
   await report();
   const [second] = await seen();
   expect(second.seenAt).toBeGreaterThanOrEqual(NOW + MINUTE);
-  await owner.mutation(setup.replaceCode, { outputId: a.outputId });
+  await owner.mutation(setup.replaceCode, {
+    outputId: a.outputId,
+    code: a.code,
+  });
   expect(await seen()).toEqual([]);
 });
 

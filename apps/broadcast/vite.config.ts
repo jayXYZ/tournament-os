@@ -44,6 +44,8 @@ function serviceWorker(): Plugin {
 }
 
 export default defineConfig({
+  // The size check must not pick up a developer's own settings.
+  ...(process.env.PP_BUNDLE_CHECK === "1" && { envDir: false }),
   server: { port: 3001 },
   // OBS 33 embeds Chromium 150, well above Vite's default target.
   build: { modulePreload: { polyfill: false } },

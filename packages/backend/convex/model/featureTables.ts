@@ -97,8 +97,9 @@ export async function featureMatch(
       ? null
       : await ctx.db.get("tournamentRegistrations", registrationId);
     const standing = await latestStandingsRowFor(ctx, registrationId);
-    // Late entrants and corrections change a round that is already released.
-    if (standing)
+    // Text typed over a record shows nothing new. Late entrants and
+    // corrections change a round that is already released.
+    if (standing && display.record === undefined)
       recordUnreleased ||=
         !standing.released ||
         recordText(standing.released) !== recordText(standing);

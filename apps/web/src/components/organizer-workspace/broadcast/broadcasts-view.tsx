@@ -137,7 +137,7 @@ export function CreateBroadcast({
 
 function BroadcastSection({ broadcast }: { broadcast: Broadcast }) {
   const { broadcastId, name, outputs, tournament } = broadcast
-  const update = useMutation(api.broadcasts.setup.update)
+  const saveName = useMutation(api.broadcasts.setup.rename)
   const follow = useMutation(api.broadcasts.setup.follow)
   const remove = useMutation(api.broadcasts.setup.remove)
   const connections = useConnections(broadcastId)
@@ -147,7 +147,7 @@ function BroadcastSection({ broadcast }: { broadcast: Broadcast }) {
   function rename(event: FormEvent) {
     event.preventDefault()
     void run(async () => {
-      await update({ broadcastId, name: draftName ?? name })
+      await saveName({ broadcastId, name: draftName ?? name })
       setDraftName(null)
     }, 'Could not rename the broadcast.')
   }
@@ -319,6 +319,8 @@ function OutputRow({
           </SelectContent>
         </Select>
         <ConfirmActionDialog
+          // Closes if someone else replaces the link.
+          key={code}
           trigger={
             <Button type="button" variant="ghost">
               Replace link
@@ -329,7 +331,7 @@ function OutputRow({
           actionLabel="Replace link"
           destructive
           onConfirm={async () => {
-            await replaceCode({ outputId })
+            await replaceCode({ outputId, code })
             toast.success('Link replaced. Paste the new one into OBS.')
           }}
           failureMessage="Could not replace the link."

@@ -1,7 +1,12 @@
 import { v } from "convex/values";
 
 import { mutation, query } from "../_generated/server";
-import { clearTable, requireBroadcastPermission } from "../model/broadcasts";
+import {
+  clearTable,
+  requireBroadcast,
+  requireBroadcastPermission,
+  setCommentators as saveCommentators,
+} from "../model/broadcasts";
 import * as tables from "../model/featureTables";
 import { requireTournament } from "../model/tournaments";
 import { playerDisplayChangesValidator } from "../validators";
@@ -25,6 +30,20 @@ export const matchChoices = query({
     const tournament = await requireTournament(ctx, tournamentId);
     await requireBroadcastPermission(ctx, tournament.organizationId);
     return await tables.matchChoices(ctx, tournamentId);
+  },
+});
+
+export const setCommentators = mutation({
+  args: {
+    broadcastId: v.id("broadcasts"),
+    tournamentId: v.id("tournaments"),
+    commentators: v.array(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { broadcastId, commentators, tournamentId }) => {
+    const broadcast = await requireBroadcast(ctx, broadcastId);
+    await saveCommentators(ctx, broadcast, tournamentId, commentators);
+    return null;
   },
 });
 

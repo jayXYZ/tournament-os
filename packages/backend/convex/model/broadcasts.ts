@@ -13,6 +13,8 @@ import { requireOrganizerAccess } from "./tournaments";
 // model/broadcastOutputs.ts what OBS receives.
 
 export const MAX_BROADCASTS_PER_ORGANIZATION = 10;
+const MOVED =
+  "This broadcast was just moved to another event. Check it and try again.";
 export const MAX_COMMENTATORS = 4;
 const FEATURE_TABLE_LABELS = ["Table A", "Table B"];
 // Room for later kinds. Creation is the only writer today.
@@ -157,22 +159,34 @@ export async function createBroadcast(
   return broadcastId;
 }
 
-export async function updateBroadcast(
+export async function renameBroadcast(
   ctx: MutationCtx,
   broadcast: Doc<"broadcasts">,
-  changes: { name?: string; commentators?: string[] },
+  name: string,
 ) {
-  const commentators = changes.commentators
-    ?.map((name) => name.trim())
+  await ctx.db.patch("broadcasts", broadcast._id, {
+    name: cleanLabel(name, "Name"),
+    updatedAt: Date.now(),
+  });
+}
+
+// Names the event the producer was on, so a late save never lands on the
+// broadcast's next event.
+export async function setCommentators(
+  ctx: MutationCtx,
+  broadcast: Doc<"broadcasts">,
+  tournamentId: Id<"tournaments">,
+  names: string[],
+) {
+  if (broadcast.tournamentId !== tournamentId) throw userError(MOVED);
+  const commentators = names
+    .map((name) => name.trim())
     .filter(Boolean)
     .map((name) => cleanLabel(name, "Commentator"));
-  if (commentators && commentators.length > MAX_COMMENTATORS)
+  if (commentators.length > MAX_COMMENTATORS)
     throw userError(`Add up to ${MAX_COMMENTATORS} commentators`);
   await ctx.db.patch("broadcasts", broadcast._id, {
-    ...(changes.name !== undefined && {
-      name: cleanLabel(changes.name, "Name"),
-    }),
-    ...(commentators && { commentators }),
+    commentators,
     updatedAt: Date.now(),
   });
 }
@@ -180,7 +194,11 @@ export async function updateBroadcast(
 export async function replaceOutputCode(
   ctx: MutationCtx,
   output: Doc<"broadcastOutputs">,
+  code: string,
 ) {
+  // A second press would kill the link someone just pasted into OBS.
+  if (output.code !== code)
+    throw userError("This link was already replaced. Copy the new one.");
   await ctx.db.patch("broadcastOutputs", output._id, {
     code: await mintOutputCode(ctx),
     updatedAt: Date.now(),
@@ -241,10 +259,7 @@ export async function followTournament(
 ) {
   const current = broadcast.tournamentId ?? null;
   if (current === tournamentId) return;
-  if (current !== expectedTournamentId)
-    throw userError(
-      "This broadcast was just moved to another event. Check it and try again.",
-    );
+  if (current !== expectedTournamentId) throw userError(MOVED);
   if (tournamentId) {
     const { tournament } = await requireOrganizerAccess(ctx, tournamentId);
     if (tournament.organizationId !== broadcast.organizationId)
