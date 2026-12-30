@@ -35,7 +35,8 @@ export function SessionsCard({
   // A series is on demand or scheduled, so one kind waiting rules out the other.
   const waits = (onDemand: boolean) =>
     !!series?.upcoming.some((session) => !!session.onDemand === onDemand)
-  // It ends with the day of the open session, which the next one copies.
+  // It ends with the day of the newest on-demand session, over or not, which
+  // the next one copies.
   const day = series?.repeatDay
   // A scheduled session can still turn it off after that day, to add times.
   const canRun =
