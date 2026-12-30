@@ -23,7 +23,8 @@ const STILL = 4
 const HANDLE = 32
 
 // Invisible handles over the real overlay. Pointer events cover a mouse, a
-// finger and a pencil alike.
+// finger and a pencil alike. The layer list is the way in for a keyboard or a
+// screen reader.
 export function LayerBoxes({
   kind,
   layers,
@@ -54,10 +55,18 @@ export function LayerBoxes({
     { box, id }: DraftLayer,
     place: (box: Box, dx: number, dy: number) => Box,
   ) => {
-    const stop = ({ pointerId }: PointerEvent<HTMLElement>) => {
-      if (drag.current?.pointer === pointerId) drag.current = null
+    const stop = ({ currentTarget, pointerId }: PointerEvent<HTMLElement>) => {
+      const { element, pointer } = drag.current ?? {}
+      if (element === currentTarget && pointer === pointerId)
+        drag.current = null
     }
     return {
+      // Pressing any of them takes the focus, so the arrow keys work after it.
+      tabIndex: -1,
+      onKeyDown: (event: KeyboardEvent) => {
+        const next = arrowMove(event, box, kind)
+        if (next) onChange(id, { box: next })
+      },
       onPointerDown: (event: PointerEvent<HTMLElement>) => {
         if (event.button !== 0) return
         event.stopPropagation()
@@ -88,6 +97,7 @@ export function LayerBoxes({
       },
       onPointerUp: stop,
       onPointerCancel: stop,
+      onLostPointerCapture: stop,
     }
   }
 
@@ -106,8 +116,6 @@ export function LayerBoxes({
         return (
           <div
             key={id}
-            // The layer list is the way in for a keyboard or a screen reader.
-            tabIndex={-1}
             data-layer={id}
             className="absolute touch-none outline-none"
             style={{
@@ -123,10 +131,6 @@ export function LayerBoxes({
                   : undefined,
             }}
             {...handlers(layer, (from, dx, dy) => moved(from, kind, dx, dy))}
-            onKeyDown={(event) => {
-              const next = arrowMove(event, box, kind)
-              if (next) onChange(id, { box: next })
-            }}
           >
             <div
               className="absolute"
@@ -147,7 +151,7 @@ export function LayerBoxes({
             <div
               key={`${corner.left}${corner.top}`}
               data-corner={`${corner.top ? 'top' : 'bottom'}-${corner.left ? 'left' : 'right'}`}
-              className="absolute flex touch-none"
+              className="absolute flex touch-none outline-none"
               style={{
                 ...style,
                 cursor:

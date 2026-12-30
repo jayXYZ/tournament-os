@@ -286,10 +286,14 @@ test('a theme is not saved before its upload has joined it', async () => {
     document.querySelectorAll<HTMLInputElement>('input[type=file]')
   const finish = await chooseFile(logo)
   expect(find('Save theme')).toBeUndefined()
+  // Nor can another logo be chosen, which the upload would then replace.
+  const choice = document.querySelector<HTMLButtonElement>('#theme-logoId')!
+  expect(choice.disabled).toBe(true)
   expect(
     document.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled,
   ).toBe(true)
   await finish()
+  expect(choice.disabled).toBe(false)
   await act(async () => {
     document
       .querySelector('form')!

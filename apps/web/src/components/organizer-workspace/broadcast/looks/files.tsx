@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation } from 'convex/react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
@@ -142,9 +142,12 @@ export function FileSelect({
   onChange: (fileId: FileId | null) => void
   value: FileId | null
 }) {
+  const [uploading, setUploading] = useState(false)
   return (
     <div className="flex gap-2">
       <Select
+        // Or the upload would replace what was chosen after it started.
+        disabled={uploading}
         value={value ?? NONE}
         onValueChange={(next) => {
           // Radix reports "" while a file that was just uploaded joins the
@@ -171,7 +174,10 @@ export function FileSelect({
       <UploadButton
         label="Upload"
         kind={kind}
-        onBusy={onBusy}
+        onBusy={(busy) => {
+          setUploading(busy)
+          onBusy?.(busy)
+        }}
         onUploaded={onChange}
         organizationId={organizationId}
       />

@@ -110,7 +110,8 @@ export function ThemeDialog({
     </Field>
   )
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    // Saving closes the dialog, so it must still be this one by then.
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-5xl">
         <form onSubmit={submit} className="flex min-w-0 flex-col gap-4">
           <DialogHeader>
@@ -162,7 +163,12 @@ export function ThemeDialog({
             <Preview draft={draft} library={library} />
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={onClose}
+            >
               Cancel
             </Button>
             <Button type="submit" disabled={busy || uploads > 0}>
