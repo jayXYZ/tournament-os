@@ -689,6 +689,12 @@ test("rewinding round one keeps the seats and pairs the same matches again", asy
 test("rewinding to a round before a player's first draft never leaves them out unnoticed", async () => {
   const { t, owner, args, ids, board, advance, draftAndPair, pairs, undo } =
     await draftEvent(8, [swiss(2), swiss(1, 2)]);
+  await t.withIdentity(playerIdentity(1)).mutation(api.users.savePlayerNames, {
+    username: "Nightfall",
+    firstName: "Jane",
+    lastName: "Doe",
+    listedAs: "username",
+  });
   await advance();
   await organizerDrop(owner, ids[0]);
   await undo();
@@ -708,9 +714,7 @@ test("rewinding to a round before a player's first draft never leaves them out u
   expect((await board()).nextStep).toMatchObject({
     kind: "generateNextRound",
     ready: false,
-    reason: expect.stringMatching(
-      /^\S.* has no draft seat\. Drop them to continue\.$/,
-    ),
+    reason: "Jane Doe (Nightfall) has no draft seat. Drop them to continue.",
   });
   await organizerDrop(owner, ids[0]);
   expect((await board()).nextStep).toMatchObject({ ready: true });
