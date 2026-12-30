@@ -544,25 +544,33 @@ describe("what a seated draft closes", () => {
   test("only the organizer can run or read a draft", async () => {
     const { t, owner, board, phaseId } = await draftEvent(8);
     const args = { phaseId: await phaseId() };
-    const player = t.withIdentity(playerIdentity(1));
-    await expect(player.mutation(draft.startDraft, args)).rejects.toThrow(
-      "Unauthorized",
-    );
+    const callers = [
+      [t.withIdentity(playerIdentity(1)), "Unauthorized"],
+      [t, "Not authenticated"],
+    ] as const;
+    for (const [caller, refusal] of callers) {
+      await expect(caller.mutation(draft.startDraft, args)).rejects.toThrow(
+        refusal,
+      );
+    }
     // Seated, so the draft can be read, moved on or undone.
     await owner.mutation(draft.startDraft, args);
     const expectedRevision =
       (await board()).tournament.progressionRevision ?? 0;
-    await expect(player.query(draft.listDraftSeats, args)).rejects.toThrow(
-      "Unauthorized",
-    );
-    await expect(
-      player.mutation(draft.startDeckBuilding, args),
-    ).rejects.toThrow("Unauthorized");
-    await expect(
-      player.mutation(draft.undoDraft, { ...args, expectedRevision }),
-    ).rejects.toThrow("Unauthorized");
+    const undo = { ...args, expectedRevision };
+    for (const [caller, refusal] of callers) {
+      await expect(caller.query(draft.listDraftSeats, args)).rejects.toThrow(
+        refusal,
+      );
+      await expect(
+        caller.mutation(draft.startDeckBuilding, args),
+      ).rejects.toThrow(refusal);
+      await expect(caller.mutation(draft.undoDraft, undo)).rejects.toThrow(
+        refusal,
+      );
+    }
     // The same undo succeeds for the organizer.
-    await owner.mutation(draft.undoDraft, { ...args, expectedRevision });
+    await owner.mutation(draft.undoDraft, undo);
   });
 
   test("a format without a draft refuses to start one", async () => {

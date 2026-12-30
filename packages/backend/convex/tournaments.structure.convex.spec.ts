@@ -126,7 +126,7 @@ test("the confirmed-field lookup is indexed and bounded", () => {
   );
 });
 
-test("tournament functions are access-checked, filter-free, and keep test events apart", () => {
+test("tournament modules use the access helpers, avoid filters, and keep test events apart", () => {
   for (const path of Object.values(tournamentModules)) {
     const source = readFileSync(path, "utf8");
 

@@ -1,4 +1,3 @@
-/// <reference types="vite/client" />
 import Stripe from "stripe";
 import { expect, test } from "vitest";
 
@@ -50,6 +49,16 @@ test("account events name their account only when the signature verifies", async
   expect(await read(accountEvent, signature)).toEqual({
     type: "v2.core.account[configuration.recipient].capability_status_updated",
     stripeAccountId: "acct_1",
+  });
+  // Stripe also sends signed events that are about no account.
+  const { related_object: _, ...rest } = JSON.parse(accountEvent);
+  const ping = JSON.stringify({
+    ...rest,
+    type: "v2.core.event_destination.ping",
+  });
+  expect(await read(ping, await sign(ping))).toEqual({
+    type: "v2.core.event_destination.ping",
+    stripeAccountId: null,
   });
   await expect(
     read(accountEvent, await sign(accountEvent, "whsec_other")),

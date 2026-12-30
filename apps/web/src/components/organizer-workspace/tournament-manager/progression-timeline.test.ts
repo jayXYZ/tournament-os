@@ -78,15 +78,17 @@ function board(
 
 describe('phaseSlots', () => {
   test('fixed phases keep generated rounds and use server numbering for remaining slots', () => {
-    const current = round(4, 'in_progress')
+    const played = round(4, 'completed')
+    const current = round(5, 'in_progress')
     expect(
       phaseSlots(
-        phase({ startRoundNumber: 4, plannedRoundCount: 3 }, [current]),
+        phase({ startRoundNumber: 4, plannedRoundCount: 4 }, [played, current]),
       ),
     ).toEqual([
+      { kind: 'round', round: played },
       { kind: 'round', round: current },
-      { kind: 'planned', roundNumber: 5 },
       { kind: 'planned', roundNumber: 6 },
+      { kind: 'planned', roundNumber: 7 },
     ])
   })
 

@@ -1,6 +1,5 @@
-/// <reference types="vite/client" />
-import { afterEach, expect, test, vi } from "vitest";
-import * as profileImage from "@paper-pairings/shared/organization-profile-image";
+import { expect, test } from "vitest";
+import { MAX_ORGANIZATION_PROFILE_IMAGE_BYTES } from "@paper-pairings/shared/organization-profile-image";
 import { api } from "./_generated/api";
 import {
   organizerIdentity,
@@ -14,33 +13,20 @@ import { createConvexTest } from "./specHelpers.runtime";
 
 const { organizations } = api;
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
-// convex-test records an upload's size but not its MIME type. Supply the type
-// and let the real validator judge the rest.
-function uploadsReportType(type: string) {
-  const validate = profileImage.validateOrganizationProfileImageDetails;
-  vi.spyOn(
-    profileImage,
-    "validateOrganizationProfileImageDetails",
-  ).mockImplementation((details) => validate({ ...details, type }));
-}
-
 async function seedProfile() {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const owner = t.withIdentity(organizerIdentity);
-  const store = (bytes: number) =>
-    t.run((ctx) => ctx.storage.store(new Blob([new Uint8Array(bytes)])));
+  const store = (type: string, bytes = 1_000) =>
+    t.run((ctx) =>
+      ctx.storage.store(new Blob([new Uint8Array(bytes)], { type })),
+    );
   const read = () =>
     t.run((ctx) => ctx.db.get("organizations", organizationId));
   return { t, owner, organizationId, store, read };
 }
 
 test("owners and admins change the organization profile; staff and outsiders cannot", async () => {
-  uploadsReportType("image/png");
   const { t, owner, organizationId, store, read } = await seedProfile();
   const member = async (playerNumber: number, role: "admin" | "staff") => {
     const identity = playerIdentity(playerNumber);
@@ -59,25 +45,29 @@ test("owners and admins change the organization profile; staff and outsiders can
   await outsider.mutation(api.users.upsertMe, {});
 
   const before = await read();
-  const profileImageStorageId = await store(1_000);
-  for (const caller of [staff, outsider]) {
+  const profileImageStorageId = await store("image/png");
+  for (const [caller, refusal] of [
+    [staff, "Unauthorized"],
+    [outsider, "Unauthorized"],
+    [t, "Not authenticated"],
+  ] as const) {
     await expect(
       caller.mutation(organizations.generateProfileImageUploadUrl, {
         organizationId,
       }),
-    ).rejects.toThrow("Unauthorized");
+    ).rejects.toThrow(refusal);
     await expect(
       caller.mutation(organizations.updateProfileImage, {
         organizationId,
         profileImageStorageId,
       }),
-    ).rejects.toThrow("Unauthorized");
+    ).rejects.toThrow(refusal);
     await expect(
       caller.mutation(organizations.updateProfile, {
         organizationId,
         name: "Renamed",
       }),
-    ).rejects.toThrow("Unauthorized");
+    ).rejects.toThrow(refusal);
   }
   expect(await read()).toEqual(before);
 
@@ -87,7 +77,7 @@ test("owners and admins change the organization profile; staff and outsiders can
         organizationId,
       }),
     ).toEqual(expect.any(String));
-    const storageId = await store(2_000 + index);
+    const storageId = await store(index === 0 ? "image/webp" : "image/jpeg");
     await caller.mutation(organizations.updateProfileImage, {
       organizationId,
       profileImageStorageId: storageId,
@@ -111,22 +101,22 @@ test("a rejected or missing upload leaves the current profile image in place", a
       organizationId,
       profileImageStorageId,
     });
-  uploadsReportType("image/png");
-  const current = await store(1_000);
+  const current = await store("image/png");
   await attach(current);
 
   await expect(
-    attach(await store(profileImage.MAX_ORGANIZATION_PROFILE_IMAGE_BYTES + 1)),
+    attach(await store("image/png", MAX_ORGANIZATION_PROFILE_IMAGE_BYTES + 1)),
   ).rejects.toThrow("Profile pictures must be 2 MB or smaller.");
 
-  const deleted = await store(1_000);
+  const deleted = await store("image/png");
   await t.run((ctx) => ctx.storage.delete(deleted));
   await expect(attach(deleted)).rejects.toThrow("Uploaded image was not found");
 
-  // With nothing supplying one, this upload has no recorded type.
-  vi.restoreAllMocks();
-  await expect(attach(await store(1_000))).rejects.toThrow(
-    "Upload a PNG, JPEG, or WebP image.",
-  );
+  // An unsupported type, then an upload that recorded none.
+  for (const type of ["image/svg+xml", ""]) {
+    await expect(attach(await store(type))).rejects.toThrow(
+      "Upload a PNG, JPEG, or WebP image.",
+    );
+  }
   expect((await read())?.profileImageStorageId).toBe(current);
 });
