@@ -83,6 +83,7 @@ const contrast = params.has('contrast')
 const payout = params.has('payout')
 // An organization whose name the operator has not approved.
 const unreviewed = params.has('unreviewed')
+const suspended = params.has('suspended')
 const organization = {
   _id: 'org',
   name: 'Local Games',
@@ -160,6 +161,7 @@ const event = {
   tournament,
   organizationName: organization.name,
   organizerReviewed: !unreviewed,
+  suspended,
   registeredCount: 24,
   publication: {
     standings: true,
@@ -330,6 +332,14 @@ const answers: Record<string, unknown> = {
   'users:viewerSubject': signedIn ? 'fixture-player' : null,
   'users:getPublicPlayer': player,
   'organizations:listMine': [{ organization, membership: { role: 'owner' } }],
+  'organizations:listSuspended': suspended
+    ? [
+        {
+          name: organization.name,
+          reason: 'This name belongs to another store.',
+        },
+      ]
+    : [],
   'organizations:listMembers': [],
   'organizations:listInvitations': [],
   'conventions/lifecycle:getPublicConvention': {
@@ -337,6 +347,7 @@ const answers: Record<string, unknown> = {
     invited: false,
     organizationName: organization.name,
     organizerReviewed: !unreviewed,
+    suspended,
     registeredCount: 5,
   },
   'conventions/lifecycle:getManagedConvention': { convention },
@@ -684,6 +695,7 @@ const pages: Record<string, Array<unknown>> = {
       tournament: { ...tournament, registeredCount: 24 },
       organizationName: organization.name,
       organizerReviewed: !unreviewed,
+      suspended,
       registration,
     },
   ],

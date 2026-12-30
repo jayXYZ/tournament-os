@@ -218,14 +218,16 @@ export function requireApproved(organization: Organization, action: string) {
     );
 }
 
-// The organizer as players see it. A rejected name is withheld even on
-// events that were already running.
+// The organizer as players see it. A rejected or suspended organization's
+// name is withheld even on events that were already running.
 export function playerFacingOrganizer(organization: Organization | null) {
+  const suspended = organization?.suspensionReason !== undefined;
   return {
     organizationName:
-      organization && organization.reviewStatus !== "rejected"
+      organization && organization.reviewStatus !== "rejected" && !suspended
         ? organization.name
         : null,
+    suspended,
     organizerReviewed: organization?.reviewStatus === "approved",
   };
 }

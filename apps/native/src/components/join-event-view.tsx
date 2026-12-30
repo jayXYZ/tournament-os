@@ -238,6 +238,7 @@ function LiveJoin({
     tournament,
     organizationName,
     organizerReviewed,
+    suspended,
     registeredCount,
     convention: summary,
   } = event;
@@ -383,6 +384,12 @@ function LiveJoin({
             </Text>
           ) : null}
           <Text style={styles.title}>{tournament.name}</Text>
+          {suspended ? (
+            <Detail
+              label="Suspended"
+              value="No new entries. You can still withdraw while registration is open."
+            />
+          ) : null}
           <Detail
             label="Starts"
             value={formatEventDate(tournament.startDate, tournament.timeZone)}

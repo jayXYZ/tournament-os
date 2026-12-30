@@ -817,6 +817,13 @@ organization can publish only private events, which players see marked
 its own decision. See [organization review](docs/organization-review.md).
 _Avoid_: verified, verification (approval does not confirm identity)
 
+**Organization Suspension**:
+The platform operator's stop on an organization, separate from review and
+reversible. It closes management, hides the organization's events and stops new
+entries, checkouts and payouts. Players who entered keep access and can
+withdraw. See [suspending an organization](docs/organization-review.md#suspending-an-organization).
+_Avoid_: archive (an Owner's own closing of a finished workspace), ban
+
 **Event**:
 A tournament, a registration-only event or a convention. Tournaments and
 conventions can sell entries. The paid-event rules (fee presence, capacity, refund window, the fee freeze)

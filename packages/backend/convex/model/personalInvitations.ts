@@ -2,6 +2,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { normalizeEmail } from "../validators";
+import { canOperate } from "./access";
 import { userByTokenIdentifier } from "./users";
 import { eventConventionDetails } from "./conventions";
 import { registrationForUser, admissionOpen } from "./registrations";
@@ -39,8 +40,7 @@ export async function isCurrent(
     !tournament.pendingCleanup &&
     invitation.lastStart === (await lastStart(ctx, tournament._id)) &&
     invitation.draftsSeated === tournament.draftsSeated &&
-    (await ctx.db.get("organizations", tournament.organizationId))?.status ===
-      "active"
+    (await canOperate(ctx, tournament.organizationId))
   );
 }
 

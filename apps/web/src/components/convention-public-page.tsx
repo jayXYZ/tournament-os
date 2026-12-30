@@ -18,6 +18,7 @@ import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { FunctionReturnType } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { SuspendedEventNotice } from '@/components/suspended-event-notice'
 import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
 import { Notifications } from '@/components/settings/notifications'
 import {
@@ -132,6 +133,7 @@ function ConventionPublicPageContent({
       invited={result.invited}
       organizationName={result.organizationName}
       organizerReviewed={result.organizerReviewed}
+      suspended={result.suspended}
       registeredCount={result.registeredCount}
     />
   )
@@ -143,6 +145,7 @@ function ConventionDetails({
   invited,
   organizationName,
   organizerReviewed,
+  suspended,
   registeredCount,
 }: {
   convention: Convention
@@ -150,6 +153,7 @@ function ConventionDetails({
   invited: boolean
   organizationName: string | null
   organizerReviewed: boolean
+  suspended: boolean
   registeredCount: number
 }) {
   const badgesLeft = Math.max(convention.playerCapacity - registeredCount, 0)
@@ -178,7 +182,10 @@ function ConventionDetails({
         <CardHeader>
           <div className="flex flex-wrap items-center gap-3">
             <CardTitle className="text-2xl">{convention.name}</CardTitle>
-            <TournamentLifecycleBadge lifecycle={convention.lifecycle} />
+            <TournamentLifecycleBadge
+              lifecycle={convention.lifecycle}
+              suspended={suspended}
+            />
           </div>
           <CardDescription>
             {convention.isTestEvent
@@ -189,6 +196,7 @@ function ConventionDetails({
             {organizationName ? ` hosted by ${organizationName}` : ''}
             {organizerReviewed ? '' : ' · Unreviewed organizer'}
           </CardDescription>
+          {suspended && <SuspendedEventNotice />}
         </CardHeader>
         <CardContent className="grid gap-4">
           <div className="grid gap-3 text-sm sm:grid-cols-2">

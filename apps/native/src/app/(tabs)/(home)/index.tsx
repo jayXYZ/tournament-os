@@ -239,11 +239,13 @@ function TournamentList({ openScanner }: { openScanner: () => void }) {
             <Text style={styles.cardOrg}>Unreviewed organizer</Text>
           )}
           <Badge tone="outline" style={styles.cardStatus}>
-            {item.tournament.lifecycle === "in_progress"
-              ? "In progress"
-              : item.tournament.draftStarted
-                ? "Draft underway"
-                : "Registration"}
+            {item.suspended
+              ? "Suspended"
+              : item.tournament.lifecycle === "in_progress"
+                ? "In progress"
+                : item.tournament.draftStarted
+                  ? "Draft underway"
+                  : "Registration"}
           </Badge>
         </Pressable>
       )}

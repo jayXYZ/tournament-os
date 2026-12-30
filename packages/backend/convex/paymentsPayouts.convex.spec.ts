@@ -695,6 +695,42 @@ test("payout sweeps and retries reject an owner pair naming both entities", asyn
   expect(payouts).toEqual([]);
 });
 
+test("a suspended organization is paid only after reinstatement", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  await payAsPlayer(t, tournamentId, 1);
+  await markCompleted(t, tournamentId);
+  const decision = { organizationId, reviewer: "Operator" };
+  await t.mutation(internal.organizationReviews.suspend, {
+    ...decision,
+    reason: "Impersonation",
+  });
+  await t.mutation(internal.payments.payouts.startPayoutSweep, {
+    tournamentId,
+  });
+  await drainScheduler(t);
+  expect(await payoutDoc(t, tournamentId)).toMatchObject({
+    status: "blocked",
+    error: "The organization is suspended",
+  });
+  expect(gatewayState.transfers).toHaveLength(0);
+
+  const retry = () =>
+    t
+      .withIdentity(organizerIdentity)
+      .mutation(internal.payments.payouts.beginPayoutRetry, { tournamentId });
+  await expect(retry()).rejects.toThrow("suspended");
+  await t.mutation(internal.organizationReviews.reinstate, decision);
+  await retry();
+  await drainScheduler(t);
+  expect(await payoutDoc(t, tournamentId)).toMatchObject({
+    status: "completed",
+    netCents: 2000,
+  });
+  expect(gatewayState.transfers).toHaveLength(1);
+});
+
 test("a capability lookup that throws leaves the payout retryable instead of stuck sending", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);

@@ -101,6 +101,7 @@ export function isTicketTypeOnSale(
 ) {
   return (
     convention.lifecycle === "registration" &&
+    !convention.suspended &&
     (ticketType.saleStartDate === undefined ||
       now >= ticketType.saleStartDate) &&
     now <= effectiveSaleEnd(ticketType, convention)

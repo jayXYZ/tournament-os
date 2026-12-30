@@ -1,4 +1,5 @@
 import { OrganizationReviewNotice } from './organization-review-notice'
+import { SuspensionNotice } from './suspension-notice'
 import type { ReactNode } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 
@@ -25,6 +26,7 @@ export function AdminViewsLayout({
           'grid grid-cols-1 gap-6 py-4 sm:py-6 lg:py-8',
         )}
       >
+        <SuspensionNotice />
         <OrganizationReviewNotice organizationId={organizationId} />
         {children}
       </div>

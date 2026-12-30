@@ -14,6 +14,10 @@ import {
   decision,
   lastRejection,
 } from "./model/organizationReview";
+import {
+  copySuspension as copySuspensionBatch,
+  setSuspension,
+} from "./model/suspension";
 
 // Platform-operator functions. All are internal: run them from the Convex
 // dashboard or CLI (docs/organization-review.md).
@@ -83,6 +87,41 @@ export const reject = internalMutation({
   returns: v.null(),
   handler: async (ctx, { reason, ...args }) => {
     await decideReview(ctx, args, { approved: false, reason });
+    return null;
+  },
+});
+
+export const suspend = internalMutation({
+  // Members of the organization see the reason.
+  args: {
+    organizationId: v.id("organizations"),
+    reviewer: v.string(),
+    reason: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await setSuspension(ctx, args);
+    return null;
+  },
+});
+
+export const reinstate = internalMutation({
+  args: { organizationId: v.id("organizations"), reviewer: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await setSuspension(ctx, { ...args, reason: undefined });
+    return null;
+  },
+});
+
+export const copySuspension = internalMutation({
+  args: {
+    organizationId: v.id("organizations"),
+    table: v.union(v.literal("tournaments"), v.literal("conventions")),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await copySuspensionBatch(ctx, args);
     return null;
   },
 });

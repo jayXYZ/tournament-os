@@ -584,6 +584,48 @@ test("capacity race: the losing payment is auto-refunded in full", async ({
   });
 });
 
+test("a payment that lands after suspension is refunded, and no new checkout starts", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  await insertPlayerUser(t, 1);
+  await insertPlayerUser(t, 2);
+  const player = t.withIdentity(playerIdentity(1));
+  await player.action(api.payments.checkout.createEntryCheckout, {
+    tournamentId,
+  });
+  const order = await latestOrderFor(t, tournamentId, 1);
+  await t.mutation(internal.organizationReviews.suspend, {
+    organizationId,
+    reviewer: "Operator",
+    reason: "Impersonation",
+  });
+  await t.mutation(internal.organizationReviews.copySuspension, {
+    organizationId,
+    table: "tournaments",
+  });
+
+  await expect(
+    t
+      .withIdentity(playerIdentity(2))
+      .action(api.payments.checkout.createEntryCheckout, { tournamentId }),
+  ).rejects.toThrow("not open for registration");
+  await completePayment(t, order, "p1");
+  expect(
+    await player.query(api.tournaments.registrations.getMyRegistration, {
+      tournamentId,
+    }),
+  ).not.toMatchObject({ entryStatus: "confirmed" });
+  expect(
+    await t.run((ctx) =>
+      ctx.db
+        .query("paymentRefunds")
+        .withIndex("by_orderId", (q) => q.eq("orderId", order._id))
+        .collect(),
+    ),
+  ).toMatchObject([{ kind: "full", reason: "seat_unavailable" }]);
+});
+
 test("concurrent checkouts: the newest attempt's attach wins and the stale one is refused", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);

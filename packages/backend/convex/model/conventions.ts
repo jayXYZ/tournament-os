@@ -187,6 +187,7 @@ export async function requireBadgeSelfEntry(
 ) {
   if (
     !isConventionRegistrationOpen(convention) ||
+    convention.suspended ||
     (convention.visibility === "private" &&
       existing === null &&
       !(await conventionInviteGrantsAccess(ctx, convention, inviteCode)))

@@ -84,10 +84,12 @@ export function PlayerHome({
               tournament,
               organizationName,
               organizerReviewed,
+              suspended,
             }) => ({
               key: registration._id,
               organizationName,
               organizerReviewed,
+              suspended,
               registeredCount: tournament.registeredCount,
               registration,
               tournament,

@@ -11,6 +11,7 @@ import { mutation, query } from "./_generated/server";
 import {
   currentUserOrNull,
   getActiveMembership,
+  isOperating,
   requireActiveMembership,
   organizationArchiveBlocker,
   requireArchivePermission,
@@ -98,7 +99,7 @@ export const listMine = query({
           "organizations",
           membership.organizationId,
         );
-        if (!organization || organization.status !== "active") {
+        if (!isOperating(organization)) {
           return [];
         }
         return [
@@ -114,6 +115,34 @@ export const listMine = query({
     );
 
     return rows.flat();
+  },
+});
+
+// Suspended workspaces are left out of listMine, so their members would
+// otherwise see them vanish without a reason.
+export const listSuspended = query({
+  args: {},
+  returns: v.array(v.object({ name: v.string(), reason: v.string() })),
+  handler: async (ctx) => {
+    const user = await currentUserOrNull(ctx);
+    if (!user) return [];
+    const memberships = await ctx.db
+      .query("organizationMemberships")
+      .withIndex("by_userId_and_status", (q) =>
+        q.eq("userId", user._id).eq("status", "active"),
+      )
+      .take(128);
+    const organizations = await mapAsyncInBatches(
+      memberships,
+      DATABASE_IO_BATCH_SIZE,
+      async ({ organizationId }) =>
+        await ctx.db.get("organizations", organizationId),
+    );
+    return organizations.flatMap((organization) =>
+      organization?.suspensionReason === undefined
+        ? []
+        : [{ name: organization.name, reason: organization.suspensionReason }],
+    );
   },
 });
 

@@ -1,3 +1,4 @@
+import { canOperate } from "./access";
 import { intakeComplete } from "./registrationFields";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -149,7 +150,7 @@ export async function advanceWaitlist(
     if (
       !admissionOpen(t) ||
       !roomForOffer(t) ||
-      (await ctx.db.get("organizations", t.organizationId))?.status !== "active"
+      !(await canOperate(ctx, t.organizationId))
     )
       return;
     const participant = await ctx.db.get("participants", row.participantId);

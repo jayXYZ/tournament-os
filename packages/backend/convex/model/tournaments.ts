@@ -557,8 +557,13 @@ export function requirePreStartEditable(tournament: Doc<"tournaments">) {
 export function isPubliclyViewable(event: {
   visibility: Doc<"tournaments">["visibility"];
   lifecycle: Doc<"tournaments">["lifecycle"] | Doc<"conventions">["lifecycle"];
+  suspended?: true;
 }) {
-  return event.visibility !== "private" && event.lifecycle !== "setup";
+  return (
+    !event.suspended &&
+    event.visibility !== "private" &&
+    event.lifecycle !== "setup"
+  );
 }
 
 // The hard-delete gate. A deleted event takes its history with it — every

@@ -50,6 +50,7 @@ const event: PlayerTournamentEvent = {
   registeredCount: 1,
   organizationName: null,
   organizerReviewed: true,
+  suspended: false,
   convention: null,
   badgeGate: null,
   joinAccess: { invited: false, canClaim: false },

@@ -40,6 +40,7 @@ vi.mock('convex/react', async (original) => ({
     if (name.endsWith(':getManagedTournament')) return mocks.managed()
     if (name.endsWith(':getPendingReviewCount')) return { count: 0 }
     if (name === 'cardCatalog:latest') return null
+    if (name === 'organizations:listSuspended') return []
     throw new Error(name)
   },
 }))

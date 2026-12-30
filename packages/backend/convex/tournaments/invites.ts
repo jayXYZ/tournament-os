@@ -86,6 +86,7 @@ export const resolveJoinCode = query({
     if (
       !tournament ||
       tournament.lifecycle === "setup" ||
+      tournament.suspended ||
       tournament.pendingCleanup === "delete"
     ) {
       return null;

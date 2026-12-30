@@ -190,6 +190,8 @@ export const eventSummaryFields = {
   organizationName: v.union(v.string(), v.null()),
   // False until the operator approves the organization's name.
   organizerReviewed: v.boolean(),
+  // The operator suspended the organization. Only entrants still see this.
+  suspended: v.boolean(),
   registeredCount: v.number(),
 };
 

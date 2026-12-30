@@ -77,6 +77,7 @@ export const playerPage = paginationResultValidator(
     // Public listings hold only approved organizers. A player can also have
     // private events of an unreviewed one.
     organizerReviewed: v.boolean(),
+    suspended: v.boolean(),
     tournament: tournamentRow,
     registration: schema.tables.tournamentRegistrations.validator
       .pick("entryStatus", "participationStatus")
@@ -218,6 +219,7 @@ export async function publicTournaments(
     result.page
       .filter(
         (event) =>
+          !event.suspended &&
           matchesTournament(event, args) &&
           (args.view === "upcoming" ||
             (admissionOpen(event) && hasCapacityAvailable(event))),
@@ -294,6 +296,7 @@ export async function publicConventions(
   const rows = await Promise.all(
     result.page.map(async (event) => {
       if (
+        event.suspended ||
         event.startDate < from ||
         event.startDate > to ||
         !matches(event, args)

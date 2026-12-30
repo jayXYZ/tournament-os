@@ -86,6 +86,7 @@ const privateFields = new Set([
   "reviewRequestedAt",
   "reviewNote",
   "pendingName",
+  "suspensionReason",
 ]);
 
 // Inspect registered exports so that factories, aliases and nested modules

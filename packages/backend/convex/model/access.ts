@@ -6,6 +6,7 @@ import {
   canInviteMembers,
   canManageOrganizationProfile,
 } from "../validators";
+import { userError } from "./errors";
 import { userByTokenIdentifier } from "./users";
 
 export async function currentUserOrNull(ctx: QueryCtx) {
@@ -63,10 +64,30 @@ async function requireActiveOrganization(
   organizationId: Id<"organizations">,
 ) {
   const organization = await ctx.db.get("organizations", organizationId);
-  if (!organization || organization.status !== "active") {
+  if (organization?.status !== "active") {
     throw new Error("Organization not found");
   }
+  if (!isOperating(organization)) {
+    throw userError("This organization is suspended.");
+  }
   return organization;
+}
+
+// Neither archived by its owner nor suspended by the platform operator.
+export function isOperating(
+  organization: Doc<"organizations"> | null,
+): organization is Doc<"organizations"> {
+  return (
+    organization?.status === "active" &&
+    organization.suspensionReason === undefined
+  );
+}
+
+export async function canOperate(
+  ctx: QueryCtx,
+  organizationId: Id<"organizations">,
+) {
+  return isOperating(await ctx.db.get("organizations", organizationId));
 }
 
 // Managed routes must unmount their child subscriptions on loss of access.
@@ -78,9 +99,7 @@ export async function canOpenWorkspace(
   const user = await currentUserOrNull(ctx);
   if (!user || !(await getActiveMembership(ctx, organizationId, user._id)))
     return false;
-  return (
-    (await ctx.db.get("organizations", organizationId))?.status === "active"
-  );
+  return await canOperate(ctx, organizationId);
 }
 
 export async function requireMembershipPermission(

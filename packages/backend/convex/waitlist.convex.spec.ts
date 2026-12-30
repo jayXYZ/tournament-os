@@ -1252,3 +1252,20 @@ test("a stale restoration cannot undo a later competitive drop", async () => {
   await owner.mutation(registrations.reinstateRegistration, secondDrop);
   expect((await entry(1))?.participationStatus).toBe("active");
 });
+
+test("suspending the organization pauses the waitlist until it is reinstated", async () => {
+  const { t, tournament, register, cancel, entry } = await fixture();
+  const { organizationId } = (await tournament())!;
+  const decision = { organizationId, reviewer: "Operator" };
+  const reviews = internal.organizationReviews;
+  const settle = () => t.finishAllScheduledFunctions(vi.runAllTimers);
+  for (const n of [1, 2, 3]) await register(n);
+  await t.mutation(reviews.suspend, { ...decision, reason: "Impersonation" });
+  await settle();
+  await cancel(1);
+  await settle();
+  expect(await entry(3)).toMatchObject({ entryStatus: "waitlisted" });
+  await t.mutation(reviews.reinstate, decision);
+  await settle();
+  expect(await entry(3)).toMatchObject({ entryStatus: "confirmed" });
+});

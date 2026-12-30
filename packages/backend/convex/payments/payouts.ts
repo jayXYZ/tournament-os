@@ -631,6 +631,20 @@ export const claimTransferForDispatch = internalMutation({
     if (!payout) {
       return null;
     }
+    // The owner can retry a blocked payout after reinstatement.
+    const organization = await ctx.db.get(
+      "organizations",
+      payout.organizationId,
+    );
+    if (organization?.suspensionReason !== undefined) {
+      await ctx.db.patch("eventPayouts", payout._id, {
+        status: "blocked",
+        error: "The organization is suspended",
+        sendEpoch: args.sendEpoch + 1,
+        updatedAt: Date.now(),
+      });
+      return null;
+    }
     const row = await ctx.db
       .query("payoutTransfers")
       .withIndex("by_payoutId_and_status", (q) =>

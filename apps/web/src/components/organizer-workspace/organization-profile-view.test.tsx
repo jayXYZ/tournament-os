@@ -152,6 +152,7 @@ vi.mock('convex/react', () => ({
   useQuery: (query: FunctionReference<'query'>, args: unknown) => {
     if (args === 'skip') return undefined
     const name = getFunctionName(query)
+    if (name === 'organizations:listSuspended') return []
     workspace.read(name)
     if (name === 'organizations:getArchiveBlocker') {
       return (

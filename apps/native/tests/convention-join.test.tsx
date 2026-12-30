@@ -89,6 +89,7 @@ test.each([
       registeredCount: 0,
       organizationName: null,
       organizerReviewed: true,
+      suspended: false,
       badgeGate: null,
       joinAccess: { invited: false, canClaim: false },
       convention: {

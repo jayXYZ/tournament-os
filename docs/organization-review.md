@@ -35,8 +35,7 @@ a known store or brand, ask for proof such as a message from its own domain.
 
 Review covers organization names only. Nobody reviews event names, event
 details or profile pictures. Profile pictures appear only to organization
-members. There is no suspension yet, so an approval cannot be reversed in
-the app.
+members. To reverse an approval, [suspend the organization](#suspending-an-organization).
 
 ## Automatic checks
 
@@ -74,6 +73,35 @@ it since, the call refuses and you list the queue again.
 
 The `organizationReviews` table keeps each decision with its name, reviewer
 and reason. Archiving an organization withdraws its request.
+
+## Suspending an organization
+
+Suspend an organization that was approved by mistake or misuses its approval.
+Run `organizationReviews:suspend`. Every member sees the `reason`.
+
+```json
+{ "organizationId": "…", "reviewer": "Sam", "reason": "…" }
+```
+
+- Members and visiting staff lose access to the organization and its events at
+  once. The Admin page shows them the reason.
+- Its events leave public listings within seconds. Their pages, join codes and
+  invite links stop working for everyone who has not entered.
+- Nobody can enter, buy a badge or start a checkout. A payment already under
+  way is refunded when it arrives. Automatic waitlists pause.
+- Players who entered still see the event, marked **Suspended** without the
+  organizer's name. They can withdraw. The event's normal refund deadline
+  applies.
+- Payouts stop. A payout that comes due shows as blocked.
+
+Suspension does not cancel events or refund every player. Play stops in a
+running event because staff cannot open it. To refund everyone, reinstate the
+organization and have an Owner cancel its events.
+
+`organizationReviews:reinstate` takes `organizationId` and `reviewer` and
+restores all of this. The Owner must retry any blocked payout. Both decisions
+are kept in the `organizationReviews` table. Suspending again replaces the
+reason.
 
 ## Notification
 

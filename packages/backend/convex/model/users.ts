@@ -1,6 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { requireIdentity } from "../auth";
+import { isOperating } from "./access";
 import { userError } from "./errors";
 import { claimGuestParticipants } from "./participants";
 import { nextPublicCode } from "./publicCodes";
@@ -337,7 +338,7 @@ async function acceptPendingInvitations(
       invitation.organizationId,
     );
     if (
-      organization?.status !== "active" ||
+      !isOperating(organization) ||
       invitation.invitationEpoch !== organization.invitationEpoch ||
       existing?.status === "active"
     ) {

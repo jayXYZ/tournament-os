@@ -333,6 +333,9 @@ export default defineSchema({
     pendingName: v.optional(v.string()),
     // Why the last requested name was rejected. Shown to organizers.
     reviewNote: v.optional(v.string()),
+    // Set while the operator has suspended the organization. Shown to its
+    // members.
+    suspensionReason: v.optional(v.string()),
     // nameKey (model/nameChecks.ts) of the approved name. Finds lookalikes.
     approvedNameKey: v.optional(v.string()),
     updatedAt: v.number(),
@@ -345,7 +348,12 @@ export default defineSchema({
   organizationReviews: defineTable({
     organizationId: v.id("organizations"),
     name: v.string(),
-    decision: v.union(v.literal("approved"), v.literal("rejected")),
+    decision: v.union(
+      v.literal("approved"),
+      v.literal("rejected"),
+      v.literal("suspended"),
+      v.literal("reinstated"),
+    ),
     reviewer: v.string(),
     reason: v.optional(v.string()),
   }).index("by_organizationId_and_decision", ["organizationId", "decision"]),
@@ -749,6 +757,9 @@ export default defineSchema({
     // validators.ts. "registration" is when badge sales are open.
     visibility: tournamentVisibilityValidator,
     lifecycle: conventionLifecycleValidator,
+    // Set while the organization is suspended (model/suspension.ts). Kept here
+    // so every visibility and entry check sees it without another read.
+    suspended: v.optional(v.literal(true)),
     // A convention spans a date range (epoch ms, endDate >= startDate) —
     // the first entity to carry one. startDate keeps the tournament field
     // name so refund-window and discovery code reads it structurally.
@@ -824,6 +835,7 @@ export default defineSchema({
       "lifecycle",
       "endDate",
     ])
+    .index("by_organizationId_and_suspended", ["organizationId", "suspended"])
     .index("by_organizationId_and_lifecycle_and_startDate", [
       "organizationId",
       "lifecycle",
@@ -989,6 +1001,9 @@ export default defineSchema({
     // independent axes; see validators.ts for the semantics of each value.
     visibility: tournamentVisibilityValidator,
     lifecycle: tournamentLifecycleValidator,
+    // Set while the organization is suspended (model/suspension.ts). Kept here
+    // so every visibility and entry check sees it without another read.
+    suspended: v.optional(v.literal(true)),
     startDate: v.number(),
     ...eventVenue,
     playerCapacity: v.number(),
@@ -1115,6 +1130,7 @@ export default defineSchema({
       "lifecycle",
       "startDate",
     ])
+    .index("by_organizationId_and_suspended", ["organizationId", "suspended"])
     .index("by_organizationId_and_lifecycle_and_startDate", [
       "organizationId",
       "lifecycle",

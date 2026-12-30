@@ -4,6 +4,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { env, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { limitInvitationRecipient } from "../rateLimits";
 import { normalizeEmail } from "../validators";
+import { isOperating } from "./access";
 import { userError } from "./errors";
 import { requireApproved } from "./organizationReview";
 import { recordFact } from "./outbox";
@@ -185,7 +186,7 @@ export async function checkMail(
   if ("organizationId" in row) {
     const org = await ctx.db.get("organizations", row.organizationId);
     if (
-      org?.status !== "active" ||
+      !isOperating(org) ||
       org._id !== d.ownerId ||
       org.invitationEpoch !== row.invitationEpoch
     )
