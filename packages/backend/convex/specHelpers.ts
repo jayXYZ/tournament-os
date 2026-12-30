@@ -548,8 +548,12 @@ export async function cancelBadgeAsPlayer(
     conventionId,
     now: Date.now(),
   });
+  const badge = await player.query(api.conventions.registrations.getMyBadge, {
+    conventionId,
+  });
   return await player.mutation(api.conventions.registrations.cancelMyBadge, {
     conventionId,
+    expectedRevision: badge?.admissionRevision,
     expectedCancellation: order?.cancelOutcome
       ? { orderId: order.orderId, outcome: order.cancelOutcome }
       : undefined,

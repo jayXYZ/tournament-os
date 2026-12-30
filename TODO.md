@@ -1149,7 +1149,9 @@ registration, the organizer convention workspace, and the public landing page.
       completion or cancellation; there is no separate start action.
 - [ ] Convention follow-ups deliberately out of v1
   - [ ] Badge approval/waitlist flows (the shared entry-status validator
-        already admits the states)
+        already admits the states). Implemented on a branch, not merged:
+        [organizer review and a manual waitlist](docs/convention-badge-approval.md).
+        Automatic promotion is not included.
   - [ ] Convention invite links for private conventions
   - [ ] Guest badge enrollment
   - [ ] Multiple passes per participant, pass upgrades, and per-type refund

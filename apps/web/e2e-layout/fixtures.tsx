@@ -77,7 +77,10 @@ const contrast = params.has('contrast')
 const payout = params.has('payout')
 const organization = { _id: 'org', name: 'Local Games' }
 const startDate = Date.now() + 86400000
+// The states of a convention that approves badges.
+const badges = params.get('badges')
 const convention = {
+  registrationRequiresApproval: badges !== null,
   _id: 'con',
   publicCode: 'LOCAL',
   name: 'Local Convention',
@@ -259,7 +262,20 @@ const answers: Record<string, unknown> = {
     },
   },
   'tournaments/invites:resolveJoinCode': null,
-  'conventions/registrations:getMyBadge': null,
+  'conventions/registrations:getMyBadge':
+    badges === 'waitlisted'
+      ? { ticketTypeId: 'weekend', entryStatus: 'waitlisted' }
+      : badges === 'pending'
+        ? {
+            ticketTypeId: 'weekend',
+            entryStatus: 'pending',
+            awaitingReview: true,
+          }
+        : null,
+  'conventions/badgeReview:getPendingReviewCount': {
+    count: badges === null ? 0 : 99,
+    capped: badges !== null,
+  },
   'payments/queries:getMyBadgeOrder': null,
   'payments/queries:getMyBadgeRefundFlag': null,
   'payments/queries:getMyEntryOrder': null,
@@ -317,7 +333,24 @@ const answers: Record<string, unknown> = {
         },
       ]
     : [],
-  'conventions/ticketTypes:listPublicTicketTypes': [],
+  'conventions/ticketTypes:listPublicTicketTypes':
+    badges === null
+      ? []
+      : [
+          {
+            ticketTypeId: 'weekend',
+            name: 'General admission',
+            description: 'Admission for all convention days.',
+            priceCents: 2000,
+            totalWithFeesCents: 2194,
+            onSale: true,
+            soldOut: false,
+            saleStartDate: null,
+            saleEndDate: convention.endDate,
+            admissionStartDate: null,
+            admissionEndDate: null,
+          },
+        ],
   'conventions/events:countChildEvents': { count: 0, hasMore: false },
   'tournaments/lifecycle:previewTournamentCopy': {
     name: tournament.name,
@@ -573,6 +606,42 @@ const empty = {
   isLoading: false,
 }
 const pages: Record<string, Array<unknown>> = {
+  'conventions/registrations:listBadgePage':
+    badges === null
+      ? []
+      : [
+          {
+            registration: {
+              _id: 'request',
+              entryStatus: 'pending',
+              awaitingReview: true,
+            },
+            playerName: 'Alexandra Morgan Stephenson Ramirez',
+            paymentStatus: null,
+            approveEffect: 'pending',
+            waitlistEffect: 'waitlist',
+          },
+          {
+            registration: { _id: 'full', entryStatus: 'waitlisted' },
+            playerName: 'Avery Player',
+            paymentStatus: null,
+            approveEffect: null,
+            waitlistEffect: null,
+          },
+          {
+            registration: { _id: 'paid', entryStatus: 'confirmed' },
+            playerName: player.name,
+            paymentStatus: 'paid',
+            approveEffect: null,
+            waitlistEffect: null,
+          },
+        ].map((row) => ({
+          ...row,
+          ticketTypeName: 'General admission',
+          approveSoldOut: row.registration._id === 'full',
+          rejectEffect:
+            row.registration.entryStatus === 'confirmed' ? 'remove' : 'decline',
+        })),
   'tournaments/lifecycle:listPublic': [
     {
       ...tournament,
