@@ -123,6 +123,8 @@ function CreateTournamentForm({
   const [created, setCreated] = useState(false)
   const disabled = busy || created
 
+  // Only edited fields are recorded. The rest follow a live convention.
+  const [draft, setDraft] = useState<Partial<TournamentBasicsValue>>({})
   const defaults: TournamentBasicsValue = {
     name: '',
     playerCapacity: '32',
@@ -131,10 +133,11 @@ function CreateTournamentForm({
       ? venueInput(convention.startDate, convention.timeZone)
       : '',
     onDemand: false,
-    day: convention ? venueDay(convention.startDate, convention.timeZone) : '',
+    // A start the organizer typed already names the day.
+    day:
+      draft.startDateTime?.slice(0, 10) ||
+      (convention ? venueDay(convention.startDate, convention.timeZone) : ''),
   }
-  // Only edited fields are recorded. The rest follow a live convention.
-  const [draft, setDraft] = useState<Partial<TournamentBasicsValue>>({})
   const basics = { ...defaults, ...draft }
   const current =
     basics.venue === convention?.venueId ? convention.venue : undefined

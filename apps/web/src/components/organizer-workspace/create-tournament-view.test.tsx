@@ -404,6 +404,18 @@ test('an on-demand event trades its start for a day and the players it needs', a
   )
 })
 
+test('switching to on demand keeps the date typed as the start', async () => {
+  await open(convention)
+  change('start', '2027-11-06T10:00')
+  act(() => input('on-demand').click())
+  expect(input('day').value).toBe('2027-11-06')
+  // A cleared start falls back to the convention's day.
+  act(() => input('on-demand').click())
+  change('start', '')
+  act(() => input('on-demand').click())
+  expect(input('day').value).toBe('2027-11-07')
+})
+
 test('an on-demand event keeps running unless the organizer turns it off', async () => {
   await open()
   expect(input('keep-running')).toBeNull()

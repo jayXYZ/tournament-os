@@ -173,38 +173,41 @@ export function TournamentScheduleFields({
   const dateDisabled = disabled || (!onDemand && startDisabled)
   return (
     <>
-      <Field data-disabled={dateDisabled || undefined}>
-        <FieldLabel htmlFor={`${idPrefix}-${onDemand ? 'day' : 'start'}`}>
-          {onDemand ? 'Day' : 'Start date and time'}
-        </FieldLabel>
-        {onDemand ? (
-          <Input
-            key="day"
-            id={`${idPrefix}-day`}
-            value={value.day}
-            onChange={(event) =>
-              onChange({ ...value, day: event.target.value })
-            }
-            type="date"
-            max="9999-12-31"
-            aria-describedby={`${idPrefix}-zone-note`}
-            disabled={dateDisabled}
-            required
-          />
-        ) : (
-          <Input
-            key="start"
-            id={`${idPrefix}-start`}
-            value={value.startDateTime}
-            onChange={(event) =>
-              onChange({ ...value, startDateTime: event.target.value })
-            }
-            type="datetime-local"
-            aria-describedby={`${idPrefix}-zone-note`}
-            disabled={dateDisabled}
-            required
-          />
-        )}
+      <div className="flex flex-col gap-2">
+        <Field data-disabled={dateDisabled || undefined}>
+          <FieldLabel htmlFor={`${idPrefix}-${onDemand ? 'day' : 'start'}`}>
+            {onDemand ? 'Day' : 'Start date and time'}
+          </FieldLabel>
+          {onDemand ? (
+            <Input
+              key="day"
+              id={`${idPrefix}-day`}
+              value={value.day}
+              onChange={(event) =>
+                onChange({ ...value, day: event.target.value })
+              }
+              type="date"
+              max="9999-12-31"
+              aria-describedby={`${idPrefix}-zone-note`}
+              disabled={dateDisabled}
+              required
+            />
+          ) : (
+            <Input
+              key="start"
+              id={`${idPrefix}-start`}
+              value={value.startDateTime}
+              onChange={(event) =>
+                onChange({ ...value, startDateTime: event.target.value })
+              }
+              type="datetime-local"
+              aria-describedby={`${idPrefix}-zone-note`}
+              disabled={dateDisabled}
+              required
+            />
+          )}
+        </Field>
+        {/* Outside the field, so a fixed start doesn't dim the zone. */}
         <EventTimeZone
           value={value}
           zoneLock={zoneLock}
@@ -212,7 +215,7 @@ export function TournamentScheduleFields({
           idPrefix={idPrefix}
           onChange={(next) => onChange({ ...value, ...next })}
         />
-      </Field>
+      </div>
       <VenueFields
         organizationId={organizationId}
         current={current}

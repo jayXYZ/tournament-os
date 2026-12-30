@@ -204,6 +204,43 @@ test('joining a convention drops an unsaved zone and keeps the other edits', asy
   expect(container.textContent).not.toContain(notice)
 })
 
+test('joining a convention leaves no hidden edit on a seated on-demand draft', async () => {
+  const seated = { ...tournament, onDemand, draftStarted: true as const }
+  act(() => root.render(<TournamentSettingsCard tournament={seated} />))
+  const start = container.querySelector<HTMLInputElement>('#settings-start')!
+  expect(start.disabled).toBe(true)
+  act(() =>
+    container
+      .querySelector<HTMLButtonElement>('[aria-label="Change time zone"]')!
+      .click(),
+  )
+  const zone = container.querySelector<HTMLSelectElement>('#settings-zone')!
+  // Only the start is fixed, so the zone isn't dimmed with it.
+  expect(zone.closest('[data-disabled]')).toBeNull()
+  act(() => {
+    zone.value = 'Asia/Tokyo'
+    zone.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  const conventionId = 'con' as Doc<'conventions'>['_id']
+  act(() =>
+    root.render(
+      <TournamentSettingsCard tournament={{ ...seated, conventionId }} />,
+    ),
+  )
+  expect(container.textContent).toContain(
+    'venue and time zone changes were removed',
+  )
+  await act(() => {
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  const args = mutate.mock.calls[0][0]
+  expect(args).not.toHaveProperty('venue')
+  expect(args).not.toHaveProperty('timeZone')
+  expect(args).not.toHaveProperty('startDate')
+})
+
 test('an unrelated save preserves a live venue correction by another organizer', async () => {
   const render = (timeZone: string, startDate: number) =>
     act(() =>
