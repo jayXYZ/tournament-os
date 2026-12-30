@@ -6,7 +6,7 @@ import type { FunctionReturnType } from "convex/server";
 import type { NavigationProp } from "expo-router/react-navigation";
 import { useNavigation, useRouter } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   BackHandler,
   Platform,
@@ -253,6 +253,14 @@ function ConnectTable({
   const [taken, setTaken] = useState<Choice>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const convex = useConvex();
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
 
   async function connect({ broadcast, table }: Choice) {
     setBusy(true);
@@ -262,6 +270,11 @@ function ConnectTable({
         api.broadcasts.tracker.connect,
         { featureTableId: table.featureTableId, replacing: table.trackerId },
       );
+      // The menu was closed meanwhile, perhaps to choose another table.
+      if (closed.current) {
+        await convex.mutation(api.broadcasts.tracker.disconnect, { trackerId });
+        return;
+      }
       connectTable(trackerId, `${broadcast.name} · ${table.label}`);
       onClose();
     } catch (cause) {
@@ -369,7 +382,8 @@ function FinishGame({
       </Text>
       {(["bottom", "top"] as const).map((side) => (
         <MenuAction
-          key={side}
+          // Follows the player if the desk swaps sides during a press.
+          key={match[side].registrationId}
           label={playerName(match[side], side)}
           accessibilityLabel={`${playerName(match[side], side)} won`}
           onPress={() => finish(match[side].registrationId)}

@@ -57,7 +57,8 @@ export function useTableLife(): LifeSource | null {
   function tableStatus() {
     if (server === null) return "lost";
     if (status === "offline") return "offline";
-    if (refused) return "refused";
+    // Unverified means the app has stopped trying to sign in again by itself.
+    if (refused || status === "unverified") return "refused";
     return live && server ? "live" : "connecting";
   }
   return {

@@ -138,9 +138,11 @@ function Tracker({ life }: { life: LifeSource }) {
             </RetryBoundary>
           )}
           {!saved && (
-            <Text style={styles.warning} accessibilityRole="alert">
-              Couldn’t save totals on this device.
-            </Text>
+            <View pointerEvents="none">
+              <Text style={styles.warning} accessibilityRole="alert">
+                Couldn’t save totals on this device.
+              </Text>
+            </View>
           )}
         </View>
       </View>
@@ -219,6 +221,8 @@ function TableStatus({
   const problem = status === "live" ? null : problems[status];
   return (
     <View
+      // It lies over the life buttons.
+      pointerEvents="none"
       accessible
       accessibilityLiveRegion="polite"
       accessibilityLabel={[label, problem ?? "Connected"].join(". ")}

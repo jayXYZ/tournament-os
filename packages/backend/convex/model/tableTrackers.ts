@@ -193,7 +193,7 @@ export async function sendTrackerAction(
   // everything behind it.
   if (
     action.kind === "life" &&
-    !action.changes.every(({ change }) => Number.isInteger(change))
+    !action.changes.every(({ change }) => Number.isSafeInteger(change))
   )
     throw userError("Life changes by a whole number");
   const open = await openTracker(ctx, args.trackerId);

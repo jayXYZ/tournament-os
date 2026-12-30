@@ -534,6 +534,37 @@ test("taking a table over needs a warning, and the first device stops", async ()
   expect(find("Decrease Ada’s life")).toBeUndefined();
 });
 
+test("closing the menu gives up a connection that is still on its way", async () => {
+  let answer = (_: string) => {};
+  mocks.connect.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  render();
+  await menu("Connect to broadcast");
+  await press("Main stream, Table A");
+  await press("Close settings");
+  mocks.connect.mockResolvedValue("second");
+  await menu("Connect to broadcast");
+  await press("Main stream, Table A");
+  publish();
+  tap("Ada’s", -1);
+  await act(async () => answer("first"));
+  expect(mocks.disconnect.mock.calls).toEqual([[{ trackerId: "first" }]]);
+  expect(shown("Ada’s")).toBe(19);
+});
+
+test("a winner's button stays with the player when the desk swaps sides", async () => {
+  await connected();
+  await menu("Reset");
+  const held = find("Ada won")!;
+  server.match!.players.reverse();
+  publish();
+  await act(async () => held.click());
+  deliverAll();
+  expect(server.match!.players).toMatchObject([
+    { name: "Bo", gamesWon: 0 },
+    { name: "Ada", gamesWon: 1 },
+  ]);
+});
+
 test("an account that cannot run the broadcast is told so and keeps its taps", async () => {
   await connected();
   publish("refused");

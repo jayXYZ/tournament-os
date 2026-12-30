@@ -39,7 +39,7 @@ export function TrackerStatus({ seenAt }: { seenAt: number | undefined }) {
       Life tracker
       <Seen
         at={seenAt}
-        note="Life counted there is added when it reconnects."
+        note="Life counted there can still be added if it reconnects."
       />
     </span>
   )
