@@ -1,3 +1,4 @@
+import { admissionOpen } from "./model/registrations";
 import {
   paginationOptsValidator,
   paginationResultValidator,
@@ -37,7 +38,7 @@ export const canSend = query({
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     return (
       mailMode() !== "off" &&
-      tournament.lifecycle === "registration" &&
+      admissionOpen(tournament) &&
       !tournament.pendingCleanup
     );
   },
@@ -74,7 +75,8 @@ export const list = query({
         if (
           item.status === "pending" &&
           (row.lastStart !== boundary ||
-            tournament.lifecycle !== "registration")
+            row.draftsSeated !== tournament.draftsSeated ||
+            !admissionOpen(tournament))
         )
           item.status = "expired";
         return { ...item, delivery: await deliveryStatus(ctx, row.deliveryId) };
@@ -125,13 +127,13 @@ export const expire = internalMutation({
   args: revision,
   returns: v.null(),
   handler: async (ctx, { id, version }) => {
-    const row = await ctx.db.get(id);
+    const row = await ctx.db.get("personalInvitations", id);
     if (
       row?.version === version &&
       row.status === "pending" &&
       row.expiresAt <= Date.now()
     )
-      await ctx.db.patch(id, { status: "expired" });
+      await ctx.db.patch("personalInvitations", id, { status: "expired" });
   },
 });
 

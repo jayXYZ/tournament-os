@@ -86,7 +86,10 @@ export const listPublicChildEvents = query({
       )
       .order("asc")
       .paginate(args.paginationOpts);
-    const organization = await ctx.db.get(convention.organizationId);
+    const organization = await ctx.db.get(
+      "organizations",
+      convention.organizationId,
+    );
     return {
       ...result,
       page: result.page

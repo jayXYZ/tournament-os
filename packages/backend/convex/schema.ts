@@ -52,6 +52,7 @@ import {
   tournamentPhaseRoundModeValidator,
   tournamentPhaseCutoffValidator,
   playerMeetingStatusValidator,
+  draftStatusValidator,
   decklistCardEntryValidator,
   decklistVerdict,
   decklistExceptionValidator,
@@ -331,8 +332,9 @@ export default defineSchema({
     status: membershipStatusValidator,
     updatedAt: v.number(),
   })
+    // Kept: listMembers pages members in the order they joined.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_organizationId", ["organizationId"])
-    .index("by_organizationId_and_userId", ["organizationId", "userId"])
     .index("by_organizationId_and_userId_and_status", [
       "organizationId",
       "userId",
@@ -357,8 +359,11 @@ export default defineSchema({
     expiresAt: v.number(),
     version: v.number(),
     lastStart: v.optional(v.id("domainEvents")),
+    draftsSeated: v.optional(v.number()),
     deliveryId: v.optional(v.id("deliveries")),
   })
+    // Kept: the organizer's list pages invitations newest first.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_ownerId", ["ownerId"])
     .index("by_ownerId_and_email", ["ownerId", "email"])
     .index("by_ownerId_and_listName", ["ownerId", "listName"])
@@ -379,6 +384,8 @@ export default defineSchema({
     deliveryId: v.optional(v.id("deliveries")),
     updatedAt: v.number(),
   })
+    // Kept: listInvitations pages invitations newest first.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_organizationId", ["organizationId"])
     .index("by_email_and_status_and_requiresVerifiedEmail", [
       "email",
@@ -490,6 +497,9 @@ export default defineSchema({
     ])
     .index("by_organizationId_and_status", ["organizationId", "status"])
     .index("by_registrationId", ["registrationId"])
+    // Kept: the start sweep reads a status up to a creation time, and
+    // offerGeneration would sit between the two.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_tournamentId_and_status", ["tournamentId", "status"])
     .index("by_tournamentId_and_status_and_offerGeneration", [
       "tournamentId",
@@ -558,6 +568,9 @@ export default defineSchema({
       "tournamentId",
       "participantId",
     ])
+    // Kept: refunds are paged oldest first. stripeRefundId is missing on
+    // some rows and arbitrary on the rest, so it gives no useful order.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_tournamentId_and_status", ["tournamentId", "status"])
     // Owner + status + Stripe id, so "pending rows Stripe holds a refund
     // for" (refundsNeedingAttention) is an index range rather than a
@@ -572,6 +585,8 @@ export default defineSchema({
       "conventionId",
       "participantId",
     ])
+    // Kept: paged oldest first, like the tournament side.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_conventionId_and_status", ["conventionId", "status"])
     .index("by_conventionId_and_status_and_stripeRefundId", [
       "conventionId",
@@ -659,6 +674,9 @@ export default defineSchema({
       "status",
       "outcomeUnknown",
     ])
+    // Kept: the send queue claims the oldest row first, whatever its
+    // attempt count.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_payoutId_and_status", ["payoutId", "status"])
     .index("by_payoutId_and_status_and_attemptCount", [
       "payoutId",
@@ -711,6 +729,10 @@ export default defineSchema({
     // Admission gate only: cancelling a badge never revokes child
     // registrations already made, and organizer verbs bypass it.
     badgeRequiredForChildEvents: v.boolean(),
+    // When true, a player applies for a badge and an organizer decides
+    // (CONTEXT.md "Badge", model/badgeReview.ts). Absent = never set, so
+    // only direct sales; turning review off stores false.
+    registrationRequiresApproval: v.optional(v.boolean()),
     // One window per pass with remaining capacity (at most 64). Discovery
     // never has to read ticket descriptions or included-event lists.
     availableTicketWindows: v.array(
@@ -772,7 +794,6 @@ export default defineSchema({
       "lifecycle",
       "startDate",
     ])
-    .index("by_organizationId_and_lifecycle", ["organizationId", "lifecycle"])
     .index("by_organizationId_and_startDate", ["organizationId", "startDate"]),
 
   // A purchasable pass for a convention (ADR 0004). A type composes four
@@ -820,8 +841,9 @@ export default defineSchema({
   // a badge has no competitive state (no participationStatus, tiebreaker,
   // decklist, or standings write-through), so it gets a small writer in
   // model/conventions.ts instead of the roster machinery. entryStatus reuses
-  // the tournament validator, but v1 badge flows only write
-  // pending/confirmed/cancelled (no approval or waitlist for badges yet).
+  // the tournament validator: a direct sale writes only
+  // pending/confirmed/cancelled, and the review flow (model/badgeReview.ts)
+  // adds waitlisted and rejected.
   conventionRegistrations: defineTable({
     // Only the purchase that seated this entry. The row may be reused
     // for a new checkout, a free pass or a comp while old orders stay paid.
@@ -833,6 +855,16 @@ export default defineSchema({
     // and a checkout begun for a different type re-stamps the revived row.
     ticketTypeId: v.id("conventionTicketTypes"),
     entryStatus: tournamentEntryStatusValidator,
+    // Present (true) only on a pending application nobody has decided yet,
+    // as on tournamentRegistrations. A pending badge without it is waiting
+    // for its payment, so the review queue never needs an order join.
+    awaitingReview: v.optional(v.literal(true)),
+    // Names the current filing of a badge, and changes with every
+    // transition. Withdrawals, decisions and checkouts compare it, so none
+    // can land on a filing nobody looked at. It starts when a badge is
+    // requested, or first changes after its convention has ever reviewed
+    // badges; elsewhere a direct sale has none.
+    admissionRevision: v.optional(v.string()),
     // Denormalized like tournamentRegistrations.playerName and
     // organizerLabel so the badge roster renders without per-row user joins
     // (see registrationNameStamp in model/registrations.ts).
@@ -853,14 +885,20 @@ export default defineSchema({
     // The roster pagination order (newest badge first), mirroring the role
     // by_tournamentId_and_tournamentStartDate plays for tournament rosters.
     .index("by_conventionId_and_createdAt", ["conventionId", "createdAt"])
-    .index("by_conventionId_and_entryStatus", ["conventionId", "entryStatus"])
+    // The roster's status filter and its review queue. The last column is
+    // set only on that queue, so other statuses read as a plain prefix.
+    .index("by_conventionId_and_entryStatus_and_awaitingReview", [
+      "conventionId",
+      "entryStatus",
+      "awaitingReview",
+    ])
     .index("by_participantId_and_entryStatus", ["participantId", "entryStatus"])
     // Over the organizer label — the stamp shared with tournament
     // registrations (model/nameStamps.ts); for a badge, which only an
     // account can hold, it is the account's name.
     .searchIndex("search_organizerLabel", {
       searchField: "organizerLabel",
-      filterFields: ["conventionId"],
+      filterFields: ["conventionId", "entryStatus", "awaitingReview"],
     }),
 
   // Append-only audit trail of convention actions, the parallel of
@@ -933,7 +971,11 @@ export default defineSchema({
     standingsRewindRevision: v.optional(v.number()),
     autoPublishPairings: v.boolean(),
     // First ordinary table for future draws. Fixed requests are absolute.
+    // Absent means automatic (model/startingTable.ts).
     startingTable: v.optional(v.number()),
+    // First table of the opening player meeting, from seating until round one
+    // is drawn. An automatic round one starts here too if it still fits.
+    meetingTable: v.optional(v.number()),
     // Unset audiences follow event access. Collected lists default to completion.
     ...publicationSettings.fields,
     checkInEnabled: v.optional(v.boolean()),
@@ -993,7 +1035,8 @@ export default defineSchema({
     // registration's tiebreakRandom, so pairings are reproducible and
     // auditable.
     seed: v.number(),
-    // Live timer for the current round; absent = no timer running. Lives here
+    // Live timer for the current round, or for deck building before one (no
+    // roundId then); absent = no timer running. Lives here
     // rather than on the round because only one timer can be live per
     // tournament and every surface already subscribes to this doc. Cleared
     // when its round completes.
@@ -1003,9 +1046,17 @@ export default defineSchema({
     reminderMinutes: v.optional(v.number()),
     reminderClock: v.optional(v.id("domainEvents")),
     roundDurationMs: v.optional(v.number()),
+    // Deck building length after a draft. Absent means the app default.
+    buildDurationMs: v.optional(v.number()),
+    // Set while the first phase's draft is seated. The event is still in its
+    // "registration" lifecycle then, but nobody can join a draft underway.
+    draftStarted: v.optional(v.literal(true)),
+    // How often a draft has been seated, any phase's. Seating one ends the
+    // Personal Invitations sent before it, even once undone, and an
+    // organizer's drop review from before it.
+    draftsSeated: v.optional(v.number()),
     updatedAt: v.number(),
   })
-    .index("by_organizationId", ["organizationId"])
     .index("by_publicCode", ["publicCode"])
     .index("by_visibility_and_lifecycle_and_cityKey_and_startDate", [
       "visibility",
@@ -1043,7 +1094,12 @@ export default defineSchema({
     ])
     // A convention's child events, schedule-ordered. Rows without a
     // conventionId never appear when querying a concrete convention.
-    .index("by_conventionId_and_startDate", ["conventionId", "startDate"]),
+    .index("by_conventionId_and_startDate", ["conventionId", "startDate"])
+    .index("by_conventionId_and_lifecycle_and_meetingTable", [
+      "conventionId",
+      "lifecycle",
+      "meetingTable",
+    ]),
 
   appCounters: defineTable({
     key: v.string(),
@@ -1313,6 +1369,7 @@ export default defineSchema({
     // (model/participants.ts guestRegistrationsQuery): ordered by creation
     // time alone, which never changes, so an entry changing status between
     // two pages cannot slip behind the cursor.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_participantId", ["participantId"])
     // Organizer roster search over the denormalized name. tournamentId as a
     // filter field scopes matches to one event, so searching never requires
@@ -1406,10 +1463,12 @@ export default defineSchema({
     // offered — playerMeetingStatus alone says whether a meeting is live.
     playerMeeting: v.optional(v.boolean()),
     playerMeetingStatus: v.optional(playerMeetingStatusValidator),
+    // In a draft event a later phase drafts again unless this is set (shared
+    // phaseDrafts). Ignored for other formats and for the first phase.
+    keepDecks: v.optional(v.literal(true)),
+    draftStatus: v.optional(draftStatusValidator),
     updatedAt: v.number(),
-  })
-    .index("by_tournamentId", ["tournamentId"])
-    .index("by_tournamentId_and_phaseOrder", ["tournamentId", "phaseOrder"]),
+  }).index("by_tournamentId_and_phaseOrder", ["tournamentId", "phaseOrder"]),
 
   // One row per player seated at a phase's player meeting, snapshotted when
   // the meeting starts. Rows are immutable and never deleted on drop — readers
@@ -1427,6 +1486,27 @@ export default defineSchema({
     .index("by_tournamentPhaseId_and_tableNumber", [
       "tournamentPhaseId",
       "tableNumber",
+    ])
+    .index("by_tournamentPhaseId_and_registrationId", [
+      "tournamentPhaseId",
+      "registrationId",
+    ]),
+
+  // One row per player seated for a phase's draft. Rows never change:
+  // readers live-join the registration for its name and status. Undoing the
+  // draft deletes them.
+  draftSeats: defineTable({
+    tournamentId: v.id("tournaments"),
+    tournamentPhaseId: v.id("tournamentPhases"),
+    registrationId: v.id("tournamentRegistrations"),
+    podNumber: v.number(),
+    // 1-based and clockwise around the table, so packs pass left to seat + 1.
+    seatNumber: v.number(),
+  })
+    .index("by_tournamentPhaseId_and_podNumber_and_seatNumber", [
+      "tournamentPhaseId",
+      "podNumber",
+      "seatNumber",
     ])
     .index("by_tournamentPhaseId_and_registrationId", [
       "tournamentPhaseId",
@@ -1458,16 +1538,17 @@ export default defineSchema({
     nextManualTable: v.optional(v.number()),
     // Keep held edits in the original range if staff change the next draw.
     startingTable: v.optional(v.number()),
+    // The draw avoided other convention events' tables, so held edits must
+    // too, whatever staff set for later draws.
+    automaticTables: v.optional(v.boolean()),
     clockStarted: v.optional(v.literal(true)),
     // Completion permanently retires publication alerts, even after rewind.
     alertsRetired: v.optional(v.literal(true)),
     updatedAt: v.number(),
-  })
-    .index("by_tournamentPhaseId", ["tournamentPhaseId"])
-    .index("by_tournamentPhaseId_and_roundNumber", [
-      "tournamentPhaseId",
-      "roundNumber",
-    ]),
+  }).index("by_tournamentPhaseId_and_roundNumber", [
+    "tournamentPhaseId",
+    "roundNumber",
+  ]),
 
   // A rewound bye can outlive its round until scheduled cleanup. Read by
   // ID through requireMatch (see liveMatch) or verify the round is live.
@@ -1518,6 +1599,9 @@ export default defineSchema({
     tableStatusRevision: v.optional(v.number()),
     updatedAt: v.number(),
   })
+    // Kept: the notification fan-out pages a round across transactions, and
+    // manual pairing can move a match to another table between pages.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
     .index("by_tournamentRoundId", ["tournamentRoundId"])
     .index("by_tournamentRoundId_and_tableNumber", [
       "tournamentRoundId",
@@ -1578,8 +1662,7 @@ export default defineSchema({
     .index("by_playerId_and_tournamentRoundId", [
       "playerId",
       "tournamentRoundId",
-    ])
-    .index("by_playerId", ["playerId"]),
+    ]),
 
   roundStandings: defineTable({
     // Competition values at staff approval. Names still follow the account.
@@ -1734,10 +1817,8 @@ export default defineSchema({
     participantId: v.id("participants"),
     playerNumber: v.number(),
     updatedAt: v.number(),
-  })
-    .index("by_tournamentId", ["tournamentId"])
-    .index("by_tournamentId_and_playerNumber", [
-      "tournamentId",
-      "playerNumber",
-    ]),
+  }).index("by_tournamentId_and_playerNumber", [
+    "tournamentId",
+    "playerNumber",
+  ]),
 });

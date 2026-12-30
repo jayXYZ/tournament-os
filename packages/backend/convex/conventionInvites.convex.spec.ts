@@ -66,8 +66,9 @@ async function addPrivateConvention(
     api.conventions.ticketTypes.listTicketTypesForOrganizer,
     { conventionId, now: Date.now() },
   );
-  const publicCode = (await t.run((ctx) => ctx.db.get(conventionId)))!
-    .publicCode;
+  const publicCode = (await t.run((ctx) =>
+    ctx.db.get("conventions", conventionId),
+  ))!.publicCode;
   return { organizationId, conventionId, publicCode, ticketTypeId: ticket._id };
 }
 
@@ -176,8 +177,9 @@ async function addChild(
     api.tournaments.lifecycle.updateTournamentVisibility,
     { tournamentId, visibility },
   );
-  const publicCode = (await t.run((ctx) => ctx.db.get(tournamentId)))!
-    .publicCode;
+  const publicCode = (await t.run((ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  ))!.publicCode;
   return { tournamentId, publicCode };
 }
 
@@ -357,7 +359,7 @@ test("only the organizing team manages the link, and staff need it for their own
       ticketTypeId,
     }),
   ).rejects.toThrow(NOT_OPEN);
-  await t.run((ctx) => ctx.db.delete(membershipId));
+  await t.run((ctx) => ctx.db.delete("organizationMemberships", membershipId));
   await expect(
     staff.query(invites.getInviteLink, { conventionId }),
   ).rejects.toThrow("Unauthorized");
@@ -504,7 +506,7 @@ test("the code overrides neither capacity, sale windows, nor a declined badge", 
       createdAt: Date.now(),
       updatedAt: Date.now(),
     });
-    await ctx.db.patch(conventionId, { playerCapacity: 10 });
+    await ctx.db.patch("conventions", conventionId, { playerCapacity: 10 });
   });
   await expect(register(declined)).rejects.toThrow("declined");
 });
@@ -617,7 +619,9 @@ test("a link survives a spell as public, and deletion removes it in the first ba
   await t
     .withIdentity(organizerIdentity)
     .mutation(api.conventions.lifecycle.deleteConvention, { conventionId });
-  expect(await t.run((ctx) => ctx.db.get(conventionId))).not.toBeNull();
+  expect(
+    await t.run((ctx) => ctx.db.get("conventions", conventionId)),
+  ).not.toBeNull();
   expect(await readPage(t, convention, code)).toEqual(HIDDEN);
   // Nor can a tab left open issue it another in between.
   await expect(link.create()).rejects.toThrow(LOCKED);
@@ -628,5 +632,7 @@ test("a link survives a spell as public, and deletion removes it in the first ba
   await t.mutation(internal.conventions.lifecycle.continueDeleteConvention, {
     conventionId,
   });
-  expect(await t.run((ctx) => ctx.db.get(conventionId))).toBeNull();
+  expect(
+    await t.run((ctx) => ctx.db.get("conventions", conventionId)),
+  ).toBeNull();
 });

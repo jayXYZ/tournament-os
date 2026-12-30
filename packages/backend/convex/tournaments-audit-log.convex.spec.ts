@@ -325,7 +325,7 @@ test("deleting a tournament removes its audit trail", async () => {
     t,
     "only a test event may be deleted once it has players; the purge under test is the same for both kinds",
     async (ctx) => {
-      await ctx.db.patch(tournamentId, { isTestEvent: true });
+      await ctx.db.patch("tournaments", tournamentId, { isTestEvent: true });
     },
   );
 

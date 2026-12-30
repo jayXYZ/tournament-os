@@ -284,7 +284,7 @@ export const updateTicketType = mutation({
         "Ticket capacity cannot be lower than its confirmed badge count",
       );
     }
-    await ctx.db.patch(ticketType._id, {
+    await ctx.db.patch("conventionTicketTypes", ticketType._id, {
       name: inputs.name,
       description: inputs.description,
       priceCents: inputs.priceCents,
@@ -312,7 +312,7 @@ export const deleteTicketType = mutation({
     );
     requireConventionEditable(convention);
     await requireTicketTypeDeletable(ctx, args.ticketTypeId);
-    await ctx.db.delete(args.ticketTypeId);
+    await ctx.db.delete("conventionTicketTypes", args.ticketTypeId);
     await syncTicketWindow(ctx, ticketType.conventionId, ticketType._id);
     return args.ticketTypeId;
   },

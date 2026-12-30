@@ -13,6 +13,7 @@ export type MyPlayerMeeting = Extract<
   MyCurrentMatch,
   { kind: "player_meeting" }
 >;
+export type MyDraft = Extract<MyCurrentMatch, { kind: "draft" }>;
 export type MyMatchHistory = FunctionReturnType<
   typeof api.tournaments.player.getMyMatchHistory
 >;

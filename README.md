@@ -69,12 +69,14 @@ deployment readiness.
 - [Native player connectivity and offline limits](docs/native-reconnect.md)
 - [Schedule convention events](docs/convention-schedules.md) and
   [invite people to a private convention](docs/convention-invites.md)
+- [Approve and waitlist convention badges](docs/convention-badge-approval.md)
 - [Private organizer favorites](docs/organizer-favorites.md)
 - [Import entrants from CSV](docs/entrant-import.md)
 - [Export standings for prizes](docs/rehearsals.md#standings-csv)
 - [Competitive rules and vocabulary](CONTEXT.md), [decklist checks](docs/decklist-legality.md)
   and [audit policy](docs/audit-policy.md)
 - [Dependency advisories and exceptions](docs/dependency-advisories.md)
+- [Native Maestro suite in CI](docs/native-e2e-ci.md)
 - [Environment](docs/environment.md), [monitoring](docs/error-monitoring.md),
   [rate limits](docs/rate-limiting.md) and [user-facing errors](docs/user-facing-errors.md)
 - [Registration-only events and roster downloads](docs/registration-only.md)

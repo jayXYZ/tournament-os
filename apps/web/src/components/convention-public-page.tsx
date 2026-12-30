@@ -268,11 +268,15 @@ function ConventionDetails({
   )
 }
 
+// A status that names the ticket is often wider than a phone.
+const wrappingBadge = 'h-auto max-w-full py-0.5 whitespace-normal wrap-anywhere'
+
 // The badge counterpart of the tournament page's RegistrationPanel, much
-// simpler: badges have no approval mode, waitlist, or competitive states.
+// simpler: badges have no automatic waitlist or competitive states.
 // The convention sells ticket types (ADR 0004) — the panel lists each pass
 // with its price and availability; free passes register directly, paid ones
-// go through checkout.
+// go through checkout. A convention that approves badges takes an
+// application for either, and a paid one is charged after approval.
 function BadgePanel({
   convention,
   badgesLeft,
@@ -309,6 +313,7 @@ function BadgePanel({
   const pending = busy || checkoutPending
 
   const registrationOpen = convention.lifecycle === 'registration'
+  const approvalRequired = convention.registrationRequiresApproval === true
   const checkingButton = (
     <Button type="button" variant="outline" disabled className="w-fit">
       <Spinner />
@@ -332,6 +337,7 @@ function BadgePanel({
         conventionId: convention._id,
         ticketTypeId,
         inviteCode,
+        expectedRevision: badge?.admissionRevision,
       })
       window.location.assign(url)
     } catch (error) {
@@ -340,10 +346,28 @@ function BadgePanel({
     }
   }
 
-  const heldTicketName = badge
-    ? (ticketTypes?.find((t) => t.ticketTypeId === badge.ticketTypeId)?.name ??
-      null)
-    : null
+  const heldTicket = badge
+    ? ticketTypes?.find((t) => t.ticketTypeId === badge.ticketTypeId)
+    : undefined
+  const heldTicketName = heldTicket?.name ?? null
+  const withdrawButton = (
+    <Button
+      type="button"
+      variant="outline"
+      disabled={pending}
+      onClick={() =>
+        void run(async () => {
+          await cancelBadge({
+            conventionId: convention._id,
+            expectedRevision: badge?.admissionRevision,
+          })
+          toast.success('Your convention registration was withdrawn.')
+        }, 'Could not withdraw your registration.')
+      }
+    >
+      Withdraw
+    </Button>
+  )
 
   if (viewer === 'pending') {
     return checkingButton
@@ -388,7 +412,7 @@ function BadgePanel({
   if (badge?.entryStatus === 'confirmed') {
     return (
       <div className="flex flex-wrap items-center gap-3">
-        <Badge>
+        <Badge className={wrappingBadge}>
           {heldTicketName
             ? `You're registered — ${heldTicketName}`
             : "You're registered for the convention"}
@@ -404,6 +428,7 @@ function BadgePanel({
               cancelBadge({
                 conventionId: convention._id,
                 expectedCancellation,
+                expectedRevision: badge.admissionRevision,
               })
             }
           />
@@ -416,14 +441,51 @@ function BadgePanel({
     )
   }
 
-  // A pending badge is a paid checkout in flight: payment takes the badge.
-  if (badge?.entryStatus === 'pending') {
-    const paymentDue =
-      myOrder?.status === 'requires_payment' ||
-      myOrder?.status === 'awaiting_payment'
+  // Neither an application nor a waitlisted badge holds a place or owes
+  // anything, so withdrawing is the only action.
+  if (badge?.awaitingReview || badge?.entryStatus === 'waitlisted') {
+    const waitlisted = badge.entryStatus === 'waitlisted'
+    const status = waitlisted
+      ? "You're on the badge waitlist"
+      : 'Badge request pending organizer approval'
     return (
       <div className="flex flex-wrap items-center gap-3">
-        <Badge variant="outline">
+        <Badge variant="outline" className={wrappingBadge}>
+          {heldTicketName ? `${status} — ${heldTicketName}` : status}
+        </Badge>
+        {registrationOpen ? (
+          <>
+            <p className="text-sm text-muted-foreground">
+              {waitlisted
+                ? 'The organizer decides who is admitted from the waitlist. '
+                : ''}
+              Check back here for a decision. No email is sent.
+            </p>
+            {withdrawButton}
+          </>
+        ) : (
+          closedNote
+        )}
+      </div>
+    )
+  }
+
+  // Any other pending badge is waiting for payment, which takes the badge.
+  if (badge?.entryStatus === 'pending') {
+    const orderOpen =
+      myOrder?.status === 'requires_payment' ||
+      myOrder?.status === 'awaiting_payment'
+    // An approval holds no place, and can outlast the ticket's sale. Until
+    // the tickets load, neither payment nor its absence is offered.
+    const payable =
+      myOrder?.purpose !== 'post_approval' ||
+      (badgesLeft > 0 && heldTicket?.onSale === true && !heldTicket.soldOut)
+    const unavailable =
+      orderOpen && registrationOpen && !payable && ticketTypes !== undefined
+    const paymentDue = orderOpen && payable
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <Badge variant="outline" className={wrappingBadge}>
           {heldTicketName
             ? `Payment required to finish registering — ${heldTicketName}`
             : 'Payment required to finish registering'}
@@ -438,23 +500,13 @@ function BadgePanel({
             Complete payment — {formatCents(myOrder.amountBreakdown.totalCents)}
           </Button>
         ) : null}
-        {registrationOpen ? (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={pending}
-            onClick={() =>
-              void run(async () => {
-                await cancelBadge({ conventionId: convention._id })
-                toast.success('Your convention registration was withdrawn.')
-              }, 'Could not withdraw your registration.')
-            }
-          >
-            Withdraw
-          </Button>
-        ) : (
-          closedNote
-        )}
+        {unavailable ? (
+          <p className="text-sm text-muted-foreground">
+            Your request was approved, but this badge is sold out or not on
+            sale, so it cannot be paid for right now.
+          </p>
+        ) : null}
+        {registrationOpen ? withdrawButton : closedNote}
         {paymentDue && registrationOpen && refundFlag?.repeatDropFeesKept ? (
           <RepeatCancellationNote cost="badge" />
         ) : null}
@@ -509,12 +561,21 @@ function BadgePanel({
             ticketType={ticketType}
             pending={pending}
             inviteCode={inviteCode}
+            approvalRequired={approvalRequired}
+            expectedRevision={badge?.admissionRevision}
             onBuy={() => void startCheckout(ticketType.ticketTypeId)}
           />
         ))}
       </div>
       {badgesLeftNote}
-      {refundFlag?.repeatDropFeesKept &&
+      {approvalRequired ? (
+        <p className="text-sm text-muted-foreground">
+          The organizer reviews each request. A request does not hold a place,
+          and paid badges are charged only after approval.
+        </p>
+      ) : null}
+      {!approvalRequired &&
+      refundFlag?.repeatDropFeesKept &&
       ticketTypes.some(
         (ticket) => ticket.priceCents > 0 && ticket.onSale && !ticket.soldOut,
       ) ? (
@@ -535,12 +596,17 @@ function TicketTypeRow({
   ticketType,
   pending,
   inviteCode,
+  approvalRequired,
+  expectedRevision,
   onBuy,
 }: {
   convention: Convention
   ticketType: PublicTicketType
   pending: boolean
   inviteCode?: string
+  approvalRequired: boolean
+  // The badge these buttons were drawn for, if it has ever been reviewed.
+  expectedRevision: string | undefined
   onBuy: () => void
 }) {
   const registerSelf = useMutation(
@@ -596,7 +662,7 @@ function TicketTypeRow({
         <Button type="button" variant="outline" disabled>
           {saleNotStarted ? 'Sale not started' : 'Sale ended'}
         </Button>
-      ) : isPaid ? (
+      ) : isPaid && !approvalRequired ? (
         <Button type="button" disabled={pending || busy} onClick={onBuy}>
           {pending ? <Spinner /> : null}
           Get this badge
@@ -611,13 +677,18 @@ function TicketTypeRow({
                 conventionId: convention._id,
                 ticketTypeId: ticketType.ticketTypeId,
                 inviteCode,
+                expectedRevision,
               })
-              toast.success("You're registered. See you at the convention!")
+              toast.success(
+                approvalRequired
+                  ? 'Your badge request was sent to the organizer.'
+                  : "You're registered. See you at the convention!",
+              )
             }, 'Could not register.')
           }
         >
           {busy ? <Spinner /> : null}
-          Register
+          {approvalRequired ? 'Request this badge' : 'Register'}
         </Button>
       )}
     </div>

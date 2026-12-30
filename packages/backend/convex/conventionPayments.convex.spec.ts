@@ -11,6 +11,7 @@ import {
   playerIdentity,
   rawSeed,
   refundFeesFirst,
+  registrationOf,
   seedOrganizer,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
@@ -274,18 +275,17 @@ test.each(["failure", "success"])(
       const replacement = await read();
       expect(replacement._id).not.toBe(original._id);
       expect(replacement.stripeCheckoutSessionId).toBe("cs_test_2");
-      expect((await t.run((ctx) => ctx.db.get(original._id)))?.status).toBe(
-        "failed",
-      );
+      expect(
+        (await t.run((ctx) => ctx.db.get("paymentOrders", original._id)))
+          ?.status,
+      ).toBe("failed");
       await t.mutation(fail, failure);
       await t.mutation(fail, { ...failure, stripeEventId: "evt_stale" });
       expect(await read()).toEqual(replacement);
       await completePayment(t, replacement, "retry");
     }
     expect((await read()).status).toBe("paid");
-    expect(
-      (await t.run((ctx) => ctx.db.get(original.registrationId)))?.entryStatus,
-    ).toBe("confirmed");
+    expect((await registrationOf(t, original)).entryStatus).toBe("confirmed");
   },
 );
 
@@ -312,7 +312,7 @@ test("badge checkout files a pending badge and the webhook confirms it, owning t
     ticketTypeId,
   });
   const code = await t.run(
-    async (ctx) => (await ctx.db.get(conventionId))!.publicCode,
+    async (ctx) => (await ctx.db.get("conventions", conventionId))!.publicCode,
   );
   const eventUrl = `https://app.test/conventions/${code}`;
   expect(gatewayState.sessions[0]).toMatchObject({
@@ -347,7 +347,7 @@ test("badge checkout files a pending badge and the webhook confirms it, owning t
   });
   expect(order.status).toBe("paid");
   expect(
-    (await t.run(async (ctx) => ctx.db.get(conventionId)))
+    (await t.run(async (ctx) => ctx.db.get("conventions", conventionId)))
       ?.confirmedRegistrationCount,
   ).toBe(1);
 });
@@ -420,7 +420,9 @@ test("an invite link admits a first-time payer to a private convention, and revo
   await expect(checkout(late, inviteCode)).rejects.toThrow(/not open/);
   // The pending badge re-admits its buyer: the page still opens, a retry
   // reuses the order, and the payment confirms exactly one seat.
-  const { publicCode } = (await t.run((ctx) => ctx.db.get(conventionId)))!;
+  const { publicCode } = (await t.run((ctx) =>
+    ctx.db.get("conventions", conventionId),
+  ))!;
   expect(
     await buyer.query(api.conventions.lifecycle.getPublicConvention, {
       publicCode,
@@ -435,7 +437,7 @@ test("an invite link admits a first-time payer to a private convention, and revo
     order: { orderId: order._id, status: "paid" },
   });
   expect(
-    (await t.run((ctx) => ctx.db.get(conventionId)))
+    (await t.run((ctx) => ctx.db.get("conventions", conventionId)))
       ?.confirmedRegistrationCount,
   ).toBe(1);
 });
@@ -527,7 +529,7 @@ test.each(["attached", "detached"])(
       }),
     ).toEqual({ repeatDropFeesKept: false });
     expect(
-      (await t.run(async (ctx) => ctx.db.get(conventionId)))
+      (await t.run(async (ctx) => ctx.db.get("conventions", conventionId)))
         ?.confirmedRegistrationCount,
     ).toBe(1);
   },
@@ -728,13 +730,11 @@ test("cancelling the convention makes every badge holder whole", async () => {
   // The open checkout closed and the pending badge behind it is withdrawn
   // rather than stranded "pending" on a cancelled convention; the paid
   // badges keep their seats until their refunds settle.
-  expect((await t.run(async (ctx) => ctx.db.get(openOrder._id)))?.status).toBe(
-    "canceled",
-  );
   expect(
-    (await t.run(async (ctx) => ctx.db.get(openOrder.registrationId)))
-      ?.entryStatus,
-  ).toBe("cancelled");
+    (await t.run(async (ctx) => ctx.db.get("paymentOrders", openOrder._id)))
+      ?.status,
+  ).toBe("canceled");
+  expect((await registrationOf(t, openOrder)).entryStatus).toBe("cancelled");
 
   expect(gatewayState.refunds).toHaveLength(2);
   const refunds = await t.run(async (ctx) =>
@@ -880,7 +880,7 @@ test("a child event's entry payout and the parent's badge payout settle independ
     (
       await ctx.db
         .query("paymentOrders")
-        .withIndex("by_tournamentId_and_status", (q) =>
+        .withIndex("by_tournamentId_and_status_and_offerGeneration", (q) =>
           q.eq("tournamentId", tournamentId).eq("status", "awaiting_payment"),
         )
         .take(1)
@@ -891,7 +891,7 @@ test("a child event's entry payout and the parent's badge payout settle independ
 
   // The tournament settles from its own completion sweep first...
   await t.run(async (ctx) => {
-    await ctx.db.patch(tournamentId, {
+    await ctx.db.patch("tournaments", tournamentId, {
       lifecycle: "completed",
       updatedAt: Date.now(),
     });
@@ -997,7 +997,9 @@ test("completing straight from registration lapses open checkouts before the pay
     .mutation(api.conventions.lifecycle.completeConvention, { conventionId });
   await drainScheduler(t);
 
-  const closed = await t.run(async (ctx) => ctx.db.get(openOrder._id));
+  const closed = await t.run(async (ctx) =>
+    ctx.db.get("paymentOrders", openOrder._id),
+  );
   expect(closed?.status).toBe("canceled");
   expect(gatewayState.expired).toContain(openOrder.stripeCheckoutSessionId);
   // The pending badge behind it lapses with the order (the webhook's expiry
@@ -1115,7 +1117,9 @@ test.each(["before", "after"] as const)(
     });
     await drainScheduler(t);
     expect(gatewayState.refunds).toHaveLength(1);
-    expect(await t.run((ctx) => ctx.db.get(order._id))).toMatchObject({
+    expect(
+      await t.run((ctx) => ctx.db.get("paymentOrders", order._id)),
+    ).toMatchObject({
       status: "disputed",
     });
     await expect(
@@ -1148,16 +1152,22 @@ test("a late dispute remains recoverable after a refused deletion and stale cont
   await t.mutation(internal.conventions.lifecycle.continueDeleteConvention, {
     conventionId,
   });
-  expect(await t.run((ctx) => ctx.db.get(order._id))).not.toBeNull();
+  expect(
+    await t.run((ctx) => ctx.db.get("paymentOrders", order._id)),
+  ).not.toBeNull();
   await t.mutation(internal.payments.webhooks.handleDisputeCreated, {
     stripeEventId: "evt_after_delete",
     stripeChargeId: "ch_old",
   });
   await drainScheduler(t);
-  expect(await t.run((ctx) => ctx.db.get(order._id))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("paymentOrders", order._id)),
+  ).toMatchObject({
     status: "disputed",
   });
-  expect(await t.run((ctx) => ctx.db.get(conventionId))).not.toBeNull();
+  expect(
+    await t.run((ctx) => ctx.db.get("conventions", conventionId)),
+  ).not.toBeNull();
   await expect(
     owner.mutation(api.organizations.archiveOrganization, {
       organizationId,
@@ -1356,7 +1366,7 @@ test("an unused paid ticket type does not require payout recovery to archive", a
           q.eq("organizationId", organizationId),
         )
         .unique();
-      await ctx.db.delete(account!._id);
+      await ctx.db.delete("organizationStripeAccounts", account!._id);
     },
   );
   const owner = t.withIdentity(organizerIdentity);
@@ -1498,10 +1508,14 @@ test("a full refund on another attempt clears the failed primary refund obligati
     registrationId: badge!._id,
   });
   await drainScheduler(t);
-  expect(await t.run((ctx) => ctx.db.get(order._id))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("paymentOrders", order._id)),
+  ).toMatchObject({
     status: "refunded",
   });
-  expect(await t.run((ctx) => ctx.db.get(refund!._id))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("paymentRefunds", refund!._id)),
+  ).toMatchObject({
     status: "failed",
   });
   await owner.mutation(api.conventions.lifecycle.completeConvention, {
@@ -1540,7 +1554,7 @@ test("a late charge after refused deletion cannot turn completed convention fees
           q.eq("organizationId", organizationId),
         )
         .unique();
-      await ctx.db.delete(account!._id);
+      await ctx.db.delete("organizationStripeAccounts", account!._id);
     },
   );
   await owner.mutation(api.conventions.lifecycle.completeConvention, {
@@ -1554,10 +1568,14 @@ test("a late charge after refused deletion cannot turn completed convention fees
   await expect(remove()).rejects.toThrow("badge history");
   await completePayment(t, order, "late");
   await drainScheduler(t);
-  expect(await t.run((ctx) => ctx.db.get(order._id))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("paymentOrders", order._id)),
+  ).toMatchObject({
     status: "refunded",
   });
-  expect(await t.run((ctx) => ctx.db.get(secondOrder._id))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("paymentOrders", secondOrder._id)),
+  ).toMatchObject({
     status: "partially_refunded",
   });
   expect(
@@ -1683,7 +1701,9 @@ test.each(["paid", "free"])(
     if (replacement === "free") expect(quote).toBeNull();
     await cancelBadgeAsPlayer(player, conventionId);
     await drainScheduler(t);
-    expect((await t.run((ctx) => ctx.db.get(first._id)))?.status).toBe("paid");
+    expect(
+      (await t.run((ctx) => ctx.db.get("paymentOrders", first._id)))?.status,
+    ).toBe("paid");
     expect(gatewayState.refunds).toHaveLength(replacement === "paid" ? 1 : 0);
   },
 );

@@ -16,7 +16,7 @@ export async function latestStandingsRowFor(
     .order("desc")
     .first();
   if (!latest) return undefined;
-  const round = await ctx.db.get(latest.tournamentRoundId);
+  const round = await ctx.db.get("tournamentRounds", latest.tournamentRoundId);
   if (round && !round.retainedStandings) return latest;
   const completed = await latestCompletedRound(ctx, latest.tournamentId);
   if (!completed) return undefined;

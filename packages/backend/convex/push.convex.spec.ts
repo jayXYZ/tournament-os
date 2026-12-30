@@ -291,6 +291,7 @@ test("quiet hours include both DST folds and skip the spring gap, with a fresh c
 });
 
 async function timed() {
+  vi.setSystemTime(now - 60000);
   const f = await fixture();
   await f.optIn();
   await f.opponent.mutation(push.save, { settings });
@@ -299,6 +300,7 @@ async function timed() {
   const roundId = await f.start();
   await f.drain();
   const matchId = (await f.deliveries())[0].matchId!;
+  vi.setSystemTime(now);
   await f.clock();
   const check = () => f.t.mutation(jobs.checkDeadline, { matchId });
   const reminders = async () =>
@@ -380,6 +382,7 @@ test("opponent report beats a retry, while opting out leaves the scoreboard inta
   const [a, b] = await reminders();
   const lease = { id: a._id, attempt: a.attempt };
   expect(await t.mutation(jobs.begin, lease)).toBeTruthy();
+  vi.setSystemTime(now + 181000);
   await t.mutation(jobs.finish, { ...lease, response: "temporary" });
   await opponent.mutation(api.tournaments.player.reportMyMatchResult, {
     matchId,
@@ -387,7 +390,7 @@ test("opponent report beats a retry, while opting out leaves the scoreboard inta
     opponentGameWins: 1,
   });
   await t.action(jobs.dispatch, { id: b._id, attempt: b.attempt });
-  vi.setSystemTime(now + 190000);
+  vi.setSystemTime(now + 191000);
   await t.mutation(jobs.pump, {});
   await t.action(jobs.dispatch, { id: a._id, attempt: a.attempt + 1 });
   expect(await reminders()).toMatchObject([
@@ -682,6 +685,7 @@ test.each(["award", "empty", "cancel", "rewind", "staff score", "drop"])(
     const [a, b] = await reminders();
     const lease = { id: a._id, attempt: a.attempt };
     expect(await t.mutation(jobs.begin, lease)).toBeTruthy();
+    vi.setSystemTime(now + 181000);
     await t.mutation(jobs.finish, { ...lease, response: "temporary" });
     const registrationId = registrationIds[0];
     switch (change) {
@@ -722,7 +726,7 @@ test.each(["award", "empty", "cancel", "rewind", "staff score", "drop"])(
       }
     }
     await t.action(jobs.dispatch, { id: b._id, attempt: b.attempt });
-    vi.setSystemTime(now + 190000);
+    vi.setSystemTime(now + 191000);
     await t.mutation(jobs.pump, {});
     await t.action(jobs.dispatch, { id: a._id, attempt: a.attempt + 1 });
     expect(await reminders()).toMatchObject([
@@ -763,6 +767,7 @@ test("rescheduling during a handoff preserves one retry and the other seat’s f
   await check();
   expect((await player.query(view, event)).alerts?.reminder).toBe(false);
   expect((await opponent.query(view, event)).alerts?.reminder).toBe(true);
+  vi.setSystemTime(now + 181000);
   await t.mutation(jobs.finish, {
     id: a._id,
     attempt: a.attempt,
@@ -773,7 +778,7 @@ test("rescheduling during a handoff preserves one retry and the other seat’s f
     attempt: b.attempt,
     response: "accepted",
   });
-  vi.setSystemTime(now + 190000);
+  vi.setSystemTime(now + 191000);
   await t.mutation(jobs.pump, {});
   await t.action(jobs.dispatch, { id: a._id, attempt: a.attempt + 1 });
   expect(await reminders()).toMatchObject([
@@ -789,7 +794,9 @@ test("rescheduling during a handoff preserves one retry and the other seat’s f
 test("a child delivery resolves the authorized convention from the reference alone", async () => {
   const { t, player, staff, tournamentId, start, claim, optIn } =
     await fixture();
-  const tournament = (await t.run((ctx) => ctx.db.get(tournamentId)))!;
+  const tournament = (await t.run((ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  ))!;
   const conventionId = await staff.mutation(
     api.conventions.lifecycle.createConvention,
     {
@@ -933,6 +940,7 @@ test("a later deadline can absorb Retry-After but cannot revive a permanent refu
   for (const d of [a, b]) {
     const lease = { id: d._id, attempt: d.attempt };
     expect(await t.mutation(jobs.begin, lease)).toBeTruthy();
+    vi.setSystemTime(now + 181000);
     await t.mutation(jobs.finish, {
       ...lease,
       response: d === a ? "temporary" : "permanent",
@@ -948,10 +956,10 @@ test("a later deadline can absorb Retry-After but cannot revive a permanent refu
   await check();
   await t.mutation(jobs.pump, {});
   expect(await reminders()).toMatchObject([
-    { state: "ready", dueAt: now + 270000 },
+    { state: "ready", dueAt: now + 271000 },
     { state: "failed" },
   ]);
-  vi.setSystemTime(now + 270000);
+  vi.setSystemTime(now + 271000);
   await t.mutation(jobs.pump, {});
   await t.action(jobs.dispatch, { id: a._id, attempt: a.attempt + 1 });
   expect(await reminders()).toMatchObject([
@@ -969,12 +977,14 @@ test("an expired retry can use its last handoff on a new deadline while an uncer
   for (const d of [a, b]) {
     const lease = { id: d._id, attempt: d.attempt };
     expect(await t.mutation(jobs.begin, lease)).toBeTruthy();
+    vi.setSystemTime(now + 181000);
     await t.mutation(jobs.finish, {
       ...lease,
       response: d === a ? "temporary" : "uncertain",
-      retryAfterMs: 59000,
+      retryAfterMs: 58000,
     });
   }
+  vi.setSystemTime(now + 182000);
   await staff.mutation(timer.setMatchTimeExtension, { matchId, minutes: 5 });
   vi.setSystemTime(now + 241000);
   await t.mutation(jobs.pump, {});
@@ -983,7 +993,7 @@ test("an expired retry can use its last handoff on a new deadline while an uncer
     { state: "parked", handoffs: 1 },
   ]);
   // A five-minute grant in overtime starts at the grant, then add the offset.
-  vi.setSystemTime(now + 180000 + 300000 + 120000);
+  vi.setSystemTime(now + 182000 + 300000 + 120000);
   await check();
   await t.mutation(jobs.pump, {});
   await t.action(jobs.dispatch, { id: a._id, attempt: a.attempt + 1 });

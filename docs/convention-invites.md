@@ -21,8 +21,10 @@ If the card says the public join address is not configured, set
 Anyone with the link can read the convention page, its remaining badge count
 and its public and unlisted events without signing in. To see tickets and
 prices and to register, they sign in and return to the same page. Free
-tickets confirm immediately. Paid tickets go through checkout as usual. The
-link does not waive a fee, extend a sale window or add capacity. The page
+tickets confirm immediately. Paid tickets go through checkout as usual. If the
+convention [approves badges](convention-badge-approval.md), they send a
+request instead and you decide it. The link does not skip approval, waive a
+fee, extend a sale window or add capacity. The page
 waits for sign-in to list tickets, but their names and prices are not secret
 from anyone holding the link.
 
@@ -44,10 +46,12 @@ register for their own first badge.
 confirmation and stop every earlier copy immediately, including on pages
 already open. Creating a link after disabling one issues a new code.
 
-Neither removes anyone. A player who has registered or started a checkout
-keeps access through that badge, can still pay, and can register again after
-cancelling. This also applies to a badge you remove. There is no
-per-person bar on conventions.
+Neither removes anyone. A player who has registered, requested a badge or
+started a checkout keeps access through that badge, can still pay, and can
+register again after cancelling. This also applies to a badge you remove. To
+keep someone from registering again, turn on badge approval and
+[reject their badge](convention-badge-approval.md#review-requests). They can
+still open the page.
 
 Making the convention public leaves its link live, so it works again if you
 switch back to private. The card stays visible while a link exists so you

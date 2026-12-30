@@ -105,7 +105,7 @@ export async function deleteConventionInvite(
 ) {
   const existing = await inviteForConvention(ctx, conventionId);
   if (existing) {
-    await ctx.db.delete(existing._id);
+    await ctx.db.delete("conventionInvites", existing._id);
   }
 }
 
@@ -120,7 +120,10 @@ export async function issueConventionInvite(
   const existing = await inviteForConvention(ctx, conventionId);
   const now = Date.now();
   if (existing) {
-    await ctx.db.patch(existing._id, { code, updatedAt: now });
+    await ctx.db.patch("conventionInvites", existing._id, {
+      code,
+      updatedAt: now,
+    });
   } else {
     await ctx.db.insert("conventionInvites", {
       conventionId,

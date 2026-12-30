@@ -390,7 +390,9 @@ async function tournamentPublicCode(
   t: TestConvex<typeof schema>,
   tournamentId: Id<"tournaments">,
 ): Promise<string> {
-  const tournament = await t.run(async (ctx) => await ctx.db.get(tournamentId));
+  const tournament = await t.run(
+    async (ctx) => await ctx.db.get("tournaments", tournamentId),
+  );
   if (!tournament) {
     throw new Error("Tournament not found");
   }
@@ -417,7 +419,9 @@ async function getRegistration(
   t: TestConvex<typeof schema>,
   registrationId: Id<"tournamentRegistrations">,
 ) {
-  return await t.run(async (ctx) => await ctx.db.get(registrationId));
+  return await t.run(
+    async (ctx) => await ctx.db.get("tournamentRegistrations", registrationId),
+  );
 }
 
 test("creating the invite link answers the existing code instead of rotating it", async () => {

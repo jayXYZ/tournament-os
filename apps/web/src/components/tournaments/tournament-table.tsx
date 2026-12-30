@@ -17,15 +17,16 @@ import {
   tournamentLifecycleFilterOptions,
 } from './tournament-display'
 import { useTournamentTableSearch } from './use-tournament-table-search'
-import type {
-  Column,
-  ColumnDef,
-  ColumnFiltersState,
-  Row,
-  Table as TanstackTable,
-} from '@tanstack/react-table'
+import './tournament-table.css'
+import type { ColumnFiltersState } from '@tanstack/react-table'
 import type { TournamentTableSearchParams } from './tournament-table-search'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type {
+  DataTableColumn,
+  DataTableColumnDef,
+  DataTableInstance,
+  DataTableRow,
+} from '@/components/ui/data-table'
 import type {
   DataTableFilterDef,
   DataTableFilterOption,
@@ -62,6 +63,7 @@ export type TournamentTableTournament = Pick<
   | 'publicCode'
   | 'format'
   | 'lifecycle'
+  | 'draftStarted'
   | 'startDate'
   | 'timeZone'
   | 'venue'
@@ -288,9 +290,9 @@ export function TournamentTable({
           return (
             <DataTableToolbar
               compactFilterCount={
-                table
-                  .getState()
-                  .columnFilters.filter(({ id }) => id !== 'tournament').length
+                table.state.columnFilters.filter(
+                  ({ id }) => id !== 'tournament',
+                ).length
               }
               actions={<EventSort table={table} manage={isManage} />}
               search={columnSearch(
@@ -474,10 +476,10 @@ function buildTournamentColumns(
   grouped: boolean,
   hasParents: boolean,
   publicView?: 'upcoming' | 'open',
-): Array<ColumnDef<TournamentTableRow>> {
+): Array<DataTableColumnDef<TournamentTableRow>> {
   const showOrganizer = variant !== 'manage'
 
-  const columns: Array<ColumnDef<TournamentTableRow>> = [
+  const columns: Array<DataTableColumnDef<TournamentTableRow>> = [
     {
       id: 'tournament',
       accessorFn: (row) =>
@@ -638,6 +640,10 @@ function buildTournamentColumns(
                 ? row.original.convention.lifecycle
                 : row.original.tournament.lifecycle
             }
+            draftStarted={
+              row.original.kind !== 'convention' &&
+              row.original.tournament.draftStarted
+            }
           />
         ),
     },
@@ -660,6 +666,7 @@ function buildTournamentColumns(
           <TournamentTableAction
             publicCode={row.original.tournament.publicCode}
             tournament={row.original.tournament}
+            entryStatus={row.original.registration?.entryStatus}
             variant={variant}
           />
         ),
@@ -690,7 +697,11 @@ function TournamentStartCell({
   )
 }
 
-function ConventionNameCell({ row }: { row: Row<TournamentTableRow> }) {
+function ConventionNameCell({
+  row,
+}: {
+  row: DataTableRow<TournamentTableRow>
+}) {
   const { convention, events } = row.original as ConventionRow
   const expanded = row.getIsExpanded()
   // The table filters from leaf rows, so a convention can stay listed with
@@ -739,8 +750,8 @@ function TournamentNameCell({
   item,
   grouped,
 }: {
-  row: Row<TournamentTableRow>
-  table: TanstackTable<TournamentTableRow>
+  row: DataTableRow<TournamentTableRow>
+  table: Pick<DataTableInstance<TournamentTableRow>, 'getRowModel'>
   item: TournamentRow
   grouped: boolean
 }) {
@@ -779,13 +790,13 @@ function TournamentNameCell({
 // changes whenever filtering, sorting, or paging does) rather than once per
 // cell, so a page of nested rows stays linear to render.
 const lastVisibleChildIds = new WeakMap<
-  ReadonlyArray<Row<TournamentTableRow>>,
+  ReadonlyArray<DataTableRow<TournamentTableRow>>,
   Set<string>
 >()
 
 function isLastVisibleChild(
-  row: Row<TournamentTableRow>,
-  table: TanstackTable<TournamentTableRow>,
+  row: DataTableRow<TournamentTableRow>,
+  table: Pick<DataTableInstance<TournamentTableRow>, 'getRowModel'>,
 ) {
   const rows = table.getRowModel().rows
   const cached = lastVisibleChildIds.get(rows)
@@ -885,10 +896,12 @@ function ConventionTableAction({
 function TournamentTableAction({
   publicCode,
   tournament,
+  entryStatus,
   variant,
 }: {
   publicCode: string
   tournament: TournamentTableTournament
+  entryStatus?: Doc<'tournamentRegistrations'>['entryStatus']
   variant: TournamentTableVariant
 }) {
   if (variant === 'manage') {
@@ -903,7 +916,12 @@ function TournamentTableAction({
   }
 
   if (variant === 'registered') {
-    if (tournament.lifecycle === 'in_progress') {
+    // The player view admits confirmed entries only.
+    if (
+      entryStatus === 'confirmed' &&
+      (tournament.lifecycle === 'in_progress' ||
+        (tournament.lifecycle === 'registration' && tournament.draftStarted))
+    ) {
       return (
         <Button asChild type="button" variant="brand">
           <Link
@@ -942,7 +960,7 @@ function TournamentTableAction({
   )
 }
 
-function cityInput(column: Column<TournamentTableRow, unknown> | undefined) {
+function cityInput(column: DataTableColumn<TournamentTableRow> | undefined) {
   return {
     value: String(column?.getFilterValue() ?? ''),
     onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
@@ -983,10 +1001,10 @@ function EventSort({
   table,
   manage,
 }: {
-  table: TanstackTable<TournamentTableRow>
+  table: DataTableInstance<TournamentTableRow>
   manage: boolean
 }) {
-  const current = table.getState().sorting.at(0)
+  const current = table.state.sorting.at(0)
   return (
     <label
       className={cn(

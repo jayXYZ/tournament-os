@@ -66,7 +66,7 @@ test.each(["owner", "admin", "staff"] as const)(
       name: "Revised",
     });
     await member.mutation(lifecycle.deleteTournament, { tournamentId: second });
-    expect(await t.run((ctx) => ctx.db.get(second))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.get("tournaments", second))).toBeNull();
 
     const privateId = await owner.mutation(lifecycle.createTournament, {
       ...draft,
@@ -123,8 +123,12 @@ test.each(["owner", "admin", "staff"] as const)(
     await member.mutation(api.conventions.lifecycle.deleteConvention, {
       conventionId,
     });
-    expect(await t.run((ctx) => ctx.db.get(conventionId))).toBeNull();
-    expect(await t.run((ctx) => ctx.db.get(child))).toMatchObject({
+    expect(
+      await t.run((ctx) => ctx.db.get("conventions", conventionId)),
+    ).toBeNull();
+    expect(
+      await t.run((ctx) => ctx.db.get("tournaments", child)),
+    ).toMatchObject({
       name: "Side Cup",
     });
 
@@ -423,7 +427,7 @@ test("inactive, pending and unrelated users cannot reuse organizer links or open
   ).rejects.toThrow("Unauthorized");
   for (const status of ["inactive", "pending"] as const) {
     await rawSeed(t, "No membership status mutation exists", (ctx) =>
-      ctx.db.patch(membership._id, { status }),
+      ctx.db.patch("organizationMemberships", membership._id, { status }),
     );
     await denied();
     expect(await player.query(organizations.listMine, {})).toEqual([]);
@@ -476,10 +480,10 @@ test("Staff see ordinary activity without recovery details and keep only their b
     },
   );
   const { publicCode } = await t.run(
-    async (ctx) => (await ctx.db.get(conventionId))!,
+    async (ctx) => (await ctx.db.get("conventions", conventionId))!,
   );
   const childCode = await t.run(
-    async (ctx) => (await ctx.db.get(tournamentId))!.publicCode,
+    async (ctx) => (await ctx.db.get("tournaments", tournamentId))!.publicCode,
   );
   await owner.mutation(organizations.inviteMember, {
     organizationId,
@@ -550,7 +554,9 @@ test("Staff see ordinary activity without recovery details and keep only their b
   });
   expect(full.tournament[0]).toEqual({ type: "payout_sent", netCents: 9000 });
   await rawSeed(t, "No membership removal mutation exists", (ctx) =>
-    ctx.db.patch(membership._id, { status: "inactive" }),
+    ctx.db.patch("organizationMemberships", membership._id, {
+      status: "inactive",
+    }),
   );
   expect(
     await member.query(conventions.lifecycle.getManagedConvention, {

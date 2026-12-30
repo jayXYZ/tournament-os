@@ -45,7 +45,7 @@ function override(ctx: QueryCtx, userId: User, ownerId: Owner) {
 async function canCustomize(ctx: QueryCtx, userId: User, ownerId: Owner) {
   const tournament = ctx.db.normalizeId("tournaments", ownerId);
   if (tournament) {
-    const event = await ctx.db.get(tournament);
+    const event = await ctx.db.get("tournaments", tournament);
     return (
       !!event &&
       !event.pendingCleanup &&
@@ -56,7 +56,7 @@ async function canCustomize(ctx: QueryCtx, userId: User, ownerId: Owner) {
   const convention = ctx.db.normalizeId("conventions", ownerId);
   return (
     !!convention &&
-    !!(await ctx.db.get(convention)) &&
+    !!(await ctx.db.get("conventions", convention)) &&
     (await badgeForUser(ctx, convention, userId))?.entryStatus === "confirmed"
   );
 }
@@ -116,7 +116,10 @@ export async function save(ctx: MutationCtx, settings: Settings) {
   )
     throw userError("Use two different times in 24-hour HH:mm format.");
   const prior = await account(ctx, userId);
-  if (prior) await ctx.db.patch(prior._id, { preferences: settings });
+  if (prior)
+    await ctx.db.patch("notificationSettings", prior._id, {
+      preferences: settings,
+    });
   else
     await ctx.db.insert("notificationSettings", {
       userId,
@@ -133,10 +136,11 @@ export async function limit(
     throw userError("This registration is unavailable.");
   const prior = await override(ctx, userId, ownerId);
   if (!channels) {
-    if (prior) await ctx.db.delete(prior._id);
+    if (prior) await ctx.db.delete("notificationOverrides", prior._id);
     return;
   }
-  if (prior) await ctx.db.patch(prior._id, { channels });
+  if (prior)
+    await ctx.db.patch("notificationOverrides", prior._id, { channels });
   else
     await ctx.db.insert("notificationOverrides", { userId, ownerId, channels });
 }
@@ -195,19 +199,19 @@ export async function list(ctx: QueryCtx, installation?: string) {
 }
 export async function prefer(ctx: MutationCtx, id: Id<"pushDevices">) {
   const userId = (await requireCurrentUser(ctx))._id;
-  const target = await ctx.db.get(id);
+  const target = await ctx.db.get("pushDevices", id);
   if (target?.userId !== userId || !available(target))
     throw userError("This device is unavailable.");
   const first = await devices(ctx, userId).first();
   if (first && first._id !== id)
-    await ctx.db.patch(id, { priority: first.priority + 1 });
+    await ctx.db.patch("pushDevices", id, { priority: first.priority + 1 });
 }
 
 // A high-entropy installation capability is private to SecureStore. Revocation
 // must still work after the Clerk session has ended. It never returns a token.
 export async function detach(ctx: MutationCtx, installation: string) {
   const old = await installed(ctx, installation);
-  if (old) await ctx.db.delete(old._id);
+  if (old) await ctx.db.delete("pushDevices", old._id);
 }
 
 export async function register(
@@ -235,17 +239,18 @@ export async function register(
     throw userError("Device registration failed.");
   const old = await installed(ctx, installation);
   const prior = old?.userId === userId ? old : null;
-  if (old && !prior) await ctx.db.delete(old._id);
+  if (old && !prior) await ctx.db.delete("pushDevices", old._id);
   if (token) {
     const other = await ctx.db
       .query("pushDevices")
       .withIndex("by_token", (q) => q.eq("token", token))
       .unique();
-    if (other && other._id !== prior?._id) await ctx.db.delete(other._id);
+    if (other && other._id !== prior?._id)
+      await ctx.db.delete("pushDevices", other._id);
   }
   const rows = await devices(ctx, userId).take(maxDevices);
   if (!prior && rows.length >= maxDevices)
-    await ctx.db.delete(rows[rows.length - 1]._id);
+    await ctx.db.delete("pushDevices", rows[rows.length - 1]._id);
   const first = rows[0];
   const priority =
     prefer && prior?._id !== first?._id
@@ -268,15 +273,15 @@ export async function register(
     priority,
     tokenVersion: (prior?.tokenVersion ?? 0) + Number(changed),
   };
-  if (prior) await ctx.db.replace(prior._id, value);
+  if (prior) await ctx.db.replace("pushDevices", prior._id, value);
   else await ctx.db.insert("pushDevices", value);
 }
 export async function retire(ctx: MutationCtx, row: Doc<"deliveryAttempts">) {
   if (!row.installationId) return;
   const id = ctx.db.normalizeId("pushDevices", row.installationId);
-  const current = id && (await ctx.db.get(id));
+  const current = id && (await ctx.db.get("pushDevices", id));
   if (current && current.tokenVersion === row.tokenVersion)
-    await ctx.db.patch(id!, {
+    await ctx.db.patch("pushDevices", id!, {
       token: undefined,
       tokenVersion: current.tokenVersion + 1,
     });

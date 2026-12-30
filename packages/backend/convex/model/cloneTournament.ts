@@ -33,6 +33,7 @@ const policies = storedDoc("tournaments").pick(
   "decklistAudience",
   "decklistPublication",
   "roundDurationMs",
+  "buildDurationMs",
   "reminderMinutes",
   "entryFeeCents",
   "detailsMarkdown",
@@ -55,6 +56,7 @@ const phaseSettings = storedDoc("tournamentPhases").pick(
   "bestOf",
   "phaseCutoff",
   "playerMeeting",
+  "keepDecks",
   "phaseName",
   "powerPairFinalRound",
 );
@@ -208,7 +210,7 @@ export async function cloneTournament(
       phases: [],
     });
     const draft = await checkVenue(ctx, tournamentId, tournament.venue);
-    await ctx.db.patch(tournamentId, {
+    await ctx.db.patch("tournaments", tournamentId, {
       registrationRequiresApproval: tournament.registrationRequiresApproval,
       registrationFields: tournament.registrationFields,
       inviteOnly: tournament.inviteOnly,
