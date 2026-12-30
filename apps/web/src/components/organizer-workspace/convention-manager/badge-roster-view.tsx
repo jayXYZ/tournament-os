@@ -4,10 +4,11 @@ import { Ticket, UserRoundX } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import type {
-  Doc,
-  Id,
-} from '@paper-pairings/backend/convex/_generated/dataModel'
+import { BadgeReviewMenu } from './badge-review-menu'
+import type { BadgeFilter } from '@paper-pairings/backend/convex/validators'
+import type { FunctionReturnType } from 'convex/server'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { DataTableFilterOption } from '@/components/ui/data-table-toolbar'
 import {
   entryStatusBadgeVariant,
   paymentStatusPresentation,
@@ -18,7 +19,7 @@ import { StatusDot } from '@/components/shared/status-dot'
 import { TableEmptyState } from '@/components/shared/table-empty-state'
 import { TableLoadingSkeleton } from '@/components/shared/table-loading-skeleton'
 import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
+import { DataTableToolbar } from '@/components/ui/data-table-toolbar'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -41,11 +42,25 @@ import { cn } from '@/lib/utils'
 
 const BADGE_PAGE_SIZE = 25
 
-type BadgeRow = {
-  registration: Doc<'conventionRegistrations'>
-  playerName: string | undefined
-  ticketTypeName: string | null
-  paymentStatus: Doc<'paymentOrders'>['status'] | null
+export type BadgeRow = FunctionReturnType<
+  typeof api.conventions.registrations.listBadgePage
+>['page'][number]
+
+// As on the tournament roster, "Pending review" is the applications still to
+// decide, never a badge that is only waiting for its payment.
+const statusFilterLabel: Record<BadgeFilter, string> = {
+  awaiting_review: 'Pending review',
+  waitlisted: 'Waitlisted',
+  confirmed: 'Confirmed',
+  cancelled: 'Cancelled',
+  rejected: 'Rejected',
+}
+const statusFilterOptions: Array<DataTableFilterOption> = Object.entries(
+  statusFilterLabel,
+).map(([value, label]) => ({ value, label }))
+
+function isBadgeFilter(value: string | undefined): value is BadgeFilter {
+  return value !== undefined && Object.hasOwn(statusFilterLabel, value)
 }
 
 export function BadgeRosterView({
@@ -53,9 +68,10 @@ export function BadgeRosterView({
 }: {
   conventionId: Id<'conventions'>
 }) {
+  const [filter, setFilter] = useState<BadgeFilter>()
   const { results, status, loadMore } = usePaginatedQuery(
     api.conventions.registrations.listBadgePage,
-    { conventionId },
+    { conventionId, filter },
     { initialNumItems: BADGE_PAGE_SIZE },
   )
 
@@ -64,7 +80,7 @@ export function BadgeRosterView({
   const searching = search !== ''
   const searchResults = useQuery(
     api.conventions.registrations.searchBadges,
-    searching ? { conventionId, search } : 'skip',
+    searching ? { conventionId, search, filter } : 'skip',
   )
   // Keep the previous matches on screen while a keystroke's query is in
   // flight so the table doesn't flash "No matches" between results — the
@@ -89,6 +105,12 @@ export function BadgeRosterView({
       lastSearchResults.current = null
     }
     setSearchTerm(value)
+  }
+
+  function handleFilterChange(next: string | undefined) {
+    // The cached matches answered the previous filter.
+    lastSearchResults.current = null
+    setFilter(isBadgeFilter(next) ? next : undefined)
   }
 
   const cachedSearchRows =
@@ -123,14 +145,25 @@ export function BadgeRosterView({
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="mb-4 max-w-xs">
-            <Input
-              aria-label="Search badge holders"
-              placeholder="Search badge holders"
-              value={searchTerm}
-              onChange={(event) => handleSearchTermChange(event.target.value)}
-            />
-          </div>
+          <DataTableToolbar
+            className="mb-4"
+            search={{
+              value: searchTerm,
+              onChange: handleSearchTermChange,
+              placeholder: 'Search badge holders',
+              label: 'Search badge holders',
+            }}
+            filters={[
+              {
+                id: 'status',
+                label: 'Status',
+                options: statusFilterOptions,
+                single: true,
+                value: filter ? [filter] : [],
+                onChange: (value) => handleFilterChange(value[0]),
+              },
+            ]}
+          />
           {rows === undefined ? (
             <TableLoadingSkeleton rows={4} />
           ) : rows.length === 0 ? (
@@ -141,7 +174,7 @@ export function BadgeRosterView({
               title={
                 searchPending
                   ? 'Searching badge holders…'
-                  : searching
+                  : searching || filter
                     ? 'No matches'
                     : 'No badges yet'
               }
@@ -149,8 +182,12 @@ export function BadgeRosterView({
                 searchPending
                   ? 'Matches appear as soon as the search completes.'
                   : searching
-                    ? 'No badge holder matches that name.'
-                    : 'Badges appear here as people register for the convention.'
+                    ? filter
+                      ? 'No badge holder matches that name and status.'
+                      : 'No badge holder matches that name.'
+                    : filter
+                      ? 'No badges have this status.'
+                      : 'Badges appear here as people register for the convention.'
               }
             />
           ) : (
@@ -216,9 +253,17 @@ function BadgeRosterRow({
   const removeBadge = useMutation(api.conventions.registrations.removeBadge)
   const { run } = useBusyAction()
   const { registration } = row
+  // An application is rejected or withdrawn, never removed.
   const removable =
     registration.entryStatus === 'confirmed' ||
-    registration.entryStatus === 'pending'
+    (registration.entryStatus === 'pending' && !registration.awaitingReview)
+  // Remounting on any change to what was reviewed closes an open
+  // confirmation, so it cannot be confirmed against a different badge state.
+  const reviewed = JSON.stringify([
+    registration.admissionRevision,
+    registration.entryStatus,
+    row.paymentStatus,
+  ])
 
   return (
     <TableRow>
@@ -230,7 +275,9 @@ function BadgeRosterRow({
       </TableCell>
       <TableCell>
         <Badge variant={entryStatusBadgeVariant[registration.entryStatus]}>
-          {registration.entryStatus}
+          {registration.awaitingReview
+            ? 'pending review'
+            : registration.entryStatus}
         </Badge>
       </TableCell>
       {showPaymentColumn ? (
@@ -245,33 +292,44 @@ function BadgeRosterRow({
         </TableCell>
       ) : null}
       <TableCell className="text-right">
-        {removable ? (
-          <ConfirmActionDialog
-            trigger={
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={actionsDisabled}
-              >
-                <UserRoundX data-icon="inline-start" />
-                Remove
-              </Button>
-            }
-            icon={<UserRoundX />}
-            destructive
-            title={`Remove ${row.playerName ?? 'this attendee'}?`}
-            description="Their badge is cancelled and any badge payment is refunded in full, with the organization absorbing the payment processing fee. Their registrations for individual events are not affected."
-            actionLabel="Remove badge"
-            failureMessage="Could not remove the badge."
-            onConfirm={() =>
-              run(async () => {
-                await removeBadge({ registrationId: registration._id })
-                toast.success('Badge removed.')
-              }, 'Could not remove the badge.')
-            }
+        <div className="flex items-center justify-end gap-2">
+          {removable ? (
+            <ConfirmActionDialog
+              key={`remove-${reviewed}`}
+              trigger={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={actionsDisabled}
+                >
+                  <UserRoundX data-icon="inline-start" />
+                  Remove
+                </Button>
+              }
+              icon={<UserRoundX />}
+              destructive
+              title={`Remove ${row.playerName ?? 'this attendee'}?`}
+              description="Their badge is cancelled and any badge payment is refunded in full, with the organization absorbing the payment processing fee. Their registrations for individual events are not affected."
+              actionLabel="Remove badge"
+              failureMessage="Could not remove the badge."
+              onConfirm={() =>
+                run(async () => {
+                  await removeBadge({
+                    registrationId: registration._id,
+                    expectedRevision: registration.admissionRevision,
+                  })
+                  toast.success('Badge removed.')
+                }, 'Could not remove the badge.')
+              }
+            />
+          ) : null}
+          <BadgeReviewMenu
+            key={`review-${reviewed}`}
+            row={row}
+            disabled={actionsDisabled}
           />
-        ) : null}
+        </div>
       </TableCell>
     </TableRow>
   )

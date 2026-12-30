@@ -77,3 +77,13 @@ VIP; the workaround is cancel-refund and rebuy), and per-type refund
 deadlines (`refundDeadline` stays on the convention).
 
 Decided 2026-08-29.
+
+**Amended 2026-12-29.** A convention can require approval for badges
+(`registrationRequiresApproval`, off by default). The sale window then
+governs requesting, approving and opening Checkout, so an approval cannot
+sell a pass whose sale has ended. Neither a request nor an unpaid approval
+reserves capacity; the webhook's seat decision is unchanged. One badge per
+participant still holds, and an approval covers only the ticket type that was
+requested. Badges have a manual waitlist, without the tournaments' automatic
+promotion and timed offers. See the
+[badge approval guide](../convention-badge-approval.md).

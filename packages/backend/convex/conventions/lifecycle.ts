@@ -182,6 +182,7 @@ export const updateConventionSetup = mutation({
     endDate: v.optional(v.number()),
     playerCapacity: v.optional(v.number()),
     badgeRequiredForChildEvents: v.optional(v.boolean()),
+    registrationRequiresApproval: v.optional(v.boolean()),
     // Refund cutoff for player cancellations: null clears it (the default
     // then anchors to the start date — paidEntryRefundWindowOpen), a
     // timestamp at or before startDate sets it. Pricing is not here: it
@@ -247,6 +248,11 @@ export const updateConventionSetup = mutation({
       // never revokes entries already made (an admission gate, not a
       // standing entitlement).
       patch.badgeRequiredForChildEvents = args.badgeRequiredForChildEvents;
+    }
+    if (args.registrationRequiresApproval !== undefined) {
+      // Turning review off never admits the applications already filed. Each
+      // still waits for its own decision, as on a tournament.
+      patch.registrationRequiresApproval = args.registrationRequiresApproval;
     }
     if (args.refundDeadline !== undefined) {
       // A policy input, not a price snapshot: editable while the convention

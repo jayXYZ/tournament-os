@@ -7,6 +7,11 @@ import { v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import { mutation, query, type QueryCtx } from "../_generated/server";
 import { currentUserOrNull } from "../model/access";
+import {
+  applyForBadge,
+  badgeReviewActions,
+  filteredBadges,
+} from "../model/badgeReview";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "../model/batching";
 import {
   badgeForUser,
@@ -23,7 +28,7 @@ import { ORGANIZER_LIST_PAGE_SIZE, clampPageSize } from "../model/pagination";
 import {
   expectedCancellation,
   requireCancellationQuote,
-  latestOrderForRegistration,
+  playerEntryOrder,
 } from "../model/payments";
 import { registrationOrganizerLabel } from "../model/registrations";
 import {
@@ -31,9 +36,13 @@ import {
   requireTicketTypeForConvention,
 } from "../model/ticketTypes";
 import { ensureCurrentUser } from "../model/users";
+import { requireRevision } from "../model/waitlist";
 import { enforceRateLimit } from "../rateLimits";
 import { project, storedDoc } from "../model/views";
-import { paymentOrderStatusValidator } from "../validators";
+import {
+  badgeFilterValidator,
+  paymentOrderStatusValidator,
+} from "../validators";
 
 const managedBadge = storedDoc("conventionRegistrations").pick(
   "_id",
@@ -42,6 +51,8 @@ const managedBadge = storedDoc("conventionRegistrations").pick(
   "participantId",
   "ticketTypeId",
   "entryStatus",
+  "awaitingReview",
+  "admissionRevision",
   "playerName",
   "organizerLabel",
   "createdAt",
@@ -52,6 +63,8 @@ const myBadge = managedBadge.pick(
   "conventionId",
   "ticketTypeId",
   "entryStatus",
+  "awaitingReview",
+  "admissionRevision",
   "playerName",
   "createdAt",
 );
@@ -60,33 +73,46 @@ const badgeRow = v.object({
   playerName: v.optional(v.string()),
   ticketTypeName: v.union(v.string(), v.null()),
   paymentStatus: v.union(paymentOrderStatusValidator, v.null()),
+  // What each review action would do right now, or null when it is not
+  // available (model/badgeReview.ts).
+  approveEffect: v.union(
+    v.literal("pending"),
+    v.literal("waitlisted"),
+    v.literal("rejected"),
+    v.null(),
+  ),
+  approveSoldOut: v.boolean(),
+  rejectEffect: v.union(
+    v.literal("decline"),
+    v.literal("remove"),
+    v.literal("bar"),
+    v.null(),
+  ),
+  waitlistEffect: v.union(v.literal("waitlist"), v.null()),
 });
 
 // The badge registration surface, mirroring tournaments/registrations.ts in
-// miniature: badges have no approval flow, waitlist, or competitive state,
-// so the roster machinery reduces to register / cancel / remove plus the
-// organizer's paginated roster reads.
+// miniature: badges have no competitive state, so the roster machinery
+// reduces to register (or apply) / cancel / remove plus the organizer's
+// paginated roster reads. The organizer's decisions on applications are in
+// conventions/badgeReview.ts.
 
 async function badgeRows(
   ctx: QueryCtx,
+  convention: Doc<"conventions">,
   badges: Array<Doc<"conventionRegistrations">>,
 ) {
-  // Ticket-type names for the roster: the rows map concurrently, so the
+  // Ticket types for the roster: the rows map concurrently, so the
   // distinct types are prefetched up front (a page rarely spans more than
   // a handful) rather than cached lazily per row.
   const typeIds = [...new Set(badges.map((badge) => badge.ticketTypeId))];
-  const typeNames = new Map(
-    (
-      await Promise.all(
-        typeIds.map(
-          async (typeId) =>
-            [
-              typeId,
-              await ctx.db.get("conventionTicketTypes", typeId),
-            ] as const,
-        ),
-      )
-    ).map(([typeId, ticketType]) => [typeId, ticketType?.name ?? null]),
+  const ticketTypes = new Map(
+    await Promise.all(
+      typeIds.map(
+        async (typeId) =>
+          [typeId, await ctx.db.get("conventionTicketTypes", typeId)] as const,
+      ),
+    ),
   );
   return await mapAsyncInBatches(
     badges,
@@ -97,10 +123,20 @@ async function badgeRows(
         // Organizer-only roster: a badge whose account has no name is
         // labelled by its email, straight off the row's stamp.
         playerName: registrationOrganizerLabel(badge),
-        ticketTypeName: typeNames.get(badge.ticketTypeId) ?? null,
+        ticketTypeName: ticketTypes.get(badge.ticketTypeId)?.name ?? null,
+        ...badgeReviewActions(
+          convention,
+          ticketTypes.get(badge.ticketTypeId) ?? null,
+          badge,
+        ),
         // A free badge simply has no orders; no per-event paid flag needed.
+        // An undecided or waitlisted badge owes nothing, and a confirmed one
+        // shows only the order that seated it: any other order belongs to an
+        // earlier badge and would misread as payment for this one.
         paymentStatus:
-          (await latestOrderForRegistration(ctx, badge._id))?.status ?? null,
+          badge.awaitingReview || badge.entryStatus === "waitlisted"
+            ? null
+            : ((await playerEntryOrder(ctx, badge))?.status ?? null),
       };
     },
   );
@@ -110,6 +146,8 @@ export const registerSelfForConvention = mutation({
   args: {
     conventionId: v.id("conventions"),
     ticketTypeId: v.id("conventionTicketTypes"),
+    // The badge the player was looking at, if it has ever been reviewed.
+    expectedRevision: v.optional(v.string()),
   },
   returns: v.id("conventionRegistrations"),
   handler: async (ctx, args) => {
@@ -131,6 +169,12 @@ export const registerSelfForConvention = mutation({
     ) {
       throw userError("Convention registration is not open");
     }
+    requireRevision(existing, args.expectedRevision);
+    // Under review a free and a paid ticket both start as an application;
+    // approval confirms the first and asks for payment on the second.
+    if (convention.registrationRequiresApproval) {
+      return (await applyForBadge(ctx, { convention, ticketType, user }))._id;
+    }
     // A paid ticket goes through the checkout action
     // (payments/checkout.ts createBadgeCheckout); the seat is only ever
     // taken by the payment webhook.
@@ -145,7 +189,12 @@ export const registerSelfForConvention = mutation({
 });
 
 export const cancelMyBadge = mutation({
-  args: { conventionId: v.id("conventions"), expectedCancellation },
+  args: {
+    conventionId: v.id("conventions"),
+    expectedCancellation,
+    // Withdrawing an application must not cancel the badge it just became.
+    expectedRevision: v.optional(v.string()),
+  },
   returns: v.id("conventionRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "cancelRegistration");
@@ -155,6 +204,7 @@ export const cancelMyBadge = mutation({
     if (!badge) {
       throw userError("No active convention registration found");
     }
+    requireRevision(badge, args.expectedRevision);
     await requireCancellationQuote(
       ctx,
       { kind: "convention", event: convention },
@@ -180,32 +230,37 @@ export const getMyBadge = query({
 });
 
 // The organizer's badge roster, newest first, cursor-paginated like the
-// tournament registration history.
+// tournament registration history, or one filtered slice of it.
 export const listBadgePage = query({
   args: {
     conventionId: v.id("conventions"),
+    filter: v.optional(badgeFilterValidator),
     paginationOpts: paginationOptsValidator,
   },
   returns: paginationResultValidator(badgeRow),
   handler: async (ctx, args) => {
-    await requireConventionOrganizerAccess(ctx, args.conventionId);
-    const page = await ctx.db
-      .query("conventionRegistrations")
-      .withIndex("by_conventionId_and_createdAt", (q) =>
-        q.eq("conventionId", args.conventionId),
-      )
-      .order("desc")
-      .paginate({
-        ...args.paginationOpts,
-        numItems: clampPageSize(
-          args.paginationOpts.numItems,
-          ORGANIZER_LIST_PAGE_SIZE,
-        ),
-      });
+    const { convention } = await requireConventionOrganizerAccess(
+      ctx,
+      args.conventionId,
+    );
+    const badges = args.filter
+      ? filteredBadges(ctx, args.conventionId, args.filter)
+      : ctx.db
+          .query("conventionRegistrations")
+          .withIndex("by_conventionId_and_createdAt", (q) =>
+            q.eq("conventionId", args.conventionId),
+          );
+    const page = await badges.order("desc").paginate({
+      ...args.paginationOpts,
+      numItems: clampPageSize(
+        args.paginationOpts.numItems,
+        ORGANIZER_LIST_PAGE_SIZE,
+      ),
+    });
 
     return {
       ...page,
-      page: await badgeRows(ctx, page.page),
+      page: await badgeRows(ctx, convention, page.page),
     };
   },
 });
@@ -213,27 +268,42 @@ export const listBadgePage = query({
 // Organizer roster search over the denormalized badge-holder label (the
 // name, or the email of an account without one).
 export const searchBadges = query({
-  args: { conventionId: v.id("conventions"), search: v.string() },
+  args: {
+    conventionId: v.id("conventions"),
+    search: v.string(),
+    filter: v.optional(badgeFilterValidator),
+  },
   returns: v.array(badgeRow),
   handler: async (ctx, args) => {
-    await requireConventionOrganizerAccess(ctx, args.conventionId);
+    const { filter } = args;
+    const { convention } = await requireConventionOrganizerAccess(
+      ctx,
+      args.conventionId,
+    );
     const matches = await ctx.db
       .query("conventionRegistrations")
-      .withSearchIndex("search_organizerLabel", (q) =>
-        q
+      .withSearchIndex("search_organizerLabel", (q) => {
+        const scoped = q
           .search("organizerLabel", args.search)
-          .eq("conventionId", args.conventionId),
-      )
+          .eq("conventionId", args.conventionId);
+        if (filter === undefined) return scoped;
+        return filter === "awaiting_review"
+          ? scoped.eq("entryStatus", "pending").eq("awaitingReview", true)
+          : scoped.eq("entryStatus", filter);
+      })
       .take(ORGANIZER_LIST_PAGE_SIZE);
 
-    return await badgeRows(ctx, matches);
+    return await badgeRows(ctx, convention, matches);
   },
 });
 
 // The organizer removes a badge holder; always refunds in full with the
 // organizer absorbing the processing fee (model/conventions.ts).
 export const removeBadge = mutation({
-  args: { registrationId: v.id("conventionRegistrations") },
+  args: {
+    registrationId: v.id("conventionRegistrations"),
+    expectedRevision: v.optional(v.string()),
+  },
   returns: v.id("conventionRegistrations"),
   handler: async (ctx, args) => {
     const badge = await requireBadge(ctx, args.registrationId);
@@ -241,6 +311,7 @@ export const removeBadge = mutation({
       ctx,
       badge.conventionId,
     );
+    requireRevision(badge, args.expectedRevision);
     await removeBadgeVerb(ctx, { convention, badge, actor: user });
     return args.registrationId;
   },
