@@ -10,7 +10,7 @@ import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const today = { opensAt: 1000, closesAt: 2000 }
 vi.mock('convex/react', () => ({
-  useQuery: () => ({ repeats: true, newest: { onDemand: today } }),
+  useQuery: () => ({ repeats: true, repeatDay: today }),
   useMutation: () => vi.fn(),
 }))
 

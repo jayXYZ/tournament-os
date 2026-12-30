@@ -911,18 +911,18 @@ session waits, and it can't keep running, nor a session go on demand, while
 others wait at set times. Nor can one take a set start while another waits on
 demand, unless undoing its start gives it one.
 
-While a Series **keeps running**, another session opens on the same day
-whenever the last one with room fills or starts, even if check-in still holds
-the full one. It copies the last on-demand session and takes the next number (“Pod
-#2”). Players can enter more than one. It stops when the day ends. An organizer
-who turns it off, cancels or deletes the only session with room on its day, or
-gives the newest session a set start (as undoing its start does) stops it until
-they turn it on again. Cancelling a full session leaves it on. Moving the
-newest session to another day moves the Series there. A Series that keeps
-running can't use an automatic waitlist or Invite Only. It opens nothing for an
-archived organization or a finished convention, or a paid session while the
-organization can't be paid. Once it can be, turning the setting off and on
-opens the next one.
+While a Series **keeps running**, another session opens on the same day whenever
+the last one with room fills or starts, even if check-in still holds the full
+one. It copies the newest on-demand session, whatever start times were added
+since, and takes the next number (“Pod #2”). Players can enter more than one. It
+stops when the day ends. An organizer who turns it off, cancels or deletes the
+only session with room on its day, or gives the newest on-demand session a set
+start (as undoing its start does) stops it until they turn it on again.
+Cancelling a full session leaves it on. Moving that newest session to another
+day moves the Series there. A Series that keeps running can't use an automatic
+waitlist or Invite Only. It opens nothing for an archived organization or a
+finished convention, or a paid session while the organization can't be paid.
+Once it can be, turning the setting off and on opens the next one.
 _Avoid_: run, recurring event, Child Event (a tournament at a convention)
 
 **Card Hold**:

@@ -312,6 +312,7 @@ const answers: Record<string, unknown> = {
     name: 'Friday Pod',
     publicCode: 'LOCAL',
     repeats: !params.has('times'),
+    repeatDay: params.has('times') ? null : session.onDemand,
     newest: tournament,
     registering: tournament,
     upcoming: [0, 1, 2].map((later) => ({

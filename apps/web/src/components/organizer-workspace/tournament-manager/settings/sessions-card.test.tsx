@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
     publicCode: 'PDS234',
     repeats: false,
     newest: {},
+    repeatDay: null as { opensAt: number; closesAt: number } | null,
     upcoming: [] as Array<object>,
   },
   setRepeats: vi.fn(() => Promise.resolve()),
@@ -49,7 +50,12 @@ function render(
   },
   lifecycle = 'in_progress',
 ) {
-  state.series = { ...state.series, repeats, newest: { onDemand, lifecycle } }
+  state.series = {
+    ...state.series,
+    repeats,
+    repeatDay: onDemand,
+    newest: { lifecycle },
+  }
   act(() =>
     root.render(
       <SessionsCard
@@ -86,7 +92,7 @@ test('a series has no page to open before it is published', () => {
   expect(container.querySelector('a')).toBeNull()
 })
 
-test('it ends with the newest session’s day', () => {
+test('it ends with its day', () => {
   expect(render(true, { opensAt: 100, closesAt: 200 })).toBeNull()
   expect(container.textContent).toContain('Every session of Pod')
 })
@@ -123,6 +129,7 @@ test('a scheduled event lists its other start times and offers more', async () =
     ...state.series,
     repeats: false,
     newest: { lifecycle: 'setup' },
+    repeatDay: null,
     upcoming: [
       scheduled,
       {
@@ -181,7 +188,8 @@ test('a scheduled session can stop a series whose day is over', () => {
   state.series = {
     ...state.series,
     repeats: true,
-    newest: { lifecycle: 'cancelled', onDemand: { opensAt: 1, closesAt: 2 } },
+    newest: { lifecycle: 'cancelled' },
+    repeatDay: { opensAt: 1, closesAt: 2 },
     upcoming: [],
   }
   renderScheduled({ seriesId: 'series' })
@@ -194,7 +202,8 @@ test('a scheduled session offers no times while an on-demand one waits', () => {
   state.series = {
     ...state.series,
     repeats: false,
-    newest: { lifecycle: 'registration', onDemand: day },
+    newest: { lifecycle: 'registration' },
+    repeatDay: day,
     upcoming: [scheduled, { ...scheduled, _id: 'waiting', onDemand: day }],
   }
   renderScheduled({ seriesId: 'series' })

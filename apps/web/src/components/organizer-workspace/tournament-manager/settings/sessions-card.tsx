@@ -36,12 +36,10 @@ export function SessionsCard({
   const waits = (onDemand: boolean) =>
     !!series?.upcoming.some((session) => !!session.onDemand === onDemand)
   // It ends with the day of the open session, which the next one copies.
-  const day = series?.newest.onDemand
+  const day = series?.repeatDay
   // A scheduled session can still turn it off after that day, to add times.
   const canRun =
-    (day !== undefined &&
-      now <= day.closesAt &&
-      (series?.repeats || !waits(false))) ||
+    (!!day && now <= day.closesAt && (series.repeats || !waits(false))) ||
     ((scheduled || !day) && !!series?.repeats)
   const canAdd =
     scheduled &&

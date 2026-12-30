@@ -8,6 +8,7 @@ import {
   limitsAdmission,
   newestSession,
   registeringSession,
+  repeatSource,
   requestNextSession,
   seriesByPublicCode,
   splitSessionName,
@@ -22,6 +23,7 @@ import {
 } from "./model/seriesSessions";
 import { requireOrganizerAccess } from "./model/tournaments";
 import { managedTournament, project, storedDoc } from "./model/views";
+import { onDemandDayValidator } from "./validators";
 
 const upcomingSession = storedDoc("tournaments").pick(
   "_id",
@@ -57,6 +59,8 @@ export const forTournament = query({
       name: v.string(),
       publicCode: v.string(),
       repeats: v.boolean(),
+      // The day of the session the next one copies, if any was on demand.
+      repeatDay: v.union(v.null(), onDemandDayValidator),
       newest: managedTournament,
       // The one whose day and price a printed code shows, if any can be joined.
       registering: v.union(v.null(), managedTournament),
@@ -76,6 +80,7 @@ export const forTournament = query({
       name: splitSessionName(newest.name).base,
       publicCode: series.publicCode,
       repeats: series.repeats,
+      repeatDay: (await repeatSource(ctx, series._id))?.onDemand ?? null,
       newest: project(managedTournament, newest),
       registering: registering ? project(managedTournament, registering) : null,
       upcoming: (await upcomingSessions(ctx, series._id)).map((event) =>
@@ -111,28 +116,28 @@ export const setRepeats = mutation({
     if (!seriesId) throw userError("Only on-demand events can keep running.");
     if (repeats) {
       // The next session copies this one, whichever the organizer is on.
-      const newest = (await newestSession(ctx, seriesId)) ?? tournament;
-      if (!newest.onDemand)
+      const source = await repeatSource(ctx, seriesId);
+      if (!source?.onDemand)
         throw userError(
-          `${newest.name} isn't on demand, so there is nothing to keep running.`,
+          `${tournament.name} isn't on demand, so there is nothing to keep running.`,
         );
-      requireDayAhead(newest.onDemand);
+      requireDayAhead(source.onDemand);
       if (
         (await upcomingSessions(ctx, seriesId)).some((event) => !event.onDemand)
       )
         throw userError(
           "Start or cancel this event's scheduled sessions before it keeps running.",
         );
-      if (await conventionEnded(ctx, newest))
+      if (await conventionEnded(ctx, source))
         throw userError(
-          `The convention ${newest.name} belongs to is over, so no more sessions can open.`,
+          `The convention ${source.name} belongs to is over, so no more sessions can open.`,
         );
-      if (limitsAdmission(newest))
+      if (limitsAdmission(source))
         throw userError(
-          `Turn off Invite only and Automatic waitlist for ${newest.name} first.`,
+          `Turn off Invite only and Automatic waitlist for ${source.name} first.`,
         );
-      if (newest.entryFeeCents)
-        await requireTournamentFee(ctx, newest, newest.entryFeeCents);
+      if (source.entryFeeCents)
+        await requireTournamentFee(ctx, source, source.entryFeeCents);
     }
     await ctx.db.patch("eventSeries", seriesId, {
       repeats,

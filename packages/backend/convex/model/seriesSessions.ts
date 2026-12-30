@@ -28,10 +28,10 @@ import { guestJoinAccess } from "./roster";
 import {
   createSeries,
   isOver,
-  lastOnDemand,
   limitsAdmission,
   MAX_REGISTERING,
   newestOf,
+  repeatSource,
   openSession,
   seriesSessions,
   splitSessionName,
@@ -80,7 +80,7 @@ export async function openNextSession(
   if (!series?.repeats) return;
   const organization = await ctx.db.get("organizations", series.organizationId);
   if (organization?.status !== "active") return;
-  const source = await lastOnDemand(ctx, seriesId);
+  const source = await repeatSource(ctx, seriesId);
   const now = Date.now();
   if (!source?.onDemand || source.lifecycle === "setup") return;
   // Asked for ahead of its day, so look again when it begins.

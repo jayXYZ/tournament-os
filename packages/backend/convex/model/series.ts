@@ -75,11 +75,18 @@ async function firstKept(events: AsyncIterable<Tournament>) {
   return null;
 }
 
-// The session a series that keeps running copies. Start times added and
-// cancelled since don't count.
-export async function lastOnDemand(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
-  for await (const event of seriesSessions(ctx, seriesId))
+// Past this many start times added since, an event is a timetable for good.
+const MAX_SINCE = 100;
+
+// The one session everything about Keep running follows: the newest that went
+// on demand, over or not. The next session copies it, whatever start times were
+// added since.
+export async function repeatSource(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
+  let read = 0;
+  for await (const event of seriesSessions(ctx, seriesId)) {
     if (event.onDemand && event.pendingCleanup === undefined) return event;
+    if (++read === MAX_SINCE) break;
+  }
   return null;
 }
 
@@ -220,7 +227,7 @@ export async function requestNextSession(
     });
 }
 
-// The organizer cancelled, dated or deleted a session. If it was the last one
+// The organizer cancelled or deleted a session. If it was the last one
 // with room on the day the series runs, opening another would undo that, so
 // the series stops until they turn it on again. A full one was not: the next
 // was asked for as it filled.
@@ -230,10 +237,8 @@ export async function sessionTakenAway(
 ) {
   const { seriesId } = tournament;
   if (!seriesId) return;
-  // A timetable never repeats, and has no on-demand session to find.
   if (!(await ctx.db.get("eventSeries", seriesId))?.repeats) return;
-  const last = await lastOnDemand(ctx, seriesId);
-  const day = last?.onDemand?.opensAt ?? 0;
+  const day = (await repeatSource(ctx, seriesId))?.onDemand?.opensAt ?? 0;
   const tookLastRoom =
     tournament.lifecycle === "setup" ||
     (takesPlayers(tournament, day) &&
@@ -241,18 +246,15 @@ export async function sessionTakenAway(
   if (tookLastRoom) await stopRepeating(ctx, seriesId);
 }
 
-// A series follows its newest session, so it can't repeat one that no longer
-// waits for its day.
+// Undoing the start of the session a series copies gives it a set start, so
+// there is nothing left to repeat.
 export async function stopRepeatingDated(
   ctx: MutationCtx,
   tournament: Tournament,
 ) {
   const { seriesId } = tournament;
-  if (!seriesId) return false;
-  if ((await newestSession(ctx, seriesId))?._id !== tournament._id)
-    return false;
-  await stopRepeating(ctx, seriesId);
-  return true;
+  if (seriesId && (await repeatSource(ctx, seriesId))?._id === tournament._id)
+    await stopRepeating(ctx, seriesId);
 }
 
 async function stopRepeating(ctx: MutationCtx, seriesId: Id<"eventSeries">) {
@@ -273,9 +275,8 @@ export async function editedSeries(
 ): Promise<Id<"eventSeries"> | undefined> {
   const { seriesId: current } = before;
   if (!after.onDemand) {
+    if (!before.onDemand || !current) return current;
     if (
-      before.onDemand &&
-      current &&
       (await upcomingSessions(ctx, current)).some(
         (event) => event._id !== before._id && event.onDemand,
       )
@@ -283,8 +284,7 @@ export async function editedSeries(
       throw userError(
         "Another session of this event is waiting on demand, so this one can't take a set start.",
       );
-    if (!(await stopRepeatingDated(ctx, before)) && before.onDemand)
-      await sessionTakenAway(ctx, before);
+    await stopRepeating(ctx, current);
     return current;
   }
   if (current) {

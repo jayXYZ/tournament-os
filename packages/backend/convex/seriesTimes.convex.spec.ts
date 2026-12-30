@@ -456,6 +456,45 @@ describe("a scheduled series", () => {
     expect(await series()).toMatchObject({ repeats: true });
     await owner.mutation(lifecycle.cancelTournament, event);
     expect(await series()).toMatchObject({ repeats: false });
+    // Though the last session added was scheduled, it can start again.
+    await owner.mutation(api.series.setRepeats, { ...event, repeats: true });
+    expect(await series()).toMatchObject({ repeats: true });
+  });
+
+  test("the session checked is the one copied", async () => {
+    const { t, owner, event, seriesId, sessions, patch } = await keepsRunning();
+    vi.setSystemTime(ten);
+    await patch({ confirmedRegistrationCount: 8 });
+    await t.mutation(internal.series.openNext, { seriesId });
+    const third = (await sessions()).at(-1)!;
+    await owner.mutation(lifecycle.cancelTournament, {
+      tournamentId: third._id,
+    });
+    // The newest on-demand session decides, whichever the organizer is on.
+    await patch({ inviteOnly: true }, third._id);
+    await expect(
+      owner.mutation(api.series.setRepeats, { ...event, repeats: true }),
+    ).rejects.toThrow(
+      "Invite only and Automatic waitlist for Learn to Play #3",
+    );
+    const series = await owner.query(api.series.forTournament, event);
+    expect(series?.repeatDay).toEqual(third.onDemand);
+  });
+
+  test("an on-demand session keeps running beside a scheduled one under way", async () => {
+    const { owner, event, addTimes, sessions, patch } = await setup({
+      publish: true,
+    });
+    await addTimes(noon);
+    await patch({ lifecycle: "in_progress" }, (await sessions())[1]._id);
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      onDemand: true,
+    });
+    await owner.mutation(api.series.setRepeats, { ...event, repeats: true });
+    expect(await owner.query(api.series.forTournament, event)).toMatchObject({
+      repeats: true,
+    });
   });
 
   test("a public session links to its series past newer private ones", async () => {

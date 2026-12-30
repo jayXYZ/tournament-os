@@ -619,7 +619,7 @@ describe("a series that keeps running", () => {
       startDate: nextWeek,
     });
     expect((await series())!.repeats).toBe(false);
-    await expect(setRepeats(true)).rejects.toThrow("Pod #2 isn't on demand");
+    await expect(setRepeats(true)).rejects.toThrow("scheduled sessions");
     await settle();
     expect(await sessions()).toHaveLength(2);
 
