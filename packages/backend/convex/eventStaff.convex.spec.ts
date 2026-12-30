@@ -508,7 +508,9 @@ test("direct links, sibling isolation and revocation during play, including a re
   });
   await owner.mutation(lifecycle.cancelTournament, event);
   expect(await replacement.read()).toBeNull();
-  expect(await t.run((ctx) => ctx.db.get(replacement.assignmentId))).toBeNull();
+  expect(
+    await t.run((ctx) => ctx.db.get("eventStaff", replacement.assignmentId)),
+  ).toBeNull();
 });
 
 test("player rights survive assignment suspension, revocation and a stale score", async () => {
@@ -602,7 +604,8 @@ test("Admin can manage, Staff can run the event but cannot delegate, archive shu
   await rawSeed(
     t,
     "Archive normally requires all events to be closed. Exercise a stale live grant.",
-    (ctx) => ctx.db.patch(organizationId, { status: "archived" }),
+    (ctx) =>
+      ctx.db.patch("organizations", organizationId, { status: "archived" }),
   );
   expect(await judge.client.query(staff.board, { link })).toBeNull();
   expect(
@@ -648,7 +651,9 @@ test("replacement codes, duplicate roles, a cleared grant and a republished roun
   await expect(
     keeper.client.mutation(staff.recordScore, { ...entry, ...score }),
   ).rejects.toThrow("no longer");
-  expect(await t.run((ctx) => ctx.db.get(entry.matchId))).toBeNull();
+  expect(
+    await t.run((ctx) => ctx.db.get("tournamentMatches", entry.matchId)),
+  ).toBeNull();
   expect((await keeper.edit()).matchId).not.toEqual(entry.matchId);
 });
 
@@ -794,7 +799,9 @@ test.each(["complete", "reset", "delete"] as const)(
     expect((await visitor.query(staff.mine, { paginationOpts })).page).toEqual(
       [],
     );
-    expect(await t.run((ctx) => ctx.db.get(assignmentId))).toBeNull();
+    expect(
+      await t.run((ctx) => ctx.db.get("eventStaff", assignmentId)),
+    ).toBeNull();
   },
 );
 
@@ -806,7 +813,10 @@ test("a pending cleanup blocks even a surviving link and an open form", async ()
   await rawSeed(
     t,
     "The first cleanup batch normally deletes the grant atomically",
-    (ctx) => ctx.db.patch(event.tournamentId, { pendingCleanup: "delete" }),
+    (ctx) =>
+      ctx.db.patch("tournaments", event.tournamentId, {
+        pendingCleanup: "delete",
+      }),
   );
   expect(await judge.read()).toBeNull();
   await expect(
@@ -840,7 +850,9 @@ test("a fresh score retires an empty flag without showing the private note", asy
     ...(await keeper.edit()),
     ...score,
   });
-  const match = await t.run((ctx) => ctx.db.get(before.matchId));
+  const match = await t.run((ctx) =>
+    ctx.db.get("tournamentMatches", before.matchId),
+  );
   expect(match?.matchStatus).toBe("completed");
   expect(match?.tableEmpty).toBeUndefined();
 });
@@ -853,9 +865,9 @@ test("staff codes are metered, expire after 15 minutes and cannot assign an acti
     await visitor.mutation(api.users.upsertMe, {});
     const assign = (code: string) =>
       owner.mutation(staff.assign, { ...event, role: "judge", code });
-    let code = "";
-    for (let i = 0; i < 10; i++)
-      code = await visitor.mutation(staff.issueCode, {});
+    for (let i = 0; i < 9; i++) await visitor.mutation(staff.issueCode, {});
+    vi.setSystemTime(Date.now() + 1000);
+    const code = await visitor.mutation(staff.issueCode, {});
     await expect(visitor.mutation(staff.issueCode, {})).rejects.toMatchObject({
       data: { kind: "RateLimited", name: "eventStaffCode" },
     });
@@ -938,7 +950,9 @@ test("a child tournament assignment opens neither its convention nor another tou
     role: "coverage",
     round: null,
   });
-  const convention = await t.run((ctx) => ctx.db.get(conventionId));
+  const convention = await t.run((ctx) =>
+    ctx.db.get("conventions", conventionId),
+  );
   expect(
     await visitor.query(api.conventions.lifecycle.getManagedConvention, {
       publicCode: convention!.publicCode,
@@ -970,6 +984,27 @@ test("email-shaped names are withheld from every visiting role and require organ
       ...score,
     }),
   ).rejects.toThrow("Ask an organizer");
+});
+
+test("visiting roles see a player's username and never the real name behind it", async () => {
+  const { t, visit, start } = await setup();
+  await t.withIdentity(playerIdentity(1)).mutation(api.users.savePlayerNames, {
+    username: "Nightfall",
+    firstName: "Jane",
+    lastName: "Doe",
+    listedAs: "username",
+  });
+  const helpers = [
+    await visit("judge", 10),
+    await visit("scorekeeper", 11),
+    await visit("coverage", 12),
+  ];
+  await start();
+  for (const { read } of helpers) {
+    const view = JSON.stringify(await read());
+    expect(view).toContain("Nightfall");
+    expect(view).not.toContain("Jane");
+  }
 });
 
 test("all visiting roles see only the released move and cannot set or change tables", async () => {

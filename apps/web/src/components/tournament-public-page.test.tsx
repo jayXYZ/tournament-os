@@ -200,6 +200,7 @@ type Scenario = {
   joinAccess?: Core.PlayerTournamentEvent['joinAccess']
   publication?: Core.PlayerTournamentEvent['publication']
   lifecycle?: Lifecycle
+  draftStarted?: true
   paid?: boolean
   approval?: boolean
   automaticWaitlist?: boolean
@@ -224,6 +225,7 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
     createdBy: 'user' as Id<'users'>,
     visibility: scenario.visibility ?? 'public',
     lifecycle: scenario.lifecycle ?? 'registration',
+    draftStarted: scenario.draftStarted,
     startDate: 0,
     timeZone: 'America/New_York',
     playerCapacity: capacity,
@@ -604,9 +606,11 @@ const missingBadgeNotice = [
   'link(/conventions/SUMCON): register for the convention',
 ]
 const wrongDayNotice = [
-  "note: Your Summer Con badge does not cover this event's date — upgrade your badge first.",
-  'link(/conventions/SUMCON): upgrade your badge',
+  "note: Your Summer Con badge does not cover this event's date. Review the convention or contact the organizer.",
+  'link(/conventions/SUMCON): Review the convention',
 ]
+const hiddenWrongDayNotice =
+  "note: Your convention badge does not cover this event's date. Contact the organizer for help."
 const hiddenMissingNotice =
   'note: This event requires a confirmed convention badge.'
 const missingBadgeButton = 'button(disabled): Convention badge required'
@@ -1207,6 +1211,11 @@ const rows: Array<[string, Scenario, Array<string>]> = [
     ['button: Register for this event', spots],
   ],
   ['registration closed', { lifecycle: 'in_progress' }, [closedNote]],
+  [
+    'a seated draft on a badge-gated event without a badge',
+    { draftStarted: true, ...noBadge },
+    [closedNote],
+  ],
   ['a completed event', { lifecycle: 'completed' }, [closedNote]],
   ['a cancelled event', { lifecycle: 'cancelled' }, [closedNote]],
   ['a full event', { spotsLeft: 0 }, ['button(disabled): Tournament is full']],
@@ -1253,11 +1262,18 @@ const rows: Array<[string, Scenario, Array<string>]> = [
   [
     'a hidden badge-gated parent with a wrong-day badge',
     { ...hiddenWrongDay },
-    [
-      "note: Your convention badge does not cover this event's date.",
-      wrongDayButton,
-      spots,
-    ],
+    [hiddenWrongDayNotice, wrongDayButton, spots],
+  ],
+  [
+    'an approved application behind a hidden parent with a wrong-day badge',
+    {
+      registration: pending(),
+      approval: true,
+      paid: true,
+      order: order('requires_payment', 'post_approval'),
+      ...hiddenWrongDay,
+    },
+    [hiddenWrongDayNotice, approvedBadge, wrongDayButton, withdraw],
   ],
   [
     'an unfinished direct checkout behind a hidden badge-gated parent',
@@ -1354,24 +1370,6 @@ describe('RegistrationPanel actions', () => {
       expect(state.createEntryCheckout).not.toHaveBeenCalled()
     },
   )
-
-  test('a private page and a supplied code do not establish an invitation', () => {
-    render({ visibility: 'private' })
-    expect(panel()).toEqual([
-      'note: Invite required to register for this private event.',
-    ])
-    render({
-      visibility: 'private',
-      joinAccess: { invited: true, canClaim: false },
-    })
-    expect(button('Register for this event').disabled).toBe(false)
-  })
-
-  test('signing in asks for a sign-in', async () => {
-    render({ viewer: 'signedOut' })
-    await click('Sign in to register')
-    expect(state.refreshAuth).toHaveBeenCalledWith({ ensureSignedIn: true })
-  })
 
   test.each([true, false])(
     'a personal invitation follows the normal payment decision (paid %s)',

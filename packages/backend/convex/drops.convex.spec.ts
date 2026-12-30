@@ -258,15 +258,18 @@ test("a drop concession does not block rewinding the round", async () => {
     .mutation(api.tournaments.rounds.rewindLatestRound, { tournamentId });
 
   const after = await t.run(async (ctx) => ({
-    tournament: await ctx.db.get(tournamentId),
-    match: await ctx.db.get(match._id),
+    tournament: await ctx.db.get("tournaments", tournamentId),
+    match: await ctx.db.get("tournamentMatches", match._id),
     revisions: await ctx.db
       .query("matchResultRevisions")
       .withIndex("by_tournamentMatchId", (q) =>
         q.eq("tournamentMatchId", match._id),
       )
       .collect(),
-    registration: await ctx.db.get(registrationIds[0]),
+    registration: await ctx.db.get(
+      "tournamentRegistrations",
+      registrationIds[0],
+    ),
   }));
   // Round one rewinds back to registration; the un-paired match and its
   // concession revision are gone, but the drop itself stands.
@@ -453,14 +456,18 @@ test("an eliminated player cannot self-drop, but the organizer can drop them", a
   ).rejects.toThrow("changed");
   await organizerDrop(organizer, registrationIds[0]);
   expect(
-    await t.run(async (ctx) => ctx.db.get(registrationIds[0])),
+    await t.run(async (ctx) =>
+      ctx.db.get("tournamentRegistrations", registrationIds[0]),
+    ),
   ).toMatchObject({
     participationStatus: "dropped",
     eliminatedByRoundId: match.tournamentRoundId,
   });
   await organizerReinstate(organizer, registrationIds[0]);
   expect(
-    await t.run(async (ctx) => ctx.db.get(registrationIds[0])),
+    await t.run(async (ctx) =>
+      ctx.db.get("tournamentRegistrations", registrationIds[0]),
+    ),
   ).toMatchObject({
     participationStatus: "eliminated",
     eliminatedByRoundId: match.tournamentRoundId,
@@ -501,7 +508,7 @@ async function matchState(
   matchId: Id<"tournamentMatches">,
 ) {
   return await t.run(async (ctx) => ({
-    match: await ctx.db.get(matchId),
+    match: await ctx.db.get("tournamentMatches", matchId),
     players: await ctx.db
       .query("tournamentMatchPlayers")
       .withIndex("by_tournamentMatchId_and_playerId", (q) =>
@@ -738,9 +745,14 @@ test.each([false, true])(
       ? vi.spyOn(Date, "now").mockReturnValue(Date.now())
       : undefined;
     try {
+      // Two commits on a stopped clock put every later one in the same
+      // millisecond, so both drops below carry the same updatedAt.
+      if (sameClock) for (let i = 0; i < 2; i++) await t.run(async () => {});
       await reviewAndDrop(player, tournamentId);
       const stale = await reviewReinstatement(owner, registrationId);
-      const firstDrop = await t.run((ctx) => ctx.db.get(registrationId));
+      const firstDrop = await t.run((ctx) =>
+        ctx.db.get("tournamentRegistrations", registrationId),
+      );
       await organizerReinstate(staff, registrationId);
       const oldStaffDrop = await reviewOrganizerDrop(owner, registrationId);
       const { dropToken } = await player.query(
@@ -753,7 +765,9 @@ test.each([false, true])(
       expect(fresh.expectedReinstateVersion).toBeGreaterThan(
         stale.expectedReinstateVersion,
       );
-      const before = await t.run((ctx) => ctx.db.get(registrationId));
+      const before = await t.run((ctx) =>
+        ctx.db.get("tournamentRegistrations", registrationId),
+      );
       if (sameClock) expect(before?.updatedAt).toBe(firstDrop?.updatedAt);
       expect(before).toMatchObject({
         entryStatus: "confirmed",
@@ -765,8 +779,14 @@ test.each([false, true])(
       await expect(
         owner.mutation(registrations.reinstateRegistration, { registrationId }),
       ).rejects.toThrow("changed");
-      expect(await t.run((ctx) => ctx.db.get(registrationId))).toEqual(before);
-      expect(await t.run((ctx) => ctx.db.get(tournamentId))).toMatchObject({
+      expect(
+        await t.run((ctx) =>
+          ctx.db.get("tournamentRegistrations", registrationId),
+        ),
+      ).toEqual(before);
+      expect(
+        await t.run((ctx) => ctx.db.get("tournaments", tournamentId)),
+      ).toMatchObject({
         confirmedRegistrationCount: 4,
         participationCounts: { dropped: 1 },
       });
@@ -796,11 +816,17 @@ test.each([false, true])(
           expectedDropToken: dropToken!,
         }),
       ).rejects.toThrow("changed");
-      expect(await t.run((ctx) => ctx.db.get(registrationId))).toMatchObject({
+      expect(
+        await t.run((ctx) =>
+          ctx.db.get("tournamentRegistrations", registrationId),
+        ),
+      ).toMatchObject({
         entryStatus: "confirmed",
         participationStatus: "active",
       });
-      expect(await t.run((ctx) => ctx.db.get(tournamentId))).toMatchObject({
+      expect(
+        await t.run((ctx) => ctx.db.get("tournaments", tournamentId)),
+      ).toMatchObject({
         confirmedRegistrationCount: 4,
         participationCounts: { dropped: 0 },
       });

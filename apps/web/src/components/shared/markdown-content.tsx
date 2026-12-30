@@ -2,6 +2,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
 import { cn } from '@/lib/utils'
+import './markdown-prose.css'
 
 // Shared typography for organizer-authored markdown so the admin editor and
 // the public tournament page render identically. Sizing is left to callers;

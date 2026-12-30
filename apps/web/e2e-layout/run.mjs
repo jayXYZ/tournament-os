@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdir } from 'node:fs/promises'
 import { chromium, webkit } from '@playwright/test'
-import { originalViewport, resize, serve } from './harness.mjs'
+import { launch, originalViewport, resize, serve } from './harness.mjs'
 import { checkMotion } from './motion.mjs'
 
 const motion = process.argv.includes('--motion')
@@ -9,6 +9,7 @@ const motion = process.argv.includes('--motion')
 const cases = {
   '/': 'Event schedule',
   '/settings': 'Profile privacy',
+  '/?setup': 'Choose your player name',
   '/staff/LOCAL': 'Record score',
   '/staff/LOCAL?guest': 'Sign in to open assignment',
   '/invitation': 'Reopen the link',
@@ -18,6 +19,9 @@ const cases = {
   '/sign-up': 'Sign up',
   '/dev/theme': 'Generate pairings',
   '/conventions/LOCAL': 'Local Convention',
+  '/conventions/LOCAL?badges': 'Request this badge',
+  '/conventions/LOCAL?badges=pending': 'pending organizer approval',
+  '/conventions/LOCAL?badges=waitlisted': 'on the badge waitlist',
   '/conventions/LOCAL/payment': 'No payment found',
   '/tournaments/LOCAL': 'Avery Player',
   '/tournaments/LOCAL/payment': 'No payment found',
@@ -33,6 +37,7 @@ const cases = {
   '/admin/conventions/LOCAL/log': 'Audit log',
   '/admin/conventions/LOCAL/events': 'Attach existing',
   '/admin/conventions/LOCAL/registrations': 'Badge registrations',
+  '/admin/conventions/LOCAL/registrations?badges': 'pending review',
   '/admin/tournaments/LOCAL': 'QR code',
   '/admin/tournaments/LOCAL/settings': 'Phase settings',
   '/admin/tournaments/LOCAL/log': 'No activity yet',
@@ -42,6 +47,12 @@ const cases = {
   '/admin/tournaments/LOCAL/standings?review': 'Review standings',
   '/admin/tournaments/LOCAL/registrations?roster': 'Waitlist ticket 9',
   '/admin/tournaments/LOCAL/timer': 'Pause',
+  '/tournaments/LOCAL/play?draft=drafting': 'Pod 1 · Seat 3',
+  '/tournaments/LOCAL/play?draft=building': 'Deck building',
+  '/admin/tournaments/LOCAL?draft=drafting': 'Players are drafting',
+  '/admin/tournaments/LOCAL?draft=building': 'Players are building decks',
+  '/admin/tournaments/LOCAL/pairings?draft=drafting': 'Draft seats',
+  '/admin/tournaments/LOCAL/timer?draft=building': 'Deck building length',
   '/?guest': 'Sign in',
   '/admin?guest': 'Sign in to manage',
   '/tournaments/LOCAL?guest': 'Friday Night Championship',
@@ -174,7 +185,7 @@ function checkLayout([width, height, top, right, bottom, left]) {
     if (width >= 1280) check(group.top < row.bottom, 'unnecessary second row')
     if (width <= 390) check(group.top >= row.bottom, 'controls must wrap')
     const advance = controls.querySelector('button[data-phase]')
-    const timer = controls.querySelector('a[aria-label^="Round timer:"]')
+    const timer = controls.querySelector('a[aria-label*=" timer:"]')
     if (timer)
       check(
         timer.getBoundingClientRect().right <=
@@ -225,7 +236,11 @@ function checkLayout([width, height, top, right, bottom, left]) {
       }
   }
   const app = /\/(play|decklist)$/.test(location.pathname)
-  if (app) check(!!bar === !location.search, 'unexpected footer state')
+  if (app)
+    check(
+      !!bar === !/guest|closed/.test(location.search),
+      'unexpected footer state',
+    )
   if (bar) {
     const visible = location.pathname.endsWith('/decklist') || width < 1024
     check(!!bar.offsetHeight === visible, 'footer breakpoint')
@@ -556,7 +571,7 @@ async function exerciseCreation(page) {
 }
 
 async function run(engine) {
-  const browser = await engine.launch()
+  const browser = await launch(engine)
   const errors = []
   const fail = (message) => {
     errors.push(message)

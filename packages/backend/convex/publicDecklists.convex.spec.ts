@@ -109,6 +109,31 @@ test("only completion releases the last accepted submission by default", async (
   expect(await t.query(directory, event)).toEqual(rows);
 });
 
+test("published lists carry a username and never the real name, which organizers see", async () => {
+  const { t, staff, player, args, event, registrationIds, save } = await field({
+    decklistPublication: "start",
+  });
+  await player(1).mutation(api.users.savePlayerNames, {
+    username: "Nightfall",
+    firstName: "Jane",
+    lastName: "Doe",
+    listedAs: "username",
+  });
+  await save(1);
+  await staff.mutation(rounds.startTournament, args);
+  const rows = (await t.query(directory, event))!;
+  expect(rows).toEqual([{ code: expect.any(String), name: "Nightfall" }]);
+  expect(await t.query(detail, { ...event, code: rows[0].code })).toEqual({
+    name: "Nightfall",
+    ...boards("Island"),
+  });
+  const reviewed = await staff.query(decklists.getDecklistForRegistration, {
+    registrationId: registrationIds[0],
+    now: Date.now(),
+  });
+  expect(JSON.stringify(reviewed)).toContain("Jane Doe (Nightfall)");
+});
+
 test("held start locks edits, corrections replace what readers see and rewind revokes direct links", async () => {
   const { t, staff, player, args, event, registrationIds, save } = await field({
     decklistPublication: "start",
@@ -196,20 +221,20 @@ test("Limited pool review allows recognized cards only, with no search by privat
     t,
     "Compare competitive states, a private name stamp and catalog removal in the same held round",
     async (ctx) => {
-      await ctx.db.patch(registrationIds[0], {
+      await ctx.db.patch("tournamentRegistrations", registrationIds[0], {
         participationStatus: "dropped",
       });
-      await ctx.db.patch(registrationIds[1], {
+      await ctx.db.patch("tournamentRegistrations", registrationIds[1], {
         participationStatus: "eliminated",
       });
-      await ctx.db.patch(registrationIds[2], {
+      await ctx.db.patch("tournamentRegistrations", registrationIds[2], {
         participationStatus: "disqualified",
       });
-      await ctx.db.patch(registrationIds[3], {
+      await ctx.db.patch("tournamentRegistrations", registrationIds[3], {
         playerName: "hidden@example.test",
       });
       const catalog = await ctx.db.query("cardReleases").unique();
-      await ctx.db.delete(catalog!._id);
+      await ctx.db.delete("cardReleases", catalog!._id);
     },
   );
   expect(await t.query(directory, event)).toEqual([
@@ -269,7 +294,7 @@ test.each(["registered", "event"] as const)(
       t,
       "Simulate access loss while a registered reader is open",
       (ctx) =>
-        ctx.db.patch(registrationIds[1], {
+        ctx.db.patch("tournamentRegistrations", registrationIds[1], {
           entryStatus: "cancelled",
           participationStatus: undefined,
         }),
@@ -289,7 +314,9 @@ test.each(["cancelled", "private", "disabled"])(
     );
     await save(1);
     const code = await t.run(
-      async (ctx) => (await ctx.db.get(registrationIds[0]))!.decklistCode!,
+      async (ctx) =>
+        (await ctx.db.get("tournamentRegistrations", registrationIds[0]))!
+          .decklistCode!,
     );
     if (mode === "disabled")
       await staff.mutation(lifecycle.updateTournamentSetup, {
@@ -536,7 +563,7 @@ test.each(["result", "cancel", "drop", "dq", "viewer DQ", "revoke"] as const)(
     else if (action === "drop") await reviewAndDrop(viewer, args.tournamentId);
     else if (action === "revoke")
       await rawSeed(t, "Remove confirmation while a reader is open", (ctx) =>
-        ctx.db.patch(viewerId, {
+        ctx.db.patch("tournamentRegistrations", viewerId, {
           entryStatus: "cancelled",
           participationStatus: undefined,
         }),
@@ -602,22 +629,33 @@ test("a known link rechecks release, active seats and the saved revision even wi
   await rawSeed(
     t,
     "Isolate release from replacement by withholding this same round",
-    (ctx) => ctx.db.patch(roundId, { pairingsPublishedAt: undefined }),
+    (ctx) =>
+      ctx.db.patch("tournamentRounds", roundId, {
+        pairingsPublishedAt: undefined,
+      }),
   );
   expect(await read()).toBeNull();
   await rawSeed(
     t,
     "Keep the table unresolved while varying participation independently",
     async (ctx) => {
-      await ctx.db.patch(roundId, { pairingsPublishedAt: Date.now() });
-      await ctx.db.patch(viewerId, { participationStatus: "eliminated" });
+      await ctx.db.patch("tournamentRounds", roundId, {
+        pairingsPublishedAt: Date.now(),
+      });
+      await ctx.db.patch("tournamentRegistrations", viewerId, {
+        participationStatus: "eliminated",
+      });
     },
   );
   expect(await link()).toBeUndefined();
   expect(await read()).toBeNull();
   await rawSeed(t, "Check the other seat independently", async (ctx) => {
-    await ctx.db.patch(viewerId, { participationStatus: "active" });
-    await ctx.db.patch(opponentId, { participationStatus: "dropped" });
+    await ctx.db.patch("tournamentRegistrations", viewerId, {
+      participationStatus: "active",
+    });
+    await ctx.db.patch("tournamentRegistrations", opponentId, {
+      participationStatus: "dropped",
+    });
   });
   expect(await link()).toBeUndefined();
   expect(await read()).toBeNull();
@@ -625,7 +663,7 @@ test("a known link rechecks release, active seats and the saved revision even wi
     t,
     "Restore the pairing with an email-shaped name stamp",
     (ctx) =>
-      ctx.db.patch(opponentId, {
+      ctx.db.patch("tournamentRegistrations", opponentId, {
         participationStatus: "active",
         playerName: "private@example.test",
       }),
@@ -634,7 +672,10 @@ test("a known link rechecks release, active seats and the saved revision even wi
   await rawSeed(
     t,
     "Simulate a stale list pointer after a revision change",
-    (ctx) => ctx.db.patch(opponentId, { decklistRevision: 2 }),
+    (ctx) =>
+      ctx.db.patch("tournamentRegistrations", opponentId, {
+        decklistRevision: 2,
+      }),
   );
   expect(await read()).toBeNull();
 });

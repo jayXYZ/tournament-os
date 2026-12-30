@@ -50,7 +50,7 @@ export const session = query({
     }),
   ),
   handler: async (ctx, args) => {
-    const tournament = await ctx.db.get(args.tournamentId);
+    const tournament = await ctx.db.get("tournaments", args.tournamentId);
     const user = await currentUserOrNull(ctx);
     if (
       !user ||
@@ -59,14 +59,18 @@ export const session = query({
       !(await canOpenWorkspace(ctx, tournament.organizationId))
     )
       return null;
-    const entrant = await ctx.db.get(args.registrationId);
+    const entrant = await ctx.db.get(
+      "tournamentRegistrations",
+      args.registrationId,
+    );
     if (entrant?.tournamentId !== args.tournamentId) return null;
     const confirmed = entrant.entryStatus === "confirmed";
     const live = confirmed && tournament.lifecycle === "in_progress";
     const expiresAt = await cutoff(ctx, tournament);
     const phase = live ? await requireCurrentPhase(ctx, tournament._id) : null;
     const round =
-      phase?.phaseCurrentRound && (await ctx.db.get(phase.phaseCurrentRound));
+      phase?.phaseCurrentRound &&
+      (await ctx.db.get("tournamentRounds", phase.phaseCurrentRound));
     const pair =
       round?.roundStatus === "in_progress"
         ? await playerMatchInRound(ctx, entrant._id, round._id)

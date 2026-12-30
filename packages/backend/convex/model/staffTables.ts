@@ -70,7 +70,8 @@ export async function board(ctx: QueryCtx, { link }: { link: string }) {
   if (tournament.lifecycle !== "in_progress") return waiting;
   const phase = await currentPhaseOrNull(ctx, tournament._id);
   const round =
-    phase?.phaseCurrentRound && (await ctx.db.get(phase.phaseCurrentRound));
+    phase?.phaseCurrentRound &&
+    (await ctx.db.get("tournamentRounds", phase.phaseCurrentRound));
   if (
     !round ||
     round.tournamentId !== tournament._id ||
@@ -146,7 +147,7 @@ async function editable(
   if (!access || access.role !== role) throw new Error("Unauthorized");
   const { tournament, user } = access;
   const round = await requirePublishedCurrentRound(ctx, tournament);
-  const match = await ctx.db.get(args.matchId);
+  const match = await ctx.db.get("tournamentMatches", args.matchId);
   if (
     !match ||
     match.tournamentId !== tournament._id ||

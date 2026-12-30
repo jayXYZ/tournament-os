@@ -7,7 +7,6 @@ import {
   draftsEqual,
   findEntry,
   moveBetweenBoards,
-  otherBoard,
   parseCardInput,
   removeFromBoard,
   setBoardQuantity,
@@ -148,11 +147,6 @@ test('moveBetweenBoards merges with a same-named entry on the far side', () => {
 test('moveBetweenBoards leaves the draft untouched for unknown names', () => {
   const original = draft(entries(['Lightning Bolt', 4]))
   expect(moveBetweenBoards(original, 'maindeck', 'Sol Ring')).toBe(original)
-})
-
-test('otherBoard flips between the two boards', () => {
-  expect(otherBoard('maindeck')).toBe('sideboard')
-  expect(otherBoard('sideboard')).toBe('maindeck')
 })
 
 test('boardCount totals copies, not entries', () => {

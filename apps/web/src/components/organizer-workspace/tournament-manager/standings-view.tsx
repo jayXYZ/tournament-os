@@ -19,10 +19,13 @@ import { RoundPicker } from './round-picker'
 import { StandingsExport } from './standings-export'
 import { StandingsReview } from './standings-review'
 import { RoundPrintDialog } from './printing/round-print-dialog'
-import type { ColumnDef, Row } from '@tanstack/react-table'
 import type { FunctionReturnType } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { RoundSelection } from '@/components/tournaments'
+import type {
+  DataTableColumnDef,
+  DataTableRow,
+} from '@/components/ui/data-table'
 import { StandingsRows } from '@/components/shared/standings-rows'
 import { TableEmptyState } from '@/components/shared/table-empty-state'
 import { TableLoadingSkeleton } from '@/components/shared/table-loading-skeleton'
@@ -130,7 +133,7 @@ export function StandingsView({
   )
 }
 
-const standingColumns: Array<ColumnDef<StandingRow>> = [
+const standingColumns: Array<DataTableColumnDef<StandingRow>> = [
   {
     id: 'rank',
     accessorFn: (row) => row.standing.rank,
@@ -213,7 +216,7 @@ const standingColumns: Array<ColumnDef<StandingRow>> = [
       { id: 'gw', title: 'GW%', key: 'gameWinPct' },
       { id: 'ogw', title: 'OGW%', key: 'opponentGameWinPct' },
     ] as const
-  ).map(({ id, title, key }): ColumnDef<StandingRow> => ({
+  ).map(({ id, title, key }): DataTableColumnDef<StandingRow> => ({
     id,
     accessorFn: (row) => row.standing[key],
     header: ({ column }) => (
@@ -238,7 +241,7 @@ function FavoriteRanks({
   rows,
   hasPlacements,
 }: {
-  rows: Array<Row<StandingRow>>
+  rows: Array<DataTableRow<StandingRow>>
   hasPlacements: boolean
 }) {
   return (
@@ -337,7 +340,7 @@ function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
                       Ranks are from the full field and may be unpublished.
                     </DialogDescription>
                   </DialogHeader>
-                  <div className="overflow-y-auto">
+                  <div className="-m-1 scroll-py-1 overflow-y-auto p-1">
                     <FavoriteRanks
                       hasPlacements={hasPlacements}
                       rows={table.getFilteredRowModel().rows}

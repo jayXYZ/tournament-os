@@ -39,6 +39,10 @@ export const ACCOUNT_SETUP_FAILED_MESSAGE =
 //   under that same Guest is the targeted Claim's to take (registerSelf,
 //   the checkout).
 //
+// It waits for account setup (users.ts needsPlayerNames): saving the names a
+// player chooses is what files a new account and claims its entries, so
+// nothing is listed under the provider's name in the meantime.
+//
 // It waits for the viewer auth readiness (auth-readiness.ts): a mutation
 // fired during the token-lag window would run unauthenticated and be
 // refused. It also waits for the signal's first answer before the first
@@ -62,6 +66,10 @@ export function useEnsureUserRow(
   const upsertMe = useMutation(api.users.upsertMe);
   const unclaimedGuest = useQuery(
     api.users.hasUnclaimedGuest,
+    readiness === "ready" ? {} : "skip",
+  );
+  const setupDue = useQuery(
+    api.users.needsPlayerNames,
     readiness === "ready" ? {} : "skip",
   );
   const [failure, setFailure] = useState<{
@@ -102,7 +110,7 @@ export function useEnsureUserRow(
       signedInWith.current = null;
       return;
     }
-    if (unclaimedGuest === undefined) {
+    if (unclaimedGuest === undefined || setupDue !== false) {
       return;
     }
     // A Guest can arrive between the HTTP commit and the socket read.
@@ -129,6 +137,7 @@ export function useEnsureUserRow(
   }, [
     readiness,
     unclaimedGuest,
+    setupDue,
     retry,
     live,
     failure,

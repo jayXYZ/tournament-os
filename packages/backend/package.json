@@ -20,9 +20,9 @@
     "stripe": "^23.4.0"
   },
   "devDependencies": {
-    "@convex-dev/eslint-plugin": "^2.0.0",
+    "@convex-dev/eslint-plugin": "^6.0.1",
     "@edge-runtime/vm": "^5.0.0",
-    "convex-test": "^0.0.53",
+    "convex-test": "^0.0.76",
     "eslint": "^9.39.5",
     "typescript": "catalog:",
     "typescript-eslint": "^8.77.0",

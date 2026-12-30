@@ -5,6 +5,7 @@ import { v, type Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { userError } from "./errors";
+import { requireEnrollmentName } from "./nameStamps";
 import { createGuestParticipant, requireParticipant } from "./participants";
 import { isOpenOrderStatus, ordersForRegistration } from "./payments";
 import { MAX_ROUNDS, swissPhaseByOrder } from "./phases";
@@ -15,7 +16,6 @@ import {
 } from "./registrations";
 import {
   requireEnrollmentEmail,
-  requireEnrollmentName,
   resolveEnrollmentEmail,
   seatEnrolledEntry,
 } from "./roster";
@@ -32,6 +32,9 @@ export const latePreview = v.object({
   seatsRemaining: v.number(),
   // Bind reuse to the reviewed event row without exposing account details.
   reusedRegistrationId: v.optional(v.id("tournamentRegistrations")),
+  // Set when that row belongs to an account, which lists the player in place
+  // of the typed name. The roster already shows organizers this label.
+  accountName: v.optional(v.string()),
   gameLossesPerRound: v.number(),
   reviewDecklist: v.boolean(),
   rounds: v.array(
@@ -51,7 +54,12 @@ export async function lateEntryWindow(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
 ) {
-  if (tournament.lifecycle !== "in_progress" || tournament.pendingCleanup)
+  // Nobody can join a drafted field: there is no seat and no deck for them.
+  if (
+    tournament.lifecycle !== "in_progress" ||
+    tournament.pendingCleanup ||
+    tournament.draftStarted
+  )
     return null;
   const phase = await swissPhaseByOrder(ctx, tournament._id, 1);
   if (
@@ -83,6 +91,8 @@ export async function requireLateWindow(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
 ) {
+  if (tournament.draftStarted)
+    throw userError("Late entry is closed. Players have already drafted.");
   const window = await lateEntryWindow(ctx, tournament);
   if (!window)
     throw userError(
@@ -112,6 +122,11 @@ export async function reviewLateEntry(
   const { participant, existing } = email
     ? await resolveEnrollmentEmail(ctx, tournament, email)
     : { participant: null, existing: null };
+  // Only a player already on this roster resolves to an account here, so an
+  // organizer cannot learn that any other email has one.
+  const account = participant?.userId
+    ? await ctx.db.get("users", participant.userId)
+    : null;
   if (existing) {
     const orders = await ordersForRegistration(ctx, existing._id);
     if (
@@ -131,13 +146,25 @@ export async function reviewLateEntry(
   const preview: Infer<typeof latePreview> = {
     seatsRemaining: window.seatsRemaining,
     reusedRegistrationId: existing?._id,
+    accountName: account
+      ? registrationNameStamp(account).organizerLabel
+      : undefined,
     reviewDecklist:
       tournament.decklistRequired &&
       !existing?.decklistId &&
       !existing?.decklistException,
     ...lateTerms(window),
   };
-  return { preview, window, name, email, participant, existing, answers };
+  return {
+    preview,
+    window,
+    name,
+    email,
+    participant,
+    account,
+    existing,
+    answers,
+  };
 }
 
 export async function admitLatePlayer(
@@ -158,6 +185,7 @@ export async function admitLatePlayer(
   if (
     expected.seatsRemaining !== preview.seatsRemaining ||
     expected.reusedRegistrationId !== preview.reusedRegistrationId ||
+    expected.accountName !== preview.accountName ||
     expected.gameLossesPerRound !== preview.gameLossesPerRound ||
     expected.reviewDecklist !== preview.reviewDecklist ||
     expected.rounds.length !== preview.rounds.length ||
@@ -203,6 +231,7 @@ export async function seatLatePlayer(
     name,
     email,
     participant,
+    account,
     existing,
   }: Awaited<ReturnType<typeof reviewLateEntry>>,
   reason: string,
@@ -223,8 +252,9 @@ export async function seatLatePlayer(
     answers,
     participant: entrant,
     existing,
-    nameStamp: registrationNameStamp({ name }),
-    organizerNamed: true,
+    // An account lists its own name. An email lets the player claim the seat,
+    // so the typed name stands in only until then. With no email it is final.
+    nameStamp: registrationNameStamp(account ?? { name }),
     tiebreakKey: String(entrant._id),
     by: email ? "email" : "name",
     late: {

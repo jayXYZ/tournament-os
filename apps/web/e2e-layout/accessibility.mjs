@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { parseArgs } from 'node:util'
 import { chromium } from '@playwright/test'
-import { resize, serve } from './harness.mjs'
+import { launch, resize, serve } from './harness.mjs'
 import { checkText } from './text-contrast.mjs'
+import { checkStates } from './state-contrast.mjs'
 import { sample } from './sample.mjs'
 import * as popups from './popups.mjs'
 import { exerciseTabs, measureTabs } from './tab-contrast.mjs'
 
+// Run everything by default. `--only=pages` or `--only=states` and
+// `--theme=light` or `--theme=dark` split the audit into parallel runs.
+const { values: options } = parseArgs({
+  options: { only: { type: 'string' }, theme: { type: 'string' } },
+})
+assert([undefined, 'pages', 'states'].includes(options.only), options.only)
+assert([undefined, 'light', 'dark'].includes(options.theme), options.theme)
 const axePath = createRequire(import.meta.url).resolve('axe-core')
 const organizer = '/admin/tournaments/LOCAL'
 const player = '/tournaments/LOCAL'
@@ -560,7 +569,7 @@ async function exercise(page, session, [path, , role, name, controls], id) {
     )
 }
 
-const browser = await chromium.launch()
+const browser = await launch(chromium)
 const errors = []
 try {
   const page = await browser.newPage({
@@ -572,7 +581,9 @@ try {
   page.on('pageerror', (e) => errors.push(page.url() + ' ' + e.message))
   const session = await page.context().newCDPSession(page)
   console.log('Chromium', browser.version())
-  for (const colorScheme of ['light', 'dark']) {
+  for (const colorScheme of options.theme
+    ? [options.theme]
+    : ['light', 'dark']) {
     await page.emulateMedia({ colorScheme })
     for (const size of [
       [390, 844, 59, 0, 34, 0],
@@ -590,6 +601,15 @@ try {
         await resize(page, size)
         await page.addScriptTag({ path: axePath })
       }
+      if (options.only !== 'pages')
+        try {
+          await checkStates(page, open, colorScheme, size[0])
+        } catch (error) {
+          errors.push(
+            'States ' + colorScheme + ' ' + size[0] + ' ' + error.stack,
+          )
+        }
+      if (options.only === 'states') continue
       for (const entry of cases) {
         const [path, label, , , controls = []] = entry
         const id = [path, colorScheme, size[0]].join(' ')

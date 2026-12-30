@@ -2,7 +2,7 @@
 
 import type * as React from 'react'
 
-import { cn } from '@/lib/utils'
+import { cn, revealFocused } from '@/lib/utils'
 
 // Radix Themes Table, variant "surface": a panel-colored frame with the
 // blended gray-a5 border, a gray-a2 header band, 14px text, and gray-a5 rules
@@ -24,8 +24,9 @@ function Table({
     <div
       data-slot="table-container"
       data-size={size}
+      onFocus={revealFocused}
       className={cn(
-        'relative w-full overflow-x-auto [--table-cell-padding:--spacing(2)] [--table-row-height:36px] data-[size=lg]:[--table-cell-padding:--spacing(3)] data-[size=lg]:[--table-row-height:44px]',
+        'relative w-full scroll-px-1 overflow-x-auto [--table-cell-padding:--spacing(2)] [--table-row-height:36px] data-[size=lg]:[--table-cell-padding:--spacing(3)] data-[size=lg]:[--table-row-height:44px]',
         !bare &&
           'rounded-(--radius-3) border border-table-border bg-card data-[size=lg]:rounded-(--radius-4)',
       )}

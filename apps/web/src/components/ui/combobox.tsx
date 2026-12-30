@@ -182,7 +182,7 @@ function ComboboxLabel({
     <ComboboxPrimitive.GroupLabel
       data-slot="combobox-label"
       className={cn(
-        'flex min-h-8 py-1.5 items-center px-6 text-sm text-gray-a10 select-none',
+        'flex min-h-8 py-1.5 items-center px-6 text-sm text-gray-a11 select-none',
         className,
       )}
       {...props}
@@ -231,7 +231,7 @@ function ComboboxChips({
     <ComboboxPrimitive.Chips
       data-slot="combobox-chips"
       className={cn(
-        'flex min-h-8 flex-wrap items-center gap-1 rounded-(--radius-2) bg-surface px-2 py-1 text-sm ring-1 ring-gray-a7 ring-inset transition-[box-shadow] duration-(--motion-fast) focus-within:focus-ring has-aria-invalid:ring-red-a8 has-aria-invalid:focus-within:outline-red-8 has-data-[slot=combobox-chip]:px-1',
+        'flex min-h-8 flex-wrap items-center gap-1 rounded-(--radius-2) bg-surface px-2 py-1 text-sm ring-1 ring-gray-a7 ring-inset transition-[box-shadow] duration-(--motion-fast) focus-within:focus-ring has-aria-invalid:ring-red-a8 has-aria-invalid:focus-within:outline-red-11 has-data-[slot=combobox-chip]:px-1',
         className,
       )}
       {...props}

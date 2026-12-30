@@ -424,7 +424,7 @@ export function PaidEventPayoutCard({
               </p>
             ) : null}
             {payout.error ? (
-              <p className="text-sm text-destructive">{payout.error}</p>
+              <p className="text-sm text-red-11">{payout.error}</p>
             ) : null}
             {(payout.status === 'blocked' || payout.status === 'failed') && (
               <div>

@@ -143,6 +143,7 @@ function ChildEventRow({
     venue?: Doc<'tournaments'>['venue']
     lifecycle:
       'setup' | 'registration' | 'in_progress' | 'completed' | 'cancelled'
+    draftStarted?: true
     playerCapacity: number
     registeredCount: number
   }
@@ -174,7 +175,10 @@ function ChildEventRow({
         {formatTournamentDateShort(tournament.startDate, tournament.timeZone)}
       </TableCell>
       <TableCell>
-        <TournamentLifecycleBadge lifecycle={tournament.lifecycle} />
+        <TournamentLifecycleBadge
+          lifecycle={tournament.lifecycle}
+          draftStarted={tournament.draftStarted}
+        />
       </TableCell>
       <TableCell className="text-right tabular-nums">
         {tournament.registeredCount} / {tournament.playerCapacity}

@@ -65,6 +65,7 @@ let host: HTMLDivElement
 let root: ReturnType<typeof createRoot>
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  Element.prototype.scrollIntoView = vi.fn()
   host = document.body.appendChild(document.createElement('div'))
   root = createRoot(host)
   attendance.mockReset()
@@ -73,6 +74,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await unmountDialogRoot(root)
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
   host.remove()
   vi.unstubAllGlobals()
 })

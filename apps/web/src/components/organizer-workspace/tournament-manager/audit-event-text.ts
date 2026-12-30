@@ -143,6 +143,16 @@ export function describeAuditEvent(row: AuditEventRow): string {
       return 'Published the tournament and opened registration'
     case 'player_meeting_started':
       return `Started the phase ${event.phaseOrder} player meeting with ${event.playerCount} players seated`
+    case 'draft_started':
+      return `Seated the phase ${event.phaseOrder} draft with ${event.playerCount} players in ${event.podCount} ${event.podCount === 1 ? 'pod' : 'pods'}`
+    case 'deck_building_started':
+      return `Started phase ${event.phaseOrder} deck building (${formatTimer(event.durationMs)})`
+    case 'draft_undone':
+      return `Undid the phase ${event.phaseOrder} draft`
+    case 'build_duration_changed':
+      return event.previousDurationMs === null
+        ? `Set the deck building length to ${formatTimer(event.durationMs)}`
+        : `Changed the deck building length from ${formatTimer(event.previousDurationMs)} to ${formatTimer(event.durationMs)}`
     case 'tournament_started':
       return `Started the tournament with ${event.playerCount} players and paired round 1`
     case 'round_started':
@@ -254,26 +264,29 @@ type TimerChange = Extract<
 // The control and, where it says something, the timer it left behind: the
 // length a start set, the time a pause froze, the time an adjustment moved.
 function describeTimerChange({ operation, previousTimer, timer }: TimerChange) {
+  // Only the deck building clock runs without a round.
+  const named = timer ?? previousTimer
+  const clock = named && !named.roundId ? 'deck building timer' : 'round timer'
   switch (operation) {
     case 'started':
-      return `${previousTimer ? 'Restarted' : 'Started'} the round timer${timer ? ` (${formatTimer(timer.durationMs)})` : ''}`
+      return `${previousTimer ? 'Restarted' : 'Started'} the ${clock}${timer ? ` (${formatTimer(timer.durationMs)})` : ''}`
     case 'paused':
       if (timer?.kind !== 'paused') {
-        return 'Paused the round timer'
+        return `Paused the ${clock}`
       }
       return timer.remainingMs < 0
-        ? `Paused the round timer in overtime (${formatTimer(timer.remainingMs)})`
-        : `Paused the round timer with ${formatTimer(timer.remainingMs)} left`
+        ? `Paused the ${clock} in overtime (${formatTimer(timer.remainingMs)})`
+        : `Paused the ${clock} with ${formatTimer(timer.remainingMs)} left`
     case 'resumed':
-      return 'Resumed the round timer'
+      return `Resumed the ${clock}`
     case 'adjusted': {
       const deltaMs = timerShiftMs(previousTimer, timer)
       return deltaMs === 0
-        ? 'Adjusted the round timer'
-        : `${deltaMs > 0 ? 'Added' : 'Took'} ${formatTimer(Math.abs(deltaMs))} ${deltaMs > 0 ? 'to' : 'off'} the round timer`
+        ? `Adjusted the ${clock}`
+        : `${deltaMs > 0 ? 'Added' : 'Took'} ${formatTimer(Math.abs(deltaMs))} ${deltaMs > 0 ? 'to' : 'off'} the ${clock}`
     }
     case 'cleared':
-      return 'Cleared the round timer'
+      return `Cleared the ${clock}`
   }
 }
 

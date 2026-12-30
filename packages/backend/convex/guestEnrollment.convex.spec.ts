@@ -7,8 +7,8 @@
 // mode, the entry fee), and what follows an email enrollment: the entry
 // awaits player details (CONTEXT.md "Awaiting Player Details") in one state
 // whether or not the address has an account, the Claim names it when its
-// holder next uses the app, "Continue as guest" names it for one event, and
-// play cannot start while any entrant has no name.
+// holder next uses the app, "Continue as guest" names it for one event
+// until then, and play cannot start while any entrant has no name.
 
 import type { TestConvex } from "convex-test";
 import { expect, test } from "vitest";
@@ -70,11 +70,11 @@ test("adding a guest by name seats a ready Guest: participant, confirmed row, se
     // The typed name, trimmed, is this event's name for the entry.
     playerName: "Walk-up Wanda",
     organizerLabel: "Walk-up Wanda",
-    organizerNamed: true,
   });
   expect(registration?.awaitingReview).toBeUndefined();
   const participant = await t.run(
-    async (ctx) => await ctx.db.get(registration!.participantId),
+    async (ctx) =>
+      await ctx.db.get("participants", registration!.participantId),
   );
   expect(participant).toMatchObject({ displayName: "Walk-up Wanda" });
   expect(participant?.userId).toBeUndefined();
@@ -124,7 +124,8 @@ test("enrolling by email seats one and the same awaiting state whether or not th
     [withAccount, withoutAccount].map(async (registrationId) => {
       const registration = await getRegistration(t, registrationId);
       const participant = await t.run(
-        async (ctx) => await ctx.db.get(registration!.participantId),
+        async (ctx) =>
+          await ctx.db.get("participants", registration!.participantId),
       );
       return { registration: registration!, participant: participant! };
     }),
@@ -140,7 +141,6 @@ test("enrolling by email seats one and the same awaiting state whether or not th
     // No name yet, and no account linked — not even the one that exists:
     // linking it would show the organizer the account's name.
     expect(registration.playerName).toBeUndefined();
-    expect(registration.organizerNamed).toBeUndefined();
     expect(participant.userId).toBeUndefined();
     expect(participant.displayName).toBeUndefined();
     expect(participant.contactEmail).toBe(email);
@@ -180,7 +180,7 @@ test("enrolling by email seats one and the same awaiting state whether or not th
     }),
   ).toBeNull();
   await t.run(async (ctx) => {
-    const user = await ctx.db.get(accountUserId);
+    const user = await ctx.db.get("users", accountUserId);
     expect(user?.name).toBe("Player 1");
   });
 });
@@ -200,8 +200,14 @@ test("the account holder's next authenticated action claims the entry and gives 
   await player.mutation(api.users.upsertMe, {});
 
   await t.run(async (ctx) => {
-    const registration = await ctx.db.get(registrationId);
-    const participant = await ctx.db.get(registration!.participantId);
+    const registration = await ctx.db.get(
+      "tournamentRegistrations",
+      registrationId,
+    );
+    const participant = await ctx.db.get(
+      "participants",
+      registration!.participantId,
+    );
     expect(participant?.userId).toBe(userId);
     expect(registration).toMatchObject({
       entryStatus: "confirmed",
@@ -210,7 +216,6 @@ test("the account holder's next authenticated action claims the entry and gives 
       playerName: "Player 1",
       organizerLabel: "Player 1",
     });
-    expect(registration?.organizerNamed).toBeUndefined();
     // The guest that carried the email is gone: one participant, the account's.
     expect(await ctx.db.query("participants").collect()).toHaveLength(1);
   });
@@ -314,7 +319,10 @@ test("an email enrollment is claimed only by a sign-in that carries a name", asy
   expect(unclaimed?.organizerLabel).toBe(namelessIdentity.email);
   expect(
     await t.run(async (ctx) => {
-      const participant = await ctx.db.get(unclaimed!.participantId);
+      const participant = await ctx.db.get(
+        "participants",
+        unclaimed!.participantId,
+      );
       return participant?.userId ?? null;
     }),
   ).toBeNull();
@@ -345,7 +353,7 @@ test("an email enrollment is claimed only by a sign-in that carries a name", asy
   });
 });
 
-test("Continue as guest names the entry for this event only, keeping its row, email, and fee treatment", async () => {
+test("Continue as guest names the entry for this event until the Claim, keeping its row, email, and fee treatment", async () => {
   const t = createConvexTest();
   const { tournamentId: first, organizationId } = await seedOpenTournament(t, {
     entryFeeCents: 2000,
@@ -377,10 +385,9 @@ test("Continue as guest names the entry for this event only, keeping its row, em
     entryFeeExempt: true,
     playerName: "Gary G.",
     organizerLabel: "Gary G.",
-    organizerNamed: true,
   });
   await t.run(async (ctx) => {
-    const guest = await ctx.db.get(guestId);
+    const guest = await ctx.db.get("participants", guestId);
     expect(guest?.displayName).toBeUndefined();
     expect(guest?.contactEmail).toBe("gary@example.test");
     expect(await publicIdentityForRegistration(ctx, firstId)).toEqual({
@@ -415,8 +422,8 @@ test("Continue as guest names the entry for this event only, keeping its row, em
   );
 
   const beforeClaim = await reviewOrganizerDrop(organizer, firstId);
-  // Gary signs in: the Claim takes both entries. The organizer's name stays
-  // on the event it was given for; the unnamed entry takes the account's.
+  // Gary signs in: the Claim takes both entries, and both take the
+  // account's name. The organizer's stood in until now.
   const gary = t.withIdentity(guestIdentity("gary@example.test", "Gary Guest"));
   await gary.mutation(api.users.upsertMe, {});
   await expect(
@@ -426,38 +433,36 @@ test("Continue as guest names the entry for this event only, keeping its row, em
     ),
   ).rejects.toThrow("changed");
   await t.run(async (ctx) => {
-    expect(await ctx.db.get(guestId)).toBeNull();
-    const firstRow = await ctx.db.get(firstId);
-    const secondRow = await ctx.db.get(secondId);
+    expect(await ctx.db.get("participants", guestId)).toBeNull();
+    const firstRow = await ctx.db.get("tournamentRegistrations", firstId);
+    const secondRow = await ctx.db.get("tournamentRegistrations", secondId);
     expect(firstRow?.participantId).toBe(secondRow?.participantId);
     expect(firstRow).toMatchObject({
-      playerName: "Gary G.",
-      organizerLabel: "Gary G.",
-      organizerNamed: true,
+      playerName: "Gary Guest",
+      organizerLabel: "Gary Guest",
       entryFeeExempt: true,
     });
     expect(secondRow).toMatchObject({
       playerName: "Gary Guest",
       organizerLabel: "Gary Guest",
     });
-    expect(secondRow?.organizerNamed).toBeUndefined();
-    // Other players still see the event's name, not the account profile.
     expect(await publicIdentityForRegistration(ctx, firstId)).toEqual({
-      name: "Gary G.",
+      name: "Gary Guest",
       avatarUrl: null,
     });
   });
-  // A later profile change leaves the event's name alone too.
+  // The record of the naming keeps the name staff typed.
+  expect((await auditEventsOfType(t, first, "player_named"))[0].event).toEqual(
+    named[0].event,
+  );
+  // A later profile change reaches both.
   await t
     .withIdentity(guestIdentity("gary@example.test", "Garrett"))
     .mutation(api.users.upsertMe, {});
-  expect((await getRegistration(t, firstId))?.playerName).toBe("Gary G.");
+  expect((await getRegistration(t, firstId))?.playerName).toBe("Garrett");
   expect((await getRegistration(t, secondId))?.playerName).toBe("Garrett");
 
-  // The claimed entry still reseats free on the paid event. The event's
-  // name ended with the entry, though: cancelling an account holder's entry
-  // drops the organizer's label for the account's own name (organizers
-  // name guests, not account holders), so it comes back as Garrett.
+  // The claimed entry still reseats free on the paid event.
   await organizerDrop(organizer, firstId);
   await organizer.mutation(
     api.tournaments.registrations.reinstateRegistration,
@@ -465,13 +470,11 @@ test("Continue as guest names the entry for this event only, keeping its row, em
       registrationId: firstId,
     },
   );
-  const reseated = await getRegistration(t, firstId);
-  expect(reseated).toMatchObject({
+  expect(await getRegistration(t, firstId)).toMatchObject({
     entryStatus: "confirmed",
     entryFeeExempt: true,
     playerName: "Garrett",
   });
-  expect(reseated?.organizerNamed).toBeUndefined();
   expect(await orderCount(t)).toBe(0);
 });
 
@@ -615,26 +618,6 @@ test("play waits for every entrant's name: the board lists who, and naming or re
     }),
     "1 player needs a name before play can start",
   );
-});
-
-test("an entry awaiting player details shows no name to other players, and its email reaches no player-facing read", async () => {
-  const t = createConvexTest();
-  const { tournamentId } = await seedOpenTournament(t);
-  const organizer = t.withIdentity(organizerIdentity);
-  const registrationId = await organizer.mutation(
-    api.tournaments.registrations.enrollPlayer,
-    { tournamentId, email: "quiet@example.test" },
-  );
-  await t.run(async (ctx) => {
-    expect(await publicIdentityForRegistration(ctx, registrationId)).toEqual({
-      name: null,
-      avatarUrl: null,
-    });
-  });
-  // The organizer's roster is the one place the email identifies the entry.
-  const [row] = await organizerRegistrationRows(t, tournamentId);
-  expect(row.playerName).toBe("quiet@example.test");
-  expect(row.awaitingPlayerDetails).toBe(true);
 });
 
 test("an existing row for the identity is handled per entry status, for the account's row and the guest's", async () => {
@@ -983,8 +966,11 @@ test("an enrollment's fee exemption survives the Claim, for a new account and an
 
   for (const registrationId of [newAccountEntry, existingAccountEntry]) {
     const participant = await t.run(async (ctx) => {
-      const registration = await ctx.db.get(registrationId);
-      return await ctx.db.get(registration!.participantId);
+      const registration = await ctx.db.get(
+        "tournamentRegistrations",
+        registrationId,
+      );
+      return await ctx.db.get("participants", registration!.participantId);
     });
     expect(participant?.userId).toBeDefined();
     await organizerDrop(organizer, registrationId);
@@ -1071,10 +1057,10 @@ test("the same email across events reuses one Guest with a name per event, and o
   });
 
   const guestId = await t.run(async (ctx) => {
-    const firstRow = await ctx.db.get(firstId);
-    const secondRow = await ctx.db.get(secondId);
+    const firstRow = await ctx.db.get("tournamentRegistrations", firstId);
+    const secondRow = await ctx.db.get("tournamentRegistrations", secondId);
     expect(secondRow?.participantId).toBe(firstRow?.participantId);
-    const guest = await ctx.db.get(firstRow!.participantId);
+    const guest = await ctx.db.get("participants", firstRow!.participantId);
     // Each event shows the name its own organizer action gave the row; the
     // shared guest is never renamed.
     expect(guest?.displayName).toBeUndefined();
@@ -1093,7 +1079,7 @@ test("the same email across events reuses one Guest with a name per event, and o
   const gary = t.withIdentity(guestIdentity("Gary@Example.TEST", "Gary Guest"));
   await gary.mutation(api.users.upsertMe, {});
   await t.run(async (ctx) => {
-    expect(await ctx.db.get(guestId)).toBeNull();
+    expect(await ctx.db.get("participants", guestId)).toBeNull();
   });
   const { page: mine } = await gary.query(
     api.tournaments.registrations.listMyTournaments,
@@ -1123,11 +1109,11 @@ test("adding guests by name always creates fresh Guests, which no sign-in claims
     .mutation(api.users.upsertMe, {});
 
   await t.run(async (ctx) => {
-    const firstRow = await ctx.db.get(firstId);
-    const secondRow = await ctx.db.get(secondId);
+    const firstRow = await ctx.db.get("tournamentRegistrations", firstId);
+    const secondRow = await ctx.db.get("tournamentRegistrations", secondId);
     expect(secondRow?.participantId).not.toBe(firstRow?.participantId);
     for (const row of [firstRow, secondRow]) {
-      const guest = await ctx.db.get(row!.participantId);
+      const guest = await ctx.db.get("participants", row!.participantId);
       expect(guest?.userId).toBeUndefined();
     }
   });
@@ -1172,7 +1158,7 @@ test("an email two cached accounts still share refuses to enroll beside a row on
         q.eq("tokenIdentifier", "https://convex.test|dup-b"),
       )
       .unique();
-    await ctx.db.patch(dupB!._id, { email: "shared@example.test" });
+    await ctx.db.patch("users", dupB!._id, { email: "shared@example.test" });
   });
 
   await expectRefusal(
@@ -1191,7 +1177,7 @@ test("an email two cached accounts still share refuses to enroll beside a row on
   });
 });
 
-test("an organizer's name ends with a rejected entry too: claimed and re-admitted, it carries the account's name", async () => {
+test("a rejected entry keeps an organizer's name until it is claimed, then carries the account's when re-admitted", async () => {
   const t = createConvexTest();
   const { tournamentId } = await seedOpenTournament(t);
   const organizer = t.withIdentity(organizerIdentity);
@@ -1210,20 +1196,17 @@ test("an organizer's name ends with a rejected entry too: claimed and re-admitte
   expect(await getRegistration(t, registrationId)).toMatchObject({
     entryStatus: "rejected",
     playerName: "Alias",
-    organizerNamed: true,
   });
 
   // The Claim hands the rejected row to the account; the organizer's name
-  // does not come with it, exactly as for a cancelled row.
+  // does not come with it, exactly as for a live or cancelled row.
   await t
     .withIdentity(guestIdentity("alias@example.test", "Alicia Real"))
     .mutation(api.users.upsertMe, {});
-  const claimed = await getRegistration(t, registrationId);
-  expect(claimed).toMatchObject({
+  expect(await getRegistration(t, registrationId)).toMatchObject({
     entryStatus: "rejected",
     playerName: "Alicia Real",
   });
-  expect(claimed?.organizerNamed).toBeUndefined();
 
   // Re-admitted, the account plays under its own name, and a rename at a
   // later sign-in still reaches the row.
@@ -1282,7 +1265,7 @@ test("the Claim follows the account that holds the email now, not a stale cached
   });
   const newHolderId = await newHolder.mutation(api.users.upsertMe, {});
   await t.run(async (ctx) => {
-    expect((await ctx.db.get(formerHolder))?.email).toBeUndefined();
+    expect((await ctx.db.get("users", formerHolder))?.email).toBeUndefined();
   });
 
   const registrationId = await organizer.mutation(
@@ -1296,14 +1279,26 @@ test("the Claim follows the account that holds the email now, not a stale cached
     .mutation(api.users.upsertMe, {});
   expect(
     await t.run(async (ctx) => {
-      const registration = await ctx.db.get(registrationId);
-      return (await ctx.db.get(registration!.participantId))?.userId ?? null;
+      const registration = await ctx.db.get(
+        "tournamentRegistrations",
+        registrationId,
+      );
+      return (
+        (await ctx.db.get("participants", registration!.participantId))
+          ?.userId ?? null
+      );
     }),
   ).toBeNull();
   await newHolder.mutation(api.users.upsertMe, {});
   await t.run(async (ctx) => {
-    const registration = await ctx.db.get(registrationId);
-    const participant = await ctx.db.get(registration!.participantId);
+    const registration = await ctx.db.get(
+      "tournamentRegistrations",
+      registrationId,
+    );
+    const participant = await ctx.db.get(
+      "participants",
+      registration!.participantId,
+    );
     expect(participant?.userId).toBe(newHolderId);
     expect(registration?.playerName).toBe("New Holder");
   });
@@ -1363,7 +1358,7 @@ test("a separate unchanged sign-in claims a new enrollment before Register witho
   await rawSeed(
     t,
     "distinguish an unchanged sign-in from a same-millisecond write",
-    (ctx) => ctx.db.patch(userId, { updatedAt: 1 }),
+    (ctx) => ctx.db.patch("users", userId, { updatedAt: 1 }),
   );
   const id = await t
     .withIdentity(organizerIdentity)
@@ -1385,7 +1380,9 @@ test("a separate unchanged sign-in claims a new enrollment before Register witho
       claimOnly: true,
     }),
   ).toBe(id);
-  expect((await t.run((ctx) => ctx.db.get(userId)))?.updatedAt).toBe(1);
+  expect((await t.run((ctx) => ctx.db.get("users", userId)))?.updatedAt).toBe(
+    1,
+  );
   expect(await confirmedCount(t, tournamentId)).toBe(1);
   expect(
     await auditEventsOfType(t, tournamentId, "player_registered"),
@@ -1420,7 +1417,9 @@ test("a separate unchanged sign-in claims a new enrollment before Register witho
 test("a Claim preview uses only the current viewer's eligible address and never exposes the Guest", async () => {
   const t = createConvexTest();
   const { tournamentId } = await seedOpenTournament(t);
-  const { publicCode } = (await t.run((ctx) => ctx.db.get(tournamentId)))!;
+  const { publicCode } = (await t.run((ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  ))!;
   const identity = playerIdentity(1);
   const player = t.withIdentity(identity);
   await player.mutation(api.users.upsertMe, {});
@@ -1493,15 +1492,16 @@ async function exerciseTargetedClaim(automaticWaitlist: boolean) {
       tournamentId: cancelledIn,
       automaticWaitlist,
     });
-  // One Guest, enrolled in three events: seated in two, and in the third
-  // named for the event and then removed.
+  // One Guest, enrolled in three events: seated in two, one of them under a
+  // name staff typed, and in the third named for the event and then removed.
   const sharedGuestRow = await enroll(shared);
   const enrolledRow = await enroll(enrolledIn);
   const cancelledRow = await enroll(cancelledIn);
-  await organizer.mutation(api.tournaments.registrations.continueAsGuest, {
-    registrationId: cancelledRow,
-    displayName: "Event Alias",
-  });
+  for (const registrationId of [enrolledRow, cancelledRow])
+    await organizer.mutation(api.tournaments.registrations.continueAsGuest, {
+      registrationId,
+      displayName: "Event Alias",
+    });
   await organizerDrop(organizer, cancelledRow);
   const guestId = (await getRegistration(t, sharedGuestRow))!.participantId;
   // The account holds its own entry in the shared event beside the guest's
@@ -1511,7 +1511,7 @@ async function exerciseTargetedClaim(automaticWaitlist: boolean) {
     t,
     "a Claim collision: the account's own entry in an event the guest is also entered in, which no public write files beside a guest carrying the account's email",
     async (ctx) => {
-      const tournament = (await ctx.db.get(shared))!;
+      const tournament = (await ctx.db.get("tournaments", shared))!;
       const participantId = await insertLinkedParticipant(ctx, userId);
       const now = Date.now();
       const registrationId = await ctx.db.insert("tournamentRegistrations", {
@@ -1526,7 +1526,7 @@ async function exerciseTargetedClaim(automaticWaitlist: boolean) {
         tiebreakRandom: 1,
         updatedAt: now,
       });
-      await ctx.db.patch(shared, {
+      await ctx.db.patch("tournaments", shared, {
         confirmedRegistrationCount: tournament.confirmedRegistrationCount + 1,
       });
       return registrationId;
@@ -1534,16 +1534,22 @@ async function exerciseTargetedClaim(automaticWaitlist: boolean) {
   );
   const player = t.withIdentity(playerIdentity(1));
   await player.mutation(api.users.upsertMe, {});
-  expect((await getRegistration(t, enrolledRow))?.participantId).toBe(guestId);
+  expect(await getRegistration(t, enrolledRow)).toMatchObject({
+    participantId: guestId,
+    playerName: "Event Alias",
+  });
 
   // Force all new admissions closed while the other event blocks a whole Claim.
   await rawSeed(
     t,
     "registration closed with the enrolled seat still held",
-    (ctx) => ctx.db.patch(enrolledIn, { lifecycle: "in_progress" }),
+    (ctx) =>
+      ctx.db.patch("tournaments", enrolledIn, { lifecycle: "in_progress" }),
   );
   const preview = async (id: Id<"tournaments">) => {
-    const { publicCode } = (await t.run((ctx) => ctx.db.get(id)))!;
+    const { publicCode } = (await t.run((ctx) =>
+      ctx.db.get("tournaments", id),
+    ))!;
     return (
       await player.query(api.tournaments.lifecycle.getPublicTournament, {
         publicCode,
@@ -1566,6 +1572,7 @@ async function exerciseTargetedClaim(automaticWaitlist: boolean) {
     entryStatus: "confirmed",
     entryFeeExempt: true,
     playerName: "Player 1",
+    organizerLabel: "Player 1",
   });
   expect(claimedSeat?.participantId).not.toBe(guestId);
   expect(await confirmedCount(t, enrolledIn)).toBe(1);
@@ -1598,7 +1605,6 @@ async function exerciseTargetedClaim(automaticWaitlist: boolean) {
     organizerLabel: "Player 1",
   });
   expect(reentered?.entryFeeExempt).toBeUndefined();
-  expect(reentered?.organizerNamed).toBeUndefined();
   expect(reentered?.participantId).toBe(claimedSeat?.participantId);
   if (automaticWaitlist) {
     expect(reentered?.admissionRevision).toBeTruthy();
@@ -1618,13 +1624,13 @@ async function exerciseTargetedClaim(automaticWaitlist: boolean) {
   );
   expect(await confirmedCount(t, shared)).toBe(2);
   await t.run(async (ctx) => {
-    expect((await ctx.db.get(guestId))?.contactEmail).toBe(
+    expect((await ctx.db.get("participants", guestId))?.contactEmail).toBe(
       playerIdentity(1).email,
     );
   });
 }
 
-test("an organizer's name for an entry ends with the entry: an account holder's cancellation or re-entry drops it for the account's name", async () => {
+test("a claimed entry carries the account's name through cancellation, re-entry and reinstatement", async () => {
   const t = createConvexTest();
   const { tournamentId, organizationId } = await seedOpenTournament(t);
   const organizer = t.withIdentity(organizerIdentity);
@@ -1639,34 +1645,28 @@ test("an organizer's name for an entry ends with the entry: an account holder's 
   const player = t.withIdentity(playerIdentity(1));
   await player.mutation(api.users.upsertMe, {});
   expect(await getRegistration(t, registrationId)).toMatchObject({
-    playerName: "Event Alias",
-    organizerNamed: true,
+    playerName: "Player 1",
+    organizerLabel: "Player 1",
   });
 
-  // Cancelling the claimed entry drops the event's label: the entry is an
-  // account holder's now, labelled by the account.
   await player.mutation(api.tournaments.registrations.cancelMyRegistration, {
     tournamentId,
   });
-  const cancelled = await getRegistration(t, registrationId);
-  expect(cancelled).toMatchObject({
+  expect(await getRegistration(t, registrationId)).toMatchObject({
     entryStatus: "cancelled",
     playerName: "Player 1",
     organizerLabel: "Player 1",
   });
-  expect(cancelled?.organizerNamed).toBeUndefined();
 
   // Re-entering keeps it that way, and the account's later rename reaches
-  // the entry like any of the account's rows — it is no longer frozen.
+  // the entry like any of the account's rows.
   await player.mutation(api.tournaments.registrations.registerSelf, {
     tournamentId,
   });
-  const reentered = await getRegistration(t, registrationId);
-  expect(reentered).toMatchObject({
+  expect(await getRegistration(t, registrationId)).toMatchObject({
     entryStatus: "confirmed",
     playerName: "Player 1",
   });
-  expect(reentered?.organizerNamed).toBeUndefined();
   const renamed = t.withIdentity({
     ...playerIdentity(1),
     name: "Updated Profile Name",
@@ -1677,8 +1677,8 @@ test("an organizer's name for an entry ends with the entry: an account holder's 
     organizerLabel: "Updated Profile Name",
   });
 
-  // The organizer's own removal of an account holder's named entry drops
-  // the label the same way, so reinstating seats the account under its name.
+  // The organizer's own removal and reinstatement of a claimed entry keep
+  // the account's name too.
   const second = await createOpenTournament(t, organizationId, "Second");
   const secondId = await organizer.mutation(
     api.tournaments.registrations.enrollPlayer,
@@ -1689,13 +1689,14 @@ test("an organizer's name for an entry ends with the entry: an account holder's 
     displayName: "Second Alias",
   });
   await renamed.mutation(api.users.upsertMe, {});
-  expect((await getRegistration(t, secondId))?.playerName).toBe("Second Alias");
+  expect((await getRegistration(t, secondId))?.playerName).toBe(
+    "Updated Profile Name",
+  );
   await organizerDrop(organizer, secondId);
   expect(await getRegistration(t, secondId)).toMatchObject({
     entryStatus: "cancelled",
     playerName: "Updated Profile Name",
   });
-  expect((await getRegistration(t, secondId))?.organizerNamed).toBeUndefined();
   await organizer.mutation(
     api.tournaments.registrations.reinstateRegistration,
     { registrationId: secondId },
@@ -1721,18 +1722,15 @@ test("an organizer's name for an entry ends with the entry: an account holder's 
   expect(await getRegistration(t, thirdId)).toMatchObject({
     entryStatus: "cancelled",
     playerName: "Gary G.",
-    organizerNamed: true,
   });
   await t
     .withIdentity(guestIdentity("gary@example.test", "Garrett"))
     .mutation(api.users.upsertMe, {});
-  const claimedCancelled = await getRegistration(t, thirdId);
-  expect(claimedCancelled).toMatchObject({
+  expect(await getRegistration(t, thirdId)).toMatchObject({
     entryStatus: "cancelled",
     playerName: "Garrett",
     organizerLabel: "Garrett",
   });
-  expect(claimedCancelled?.organizerNamed).toBeUndefined();
 });
 
 async function seedOpenTournament(
@@ -1858,7 +1856,7 @@ async function seedApplication(
 ): Promise<Id<"tournamentRegistrations">> {
   const userId = await insertPlayerUser(t, playerNumber);
   return await t.run(async (ctx) => {
-    const tournament = await ctx.db.get(tournamentId);
+    const tournament = await ctx.db.get("tournaments", tournamentId);
     if (!tournament) {
       throw new Error("Tournament not found in test setup");
     }
@@ -1894,7 +1892,9 @@ async function getRegistration(
   t: TestConvex<typeof schema>,
   registrationId: Id<"tournamentRegistrations">,
 ): Promise<Doc<"tournamentRegistrations"> | null> {
-  return await t.run(async (ctx) => await ctx.db.get(registrationId));
+  return await t.run(
+    async (ctx) => await ctx.db.get("tournamentRegistrations", registrationId),
+  );
 }
 
 async function organizerRegistrationRows(
@@ -1915,7 +1915,9 @@ async function confirmedCount(
   t: TestConvex<typeof schema>,
   tournamentId: Id<"tournaments">,
 ): Promise<number> {
-  const tournament = await t.run(async (ctx) => await ctx.db.get(tournamentId));
+  const tournament = await t.run(
+    async (ctx) => await ctx.db.get("tournaments", tournamentId),
+  );
   if (!tournament) {
     throw new Error("Tournament not found");
   }

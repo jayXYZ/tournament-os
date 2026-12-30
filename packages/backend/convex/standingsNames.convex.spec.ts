@@ -281,7 +281,7 @@ test.each(["completed", "cancelled"])(
   },
 );
 
-test("a claimed entry keeps its organizer name through account rename and rewind", async () => {
+test("a claimed entry follows its account through rename and rewind", async () => {
   const t = createConvexTest(true);
   const owner = t.withIdentity(organizerIdentity);
   const { tournamentId } = await seedTournamentWithPlayers(t, {
@@ -315,11 +315,11 @@ test("a claimed entry keeps its organizer name through account rename and rewind
   const registered = await entrant.query(player.getLatestStandings, event);
   expect(registered?.roundNumber).toBe(1);
   const mine = registered?.rows.find((row) => row.isMe);
-  expect(mine?.name).toBe("Desk alias");
+  expect(mine?.name).toBe("Changed account");
   const posted = await t.query(publicResults.getPublicStandings, {
     publicCode: tournament.publicCode,
   });
   expect(
     posted?.standings?.rows.find((row) => row.rank === mine?.rank)?.name,
-  ).toBe("Desk alias");
+  ).toBe("Changed account");
 });

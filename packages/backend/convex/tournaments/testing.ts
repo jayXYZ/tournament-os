@@ -1,10 +1,12 @@
 import { v } from "convex/values";
 
+import { podSizes } from "@paper-pairings/shared/draft";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { internalMutation, mutation } from "../_generated/server";
 import { deleteTournamentOperationalDataBatch } from "../model/deletion";
+import { writeDraftSeats } from "../model/draft";
 import { userError } from "../model/errors";
 import {
   SWISS_FORMAT,
@@ -14,12 +16,13 @@ import {
   requirePhase,
   requireResolvedPhaseTotalRounds,
   requireSwissPhase,
+  setDraftStatus,
   validRoundCount,
   writePhases,
 } from "../model/phases";
 import { advance, pairFirstRoundOfTournament } from "../model/progression";
 import { ZERO_PARTICIPATION_COUNTS } from "../model/participation";
-import { activeRegistrations } from "../model/registrations";
+import { activeRegistrations, requireNoDraft } from "../model/registrations";
 import {
   createTournament as createTournamentModel,
   requireOrganizerAccess,
@@ -82,10 +85,11 @@ async function resetTestTournamentBatch(
   }
 
   // Rebuild the counters and roster together, after the last deletion pass.
-  await ctx.db.patch(tournamentId, {
+  await ctx.db.patch("tournaments", tournamentId, {
     pendingCleanup: undefined,
     checkInLocked: undefined,
     attendanceAtStart: undefined,
+    draftStarted: undefined,
     confirmedRegistrationCount: 0,
     lastTicket: undefined,
     closedThrough: undefined,
@@ -128,7 +132,12 @@ export const createTestTournament = mutation({
 
     const now = Date.now();
     const roundsToGenerate = validRoundCount(
-      args.roundsToGenerate ?? defaultSwissRoundCount(dummyPlayerCount),
+      args.roundsToGenerate ??
+        defaultSwissRoundCount(
+          args.format === "draft"
+            ? Math.max(...podSizes(dummyPlayerCount))
+            : dummyPlayerCount,
+        ),
     );
     const seed = Math.trunc(args.seed ?? now);
     const {
@@ -163,11 +172,21 @@ export const createTestTournament = mutation({
       // published), so it skips startTournament's gate and audit trail but
       // shares the one first-round pairing sequence with it.
       const tournament = await requireTournament(ctx, tournamentId);
-      const phase = await requirePhase(ctx, phaseId);
+      const registrations = await activeRegistrations(ctx, tournamentId);
+      if (tournament.format === "draft") {
+        await writeDraftSeats(
+          ctx,
+          tournament,
+          await requirePhase(ctx, phaseId),
+          registrations,
+        );
+        await setDraftStatus(ctx, phaseId, "building");
+        await ctx.db.patch("tournaments", tournamentId, { draftStarted: true });
+      }
       await pairFirstRoundOfTournament(ctx, {
         tournament,
-        phase,
-        registrations: await activeRegistrations(ctx, tournamentId),
+        phase: await requirePhase(ctx, phaseId),
+        registrations,
         startingTable: 1,
       });
     }
@@ -195,6 +214,7 @@ export const seedTestPlayers = mutation({
     ) {
       throw userError("Test players can only be added before play.");
     }
+    requireNoDraft(tournament, "adding test players");
     const addedCount = await seedTestPlayersModel(
       ctx,
       args.tournamentId,
@@ -284,7 +304,7 @@ export const resetTestTournament = mutation({
       return args.tournamentId;
     }
     const config = await requireTestConfig(ctx, args.tournamentId);
-    await ctx.db.patch(args.tournamentId, {
+    await ctx.db.patch("tournaments", args.tournamentId, {
       lifecycle: "setup",
       // This clock belongs to the run whose rounds and facts are being
       // purged. It must not generate timer events against a deleted round.
@@ -314,7 +334,7 @@ export const continueResetTestTournament = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const tournament = await ctx.db.get(args.tournamentId);
+    const tournament = await ctx.db.get("tournaments", args.tournamentId);
     const pending = tournament?.pendingCleanup;
     if (
       !pending ||

@@ -84,13 +84,13 @@ async function expectStoredProgress(manager: string, name: string) {
             "round_started", "tournament_completed"].includes(event.type)) continue;
       if (!roles.has(actorUserId)) {
         const member = await ctx.db.query("organizationMemberships")
-          .withIndex("by_organizationId_and_userId", q =>
+          .withIndex("by_organizationId_and_userId_and_status", q =>
             q.eq("organizationId", tournament.organizationId).eq("userId", actorUserId)).unique();
         roles.set(actorUserId, member.role);
       }
       actions.push([roles.get(actorUserId), event.type, event.operation].filter(Boolean));
     }
-    const phase = await ctx.db.query("tournamentPhases").withIndex("by_tournamentId", byEvent).unique();
+    const phase = await ctx.db.query("tournamentPhases").withIndex("by_tournamentId_and_phaseOrder", byEvent).unique();
     const rounds = await ctx.db.query("tournamentRounds").withIndex("by_tournamentPhaseId_and_roundNumber",
       q => q.eq("tournamentPhaseId", phase._id)).take(3);
     const standings = [];

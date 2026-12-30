@@ -217,18 +217,6 @@ test("round and tournament lifecycle actions are audited", async () => {
   expect(roundStarted.event.playerCount).toBe(4);
 });
 
-test("cancelTournament is audited", async () => {
-  const t = createConvexTest();
-  const { tournamentId } = await seedTournament(t, 4);
-  await t
-    .withIdentity(organizerIdentity)
-    .mutation(api.tournaments.lifecycle.cancelTournament, { tournamentId });
-
-  const [latest] = await auditEvents(t, tournamentId);
-  expect(latest.event.type).toBe("tournament_cancelled");
-  expect(latest.actorRole).toBe("organizer");
-});
-
 test("listAuditEvents is organizer-only and paginates newest first", async () => {
   const t = createConvexTest();
   const { tournamentId } = await seedStartedTournament(t, 4);
@@ -325,7 +313,7 @@ test("deleting a tournament removes its audit trail", async () => {
     t,
     "only a test event may be deleted once it has players; the purge under test is the same for both kinds",
     async (ctx) => {
-      await ctx.db.patch(tournamentId, { isTestEvent: true });
+      await ctx.db.patch("tournaments", tournamentId, { isTestEvent: true });
     },
   );
 
@@ -694,5 +682,6 @@ describe("refused writes append nothing", () => {
     const after = await auditEvents(t, tournamentId);
     expect(after.slice(1)).toEqual(before);
     expect(after[0].event.type).toBe("tournament_cancelled");
+    expect(after[0].actorRole).toBe("organizer");
   });
 });

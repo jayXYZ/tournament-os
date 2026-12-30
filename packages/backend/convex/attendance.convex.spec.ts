@@ -395,7 +395,9 @@ test.each(["admin", "staff"] as const)(
       registrationId: ids[1],
     });
     await rawSeed(t, "Simulate revocation in another session", (ctx) =>
-      ctx.db.patch(membershipId, { status: "inactive" }),
+      ctx.db.patch("organizationMemberships", membershipId, {
+        status: "inactive",
+      }),
     );
     await expect(
       staff.mutation(roster.setAttendance, {
@@ -411,7 +413,9 @@ test.each(["admin", "staff"] as const)(
       "Unauthorized",
     );
     await rawSeed(t, "Reactivate the same membership", (ctx) =>
-      ctx.db.patch(membershipId, { status: "active" }),
+      ctx.db.patch("organizationMemberships", membershipId, {
+        status: "active",
+      }),
     );
     await staff.mutation(rounds.startTournament, args);
     expect(await events()).toHaveLength(4);

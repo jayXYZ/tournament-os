@@ -542,7 +542,7 @@ test("an order-only OMW% difference cannot decide a top-X cut or pairing order",
   ]);
 
   const { qualifierIds, pairingOrderIds } = await t.run(async (ctx) => {
-    const tournament = (await ctx.db.get(tournamentId))!;
+    const tournament = (await ctx.db.get("tournaments", tournamentId))!;
     const phase = await ctx.db
       .query("tournamentPhases")
       .withIndex("by_tournamentId_and_phaseOrder", (q) =>

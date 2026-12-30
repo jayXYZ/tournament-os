@@ -45,10 +45,34 @@ function describeEvent(row: ConventionAuditRow): string {
   switch (event.type) {
     case 'badge_registered':
       return `${player} registered for the convention`
+    case 'badge_enrolled':
+      return `${player} was added as a guest · ${event.ticketTypeName}${
+        event.organizerSettledFeeCents === undefined
+          ? ''
+          : ` · ${formatCents(event.organizerSettledFeeCents)} to settle outside the app`
+      }`
     case 'badge_cancelled':
       return `${player} cancelled their badge`
     case 'badge_removed':
       return `${player}'s badge was removed`
+    case 'badge_requested':
+      return `${player} requested a badge`
+    case 'badge_waitlisted':
+      return `${player} was moved to the badge waitlist`
+    case 'badge_approved':
+      return event.previousEntryStatus === 'waitlisted'
+        ? `${player} was approved from the badge waitlist`
+        : event.previousEntryStatus === 'rejected'
+          ? `${player}'s badge rejection was reversed`
+          : `${player}'s badge request was approved`
+    case 'badge_rejected':
+      return event.previousEntryStatus === 'confirmed'
+        ? `${player}'s badge was removed and rejected`
+        : event.previousEntryStatus === 'cancelled'
+          ? `${player} was barred from requesting another badge`
+          : `${player}'s badge request was rejected`
+    case 'payment_requested':
+      return `${player} was asked to pay ${formatCents(event.totalCents)} for a badge`
     case 'tournament_attached':
       return `${event.tournamentName} was attached to the convention`
     case 'tournament_detached':

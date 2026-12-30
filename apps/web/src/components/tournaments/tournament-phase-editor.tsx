@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 
+import { phaseDrafts } from '@paper-pairings/shared/draft'
 import { bestOfOptions } from '@paper-pairings/shared/match-structure'
 import {
   MAX_TOURNAMENT_PHASES,
@@ -37,10 +38,12 @@ import {
 
 export function TournamentPhaseEditor({
   disabled,
+  format,
   phases,
   onChange,
 }: {
   disabled: boolean
+  format: string
   phases: Array<TournamentCreationPhaseForm>
   onChange: (phases: Array<TournamentCreationPhaseForm>) => void
 }) {
@@ -62,6 +65,7 @@ export function TournamentPhaseEditor({
           <TournamentPhaseField
             key={phase.id}
             disabled={disabled}
+            format={format}
             index={index}
             onPhasesChange={onChange}
             phase={phase}
@@ -97,12 +101,14 @@ export function TournamentPhaseEditor({
 
 function TournamentPhaseField({
   disabled,
+  format,
   index,
   onPhasesChange,
   phase,
   phases,
 }: {
   disabled: boolean
+  format: string
   index: number
   onPhasesChange: (phases: Array<TournamentCreationPhaseForm>) => void
   phase: TournamentCreationPhaseForm
@@ -116,6 +122,11 @@ function TournamentPhaseField({
   const cutoffFeedsPlayoff = tournamentCreationPhaseCutoffFeedsPlayoff(
     phases,
     index,
+  )
+
+  const drafts = phaseDrafts(
+    { format },
+    { phaseOrder: index + 1, keepDecks: phase.keepDecks },
   )
 
   const patchPhase = (patch: Partial<TournamentCreationPhaseForm>) =>
@@ -342,11 +353,14 @@ function TournamentPhaseField({
 
       {isSingleElimination ? (
         <FieldDescription>
+          {drafts
+            ? 'A single pod of 2, 4 or 8 plays its bracket by draft seat. Otherwise, '
+            : null}
           {index === 0
-            ? 'The tournament seed determines random bracket positions.'
-            : 'The previous phase’s final standings determine playoff seeds.'}
+            ? `${drafts ? 'the' : 'The'} tournament seed determines random bracket positions.`
+            : `${drafts ? 'the' : 'The'} previous phase’s final standings determine playoff seeds.`}
         </FieldDescription>
-      ) : (
+      ) : drafts ? null : (
         <Field orientation="horizontal" data-disabled={disabled}>
           <Checkbox
             id={`${phase.id}-player-meeting`}
@@ -366,6 +380,33 @@ function TournamentPhaseField({
                 before the first round.
               </FieldDescription>
             )}
+          </FieldContent>
+        </Field>
+      )}
+      {format !== 'draft' ? null : index === 0 ? (
+        <FieldDescription>
+          Starts with a draft and timed deck building.
+          {isSingleElimination ? null : ' Players are paired within their pod.'}
+        </FieldDescription>
+      ) : (
+        <Field orientation="horizontal" data-disabled={disabled}>
+          <Checkbox
+            id={`${phase.id}-draft`}
+            checked={drafts}
+            onCheckedChange={(checked) =>
+              patchPhase({ keepDecks: checked !== true })
+            }
+            disabled={disabled}
+          />
+          <FieldContent>
+            <FieldLabel htmlFor={`${phase.id}-draft`}>
+              Draft again before this phase
+            </FieldLabel>
+            <FieldDescription>
+              {drafts
+                ? 'Players who advance are seated in new pods and build new decks.'
+                : 'Players keep their decks. A Swiss phase stays within the last draft’s pods, unless the phase before it has a cut.'}
+            </FieldDescription>
           </FieldContent>
         </Field>
       )}

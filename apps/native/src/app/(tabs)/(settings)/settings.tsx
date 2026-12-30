@@ -54,6 +54,17 @@ export default function SettingsScreen() {
         {(live || keepProfile) &&
           (subject ? <AccountButton key={scope} /> : <SignInButton />)}
         <View style={styles.group}>
+          {live && !!subject && (
+            <>
+              <SettingsRow
+                title="Player name"
+                icon={{ ios: "person.text.rectangle.fill", android: "badge" }}
+                color={palette.lifeTopBackground}
+                onPress={() => router.navigate("/player-name")}
+              />
+              <View style={styles.divider} />
+            </>
+          )}
           {live && (
             <SettingsRow
               title="Notifications"

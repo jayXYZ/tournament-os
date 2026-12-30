@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
+    "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit"
   },
   "main": "./src/index.ts",
@@ -17,9 +18,11 @@
     "./decklist": "./src/decklist.ts",
     "./decklist-coverage": "./src/decklist-coverage.ts",
     "./decklist-legality": "./src/decklist-legality.ts",
+    "./draft": "./src/draft.ts",
     "./match-structure": "./src/match-structure.ts",
     "./organizer-utils": "./src/organizer-utils.ts",
     "./payment-fees": "./src/payment-fees.ts",
+    "./player-name": "./src/player-name.ts",
     "./registration-status": "./src/registration-status.ts",
     "./scan-intake": "./src/scan-intake.ts",
     "./venue": "./src/venue.ts",
@@ -28,7 +31,9 @@
     "./organization-profile-image": "./src/organization-profile-image.ts"
   },
   "devDependencies": {
+    "eslint": "^9.39.4",
     "typescript": "catalog:",
+    "typescript-eslint": "^8.60.0",
     "vite": "catalog:",
     "vitest": "catalog:"
   }

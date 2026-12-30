@@ -104,7 +104,7 @@ export async function createTestTournament(
 ): Promise<string> {
   await page.getByRole('button', { name: 'Create new tournament' }).click()
   const dialog = page.getByRole('dialog', { name: 'Create tournament' })
-  await dialog.getByLabel('Name').fill(options.name)
+  await dialog.getByRole('textbox', { name: 'Name' }).fill(options.name)
   await dialog.getByLabel('Start date').fill(tomorrowAtSixPm())
   await dialog.getByLabel('Capacity').fill(String(options.playerCount))
   await dialog.getByLabel('Mark as test event').check()

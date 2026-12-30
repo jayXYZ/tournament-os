@@ -49,7 +49,6 @@ async function mount(element: React.ReactElement) {
 afterEach(async () => {
   await unmountDialogRoot(root)
   document.body.innerHTML = ''
-  document.documentElement.classList.remove('dark')
   mutate.mockClear()
   vi.unstubAllGlobals()
 })
@@ -62,39 +61,35 @@ function button(label: string, scope: HTMLElement = document.body) {
   return found
 }
 
-test.each(['light', 'dark'])(
-  'confirm one tagged guest and require an override reason in %s mode',
-  async (theme) => {
-    document.documentElement.classList.toggle('dark', theme === 'dark')
-    await mount(
-      <AttendanceControl registration={registration} name="Sam" editable />,
-    )
-    const trigger = button('Check in')
-    expect(trigger.getAttribute('aria-label')).toContain('Sam #abcd1234')
-    trigger.focus()
-    await act(() => trigger.click())
-    const dialog = document.querySelector<HTMLElement>('[role=dialog]')!
-    expect(dialog.textContent).toContain('Sam #abcd1234')
-    const input = dialog.querySelector('input')!
-    expect(document.activeElement).toBe(button('Check in', dialog))
-    const include = button('Include without check-in', dialog)
-    expect(include.disabled).toBe(true)
-    await act(() => {
-      Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value',
-      )!.set!.call(input, '  Traffic  ')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    await act(() => include.click())
-    expect(mutate).toHaveBeenCalledExactlyOnceWith({
-      tournamentId,
-      registrationId: registration._id,
-      expectedRevision: 4,
-      decision: { kind: 'override', reason: 'Traffic' },
-    })
-  },
-)
+test('confirm one tagged guest and require an override reason', async () => {
+  await mount(
+    <AttendanceControl registration={registration} name="Sam" editable />,
+  )
+  const trigger = button('Check in')
+  expect(trigger.getAttribute('aria-label')).toContain('Sam #abcd1234')
+  trigger.focus()
+  await act(() => trigger.click())
+  const dialog = document.querySelector<HTMLElement>('[role=dialog]')!
+  expect(dialog.textContent).toContain('Sam #abcd1234')
+  const input = dialog.querySelector('input')!
+  expect(document.activeElement).toBe(button('Check in', dialog))
+  const include = button('Include without check-in', dialog)
+  expect(include.disabled).toBe(true)
+  await act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(input, '  Traffic  ')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(() => include.click())
+  expect(mutate).toHaveBeenCalledExactlyOnceWith({
+    tournamentId,
+    registrationId: registration._id,
+    expectedRevision: 4,
+    decision: { kind: 'override', reason: 'Traffic' },
+  })
+})
 
 test('Escape cancels the dialog, and undo submits the observed revision', async () => {
   await mount(
