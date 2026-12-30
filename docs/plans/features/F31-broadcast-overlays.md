@@ -150,6 +150,7 @@ broadcastConnections: {                      // last contact from OBS
 }
 
 cardImageBuckets: { number, contents }       // from the weekly catalog build
+cardImageReleases: { updatedAt, complete }   // the export they came from
 cardPrintings: { key, printings, fetchedAt } // other printings, looked up
 ```
 

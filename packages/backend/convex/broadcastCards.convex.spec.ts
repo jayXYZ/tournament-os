@@ -268,19 +268,12 @@ test("the rest of a draft pool stays off a deck, and a later draft hides it", as
   await submit([[60, "Island"]], [[15, "Spell Pierce"]]);
   await assign();
   expect((await deckOnAir("left")).deck!.side).toHaveLength(1);
-  await rawSeed(t, "a 45-card pool needs a draft event", async (ctx) => {
-    const list = (await ctx.db.query("tournamentDecklists").first())!;
-    await ctx.db.patch("tournamentDecklists", list._id, {
-      sideboard: [
-        { name: "Spell Pierce", quantity: 15 },
-        { name: "Fire // Ice", quantity: 1 },
-      ],
-    });
+  await rawSeed(t, "a started event keeps its format", async (ctx) => {
+    await ctx.db.patch("tournaments", event.tournamentId, { format: "draft" });
   });
   expect((await deckOnAir("left")).deck!.side).toEqual([]);
   await rawSeed(t, "a second draft needs a full pod", async (ctx) => {
     const phases = await ctx.db.query("tournamentPhases").take(5);
-    await ctx.db.patch("tournaments", event.tournamentId, { format: "draft" });
     const [phase] = phases;
     await ctx.db.patch("tournamentPhases", phase._id, {
       ...swiss(2),
@@ -390,10 +383,15 @@ test("a card on the overlay turns over after its printing leaves the catalog", a
   await t.mutation(internal.cardImages.publish, {
     updatedAt: 2,
     start: 0,
-    parts: imageBuckets([[name, "Creature", 1, "new", 1]]),
+    parts: imageBuckets([]),
   });
   await show(name, "de1", "back");
   expect((await cardOnAir())!.image).toBe(url("de1", "back", "png", "png"));
+  await t.mutation(internal.cardImages.publish, {
+    updatedAt: 3,
+    start: 0,
+    parts: imageBuckets([[name, "Creature", 1, "new", 1]]),
+  });
   await show(name);
   expect((await cardOnAir())!.image).toBe(url("new", "front", "png", "png"));
   await expect(show(name, "de1")).rejects.toThrow("again");
@@ -490,7 +488,10 @@ test("lookups are spaced out for everyone, and a failed one says so", async () =
   const { printings } = await stream();
   scryfall.mockImplementation(() => new Response(null, { status: 503 }));
   const failed = "No other printings were found";
+  const timeout = vi.spyOn(AbortSignal, "timeout");
   await expect(printings("Island")).rejects.toThrow(failed);
+  // The desk calls itself offline after five seconds without an answer.
+  expect(timeout.mock.calls[0][0]).toBeLessThan(4000);
   // The second within a second never reaches Scryfall.
   await expect(printings("Ornithopter")).rejects.toThrow(failed);
   expect(scryfall).toHaveBeenCalledTimes(1);

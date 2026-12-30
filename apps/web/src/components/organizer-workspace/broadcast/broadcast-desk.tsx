@@ -23,6 +23,8 @@ import { useClientClock } from '@/hooks/use-client-clock'
 type Desk = FunctionReturnType<typeof api.broadcasts.desk.get>[number]
 type Setup = FunctionReturnType<typeof api.broadcasts.setup.list>[number]
 
+// Longer than any action the desk calls may take. The card printings lookup
+// gives up after three seconds (PRINTINGS_TIMEOUT_MS in model/scryfall.ts).
 const UNANSWERED_MS = 5000
 
 // Runs the broadcasts that show this event. Built for a tablet beside the

@@ -31,7 +31,13 @@ export const publish = internalMutation({
     const end = start + parts.length;
     if (end > IMAGE_BUCKETS) throw new Error("Too many card images");
     const release = await currentRelease(ctx);
-    if (release && release.updatedAt > updatedAt) return null;
+    if (
+      release &&
+      (release.updatedAt > updatedAt ||
+        // Another refresh of this export has already finished.
+        (release.updatedAt === updatedAt && release.complete))
+    )
+      return null;
     const existing = await ctx.db
       .query("cardImageBuckets")
       .withIndex("by_number", (q) => q.gte("number", start).lt("number", end))

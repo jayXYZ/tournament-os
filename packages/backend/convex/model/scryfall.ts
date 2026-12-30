@@ -103,6 +103,11 @@ export function printingSides(
   return back?.png?.startsWith(cardImageUrl(card.id, "back", "card")) ? 2 : 1;
 }
 
+// The desk takes a request that is unanswered for five seconds as a lost
+// connection and locks its controls (UNANSWERED_MS in broadcast-desk.tsx), so
+// give up well before that.
+const PRINTINGS_TIMEOUT_MS = 3000;
+
 // The newest printings of a card, or null when Scryfall does not answer. One
 // page of 175, which only basic lands go past.
 export async function fetchPrintings(name: string) {
@@ -117,7 +122,7 @@ export async function fetchPrintings(name: string) {
   try {
     const response = await fetch(url, {
       headers: { ...SCRYFALL_HEADERS, Accept: "application/json" },
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(PRINTINGS_TIMEOUT_MS),
     });
     if (!response.ok) throw new Error(`Scryfall returned ${response.status}`);
     const { data } = (await response.json()) as { data: Card[] };
@@ -151,6 +156,27 @@ function printingOrder(card: Card) {
     /\d+/.exec(card.collector_number ?? "")?.[0].padStart(6, "0"),
     card.id,
   ].join(" ");
+}
+
+// This printing's picture, if it can be used. Null for a card whose picture
+// fields are not as expected, so that it still counts for legality.
+function catalogImage(card: Card): { order: string; row: CardImageRow } | null {
+  try {
+    const sides = printingSides(card);
+    if (!sides) return null;
+    return {
+      order: printingOrder(card),
+      row: [
+        card.name,
+        (card.type_line ?? "").split(" // ")[0],
+        card.cmc ?? 0,
+        card.id!,
+        sides === 2 ? 1 : 0,
+      ],
+    };
+  } catch {
+    return null;
+  }
 }
 
 // The full bulk export is larger than the action's memory budget.
@@ -209,21 +235,9 @@ export async function buildCatalog(lines: AsyncIterable<string>) {
     if (entry.row[4] !== restriction) entry.row.length = 3;
     if (entry.row[2] !== limit) entry.row[2] = -1;
     entry.paper ||= card.games.includes("paper");
-    const sides = printingSides(card);
-    if (sides) {
-      const order = printingOrder(card);
-      if (!entry.image || order < entry.image.order)
-        entry.image = {
-          order,
-          row: [
-            card.name,
-            (card.type_line ?? "").split(" // ")[0],
-            card.cmc ?? 0,
-            card.id!,
-            sides === 2 ? 1 : 0,
-          ],
-        };
-    }
+    const image = catalogImage(card);
+    if (image && (!entry.image || image.order < entry.image.order))
+      entry.image = image;
     const front = card.card_faces?.[0];
     for (const alias of [
       front?.name,

@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 // goes on the art (https://scryfall.com/docs/api/images).
 export const CARD_RATIO = 88 / 63;
 export const COMPANION = "Companion";
+const LINE = 1.2;
 
 // A card, or its name while there is no picture of it.
 export function CardPicture({
@@ -25,6 +26,12 @@ export function CardPicture({
 }) {
   const height = width * CARD_RATIO;
   const drawn = image !== null && loaded.has(image);
+  const markFont =
+    mark === COMPANION ? width * 0.1 : Math.max(12, width * 0.14);
+  const nameFont = Math.max(12, width * 0.085);
+  // Whole lines of the name, above the mark if there is one.
+  const nameHeight =
+    height - width * 0.16 - 2 - (mark ? markFont * LINE + width * 0.1 : 0);
   return (
     <div
       data-card={name}
@@ -54,13 +61,23 @@ export function CardPicture({
             borderRadius: width * 0.048,
             background: palette.surface,
             color: palette.text,
-            fontSize: Math.max(12, width * 0.085),
+            fontSize: nameFont,
             fontWeight: 600,
-            lineHeight: 1.2,
+            lineHeight: LINE,
             overflowWrap: "anywhere",
           }}
         >
-          {name}
+          <div
+            data-name
+            style={{
+              display: "-webkit-box",
+              overflow: "hidden",
+              WebkitBoxOrient: "vertical",
+              WebkitLineClamp: Math.floor(nameHeight / (nameFont * LINE)),
+            }}
+          >
+            {name}
+          </div>
         </div>
       )}
       {mark && (
@@ -78,11 +95,10 @@ export function CardPicture({
             background: palette.surface,
             color: palette.text,
             boxShadow: `0 0 0 1px ${palette.frame}`,
-            fontSize:
-              mark === COMPANION ? width * 0.1 : Math.max(12, width * 0.14),
+            fontSize: markFont,
             fontVariantNumeric: "tabular-nums",
             fontWeight: 600,
-            lineHeight: 1.2,
+            lineHeight: LINE,
             textAlign: "center",
           }}
         >

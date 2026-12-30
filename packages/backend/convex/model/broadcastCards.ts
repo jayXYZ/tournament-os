@@ -1,4 +1,5 @@
 import { cardNameKey } from "@paper-pairings/shared/decklist";
+import { isConstructed } from "@paper-pairings/shared/decklist-coverage";
 import { type Infer, v } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
@@ -28,9 +29,6 @@ import { publicPlayerName } from "./publicResults";
 type Content = Doc<"broadcastOutputs">["content"];
 type DeckContent = Extract<Content, { kind: "deck" }>;
 type Printing = Infer<typeof cardPrintingValidator>;
-
-// A larger one is the rest of a draft or sealed pool.
-const MAX_SIDEBOARD = 15;
 
 const deckCardValidator = v.object({
   name: v.string(),
@@ -102,21 +100,22 @@ export async function deckScreen(
     "tournamentRegistrations",
     registrationId,
   );
+  const { match } = assigned;
+  const tournament = (await ctx.db.get("tournaments", match.tournamentId))!;
   const { companion: declared, sideboard } = list;
   const companion = declared
     ? sideboard.find(({ name }) => cardNameKey(name) === cardNameKey(declared))
     : undefined;
-  const sideCards =
-    sideboard.reduce((total, { quantity }) => total + quantity, 0) >
-    MAX_SIDEBOARD
-      ? []
-      : sideboard.flatMap((entry) =>
-          entry !== companion
-            ? [entry]
-            : entry.quantity > 1
-              ? [{ ...entry, quantity: entry.quantity - 1 }]
-              : [],
-        );
+  // In draft and sealed it is the rest of the pool.
+  const sideCards = isConstructed(tournament.format)
+    ? sideboard.flatMap((entry) =>
+        entry !== companion
+          ? [entry]
+          : entry.quantity > 1
+            ? [{ ...entry, quantity: entry.quantity - 1 }]
+            : [],
+      )
+    : [];
   const main = byCard(list.maindeck);
   const side = byCard(sideCards);
   const images = await cardImages(ctx, [
@@ -255,24 +254,27 @@ export async function setCard(
   let card: Extract<Content, { kind: "card" }>["card"] = null;
   if (args.card) {
     const { face, name, printingId } = args.card;
-    const row = await requireCard(ctx, name);
-    const shownCard = output.content.card;
-    const listed = [
-      { printingId: row[3], twoSided: row[4] === 1 },
-      ...((await cachedPrintings(ctx, name))?.printings ?? []),
-      // Still good after a refresh stops listing it.
-      ...(shownCard?.name === row[0] ? [shownCard] : []),
-    ];
-    const printing = printingId
-      ? listed.find((known) => known.printingId === printingId)
-      : listed[0];
-    if (!printing) throw userError("Choose that printing again");
-    card = {
-      name: row[0],
-      printingId: printing.printingId,
-      face: printing.twoSided ? face : "front",
-      twoSided: printing.twoSided,
-    };
+    const current = output.content.card;
+    // What is on the overlay stays good after a refresh stops listing it.
+    if (current?.name === name && current.printingId === printingId)
+      card = { ...current, face: current.twoSided ? face : "front" };
+    else {
+      const row = await requireCard(ctx, name);
+      const listed = [
+        { printingId: row[3], twoSided: row[4] === 1 },
+        ...((await cachedPrintings(ctx, name))?.printings ?? []),
+      ];
+      const printing = printingId
+        ? listed.find((known) => known.printingId === printingId)
+        : listed[0];
+      if (!printing) throw userError("Choose that printing again");
+      card = {
+        name: row[0],
+        printingId: printing.printingId,
+        face: printing.twoSided ? face : "front",
+        twoSided: printing.twoSided,
+      };
+    }
   }
   await ctx.db.patch("broadcastOutputs", output._id, {
     content: { kind: "card", card },

@@ -39,6 +39,8 @@ export const refresh = internalAction({
     const previous = await ctx.runQuery(api.cardCatalog.latest, {});
     // A successful manual run or another job may have recovered the feed.
     if (retry && previous && !previous.delayed) return previous.version;
+    // Set when the catalog is up to date and only its pictures are missing.
+    let picturesFor: string | null = null;
     try {
       const metadata = await (
         await get("https://api.scryfall.com/bulk-data/default-cards")
@@ -59,18 +61,16 @@ export const refresh = internalAction({
         throw new Error("Invalid Scryfall bulk metadata");
       if (previous && updatedAt < previous.updatedAt)
         throw new Error("Scryfall release moved backwards");
-      if (
-        previous?.contentHash &&
-        updatedAt === previous.updatedAt &&
-        (await ctx.runQuery(internal.cardImages.published, { updatedAt }))
-      ) {
+      if (previous?.contentHash && updatedAt === previous.updatedAt) {
         if (previous.delayed)
           await ctx.runMutation(internal.cardCatalog.setDelayed, {
             version: previous.version,
             contentHash: previous.contentHash,
             delayed: false,
           });
-        return previous.version;
+        if (await ctx.runQuery(internal.cardImages.published, { updatedAt }))
+          return previous.version;
+        picturesFor = previous.version;
       }
       const response = await get(source);
       if (!response.body) throw new Error("Missing Scryfall archive");
@@ -131,6 +131,10 @@ export const refresh = internalAction({
       }
       return published;
     } catch (error) {
+      if (picturesFor) {
+        console.error("Card images were not published", error);
+        return picturesFor;
+      }
       if (previous)
         await ctx.runMutation(internal.cardCatalog.setDelayed, {
           version: previous.version,

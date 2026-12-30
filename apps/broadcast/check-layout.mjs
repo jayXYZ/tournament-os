@@ -171,7 +171,10 @@ const cases = {
     null,
   ),
   "deck-250": deck(
-    deckCards(249, (index) => (index ? 1 : 2)),
+    [
+      { name: long, count: 20, image: null },
+      ...deckCards(248, (index) => (index ? 1 : 2)),
+    ],
     deckCards(14, () => 1, "Side"),
     yorion,
   ),
@@ -398,6 +401,8 @@ try {
             ratio: height / width,
             drawn: !!node.querySelector("img")?.naturalWidth,
             marked: mark && mark.getBoundingClientRect().toJSON(),
+            nameEnd: node.querySelector("[data-name]")?.getBoundingClientRect()
+              .bottom,
           };
         }),
       );
@@ -418,7 +423,11 @@ try {
         const about = `${name}: ${box.name}`;
         assert(Math.abs(box.ratio - 88 / 63) < 0.01, `${about} is stretched`);
         if (box.marked) {
-          const { bottom, left, right } = box.marked;
+          const { bottom, left, right, top } = box.marked;
+          assert(
+            box.drawn || box.nameEnd <= top,
+            `${about}: its mark covers its name`,
+          );
           assert(
             left >= box.left && right <= box.right,
             `${about}: its mark is wider than the card`,
