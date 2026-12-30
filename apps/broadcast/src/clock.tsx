@@ -1,5 +1,5 @@
 import { formatTimer } from "@paper-pairings/shared/timer-utils";
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 
 import type { MatchData } from "./output";
 import type { Palette } from "./palettes";
@@ -22,7 +22,9 @@ export function Clock({
   palette: Palette;
 }) {
   const [now, setNow] = useState(Date.now);
-  useEffect(() => {
+  // Before painting, or a clock resumed after a pause would first show the time
+  // from when it stopped.
+  useLayoutEffect(() => {
     const update = () => setNow(Date.now());
     update();
     if (clock?.kind !== "running") return;

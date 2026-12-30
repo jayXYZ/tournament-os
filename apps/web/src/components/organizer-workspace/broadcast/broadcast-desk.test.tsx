@@ -146,6 +146,7 @@ beforeEach(() => {
   root = createRoot(document.body.appendChild(document.createElement('div')))
 })
 afterEach(async () => {
+  vi.useRealTimers()
   await unmountDialogRoot(root)
   document.body.innerHTML = ''
   vi.unstubAllGlobals()
@@ -167,7 +168,7 @@ test('every control names the match and game it was pressed for', async () => {
   ])
 })
 
-test('a double tap ends one game, even when the next is already up', async () => {
+test('a double tap acts once, even when the first has already landed', async () => {
   vi.useFakeTimers()
   await show(table())
   await click('Player ada won game 2')
@@ -187,7 +188,17 @@ test('a double tap ends one game, even when the next is already up', async () =>
   await click('Player bo won game 3')
   expect(db.calls).toHaveLength(2)
   await act(() => vi.advanceTimersByTimeAsync(1000))
-  vi.useRealTimers()
+
+  // Swapping twice would put everyone back.
+  db.calls = []
+  await click('Swap sides')
+  await show(
+    table({ match: match({ players: [player('bo'), player('ada')] }) }),
+  )
+  await click('Swap sides')
+  expect(db.calls).toHaveLength(1)
+  await act(() => vi.advanceTimersByTimeAsync(1000))
+  expect(button('Swap sides').disabled).toBe(false)
 })
 
 test('commentators are saved for the event the desk is on', async () => {

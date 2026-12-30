@@ -91,17 +91,27 @@ try {
       viewport: isMatch
         ? { width: 1920, height: 1080 }
         : { width: 640, height: 240 },
+      // Saved once, so an offline refresh relies on what the page itself kept.
+      storageState: {
+        cookies: [],
+        origins: [
+          {
+            origin,
+            localStorage: [
+              {
+                name: `output:1:${kind}:TEST`,
+                value: JSON.stringify({ at: Date.now(), data }),
+              },
+            ],
+          },
+        ],
+      },
     });
     // No backend answers, whatever is running on this computer.
     await context.routeWebSocket(/.*/, () => {});
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.addInitScript(
-      ([key, saved]) =>
-        localStorage.setItem(key, JSON.stringify({ at: Date.now(), ...saved })),
-      [`output:1:${kind}:TEST`, { data }],
-    );
     await page.goto(`${origin}/o/${kind}/TEST`);
     await page.locator("#root > div").waitFor();
     // OBS makes the page background transparent the same way.

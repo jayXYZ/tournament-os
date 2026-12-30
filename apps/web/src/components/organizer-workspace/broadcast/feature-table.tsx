@@ -18,6 +18,14 @@ import { useBusyAction } from '@/hooks/use-busy-action'
 
 const DOUBLE_TAP_MS = 1000
 
+// Keeps a control busy past the second tap of a double tap, which would
+// otherwise act on what the first one just changed. A failure ends it at once.
+const heldForDoubleTap = (press: Promise<unknown>) =>
+  Promise.all([
+    press,
+    new Promise((resolve) => setTimeout(resolve, DOUBLE_TAP_MS)),
+  ])
+
 // One feature table: what is on it, and the live game shown over it.
 // Dialogs render outside the desk's disabled fieldset, so they close themselves
 // while it is offline.
@@ -45,11 +53,7 @@ export function FeatureTable({
     winner: Player['registrationId'] | null,
   ) =>
     void ending.run(
-      () =>
-        Promise.all([
-          finish({ ...target, gameNumber, winner }),
-          new Promise((resolve) => setTimeout(resolve, DOUBLE_TAP_MS)),
-        ]),
+      () => heldForDoubleTap(finish({ ...target, gameNumber, winner })),
       'Could not record the game.',
     )
 
@@ -158,10 +162,12 @@ export function FeatureTable({
               onClick={() =>
                 void run(
                   () =>
-                    setLeft({
-                      ...target,
-                      registrationId: match.players[1].registrationId,
-                    }),
+                    heldForDoubleTap(
+                      setLeft({
+                        ...target,
+                        registrationId: match.players[1].registrationId,
+                      }),
+                    ),
                   'Could not swap the players.',
                 )
               }
