@@ -1,27 +1,35 @@
+import {
+  BracketOverlay,
+  CardOverlay,
+  CommentaryOverlay,
+  DeckOverlay,
+  MatchOverlay,
+  StandingsOverlay,
+  TemplateOverlay,
+  TimerOverlay,
+  palettes,
+  themePalette,
+  useLook,
+} from "@paper-pairings/broadcast-renderer";
 import { Component, useEffect, useState } from "react";
 
-import { BracketOverlay } from "./bracket-overlay";
-import { CardOverlay } from "./card-overlay";
-import { CommentaryOverlay } from "./commentary-overlay";
-import { DeckOverlay } from "./deck-overlay";
-import { MatchOverlay } from "./match-overlay";
 import { openOutput } from "./output";
 import { reportError } from "./report-error";
-import { StandingsOverlay } from "./standings-overlay";
-import { TimerOverlay } from "./timer-overlay";
 import type {
   BracketData,
   CardData,
   CommentaryData,
   DeckData,
   MatchData,
-  OutputData,
+  Palette,
   StandingsData,
+  TemplateData,
   TimerData,
-} from "./output";
-import type { ReactNode } from "react";
-import type { OutputRoute } from "./route";
+} from "@paper-pairings/broadcast-renderer";
 import type { ConvexClient } from "convex/browser";
+import type { ReactNode } from "react";
+import type { Opened } from "./output";
+import type { OutputRoute } from "./route";
 
 // Paints nothing until there is data, and never prints a message on air.
 // ?guides=1 is the one place that explains an empty page.
@@ -34,32 +42,37 @@ export function App({
   guides: boolean;
   route: OutputRoute;
 }) {
-  const [data, setData] = useState<OutputData | null>();
-  useEffect(() => openOutput(client, route, setData), [client, route]);
-  if (!data)
+  const [opened, setOpened] = useState<Opened | null>();
+  useEffect(() => openOutput(client, route, setOpened), [client, route]);
+  const look = useLook(opened?.look ?? null);
+  if (!opened || !look)
     return guides ? (
       <Notice>
-        {data === null
+        {opened === null
           ? "This link was replaced or belongs to another output. Copy it again from the broadcast page."
           : "Connecting…"}
       </Notice>
     ) : null;
+  const { data } = opened;
   return (
-    <Blank data={data}>
-      {route.kind === "match" ? (
-        <MatchOverlay data={data as MatchData} guides={guides} />
-      ) : route.kind === "timer" ? (
-        <TimerOverlay data={data as TimerData} />
-      ) : route.kind === "commentary" ? (
-        <CommentaryOverlay data={data as CommentaryData} />
-      ) : route.kind === "standings" ? (
-        <StandingsOverlay data={data as StandingsData} />
-      ) : route.kind === "bracket" ? (
-        <BracketOverlay data={data as BracketData} />
-      ) : route.kind === "deck" ? (
-        <DeckOverlay data={data as DeckData} />
+    <Blank opened={opened}>
+      {look.value.kind === "template" ? (
+        <TemplateOverlay
+          layers={look.value.layers}
+          loaded={look.loaded}
+          shows={{ kind: route.kind, data } as TemplateData}
+        />
       ) : (
-        <CardOverlay data={data as CardData} />
+        <BuiltIn
+          data={data}
+          guides={guides}
+          kind={route.kind}
+          palette={
+            look.value.kind === "theme"
+              ? themePalette(look.value, look.loaded)
+              : palettes[data.palette]
+          }
+        />
       )}
       {guides && route.kind === "timer" && !(data as TimerData).clock && (
         <Notice>Connected. The clock appears when the event starts it.</Notice>
@@ -69,6 +82,45 @@ export function App({
       )}
     </Blank>
   );
+}
+
+function BuiltIn({
+  data,
+  guides,
+  kind,
+  palette,
+}: {
+  data: Opened["data"];
+  guides: boolean;
+  kind: OutputRoute["kind"];
+  palette: Palette;
+}) {
+  switch (kind) {
+    case "match":
+      return (
+        <MatchOverlay
+          data={data as MatchData}
+          guides={guides}
+          palette={palette}
+        />
+      );
+    case "timer":
+      return <TimerOverlay data={data as TimerData} palette={palette} />;
+    case "commentary":
+      return (
+        <CommentaryOverlay data={data as CommentaryData} palette={palette} />
+      );
+    case "standings":
+      return (
+        <StandingsOverlay data={data as StandingsData} palette={palette} />
+      );
+    case "bracket":
+      return <BracketOverlay data={data as BracketData} palette={palette} />;
+    case "deck":
+      return <DeckOverlay data={data as DeckData} palette={palette} />;
+    case "card":
+      return <CardOverlay data={data as CardData} palette={palette} />;
+  }
 }
 
 export function Notice({ children }: { children: ReactNode }) {
@@ -90,15 +142,15 @@ export function Notice({ children }: { children: ReactNode }) {
 // A layout that fails goes blank rather than showing an error on stream, and
 // tries again with the next update.
 class Blank extends Component<
-  { children: ReactNode; data: OutputData },
-  { data: OutputData | null; failed: boolean }
+  { children: ReactNode; opened: Opened },
+  { opened: Opened | null; failed: boolean }
 > {
-  state = { data: null, failed: false };
+  state = { opened: null, failed: false };
   static getDerivedStateFromProps(
-    { data }: { data: OutputData },
-    state: { data: OutputData | null },
+    { opened }: { opened: Opened },
+    state: { opened: Opened | null },
   ) {
-    return data === state.data ? null : { data, failed: false };
+    return opened === state.opened ? null : { opened, failed: false };
   }
   static getDerivedStateFromError() {
     return { failed: true };

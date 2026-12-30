@@ -1,9 +1,10 @@
 import { BOTTOM_BAR, BottomBar } from "./bottom-bar";
 import { CARD_RATIO, COMPANION, CardPicture } from "./card-picture";
 import { FitText } from "./fit-text";
-import { FONT, palettes } from "./palettes";
+import { Logo } from "./logo";
+import { backdrop } from "./palettes";
 import { usePictures } from "./use-pictures";
-import type { DeckData } from "./output";
+import type { DeckData } from "./data";
 import type { Palette } from "./palettes";
 
 // Braun Dark deck, ported from ManaStream. Covers the whole picture. Every
@@ -16,6 +17,7 @@ const PADDING = 16;
 const TITLE = 32;
 const GAP = 8;
 const LARGEST = 320;
+const LOGO = 260;
 // What the title and count over the sideboard need.
 const SIDE_LEAST = 160;
 
@@ -47,8 +49,13 @@ export function fitDeck(main: number, side: number) {
   return best;
 }
 
-export function DeckOverlay({ data }: { data: DeckData }) {
-  const palette = palettes[data.palette];
+export function DeckOverlay({
+  data,
+  palette,
+}: {
+  data: DeckData;
+  palette: Palette;
+}) {
   const shown = usePictures(data.deck, ({ companion, main, side }) =>
     [...(companion ? [companion] : []), ...main, ...side].map(
       ({ image }) => image,
@@ -62,9 +69,9 @@ export function DeckOverlay({ data }: { data: DeckData }) {
         width: WIDTH,
         height: HEIGHT,
         overflow: "hidden",
-        background: palette.surface,
+        ...backdrop(palette),
         color: palette.text,
-        fontFamily: FONT,
+        fontFamily: palette.font,
       }}
     >
       <div
@@ -75,6 +82,7 @@ export function DeckOverlay({ data }: { data: DeckData }) {
           boxSizing: "border-box",
           height: TOP_BAR,
           padding: "16px 40px 0",
+          paddingRight: palette.logo ? 40 + LOGO + 24 : 40,
           borderBottom: `1px solid ${palette.rule}`,
         }}
       >
@@ -101,11 +109,25 @@ export function DeckOverlay({ data }: { data: DeckData }) {
             {deck.name}
           </FitText>
         )}
+        {palette.logo && (
+          <Logo
+            images={[palette.logo]}
+            style={{
+              position: "absolute",
+              top: 10,
+              right: 40,
+              width: LOGO,
+              height: TOP_BAR - 20,
+              objectPosition: "right",
+            }}
+          />
+        )}
       </div>
-      {deck && <Boards deck={deck} loaded={shown.images} palette={palette} />}
+      {deck && <Boards deck={deck} loaded={shown.loaded} palette={palette} />}
       <BottomBar
         commentators={data.commentators}
         event={data.event}
+        images={palette.sponsors}
         palette={palette}
       />
     </div>

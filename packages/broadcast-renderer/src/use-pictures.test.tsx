@@ -3,8 +3,11 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fitDeck } from "./deck-overlay";
+import { themePalette } from "./palettes";
+import { BUILT_IN, useLook } from "./use-look";
 import { usePictures } from "./use-pictures";
 import type { Root } from "react-dom/client";
+import type { Look, ThemeLook } from "./data";
 
 const loads: Array<{ url: string; done: () => void; fail: () => void }> = [];
 let root: Root;
@@ -14,7 +17,7 @@ function Picture({ urls }: { urls: Array<string> | null }) {
   const shown = usePictures(urls, (value) => value);
   return (
     <p>
-      {shown?.value.map((url) => (shown.images.has(url) ? url : "name")).join()}
+      {shown?.value.map((url) => (shown.loaded.has(url) ? url : "name")).join()}
     </p>
   );
 }
@@ -112,4 +115,56 @@ test("cards are as large as the deck allows", () => {
   expect(room(20, 8)).toBeGreaterThan(150);
   expect(room(36, 15)).toBeGreaterThan(115);
   expect(room(250, 15)).toBeGreaterThan(40);
+});
+
+test("a new look waits for its font behind the last one", async () => {
+  const fonts: Array<{ url: string; done: () => void }> = [];
+  const add = vi.fn();
+  vi.stubGlobal(
+    "FontFace",
+    class {
+      constructor(
+        _name: string,
+        private url: string,
+      ) {}
+      load() {
+        return new Promise<void>((done) => fonts.push({ url: this.url, done }));
+      }
+    },
+  );
+  Object.assign(document, { fonts: { add } });
+  const theme: ThemeLook = {
+    kind: "theme",
+    colors: { background: "#000000", text: "#ffffff", muted: "", accent: "" },
+    font: "https://files.test/title",
+    logo: "logo",
+    sponsors: [],
+    background: null,
+  };
+  function Styled({ look }: { look: Look }) {
+    const shown = useLook(look);
+    if (shown?.value.kind !== "theme") return <p>{shown?.value.kind}</p>;
+    const { font, logo } = themePalette(shown.value, shown.loaded);
+    return <p>{`${font.split(",")[0]} ${logo}`}</p>;
+  }
+  const wear = (look: Look) =>
+    act(async () => {
+      root.render(<Styled look={look} />);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  await wear(BUILT_IN);
+  expect(box.textContent).toBe("palette");
+  await wear(theme);
+  await settle("logo");
+  expect(box.textContent).toBe("palette");
+  await act(async () => {
+    fonts[0].done();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(add).toHaveBeenCalledTimes(1);
+  expect(box.textContent).toBe("'upload-https-files-test-title' logo");
+  // The next theme with the same font loads it only once.
+  await wear({ ...theme, logo: null });
+  expect(fonts).toHaveLength(1);
+  expect(box.textContent).toContain("null");
 });

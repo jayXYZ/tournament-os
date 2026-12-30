@@ -32,7 +32,7 @@
     "test:e2e:stripe": "pnpm --filter @paper-pairings/web test:e2e:stripe",
     "lint": "pnpm run lint:web && pnpm run lint:broadcast && pnpm run lint:native && pnpm run lint:backend",
     "lint:web": "pnpm --filter @paper-pairings/web lint",
-    "lint:broadcast": "pnpm --filter @paper-pairings/broadcast lint",
+    "lint:broadcast": "pnpm --filter @paper-pairings/broadcast --filter @paper-pairings/broadcast-renderer lint",
     "lint:native": "pnpm --filter @paper-pairings/native lint",
     "lint:backend": "pnpm --filter @paper-pairings/backend lint",
     "typecheck": "pnpm -r run typecheck",

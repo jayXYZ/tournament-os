@@ -1,22 +1,13 @@
 import { api } from "@paper-pairings/backend/convex/_generated/api";
+import { BUILT_IN } from "@paper-pairings/broadcast-renderer";
 import { reportError } from "./report-error";
 import type { ConvexClient } from "convex/browser";
-import type { FunctionReturnType } from "convex/server";
+import type { Look, OutputData } from "@paper-pairings/broadcast-renderer";
 
-import type { OutputKind, OutputRoute } from "./route";
+import type { OutputRoute } from "./route";
 
-type Outputs = typeof api.broadcasts.outputs;
-export type DataOf<TKind extends OutputKind> = NonNullable<
-  FunctionReturnType<Outputs[TKind]>
->;
-export type MatchData = DataOf<"match">;
-export type TimerData = DataOf<"timer">;
-export type CommentaryData = DataOf<"commentary">;
-export type StandingsData = DataOf<"standings">;
-export type BracketData = DataOf<"bracket">;
-export type DeckData = DataOf<"deck">;
-export type CardData = DataOf<"card">;
-export type OutputData = DataOf<OutputKind>;
+// What an output shows, and how it looks.
+export type Opened = { data: OutputData; look: Look };
 
 // Long enough for a venue's internet to come back, short enough that a source
 // opened later never starts on an earlier match.
@@ -28,22 +19,24 @@ const storageKey = ({ code, kind }: OutputRoute) => `output:1:${kind}:${code}`;
 
 // OBS can run with storage disabled. The overlay then works without a saved
 // copy.
-export function readSaved(route: OutputRoute): OutputData | null {
+export function readSaved(route: OutputRoute): Opened | null {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey(route)) ?? "null");
     const age = Date.now() - saved?.at;
-    return age >= 0 && age < SAVED_DATA_LIMIT_MS ? saved.data : null;
+    return age >= 0 && age < SAVED_DATA_LIMIT_MS
+      ? { data: saved.data, look: saved.look ?? BUILT_IN }
+      : null;
   } catch {
     return null;
   }
 }
 
-export function writeSaved(route: OutputRoute, data: OutputData | null) {
+export function writeSaved(route: OutputRoute, opened: Opened | null) {
   try {
-    if (data)
+    if (opened)
       localStorage.setItem(
         storageKey(route),
-        JSON.stringify({ at: Date.now(), data }),
+        JSON.stringify({ at: Date.now(), ...opened }),
       );
     else localStorage.removeItem(storageKey(route));
   } catch {
@@ -51,22 +44,30 @@ export function writeSaved(route: OutputRoute, data: OutputData | null) {
   }
 }
 
-// Calls onData with the saved copy, if it is recent enough, and then with
+// Calls onUpdate with the saved copy, if it is recent enough, and then with
 // every live update. A dropped connection calls nothing, so the last picture
 // stays up.
 export function openOutput(
   client: ConvexClient,
   route: OutputRoute,
-  onData: (data: OutputData | null) => void,
+  onUpdate: (opened: Opened | null) => void,
 ) {
   const saved = readSaved(route);
-  if (saved) onData(saved);
+  if (saved) onUpdate(saved);
 
   let live: OutputData | null | undefined;
+  let look = saved?.look;
+  // Before its first look arrives, a source has nothing right to draw.
+  const opened = () => (live && look ? { data: live, look } : null);
+  const changed = () => {
+    const next = opened();
+    if (!next && live) return;
+    writeSaved(route, next);
+    onUpdate(next);
+  };
   const update = (data: OutputData | null) => {
     live = data;
-    writeSaved(route, data);
-    onData(data);
+    changed();
   };
   const { code, kind } = route;
   // The picture stays, but a source that no longer follows the desk must stop
@@ -81,12 +82,28 @@ export function openOutput(
     update,
     fail,
   );
+  // On its own, so a life total does not send a whole design again.
+  const stopLook = client.onUpdate(
+    api.broadcasts.outputs.look,
+    { code, kind },
+    (next) => {
+      if (!next) return;
+      look = next;
+      if (live) changed();
+    },
+    (error) => {
+      reportError(error);
+      if (look) return;
+      look = BUILT_IN;
+      if (live) changed();
+    },
+  );
 
   const connected = () => client.connectionState().isWebSocketConnected;
   // An unchanged overlay hears nothing new, so its saved copy would age out
   // during a long match without this.
   const renew = setInterval(() => {
-    if (live && connected()) writeSaved(route, live);
+    if (live && connected()) writeSaved(route, opened());
   }, RENEW_INTERVAL_MS);
 
   // Only OBS counts as connected, not a producer looking in a browser tab.
@@ -101,6 +118,7 @@ export function openOutput(
 
   return () => {
     stop();
+    stopLook();
     clearInterval(renew);
     clearTimeout(first);
     clearInterval(reports);

@@ -1,12 +1,17 @@
 import { Clock } from "./clock";
 import { FitText } from "./fit-text";
-import { FONT, palettes } from "./palettes";
-import type { TimerData } from "./output";
+import type { TimerData } from "./data";
+import type { Palette } from "./palettes";
 
 // The event's clock on its own, for a break screen or a corner of a wide shot.
-export function TimerOverlay({ data }: { data: TimerData }) {
+export function TimerOverlay({
+  data,
+  palette,
+}: {
+  data: TimerData;
+  palette: Palette;
+}) {
   if (!data.clock) return null;
-  const palette = palettes[data.palette];
   return (
     <div
       style={{
@@ -20,7 +25,7 @@ export function TimerOverlay({ data }: { data: TimerData }) {
         padding: "0 32px",
         border: `1px solid ${palette.frame}`,
         background: palette.surface,
-        fontFamily: FONT,
+        fontFamily: palette.font,
       }}
     >
       {data.label && (

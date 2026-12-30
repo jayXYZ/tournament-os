@@ -1,10 +1,10 @@
 import { formatTimer } from "@paper-pairings/shared/timer-utils";
 import { useLayoutEffect, useState } from "react";
 
-import type { MatchData } from "./output";
+import type { MatchData } from "./data";
 import type { Palette } from "./palettes";
 
-type ClockData = NonNullable<MatchData["match"]>["clock"];
+export type ClockData = NonNullable<MatchData["match"]>["clock"];
 
 // Always worked out from the deadline. OBS slows timers in hidden sources, so
 // counting ticks would drift.
@@ -14,13 +14,7 @@ export function clockText(clock: NonNullable<ClockData>, now: number) {
   return { text: formatTimer(remainingMs), overtime: remainingMs < 0 };
 }
 
-export function Clock({
-  clock,
-  palette,
-}: {
-  clock: ClockData;
-  palette: Palette;
-}) {
+export function useClock(clock: ClockData) {
   const [now, setNow] = useState(Date.now);
   // Before painting, or a clock resumed after a pause would first show the time
   // from when it stopped.
@@ -31,8 +25,19 @@ export function Clock({
     const interval = setInterval(update, 250);
     return () => clearInterval(interval);
   }, [clock]);
-  if (!clock) return null;
-  const { overtime, text } = clockText(clock, now);
+  return clock && clockText(clock, now);
+}
+
+export function Clock({
+  clock,
+  palette,
+}: {
+  clock: ClockData;
+  palette: Palette;
+}) {
+  const shown = useClock(clock);
+  if (!shown) return null;
+  const { overtime, text } = shown;
   return (
     <span
       style={{

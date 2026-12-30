@@ -1,14 +1,14 @@
 import { requiredGameWins } from "@paper-pairings/shared/match-structure";
-import { formatTimeExtension } from "@paper-pairings/shared/timer-utils";
 
 import { BOTTOM_BAR, BottomBar } from "./bottom-bar";
 import { Clock } from "./clock";
 import { FitText } from "./fit-text";
 import { Guides } from "./guides";
-import { FONT, palettes } from "./palettes";
+import { roundText } from "./template-content";
+import { Logo } from "./logo";
 import type { Zone } from "./guides";
 import type { Palette } from "./palettes";
-import type { MatchData } from "./output";
+import type { MatchData } from "./data";
 import type { CSSProperties, ReactNode } from "react";
 
 // Braun Dark match overlay, ported from ManaStream. Camera areas are real
@@ -41,6 +41,14 @@ export const cameras: Array<Zone> = [
   { label: "Right player", x: rightX, y: top, w: COLUMN, h: playerHeight },
 ];
 
+// The space under each player's camera.
+const panel = {
+  position: "absolute",
+  top: top + playerHeight + GUTTER,
+  width: COLUMN,
+  height: CARD_HEIGHT,
+} as const;
+
 // The whole canvas with each camera cut out of it.
 const cutout = [
   `M0 0H${WIDTH}V${HEIGHT}H0Z`,
@@ -51,12 +59,13 @@ type Player = NonNullable<MatchData["match"]>["players"][number];
 
 export function MatchOverlay({
   data,
-  guides,
+  guides = false,
+  palette,
 }: {
   data: MatchData;
-  guides: boolean;
+  guides?: boolean;
+  palette: Palette;
 }) {
-  const palette = palettes[data.palette];
   const { match } = data;
   const [left, right] = match?.players ?? [];
   const wins = match ? requiredGameWins(match.bestOf) : 0;
@@ -69,7 +78,7 @@ export function MatchOverlay({
         height: HEIGHT,
         overflow: "hidden",
         color: palette.text,
-        fontFamily: FONT,
+        fontFamily: palette.font,
       }}
     >
       <div
@@ -129,9 +138,7 @@ export function MatchOverlay({
                   textTransform: "uppercase",
                 }}
               >
-                {match.extensionMs
-                  ? `${match.round} ${formatTimeExtension(match.extensionMs)}`
-                  : match.round}
+                {roundText(match)}
               </FitText>
               {match.clock && (
                 <div
@@ -167,6 +174,10 @@ export function MatchOverlay({
         event={data.event}
         palette={palette}
       />
+      {palette.logo && (
+        <Logo images={[palette.logo]} style={{ ...panel, left: SIDE }} />
+      )}
+      <Logo images={palette.sponsors} style={{ ...panel, left: rightX }} />
       {guides && <Guides zones={cameras} />}
     </div>
   );

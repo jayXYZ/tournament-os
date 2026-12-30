@@ -1,8 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { BUILT_IN } from "@paper-pairings/broadcast-renderer";
+import { getFunctionName } from "convex/server";
 import { SAVED_DATA_LIMIT_MS, openOutput } from "./output";
 import type { ConvexClient } from "convex/browser";
-import type { MatchData, OutputData } from "./output";
+import type { FunctionReference } from "convex/server";
+import type {
+  Look,
+  MatchData,
+  OutputData,
+} from "@paper-pairings/broadcast-renderer";
+import type { Opened } from "./output";
 
 const route = { kind: "match", code: "ABC123" } as const;
 const match: MatchData = {
@@ -11,34 +19,46 @@ const match: MatchData = {
   commentators: [],
   match: null,
 };
+const plain = { data: match, look: BUILT_IN };
+const template: Look = { kind: "template", layers: [] };
 
-function open() {
+function open(first: Look | null = BUILT_IN) {
   let push: (data: OutputData | null) => void = () => {};
   let fail: (error: Error) => void = () => {};
+  let pushLook: (look: Look | null) => void = () => {};
+  let failLook = fail;
   let connected = true;
   const report = vi.fn(() => Promise.resolve(null));
   const client = {
     onUpdate: (
-      _query: unknown,
+      query: FunctionReference<"query">,
       _args: unknown,
-      onData: typeof push,
+      onUpdate: (value: any) => void,
       onError: typeof fail,
     ) => {
-      push = onData;
-      fail = onError;
+      if (getFunctionName(query).endsWith("look")) {
+        pushLook = onUpdate;
+        failLook = onError;
+        if (first) pushLook(first);
+      } else {
+        push = onUpdate;
+        fail = onError;
+      }
       return () => {};
     },
     connectionState: () => ({ isWebSocketConnected: connected }),
     mutation: report,
   } as unknown as ConvexClient;
-  const shown: Array<OutputData | null> = [];
-  const close = openOutput(client, route, (data) => shown.push(data));
+  const shown: Array<Opened | null> = [];
+  const close = openOutput(client, route, (opened) => shown.push(opened));
   return {
     close,
     report,
     shown,
     push: (data: OutputData | null) => push(data),
     fail: () => fail(new Error("Server Error")),
+    look: (look: Look | null) => pushLook(look),
+    failLook: () => failLook(new Error("Server Error")),
     connect: (value: boolean) => (connected = value),
   };
 }
@@ -61,14 +81,14 @@ test("a source refreshed with no internet starts on its last picture", () => {
   expect(first.shown).toEqual([]);
   first.push(match);
   first.close();
-  expect(open().shown).toEqual([match]);
+  expect(open().shown).toEqual([plain]);
 });
 
 test("a saved picture expires, but not while an unchanged overlay stays connected", () => {
   const first = open();
   first.push(match);
   vi.advanceTimersByTime(3 * SAVED_DATA_LIMIT_MS);
-  expect(open().shown).toEqual([match]);
+  expect(open().shown).toEqual([plain]);
 
   first.connect(false);
   vi.advanceTimersByTime(SAVED_DATA_LIMIT_MS + 1000);
@@ -82,7 +102,7 @@ test("a replaced link goes blank and leaves nothing saved", () => {
   first.push(null);
   vi.advanceTimersByTime(60_000);
   first.close();
-  expect(first.shown).toEqual([match, null]);
+  expect(first.shown).toEqual([plain, null]);
   expect(localStorage).toHaveLength(0);
 });
 
@@ -113,7 +133,7 @@ test("a source whose query fails keeps its picture but stops reporting", () => {
   obs.push(match);
   obs.fail();
   vi.advanceTimersByTime(SAVED_DATA_LIMIT_MS + 1000);
-  expect(obs.shown).toEqual([match]);
+  expect(obs.shown).toEqual([plain]);
   expect(obs.report).not.toHaveBeenCalled();
   expect(open().shown).toEqual([]);
 
@@ -121,4 +141,30 @@ test("a source whose query fails keeps its picture but stops reporting", () => {
   vi.advanceTimersByTime(60_000);
   expect(obs.report).toHaveBeenCalled();
   obs.close();
+});
+
+test("a source draws nothing until it knows its look, and keeps the last one", () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const first = open(null);
+  first.push(match);
+  expect(first.shown).toEqual([]);
+  first.look(template);
+  const styled = { data: match, look: template };
+  expect(first.shown).toEqual([styled]);
+  first.failLook();
+  first.close();
+  // Offline, the design comes back with the match.
+  const second = open(null);
+  expect(second.shown).toEqual([styled]);
+  second.push(match);
+  expect(second.shown).toEqual([styled, styled]);
+  second.push(null);
+  second.close();
+
+  // A design that cannot be read must not cost the overlay.
+  const third = open(null);
+  third.push(match);
+  third.failLook();
+  expect(third.shown).toEqual([plain]);
+  third.close();
 });
