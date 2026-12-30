@@ -599,3 +599,48 @@ test("a ticket type with registrations cannot be deleted; an unused one can", as
     await t.run(async (ctx) => ctx.db.get("conventionTicketTypes", unusedId)),
   ).toBeNull();
 });
+
+test("a pass without an admission end still covers a child beyond a shortened convention", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const { conventionId, startDate, liveAt, endDate } =
+    await seedUpcomingConvention(t, organizationId);
+  const organizer = t.withIdentity(organizerIdentity);
+  const ticketTypeId = await createTicketType(t, {
+    conventionId,
+    name: "Open end",
+    priceCents: 0,
+    admissionStartDate: startDate,
+  });
+  vi.setSystemTime(liveAt);
+  const tournamentId = await organizer.mutation(
+    api.conventions.events.createTournamentForConvention,
+    {
+      conventionId,
+      startDate: endDate,
+      name: "Late event",
+      format: "modern",
+      playerCapacity: 8,
+      phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
+    },
+  );
+  await organizer.mutation(api.tournaments.lifecycle.publishTournament, {
+    tournamentId,
+  });
+  await organizer.mutation(api.conventions.lifecycle.updateConventionSetup, {
+    conventionId,
+    endDate: endDate - 60_000,
+    badgeRequiredForChildEvents: true,
+  });
+  await insertPlayerUser(t, 1);
+  const player = t.withIdentity(playerIdentity(1));
+  await player.mutation(
+    api.conventions.registrations.registerSelfForConvention,
+    { conventionId, ticketTypeId },
+  );
+  await expect(
+    player.mutation(api.tournaments.registrations.registerSelf, {
+      tournamentId,
+    }),
+  ).resolves.toBeDefined();
+});

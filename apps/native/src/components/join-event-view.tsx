@@ -137,7 +137,7 @@ type ActionProps = DraftProps & {
 
 function ConnectedJoin(props: DraftProps) {
   const { event, signedIn, registration } = props;
-  const { tournament, convention } = event;
+  const { tournament } = event;
   const isPaid = (tournament.entryFeeCents ?? 0) > 0;
   // Rounded up, as on the web: the order's cancel outcome reads as a
   // promise, so its clock never runs behind the server's. The order is the

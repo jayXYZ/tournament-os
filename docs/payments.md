@@ -383,7 +383,7 @@ owning event and related records before returning references.
   the server’s current refund outcome to display before the next attempt.
   The webhook records the purchase on the confirmed seat (`seatOrderId`).
   Player cancellation settles only that purchase. Reusing a registration
-  for a new purchase, free pass or comp leaves previous charges alone.
+  for a new purchase or free pass leaves previous charges alone.
   Reset pre-production fixtures with existing paid seats before testing
   this version so the webhook can record the purchase when it seats each player.
 - **Payout** — completion schedules a sweep: one transfer per paid order

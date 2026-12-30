@@ -32,7 +32,6 @@ const blocked = {
   full: "This tournament is full. Check the event for available places.",
   closed: "Registration is closed.",
   badge: "Check your convention badge before paying.",
-  included: "Your badge includes this event. Return to the event to register.",
   review: "Review your registration at the event before paying.",
   expired:
     "This payment offer has expired. Check your registration at the event.",
