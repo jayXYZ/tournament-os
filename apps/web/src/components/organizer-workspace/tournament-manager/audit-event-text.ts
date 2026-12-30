@@ -52,7 +52,7 @@ export function describeAuditEvent(row: AuditEventRow): string {
         : `${absent[0] ?? 'A player'} was a no-show: ${formatAuditScoreline(event.result)} ${matchLocation(event)}`
     }
     case 'player_registered':
-      return `${displayPlayerName(event.player.playerName)} registered for the event${compedSuffix(event)}`
+      return `${displayPlayerName(event.player.playerName)} registered for the event`
     case 'registration_requested':
       return `${displayPlayerName(event.player.playerName)} requested to register for the event`
     case 'player_admitted_late': {
@@ -113,14 +113,11 @@ export function describeAuditEvent(row: AuditEventRow): string {
     case 'registration_approved':
       // previousEntryStatus says which decision the approval was — see the
       // audit event validator.
-      return (
-        (event.previousEntryStatus === 'waitlisted'
-          ? `Promoted ${displayPlayerName(event.player.playerName)} from the waitlist`
-          : event.previousEntryStatus === 'rejected'
-            ? `Reversed ${displayPlayerName(event.player.playerName)}'s rejection and confirmed their registration`
-            : `Approved ${displayPlayerName(event.player.playerName)}'s registration`) +
-        compedSuffix(event)
-      )
+      return event.previousEntryStatus === 'waitlisted'
+        ? `Promoted ${displayPlayerName(event.player.playerName)} from the waitlist`
+        : event.previousEntryStatus === 'rejected'
+          ? `Reversed ${displayPlayerName(event.player.playerName)}'s rejection and confirmed their registration`
+          : `Approved ${displayPlayerName(event.player.playerName)}'s registration`
     case 'registration_rejected':
       return event.previousEntryStatus === 'confirmed'
         ? `Removed ${displayPlayerName(event.player.playerName)} from the event and barred re-entry${invalidated}`
@@ -138,11 +135,21 @@ export function describeAuditEvent(row: AuditEventRow): string {
     case 'match_lost_to_disqualification':
       return `${displayPlayerName(event.player.playerName)} lost by disqualification: ${formatAuditScoreline(event.result)} ${matchLocation(event)}`
     case 'player_reinstated':
-      return `Reinstated ${displayPlayerName(event.player.playerName)}${compedSuffix(event)}`
+      return `Reinstated ${displayPlayerName(event.player.playerName)}`
     case 'tournament_published':
       return 'Published the tournament and opened registration'
     case 'player_meeting_started':
       return `Started the phase ${event.phaseOrder} player meeting with ${event.playerCount} players seated`
+    case 'draft_started':
+      return `Seated the phase ${event.phaseOrder} draft with ${event.playerCount} players in ${event.podCount} ${event.podCount === 1 ? 'pod' : 'pods'}`
+    case 'deck_building_started':
+      return `Started phase ${event.phaseOrder} deck building (${formatTimer(event.durationMs)})`
+    case 'draft_undone':
+      return `Undid the phase ${event.phaseOrder} draft`
+    case 'build_duration_changed':
+      return event.previousDurationMs === null
+        ? `Set the deck building length to ${formatTimer(event.durationMs)}`
+        : `Changed the deck building length from ${formatTimer(event.previousDurationMs)} to ${formatTimer(event.durationMs)}`
     case 'tournament_started':
       return `Started the tournament with ${event.playerCount} players and paired round 1`
     case 'round_started':
@@ -258,26 +265,29 @@ type TimerChange = Extract<
 // The control and, where it says something, the timer it left behind: the
 // length a start set, the time a pause froze, the time an adjustment moved.
 function describeTimerChange({ operation, previousTimer, timer }: TimerChange) {
+  // Only the deck building clock runs without a round.
+  const named = timer ?? previousTimer
+  const clock = named && !named.roundId ? 'deck building timer' : 'round timer'
   switch (operation) {
     case 'started':
-      return `${previousTimer ? 'Restarted' : 'Started'} the round timer${timer ? ` (${formatTimer(timer.durationMs)})` : ''}`
+      return `${previousTimer ? 'Restarted' : 'Started'} the ${clock}${timer ? ` (${formatTimer(timer.durationMs)})` : ''}`
     case 'paused':
       if (timer?.kind !== 'paused') {
-        return 'Paused the round timer'
+        return `Paused the ${clock}`
       }
       return timer.remainingMs < 0
-        ? `Paused the round timer in overtime (${formatTimer(timer.remainingMs)})`
-        : `Paused the round timer with ${formatTimer(timer.remainingMs)} left`
+        ? `Paused the ${clock} in overtime (${formatTimer(timer.remainingMs)})`
+        : `Paused the ${clock} with ${formatTimer(timer.remainingMs)} left`
     case 'resumed':
-      return 'Resumed the round timer'
+      return `Resumed the ${clock}`
     case 'adjusted': {
       const deltaMs = timerShiftMs(previousTimer, timer)
       return deltaMs === 0
-        ? 'Adjusted the round timer'
-        : `${deltaMs > 0 ? 'Added' : 'Took'} ${formatTimer(Math.abs(deltaMs))} ${deltaMs > 0 ? 'to' : 'off'} the round timer`
+        ? `Adjusted the ${clock}`
+        : `${deltaMs > 0 ? 'Added' : 'Took'} ${formatTimer(Math.abs(deltaMs))} ${deltaMs > 0 ? 'to' : 'off'} the ${clock}`
     }
     case 'cleared':
-      return 'Cleared the round timer'
+      return `Cleared the ${clock}`
   }
 }
 
@@ -320,12 +330,6 @@ function describeExtensionChange(event: ExtensionChange) {
   return event.previousExtensionMs === null
     ? `Granted ${players} a ${amount} time extension ${location}${reason}`
     : `Changed the time extension for ${players} from ${formatTimeExtension(event.previousExtensionMs)} to ${amount} ${location}${reason}`
-}
-
-// The comped-entry marker on admission events: a paid event seated this
-// player free because their convention pass comps it (ADR 0004).
-function compedSuffix(event: { compedByBadge?: boolean }) {
-  return event.compedByBadge ? ' — comped by their convention badge' : ''
 }
 
 function formatPairingPlayers(players: Array<{ playerName: string | null }>) {

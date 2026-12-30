@@ -16,11 +16,9 @@ import {
   closeOpenOrdersForRegistration,
   settleOrdersOnEntryExit,
 } from "../payments/refunds";
-import {
-  participantBadgeCompsChildEvent,
-  resolveChildEventAdmission,
-} from "./conventions";
+import { requireChildEventBadge } from "./conventions";
 import { UserError, userError } from "./errors";
+import { requireEnrollmentName } from "./nameStamps";
 import {
   currentOffer,
   offerPayment,
@@ -45,6 +43,7 @@ import {
   guestParticipantForEmail,
   isGuestParticipant,
   participantForUser,
+  refreshAccountNames,
   requireParticipant,
 } from "./participants";
 import { currentMatchForPlayer } from "./playerView";
@@ -75,10 +74,14 @@ import {
   registrationForParticipant,
   registrationForUser,
   registrationNameStamp,
+  organizerPlayerName,
   registrationWaitlistEffect,
   hasCapacityAvailable,
   requireCapacityAvailable,
   restampRegistrationRow,
+  admissionOpen,
+  requireNoDraft,
+  rosterLifecycle,
 } from "./registrations";
 import { requireOnDemandOpen } from "./onDemand";
 import { tiebreakRandom } from "./random";
@@ -90,6 +93,7 @@ import {
 } from "./users";
 import { currentUserOrNull } from "./access";
 import { requireTournament } from "./tournaments";
+import { draftReturnRefusal } from "./draft";
 import { normalizeEmail, presentText } from "../validators";
 
 // The roster workflow module: the named verbs that change who is in the
@@ -138,7 +142,10 @@ export async function organizerCancellationReview(
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
 ) {
-  if (registrationDropEffect(tournament.lifecycle, registration) !== "cancel")
+  if (
+    registrationDropEffect(rosterLifecycle(tournament), registration) !==
+    "cancel"
+  )
     return null;
   const orders = await refundableOrdersOnExit(ctx, registration, "organizer");
   const held = await heldOrderForRegistration(ctx, registration._id);
@@ -173,7 +180,10 @@ export async function dropReviewedRegistration(
   ) {
     throw userError("Tournament is no longer accepting roster changes");
   }
-  const effect = registrationDropEffect(tournament.lifecycle, registration);
+  const effect = registrationDropEffect(
+    rosterLifecycle(tournament),
+    registration,
+  );
   if (!effect) {
     throw userError("Registration cannot be dropped in its current state");
   }
@@ -219,7 +229,7 @@ export async function dropPlayer(
     ),
 ) {
   const { tournament, registration, actorRole } = args;
-  if (tournament.lifecycle !== "in_progress") {
+  if (rosterLifecycle(tournament) !== "in_progress") {
     throw userError("Tournament is not in progress");
   }
   if (actorRole === "player") {
@@ -236,7 +246,7 @@ export async function dropPlayer(
       );
     }
   } else if (
-    registrationDropEffect(tournament.lifecycle, registration) !== "drop"
+    registrationDropEffect(rosterLifecycle(tournament), registration) !== "drop"
   ) {
     throw userError("Registration cannot be dropped in its current state");
   }
@@ -293,7 +303,7 @@ export async function reinstatePlayer(
   { tournament, registration, actor, actorRole }: RosterTransitionArgs,
 ) {
   if (
-    registrationReinstateEffect(tournament.lifecycle, registration) !==
+    registrationReinstateEffect(rosterLifecycle(tournament), registration) !==
     "reinstate"
   ) {
     throw userError("Registration cannot be reinstated in its current state");
@@ -303,6 +313,10 @@ export async function reinstatePlayer(
     tournament.lifecycle === "in_progress"
       ? registration.eliminatedByRoundId
       : undefined;
+  if (eliminatedByRoundId === undefined) {
+    const refusal = await draftReturnRefusal(ctx, tournament, registration._id);
+    if (refusal) throw userError(refusal);
+  }
   await setRegistrationState(
     ctx,
     registration._id,
@@ -346,11 +360,18 @@ export async function cancelEntry(
   ctx: MutationCtx,
   { tournament, registration, actor, actorRole }: RosterTransitionArgs,
 ) {
+  if (tournament.draftStarted) {
+    throw userError(
+      registration.entryStatus === "confirmed"
+        ? "The draft has started. Drop from the event instead."
+        : "The draft has started, so registration is closed.",
+    );
+  }
   if (tournament.lifecycle !== "registration") {
     throw userError("Tournament is not open for registration");
   }
   const cancelEffect = registrationCancelEffect(
-    tournament.lifecycle,
+    rosterLifecycle(tournament),
     registration,
   );
   if (cancelEffect === null) {
@@ -362,7 +383,6 @@ export async function cancelEntry(
     cancellationFact: actorRole === "organizer" ? "removed" : "withdrawn",
     updatedAt: now,
   });
-  await dropOrganizerNameFromAccountEntry(ctx, registration, now);
   if (cancelEffect === "release") {
     await adjustConfirmedRegistrationCount(ctx, tournament, -1, now);
     await requestPromotion(ctx, tournament);
@@ -385,41 +405,6 @@ export async function cancelEntry(
     actor,
     actorRole,
   });
-}
-
-// An organizer's name for an entry ("Continue as guest", organizerNamed)
-// labels a Guest's entry for one event, and the Claim keeps it on the live
-// entry it hands to an account (CONTEXT.md "Claim"). It ends with the
-// entry: organizers name guests, not account holders, so once an account
-// holder's entry is cancelled or rejected (cancelEntry, rejectEntry) or
-// re-entered by the player (registerEntry, the checkout) the label is
-// dropped and the account's own name takes over, which the sign-in
-// re-stamp then keeps current. A Guest's cancelled entry keeps its name: it
-// has no other, and the organizer who reinstates it should not have to
-// name it again.
-async function dropOrganizerNameFromAccountEntry(
-  ctx: MutationCtx,
-  registration: Doc<"tournamentRegistrations">,
-  now: number,
-): Promise<void> {
-  if (!registration.organizerNamed) {
-    return;
-  }
-  const participant = await ctx.db.get(registration.participantId);
-  const user =
-    participant?.userId === undefined
-      ? null
-      : await ctx.db.get(participant.userId);
-  if (!user) {
-    return;
-  }
-  await restampRegistrationRow(
-    ctx,
-    registration,
-    registrationNameStamp(user),
-    now,
-    { organizerNamed: undefined },
-  );
 }
 
 // Whether re-admitting an entry skips the entry-fee order: an organizer
@@ -455,7 +440,7 @@ export async function restoreEntry(
   }: RosterTransitionArgs,
 ) {
   if (
-    registrationReinstateEffect(tournament.lifecycle, registration) !==
+    registrationReinstateEffect(rosterLifecycle(tournament), registration) !==
     "restore"
   ) {
     throw userError("Registration cannot be reinstated in its current state");
@@ -469,31 +454,20 @@ export async function restoreEntry(
     throw userError("Entry changed. Review the cancellation before restoring.");
   await fileAnswers(ctx, tournament, registration._id, "staff", answers);
   const now = Date.now();
+  registration = await refreshAccountNames(ctx, registration, now);
   if (await queueBusy(ctx, tournament))
     throw userError("Wait for automatic promotion before restoring an entry.");
   const paidOrder = isPaidEvent(tournament)
     ? await restorablePaidOrder(ctx, registration._id)
     : null;
-  // A pass that comps this event reseats the entry free (ADR 0004), audited
-  // as a comped entry; an entry whose own paid order still stands is a paid
-  // reseat, not a comp.
-  const compedByBadge =
-    isPaidEvent(tournament) &&
-    !paidOrder &&
-    (await participantBadgeCompsChildEvent(
-      ctx,
-      tournament,
-      registration.participantId,
-    ));
-  // An enrolled entry (entryFeeExempt) reseats through the free arm like a
-  // comped one: the organizer who enrolled it settles any fee outside the
-  // app, and that holds after the Claim hands the entry to an account. A
-  // guest has no account to pay from (createEntryOrder refuses one), so any
-  // guest's entry — a test player's included — takes the free arm too.
+  // An enrolled entry (entryFeeExempt) reseats through the free arm: the
+  // organizer who enrolled it settles any fee outside the app, and that holds
+  // after the Claim hands the entry to an account. A guest has no account to
+  // pay from (createEntryOrder refuses one), so any guest's entry — a test
+  // player's included — takes the free arm too.
   const payable =
     isPaidEvent(tournament) &&
     !paidOrder &&
-    !compedByBadge &&
     !(await entrySettlesFeeOutsideApp(ctx, registration));
   if (payable) {
     await setRegistrationState(ctx, registration._id, {
@@ -541,7 +515,6 @@ export async function restoreEntry(
     event: {
       type: "player_reinstated",
       player: auditPlayerRef(registration),
-      compedByBadge: compedByBadge || undefined,
     },
   });
 }
@@ -566,7 +539,7 @@ export async function approveEntry(
     throw new Error("Only an organizer can approve a registration");
   }
   const approveEffect = registrationApproveEffect(
-    tournament.lifecycle,
+    rosterLifecycle(tournament),
     registration,
   );
   if (approveEffect === null) {
@@ -598,26 +571,18 @@ export async function approveEntry(
     requireIntake(tournament, registration);
   }
   const now = Date.now();
+  if (approveEffect === "rejected")
+    registration = await refreshAccountNames(ctx, registration, now);
   // On a paid event, approval requests payment instead of seating: the entry
   // (re)enters "pending" — no seat, no participation status — alongside a
   // payable order, and the Checkout webhook confirms the seat when the
   // payment lands (payments/webhooks.ts). Capacity was only a courtesy check
-  // here; it is re-checked when the payment arrives. A participant whose
-  // convention pass comps this event (ADR 0004) skips payment and seats
-  // through the free arm below, audited as a comped entry.
-  const compedByBadge =
-    isPaidEvent(tournament) &&
-    (await participantBadgeCompsChildEvent(
-      ctx,
-      tournament,
-      registration.participantId,
-    ));
-  // An enrolled entry, or any guest's, seats through the free arm like a
-  // comped one — the fee, if any, is the organizer's to settle at the door
+  // here; it is re-checked when the payment arrives. An enrolled entry, or
+  // any guest's, seats through the free arm below — the fee, if any, is the
+  // organizer's to settle at the door
   // (entrySettlesFeeOutsideApp).
   const payable =
     isPaidEvent(tournament) &&
-    !compedByBadge &&
     !(await entrySettlesFeeOutsideApp(ctx, registration));
   // An approved entry can still be pending payment. Retrying that
   // decision cannot create another approval or duplicate an open order.
@@ -676,10 +641,6 @@ export async function approveEntry(
     tournamentStartDate: tournament.startDate,
     updatedAt: now,
   });
-  // A newly comped approval supersedes the pending checkout. Retire its
-  // offer in this transaction so the seat and offer never count twice.
-  if (awaitingPayment)
-    await closeOpenOrdersForRegistration(ctx, registration._id);
   await adjustConfirmedRegistrationCount(ctx, tournament, 1, now);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
@@ -689,7 +650,6 @@ export async function approveEntry(
       type: "registration_approved",
       player: auditPlayerRef(registration),
       previousEntryStatus: approveEffect,
-      compedByBadge: compedByBadge || undefined,
     },
   });
 }
@@ -708,7 +668,7 @@ export async function rejectEntry(
     throw new Error("Only an organizer can reject a registration");
   }
   const rejectEffect = registrationRejectEffect(
-    tournament.lifecycle,
+    rosterLifecycle(tournament),
     registration,
   );
   // The entryStatus clause restates a refusal the effect already makes (a
@@ -723,7 +683,6 @@ export async function rejectEntry(
     entryStatus: "rejected",
     updatedAt: now,
   });
-  await dropOrganizerNameFromAccountEntry(ctx, registration, now);
   if (rejectEffect === "remove") {
     await adjustConfirmedRegistrationCount(ctx, tournament, -1, now);
     await requestPromotion(ctx, tournament);
@@ -762,7 +721,7 @@ export async function waitlistEntry(
     throw new Error("Only an organizer can waitlist a registration");
   }
   if (
-    registrationWaitlistEffect(tournament.lifecycle, registration) !==
+    registrationWaitlistEffect(rosterLifecycle(tournament), registration) !==
     "waitlist"
   ) {
     throw userError("Registration cannot be waitlisted in its current state");
@@ -1038,7 +997,7 @@ export async function registerEntry(
   // for a private event. A cancelled entry still grants re-entry. The
   // ordinary entry decisions, badge and payment rules apply to all three.
   if (
-    tournament.lifecycle !== "registration" ||
+    !admissionOpen(tournament) ||
     (tournament.visibility === "private" &&
       existing === null &&
       personalInvitation === undefined &&
@@ -1050,11 +1009,7 @@ export async function registerEntry(
   // A badge-gated child event admits self-registration only with a
   // confirmed convention badge (model/conventions.ts). Organizer verbs
   // (approve, guest enroll) bypass the gate by never routing here.
-  const childAdmission = await resolveChildEventAdmission(
-    ctx,
-    tournament,
-    user._id,
-  );
+  await requireChildEventBadge(ctx, tournament, user._id);
   const currentOrder =
     existing?.entryStatus === "pending" && isPaidEvent(tournament)
       ? await openOrderForRegistration(ctx, existing._id)
@@ -1065,41 +1020,13 @@ export async function registerEntry(
     !currentOffer(tournament, currentOrder, now)
   )
     throw userError("This payment offer expired.");
-  // A pass can start comping the event after the entry came to owe payment
-  // (ADR 0004): the organizer adds the event to the player's ticket type
-  // between an approval, or the player's own unfinished checkout, and the
-  // payment. Checkout refuses a comped player, so this is their way in: the
-  // entry is seated free, as approval seats a comped applicant, and the
-  // order nobody will pay closes.
-  if (
-    existing?.entryStatus === "pending" &&
-    isPaidEvent(tournament) &&
-    childAdmission.compedByBadge &&
-    currentOrder
-  ) {
-    requireIntake(tournament, existing);
-    return await seatCompedEntryOwingPayment(ctx, {
-      tournament,
-      user,
-      registration: existing,
-      now,
-    });
-  }
   // Without the automatic waitlist, direct paid entry uses the Checkout action
   // (payments/checkout.ts), which files the pending row itself; the seat
   // is only ever taken by the payment webhook. Approval-mode paid events
   // still file their free application here — payment is requested at
-  // approval. A player whose convention pass comps this event (ADR 0004)
-  // registers free right here: no order is ever created for them, and the
-  // audit row records the comp.
-  const compedByBadge =
-    isPaidEvent(tournament) &&
-    !tournament.registrationRequiresApproval &&
-    childAdmission.compedByBadge;
+  // approval.
   const payable =
-    isPaidEvent(tournament) &&
-    !tournament.registrationRequiresApproval &&
-    !compedByBadge;
+    isPaidEvent(tournament) && !tournament.registrationRequiresApproval;
   if (payable && !tournament.automaticWaitlist) {
     throw userError(
       "This event charges an entry fee — register through the payment checkout",
@@ -1155,13 +1082,9 @@ export async function registerEntry(
       ...(invitation && !existing.admissionRevision
         ? { admissionRevision: crypto.randomUUID() }
         : {}),
-      // A player's own re-entry is under the event's ordinary terms and
-      // under the player's own name: an earlier enrollment's fee exemption
-      // does not carry over, and neither does the name an organizer gave
-      // the entry (dropOrganizerNameFromAccountEntry) — the account's name
-      // is stamped above, and the sign-in re-stamp keeps it current.
+      // A player's own re-entry is under the event's ordinary terms: an
+      // earlier enrollment's fee exemption does not carry over.
       entryFeeExempt: undefined,
-      organizerNamed: undefined,
       tournamentStartDate: tournament.startDate,
       updatedAt: now,
     });
@@ -1173,7 +1096,11 @@ export async function registerEntry(
       registrationId,
     });
   if (!waiting && payable) {
-    await offerPayment(ctx, tournament, (await ctx.db.get(registrationId))!);
+    await offerPayment(
+      ctx,
+      tournament,
+      (await ctx.db.get("tournamentRegistrations", registrationId))!,
+    );
     return registrationId;
   }
   if (!requiresApproval && !waiting) {
@@ -1190,82 +1117,15 @@ export async function registerEntry(
       ? { type: "registration_waitlisted", player }
       : requiresApproval
         ? { type: "registration_requested", player }
-        : {
-            type: "player_registered",
-            player,
-            compedByBadge: compedByBadge || undefined,
-          },
+        : { type: "player_registered", player },
   });
   return registrationId;
 }
 
-// registerEntry's comp arm for a pending entry with a payable order (see
-// there). Capacity is checked as for any seat taken here — the decision the
-// Checkout webhook makes when a payment lands (isEntrySeatable), made before
-// anything is paid; a payment that still lands on the closed order is a
-// late success and refunds (payments/webhooks.ts), never seating the entry
-// twice. The audit line is the comped registration's, as on a fresh comped
-// entry.
-async function seatCompedEntryOwingPayment(
-  ctx: MutationCtx,
-  {
-    tournament,
-    user,
-    registration,
-    now,
-  }: {
-    tournament: Doc<"tournaments">;
-    user: Doc<"users">;
-    registration: Doc<"tournamentRegistrations">;
-    now: number;
-  },
-): Promise<Id<"tournamentRegistrations">> {
-  requireCapacityAvailable(tournament);
-  await setRegistrationState(ctx, registration._id, {
-    entryStatus: "confirmed",
-    participationStatus: "active",
-    ...registrationNameStamp(user),
-    tournamentStartDate: tournament.startDate,
-    updatedAt: now,
-  });
-  await closeOpenOrdersForRegistration(ctx, registration._id);
-  await adjustConfirmedRegistrationCount(ctx, tournament, 1, now);
-  await logAuditEvent(ctx, {
-    tournamentId: tournament._id,
-    actor: user,
-    actorRole: "player",
-    event: {
-      type: "player_registered",
-      player: auditPlayerRefForUser(registration._id, user),
-      compedByBadge: true,
-    },
-  });
-  return registration._id;
-}
-
-// Longest organizer-typed player name: the stamp is copied onto every
-// standings row, match player, and seat the entry appears in.
-export const MAX_ENROLLMENT_NAME_LENGTH = 80;
 // The longest address SMTP delivers (RFC 5321's path limit); the enrollment
 // email is stored on the guest, indexed as the organizer label, and
 // journaled, so it is bounded like a name.
 export const MAX_ENROLLMENT_EMAIL_LENGTH = 254;
-
-// The name an organizer types for an entry ("Add guest", "Continue as
-// guest"): trimmed, present, and within the stamp's length — it is the
-// player-safe stamp every player-facing row will carry.
-export function requireEnrollmentName(raw: string): string {
-  const displayName = presentText(raw);
-  if (displayName === undefined) {
-    throw userError("Enter the player's name");
-  }
-  if (displayName.length > MAX_ENROLLMENT_NAME_LENGTH) {
-    throw userError(
-      `Player name must be ${MAX_ENROLLMENT_NAME_LENGTH} characters or fewer`,
-    );
-  }
-  return displayName;
-}
 
 // What finding an existing row for the enrolled identity means for an
 // organizer enrollment, per entry status: the refusal, written for the
@@ -1359,6 +1219,7 @@ async function requireEnrollmentOpen(
     throw userError("Tournament is not open for registration");
   }
   requireOnDemandOpen(tournament);
+  requireNoDraft(tournament, "adding a player");
   requireCapacityAvailable(tournament);
   if (tournament.automaticWaitlist && (await nextWaiting(ctx, tournament)))
     throw userError("Players are waiting. Allow the queue to advance first.");
@@ -1370,7 +1231,8 @@ async function requireEnrollmentOpen(
 // mode, and the fee exemption rides on the row (schema entryFeeExempt) so a
 // later reinstatement or re-approval keeps the enrollment's payment
 // treatment whoever then holds the entry. Ordinary re-entry retains an existing
-// stamp. Late entry always applies the name staff reviewed for this event.
+// stamp. Late entry always applies the reviewed name: the account's own when
+// there is one, otherwise the name staff typed.
 export async function seatEnrolledEntry(
   ctx: MutationCtx,
   args: {
@@ -1379,7 +1241,6 @@ export async function seatEnrolledEntry(
     participant: Doc<"participants">;
     existing: Doc<"tournamentRegistrations"> | null;
     nameStamp: RegistrationNameStamp;
-    organizerNamed: true | undefined;
     // Keyed on the identity's stable handle — an account's publicCode, as
     // registerEntry keys it, or the guest's participant id — so the
     // tiebreaker is reproducible across reseeds (model/random.ts).
@@ -1392,8 +1253,12 @@ export async function seatEnrolledEntry(
     };
   },
 ): Promise<Id<"tournamentRegistrations">> {
-  const { tournament, actor, participant, existing, nameStamp } = args;
+  const { tournament, actor, participant, nameStamp } = args;
   const now = Date.now();
+  const existing =
+    args.existing && !args.late
+      ? await refreshAccountNames(ctx, args.existing, now)
+      : args.existing;
   const admission = {
     entryStatus: "confirmed" as const,
     participationStatus: "active" as const,
@@ -1404,7 +1269,7 @@ export async function seatEnrolledEntry(
     registrationId = existing._id;
     await setRegistrationState(ctx, existing._id, {
       ...admission,
-      ...(args.late ? { ...nameStamp, organizerNamed: true as const } : {}),
+      ...(args.late ? nameStamp : {}),
       tournamentStartDate: tournament.startDate,
       updatedAt: now,
     });
@@ -1415,7 +1280,6 @@ export async function seatEnrolledEntry(
       tournamentStartDate: tournament.startDate,
       ...admission,
       ...nameStamp,
-      organizerNamed: args.organizerNamed,
       admissionRevision: initialAdmissionRevision(tournament),
       createdAt: now,
       tiebreakRandom: tiebreakRandom(tournament.seed, args.tiebreakKey),
@@ -1429,7 +1293,9 @@ export async function seatEnrolledEntry(
     });
   await fileAnswers(ctx, tournament, registrationId, "staff", args.answers);
   if (args.late) {
-    await ctx.db.patch(registrationId, { lateEntry: args.late.missed });
+    await ctx.db.patch("tournamentRegistrations", registrationId, {
+      lateEntry: args.late.missed,
+    });
     await recordFact(ctx, tournament._id, {
       kind: "late_entry",
       registrationId,
@@ -1501,15 +1367,18 @@ export async function canReenrollByEmail(
 ) {
   if (
     !requiresEmailReview(tournament) ||
-    tournament.lifecycle !== "registration" ||
+    !admissionOpen(tournament) ||
     registration.entryStatus !== "cancelled" ||
     queueBlocked ||
     !hasCapacityAvailable(tournament)
   )
     return false;
-  const participant = await ctx.db.get(registration.participantId);
+  const participant = await ctx.db.get(
+    "participants",
+    registration.participantId,
+  );
   if (!participant?.userId) return !!participant?.contactEmail;
-  const account = await ctx.db.get(participant.userId);
+  const account = await ctx.db.get("users", participant.userId);
   return (
     !!account?.email &&
     (await usersHoldingEmail(ctx, account.email)).length === 1
@@ -1598,7 +1467,6 @@ export async function enrollPlayerByEmail(
     participant,
     existing: target.existing,
     nameStamp: registrationNameStamp({ email }),
-    organizerNamed: undefined,
     tiebreakKey: String(participant._id),
     by: "email",
   });
@@ -1648,8 +1516,8 @@ export async function resolveEnrollmentEmail(
 // "Add guest": an organizer seats a player by name alone (CONTEXT.md
 // "Enrollment"). A fresh Guest every time — without an email there is
 // nothing to deduplicate on and nothing to claim — confirmed, seated, and
-// ready to play: the typed name is the entry's name for this event
-// (organizerNamed) and the guest's display name.
+// ready to play: the typed name is both the entry's name for this event and
+// the guest's display name.
 export async function addGuest(
   ctx: MutationCtx,
   {
@@ -1677,7 +1545,6 @@ export async function addGuest(
     participant,
     existing: null,
     nameStamp: registrationNameStamp({ name: displayName }),
-    organizerNamed: true,
     tiebreakKey: String(participant._id),
     by: "name",
   });
@@ -1686,10 +1553,9 @@ export async function addGuest(
 // "Continue as guest": an organizer names an entry still awaiting player
 // details, for this event (CONTEXT.md "Awaiting Player Details"). The name
 // goes on the registration — the same row, seat, history, and fee
-// treatment — as the event's label for the entrant (organizerNamed), so
-// the sign-in re-stamp and the Claim leave it alone and no other event's
-// entry for the same person is renamed. The participant is untouched: a
-// guest keeps its contact email for a later Claim, an account stays linked.
+// treatment — so no other event's entry for the same person is renamed. It
+// stands in until the player claims the entry, which then follows their
+// account's name. The guest keeps its contact email for that Claim.
 // Only an entry without a usable name can be named here (registrationName-
 // Effect): this is not a general rename.
 export async function continueAsGuest(
@@ -1716,9 +1582,7 @@ export async function continueAsGuest(
   }
   const now = Date.now();
   const nameStamp = registrationNameStamp({ name: displayName });
-  await restampRegistrationRow(ctx, registration, nameStamp, now, {
-    organizerNamed: true,
-  });
+  await restampRegistrationRow(ctx, registration, nameStamp, now);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor,
@@ -1746,10 +1610,10 @@ export async function exportRoster(
       "Export requires an open or closed registration-only event.",
     );
   const entries = await participantRegistrations(ctx, tournament._id);
-  const rows = entries.map(({ playerName }, index) => {
+  const rows = entries.map((entry, index) => {
     // Strip directional overrides and invisible separators, preserving
     // joiners used in names and emoji. Format-only cells have no name.
-    const display = publicPlayerName(playerName)
+    const display = publicPlayerName(organizerPlayerName(entry))
       ?.replace(/[\p{Bidi_Control}\u00ad\u200b\u2060\ufeff]/gu, "")
       .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
       .trim();

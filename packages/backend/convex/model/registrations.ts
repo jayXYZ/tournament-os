@@ -41,10 +41,18 @@ export async function cancelledFiling(
 }
 
 // Registration and badge rows one re-stamp rewrites when an account's name
-// changes (syncRegistrationNameStamps): one prefix range per table over the
-// participant's rows. Far above any real player's history; a history past
+// changes (syncRegistrationNameStamps), per table, over the participant's
+// rows. Far above any real player's history; a history past
 // the bound keeps its old labels on rows beyond it.
 const NAME_RESTAMP_BOUND = 1024;
+// Every entry status, those that hold or await a seat first.
+const NAME_RESTAMP_ORDER = [
+  "confirmed",
+  "pending",
+  "waitlisted",
+  "rejected",
+  "cancelled",
+] as const;
 
 // Write budget per transaction when re-syncing the denormalized
 // tournamentStartDate after a reschedule, matching DELETE_BATCH_SIZE in
@@ -88,7 +96,7 @@ export async function syncRegistrationStartDatesBatch(
     );
   }
   for (const registration of stale) {
-    await ctx.db.patch(registration._id, {
+    await ctx.db.patch("tournamentRegistrations", registration._id, {
       tournamentStartDate: startDate,
       updatedAt: now,
     });
@@ -105,6 +113,8 @@ export {
   type RegistrationNameStamp,
   playersAwaitingDetailsReason,
   registrationHasUsableName,
+  organizerPlayerName,
+  registrationKnownNames,
   registrationNameStamp,
   registrationOrganizerLabel,
   restampRegistrationRow,
@@ -112,12 +122,12 @@ export {
 } from "./nameStamps";
 
 // Rewrites the name stamps on every row an account holds after its name
-// changed at sign-in (upsertUser, the only writer of users.name): its
+// changed (upsertUser, the only writer of users.name): its
 // tournament registrations and convention badges in every entry status,
-// through restampRegistrationRow. A registration an organizer named for its event
-// (organizerNamed) keeps that name: it labels the entrant in that event
-// whatever the account's profile says. Rows whose stamps already match are
-// skipped, so an unchanged sign-in writes nothing.
+// through restampRegistrationRow. Rows whose stamps already match are
+// skipped, so an unchanged sign-in writes nothing. Live entries come first,
+// newest events before older ones. Past the bound, rejected and cancelled
+// rows keep a stale name until staff bring them back (refreshAccountNames).
 export async function syncRegistrationNameStamps(
   ctx: MutationCtx,
   userId: Id<"users">,
@@ -129,35 +139,44 @@ export async function syncRegistrationNameStamps(
     return;
   }
 
-  const registrations = await ctx.db
-    .query("tournamentRegistrations")
-    .withIndex(
-      "by_participantId_and_entryStatus_and_tournamentStartDate",
-      (q) => q.eq("participantId", participant._id),
-    )
-    .take(NAME_RESTAMP_BOUND);
-  for (const registration of registrations) {
-    if (registration.organizerNamed) {
-      continue;
+  let registrationsLeft = NAME_RESTAMP_BOUND;
+  let badgesLeft = NAME_RESTAMP_BOUND;
+  for (const entryStatus of NAME_RESTAMP_ORDER) {
+    const registrations = await ctx.db
+      .query("tournamentRegistrations")
+      .withIndex(
+        "by_participantId_and_entryStatus_and_tournamentStartDate",
+        (q) =>
+          q.eq("participantId", participant._id).eq("entryStatus", entryStatus),
+      )
+      .order("desc")
+      .take(registrationsLeft);
+    registrationsLeft -= registrations.length;
+    for (const registration of registrations) {
+      await restampRegistrationRow(ctx, registration, stamp, now);
     }
-    await restampRegistrationRow(ctx, registration, stamp, now);
-  }
 
-  const badges = await ctx.db
-    .query("conventionRegistrations")
-    .withIndex("by_participantId_and_entryStatus", (q) =>
-      q.eq("participantId", participant._id),
-    )
-    .take(NAME_RESTAMP_BOUND);
-  for (const badge of badges) {
-    if (nameStampIsStale(badge, stamp)) {
-      await ctx.db.patch(badge._id, { ...stamp, updatedAt: now });
+    const badges = await ctx.db
+      .query("conventionRegistrations")
+      .withIndex("by_participantId_and_entryStatus", (q) =>
+        q.eq("participantId", participant._id).eq("entryStatus", entryStatus),
+      )
+      .order("desc")
+      .take(badgesLeft);
+    badgesLeft -= badges.length;
+    for (const badge of badges) {
+      if (nameStampIsStale(badge, stamp)) {
+        await ctx.db.patch("conventionRegistrations", badge._id, {
+          ...stamp,
+          updatedAt: now,
+        });
+      }
     }
   }
 }
 
 // Seating order for player meetings: alphabetical (case-insensitive,
-// locale-aware) by the name the organizer's seating sheet prints, tie-broken
+// locale-aware) by the name shared with seatmates, tie-broken
 // by registration createdAt so players with identical names still seat
 // deterministically (the same tie-break pairing and standings use).
 export function comparePlayersAlphabetically(
@@ -174,7 +193,10 @@ export async function requireRegistration(
   ctx: QueryCtx,
   registrationId: Id<"tournamentRegistrations">,
 ) {
-  const registration = await ctx.db.get(registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    registrationId,
+  );
   if (!registration) {
     throw new Error("Registration not found");
   }
@@ -268,7 +290,10 @@ export async function organizerDropToken(
   concessionMatchId?: Id<"tournamentMatches">,
   refundOrderIds?: Id<"paymentOrders">[],
 ) {
-  const effect = registrationDropEffect(tournament.lifecycle, registration);
+  const effect = registrationDropEffect(
+    rosterLifecycle(tournament),
+    registration,
+  );
   if (!effect) return null;
   const bytes = new TextEncoder().encode(
     JSON.stringify([
@@ -280,6 +305,8 @@ export async function organizerDropToken(
       registration.playerName,
       registration.organizerLabel,
       registration.participationStatus,
+      // A draft seated since the review may have given the player a new seat.
+      tournament.draftsSeated,
       effect,
       effect === "cancel" ? tournament.entryFeeCents : null,
       effect === "cancel" ? registration.paymentStatus : null,
@@ -477,10 +504,8 @@ export function entryReviewActions(
   registration: Doc<"tournamentRegistrations">,
   busy = false,
 ) {
-  const approveEffect = registrationApproveEffect(
-    tournament.lifecycle,
-    registration,
-  );
+  const lifecycle = rosterLifecycle(tournament);
+  const approveEffect = registrationApproveEffect(lifecycle, registration);
   return {
     approveEffect:
       approveEffect !== null &&
@@ -489,11 +514,11 @@ export function entryReviewActions(
       !registration.waitlistTicket
         ? approveEffect
         : null,
-    rejectEffect: registrationRejectEffect(tournament.lifecycle, registration),
+    rejectEffect: registrationRejectEffect(lifecycle, registration),
     waitlistEffect:
       tournament.automaticWaitlist && (!busy || !registration.awaitingReview)
         ? null
-        : registrationWaitlistEffect(tournament.lifecycle, registration),
+        : registrationWaitlistEffect(lifecycle, registration),
   };
 }
 
@@ -547,47 +572,14 @@ export async function droppedRegistrations(
     .take(MAX_TOURNAMENT_PLAYERS);
 }
 
-// Participation status for every confirmed entrant who is no longer active,
-// keyed by registration id. Callers treat a missing key as "active".
-//
-// This costs reads — and subscription dependencies — proportional to the
-// non-active field, which after a cut is nearly the whole event. Only the
-// organizer standings view uses it, because it can display ANY completed
-// round's standings and shows live status on all of them; its audience is the
-// handful of staff running the event. The player-facing standings query reads
-// the copy denormalized onto the standings row instead, which the
-// participation module keeps current (see model/participation.ts) — do not
-// reintroduce this scan there.
-export async function nonActiveParticipationStatuses(
+// Private round views need the account label and current participation
+// status. Use one bounded index range instead of one lookup per seat.
+export async function organizerRoundEntries(
   ctx: QueryCtx,
   tournamentId: Id<"tournaments">,
 ) {
-  const byRegistrationId = new Map<
-    Id<"tournamentRegistrations">,
-    "dropped" | "eliminated" | "disqualified"
-  >();
-  const statuses = ["dropped", "eliminated", "disqualified"] as const;
-  const pages = await Promise.all(
-    statuses.map((status) =>
-      ctx.db
-        .query("tournamentRegistrations")
-        .withIndex(
-          "by_tournamentId_and_entryStatus_and_participationStatus",
-          (q) =>
-            q
-              .eq("tournamentId", tournamentId)
-              .eq("entryStatus", "confirmed")
-              .eq("participationStatus", status),
-        )
-        .take(MAX_TOURNAMENT_PLAYERS),
-    ),
-  );
-  for (const [index, registrations] of pages.entries()) {
-    for (const registration of registrations) {
-      byRegistrationId.set(registration._id, statuses[index]);
-    }
-  }
-  return byRegistrationId;
+  const field = await participantRegistrations(ctx, tournamentId);
+  return new Map(field.map((entry) => [entry._id, entry]));
 }
 
 // A participation status only exists on confirmed entries, so filtering to
@@ -706,6 +698,9 @@ export async function paginateRegistrationHistory(
     return await walk.paginate(paginationOpts);
   }
   return await walk
+    // Bounded by maximumRowsRead below, and one page may combine statuses
+    // that no single index range covers.
+    // eslint-disable-next-line @convex-dev/no-filter-in-query
     .filter((q) =>
       q.or(...payment.map((status) => q.eq(q.field("paymentStatus"), status))),
     )
@@ -791,7 +786,7 @@ export async function pendingReviewCount(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
 ): Promise<{ count: number; capped: boolean }> {
-  if (tournament.lifecycle !== "registration") {
+  if (!admissionOpen(tournament)) {
     return { count: 0, capped: false };
   }
   const rows = await ctx.db
@@ -923,6 +918,35 @@ export function hasCapacityAvailable(event: {
   return event.confirmedRegistrationCount < event.playerCapacity;
 }
 
+// Whether players can still join. The first draft closes the field while the
+// event is still in its "registration" lifecycle (CONTEXT.md "Draft"), and
+// its pods stay set until an organizer undoes it. Structural over tournaments
+// and conventions, which never draft.
+export function admissionOpen(event: {
+  lifecycle: Doc<"tournaments">["lifecycle"] | Doc<"conventions">["lifecycle"];
+  draftStarted?: true;
+}) {
+  return event.lifecycle === "registration" && !event.draftStarted;
+}
+
+// The lifecycle that roster decisions follow. Once the first draft is seated the
+// field is fixed and product is open, so leaving is a Drop that keeps the seat
+// and the entry, and nobody is admitted, exactly as in play. The tournament's
+// own lifecycle only moves when round one is paired.
+export function rosterLifecycle(
+  tournament: Pick<Doc<"tournaments">, "lifecycle" | "draftStarted">,
+): Doc<"tournaments">["lifecycle"] {
+  return tournament.lifecycle === "registration" && tournament.draftStarted
+    ? "in_progress"
+    : tournament.lifecycle;
+}
+
+export function requireNoDraft(tournament: Doc<"tournaments">, before: string) {
+  if (tournament.draftStarted) {
+    throw userError(`The draft has started. Undo it before ${before}.`);
+  }
+}
+
 export function requireCapacityAvailable(tournament: Doc<"tournaments">) {
   if (!hasCapacityAvailable(tournament)) {
     throw userError("Tournament is at capacity");
@@ -944,10 +968,13 @@ export async function adjustConfirmedRegistrationCount(
     0,
     event.confirmedRegistrationCount + delta,
   );
-  await ctx.db.patch(event._id, {
-    confirmedRegistrationCount,
-    updatedAt: now,
-  });
+  const patch = { confirmedRegistrationCount, updatedAt: now };
+  const tournamentId = ctx.db.normalizeId("tournaments", event._id);
+  if (tournamentId) {
+    await ctx.db.patch("tournaments", tournamentId, patch);
+  } else {
+    await ctx.db.patch("conventions", event._id as Id<"conventions">, patch);
+  }
   if ("onDemand" in event)
     await (delta > 0 ? requestOnDemandStart : requestOnDemandClose)(ctx, {
       ...event,

@@ -1065,6 +1065,12 @@ test.each(["full", "closed", "missing", "wrong_day"] as const)(
       },
     });
     expect(text()).not.toMatch(/with Stripe|Pay on the web/);
+    if (block === "wrong_day") {
+      expect(text()).toContain(
+        "Your convention badge does not cover this event’s date. Contact the organizer for help.",
+      );
+      expect(text()).toContain("Withdraw registration");
+    }
     expect(mock.start).toHaveBeenCalledOnce();
     await act(async () => response.resolve(result));
     expect(mock.open).not.toHaveBeenCalled();

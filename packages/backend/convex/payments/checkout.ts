@@ -17,10 +17,10 @@ import {
 import {
   badgeBlocksRegistration,
   badgeForUser,
-  isConventionRegistrationOpen,
   requireBadgeCapacityAvailable,
+  requireBadgeSelfEntry,
   requireConvention,
-  resolveChildEventAdmission,
+  requireChildEventBadge,
   setBadgeEntryStatus,
   upsertBadgeRow,
 } from "../model/conventions";
@@ -51,6 +51,7 @@ import {
   cancelledFiling,
   registrationNameStamp,
   requireCapacityAvailable,
+  admissionOpen,
 } from "../model/registrations";
 import {
   admissionContext,
@@ -58,6 +59,7 @@ import {
   requireReviewedAdmission,
 } from "../model/roster";
 import { ensureCurrentUser } from "../model/users";
+import { requireRevision } from "../model/waitlist";
 import { enforceRateLimit } from "../rateLimits";
 import { getStripeGateway, type StripeGateway } from "../stripe/client";
 import {
@@ -149,7 +151,7 @@ export const beginEntryCheckout = internalMutation({
     // event admits a first-time payer through either invitation. An
     // existing row is the standing re-admission for a player already let in.
     if (
-      tournament.lifecycle !== "registration" ||
+      !admissionOpen(tournament) ||
       (tournament.visibility === "private" &&
         existing === null &&
         args.personalInvitation === undefined &&
@@ -169,18 +171,7 @@ export const beginEntryCheckout = internalMutation({
       );
     // A badge-gated child event admits paid self-registration only with a
     // confirmed convention badge, same as registerSelf.
-    const admission = await resolveChildEventAdmission(
-      ctx,
-      tournament,
-      user._id,
-    );
-    // A pass that comps this event registers free through registerSelf —
-    // never through a paid checkout.
-    if (admission.compedByBadge) {
-      throw userError(
-        "Your convention badge includes this event — register directly instead of paying",
-      );
-    }
+    await requireChildEventBadge(ctx, tournament, user._id);
 
     let registration = existing;
     let order =
@@ -284,7 +275,10 @@ export const beginEntryCheckout = internalMutation({
           ),
           updatedAt: now,
         });
-        registration = (await ctx.db.get(registrationId))!;
+        registration = (await ctx.db.get(
+          "tournamentRegistrations",
+          registrationId,
+        ))!;
       } else if (registration.entryStatus === "cancelled") {
         await setRegistrationState(ctx, registration._id, {
           entryStatus: "pending",
@@ -293,16 +287,16 @@ export const beginEntryCheckout = internalMutation({
           ...(invitation && !registration.admissionRevision
             ? { admissionRevision: crypto.randomUUID() }
             : {}),
-          // Paying their own way back in, under their own name: an earlier
-          // enrollment's fee exemption does not carry over (schema
-          // entryFeeExempt), nor does a name an organizer gave the entry
-          // (schema organizerNamed) — the account's is stamped above.
+          // Paying their own way back in: an earlier enrollment's fee
+          // exemption does not carry over (schema entryFeeExempt).
           entryFeeExempt: undefined,
-          organizerNamed: undefined,
           tournamentStartDate: tournament.startDate,
           updatedAt: Date.now(),
         });
-        registration = (await ctx.db.get(registration._id))!;
+        registration = (await ctx.db.get(
+          "tournamentRegistrations",
+          registration._id,
+        ))!;
       }
     }
 
@@ -397,17 +391,26 @@ async function bumpCheckoutAttempt(
 
 // The badge-fee begin: files/reuses the pending badge row and its order for
 // the chosen ticket type. Simpler than the tournament begin — badges have
-// no approval mode and no invite links, so a private convention admits a
-// first-time payer never, and an existing row is the standing re-admission.
+// no automatic waitlist. The invite is checked here, once: the pending row
+// this files re-admits the payer, so rotating the link mid-checkout strands
+// neither the payment nor a retry. When the convention reviews applications
+// this only pays an order that already exists: the approval's, or a direct
+// checkout begun before review was turned on.
 export const beginBadgeCheckout = internalMutation({
   args: {
     conventionId: v.id("conventions"),
     ticketTypeId: v.id("conventionTicketTypes"),
+    inviteCode: v.optional(v.string()),
+    // The badge the player was looking at, if it has ever been reviewed.
+    expectedRevision: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "createCheckout");
     const user = await ensureCurrentUser(ctx);
     const convention = await requireConvention(ctx, args.conventionId);
+    // Before the ticket: its errors would describe a hidden one.
+    const existing = await badgeForUser(ctx, args.conventionId, user._id);
+    await requireBadgeSelfEntry(ctx, convention, existing, args.inviteCode);
     const ticketType = await requireTicketTypeForConvention(
       ctx,
       convention,
@@ -416,13 +419,9 @@ export const beginBadgeCheckout = internalMutation({
     if (!isPaidTicketType(ticketType)) {
       throw userError("This ticket is free — register directly");
     }
-    const existing = await badgeForUser(ctx, args.conventionId, user._id);
-    if (
-      !isConventionRegistrationOpen(convention) ||
-      (convention.visibility === "private" && existing === null)
-    ) {
-      throw userError("Convention registration is not open");
-    }
+    // "Complete payment" left open from an earlier approval must not replace
+    // the current one's checkout, or start a new badge after a withdrawal.
+    requireRevision(existing, args.expectedRevision);
     // The sale window gates beginning a purchase only; the webhook's seat
     // decision deliberately re-checks lifecycle and capacity but not this
     // (model/ticketTypes.ts isTicketTypeOnSale).
@@ -437,9 +436,22 @@ export const beginBadgeCheckout = internalMutation({
     const blockedBecause =
       existing === null || (existing.entryStatus === "pending" && order)
         ? null
-        : badgeBlocksRegistration(existing.entryStatus);
+        : badgeBlocksRegistration(existing);
     if (blockedBecause !== null) {
       throw userError(blockedBecause);
+    }
+    if (convention.registrationRequiresApproval) {
+      if (!order) {
+        throw userError(
+          "This convention reviews badges — request one before paying",
+        );
+      }
+      // The organizer approved one ticket. Another needs its own review.
+      if (order.ticketTypeId !== ticketType._id) {
+        throw userError(
+          "Your badge is for a different ticket — withdraw it and request the other one to change",
+        );
+      }
     }
     requireBadgeCapacityAvailable(convention);
     requireTicketTypeCapacityAvailable(ticketType);
@@ -507,7 +519,7 @@ export const attachCheckoutSession = internalMutation({
     checkoutAttempt: v.number(),
   },
   handler: async (ctx, args) => {
-    const order = await ctx.db.get(args.orderId);
+    const order = await ctx.db.get("paymentOrders", args.orderId);
     if (!order) {
       throw new Error("Order not found");
     }
@@ -516,14 +528,16 @@ export const attachCheckoutSession = internalMutation({
     if (!isOpenOrderStatus(order.status)) {
       return false;
     }
-    const t = order.tournamentId && (await ctx.db.get(order.tournamentId));
+    const t =
+      order.tournamentId &&
+      (await ctx.db.get("tournaments", order.tournamentId));
     // The event changed day, or switched to or from on demand, since this
     // attempt began.
     if (t && order.holdDay !== onDemandDay(t)?.closesAt) return false;
     if (order.offerExpiresAt && order.tournamentId) {
       if (
         !t ||
-        t.lifecycle !== "registration" ||
+        !admissionOpen(t) ||
         (t.offerGeneration ?? 0) !== order.offerGeneration ||
         order.offerExpiresAt <= Date.now()
       )
@@ -574,7 +588,7 @@ export const expireStaleCheckouts = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, { tournamentId, parked = false, cursor }) => {
-    const tournament = await ctx.db.get(tournamentId);
+    const tournament = await ctx.db.get("tournaments", tournamentId);
     if (!tournament) return null;
     const day = onDemandDay(tournament)?.closesAt;
     const { page, isDone, continueCursor } = await ownerOrdersQuery(
@@ -804,6 +818,9 @@ export const createBadgeCheckout = action({
   args: {
     conventionId: v.id("conventions"),
     ticketTypeId: v.id("conventionTicketTypes"),
+    inviteCode: v.optional(v.string()),
+    // The badge the player was looking at, if it has ever been reviewed.
+    expectedRevision: v.optional(v.string()),
   },
   returns: v.object({ url: v.string() }),
   handler: async (ctx, args): Promise<{ url: string }> => {
@@ -815,6 +832,8 @@ export const createBadgeCheckout = action({
       await ctx.runMutation(internal.payments.checkout.beginBadgeCheckout, {
         conventionId: args.conventionId,
         ticketTypeId: args.ticketTypeId,
+        inviteCode: args.inviteCode,
+        expectedRevision: args.expectedRevision,
       });
 
     const eventUrl = `${origin}/conventions/${begin.conventionPublicCode}`;

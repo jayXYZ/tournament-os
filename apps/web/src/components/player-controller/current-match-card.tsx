@@ -5,6 +5,7 @@ import {
 } from '@paper-pairings/core'
 import { Hourglass, Swords } from 'lucide-react'
 
+import { DraftTableDiagram } from './draft-table-diagram'
 import { ReportResultDialog } from './report-result-dialog'
 import type { RefObject } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -63,6 +64,20 @@ export function CurrentMatchCard({
     )
   }
 
+  if (description.kind === 'draft') {
+    return (
+      <Card>
+        <CardHeader>
+          <DescriptionHeading description={description} />
+        </CardHeader>
+        <CardContent className="grid gap-4">
+          <p className="text-sm text-muted-foreground">{description.body}</p>
+          <DraftTableDiagram table={description.table} />
+        </CardContent>
+      </Card>
+    )
+  }
+
   return currentMatch ? (
     <DescriptionCard
       key={description.action?.matchId}
@@ -73,6 +88,26 @@ export function CurrentMatchCard({
       decklist={opponentDecklistLink(currentMatch, live)}
     />
   ) : null
+}
+
+function DescriptionHeading({
+  description,
+}: {
+  description: Extract<CurrentMatchDescription, { kind: 'card' | 'draft' }>
+}) {
+  return (
+    <>
+      <CardDescription>{description.label}</CardDescription>
+      <CardTitle className="text-2xl">
+        {description.title}
+        {description.subtitle ? (
+          <span className="block text-base font-normal text-muted-foreground">
+            {description.subtitle}
+          </span>
+        ) : null}
+      </CardTitle>
+    </>
+  )
 }
 
 function DescriptionCard({
@@ -99,15 +134,7 @@ function DescriptionCard({
   return (
     <Card>
       <CardHeader>
-        <CardDescription>{description.label}</CardDescription>
-        <CardTitle className="text-2xl">
-          {description.title}
-          {description.subtitle ? (
-            <span className="block text-base font-normal text-muted-foreground">
-              {description.subtitle}
-            </span>
-          ) : null}
-        </CardTitle>
+        <DescriptionHeading description={description} />
       </CardHeader>
       <CardContent className="grid gap-4">
         {reader}

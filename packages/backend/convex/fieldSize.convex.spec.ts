@@ -65,7 +65,8 @@ test.each([17, 2048])(
       expect(
         await t.run(
           async (ctx) =>
-            (await ctx.db.get(roundId))?.cutEliminations?.length ?? 0,
+            (await ctx.db.get("tournamentRounds", roundId))?.cutEliminations
+              ?.length ?? 0,
         ),
       ).toBe(large ? playerCount - 8 : 0);
       const matches = await owner.query(rounds.listRoundPairings, {
@@ -110,7 +111,9 @@ test.each([17, 2048])(
             [4, "eliminated"],
           ].slice(0, version),
         );
-        expect((await ctx.db.get(id))?.factVersion).toBe(version);
+        expect(
+          (await ctx.db.get("tournamentRegistrations", id))?.factVersion,
+        ).toBe(version);
       });
     }
     const { tournament } = await owner.query(
@@ -127,7 +130,11 @@ test.each([17, 2048])(
     };
     const leaderStanding = () =>
       t.run(async (ctx) =>
-        profileStanding(ctx, (await ctx.db.get(tournamentId))!, ranking[0]),
+        profileStanding(
+          ctx,
+          (await ctx.db.get("tournaments", tournamentId))!,
+          ranking[0],
+        ),
       );
     await expectStream(1);
     const bracket = await cut();
@@ -136,12 +143,17 @@ test.each([17, 2048])(
     expect(await leaderStanding()).toMatchObject({ rank: 1 });
     expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(roundId);
     await expectStream(3);
-    const invalidated = await t.run((ctx) => ctx.db.get(roundId));
+    const invalidated = await t.run((ctx) =>
+      ctx.db.get("tournamentRounds", roundId),
+    );
     expect(invalidated?.retainedStandings).toBe(large ? true : undefined);
     expect(invalidated?.cutEliminations).toBeUndefined();
     // Prove the large snapshot still exists while every read path ignores it.
     expect(
-      await t.run(async (ctx) => !!(await ctx.db.get(swiss[0].standing._id))),
+      await t.run(
+        async (ctx) =>
+          !!(await ctx.db.get("roundStandings", swiss[0].standing._id)),
+      ),
     ).toBe(large);
     expect(await owner.query(rounds.listRoundStandings, { roundId })).toEqual(
       [],
@@ -271,7 +283,8 @@ test("a full opening bracket can be completed again after rewinding round two", 
     );
   expect(await retainedCount()).toBe(1536);
   expect(
-    (await t.run((ctx) => ctx.db.get(roundId)))?.standingsRelease,
+    (await t.run((ctx) => ctx.db.get("tournamentRounds", roundId)))
+      ?.standingsRelease,
   ).toBeUndefined();
   expect(await preview()).toBeNull();
   expect(await standings()).toBeNull();
@@ -292,7 +305,8 @@ test("a full opening bracket can be completed again after rewinding round two", 
   await release((await preview())!.token);
   expect(await standings()).toEqual(approved);
   expect(
-    (await t.run((ctx) => ctx.db.get(roundId)))?.retainedStandings,
+    (await t.run((ctx) => ctx.db.get("tournamentRounds", roundId)))
+      ?.retainedStandings,
   ).toBeUndefined();
   await owner.mutation(rounds.generateNextRound, event);
   expect((await owner.query(rounds.getCurrentRound, event))?.roundNumber).toBe(
@@ -327,8 +341,11 @@ test("a Swiss restart ignores retired seats and survives their scheduled deletio
           )
           .take(1026)
       ).length,
-      match: !!(await ctx.db.get(bye.match._id)),
-      revision: !!(await ctx.db.get(bye.match.currentResultRevisionId!)),
+      match: !!(await ctx.db.get("tournamentMatches", bye.match._id)),
+      revision: !!(await ctx.db.get(
+        "matchResultRevisions",
+        bye.match.currentResultRevisionId!,
+      )),
     }));
   vi.useFakeTimers();
   try {
@@ -358,7 +375,7 @@ test("a Swiss restart ignores retired seats and survives their scheduled deletio
     expect(stats).toMatchObject({ byeCount: 1, matchWins: 1, opponentIds: [] });
     const pairingHistory = await t.run(async (ctx) => {
       const [ranked] = await rankedRegistrationsForPairing(ctx, {
-        registrations: [(await ctx.db.get(id))!],
+        registrations: [(await ctx.db.get("tournamentRegistrations", id))!],
         previousRoundId: fresh,
       });
       return {
@@ -582,7 +599,11 @@ test.each([false, true])(
     expect(stale).not.toBeNull();
     const profile = () =>
       t.run(async (ctx) =>
-        profileStanding(ctx, (await ctx.db.get(tournamentId))!, id),
+        profileStanding(
+          ctx,
+          (await ctx.db.get("tournaments", tournamentId))!,
+          id,
+        ),
       );
     const identity = playerIdentity(registrationIds.indexOf(id) + 1);
     const entrant = t.withIdentity(identity);
@@ -610,9 +631,12 @@ test.each([false, true])(
         second,
       );
       await expectApproval(firstTable);
-      expect(await t.run((ctx) => ctx.db.get(third))).toBeNull();
       expect(
-        (await t.run((ctx) => ctx.db.get(second)))?.standingsRelease,
+        await t.run((ctx) => ctx.db.get("tournamentRounds", third)),
+      ).toBeNull();
+      expect(
+        (await t.run((ctx) => ctx.db.get("tournamentRounds", second)))
+          ?.standingsRelease,
       ).toBeUndefined();
       const originalName = (await row(first))!.playerName;
       const renamed = t.withIdentity({
@@ -696,8 +720,12 @@ test("rewinding a reopened bracket retires retained standings with the automatic
     ).toEqual([]);
     expect(await owner.mutation(rounds.rewindLatestRound, event)).toBeNull();
     expect(await retained()).toEqual(rows);
-    expect(await t.run((ctx) => ctx.db.get(first))).toBeNull();
-    expect(await t.run((ctx) => ctx.db.get(loser))).toMatchObject({
+    expect(
+      await t.run((ctx) => ctx.db.get("tournamentRounds", first)),
+    ).toBeNull();
+    expect(
+      await t.run((ctx) => ctx.db.get("tournamentRegistrations", loser)),
+    ).toMatchObject({
       participationStatus: "dropped",
     });
     const fresh = await owner.mutation(rounds.startTournament, event);
@@ -795,8 +823,12 @@ test.each([false, true])(
       expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(
         second,
       );
-      expect(await t.run((ctx) => ctx.db.get(contested._id))).toBeNull();
-      expect(await t.run((ctx) => ctx.db.get(match._id))).not.toBeNull();
+      expect(
+        await t.run((ctx) => ctx.db.get("tournamentMatches", contested._id)),
+      ).toBeNull();
+      expect(
+        await t.run((ctx) => ctx.db.get("tournamentMatches", match._id)),
+      ).not.toBeNull();
       await expect(
         owner.mutation(rounds.breakPairing, { matchId: match._id }),
       ).rejects.toThrow("Match not found");
@@ -806,7 +838,9 @@ test.each([false, true])(
       // Force the match-history fallback while the retired bye still exists.
       const byeCount = await t.run(async (ctx) => {
         const [ranked] = await rankedRegistrationsForPairing(ctx, {
-          registrations: [(await ctx.db.get(seat.playerId))!],
+          registrations: [
+            (await ctx.db.get("tournamentRegistrations", seat.playerId))!,
+          ],
           previousRoundId: roundId,
         });
         return ranked.byeCount;
@@ -848,9 +882,13 @@ test.each([false, true])(
       expect(await entrant.query(player.getLatestStandings, event)).toEqual(
         latest,
       );
-      expect(await t.run((ctx) => ctx.db.get(match._id))).toBeNull();
       expect(
-        await t.run((ctx) => ctx.db.get(match.currentResultRevisionId!)),
+        await t.run((ctx) => ctx.db.get("tournamentMatches", match._id)),
+      ).toBeNull();
+      expect(
+        await t.run((ctx) =>
+          ctx.db.get("matchResultRevisions", match.currentResultRevisionId!),
+        ),
       ).toBeNull();
       expect(
         await owner.query(rounds.listRoundPairings, { roundId: fresh }),

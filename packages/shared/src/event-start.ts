@@ -8,12 +8,18 @@ export type OnDemandDay = {
   closesAt: number;
 };
 
-type MaybeWaiting = { lifecycle: string; onDemand?: OnDemandDay };
+type MaybeWaiting = {
+  lifecycle: string;
+  onDemand?: OnDemandDay;
+  draftStarted?: boolean;
+};
 
 // The day an on-demand event is still waiting on, or null once it has started,
-// ended or never waited at all.
+// ended or never waited at all. Seating the first draft starts a draft event,
+// before its lifecycle leaves registration.
 export function onDemandDay(event: MaybeWaiting): OnDemandDay | null {
-  return event.lifecycle === "setup" || event.lifecycle === "registration"
+  return !event.draftStarted &&
+    (event.lifecycle === "setup" || event.lifecycle === "registration")
     ? (event.onDemand ?? null)
     : null;
 }

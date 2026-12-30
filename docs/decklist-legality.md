@@ -234,7 +234,7 @@ and copy limits do not apply.
 ## Refresh and fallback
 
 A [Convex cron](../packages/backend/convex/crons.ts) runs every Thursday
-at 12:00 UTC on each deployed backend. The [refresh action](../packages/backend/convex/catalogRefresh.ts)
+at 12:17 UTC on each deployed backend. The [refresh action](../packages/backend/convex/catalogRefresh.ts)
 checks [Default Cards metadata](https://api.scryfall.com/bulk-data/default-cards)
 and skips unchanged releases once the preview exists. It streams the
 dated JSONL gzip, checks its size and gzip integrity, and builds a compact [name index](../packages/backend/convex/model/scryfall.ts).
@@ -319,6 +319,16 @@ boundaries. Convex rechecks when the saved list, policy, format or release
 changes. The local clock closes the displayed submission window at the
 deadline without rereading card buckets. Every write still checks the
 transaction clock, current policy, revision and relevant buckets.
+
+A release's export time (`updatedAt`) or its nine-day limit can fall
+between minute ticks. A release published well after its export needs no
+special timing on arrival, but still does at nine days. Use `useDeckClock`
+for anything judged against the catalog, including the `now` passed to
+`useMyDecklist` and `useStaffDecklist`. It reads the shared
+`cardCatalog.latest` subscription, or an `updatedAt` the view already has,
+and sets one timer in the minute that contains the boundary. It never runs
+ahead of the device clock. Keep `useClientClock` for screens that show no
+legality verdict, such as the player controller.
 
 Use `getMyDecklist` for policy, catalog version, revision and current
 `check`. The stored `decklist.verdict` belongs to the accepted revision.

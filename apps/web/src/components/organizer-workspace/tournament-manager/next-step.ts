@@ -1,4 +1,8 @@
 import {
+  DEFAULT_BUILD_DURATION_MS,
+  podSizes,
+} from '@paper-pairings/shared/draft'
+import {
   formatOnDemandDay,
   onDemandDay,
   onDemandRegistration,
@@ -8,7 +12,7 @@ import {
   formatTimer,
 } from '@paper-pairings/shared/timer-utils'
 
-import { inProgressRound } from './pairings-board'
+import { inProgressRound, liveDraft } from './pairings-board'
 import { phaseLabel } from './phase-label'
 import type { PairingsBoard } from './pairings-board'
 
@@ -16,6 +20,8 @@ import type { PairingsBoard } from './pairings-board'
 export type OverviewBody =
   | 'setup'
   | 'registration'
+  // Players are drafting or building decks; the next round is not paired.
+  | 'draft'
   | 'unpublished-pairings'
   | 'live'
   | 'between-rounds'
@@ -57,6 +63,25 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
         successLabel: 'Pairings generated',
       }
 
+  // Once a phase has drafted, its seats decide its first pairings.
+  const drafted = liveDraft(board)
+  if (
+    drafted &&
+    (step.kind === 'startTournament' || step.kind === 'generateNextRound')
+  ) {
+    return {
+      headline:
+        drafted.draftStatus === 'building' ? 'Deck building' : 'Drafting',
+      ...generation,
+      hint: step.ready
+        ? drafted.phaseType === 'swiss'
+          ? 'Ends deck building and pairs each player with the one across their draft table.'
+          : 'Ends deck building and pairs the bracket.'
+        : step.reason,
+      body: 'draft',
+    }
+  }
+
   switch (step.kind) {
     case 'publishTournament':
       return {
@@ -87,17 +112,45 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
             ? 'between-rounds'
             : 'registration',
       }
+    case 'startDraft':
+      return {
+        headline:
+          tournament.lifecycle === 'in_progress'
+            ? `${roundHeadline} complete`
+            : `Registration open, ${field.confirmed} of ${tournament.playerCapacity}`,
+        actionLabel: 'Seat the draft',
+        successLabel: 'Draft seated',
+        hint: step.ready
+          ? tournament.lifecycle === 'in_progress'
+            ? 'Seats everyone who advances in new pods, grouped by their standing.'
+            : `Seats ${field.active} players at random in ${describePods(field.active)} and closes registration.${describeEnded(tournament)}`
+          : step.reason,
+        body:
+          tournament.lifecycle === 'in_progress'
+            ? 'between-rounds'
+            : 'registration',
+      }
+    case 'startDeckBuilding':
+      return {
+        headline: 'Drafting',
+        actionLabel: 'Start deck building',
+        successLabel: 'Deck building started',
+        hint: step.ready
+          ? `Starts a ${formatTimer(tournament.buildDurationMs ?? DEFAULT_BUILD_DURATION_MS)} clock. Do this when every pod has finished drafting.`
+          : step.reason,
+        body: 'draft',
+      }
     case 'startTournament':
       return {
         headline:
-          tournament.lifecycle === 'registration'
+          tournament.lifecycle === 'registration' && !tournament.draftStarted
             ? `Registration open, ${field.confirmed} of ${tournament.playerCapacity}`
             : 'Ready to pair round 1',
         ...generation,
         hint: step.ready
           ? `Pairs round 1 for ${field.active} ${field.active === 1 ? 'player' : 'players'} and starts the event.`
           : step.reason,
-        body: 'registration',
+        body: tournament.draftStarted ? 'draft' : 'registration',
       }
     case 'publishPairings':
       return {
@@ -180,6 +233,13 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
   }
 }
 
+function describePods(playerCount: number) {
+  const sizes = podSizes(playerCount)
+  return sizes.length === 1
+    ? 'one pod'
+    : `${sizes.length} pods (${sizes.join(', ')})`
+}
+
 export type RoundPosition = {
   // The phase's name as the timeline shows it.
   phaseName: string
@@ -251,7 +311,8 @@ export function untilOnDemandDay(
       (tournament.confirmedRegistrationCount >= tournament.playerCapacity ||
         board.phases[0]?.phase.playerMeetingStatus === 'in_progress')) ||
     (nextStep.kind !== 'startTournament' &&
-      nextStep.kind !== 'startPlayerMeeting')
+      nextStep.kind !== 'startPlayerMeeting' &&
+      nextStep.kind !== 'startDraft')
   )
     return board
   return {
@@ -265,4 +326,16 @@ export function untilOnDemandDay(
           : 'The day ended before this event filled',
     },
   }
+}
+
+// What seating the first draft ends, which undoing it does not bring back.
+// Entries waitlisted by hand stay on file.
+function describeEnded({
+  automaticWaitlist,
+  entryFeeCents,
+}: PairingsBoard['tournament']) {
+  if (automaticWaitlist && entryFeeCents)
+    return ' Waitlist places and unpaid checkouts end for good.'
+  if (automaticWaitlist) return ' Waitlist places end for good.'
+  return entryFeeCents ? ' Unpaid checkouts end for good.' : ''
 }

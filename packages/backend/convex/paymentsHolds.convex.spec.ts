@@ -115,7 +115,7 @@ afterEach(() => {
 
 const { lifecycle, registrations, rounds } = api.tournaments;
 
-async function setup(options: { onDemand?: boolean } = {}) {
+async function setup(options: { onDemand?: boolean; draft?: boolean } = {}) {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const owner = t.withIdentity(organizerIdentity);
@@ -140,7 +140,7 @@ async function setup(options: { onDemand?: boolean } = {}) {
       startDate: Date.now(),
       onDemand: options.onDemand ?? true,
       playerCapacity: 2,
-      format: "standard",
+      format: options.draft ? "draft" : "standard",
       phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
     },
   );
@@ -194,11 +194,17 @@ async function setup(options: { onDemand?: boolean } = {}) {
     return session;
   };
   const order = async (orderId: Id<"paymentOrders">) => {
-    const row = (await t.run((ctx) => ctx.db.get(orderId)))!;
-    const entry = (await t.run((ctx) => ctx.db.get(row.registrationId)))!;
+    const row = (await t.run((ctx) => ctx.db.get("paymentOrders", orderId)))!;
+    const entry = (await t.run((ctx) =>
+      ctx.db.get(
+        "tournamentRegistrations",
+        row.registrationId as Id<"tournamentRegistrations">,
+      ),
+    ))!;
     return { ...row, entryStatus: entry.entryStatus };
   };
-  const read = async () => (await t.run((ctx) => ctx.db.get(tournamentId)))!;
+  const read = async () =>
+    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))!;
   const auditTypes = async () =>
     (await t.run((ctx) => ctx.db.query("tournamentAuditEvents").take(50))).map(
       (row) => row.event.type,
@@ -245,6 +251,27 @@ test("signing up holds the card, and the event starting charges it", async () =>
   const types = await auditTypes();
   expect(types.filter((type) => type === "payment_authorized")).toHaveLength(2);
   expect(types.filter((type) => type === "payment_completed")).toHaveLength(2);
+});
+
+test("seating an on-demand draft charges its cards, and one that fails keeps the seat", async () => {
+  const { pay, order, read, settle } = await setup({ draft: true });
+  const first = await pay(1);
+  stripe.intents[first.paymentIntent] = "released";
+  const second = await pay(2);
+  await settle();
+  expect(await read()).toMatchObject({
+    lifecycle: "registration",
+    draftStarted: true,
+    confirmedRegistrationCount: 2,
+  });
+  expect(await order(second.orderId)).toMatchObject({
+    status: "paid",
+    entryStatus: "confirmed",
+  });
+  expect(await order(first.orderId)).toMatchObject({
+    status: "failed",
+    entryStatus: "confirmed",
+  });
 });
 
 test("an event with a start time still charges at signup", async () => {
@@ -388,7 +415,9 @@ test("a capture is retried until Stripe answers, and a payout waits for it", asy
   });
   const payouts = () => t.run((ctx) => ctx.db.query("eventPayouts").take(5));
   await rawSeed(t, "finish the event before the retry", async (ctx) => {
-    await ctx.db.patch(event.tournamentId, { lifecycle: "completed" });
+    await ctx.db.patch("tournaments", event.tournamentId, {
+      lifecycle: "completed",
+    });
   });
   await t.mutation(internal.payments.payouts.startPayoutSweep, event);
   expect(await payouts()).toEqual([]);
@@ -430,7 +459,10 @@ test("a card that can't be charged at the start keeps its seat and reads failed"
   // The roster says so too.
   expect(
     await t.run((ctx) =>
-      ctx.db.get(registrationId as Id<"tournamentRegistrations">),
+      ctx.db.get(
+        "tournamentRegistrations",
+        registrationId as Id<"tournamentRegistrations">,
+      ),
     ),
   ).toMatchObject({ paymentStatus: "failed" });
   expect((await order(second.orderId)).status).toBe("paid");
@@ -691,16 +723,17 @@ test("every open checkout closes when the event changes, and newer ones stay", a
   });
   const { orderId } = await checkout(1);
   await rawSeed(t, "more open checkouts than one batch", async (ctx) => {
-    const first = (await ctx.db.get(orderId))!;
+    const first = (await ctx.db.get("paymentOrders", orderId))!;
     const seed = async (patch: Parameters<typeof patchOrder>[2]) =>
       patchOrder(
         ctx,
         await createEntryOrder(ctx, {
           owner: {
             kind: "tournament",
-            event: (await ctx.db.get(event.tournamentId))!,
+            event: (await ctx.db.get("tournaments", event.tournamentId))!,
           },
           registration: (await ctx.db.get(
+            "tournamentRegistrations",
             first.registrationId as Id<"tournamentRegistrations">,
           ))!,
           purpose: "registration",
@@ -854,7 +887,10 @@ test("a moved event keeps trying to free a card it can no longer charge", async 
   });
   const { registrationId } = await order(orderId);
   const entry = await t.run((ctx) =>
-    ctx.db.get(registrationId as Id<"tournamentRegistrations">),
+    ctx.db.get(
+      "tournamentRegistrations",
+      registrationId as Id<"tournamentRegistrations">,
+    ),
   );
   expect(entry).toMatchObject({ entryStatus: "confirmed" });
   expect(entry?.paymentStatus).toBeUndefined();

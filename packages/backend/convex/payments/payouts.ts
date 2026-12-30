@@ -97,7 +97,7 @@ async function payoutSourceEvent(
   owner: MoneyRowOwner,
 ): Promise<Doc<"tournaments"> | Doc<"conventions"> | null> {
   if (owner.kind === "convention") {
-    const convention = await ctx.db.get(owner.conventionId);
+    const convention = await ctx.db.get("conventions", owner.conventionId);
     if (
       !convention ||
       convention.lifecycle !== "completed" ||
@@ -107,7 +107,7 @@ async function payoutSourceEvent(
     }
     return convention;
   }
-  const tournament = await ctx.db.get(owner.tournamentId);
+  const tournament = await ctx.db.get("tournaments", owner.tournamentId);
   if (
     !tournament ||
     tournament.format === "registration only" ||
@@ -176,7 +176,7 @@ async function excludeTransferRow(
   row: Doc<"payoutTransfers">,
   reason: string,
 ) {
-  const payout = await ctx.db.get(row.payoutId);
+  const payout = await ctx.db.get("eventPayouts", row.payoutId);
   if (!payout) {
     return;
   }
@@ -189,13 +189,13 @@ async function excludeTransferRow(
     remainingDeductionCents:
       payout.remainingDeductionCents + (row.entryFeeCents - row.amountCents),
   };
-  await ctx.db.patch(payout._id, {
+  await ctx.db.patch("eventPayouts", payout._id, {
     totalEntryCents: totals.totalEntryCents,
     remainingDeductionCents: totals.remainingDeductionCents,
     netCents: payoutNetCents(totals),
     updatedAt: now,
   });
-  await ctx.db.patch(row._id, {
+  await ctx.db.patch("payoutTransfers", row._id, {
     status: "excluded",
     amountCents: 0,
     lastError: reason,
@@ -338,7 +338,7 @@ export const startPayoutSweep = internalMutation({
 export const sumAbsorbedFeesBatch = internalMutation({
   args: { payoutId: v.id("eventPayouts") },
   handler: async (ctx, args) => {
-    const payout = await ctx.db.get(args.payoutId);
+    const payout = await ctx.db.get("eventPayouts", args.payoutId);
     if (!payout || payout.status !== "summing") {
       return null;
     }
@@ -356,7 +356,7 @@ export const sumAbsorbedFeesBatch = internalMutation({
     const absorbedFeeCents =
       payout.absorbedFeeCents +
       refunds.reduce((sum, refund) => sum + refund.absorbedFeeCents, 0);
-    await ctx.db.patch(payout._id, {
+    await ctx.db.patch("eventPayouts", payout._id, {
       absorbedFeeCents,
       remainingDeductionCents: absorbedFeeCents,
       enumerationCursor: isDone ? undefined : continueCursor,
@@ -377,7 +377,7 @@ export const sumAbsorbedFeesBatch = internalMutation({
 export const enumeratePayoutBatch = internalMutation({
   args: { payoutId: v.id("eventPayouts") },
   handler: async (ctx, args) => {
-    const payout = await ctx.db.get(args.payoutId);
+    const payout = await ctx.db.get("eventPayouts", args.payoutId);
     if (!payout || payout.status !== "enumerating") {
       return null;
     }
@@ -444,7 +444,7 @@ export const enumeratePayoutBatch = internalMutation({
       });
     }
 
-    await ctx.db.patch(payout._id, {
+    await ctx.db.patch("eventPayouts", payout._id, {
       remainingDeductionCents,
       totalEntryCents,
       netCents: payoutNetCents({
@@ -482,7 +482,7 @@ async function scheduleSendBatch(
   patch: Partial<Pick<Doc<"eventPayouts">, "sendInterruptions">> = {},
 ) {
   const sendEpoch = (payout.sendEpoch ?? 0) + 1;
-  await ctx.db.patch(payout._id, {
+  await ctx.db.patch("eventPayouts", payout._id, {
     ...patch,
     sendEpoch,
     updatedAt: Date.now(),
@@ -506,7 +506,7 @@ async function liveSendingPayout(
   payoutId: Id<"eventPayouts">,
   sendEpoch: number,
 ) {
-  const payout = await ctx.db.get(payoutId);
+  const payout = await ctx.db.get("eventPayouts", payoutId);
   return payout?.status === "sending" && payout.sendEpoch === sendEpoch
     ? payout
     : null;
@@ -532,7 +532,7 @@ async function interruptSendBatch(
     )
     .take(SEND_BATCH);
   for (const row of claimed) {
-    await ctx.db.patch(row._id, {
+    await ctx.db.patch("payoutTransfers", row._id, {
       status: "failed",
       attemptCount: row.attemptCount + 1,
       outcomeUnknown: true,
@@ -542,7 +542,7 @@ async function interruptSendBatch(
   }
   const sendInterruptions = (payout.sendInterruptions ?? 0) + 1;
   if (sendInterruptions >= MAX_SEND_INTERRUPTIONS) {
-    await ctx.db.patch(payout._id, {
+    await ctx.db.patch("eventPayouts", payout._id, {
       status: "blocked",
       error,
       sendInterruptions,
@@ -575,7 +575,10 @@ async function finishSendStage(ctx: MutationCtx, payout: Doc<"eventPayouts">) {
 
   if (retriable.length > 0) {
     for (const row of retriable) {
-      await ctx.db.patch(row._id, { status: "queued", updatedAt: now });
+      await ctx.db.patch("payoutTransfers", row._id, {
+        status: "queued",
+        updatedAt: now,
+      });
     }
     await scheduleSendBatch(ctx, payout, RETRY_DELAY_MS);
     return;
@@ -588,7 +591,7 @@ async function finishSendStage(ctx: MutationCtx, payout: Doc<"eventPayouts">) {
     )
     .first();
   if (unresolved) {
-    await ctx.db.patch(payout._id, {
+    await ctx.db.patch("eventPayouts", payout._id, {
       status: "blocked",
       error: UNRESOLVED_TRANSFER_ERROR,
       updatedAt: now,
@@ -597,7 +600,7 @@ async function finishSendStage(ctx: MutationCtx, payout: Doc<"eventPayouts">) {
   }
 
   if (failed.length > 0) {
-    await ctx.db.patch(payout._id, {
+    await ctx.db.patch("eventPayouts", payout._id, {
       status: "failed",
       error: failed[0]!.lastError ?? "Transfer failed",
       updatedAt: now,
@@ -609,7 +612,7 @@ async function finishSendStage(ctx: MutationCtx, payout: Doc<"eventPayouts">) {
     return;
   }
 
-  await ctx.db.patch(payout._id, {
+  await ctx.db.patch("eventPayouts", payout._id, {
     status: "completed",
     error: undefined,
     updatedAt: now,
@@ -650,7 +653,7 @@ export const claimTransferForDispatch = internalMutation({
     if (!row) {
       return null;
     }
-    const order = await ctx.db.get(row.orderId);
+    const order = await ctx.db.get("paymentOrders", row.orderId);
     const reason = transferIneligibility(order);
     if (reason && !row.outcomeUnknown) {
       await excludeTransferRow(ctx, row, reason);
@@ -668,14 +671,14 @@ export const claimTransferForDispatch = internalMutation({
     if (deduction > 0) {
       const remainingDeductionCents =
         payout.remainingDeductionCents - deduction;
-      await ctx.db.patch(payout._id, {
+      await ctx.db.patch("eventPayouts", payout._id, {
         remainingDeductionCents,
         netCents: payoutNetCents({ ...payout, remainingDeductionCents }),
         updatedAt: now,
       });
     }
     if (amountCents === 0) {
-      await ctx.db.patch(row._id, {
+      await ctx.db.patch("payoutTransfers", row._id, {
         amountCents,
         status: "skipped",
         updatedAt: now,
@@ -697,7 +700,7 @@ export const claimTransferForDispatch = internalMutation({
         payout.remainingDeductionCents > 0)
         ? ("reconcile" as const)
         : ("send" as const);
-    await ctx.db.patch(row._id, {
+    await ctx.db.patch("payoutTransfers", row._id, {
       status: "sending",
       amountCents,
       reconcileOnly: mode === "reconcile",
@@ -728,7 +731,7 @@ export const recordTransferSent = internalMutation({
     stripeTransferId: v.string(),
   },
   handler: async (ctx, args) => {
-    const row = await ctx.db.get(args.transferRowId);
+    const row = await ctx.db.get("payoutTransfers", args.transferRowId);
     if (
       !row ||
       row.status === "sent" ||
@@ -737,7 +740,7 @@ export const recordTransferSent = internalMutation({
     ) {
       return null;
     }
-    await ctx.db.patch(row._id, {
+    await ctx.db.patch("payoutTransfers", row._id, {
       status: "sent",
       stripeTransferId: args.stripeTransferId,
       lastError: undefined,
@@ -759,7 +762,7 @@ export const recordTransferFailure = internalMutation({
     definitive: v.boolean(),
   },
   handler: async (ctx, args) => {
-    const row = await ctx.db.get(args.transferRowId);
+    const row = await ctx.db.get("payoutTransfers", args.transferRowId);
     if (!row || row.status !== "sending") {
       return null;
     }
@@ -767,13 +770,15 @@ export const recordTransferFailure = internalMutation({
     // the request. Return the fee in this transaction so the next claim
     // sees it. A refusal cannot settle an earlier unknown outcome.
     if (args.definitive && !row.outcomeUnknown) {
-      const reason = transferIneligibility(await ctx.db.get(row.orderId));
+      const reason = transferIneligibility(
+        await ctx.db.get("paymentOrders", row.orderId),
+      );
       if (reason) {
         await excludeTransferRow(ctx, row, reason);
         return null;
       }
     }
-    await ctx.db.patch(row._id, {
+    await ctx.db.patch("payoutTransfers", row._id, {
       status: "failed",
       attemptCount: row.attemptCount + 1,
       outcomeUnknown: row.outcomeUnknown === true || !args.definitive,
@@ -790,11 +795,11 @@ export const recordTransferFailure = internalMutation({
 export const recordTransferUnresolved = internalMutation({
   args: { transferRowId: v.id("payoutTransfers"), diagnostic: v.string() },
   handler: async (ctx, args) => {
-    const row = await ctx.db.get(args.transferRowId);
+    const row = await ctx.db.get("payoutTransfers", args.transferRowId);
     if (!row || row.status !== "sending") {
       return null;
     }
-    await ctx.db.patch(row._id, {
+    await ctx.db.patch("payoutTransfers", row._id, {
       status: "needs_attention",
       lastError: args.diagnostic,
       updatedAt: Date.now(),
@@ -828,7 +833,7 @@ export const finishSendBatch = internalMutation({
       return null;
     }
     if (payout.sendInterruptions) {
-      await ctx.db.patch(payout._id, { sendInterruptions: 0 });
+      await ctx.db.patch("eventPayouts", payout._id, { sendInterruptions: 0 });
     }
     await advanceSendStage(ctx, payout);
     return null;
@@ -863,7 +868,7 @@ export const markPayoutBlocked = internalMutation({
     if (!payout) {
       return null;
     }
-    await ctx.db.patch(args.payoutId, {
+    await ctx.db.patch("eventPayouts", args.payoutId, {
       status: "blocked",
       error: args.error,
       sendEpoch: args.sendEpoch + 1,
@@ -911,7 +916,7 @@ export const guardSendBatch = internalMutation({
     if (args.preparingRetry) {
       // A completed preparation page always advances the epoch. If it
       // died, require a fresh scan instead of dispatching a partial queue.
-      await ctx.db.patch(payout._id, {
+      await ctx.db.patch("eventPayouts", payout._id, {
         status: "blocked",
         error:
           "Payout preparation was interrupted. Retry to check all transfers before sending.",
@@ -1140,7 +1145,7 @@ export const beginPayoutRetry = internalMutation({
     if (!anyRow) {
       // Blocked before enumeration (missing account, refunds settling or
       // needing attention): restart the sweep with fresh preconditions.
-      await ctx.db.delete(payout._id);
+      await ctx.db.delete("eventPayouts", payout._id);
       await ctx.scheduler.runAfter(
         0,
         internal.payments.payouts.startPayoutSweep,
@@ -1151,7 +1156,7 @@ export const beginPayoutRetry = internalMutation({
 
     // Retire the previous sender and its guard before preparing any rows.
     const sendEpoch = (payout.sendEpoch ?? 0) + 1;
-    await ctx.db.patch(payout._id, {
+    await ctx.db.patch("eventPayouts", payout._id, {
       status: "sending",
       error: undefined,
       sendEpoch,
@@ -1178,7 +1183,10 @@ async function scheduleRetryPage(
   sendEpoch: number,
   cursor: string | null,
 ) {
-  await ctx.db.patch(payoutId, { sendEpoch, updatedAt: Date.now() });
+  await ctx.db.patch("eventPayouts", payoutId, {
+    sendEpoch,
+    updatedAt: Date.now(),
+  });
   const executionId = await ctx.scheduler.runAfter(
     0,
     internal.payments.payouts.continuePayoutRetry,
@@ -1219,7 +1227,7 @@ async function prepareRetryBatch(
         )
         .take(RETRY_PREPARATION_BATCH);
       for (const row of rows) {
-        await ctx.db.patch(row._id, {
+        await ctx.db.patch("payoutTransfers", row._id, {
           status: "queued",
           attemptCount: 0,
           updatedAt: Date.now(),
@@ -1242,12 +1250,17 @@ async function prepareRetryBatch(
     .paginate({ numItems: RETRY_PREPARATION_BATCH, cursor: args.cursor });
   for (const row of page) {
     if (row.outcomeUnknown) continue;
-    const reason = transferIneligibility(await ctx.db.get(row.orderId));
+    const reason = transferIneligibility(
+      await ctx.db.get("paymentOrders", row.orderId),
+    );
     if (reason) await excludeTransferRow(ctx, row, reason);
   }
   if (isDone) {
     // Exclusions on this page may have changed the final audit amount.
-    await advanceSendStage(ctx, (await ctx.db.get(payout._id))!);
+    await advanceSendStage(
+      ctx,
+      (await ctx.db.get("eventPayouts", payout._id))!,
+    );
   } else {
     await scheduleRetryPage(
       ctx,

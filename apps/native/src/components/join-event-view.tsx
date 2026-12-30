@@ -143,7 +143,7 @@ type ActionProps = DraftProps & {
 
 function ConnectedJoin(props: DraftProps) {
   const { event, signedIn, registration } = props;
-  const { tournament, convention } = event;
+  const { tournament } = event;
   const isPaid = (tournament.entryFeeCents ?? 0) > 0;
   // Rounded up, as on the web: the order's cancel outcome reads as a
   // promise, so its clock never runs behind the server's. The order is the
@@ -163,7 +163,6 @@ function ConnectedJoin(props: DraftProps) {
     registration,
     order,
     badgeGate: event.badgeGate,
-    badgeCompsThisEvent: convention?.myBadgeCompsThisEvent ?? false,
     spotsLeft: Math.max(tournament.playerCapacity - event.registeredCount, 0),
   });
 
@@ -313,9 +312,6 @@ function LiveJoin({
         }
       : {};
   const register = async () => {
-    // The action, not the event's approval setting, says whether this files
-    // an application: an approved entry the viewer's badge now comps takes
-    // its seat on an approval-mode event.
     const application = action.kind === "requestToRegister";
     // A direct registration gets no toast: the seat it takes either
     // replaces this route (onOpenEvent) or flips the event page's access
@@ -759,9 +755,7 @@ function ActionSection({
             promotion. No email is sent.
             {action.payable
               ? ` Pay ${total ?? "the entry fee"} ${onDemand ? "before the day ends" : "within 24 hours of an offer"}.`
-              : action.comped
-                ? " Included with your badge."
-                : ""}
+              : ""}
           </Text>
         </View>
       );
@@ -783,12 +777,7 @@ function ActionSection({
             busy={busy}
             onPress={onRegister}
           />
-          <Text style={styles.muted}>
-            {spots}
-            {action.comped ? " · included with your convention badge" : ""}
-          </Text>
-          {/* The viewer already holds the pending entry this seats. */}
-          {action.canWithdraw ? withdrawButton : null}
+          <Text style={styles.muted}>{spots}</Text>
         </View>
       );
     case "requestToRegister":
@@ -801,11 +790,7 @@ function ActionSection({
           />
           <Text style={styles.muted}>
             {spots}
-            {action.comped
-              ? " · included with your convention badge"
-              : isPaid && total
-                ? ` · ${total} due after approval`
-                : ""}
+            {isPaid && total ? ` · ${total} due after approval` : ""}
           </Text>
         </View>
       );
@@ -905,10 +890,10 @@ function ActionSection({
             {conventionName === null
               ? action.reason === "missing"
                 ? "This event requires a confirmed convention badge."
-                : "Your convention badge does not cover this event’s date."
+                : "Your convention badge does not cover this event’s date. Contact the organizer for help."
               : action.reason === "missing"
                 ? `This event requires a confirmed ${conventionName} badge — register for the convention first.`
-                : `Your ${conventionName} badge does not cover this event’s date — upgrade your badge first.`}
+                : `Your ${conventionName} badge does not cover this event’s date. ${conventionUrl ? "Review the convention or contact the organizer." : "Contact the organizer for help."}`}
           </Text>
           {conventionName !== null && conventionUrl ? (
             <Button

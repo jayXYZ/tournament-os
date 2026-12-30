@@ -174,7 +174,7 @@ test('both enrollments are offered only while a seat can be taken', async () => 
   expect(triggerButton('Add guest').disabled).toBe(true)
 })
 
-test('Continue as guest names one registration for this event', async () => {
+test('Continue as guest names one registration and says how long the name lasts', async () => {
   const onOpenChange = vi.fn()
   await mount(
     <ContinueAsGuestDialog
@@ -187,6 +187,9 @@ test('Continue as guest names one registration for this event', async () => {
   // The organizer sees who they are naming, identified by the email.
   expect(document.body.textContent).toContain(
     'Continue jordan@example.com as a guest',
+  )
+  expect(document.body.textContent).toContain(
+    'Once the player claims the entry, it follows the name on their account.',
   )
   const inputs = dialogInputs()
   expect(inputs).toHaveLength(1)
@@ -258,6 +261,25 @@ test('late preview shows the held loss, first pairing and list review without ta
   expect(mutations.calls).toEqual([])
   expect(onAdmitted).not.toHaveBeenCalled()
   expect(document.querySelector('[role="dialog"]')).toBeNull()
+})
+
+test('late review names a returning account holder by their account, not the typed name', async () => {
+  mutations.preview.mockResolvedValueOnce({
+    ...firstPreview,
+    reusedRegistrationId: 'registered-1',
+    accountName: 'Jane Doe (Nightfall)',
+  })
+  await mount(
+    <LateEntryDialog tournamentId={openTournament._id} onAdmitted={vi.fn()} />,
+  )
+  await act(() => triggerButton('Admit late player').click())
+  await typeInto(dialogInputs()[0], 'Janie')
+  await act(() => dialogForm().requestSubmit())
+  expect(document.body.textContent).toContain('Jane Doe (Nightfall)')
+  expect(document.body.textContent).toContain(
+    'Listed by the name on their account.',
+  )
+  expect(document.body.textContent).not.toContain('Janie')
 })
 
 test('a changed pairing requires review, a new reason and explicit confirmation', async () => {

@@ -51,6 +51,7 @@ export function TournamentBasicsFields({
   allowOnDemand: boolean
   competition?: {
     format: CompetitiveFormat
+    disabled?: boolean
     onChange: (format: CompetitiveFormat) => void
   }
   current?: Doc<'venues'>['address']
@@ -132,11 +133,11 @@ export function TournamentBasicsFields({
         </Field>
       )}
       {competition && (
-        <Field data-disabled={disabled}>
+        <Field data-disabled={disabled || competition.disabled}>
           <FieldLabel htmlFor={idPrefix + '-format'}>Format</FieldLabel>
           <Select
             value={competition.format}
-            disabled={disabled}
+            disabled={disabled || competition.disabled}
             onValueChange={(format) =>
               competition.onChange(format as CompetitiveFormat)
             }
@@ -194,9 +195,9 @@ export function TournamentBasicsFields({
             <FieldDescription>
               No start time. Players register on the day only. Once enough are
               confirmed, registration closes and round one is paired
-              automatically. A player meeting or unfinished check-in holds the
-              start for you. An event that hasn’t filled by the end of the day
-              is cancelled.
+              automatically, or the pods are seated in a draft event. A player
+              meeting or unfinished check-in holds the start for you. An event
+              that hasn’t filled by the end of the day is cancelled.
             </FieldDescription>
           </FieldContent>
         </Field>

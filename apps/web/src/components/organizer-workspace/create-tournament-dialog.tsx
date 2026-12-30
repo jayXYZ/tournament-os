@@ -4,6 +4,7 @@ import { ChevronDown, ListTree, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { phaseDrafts } from '@paper-pairings/shared/draft'
 import {
   createDefaultTournamentCreationPhase,
   toTournamentCreationPhasePayload,
@@ -302,7 +303,11 @@ export function CreateTournamentDialog({
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="font-medium">Rounds and playoffs</span>
                     <span className="text-muted-foreground">
-                      {phases.map(phaseSummary).join(' → ')}
+                      {phases
+                        .map((phase, index) =>
+                          phaseSummary(phase, index, phases, format),
+                        )
+                        .join(' → ')}
                     </span>
                   </span>
                   <ChevronDown
@@ -313,6 +318,7 @@ export function CreateTournamentDialog({
                 <div className="px-3 pb-3">
                   <TournamentPhaseEditor
                     disabled={disabled}
+                    format={format}
                     phases={phases}
                     onChange={setPhases}
                   />
@@ -386,17 +392,23 @@ function phaseSummary(
   phase: TournamentCreationPhaseForm,
   index: number,
   phases: Array<TournamentCreationPhaseForm>,
+  format: CompetitiveFormat,
 ) {
   const match = `Best of ${phase.bestOf}`
+  const drafts = phaseDrafts(
+    { format },
+    { phaseOrder: index + 1, keepDecks: phase.keepDecks },
+  )
+  const draft = drafts ? 'Draft · ' : ''
   if (phase.phaseType === 'single_elimination')
-    return `Single elimination · ${match}`
+    return `${draft}Single elimination · ${match}`
 
   const rounds =
     phase.phaseRoundMode === 'dynamic'
       ? 'Dynamic rounds'
       : `${phase.phaseTotalRounds} ${phase.phaseTotalRounds === '1' ? 'round' : 'rounds'}`
-  const parts = ['Swiss', rounds, match]
-  if (phase.playerMeeting) parts.push('Player meeting')
+  const parts = [`${draft}Swiss`, rounds, match]
+  if (phase.playerMeeting && !drafts) parts.push('Player meeting')
   if (index < phases.length - 1) {
     if (phase.phaseCutoffKind === 'top_X_players')
       parts.push(`Top ${phase.phaseCutoffValue}`)

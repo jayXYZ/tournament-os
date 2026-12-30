@@ -11,7 +11,7 @@ import {
   decklistExceptionText,
   decklistTag,
 } from '@/components/shared/decklist-window'
-import { useClientClock } from '@/hooks/use-client-clock'
+import { useDeckClock } from '@/hooks/use-client-clock'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -152,11 +152,13 @@ function DeckReview({
                 </>
               ) : (
                 <p>
-                  {exception
-                    ? decklistExceptionText(exception)
-                    : data.collecting
-                      ? 'No decklist submitted.'
-                      : 'This event is not collecting decklists.'}
+                  {data.outdated
+                    ? 'No list for this deck. Players have drafted again since lists were collected.'
+                    : exception
+                      ? decklistExceptionText(exception)
+                      : data.collecting
+                        ? 'No decklist submitted.'
+                        : 'This event is not collecting decklists.'}
                 </p>
               )}
             </section>
@@ -189,7 +191,7 @@ function CompanionReview({
   name: string
   info: NonNullable<Review['players'][number]['list']>['companionInfo']
 }) {
-  const now = useClientClock()
+  const now = useDeckClock({ enabled: !!info, updatedAt: info?.updatedAt })
   const delayed = info && isCatalogDelayed(info, now)
   return (
     <div className="space-y-1 rounded-md border bg-muted p-3">

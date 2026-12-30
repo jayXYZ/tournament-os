@@ -6,7 +6,11 @@ import {
 } from "./fixedTables";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { auditMatchPlayerRef, auditPlayerRef, logAuditEvent } from "./auditLog";
+import {
+  auditMatchPlayerRefs,
+  auditPlayerRef,
+  logAuditEvent,
+} from "./auditLog";
 import { userError } from "./errors";
 import {
   deleteResultRevisionsForMatch,
@@ -15,6 +19,7 @@ import {
 import { insertPairedMatch } from "./pairing";
 import { SWISS_FORMAT, requirePhase } from "./phases";
 import { activeRegistrations } from "./registrations";
+import { tablesInUseByOthers } from "./startingTable";
 import {
   isPairingsVisibleToPlayers,
   matchHasEnteredResult,
@@ -88,7 +93,7 @@ async function markPairingsEdited(
   ctx: MutationCtx,
   round: Doc<"tournamentRounds">,
 ) {
-  await ctx.db.patch(round._id, {
+  await ctx.db.patch("tournamentRounds", round._id, {
     pairingRevision: (round.pairingRevision ?? 0) + 1,
   });
 }
@@ -116,10 +121,10 @@ export async function breakPairing(
 
   const players = await matchPlayers(ctx, match._id);
   for (const player of players) {
-    await ctx.db.delete(player._id);
+    await ctx.db.delete("tournamentMatchPlayers", player._id);
   }
   await deleteResultRevisionsForMatch(ctx, match._id);
-  await ctx.db.delete(match._id);
+  await ctx.db.delete("tournamentMatches", match._id);
 
   await markPairingsEdited(ctx, round);
   await logAuditEvent(ctx, {
@@ -131,7 +136,7 @@ export async function breakPairing(
       roundId: round._id,
       roundNumber: round.roundNumber,
       tableNumber: match.tableNumber ?? null,
-      players: players.map((player) => auditMatchPlayerRef(player)),
+      players: await auditMatchPlayerRefs(ctx, match, players),
       wasBye: players.some((player) => player.isBye),
     },
   });
@@ -171,7 +176,8 @@ export async function pairPlayersManually(
   );
 
   const fixed = playerOne.fixedTable ?? playerTwo.fixedTable;
-  const tableNumber = fixed ?? (await nextFreeTableNumber(ctx, round));
+  const tableNumber =
+    fixed ?? (await nextFreeTableNumber(ctx, tournament, round));
   const matchId = await insertPairedMatch(ctx, {
     tournament,
     phase,
@@ -294,7 +300,10 @@ async function requireUnpairedActivePlayer(
   round: Doc<"tournamentRounds">,
   registrationId: Id<"tournamentRegistrations">,
 ): Promise<Doc<"tournamentRegistrations">> {
-  const registration = await ctx.db.get(registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    registrationId,
+  );
   if (
     !registration ||
     registration.tournamentId !== tournament._id ||
@@ -313,13 +322,24 @@ async function requireUnpairedActivePlayer(
 }
 
 // Start after the ordinary Swiss draw, skipping occupied numbers. A high
-// fixed table must not push unrelated manual pairings out of the hall.
+// fixed table must not push unrelated manual pairings out of the hall. The
+// number after the draw is often another convention event's first table.
 async function nextFreeTableNumber(
   ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,
 ): Promise<number> {
   const matches = await roundMatches(ctx, round._id);
   const used = new Set(matches.map((match) => match.tableNumber));
+  const others = round.automaticTables
+    ? await tablesInUseByOthers(ctx, tournament)
+    : [];
+  if (!others)
+    throw userError(
+      "Too many events are running to find a free table. Mark finished convention events complete, then pair these players again.",
+    );
+  for (const { from, to } of others)
+    for (let table = from; table <= to; table++) used.add(table);
   const start = round.startingTable ?? 1;
   let next = round.nextManualTable ?? start;
   while (used.has(next)) next++;

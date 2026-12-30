@@ -211,7 +211,6 @@ test("open registration survives the start time, respecting publication, ticket 
           confirmedCount: name === "Sold out" ? 1 : 0,
           saleStartDate: name === "Future" ? 201 : 100,
           saleEndDate: name === "Expired" ? 199 : undefined,
-          includedTournamentIds: [],
           updatedAt: 1,
         });
         await syncTicketWindow(ctx, conventionId, ticketTypeId);
@@ -416,12 +415,13 @@ test("a full page of open conventions fits the transaction budget even with larg
             priceCents: 0,
             description: "x".repeat(12 * 1024),
             confirmedCount: 0,
-            includedTournamentIds: [],
             updatedAt: 1,
           });
           availableTicketWindows.push({ ticketTypeId });
         }
-        await ctx.db.patch(conventionId, { availableTicketWindows });
+        await ctx.db.patch("conventions", conventionId, {
+          availableTicketWindows,
+        });
       },
     );
   }
@@ -849,7 +849,7 @@ test("venue selection checks organization, zone and address before saving", asyn
     }),
   ).rejects.toThrow(/selected venue/);
   await rawSeed(t, "Closed tournament with an immutable venue", (ctx) =>
-    ctx.db.patch(tournamentId, { lifecycle: "completed" }),
+    ctx.db.patch("tournaments", tournamentId, { lifecycle: "completed" }),
   );
   await expect(
     organizer.mutation(x.updateTournamentSetup, { tournamentId, venue: null }),

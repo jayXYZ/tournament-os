@@ -192,6 +192,8 @@ test("player history and standings follow publication, rewind and correction", a
     }
   }
   // Opt in only for a local replay. Normal test runs leave no files.
+  // A flag for the Node test process, not a deployment variable.
+  // eslint-disable-next-line @convex-dev/no-process-env
   if (process.env.PLAYER_PARITY === "1")
     writeFileSync(
       "../../apps/native/e2e/adjudication/frames.json",

@@ -16,6 +16,7 @@ import {
 } from "../model/paidEvents";
 import { ownerOrdersQuery } from "../model/paidEventOwner";
 import { patchOrder } from "../model/payments";
+import { admissionOpen } from "../model/registrations";
 import { getStripeGateway } from "../stripe/client";
 import { requireStripeSecretKey } from "../stripe/config";
 import { queueRefund } from "./refunds";
@@ -65,7 +66,7 @@ export const settleHold = internalMutation({
   args: { orderId: v.id("paymentOrders"), attempt: v.number() },
   returns: v.null(),
   handler: async (ctx, { orderId, attempt }) => {
-    const order = await ctx.db.get(orderId);
+    const order = await ctx.db.get("paymentOrders", orderId);
     if (order?.hold !== "held" || !order.stripePaymentIntentId) return null;
     const goal = await holdGoal(ctx, order);
     if (!goal) return null;
@@ -138,7 +139,7 @@ export const recordOutcome = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, { orderId, outcome, stripeChargeId }) => {
-    const order = await ctx.db.get(orderId);
+    const order = await ctx.db.get("paymentOrders", orderId);
     if (order?.hold !== "held") return null;
     if (outcome === "captured") await recordCapture(ctx, order, stripeChargeId);
     else await recordRelease(ctx, order);
@@ -179,7 +180,7 @@ async function recordCapture(
     entry.registration.seatOrderId === order._id;
   if (seated && !cancelled) return;
   await queueRefund(ctx, {
-    order: (await ctx.db.get(order._id))!,
+    order: (await ctx.db.get("paymentOrders", order._id))!,
     registration: entry.registration,
     kind: "full",
     reason: cancelled ? "tournament_cancelled" : "seat_unavailable",
@@ -202,9 +203,8 @@ export async function recordRelease(
   }
   const entry = await registrationForOrder(ctx, order);
   const ref = await paidEventForOrder(ctx, order);
-  const lifecycle = ref?.event.lifecycle;
-  const open = lifecycle === "registration";
-  const cancelled = lifecycle === "cancelled";
+  const open = !!ref && admissionOpen(ref.event);
+  const cancelled = ref?.event.lifecycle === "cancelled";
   await patchOrder(ctx, order, {
     status: open ? "expired" : cancelled ? "canceled" : "failed",
     hold: "settled",

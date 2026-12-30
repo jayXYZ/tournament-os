@@ -3,7 +3,7 @@ import type { Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { type correction, type facts, type issue } from "../conductValues";
-import { logAuditEvent } from "./auditLog";
+import { auditUserLabel, logAuditEvent } from "./auditLog";
 import { resolvePenalty, type penalty, decisionFor } from "./conductOutcomes";
 import { cutoff } from "./conductRetention";
 import { userError } from "./errors";
@@ -28,7 +28,10 @@ async function requireSubject(
 ): Promise<Access> {
   const access = await requireOrganizerAccess(ctx, args.tournamentId);
   requireCompetition(access.tournament);
-  const entrant = await ctx.db.get(args.registrationId);
+  const entrant = await ctx.db.get(
+    "tournamentRegistrations",
+    args.registrationId,
+  );
   if (
     !entrant ||
     entrant.tournamentId !== args.tournamentId ||
@@ -64,8 +67,9 @@ async function table(
   matchId: Id<"tournamentMatches">,
 ) {
   const phase = await requireCurrentPhase(ctx, tournament._id);
-  const match = await ctx.db.get(matchId);
-  const round = match && (await ctx.db.get(match.tournamentRoundId));
+  const match = await ctx.db.get("tournamentMatches", matchId);
+  const round =
+    match && (await ctx.db.get("tournamentRounds", match.tournamentRoundId));
   const seat = await ctx.db
     .query("tournamentMatchPlayers")
     .withIndex("by_tournamentMatchId_and_playerId", (q) =>
@@ -105,7 +109,7 @@ async function append(
     tournamentId,
     registrationId: entrant._id,
     actorUserId: user._id,
-    actorName: user.name,
+    actorName: auditUserLabel(user),
     change,
     previousId: previous?._id,
     originalId: previous?.originalId ?? previous?._id,
@@ -161,7 +165,7 @@ export async function correct(
   args: Infer<typeof correction>,
 ) {
   const access = await requireSubject(ctx, args, "eventHistory");
-  const previous = await ctx.db.get(args.previousId);
+  const previous = await ctx.db.get("conductEntries", args.previousId);
   if (
     !previous ||
     previous.registrationId !== args.registrationId ||
@@ -225,10 +229,13 @@ export async function directory(
   const page = [];
   for (const row of result.page) {
     if (row.tournamentId === tournament._id) continue;
-    const source = await ctx.db.get(row.tournamentId);
+    const source = await ctx.db.get("tournaments", row.tournamentId);
     if (!source || source.organizationId !== tournament.organizationId)
       continue;
-    const registration = await ctx.db.get(row.registrationId);
+    const registration = await ctx.db.get(
+      "tournamentRegistrations",
+      row.registrationId,
+    );
     if (
       registration?.participantId !== entrant.participantId ||
       registration.tournamentId !== source._id
@@ -275,7 +282,9 @@ export async function history(
     .paginate(args.paginationOpts);
   const page = await Promise.all(
     result.page.map(async (row) => {
-      const original = row.originalId ? await ctx.db.get(row.originalId) : row;
+      const original = row.originalId
+        ? await ctx.db.get("conductEntries", row.originalId)
+        : row;
       if (
         original?.change.kind !== "issued" ||
         original.registrationId !== access.entrant._id ||
@@ -285,8 +294,10 @@ export async function history(
         throw new Error("Invalid ruling");
       const next = await successor(ctx, row._id);
       const { context, outcome } = original.change;
-      const round = context && (await ctx.db.get(context.roundId));
-      const match = context && (await ctx.db.get(context.matchId));
+      const round =
+        context && (await ctx.db.get("tournamentRounds", context.roundId));
+      const match =
+        context && (await ctx.db.get("tournamentMatches", context.matchId));
       return {
         id: row._id,
         at: row._creationTime,

@@ -81,7 +81,9 @@ test("result revisions record adjudication history with a current pointer", asyn
     ],
   });
   expect(byeRevisions[0].actorUserId).toBeUndefined();
-  const byeMatch = await t.run(async (ctx) => ctx.db.get(byeRow!.match._id));
+  const byeMatch = await t.run(async (ctx) =>
+    ctx.db.get("tournamentMatches", byeRow!.match._id),
+  );
   expect(byeMatch?.currentResultRevisionId).toBe(byeRevisions[0]._id);
 
   // An organizer entry followed by a correction appends — never rewrites —
@@ -138,7 +140,9 @@ test("result revisions record adjudication history with a current pointer", asyn
     ],
   });
   expect(correction.actorUserId).toBeDefined();
-  const firstMatch = await t.run(async (ctx) => ctx.db.get(first.match._id));
+  const firstMatch = await t.run(async (ctx) =>
+    ctx.db.get("tournamentMatches", first.match._id),
+  );
   expect(firstMatch?.currentResultRevisionId).toBe(correction._id);
 
   // Drawn games are bounded by the flat cap.
@@ -170,7 +174,10 @@ test("result revisions record adjudication history with a current pointer", asyn
     const all = await ctx.db.query("matchResultRevisions").collect();
     const missing: Doc<"matchResultRevisions">[] = [];
     for (const revision of all) {
-      if ((await ctx.db.get(revision.tournamentMatchId)) === null) {
+      if (
+        (await ctx.db.get("tournamentMatches", revision.tournamentMatchId)) ===
+        null
+      ) {
         missing.push(revision);
       }
     }
@@ -332,7 +339,7 @@ test("the match log and player view read the stored outcome, not game counts", a
       })),
     });
     for (const player of players) {
-      await ctx.db.patch(player._id, {
+      await ctx.db.patch("tournamentMatchPlayers", player._id, {
         matchPointsEarned: 0,
         gameWins: 0,
         gameLosses: 0,
@@ -340,7 +347,7 @@ test("the match log and player view read the stored outcome, not game counts", a
         updatedAt: now,
       });
     }
-    await ctx.db.patch(table.match._id, {
+    await ctx.db.patch("tournamentMatches", table.match._id, {
       matchStatus: "completed",
       currentResultRevisionId: revisionId,
       currentResultKind: "no_show",
@@ -348,7 +355,9 @@ test("the match log and player view read the stored outcome, not game counts", a
     });
     // The player-facing surfaces below only list rounds whose pairings are
     // visible; the dummy-player harness does not need them published.
-    await ctx.db.patch(round!._id, { pairingsPublishedAt: now });
+    await ctx.db.patch("tournamentRounds", round!._id, {
+      pairingsPublishedAt: now,
+    });
     return players[0].playerId;
   });
 
@@ -364,8 +373,11 @@ test("the match log and player view read the stored outcome, not game counts", a
   expect(historyRow?.result).toBe("loss");
 
   const view = await t.run(async (ctx) => {
-    const tournament = await ctx.db.get(tournamentId);
-    const registration = await ctx.db.get(registrationId);
+    const tournament = await ctx.db.get("tournaments", tournamentId);
+    const registration = await ctx.db.get(
+      "tournamentRegistrations",
+      registrationId,
+    );
     return await currentMatchForPlayer(ctx, tournament!, registration!);
   });
   if (view.kind !== "match") {

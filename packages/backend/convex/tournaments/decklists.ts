@@ -118,7 +118,7 @@ export const getMyDecklist = query({
     if (!user) {
       return null;
     }
-    const tournament = await ctx.db.get(args.tournamentId);
+    const tournament = await ctx.db.get("tournaments", args.tournamentId);
     if (!tournament || tournament.format === "registration only") {
       return null;
     }

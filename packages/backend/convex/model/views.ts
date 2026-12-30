@@ -84,6 +84,8 @@ export const managedTournament = storedDoc("tournaments").pick(
   "seed",
   "roundTimer",
   "roundDurationMs",
+  "buildDurationMs",
+  "draftStarted",
   "reminderMinutes",
   "updatedAt",
 );
@@ -123,6 +125,7 @@ const tournamentDetails = managedTournament.pick(
   "entryFeeCents",
   "refundDeadline",
   "detailsMarkdown",
+  "draftStarted",
 );
 export const publicTournament = tournamentDetails.extend({
   queueBusy: v.optional(v.boolean()),
@@ -161,6 +164,7 @@ export const managedConvention = storedDoc("conventions").pick(
   "playerCapacity",
   "isTestEvent",
   "badgeRequiredForChildEvents",
+  "registrationRequiresApproval",
   "availableTicketWindows",
   "refundDeadline",
   "detailsMarkdown",
@@ -180,6 +184,7 @@ export const publicConvention = managedConvention.pick(
   "playerCapacity",
   "isTestEvent",
   "badgeRequiredForChildEvents",
+  "registrationRequiresApproval",
   "refundDeadline",
   "detailsMarkdown",
 );
@@ -251,6 +256,8 @@ export const managedPhase = storedDoc("tournamentPhases").pick(
   "powerPairFinalRound",
   "playerMeeting",
   "playerMeetingStatus",
+  "keepDecks",
+  "draftStatus",
   "updatedAt",
 );
 export const managedRound = storedDoc("tournamentRounds").pick(

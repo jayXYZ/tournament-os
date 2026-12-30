@@ -213,7 +213,7 @@ test("free badge registration confirms directly, blocks duplicates, and round-tr
     createdAt: expect.any(Number),
   });
   expect(
-    (await t.run(async (ctx) => ctx.db.get(conventionId)))
+    (await t.run(async (ctx) => ctx.db.get("conventions", conventionId)))
       ?.confirmedRegistrationCount,
   ).toBe(1);
 
@@ -235,7 +235,7 @@ test("free badge registration confirms directly, blocks duplicates, and round-tr
     )?.entryStatus,
   ).toBe("cancelled");
   expect(
-    (await t.run(async (ctx) => ctx.db.get(conventionId)))
+    (await t.run(async (ctx) => ctx.db.get("conventions", conventionId)))
       ?.confirmedRegistrationCount,
   ).toBe(0);
 
@@ -457,7 +457,7 @@ test("the organizer can remove a badge holder", async () => {
     )?.entryStatus,
   ).toBe("cancelled");
   expect(
-    (await t.run(async (ctx) => ctx.db.get(conventionId)))
+    (await t.run(async (ctx) => ctx.db.get("conventions", conventionId)))
       ?.confirmedRegistrationCount,
   ).toBe(0);
 

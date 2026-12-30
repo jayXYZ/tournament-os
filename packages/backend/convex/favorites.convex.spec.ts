@@ -216,7 +216,9 @@ test("owner and staff never read or write each other's stars, including after a 
     write.registrationId,
   ]);
   await rawSeed(t, "Revoke without closing the staff tab", (ctx) =>
-    ctx.db.patch(membershipId, { status: "inactive" }),
+    ctx.db.patch("organizationMemberships", membershipId, {
+      status: "inactive",
+    }),
   );
   await expect(staff.query(roster.roundFavorites, { roundId })).rejects.toThrow(
     "Unauthorized",
@@ -230,7 +232,10 @@ test("owner and staff never read or write each other's stars, including after a 
   await rawSeed(
     t,
     "Archive while the owner still has an active membership",
-    (ctx) => ctx.db.patch(tournament.organizationId, { status: "archived" }),
+    (ctx) =>
+      ctx.db.patch("organizations", tournament.organizationId, {
+        status: "archived",
+      }),
   );
   await expect(owner.query(roster.roundFavorites, { roundId })).rejects.toThrow(
     "Organization not found",
@@ -300,6 +305,7 @@ test("favorites search pages through empty windows, beyond ordinary search and r
     "A crowded name index with payment and review states independent of checkout, past one page of personal favorites",
     async (ctx) => {
       const { userId, organizationId } = (await ctx.db.get(
+        "organizationMemberships",
         write.expectedMembershipId,
       ))!;
       for (let i = 0; i < 110; i++) {
@@ -325,7 +331,9 @@ test("favorites search pages through empty windows, beyond ordinary search and r
           participantId,
         });
       }
-      await ctx.db.patch(write.registrationId, { paymentStatus: "paid" });
+      await ctx.db.patch("tournamentRegistrations", write.registrationId, {
+        paymentStatus: "paid",
+      });
     },
   );
   const first = await owner.query(roster.listRegistrationPage, list);
@@ -364,8 +372,10 @@ test("favorites search pages through empty windows, beyond ordinary search and r
     t,
     "Only the last indexed favorite matches both chips",
     async (ctx) => {
-      await ctx.db.patch(write.registrationId, { paymentStatus: undefined });
-      await ctx.db.patch(last.registration._id, {
+      await ctx.db.patch("tournamentRegistrations", write.registrationId, {
+        paymentStatus: undefined,
+      });
+      await ctx.db.patch("tournamentRegistrations", last.registration._id, {
         entryStatus: "confirmed",
         participationStatus: "active",
         awaitingReview: undefined,
@@ -438,6 +448,7 @@ test("the confirmed field lookup switches to bounded batches beyond 255 favorite
     "Exercise the large-field read without generating a full round or simulating hundreds of accounts",
     async (ctx) => {
       const { userId, organizationId } = (await ctx.db.get(
+        "organizationMemberships",
         selected.favoriteMembershipId,
       ))!;
       const ids = [];
@@ -601,7 +612,7 @@ test("closed roster Claim never transfers a guest star, CSV answers or sharing",
     await owner.query(registrationFields.shared, { registrationId }),
   ).toBeNull();
   expect(await owner.mutation(roster.exportRoster, event)).toBe(
-    'Row,Display name\r\n1,"Alias"\r\n',
+    'Row,Display name\r\n1,"Player 9"\r\n',
   );
 });
 

@@ -1,5 +1,5 @@
 import { formatGameScoreline } from "./format";
-import type { MyActiveMatch, MyCurrentMatch } from "./types";
+import type { MyActiveMatch, MyCurrentMatch, MyDraft } from "./types";
 
 // Presenter for the Player View (see CONTEXT.md): every app renders these
 // descriptions verbatim, so state branching and copy exist once and cannot
@@ -18,8 +18,25 @@ export type BadgeTone = "default" | "secondary" | "outline" | "destructive";
 
 export type PlayerBadge = { label: string; tone: BadgeTone };
 
+// The viewer's draft table. Clients lay the seats out with the shared
+// tableSeatPositions, with the viewer's own seat at the bottom.
+export type DraftTable = {
+  mySeat: number;
+  seats: { seatNumber: number; label: string; left: boolean }[];
+};
+
 export type CurrentMatchDescription =
   | { kind: "loading" }
+  // A draft seat, or the same seat while decks are built after it. The
+  // subtitle names the neighbours, so it also reads the table out loud.
+  | {
+      kind: "draft";
+      label: string;
+      title: string;
+      subtitle: string | null;
+      body: string;
+      table: DraftTable;
+    }
   // A stateless wait or empty state: icon + title + body, no card chrome.
   | {
       kind: "status";
@@ -85,12 +102,24 @@ export function describeCurrentMatch(
     };
   }
   if (currentMatch.kind === "not_started") {
+    if (currentMatch.myRegistrationStatus === "dropped") {
+      return {
+        kind: "status",
+        icon: "swords",
+        title: "Dropped",
+        body: "You have dropped from this tournament. Ask the organizer if you want to return.",
+      };
+    }
     return {
       kind: "status",
       icon: "hourglass",
       title: "Waiting for round one",
       body: "Pairings will appear here as soon as the organizer starts the tournament.",
     };
+  }
+
+  if (currentMatch.kind === "draft") {
+    return describeDraft(currentMatch.draft);
   }
 
   if (currentMatch.kind === "player_meeting") {
@@ -265,6 +294,13 @@ export function describeHeaderBadge(
   if (currentMatch.kind === "not_started") {
     return { label: "Not started", tone: "outline" };
   }
+  if (currentMatch.kind === "draft") {
+    return {
+      label:
+        currentMatch.draft.stage === "building" ? "Deck building" : "Drafting",
+      tone: "default",
+    };
+  }
   if (
     currentMatch.kind === "match" ||
     currentMatch.kind === "between_rounds" ||
@@ -276,6 +312,39 @@ export function describeHeaderBadge(
     };
   }
   return null;
+}
+
+function describeDraft(draft: MyDraft["draft"]): CurrentMatchDescription {
+  const building = draft.stage === "building";
+  const seats = draft.seats.map(({ seatNumber, name, left }) => ({
+    seatNumber,
+    label: name ?? "Unnamed player",
+    left,
+  }));
+  return {
+    kind: "draft",
+    label: building ? "Deck building" : "Draft",
+    title: `Pod ${draft.podNumber} · Seat ${draft.seatNumber}`,
+    subtitle: describeNeighbours(seats, draft.seatNumber),
+    body: building
+      ? "Build your deck before time runs out. Your first pairing will appear here."
+      : "Pass the first pack to your left. The direction reverses with each new pack.",
+    table: { mySeat: draft.seatNumber, seats },
+  };
+}
+
+// Seats run clockwise, so the next seat still taken is on the viewer's left.
+function describeNeighbours(seats: DraftTable["seats"], mySeat: number) {
+  const mine = seats.findIndex((seat) => seat.seatNumber === mySeat);
+  const others = [...seats.slice(mine + 1), ...seats.slice(0, mine)].filter(
+    (seat) => !seat.left,
+  );
+  const left = others.at(0);
+  const right = others.at(-1);
+  if (!left || !right) return null;
+  return left === right
+    ? `${left.label} is across from you`
+    : `${left.label} is on your left, ${right.label} on your right`;
 }
 
 function describeActiveMatch(

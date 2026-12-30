@@ -60,7 +60,8 @@ the number of fresh opponents before considering score proximity. It tries
 opponents in bracket order and repairs pairings from the lower tables first.
 It then brings opponents closer in that order where a two-table swap
 preserves the minimum and keeps both pairings free of repeats.
-Pod-play phases (draft pods, not Swiss) are exempt.
+In a drafted phase only opponents met since that phase's Draft count: a new pod
+may repeat a pairing from an earlier one.
 (Our rule — the MTR is silent on rematches.)
 
 **Reported Result**:
@@ -88,7 +89,7 @@ in best-of-3); a double loss records zero wins for both players.
 
 **Phase**:
 One stage of a tournament with its own pairing structure (Swiss or single
-elimination today; pod play later). A tournament is a short ordered list of
+elimination). In a draft event a phase can start with a **Draft**. A tournament is a short ordered list of
 phases; a single-elimination phase is always the last, because it ends with
 one player.
 
@@ -134,7 +135,8 @@ registration. A contested match uses that table after Swiss opponents or bracket
 are decided. Both opponents may request the same table. Different tables
 for one match or the same table for separate matches block the draw or
 edit until staff resolve the requests. A Bye, Walkover or missed round
-uses no table. Player Meeting seats are separate.
+uses no table. Player Meeting seats ignore these requests, and Draft seats
+are numbered within their pod.
 
 Requests survive pairing edits, cuts and Rewind. A change can move held
 matches and invalidate printed sheets. Organization members may erase a
@@ -143,8 +145,38 @@ the request. Visiting event staff, players and spectators see only released
 assignments. Printed sheets show the ordinary match assignment.
 
 **Table numbering and moves**:
-Each Swiss or bracket draw starts numbering at the event's starting table
-(default 1). Numbers are whole numbers from 1 to 9999. Reserve fixed tables
+Each Swiss or bracket draw starts numbering at the event's starting table.
+Unless staff set one, that is 1 for a standalone event. A convention event
+starts at the lowest run of numbers that fits its field around the tables
+other running events at the convention are using. It takes that number
+when its opening Player Meeting is seated, or when play starts if it has
+none, and keeps it as other events start and finish. Rewinding round one
+releases it.
+
+A running event uses enough consecutive tables for its active field,
+counting a table for the bye, plus any other table in its current round.
+It uses none once its final round is complete. An open Player Meeting uses
+its seats' tables, plus the tables for round one if staff entered a
+number. Events with an open meeting count as running. If no run fits, or
+more than 200 events are running, staff must enter a number before the
+event can seat its meeting or start.
+
+A Player Meeting seats two players per table from the event's starting
+table, and seats already given out never move. Meetings ignore fixed
+requests. Round one starts at the same number unless staff change it or
+the field, counting a table for the bye, no longer fits there around other
+events. It then takes the next run that fits. A meeting before a later
+phase uses the event's current number. If another event is using any of
+those tables, counting its table for a bye, staff must enter a number first.
+
+New manual pairings in a round numbered automatically also skip tables other
+events are using, even if staff have since set a number for later rounds.
+They are refused while more than 200 events are running. Later draws do not
+skip tables. A field that grows by more than
+the bye's table, through late entries or reinstatements, can reach the next
+event's tables. Fixed requests do not avoid other events' tables.
+
+Numbers are whole numbers from 1 to 9999. Reserve fixed tables
 at their absolute numbers first, then count up past occupied numbers.
 If there is too little space, refuse the draw. Each round keeps its starting
 number for held edits. New manual Swiss pairings start at that number plus
@@ -180,7 +212,8 @@ tournament is final.
 **Advancing play**:
 Staff can hold the progress button or activate it once to review the action
 and target, then confirm or cancel. A change of event, phase, round or action
-cancels a hold or closes an open review. Changing the starting table or
+cancels a hold or closes an open review. A change to the starting table,
+including to an automatic number as other convention events change, or to
 automatic publication also invalidates a draw review. Moving a held table
 invalidates the release review. If another organizer advances play
 before the command arrives, review the new step and confirm again. Rewinding a
@@ -192,7 +225,8 @@ A shared informational clock for a round. Staff can generate pairings,
 publish them so players can find their tables, then start the round by
 starting the clock. Resuming or restarting it does not start a new round.
 Rounds can run without a timer. Expiry never changes a result or blocks
-reporting.
+reporting. During Deck Building the same clock counts down to its end, with
+the same controls, and belongs to no round.
 
 **Outstanding Result Reminder**:
 An optional prompt to report a still-unresolved match. Staff set a whole
@@ -232,9 +266,58 @@ default.
 **Player Meeting**:
 An optional seated gathering an organizer holds before pairing a phase's
 first round: the phase's player pool is seated in alphabetical display-name
-order, and players see their seat only while the meeting is live. Pairing the
+order from the event's starting table (see "Table numbering and moves"), and
+players see their seat only while the meeting is live. Pairing the
 first round completes the meeting; rewinding that round supersedes the seat
 snapshot (the cut boundary is re-drawn rather than read from the seats).
+A phase that starts with a Draft has no Player Meeting.
+
+**Draft**:
+How a phase of a draft event starts. The organizer seats the field in **pods**,
+starts Deck Building when every pod has finished, then pairs the first round.
+The first phase always drafts. A later phase, playoff included, drafts again
+unless it is set to keep decks. Sources and gaps are in
+[the draft research](docs/research/mtr-draft-seating.md).
+
+- **Pods and seats.** Pods aim for eight players and range from six to ten where
+  the field allows, with at most one odd pod. Seats are random from the
+  tournament's seed and run clockwise. A later draft first groups pods by
+  standing. (Pod sizes and grouping are our rules.)
+- **Swiss.** Automatic pairings stay inside the pod (MTR 7.6). Round one pairs
+  across the table: seat 1 plays 5 in a pod of eight. Round two brings the 1/5
+  winner to the 3/7 winner. Later rounds pair normally on the points earned
+  since this draft. The largest pod sets a dynamic phase's round count. A later
+  Swiss phase that keeps decks stays in the same pods, unless a cut comes
+  between them: then the field pairs together. Staff can still pair across
+  pods by hand.
+- **Playoff.** One pod that fills a bracket exactly plays it by seat (MTR 10.4).
+  Any other field uses the seeded Bracket.
+- **Field.** The seats fix who is in the phase. The first draft closes
+  registration, Personal Invitations, the Automatic Waitlist and unpaid
+  checkouts, and rules out Late Entry. An On-demand Event seats it by itself
+  once full. Applications and manual waitlist entries
+  stay on file, but nobody can be let in while the draft stands.
+  Leaving is a Drop from then on, even before round one: the entry and its
+  empty seat are kept, nothing is refunded automatically, and staff can
+  reinstate the player. Nobody without a seat can be reinstated into the phase,
+  or into a later one that keeps its decks. If rewinding leaves an active
+  player without a seat, no round is paired until they are dropped. A
+  Disqualification waits until round one is paired: drop the player first.
+- **Decklists.** Lists are collected once, before play. After a later draft the
+  match screen no longer links to an opponent's list and a table's deck check
+  no longer shows either, because the decks have changed. A shared decklist
+  directory still shows the lists as submitted.
+- **Undo.** Before the first round is paired, undoing a draft removes its seats,
+  and those of any later draft that rewinding left behind. Undoing the first
+  one reopens registration, but what it closed stays closed.
+  Rewinding the first round keeps the seats.
+
+_Avoid_: draft for an unpublished event or an unsent decklist
+
+**Deck Building**:
+The timed period between a Draft and its first round, 25 minutes by default
+(MTR Appendix B). Staff can change the length. Like the Round Timer it is
+informational: pairing the first round ends it, early or late.
 
 ### Participation
 
@@ -243,6 +326,25 @@ The durable competitor identity a registration belongs to, persisting across
 tournaments. A Participant is linked to at most one user account; one without
 an account is a Guest.
 _Avoid_: player identity, competitor record
+
+**Player Name**:
+The username, first name and last name an account holder chooses at account
+setup, with the choice of which one lists them. Setup covers the web and
+native apps after a first sign-in until it is finished, and settings can
+change any of it later. The listed name is the account's name everywhere
+other players look: pairings, standings, rosters and the public profile.
+Private organizer views and CSV downloads show the current real name
+first, followed by a distinct listed name, as in “Jane Doe (Nightfall)”.
+Journals keep the organizer label at the time of each action. Public
+results, player views, round printouts and visiting
+staff use only the listed name. Usernames are unique whatever their
+capitalization, and a changed one is free for anyone. The apps file a new
+account and run its first Claim when setup is saved, so the provider's name
+is never listed ahead of the player's choice. A change reaches the account's
+entries and current standings at once. Pairings already made keep the
+earlier name. An entry staff named follows this name once the player
+claims it.
+_Avoid_: display name (for the choice), handle, nickname
 
 **Organizer favorite**:
 A private star an organizer gives a Participant within one organization.
@@ -282,13 +384,21 @@ address; the account is consulted only to keep one registration per person
 per event. Enrollment never creates a login account. The fee exemption
 belongs to the entry: reinstating or re-approving it never bills it, even
 after a Claim, until the player re-enters on their own. The name an
-organizer types labels that event's entry only; it never renames a reused
-Guest in other events.
+organizer types labels that event's entry only, and only until a Claim; it
+never renames a reused Guest in other events.
+
+A convention has only the "Add guest" form: a name and one Ticket Type give
+a new Guest a confirmed Badge. The ticket must be on sale, with room in both
+the ticket's and the convention's capacity. Visibility does not apply to
+this organizer verb. A paid ticket creates no order. The badge records the
+ticket price as the organizer's fee to settle outside the app, and never
+whether it was paid. The Guest is not entered in any Child Event. See
+[Guest badges](docs/convention-guests.md).
 
 **CSV import** batches Enrollment for one tournament or open
 Registration-only Event. Before play, a row with both a name and an email enrolls by
 email and immediately names the entry for this event through Continue as
-guest if it needs a name. A batch never checks
+guest if it needs a name. That name too lasts until the Claim. A batch never checks
 anyone in. During play, every imported row follows Late Entry, including
 its reviewed losses and reason. Import skips possible name collisions for
 individual review. A matching name alone never links identities. Optional
@@ -304,8 +414,9 @@ seats themself)
 **Awaiting Player Details**:
 The state of an admitted entry that has no usable name yet — one enrolled
 by email that nobody has named. (An account always has a name: a first
-sign-in without one is refused, and a later sign-in without one keeps the
-stored name, so no account-held entry is ever in this state.) Ordinary pre-start email
+sign-in without one is refused until the player finishes account setup, and
+a later sign-in without one keeps the stored name, so no account-held entry
+is ever in this state.) Ordinary pre-start email
 Enrollment starts here, identically whether or not the address has an
 account, so enrolling is not a way to learn that it does — with one
 exception the organizer can already see: an account holding an entry in
@@ -315,7 +426,9 @@ resolves when the player next uses the app signed in with that email (the
 Claim stamps the account's name onto the entry) or when an organizer names
 the entry for this event with "Continue as guest" —
 the same registration, seat, history, and fee treatment, the contact email
-kept for a later Claim, and no other event's entry renamed. It never
+kept for a later Claim, and no other event's entry renamed. That name
+stands in until the Claim, then the entry follows the account's Player
+Name. An entry nobody claims keeps it. It never
 resolves merely because an account exists or another event has a name for
 the person. Organizer views identify such an entry by its email; no
 player-facing surface ever shows the email as a name. Play preparation —
@@ -328,14 +441,17 @@ _Avoid_: unverified, pending player (it is confirmed and seated), invited
 **Claim**:
 The automatic merge, when an account holder next uses the app (every
 authenticated sign-in or mutation — and opening the app signed in is one,
-since every app runs the sign-in as soon as the viewer is verified, and
+since every app runs the sign-in as soon as the viewer is verified and has
+finished account setup (see Player Name), and
 runs it again when a Guest appears under the viewer's email while the app
 stays open), of every Guest whose contact email matches the account's
 verified email into that account holder's Participant. Each moved entry takes the account's
-name, which is how an email-enrolled entry leaves Awaiting Player Details,
-except a live entry an organizer named for its event, which keeps that
-name. A Guest whose merge would collide — both identities registered in the
-same tournament — stays unclaimed, both entries explicit and intact. A
+name, whatever its status, which is how an email-enrolled entry leaves
+Awaiting Player Details. A name staff typed for it, through Continue as
+guest, a CSV import or a Late Entry, was only a stand-in and gives way,
+publicly and in private organizer views. Pairings already published and
+audit entries keep the name they recorded. A Guest whose merge would collide — both identities registered in
+the same tournament — stays unclaimed, both entries explicit and intact. A
 Guest whose history is too long to merge in one transaction is merged by a
 scheduled walk under the same rule. One exception is targeted: a player's
 own registration or checkout into an event where a Guest carrying their
@@ -346,10 +462,8 @@ for the registration. This also holds if a separate sign-in already claimed
 that seat. Releasing it ends that guarantee. On an event page the player
 can already open, “Claim your seat” links an existing confirmed seat even
 when registration is full, closed or badge-gated. A Claim changes neither
-admission nor fee treatment. An organizer's name for an entry
-labels a Guest's entry: it ends when an account holder's entry is cancelled
-or re-entered by the player, and a cancelled entry handed to an account
-takes the account's name — organizers name guests, not account holders.
+admission nor fee treatment. Organizers name guests, not account
+holders: no entry an account holds carries a name staff typed.
 
 **Formal Ruling**:
 A staff decision to issue a warning or penalty during play. A warning has
@@ -367,6 +481,15 @@ kills every previously shared copy but never unseats a player it admitted.
 It is purely an entry grant: it never overrides an entry decision (a
 rejected player stays rejected), capacity, or lifecycle gates, and it opens
 nothing before publication.
+A convention has one too, managed by its organizing team. It opens the
+convention page, its public and unlisted events, and its ticket types, and
+lets a signed-in player take or request a first Badge while the convention is
+private. Ticket sale windows, capacity and fees still apply. It grants
+nothing at a Child Event: a private one stays unlisted and needs its own
+Invite Link, and a badge-gated one still needs the confirmed Badge. The
+link is the convention page's own URL with the code added, never a `/join`
+URL. Rotating or disabling it leaves existing badges and started checkouts
+alone, and any badge row, even a cancelled one, keeps that player's access.
 _Avoid_: invite code (as a distinct concept — the code is the link's
 URL-embedded, human-readable form)
 
@@ -421,6 +544,7 @@ City matches the full city name ignoring case and differences in spacing.
 An active organizer can copy one event to a different date in its own
 organization. The draft keeps the venue, local start time, visibility,
 test status, entry fee, starting table, policies and phase configuration.
+An automatic starting table stays automatic.
 A child stays under its convention, subject to the usual attachment rules. Dynamic
 round counts resolve again from the new field. The organizer reviews
 decklist and refund deadlines in the event zone. Suggestions move by
@@ -476,7 +600,7 @@ organization's owners. Sharing is always optional and starts off. See
 An event setting (`registrationRequiresApproval`) under which registering
 files a pending application rather than taking a seat, and the organizer
 decides each one from the Review Queue. On a paid event the player pays
-after approval.
+after approval. A convention has the same setting for its Badges.
 
 **Review Queue**:
 The pending applications an organizer has yet to decide (approve, reject, or
@@ -490,7 +614,9 @@ direct registrations join the queue. In Approval Mode applications still
 enter the Review Queue. Moving one to the automatic waitlist authorizes
 promotion. The next eligible ticket takes a free seat or receives a payment
 offer. Ticket numbers increase in transaction order, including on re-entry.
-They show priority, not the number still ahead. Starting play retires
+They show priority, not the number still ahead. Badges have no automatic
+waitlist: a waitlisted Badge moves only when an organizer approves it.
+Starting play retires
 all outstanding tickets and offers, even after rewind. A Registration-only
 Event must resolve all tickets before closing. Cancellation retires the
 queue in either format. See the
@@ -532,11 +658,15 @@ An organizer admits a named entrant after round one is paired and before
 the final round of the first Swiss phase is paired. The window includes
 held pairings and the interval between rounds. A bracket or a later phase
 has no such window. The planned round count stays fixed. Self-registration
-stays closed.
+stays closed. A draft event has no such window either, because its field is
+fixed when the first Draft is seated.
 
 The entrant takes a confirmed, active seat under Enrollment's capacity and
-fee rules. Email is optional for a later Claim. Staff supply the event name
-even with an email and confirm the losses with a reason. Check-in stays
+fee rules. Staff supply a name so the entrant can play at once, and confirm
+the losses with a reason. Email is optional. With one, the typed name stands
+in until the Claim, then the entry follows the account's Player Name. An
+account that already holds a cancelled entry here is listed by its own name
+from the start. Without an email the typed name is final. Check-in stays
 frozen. A missing decklist goes to staff review under the existing deadline.
 A dropped player returns through reinstatement.
 
@@ -580,8 +710,10 @@ _Avoid_: ban
 
 **Player View**:
 What a player faces in a tournament right now, always exactly one state: the
-tournament not yet started, their meeting seat, a wait for pairings or the
-next round, no match this round, or their live match.
+tournament not yet started, their meeting seat, their draft seat, a wait for
+pairings or the next round, no match this round, or their live match. A draft
+seat shows a diagram of the pod's table with the player's own seat nearest,
+through the Draft and Deck Building.
 During a hold, entrants can see their own eligibility in their registration
 and Player View, including whether dropping would concede. They can see
 that a round is pending, but its opponents and tables stay hidden. Their
@@ -660,11 +792,11 @@ unapproved rounds. A replacement needs its own approval in review mode.
 Names are the player-safe name stamps, never an email: a stamp shaped like
 an email address is withheld. Standings carry a player's current name,
 including when an earlier round becomes current again after a Rewind.
-When staff select an older round, they see its stored standings names
-until that round becomes current again.
-An event-local name stays with that entry. Otherwise the name keeps
-following the account after completion or cancellation. The event page’s
-matches keep the name as it stood when the round was paired.
+Older rounds retain the names recorded at the time for printouts.
+Private organizer views still identify accounts by their current real names.
+A Guest's entry keeps the name staff typed until a Claim. An account's
+entry keeps following the account after completion or cancellation. The event
+page’s matches keep the name as it stood when the round was paired.
 _Avoid_: spectator view, live results
 
 **Standings CSV**:
@@ -674,9 +806,9 @@ keeps its approved places and scores. Only the latest completed round
 can be approved again. A later disqualification can therefore leave a
 player in an earlier approved file even after a newer release excludes
 them. Automatic exports and staff printouts always remove disqualified
-players and close the gaps. Each name comes from that round's stored stamp,
-with email-shaped names withheld and the printed event-local number
-appended. A phase export uses the last round of a completed phase.
+players and close the gaps. The private CSV lists real names first where
+available, with email-shaped names withheld and the printed event-local
+number appended. A phase export uses the last round of a completed phase.
 A final export requires completed play and released final standings.
 Rewind invalidates open export previews.
 
@@ -694,6 +826,8 @@ entries fill its player capacity: registration closes and round one is paired
 in one step, recorded in the audit log as automatic. Applications, waitlist
 entries and unpaid orders hold no seat and never count. Only the start is
 automatic. The organizer still runs the clock, results and later rounds.
+A draft event starts by seating its first Draft instead, which also closes
+registration. The organizer then runs Deck Building and pairs round one.
 
 Its day is one calendar date in the event's time zone. Every seat is taken on
 that day, by a player or by staff, so there is no pre-registration. An event
@@ -718,12 +852,12 @@ turned off.
 The event shows “On demand” and its day in place of a start time. Starting
 gives it that moment as its start date. An organizer can switch between a
 start time and on demand before play. Switching a full event starts it if its
-day has begun. Rewinding round one makes it an ordinary dated event, so it
-never restarts by itself. A badge admits to an on-demand Child Event when the
+day has begun. Rewinding round one, or undoing the first Draft, makes it an
+ordinary dated event, so it never restarts by itself. A badge admits to an on-demand Child Event when the
 Ticket Type's admission window overlaps the event's day.
 
 A paid On-demand Event takes a **Card Hold** at signup and charges it when
-play starts. It has no refund deadline: anyone who leaves before the start
+play starts, which for a draft event is when the pods are seated. It has no refund deadline: anyone who leaves before the start
 pays nothing. The day cannot change while cards are on hold. Changing the day,
 or switching to or from on demand, closes checkouts already open, and has to
 wait while a waitlisted player holds a payment offer. A player who reviewed
@@ -773,8 +907,10 @@ means obscure, not protected. A private event's code opens it only for
 the players and organizers who could already see it. For a private
 tournament, everyone else needs an Invite Link or Personal Invitation.
 Organizers can view the event, but need an invitation for their own first
-registration under the same rules as other players. A private convention has
-no invite, and admits only its organizing team and its badge holders.
+registration under the same rules as other players. A private convention
+opens only for its organizing team, its badge holders and visitors using its
+Invite Link, and a first self-registered badge there takes that link, even
+for an organizer. The public code alone opens nothing.
 Players have a numeric public code of their own for profile URLs, which is
 a different thing.
 _Avoid_: tournament id (the Convex document id, which never reaches a URL)
@@ -795,20 +931,35 @@ _Avoid_: umbrella event, series, meta event
 **Badge**:
 A Participant's registration for a convention itself, with one Ticket Type
 and at most one badge per participant per convention. A badge has an Entry
-Status but no competitive state. When a convention requires badges, a
+Status but no competitive state. Badges are sold directly unless the
+convention is in Approval Mode, where a request is pending in the Review
+Queue until an organizer approves, waitlists or rejects it. A request or a
+waitlisted badge holds no place and owes nothing. Approving a free badge
+confirms it; approving a paid one asks for payment, and only a completed
+payment confirms it. A rejected badge stays rejected until an organizer
+approves it. See the [badge approval guide](docs/convention-badge-approval.md).
+An organizer can give a Guest a badge by name (see Enrollment). Adding one is
+the organizer's own decision, so it is confirmed even in Approval Mode, and
+it is only ever removed, never reviewed. A removed Guest badge is not
+restored: adding the person again makes a new Guest.
+When a convention requires badges, a
 confirmed badge whose admission window covers the Child Event's start is
 the admission gate for self-serve registration. The gate holds even when the
 viewer may not see the convention (private or unpublished): the Child Event's
 page and the refusal say a badge is required without naming the convention.
+A badge for other dates has no in-app upgrade (ADR 0004). The page and the
+refusal say it doesn't cover the event's date and point to the organizer, and
+also to the convention page when the viewer may open it.
 Cancelling a badge never revokes event registrations already made, and
 organizer actions bypass the gate.
 _Avoid_: convention registration (in UI copy), ticket
 
 **Ticket Type**:
 A convention's badge offering, with its own price, optional capacity, sale
-and admission windows, and included Child Events. An included child event
-admits the badge holder without an entry fee. Sale windows determine when
-the type can be purchased; admission windows determine which dates it covers.
+and admission windows. It never covers a Child Event's entry fee: to admit
+someone to a paid event free, staff enroll them from its Registrations. Sale
+windows determine when the type can be requested, approved and paid for;
+admission windows determine which dates it covers.
 Each missing admission bound is open-ended, even for child events outside
 the convention dates. Types share the convention's visibility and overall attendee capacity.
 

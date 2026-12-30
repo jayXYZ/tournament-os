@@ -8,7 +8,10 @@ import type { ReactNode } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { WorkspaceSubnavItem } from '@/components/shared/workspace-subnav'
 import { WorkspaceSubnav } from '@/components/shared/workspace-subnav'
-import { parseRoundSelectionSearch } from '@/components/tournaments'
+import {
+  isTournamentEnded,
+  parseRoundSelectionSearch,
+} from '@/components/tournaments'
 import { cn } from '@/lib/utils'
 
 // The Registrations tab's notification: applications awaiting a decision.
@@ -102,7 +105,7 @@ function RoundTimerRail({ tournamentId }: { tournamentId: Id<'tournaments'> }) {
     tournamentId,
   })
   const timer =
-    board?.tournament.lifecycle === 'in_progress'
+    board && !isTournamentEnded(board.tournament.lifecycle)
       ? activeRoundTimer(board)
       : null
   const { phase, remainingMs } = useRoundTimer(timer)

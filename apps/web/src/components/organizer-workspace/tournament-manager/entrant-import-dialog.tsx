@@ -153,10 +153,10 @@ export function EntrantImportDialog({
           <DialogTitle>Import entrants</DialogTitle>
           <DialogDescription>
             {mode === 'roster'
-              ? 'Use a name, email or both. Import confirms each ready entry immediately. Roster downloads omit emails and show Name withheld for entries without a display name.'
+              ? 'Use a name, email or both. Import confirms each ready entry immediately. With both, the name lasts until the player claims the entry. Roster downloads omit emails and show Name withheld for entries without a display name.'
               : inProgress
-                ? 'Late entrants need a name. Email is optional for a later claim. Settle any entry fees outside the app.'
-                : 'Use a name, email or both. Email alone leaves the player awaiting details. Settle any entry fees outside the app.'}
+                ? 'Late entrants need a name. With an email, the player can claim the entry later and it then follows the name on their account. Settle any entry fees outside the app.'
+                : 'Use a name, email or both. Email alone leaves the player awaiting details. With both, the name lasts until the player claims the entry, which then follows the name on their account. Settle any entry fees outside the app.'}
           </DialogDescription>
         </DialogHeader>
         <Field>

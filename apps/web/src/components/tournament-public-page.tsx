@@ -266,7 +266,10 @@ function TournamentDetails({
           <h1 className="text-2xl font-semibold tracking-tight">
             {tournament.name}
           </h1>
-          <TournamentLifecycleBadge lifecycle={tournament.lifecycle} />
+          <TournamentLifecycleBadge
+            lifecycle={tournament.lifecycle}
+            draftStarted={tournament.draftStarted}
+          />
           {viewer !== 'pending' && (
             <RoundTimerIndicator timer={tournament.roundTimer} />
           )}
@@ -369,6 +372,7 @@ function TournamentDetails({
         {badgeGate !== null &&
         !joinAccess.canClaim &&
         tournament.lifecycle === 'registration' &&
+        !tournament.draftStarted &&
         (viewer === 'ready' || viewer === 'signedOut') ? (
           <p className="rounded-md border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
             {convention === null ? (
@@ -377,7 +381,7 @@ function TournamentDetails({
               badgeGate === 'missing' ? (
                 'This event requires a confirmed convention badge.'
               ) : (
-                "Your convention badge does not cover this event's date."
+                "Your convention badge does not cover this event's date. Contact the organizer for help."
               )
             ) : badgeGate === 'missing' ? (
               <>
@@ -394,15 +398,15 @@ function TournamentDetails({
             ) : (
               <>
                 Your {convention.name} badge does not cover this event&apos;s
-                date —{' '}
+                date.{' '}
                 <Link
                   to="/conventions/$conventionId"
                   params={{ conventionId: convention.publicCode }}
                   className="underline underline-offset-4"
                 >
-                  upgrade your badge
+                  Review the convention
                 </Link>{' '}
-                first.
+                or contact the organizer.
               </>
             )}
           </p>
@@ -429,7 +433,6 @@ function TournamentDetails({
           spotsLeft={spotsLeft}
           inviteCode={inviteCode}
           personalInvitation={personalInvitation}
-          badgeCompsThisEvent={summary?.myBadgeCompsThisEvent ?? false}
           badgeGate={badgeGate}
           joinAccess={joinAccess}
           viewer={viewer}
@@ -542,7 +545,6 @@ function RegistrationPanel({
   spotsLeft,
   inviteCode,
   personalInvitation,
-  badgeCompsThisEvent,
   badgeGate,
   joinAccess,
   viewer,
@@ -551,10 +553,6 @@ function RegistrationPanel({
   spotsLeft: number
   inviteCode?: string
   personalInvitation?: string
-  // The viewer's convention pass comps this paid event (ADR 0004): the
-  // server-computed flag from getPublicTournament, which routes them to free
-  // direct registration instead of Checkout.
-  badgeCompsThisEvent: boolean
   // Applies to new admissions. A Claim only links an existing seat.
   badgeGate: BadgeGate
   joinAccess: PlayerTournamentEvent['joinAccess']
@@ -600,7 +598,6 @@ function RegistrationPanel({
     refundFlag,
     badgeGate,
     joinAccess,
-    badgeCompsThisEvent,
     spotsLeft,
   })
 
@@ -1008,8 +1005,7 @@ function RegistrationPanel({
       )
 
     // registerSelf takes the seat, or files the application in approval
-    // mode; a paid application is asked for payment once approved. A comped
-    // viewer registers here too, never through Checkout.
+    // mode; a paid application is asked for payment once approved.
     case 'register':
     case 'joinQueue':
     case 'requestToRegister': {
@@ -1056,18 +1052,16 @@ function RegistrationPanel({
           </Button>
           <p className="text-sm text-muted-foreground">
             {queue && action.waiting ? 'Waitlist open' : spotsLeftText}
-            {action.comped
-              ? ' · included with your convention badge'
-              : isPaid && feePreview
-                ? ` · ${formatCents(feePreview.totalCents)} due ${queue ? 'when offered' : 'after approval'}`
-                : null}
+            {isPaid && feePreview
+              ? ` · ${formatCents(feePreview.totalCents)} due ${queue ? 'when offered' : 'after approval'}`
+              : null}
           </p>
           {tournament.automaticWaitlist ? (
             <p className="text-sm text-muted-foreground">
               When full, eligible entries wait in order. Check back here for
               promotion
-              {isPaid && !action.comped
-                ? awaitsOnDemandStart(tournament)
+              {isPaid
+                ? waiting
                   ? ' and pay before the day ends'
                   : ' and pay within 24 hours of an offer'
                 : ''}
@@ -1077,12 +1071,6 @@ function RegistrationPanel({
           {queue && action.payable && refundFlag?.repeatDropFeesKept ? (
             <RepeatCancellationNote cost="entry" />
           ) : null}
-          {/* The viewer already holds the pending entry this seats (its
-              badge now comps the payment it owed); releasing it is the
-              other way out. */}
-          {action.kind === 'register' && action.canWithdraw
-            ? withdrawButton
-            : null}
         </div>
       )
     }

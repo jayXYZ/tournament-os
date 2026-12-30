@@ -2,6 +2,7 @@ import * as Sentry from '@sentry/tanstackstart-react'
 
 import { clientBreadcrumb } from './lib/client-breadcrumb'
 import { rememberInvitation } from './lib/personal-invitation'
+import { inviteCodeRedaction } from './lib/redact-invite-codes'
 
 rememberInvitation()
 
@@ -14,5 +15,6 @@ if (dsn) {
     environment: (import.meta as any).env.MODE,
     tracesSampleRate: 1.0,
     beforeBreadcrumb: clientBreadcrumb,
+    ...inviteCodeRedaction,
   })
 }

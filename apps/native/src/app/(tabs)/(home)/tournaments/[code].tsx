@@ -51,6 +51,7 @@ import {
   OpponentDecklist,
 } from "@/components/public-decklists";
 import { Badge } from "@/components/badge";
+import { DraftTableDiagram } from "@/components/draft-table-diagram";
 import { JoinEventView } from "@/components/join-event-view";
 import {
   ReportResultScoreboard,
@@ -730,6 +731,20 @@ function CurrentMatch({
       <View style={styles.card}>
         <Text style={styles.cardTitle}>{description.title}</Text>
         <Text style={styles.muted}>{description.body}</Text>
+      </View>
+    );
+  }
+
+  if (description.kind === "draft") {
+    return (
+      <View style={styles.card}>
+        <Text style={styles.cardLabel}>{description.label}</Text>
+        <Text style={styles.cardTitle}>{description.title}</Text>
+        {description.subtitle ? (
+          <Text style={styles.cardSubtitle}>{description.subtitle}</Text>
+        ) : null}
+        <Text style={styles.muted}>{description.body}</Text>
+        <DraftTableDiagram table={description.table} />
       </View>
     );
   }

@@ -53,7 +53,8 @@ event,phase,round,scope,rank,player,match_wins,match_losses,match_draws,match_po
 - Scope is `round`, `phase` or `final`. Include the tournament-wide round
   number. Percentages use numeric units from 0 to 100, a decimal point and
   four decimal places. For example, 0.625 becomes `62.5000`.
-- Use the round's stored display name with public-style email redaction.
+- List the account's real name first, followed by any distinct listed name.
+  For guests, use the round's stored name. Withhold email-shaped names.
   Use “Unnamed player” when absent. Append the same event-local
   number as on printed sheets to every name, including namesakes.
   Never print a raw database ID. Omit live registration state, opponent IDs,

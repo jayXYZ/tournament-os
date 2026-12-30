@@ -115,7 +115,7 @@ export async function feeContext(
   args: Pick<Target, "organizationId" | "orderId">,
 ) {
   await requirePaymentsPermission(ctx, args.organizationId);
-  const order = await ctx.db.get(args.orderId);
+  const order = await ctx.db.get("paymentOrders", args.orderId);
   if (!order || order.organizationId !== args.organizationId) return null;
   const owner = await paidEventForOrder(ctx, order);
   if (owner?.event.organizationId !== args.organizationId) return null;

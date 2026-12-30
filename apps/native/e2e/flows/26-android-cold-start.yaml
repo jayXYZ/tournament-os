@@ -1,0 +1,37 @@
+appId: com.paperpairings.app
+name: Android cold starts from the development launcher
+---
+# Each launch stops the app, waits for the development launcher and then
+# opens the Metro link while the React host is already resumed. With
+# react-native-screens 4.26.2 that timing raced the Fabric listener install
+# on the JS and UI threads and crashed 2 of 20 starts with the camera
+# denied. Upstream fixed it in 4.28.0. The crash came about a second after
+# the first render, so each start stays on home for a few seconds before
+# checking that the app is still there.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - repeat:
+          times: 10
+          commands:
+            # The launcher reopens the last bundle by itself, which skips
+            # the timing we need. Clearing the app's data forgets it.
+            - launchApp:
+                stopApp: true
+                clearState: true
+                permissions:
+                  all: allow
+            - extendedWaitUntil:
+                visible: "DEVELOPMENT SERVERS"
+                timeout: 20000
+            - runFlow: subflows/open-bundle.yaml
+            - extendedWaitUntil:
+                visible: "Your tournaments|Sign in to follow your matches and standings live\\."
+                timeout: 120000
+            # Maestro has no plain pause. Wait for text that never appears.
+            - extendedWaitUntil:
+                visible: "Paper Pairings cold start settle marker"
+                timeout: 5000
+                optional: true
+            - assertVisible: "Your tournaments|Sign in to follow your matches and standings live\\."

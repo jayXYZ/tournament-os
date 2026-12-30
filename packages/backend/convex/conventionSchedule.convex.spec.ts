@@ -52,7 +52,8 @@ async function fixture() {
   });
   for (const tournamentId of [a, b])
     await owner.mutation(lifecycle.publishTournament, { tournamentId });
-  const get = async (id: typeof a) => (await t.run((ctx) => ctx.db.get(id)))!;
+  const get = async (id: typeof a) =>
+    (await t.run((ctx) => ctx.db.get("tournaments", id)))!;
   const page = { publicCode: (await get(a)).publicCode };
   const read = (client = player) =>
     client.query(lifecycle.getPublicTournament, page);
@@ -146,8 +147,8 @@ test("only the player sees a generic warning, with no sibling details or enrollm
   });
   expect((await read())?.convention).toEqual({
     name: "Weekend",
-    publicCode: (await t.run((ctx) => ctx.db.get(conventionId)))!.publicCode,
-    myBadgeCompsThisEvent: false,
+    publicCode: (await t.run((ctx) => ctx.db.get("conventions", conventionId)))!
+      .publicCode,
     scheduleWarning: "same_start",
   });
   const details = JSON.stringify(await read());
@@ -210,7 +211,10 @@ test("attach, detach and stale copies on either side never replace authoritative
     await rawSeed(
       t,
       "Registration start sync has not yet reached this row",
-      (ctx) => ctx.db.patch(id, { tournamentStartDate: startDate + delta }),
+      (ctx) =>
+        ctx.db.patch("tournamentRegistrations", id, {
+          tournamentStartDate: startDate + delta,
+        }),
     );
     expect(await warning()).toBe("same_start");
   }
@@ -257,12 +261,18 @@ test("closed automatic waitlist tickets stop counting before the cleanup worker 
   const { t, b, register, warning } = await fixture();
   const id = await register(b);
   await rawSeed(t, "Automatic queue ticket waiting for a seat", async (ctx) => {
-    await ctx.db.patch(b, { automaticWaitlist: true, lastTicket: 1 });
-    await ctx.db.patch(id, { entryStatus: "waitlisted", waitlistTicket: 1 });
+    await ctx.db.patch("tournaments", b, {
+      automaticWaitlist: true,
+      lastTicket: 1,
+    });
+    await ctx.db.patch("tournamentRegistrations", id, {
+      entryStatus: "waitlisted",
+      waitlistTicket: 1,
+    });
   });
   expect(await warning()).toBe("same_start");
   await rawSeed(t, "Registration reopened after queue closure", (ctx) =>
-    ctx.db.patch(b, { closedThrough: 1 }),
+    ctx.db.patch("tournaments", b, { closedThrough: 1 }),
   );
   expect(await warning()).toBeUndefined();
 });
@@ -283,7 +293,7 @@ test.each([false, true])(
       await rawSeed(
         t,
         "Offer payment locally without a connected account",
-        (ctx) => ctx.db.patch(b, { entryFeeCents: 1500 }),
+        (ctx) => ctx.db.patch("tournaments", b, { entryFeeCents: 1500 }),
       );
       for (const displayName of ["River", "Lake"])
         await owner.mutation(registrations.addGuest, { ...event, displayName });
@@ -307,9 +317,10 @@ test.each([false, true])(
       expect(await reverse()).toBe("same_start");
       await owner.mutation(api.tournaments.rounds.startTournament, event);
       await owner.mutation(api.tournaments.rounds.rewindLatestRound, event);
-      expect((await t.run((ctx) => ctx.db.get(offer)))?.entryStatus).toBe(
-        "pending",
-      );
+      expect(
+        (await t.run((ctx) => ctx.db.get("tournamentRegistrations", offer)))
+          ?.entryStatus,
+      ).toBe("pending");
       expect(await warning()).toBeUndefined();
       expect(await reverse()).toBeUndefined();
       const fresh = await other.mutation(registrations.registerSelf, event);
@@ -333,6 +344,29 @@ test.each([false, true])(
   },
 );
 
+test("a seated first draft counts as live play", async () => {
+  const { t, owner, a, b, register, warning } = await fixture();
+  await register(b);
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    tournamentId: b,
+    startDate: startDate - 1,
+  });
+  await rawSeed(t, "A sibling in play", (ctx) =>
+    ctx.db.patch("tournaments", b, { lifecycle: "in_progress" }),
+  );
+  const mine = await register(a);
+  expect(await warning()).toBeUndefined();
+  await rawSeed(t, "Isolate a seated draft without its pods", (ctx) =>
+    ctx.db.patch("tournaments", a, { format: "draft", draftStarted: true }),
+  );
+  expect(await warning()).toBe("both_live");
+  // Nobody can join it any more, so an undecided entry conflicts with nothing.
+  await rawSeed(t, "An application the draft left undecided", (ctx) =>
+    ctx.db.patch("tournamentRegistrations", mine, { entryStatus: "pending" }),
+  );
+  expect(await warning()).toBeUndefined();
+});
+
 test("only simultaneous live play proves overlap at different starts", async () => {
   const { t, owner, a, b, register, warning } = await fixture();
   const mine = await register(a);
@@ -342,13 +376,16 @@ test("only simultaneous live play proves overlap at different starts", async () 
     startDate: startDate - 1,
   });
   await rawSeed(t, "Isolate live lifecycle without generating rounds", (ctx) =>
-    ctx.db.patch(b, { lifecycle: "in_progress", roundDurationMs: 3600000 }),
+    ctx.db.patch("tournaments", b, {
+      lifecycle: "in_progress",
+      roundDurationMs: 3600000,
+    }),
   );
   expect(await warning()).toBeUndefined();
   await rawSeed(
     t,
     "Concurrent live events with different scheduled starts",
-    (ctx) => ctx.db.patch(a, { lifecycle: "in_progress" }),
+    (ctx) => ctx.db.patch("tournaments", a, { lifecycle: "in_progress" }),
   );
   expect(await warning()).toBe("both_live");
   for (const participationStatus of [
@@ -357,13 +394,17 @@ test("only simultaneous live play proves overlap at different starts", async () 
     "eliminated",
   ] as const) {
     await rawSeed(t, "Inactive competitor on an otherwise live roster", (ctx) =>
-      ctx.db.patch(sibling, { participationStatus }),
+      ctx.db.patch("tournamentRegistrations", sibling, { participationStatus }),
     );
     expect(await warning()).toBeUndefined();
   }
   await rawSeed(t, "Only the sibling remains active", async (ctx) => {
-    await ctx.db.patch(sibling, { participationStatus: "active" });
-    await ctx.db.patch(mine, { participationStatus: "dropped" });
+    await ctx.db.patch("tournamentRegistrations", sibling, {
+      participationStatus: "active",
+    });
+    await ctx.db.patch("tournamentRegistrations", mine, {
+      participationStatus: "dropped",
+    });
   });
   expect(await warning()).toBeUndefined();
 });
@@ -375,12 +416,14 @@ test("an oversized personal schedule reports a partial check without asserting a
     t,
     "Exceed the bounded lookup without rate-limited event creation",
     async (ctx) => {
-      const event = (await ctx.db.get(b))!;
-      const entry = (await ctx.db.get(id))!;
+      const event = (await ctx.db.get("tournaments", b))!;
+      const entry = (await ctx.db.get("tournamentRegistrations", id))!;
       const { _id, _creationTime, ...base } = event;
       const { _id: rowId, _creationTime: _created, ...row } = entry;
-      await ctx.db.patch(_id, { startDate: startDate + 1 });
-      await ctx.db.patch(rowId, { tournamentStartDate: startDate + 1 });
+      await ctx.db.patch("tournaments", _id, { startDate: startDate + 1 });
+      await ctx.db.patch("tournamentRegistrations", rowId, {
+        tournamentStartDate: startDate + 1,
+      });
       let otherId = id;
       for (let n = 1; n <= 64; n++) {
         const tournamentId = await ctx.db.insert("tournaments", {
@@ -403,14 +446,20 @@ test("an oversized personal schedule reports a partial check without asserting a
     t,
     "Only one earlier candidate fits the remaining budget",
     async (ctx) => {
-      await ctx.db.patch(otherId, { tournamentStartDate: startDate - 2 });
-      await ctx.db.patch(id, { tournamentStartDate: startDate - 1 });
-      await ctx.db.patch(b, { startDate });
+      await ctx.db.patch("tournamentRegistrations", otherId, {
+        tournamentStartDate: startDate - 2,
+      });
+      await ctx.db.patch("tournamentRegistrations", id, {
+        tournamentStartDate: startDate - 1,
+      });
+      await ctx.db.patch("tournaments", b, { startDate });
     },
   );
   expect(await warning()).toBe("same_start");
   await rawSeed(t, "The conflict now lies beyond the 64 candidates", (ctx) =>
-    ctx.db.patch(id, { tournamentStartDate: startDate - 3 }),
+    ctx.db.patch("tournamentRegistrations", id, {
+      tournamentStartDate: startDate - 3,
+    }),
   );
   expect(await warning()).toBe("incomplete");
 });
@@ -545,7 +594,7 @@ test("different instants in the repeated hour and unpublished or ended siblings 
     await rawSeed(
       t,
       "Registered sibling awaiting lifecycle cleanup or publication",
-      (ctx) => ctx.db.patch(b, { startDate, ...state }),
+      (ctx) => ctx.db.patch("tournaments", b, { startDate, ...state }),
     );
     expect(await warning()).toBeUndefined();
   }

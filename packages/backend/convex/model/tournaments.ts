@@ -59,7 +59,7 @@ export async function requireTournament(
   ctx: QueryCtx,
   tournamentId: Id<"tournaments">,
 ) {
-  const tournament = await ctx.db.get(tournamentId);
+  const tournament = await ctx.db.get("tournaments", tournamentId);
   if (!tournament) {
     throw new Error("Tournament not found");
   }
@@ -70,7 +70,7 @@ export async function requireRound(
   ctx: QueryCtx,
   roundId: Id<"tournamentRounds">,
 ) {
-  const round = await ctx.db.get(roundId);
+  const round = await ctx.db.get("tournamentRounds", roundId);
   if (!round) {
     throw new Error("Round not found");
   }
@@ -199,10 +199,10 @@ export async function setTableEmpty(
 // Only byes can outlive their round. Rewind deletes every other match
 // in the same transaction. Extend this guard if more deletes are deferred.
 async function liveMatch(ctx: QueryCtx, matchId: Id<"tournamentMatches">) {
-  const match = await ctx.db.get(matchId);
+  const match = await ctx.db.get("tournamentMatches", matchId);
   if (
     match?.currentResultKind === "bye" &&
-    !(await ctx.db.get(match.tournamentRoundId))
+    !(await ctx.db.get("tournamentRounds", match.tournamentRoundId))
   )
     return null;
   return match;
@@ -286,7 +286,10 @@ export async function tableRegistrations(
   }
   return Promise.all(
     players.map(async (p) => {
-      const registration = await ctx.db.get(p.playerId);
+      const registration = await ctx.db.get(
+        "tournamentRegistrations",
+        p.playerId,
+      );
       if (
         !registration ||
         registration.tournamentId !== match.tournamentId ||
@@ -336,7 +339,9 @@ async function candidateSeats(
 ) {
   const rows = await ctx.db
     .query("tournamentMatchPlayers")
-    .withIndex("by_playerId", (q) => q.eq("playerId", playerId))
+    .withIndex("by_playerId_and_tournamentRoundId", (q) =>
+      q.eq("playerId", playerId),
+    )
     .take(MAX_MATCHES_PER_PLAYER + 1);
   if (rows.length <= MAX_MATCHES_PER_PLAYER) return rows;
   const live: typeof rows = [];
@@ -445,6 +450,7 @@ export function tournamentSummary(tournament: Doc<"tournaments">) {
     publicCode: tournament.publicCode,
     format: tournament.format,
     lifecycle: tournament.lifecycle,
+    draftStarted: tournament.draftStarted,
     startDate: tournament.startDate,
     onDemand: tournament.onDemand,
     timeZone: tournament.timeZone,

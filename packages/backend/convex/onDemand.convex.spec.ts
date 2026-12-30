@@ -34,6 +34,7 @@ async function setup(
     day?: string;
     timeZone?: string;
     playerMeeting?: boolean;
+    draft?: boolean;
     publish?: boolean;
     isTestEvent?: boolean;
   } = {},
@@ -53,7 +54,7 @@ async function setup(
       onDemand: options.startDate === undefined,
       timeZone: options.timeZone,
       playerCapacity: options.playerCapacity ?? 4,
-      format: "standard",
+      format: options.draft ? "draft" : "standard",
       phases: [
         {
           phaseOrder: 1,
@@ -216,6 +217,109 @@ test("naming the last anonymous entry releases a full event", async () => {
   expect((await read()).lifecycle).toBe("in_progress");
 });
 
+test("a draft event seats its pods when it fills, and undoing that hands it over", async () => {
+  const { t, owner, event, tournamentId, join, read, settle } = await setup({
+    playerCapacity: 2,
+    draft: true,
+  });
+  await owner.mutation(registrations.setCheckInEnabled, {
+    ...event,
+    enabled: true,
+  });
+  const ids = await join(1, 2);
+  expect((await read()).draftStarted).toBeUndefined();
+  const before = Date.now();
+  for (const registrationId of ids)
+    await owner.mutation(registrations.setAttendance, {
+      ...event,
+      registrationId,
+      expectedRevision: 0,
+      decision: { kind: "checked_in" },
+    });
+  await settle();
+  const seated = await read();
+  expect(seated).toMatchObject({
+    lifecycle: "registration",
+    draftStarted: true,
+  });
+  expect(seated.startDate).toBeGreaterThanOrEqual(before);
+  expect(seated.startDate).toBeLessThanOrEqual(Date.now());
+  const { entries, audit } = await t.run(async (ctx) => ({
+    entries: await ctx.db
+      .query("tournamentRegistrations")
+      .withIndex("by_tournamentId_and_tournamentStartDate", (q) =>
+        q.eq("tournamentId", tournamentId),
+      )
+      .take(5),
+    audit: (await ctx.db.query("tournamentAuditEvents").take(50)).filter(
+      (row) => row.event.type === "draft_started",
+    ),
+  }));
+  expect(entries.map((row) => row.tournamentStartDate)).toEqual(
+    Array(2).fill(seated.startDate),
+  );
+  expect(audit).toMatchObject([
+    { actorRole: "system", event: { playerCount: 2, podCount: 1 } },
+  ]);
+  // Its day no longer rules it: it neither ends with the day nor waits again.
+  await expect(
+    owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      onDemand: true,
+    }),
+  ).rejects.toThrow("The draft has started");
+  vi.setSystemTime(today.closesAt + 1);
+  await t.mutation(internal.tournaments.lifecycle.closeOnDemandDay, event);
+  expect((await read()).lifecycle).toBe("registration");
+
+  // Pairing round one keeps the time the pods sat down.
+  const board = () => owner.query(rounds.getPairingsBoard, event);
+  const advance = async () =>
+    await owner.mutation(rounds.advance, {
+      ...event,
+      expectedTarget: (await board()).advanceTarget,
+    });
+  await advance();
+  await advance();
+  expect(await read()).toMatchObject({
+    lifecycle: "in_progress",
+    startDate: seated.startDate,
+  });
+  await owner.mutation(rounds.rewindLatestRound, event);
+  const phase = (await board()).phases[0].phase;
+  await owner.mutation(api.tournaments.draft.undoDraft, {
+    phaseId: phase._id,
+    expectedRevision: (await read()).progressionRevision ?? 0,
+  });
+  await settle();
+  const undone = await read();
+  expect(undone.lifecycle).toBe("registration");
+  expect(undone.draftStarted).toBeUndefined();
+  expect(undone.onDemand).toBeUndefined();
+});
+
+test("undoing the seating of an on-demand draft never seats it again", async () => {
+  const { owner, event, join, read, settle } = await setup({
+    playerCapacity: 2,
+    draft: true,
+  });
+  await join(1, 2);
+  expect((await read()).draftStarted).toBe(true);
+  const board = await owner.query(rounds.getPairingsBoard, event);
+  await owner.mutation(api.tournaments.draft.undoDraft, {
+    phaseId: board.phases[0].phase._id,
+    expectedRevision: board.tournament.progressionRevision ?? 0,
+  });
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    name: "Pod again",
+  });
+  await settle();
+  const undone = await read();
+  expect(undone.draftStarted).toBeUndefined();
+  expect(undone.onDemand).toBeUndefined();
+});
+
 test("a player meeting leaves the start to the organizer", async () => {
   const { join, read } = await setup({
     playerCapacity: 2,
@@ -295,7 +399,7 @@ test("a refund deadline and an on-demand start exclude each other", async () => 
     startDate: Date.parse("2027-03-08T15:30Z"),
   });
   await rawSeed(t, "a fee requires a connected Stripe account", async (ctx) => {
-    await ctx.db.patch(tournamentId, {
+    await ctx.db.patch("tournaments", tournamentId, {
       entryFeeCents: 1000,
       refundDeadline: Date.parse("2027-03-08T12:00Z"),
     });
@@ -421,7 +525,7 @@ test("a day pass admits only to on-demand events on its day", async () => {
   await rawSeed(t, "narrow the default pass to one day", async (ctx) => {
     const pass = (await ctx.db.query("conventionTicketTypes").first())!;
     // Ends as the next day opens, and starts well into today.
-    await ctx.db.patch(pass._id, {
+    await ctx.db.patch("conventionTicketTypes", pass._id, {
       admissionStartDate: today.opensAt + day / 2,
       admissionEndDate: today.opensAt + day,
     });
@@ -665,7 +769,9 @@ describe("the day an on-demand event runs", () => {
     const phase = await t.run((ctx) =>
       ctx.db
         .query("tournamentPhases")
-        .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+        .withIndex("by_tournamentId_and_phaseOrder", (q) =>
+          q.eq("tournamentId", tournamentId),
+        )
         .first(),
     );
     await owner.mutation(api.tournaments.playerMeeting.startPlayerMeeting, {
@@ -697,6 +803,12 @@ describe("the day an on-demand event runs", () => {
     });
     await expect(
       owner.mutation(lifecycle.updateTournamentPhases, phases(false)),
+    ).rejects.toThrow("its player meeting has to stay");
+    await expect(
+      owner.mutation(lifecycle.updateTournamentSetup, {
+        ...event,
+        format: "draft",
+      }),
     ).rejects.toThrow("its player meeting has to stay");
     await owner.mutation(lifecycle.updateTournamentPhases, phases(true));
     await owner.mutation(rounds.startTournament, event);
@@ -767,7 +879,8 @@ describe("the day an on-demand event runs", () => {
     );
     await settle();
     const waiting = async () =>
-      (await t.run((ctx) => ctx.db.get(third)))!.entryStatus;
+      (await t.run((ctx) => ctx.db.get("tournamentRegistrations", third)))!
+        .entryStatus;
     expect(await waiting()).toBe("waitlisted");
     vi.advanceTimersByTime(today.closesAt + 1000 - Date.now());
     await t.finishInProgressScheduledFunctions();
@@ -800,7 +913,9 @@ describe("the day an on-demand event runs", () => {
     await settle();
     await move(Date.now());
     await settle();
-    expect(await t.run((ctx) => ctx.db.get(third))).toMatchObject({
+    expect(
+      await t.run((ctx) => ctx.db.get("tournamentRegistrations", third)),
+    ).toMatchObject({
       entryStatus: "confirmed",
     });
   });
@@ -810,7 +925,10 @@ describe("the day an on-demand event runs", () => {
       startDate: startOf("2027-03-20T12:00Z"),
     });
     await rawSeed(t, "a waitlisted player was offered a seat", (ctx) =>
-      ctx.db.patch(tournamentId, { automaticWaitlist: true, openOffers: 1 }),
+      ctx.db.patch("tournaments", tournamentId, {
+        automaticWaitlist: true,
+        openOffers: 1,
+      }),
     );
     await expect(
       owner.mutation(lifecycle.updateTournamentSetup, {
@@ -836,7 +954,9 @@ describe("the day an on-demand event runs", () => {
     const phase = await t.run((ctx) =>
       ctx.db
         .query("tournamentPhases")
-        .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+        .withIndex("by_tournamentId_and_phaseOrder", (q) =>
+          q.eq("tournamentId", tournamentId),
+        )
         .first(),
     );
     await expect(
@@ -869,7 +989,9 @@ describe("the day an on-demand event runs", () => {
     const phase = await t.run((ctx) =>
       ctx.db
         .query("tournamentPhases")
-        .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+        .withIndex("by_tournamentId_and_phaseOrder", (q) =>
+          q.eq("tournamentId", tournamentId),
+        )
         .first(),
     );
     vi.setSystemTime(today.closesAt + 1);

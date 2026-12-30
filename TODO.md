@@ -43,6 +43,8 @@ open until they pass on the intended build and equipment.
 - [Milestone 3 delivery capture](docs/delivery-status.md#milestone-3-capture-and-a5-rerun-2026-12-17)
   (#95). All 8,115 synthetic alerts reached local capture once. The slowest
   concurrent handoff took 48.776 seconds. Provider and device checks remain open.
+  A [later run](docs/delivery-status.md#milestone-3-local-capture-through-175-2026-12-29)
+  on `main` through #175 used the local scheduler and live browser pages.
 - [Swiss verification](docs/delivery-status.md#swiss-rematch-avoidance-2026-12-17)
   (#96). Cross-phase history, byes and deterministic rewinds passed.
   Local runs reached 2,048 players with individual result entry. At that
@@ -129,8 +131,10 @@ open until they pass on the intended build and equipment.
   which fees or entry costs were returned.
 - [Android debug startup](docs/delivery-status.md#android-fresh-installs-and-scanner-relaunches-2026-12-18)
   (#120). Three installs and six relaunches reached the scanner with
-  simulated sign-out and no live backend. The intermittent crash remains
-  open. Check the normal startup path on release hardware.
+  simulated sign-out and no live backend. The intermittent crash was
+  [traced on another branch](docs/delivery-status.md#android-startup-crash-root-cause-and-cold-starts-on-expo-58-2026-12-27)
+  and fixed by the Expo 58 upgrade. Check the normal startup path on
+  release hardware.
 - [Web focus restoration](docs/delivery-status.md#organizer-sidebar-and-player-report-focus-isolated-web-checks-2026-12-18)
   (#121). Escape returned focus after closing the organizer sidebar or
   player report dialog in 24 Chromium and WebKit cases. Verify on devices.
@@ -290,8 +294,10 @@ open until they pass on the intended build and equipment.
   [compatible updates](docs/dependency-advisories-2026-12-19.md#remaining-high-findings)
   (#171). The [local Expo 58 upgrade](docs/delivery-status.md#expo-58-dependency-checks-2026-12-20)
   cleared both high findings. The [follow-up audit](docs/delivery-status.md#remaining-moderate-findings-resolved)
-  at `455ffb1e` found no remaining advisories. Recheck after integration
-  and verify the weekly job on the default branch.
+  at `455ffb1e` found no remaining advisories. The weekly job now runs on
+  the default branch. It passed on 21 December and reported a new high on
+  the 28th. The [29 December audit](docs/delivery-status.md#dependency-re-audit-after-174-and-175-2026-12-29)
+  covers main through #175 and the pending lockfile fix.
 - [Editor and contrast](docs/design/web-accessibility.md) (#166, #167).
   The event editor now uses its visible heading as its accessible name. The contrast
   checks cover errors, overtime and placeholders. #171 also exercises the
@@ -301,8 +307,9 @@ open until they pass on the intended build and equipment.
   the hosted build.
 - [Life Tracker and preferences](docs/native-live-clock.md) (#169) and
   [deck reconnect](docs/native-socket-audit.md#deck-drafts-and-account-changes)
-  (#170). The native warning now follows catalog changes between minute
-  ticks. Check web timing separately and repeat on physical phones.
+  (#170). Native and web warnings follow catalog changes between minute
+  ticks. The [web check](docs/delivery-status.md#web-deck-warnings-between-minute-ticks-2026-12-29)
+  used local fixtures. Repeat on physical phones and the hosted build.
 - [Synthetic payment returns](apps/native/README.md#synthetic-payment-returns)
   (#172). Run the paid scanner and cold-link flows on both platforms.
   Keep native Checkout disabled for the free pilot.
@@ -385,7 +392,8 @@ ranking fix. Physical printing and the broader device checks remain open.
 
 **All four features have merged.** Local `pnpm check` passed at `9c1e7ec5`
 on 2026-12-14 (1,859 tests). The [browser checks](docs/delivery-status.md#f10-conduct-local-integration-checks-2026-12-13)
-used simulated responses. The merged build still needs rehearsal.
+used simulated responses. The [local rehearsal on `main`](docs/delivery-status.md#milestone-2-on-merged-main-through-175-2026-12-29)
+passed at `24227329` on 2026-12-29. Hosted and device checks remain open.
 
 - [x] F8 · Admit late entrants and score missed rounds (#74, §§1, 3)
 - [x] F9 · Adjudicate forfeits, no-shows, double losses and DQs (#75, §5)
@@ -394,10 +402,13 @@ used simulated responses. The merged build still needs rehearsal.
 
 **Before using these tools at an event**
 
-- [ ] [Rehearse on the merged web build](docs/rehearsals.md#milestone-2-rehearsal)
+- [x] [Rehearse on the merged web build](docs/rehearsals.md#milestone-2-rehearsal)
       with Owner, Admin, two Staff accounts and separate players. Test live
       access revocation, compare held printouts and final standings, and
-      record the build and outcome in [delivery status](docs/delivery-status.md).
+      record the build and outcome in [delivery status](docs/delivery-status.md#milestone-2-on-merged-main-through-175-2026-12-29).
+      This passed locally at `24227329` with synthetic accounts and PDF
+      text checks. The hosted repeat and physical printing stay open under
+      [Before the pilot](#before-the-pilot).
 - [ ] Run the authenticated adjudication scenarios (§0) and check the new
       player results on iOS and Android (§8).
 - [ ] Confirm who can see [private conduct history](docs/audit-policy.md#private-conduct-history)
@@ -420,10 +431,14 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
 - [ ] Reset any pre-production database with older F13 delivery rows before
       deploying F16 (#81). Reseed or resubmit older decklists with the card
       catalog available so F14 can record recognized cards and list codes (#80).
-- [ ] [Rehearse a held round, release, retry and rewind](docs/rehearsals.md#milestone-3-rehearsal)
-      on one merged build. Check recipients, duplicate suppression, stale links
-      and when results and lists appear. Record capture and provider outcomes
-      separately in [delivery status](docs/delivery-status.md).
+- [x] [Rehearse a held round, release, retry and rewind](docs/rehearsals.md#milestone-3-rehearsal)
+      with local capture on one merged build. Check recipients, duplicate
+      suppression, stale links and when results and lists appear.
+      [Passed locally](docs/delivery-status.md#milestone-3-local-capture-through-175-2026-12-29)
+      on `main` through #175.
+- [ ] Repeat that rehearsal on the hosted build with controlled inboxes and
+      physical devices. Record provider outcomes separately from capture in
+      [delivery status](docs/delivery-status.md).
 - [ ] Verify [invitation email](docs/invitation-email.md#rehearsal) with both
       Clerk token paths, account switching, a controlled inbox, signed receipts
       and bounce suppression. Check [native push](docs/environment.md#native-push-f16)
@@ -435,6 +450,8 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
       separately. Verify the reserved push slots and batching on the
       release deployment before relying on the one-minute window.
       Keep posted pairings authoritative.
+      The [local capture on merged main](docs/outbox-capture-2026-12-29.md)
+      passed on 29 December. The release deployment run is still open.
 
 ### Milestone 4 — Discovery and scale
 
@@ -476,6 +493,12 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
       updates, standings, cut and rewind at target field sizes before
       advertising capacity. Include keyboard, screen-reader and small-screen
       workflows at those sizes (§10).
+      [Local registration bursts](docs/registration-bursts.md) kept every
+      seat correct at all four sizes. Simultaneous entries can exhaust
+      Convex's retries. The web client resends. Hosted load is untested.
+- [ ] Decide whether native registration should resend after an
+      [exhausted write conflict](docs/registration-bursts.md), which stores
+      nothing. Today the player sees an error and must tap Register again.
 
 **Medium priority for open decklists, repeat play and registration**
 
@@ -488,18 +511,26 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
 
 ### Milestone 5 — Additional formats
 
-- [ ] Evaluate Draft first with a pilot organizer. Define scoring, pod
-      generation, draft seats, build seats, draft timer, printed pod sheets,
-      advancement, pairing and recovery together. Decide whether opponents
-      must stay within a pod for each stage. Rehearse a seating change and
-      rewind.
+- [ ] Rehearse Draft with a pilot organizer, including a seating change and a
+      rewind. Seated pods, pairings by seat, the player's table diagram and
+      timed deck building are built (CONTEXT.md "Draft"). Decide from the
+      rehearsal whether to add a pick timer, build seats, printed pod sheets,
+      and an alert when seats are ready.
 - [ ] F30 · Evaluate mixed-format events with a Draft-to-Standard transition.
       Define format, list, deadline, legality and publication per phase
       before changing the one-list model (§2).
+      Review the [proposal](docs/plans/features/F30-mixed-format-events.md)
+      with a pilot organizer.
 - [ ] Keep multiplayer Commander and team competition as separate proposals.
       A Commander proposal needs pod sizes, byes, seat-sensitive scoring,
       multiplayer reporting, advancement and finals before implementation.
-- [ ] Scope advanced convention operations independently (§4).
+      See the [Commander proposal](docs/plans/features/multiplayer-commander.md)
+      for options and the decisions an organizer still needs to make.
+      The [team proposal](docs/plans/features/team-competition.md) recommends
+      three-player Team Sealed first and awaits organizer decisions.
+- [ ] Scope advanced convention operations independently (§4). The
+      [advanced pass proposal](docs/plans/advanced-convention-passes.md)
+      covers multiple passes, upgrades and per-type refund deadlines only.
 
 Keep the [current correction and rewind rules](#1-result-and-adjudication-foundation)
 across formats unless a separate decision reopens them.
@@ -573,6 +604,9 @@ The open work separates missing coverage from deployment verification.
 - [x] Clear the six critical dependency advisories identified by H5 (#55).
 - [ ] Re-audit production and tooling dependencies, triage remaining high
       advisories and add a recurring check with owners and expiring exceptions.
+      The weekly check runs on main. The [29 December audit](docs/delivery-status.md#dependency-re-audit-after-174-and-175-2026-12-29)
+      found three highs. Close this once the lockfile fix is on main and
+      the job exits 0 there.
 - [x] Validate all 145 public Convex return contracts counted in #61 (M5).
       Keep the export and field-leakage tests green for new functions.
 - [x] Drain match revisions in batches before deleting the parent match,
@@ -715,7 +749,8 @@ Staff make participation decisions separately from score corrections (§5).
       opponents or bracket seeds. Resolve conflicting requests before
       printing or publication. Verify the table on paper and both clients.
 - [ ] F20b · Set a starting table number for shared halls and allow
-      manual table changes. Define permitted edits to released matches,
+      manual table changes. Convention events default to numbers no other
+      running event is using. Define permitted edits to released matches,
       respecting F9 awards, byes and bracket seats. Invalidate stale
       printouts and tell affected players when their assignment changes.
 - [x] Expand tournament-engine invariant tests
@@ -756,6 +791,7 @@ walkover behavior itself landed with the adjudication model in section 1.
       Draft into Standard with distinct submissions and deadlines, the
       correct legality and sharing policy for each, and a rewind across
       the phase boundary that restores the right list and visibility.
+      See the [proposal](docs/plans/features/F30-mixed-format-events.md).
 - [x] Decouple cuts from phase types (reset the dev DB: a phase feeding the
       playoff now stores its cut explicitly — validation defaults a missing
       one to top-8 — and a single-elimination phase stores a null round count
@@ -844,6 +880,9 @@ claimed by one.
         replaces `userId` on registrations (indexes renamed to match), every
         user-keyed read hops through `participantForUser`, and seeded test
         players are now Guests — the synthetic test users are gone
+  - [x] Let players choose a username, real name and which one lists them, at
+        account setup and in settings on web and native (CONTEXT.md "Player
+        Name")
   - [x] Define how a guest participant is claimed or merged after account
         creation (ADR 0002): claiming is automatic at sign-in by
         verified-email match, mirroring invitation acceptance —
@@ -984,7 +1023,7 @@ claimed by one.
         reads it too, never the orders table). A confirmed seat whose
         newest order closed unpaid (canceled or expired) mirrors nothing,
         since the seat was taken another way and owes nothing for that
-        order — a comped seat, an enrolled or restored entry whose checkout
+        order — an enrolled or restored entry whose checkout
         lapsed. A search-index filter field, and a row-budgeted post-filter
         on the list (reset the dev DB: a registration whose order predates
         the mirror shows no payment state and never matches the chip until
@@ -1034,9 +1073,8 @@ claimed by one.
       `claimGuestEntryInTournament`), never a second seat, and a confirmed
       entry handed over that way is answered as the registration by both
       — the checkout reports `registered` and takes no payment. "Continue as guest" names an unresolved entry for one event
-      (`organizerNamed`, honored by the re-stamp and by the Claim on a live
-      entry; dropped for the account's name once an account holder's entry
-      is cancelled or re-entered), keeping its seat, history, fee treatment,
+      until the Claim replaces the name with the account's (since
+      2026-12-29), keeping its seat, history, fee treatment,
       and contact email. Starting
       the event and seating a player meeting refuse while any active entrant
       has no name; the organizer board lists them with the resolutions. An
@@ -1108,16 +1146,26 @@ registration, the organizer convention workspace, and the public landing page.
   - [x] Preserve direct tournament URLs and standalone discovery for child events
 - [x] Add composable convention ticket types and door sales (ADR 0004,
       merged in PR #23): per-type price/capacity, sale and admission windows,
-      included child events, and ticket selection at registration/Checkout.
+      and ticket selection at registration/Checkout. Passes no longer include
+      child event entries (ADR 0004 amendment, 2026-12-30).
       The convention stays in `registration` throughout its live run until
       completion or cancellation; there is no separate start action.
 - [ ] Convention follow-ups deliberately out of v1
-  - [ ] Badge approval/waitlist flows (the shared entry-status validator
-        already admits the states)
-  - [ ] Convention invite links for private conventions
-  - [ ] Guest badge enrollment
+  - [x] Badge approval/waitlist flows (PR #192):
+        [organizer review and a manual waitlist](docs/convention-badge-approval.md).
+        Automatic promotion is not included.
+  - [x] Convention invite links for private conventions (PR #193):
+        organizers create, rotate and disable `/conventions/<code>?invite=`
+        from convention settings, and it admits a first free or paid badge,
+        or a first badge request ([guide](docs/convention-invites.md)).
+        Covered by `conventionInvites.convex.spec.ts` and the paid case in
+        `conventionPayments.convex.spec.ts`. No browser run against a
+        deployment yet
+  - [x] Guest badge enrollment by name, with any fee settled outside the app
+        (PR #194, [guide](docs/convention-guests.md))
   - [ ] Multiple passes per participant, pass upgrades, and per-type refund
         deadlines, if needed; the current model allows one badge per participant
+        ([proposal](docs/plans/advanced-convention-passes.md))
 - [x] A8 · Preserve non-test conventions with any badge or order, including
       cancelled badges. Cover free and settled paid badges, a detached child
       and organizer journal access (#91).
@@ -1463,30 +1511,22 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
     - [x] Run the complete join and scanner matrix on Android. All 23
           flows passed on the [Android 16 emulator](docs/delivery-status.md#android-font-changes-and-maestro)
           across the full run and a camera-permission rerun.
-    - [ ] Investigate the intermittent [Android startup crash](docs/delivery-status.md#android-font-changes-and-maestro)
-          on a fresh install and scanner relaunch. Check a release build
-          on hardware before the pilot.
-    - [ ] Diagnose the intermittent sign-in failure: after the dev-only
-          ticket link, home sometimes stays on the auth gate's unverified
-          state ("We couldn't verify your account"), or signed out under a
-          "[ClerkProvider] Failed to sync native client state: No session
-          was found" toast naming the session the link just ended, through
-          the flow's 60-second wait. Seen 3 times in about 100 flow runs
-          across the 2026-11-04 records and 4 times in 31 on 2026-11-08
-          (three in the full run and its reruns, one in the fourth round's
-          scanner reruns), hitting `21-scan-typed` once on 11-04 and twice
-          on 11-08 and otherwise a different flow each time, and each passed
-          on rerun
-          ([record](docs/delivery-status.md)). The Clerk provider's native
-          state sync racing the link's sign-out and ticket sign-in, or a
-          token race between Clerk's `setActive` and Convex validating the
-          new session's token; the link is handled in
-          `apps/native/src/app/dev/[action].tsx`. A third suspect is the
-          flows' own wait: `subflows/signed-in.yaml` waits for "Your
-          tournaments", which the previous session's home may already show
-          before the link screen is pushed, so a flow can run on during the
-          session switch; a marker the dev route leaves on home would close
-          that
+    - [x] Trace the intermittent [Android startup crash](docs/delivery-status.md#android-startup-crash-root-cause-and-cold-starts-on-expo-58-2026-12-27).
+          react-native-screens 4.26.2 installed its Fabric listener from
+          two threads at once. The Expo 58 upgrade (#173) brought in the
+          upstream fix, and `26-android-cold-start` repeats the
+          launcher-then-Metro start that crashed.
+    - [ ] Check a release build on Android hardware before the pilot. The
+          race was not specific to debug builds, but only the emulator's
+          debug client has been tested.
+    - [ ] Confirm the session link fix on devices. Test sign-in
+          intermittently ended on "We couldn't verify your account" or
+          signed out. A late Clerk client response could overwrite the new
+          session, and the link now restores it. The
+          [record](docs/delivery-status.md#session-link-sign-in-race-2026-12-29)
+          separates what was reproduced from what is inferred. Run the
+          full Maestro suite repeatedly on iOS and Android with no sign-in
+          retries before closing this.
     - [x] Exercise permissions, typed codes, foreign links and back navigation
           in the [iOS simulator](docs/delivery-status.md#native-qr-scanner-on-the-ios-simulator-2026-11-04).
           The [scanner reruns](docs/delivery-status.md#scanner-flows-after-the-fourth-round-39be9c9)
@@ -1502,7 +1542,10 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
           covers public registration only. Also test signed-out access via
           a private event's public code and navigation from the scanner
           through "Open the event" and back home on the simulator.
-    - [ ] Run the suite in CI or EAS Workflows
+    - [ ] Run the suite in CI or EAS Workflows. The opt-in
+          [native-e2e workflow](docs/native-e2e-ci.md) is written and tested
+          with stand-in services. Set up its environment, then record a
+          passing hosted run.
 - [ ] Add real safe-area support to the web app chrome; ship all parts together
   - [ ] Add `viewport-fit=cover` to the root viewport meta in `apps/web/src/routes/__root.tsx`
   - [ ] Add bottom safe-area padding to SiteShell's fixed bottom-bar chrome
@@ -1688,9 +1731,12 @@ in [the design guide](docs/design/README.md).
         audits across organizer and player workflows in both themes
   - [ ] Verify responsive layouts and record viewport/theme coverage against
         the release revision; web safe-area work remains in section 8
-- [ ] Merge [bundle budgets and performance regression checks](docs/performance.md)
-      from the pilot branch (#148) into `main`. Run `pnpm check:performance`
-      with Node 24 on the release candidate and record the remaining capacity.
+- [x] Merge [bundle budgets and performance regression checks](docs/performance.md)
+      from the pilot branch (#148) into `main` (#174). The
+      [29 December check](docs/performance.md#main-after-175-on-2026-12-29)
+      records the remaining capacity after #175 and an entry CSS fix.
+- [ ] Run `pnpm check:performance` with Node 24 on the release candidate
+      and record the remaining capacity.
 
 ## Completed foundations
 

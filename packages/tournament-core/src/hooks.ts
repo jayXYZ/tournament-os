@@ -3,7 +3,7 @@ import {
   type Catalog,
 } from "@paper-pairings/shared/decklist-coverage";
 import { onDemandStartLabel } from "@paper-pairings/shared/event-start";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   useConvex,
   useMutation,
@@ -18,6 +18,10 @@ import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 
 import { useAuthedQueryArgs } from "./auth-readiness";
 import { webPreview } from "./card-preview";
+import {
+  CLIENT_CLOCK_RESOLUTION_MS,
+  type SubscribeToWake,
+} from "./client-clock";
 import { useStableQuery } from "./use-stable-query";
 
 // Each app provides its own ConvexProviderWithAuth; these hooks only assume a
@@ -177,6 +181,68 @@ export function useCardCatalog(
     const { version, delayed, updatedAt } = release;
     return { version, delayed, updatedAt, cards: index.cards };
   }, [release, index]);
+}
+
+// Deadlines fall on minute boundaries. A release's export time and its
+// nine-day expiry can land between ticks. Refine the app's minute clock to
+// that instant and use the result for both the saved read and the local
+// preview. It never runs ahead of the real time, so it cannot close a
+// submission window early. The extra timer exists only in the minute that
+// contains a boundary. Pass `updatedAt` when the view already has it, so its
+// first render is right without waiting for the release query.
+export function useDeckClock(
+  minute: number,
+  {
+    enabled = true,
+    updatedAt,
+    subscribeToWake,
+  }: {
+    enabled?: boolean;
+    updatedAt?: number;
+    subscribeToWake?: SubscribeToWake;
+  } = {},
+) {
+  const latest = useQuery(
+    api.cardCatalog.latest,
+    enabled && updatedAt === undefined ? {} : "skip",
+  );
+  const release = updatedAt ?? latest?.updatedAt;
+  const boundary =
+    release === undefined
+      ? undefined
+      : [release, release + reviewAfter].find(
+          (at) => at > minute && at < minute + CLIENT_CLOCK_RESOLUTION_MS,
+        );
+  // Not memoized, so each render in a boundary minute re-arms the timer. A
+  // device clock can step back even after the boundary has passed.
+  const subscribe = (refresh: () => void) => {
+    if (boundary === undefined) return () => {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A clock correction or coarse clock can leave a timer early. Wait out
+    // whatever remains instead of the rest of the minute.
+    const arm = () => {
+      clearTimeout(timer);
+      const remaining = boundary - Date.now();
+      if (remaining > 0) timer = setTimeout(check, remaining + 1);
+    };
+    // Arm first. If the boundary passes in between, refresh sees it.
+    const check = () => {
+      arm();
+      refresh();
+    };
+    arm();
+    const unsubscribe = subscribeToWake?.(check);
+    return () => {
+      clearTimeout(timer);
+      unsubscribe?.();
+    };
+  };
+  return useSyncExternalStore(
+    subscribe,
+    () =>
+      boundary !== undefined && Date.now() >= boundary ? boundary : minute,
+    () => minute,
+  );
 }
 
 // The server already tracks writes to the list, policy and release. Only

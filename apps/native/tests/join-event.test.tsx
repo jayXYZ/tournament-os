@@ -29,7 +29,16 @@ vi.mock("@paper-pairings/core", async (original) => ({
 vi.mock("react-native-safe-area-context", async () => ({
   SafeAreaView: (await import("react-native")).View,
 }));
-vi.mock("expo-web-browser", () => ({ openBrowserAsync: vi.fn() }));
+const web = vi.hoisted(() => ({
+  open: vi.fn(async () => {}),
+  origin: null as string | null,
+}));
+vi.mock("expo-web-browser", () => ({ openBrowserAsync: web.open }));
+vi.mock("@/lib/web-links", () => ({
+  webEventUrl: () => null,
+  webConventionUrl: (code: string) =>
+    web.origin && `${web.origin}/conventions/${code}`,
+}));
 vi.mock("@/lib/client-clock", () => ({ useClientClock: () => 0 }));
 vi.mock("@/components/public-decklists", () => ({
   PublicDecklists: () => null,
@@ -73,6 +82,7 @@ afterEach(() => {
   document.body.replaceChildren();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  web.origin = null;
 });
 function render(details: PlayerTournamentEvent) {
   act(() =>
@@ -117,6 +127,47 @@ test("an on-demand event waits for its day, then takes entries", () => {
   );
 });
 
+const wrongDay = (convention: PlayerTournamentEvent["convention"]) => ({
+  ...event,
+  tournament: { ...event.tournament, visibility: "public" as const },
+  convention,
+  badgeGate: "wrong_day" as const,
+});
+const summerCon = {
+  name: "Summer Con",
+  publicCode: "SUMCON",
+  scheduleWarning: undefined,
+};
+
+test("a wrong-day badge sends the player to the convention page or the organizer", async () => {
+  web.origin = "https://web.test";
+  const button = render(wrongDay(summerCon));
+  expect(document.body.textContent).toContain(
+    "Your Summer Con badge does not cover this event’s date. Review the convention or contact the organizer.",
+  );
+  expect(button?.textContent).toBe("Open Summer Con on the web");
+  await act(async () => button?.click());
+  expect(web.open).toHaveBeenCalledExactlyOnceWith(
+    "https://web.test/conventions/SUMCON",
+  );
+  expect(register).not.toHaveBeenCalled();
+});
+
+test("a wrong-day badge without a web address points only to the organizer", () => {
+  expect(render(wrongDay(summerCon))).toBeNull();
+  expect(document.body.textContent).toContain(
+    "Your Summer Con badge does not cover this event’s date. Contact the organizer for help.",
+  );
+});
+
+test("a wrong-day badge for a hidden convention neither names nor links it", () => {
+  web.origin = "https://web.test";
+  expect(render(wrongDay(null))).toBeNull();
+  expect(document.body.textContent).toContain(
+    "Your convention badge does not cover this event’s date. Contact the organizer for help.",
+  );
+});
+
 test.each(["closed", "full", "badge"])(
   "claims a paid seat directly when %s",
   async (gate) => {
@@ -150,7 +201,6 @@ test("a guest seat replaces a qualifier form without carrying its draft into Cla
     convention: {
       name: "Weekend",
       publicCode: "SUMCON",
-      myBadgeCompsThisEvent: false,
       scheduleWarning: "same_start",
     },
     tournament: {

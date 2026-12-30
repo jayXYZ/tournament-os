@@ -30,18 +30,13 @@ export type RegistrationAction =
   | { kind: "signIn" }
   | { kind: "signInToCheck" }
   | { kind: "personalInvitationRequired" }
-  | { kind: "joinQueue"; waiting: boolean; payable: boolean; comped: boolean }
+  | { kind: "joinQueue"; waiting: boolean; payable: boolean }
   | { kind: "claim" }
   | { kind: "inviteRequired" }
-  // registerSelf takes a seat. `comped`: a paid event the viewer's
-  // convention badge covers (ADR 0004), so no payment is asked for. That
-  // includes a pending entry owing payment the badge started comping since;
-  // `canWithdraw` then, since the viewer already holds that entry and
-  // releasing it (cancelMyRegistration) is the other way out. False for a
-  // viewer with no entry.
-  | { kind: "register"; comped: boolean; canWithdraw: boolean }
+  // registerSelf takes a seat.
+  | { kind: "register" }
   // registerSelf files an application for the Review Queue.
-  | { kind: "requestToRegister"; comped: boolean }
+  | { kind: "requestToRegister" }
   // createEntryCheckout: a paid event with no approval step.
   // A repeat cancellation by the deadline refunds only the entry cost.
   // getMyRefundFlag counts unsettled refunds too. False while loading.
@@ -49,8 +44,7 @@ export type RegistrationAction =
   // A pending entry with a payable order: an approved application
   // (`post_approval`) or the viewer's own unfinished checkout
   // (`registration`). Payment takes the seat. `blocked` says why the viewer
-  // can't pay now, or null when they can (PaymentBlock). Once the viewer's
-  // badge comps the event, the same entry reads as `register` instead.
+  // can't pay now, or null when they can (PaymentBlock).
   | {
       kind: "completePayment";
       purpose: EntryOrderPurpose;
@@ -86,10 +80,8 @@ export type RegistrationAction =
 //   at capacity in either mode (payments/checkout.ts): the approval's own
 //   check counted the seats as they stood then, and a payment that still
 //   landed on a full event could only be refunded by the webhook
-//   (payments/webhooks.ts isEntrySeatable) — so a full event seats no one,
-//   paid or comped. registerSelf makes that same decision up front before
-//   seating an entry the viewer's badge now comps, whatever the order. A
-//   badge would not help, so this outranks the gate.
+//   (payments/webhooks.ts isEntrySeatable). A badge would not help, so
+//   this outranks the gate.
 // - a badge gate reason: the badge stopped admitting the event after the
 //   entry existed (a cancelled badge, a rescheduled event).
 // The server still lets the viewer withdraw while registration is open.
@@ -106,7 +98,7 @@ export type SeatAction =
   // (getMyEntryOrder); null on a free event, while the order loads, or when
   // there is nothing to refund.
   | { kind: "cancel"; cancelOutcome: CancelOutcome }
-  // The event is running. The player controller admits every confirmed
+  // The event is running, or its first draft is. The player controller admits every confirmed
   // seat, whatever its participation, so it stays the way to live
   // standings and match history.
   | { kind: "openPlayerView" }
@@ -127,16 +119,13 @@ export type JoinAction =
   | { kind: "signIn" }
   | { kind: "signInToCheck" }
   | { kind: "personalInvitationRequired" }
-  | { kind: "joinQueue"; waiting: boolean; payable: boolean; comped: boolean }
+  | { kind: "joinQueue"; waiting: boolean; payable: boolean }
   | { kind: "claim" }
   | { kind: "inviteRequired" }
-  // registerSelf takes a seat. `comped`: a paid event the viewer's
-  // convention badge covers (ADR 0004), so no payment is asked for;
-  // `canWithdraw` when the viewer already holds the pending entry this
-  // seats (RegistrationAction).
-  | { kind: "register"; comped: boolean; canWithdraw: boolean }
+  // registerSelf takes a seat.
+  | { kind: "register" }
   // registerSelf files an application for the Review Queue.
-  | { kind: "requestToRegister"; comped: boolean }
+  | { kind: "requestToRegister" }
   // createEntryCheckout: a paid event with no approval step.
   | { kind: "pay" }
   // A pending entry with a payable order: an approved application
@@ -177,7 +166,7 @@ type CancelOutcome = EntryOrder["cancelOutcome"];
 type Participation = NonNullable<PlayerRegistration["participationStatus"]>;
 
 // Why a badge-gated child event refuses the viewer's self-serve entry
-// (model/conventions.ts resolveChildEventAdmission): no confirmed badge, or
+// (model/conventions.ts requireChildEventBadge): no confirmed badge, or
 // a pass that does not admit the event's day. Null when nothing stands in
 // the way. getPublicTournament computes it server-side, so it holds even
 // when the viewer may not see the parent convention (and the page shows no
@@ -196,6 +185,7 @@ export type RegistrationActionInput = {
     | "automaticWaitlist"
     | "queueBusy"
     | "onDemand"
+    | "draftStarted"
   >;
   // The client's clock, rounded down so an on-demand event never offers
   // registration before the server takes it.
@@ -223,9 +213,6 @@ export type RegistrationActionInput = {
   refundFlag: { repeatDropFeesKept: boolean } | null | undefined;
   // getPublicTournament's badgeGate.
   badgeGate: BadgeGate;
-  // getPublicTournament's convention.myBadgeCompsThisEvent, false when it
-  // has no convention summary.
-  badgeCompsThisEvent: boolean;
   spotsLeft: number;
 };
 
@@ -307,13 +294,14 @@ function deriveForViewer(
     order,
     refundFlag,
     badgeGate,
-    badgeCompsThisEvent,
     spotsLeft,
     personalInvitation,
   }: Omit<RegistrationActionInput, "viewer">,
   signedIn: boolean,
 ): Exclude<RegistrationAction, { kind: "unverified" }> {
-  const open = tournament.lifecycle === "registration";
+  // A first draft closes registration before play starts: the pods are set.
+  const open =
+    tournament.lifecycle === "registration" && !tournament.draftStarted;
   const day = onDemandDay(tournament);
   const window = onDemandRegistration(tournament, now);
   const standalone = tournament.format === "registration only";
@@ -348,7 +336,8 @@ function deriveForViewer(
         kind: "registered",
         participation,
         next:
-          tournament.lifecycle === "in_progress"
+          tournament.lifecycle === "in_progress" ||
+          (tournament.lifecycle === "registration" && tournament.draftStarted)
             ? { kind: "openPlayerView" }
             : open &&
                 (participation === "active" || participation === "dropped")
@@ -371,11 +360,6 @@ function deriveForViewer(
         order?.status === "requires_payment" ||
         order?.status === "awaiting_payment"
       ) {
-        // A pass that started comping the event after the entry came to
-        // owe payment: Checkout refuses a comped viewer, and registerSelf
-        // seats the entry free and closes the order (model/roster.ts
-        // registerEntry), checking capacity like any seat it takes.
-        const comped = badgeCompsThisEvent;
         if (open && day && window === "early") {
           return {
             kind: "opensLater",
@@ -383,17 +367,13 @@ function deriveForViewer(
             canWithdraw: true,
           };
         }
-        // A full event seats no one (PaymentBlock): Checkout and
-        // registerSelf both refuse at capacity, whatever the mode.
+        // A full event seats no one (PaymentBlock).
         const blocked: PaymentBlock =
           !open || window === "over"
             ? "closed"
             : spotsLeft === 0
               ? "full"
               : badgeGate;
-        if (comped && blocked === null) {
-          return { kind: "register", comped: true, canWithdraw: true };
-        }
         return { kind: "completePayment", purpose: order.purpose, blocked };
       }
       // No payable order. getMyEntryOrder returns the registration's
@@ -444,24 +424,20 @@ function deriveForViewer(
   if (badgeGate !== null) {
     return { kind: "badgeBlocked", reason: badgeGate };
   }
-  // A comped viewer never gets Checkout: the server refuses a comped
-  // checkout and files the comp through registerSelf.
-  const comped = isPaid && badgeCompsThisEvent;
   if (tournament.registrationRequiresApproval) {
-    return { kind: "requestToRegister", comped };
+    return { kind: "requestToRegister" };
   }
   if (tournament.automaticWaitlist)
     return {
       kind: "joinQueue",
       waiting: spotsLeft === 0 || !!tournament.queueBusy,
-      payable: isPaid && !comped,
-      comped,
+      payable: isPaid,
     };
-  if (isPaid && !comped) {
+  if (isPaid) {
     return {
       kind: "pay",
       repeatDropFeesKept: refundFlag?.repeatDropFeesKept ?? false,
     };
   }
-  return { kind: "register", comped, canWithdraw: false };
+  return { kind: "register" };
 }

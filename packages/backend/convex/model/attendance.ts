@@ -48,7 +48,9 @@ export async function configureCheckIn(
   confirmed: boolean,
 ) {
   if (!canConfigureCheckIn(tournament)) {
-    throw userError("Change check-in before the first meeting or pairing.");
+    throw userError(
+      "Change check-in before the first meeting, draft or pairing.",
+    );
   }
   if (!!tournament.checkInEnabled === enabled) return;
   if (!enabled && !confirmed) {
@@ -59,7 +61,7 @@ export async function configureCheckIn(
       );
     }
   }
-  await ctx.db.patch(tournament._id, {
+  await ctx.db.patch("tournaments", tournament._id, {
     checkInEnabled: enabled,
     updatedAt: Date.now(),
   });
@@ -112,7 +114,7 @@ export async function recordAttendance(
   if (args.expectedRevision !== revision) {
     throw userError("Attendance changed. Review this entry and try again.");
   }
-  await ctx.db.patch(row._id, {
+  await ctx.db.patch("tournamentRegistrations", row._id, {
     attendance: decision ?? undefined,
     attendanceRevision: revision + 1,
     updatedAt: Date.now(),

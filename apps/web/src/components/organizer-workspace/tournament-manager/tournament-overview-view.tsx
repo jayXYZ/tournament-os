@@ -4,6 +4,7 @@ import { useQuery } from 'convex/react'
 import { ExternalLink, QrCodeIcon } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { DEFAULT_BUILD_DURATION_MS } from '@paper-pairings/shared/draft'
 import {
   DEFAULT_ROUND_DURATION_MS,
   formatTimer,
@@ -19,7 +20,7 @@ import { TableClock } from './pairings/table-details'
 import { OverviewLedger } from './overview-ledger'
 import { RecentActivityCard } from './overview-activity'
 import { JoinQrDialog, JoinQrTrigger } from './join-qr-dialog'
-import { inProgressRound } from './pairings-board'
+import { fieldIsSet, inProgressRound, liveDraft } from './pairings-board'
 import { phaseLabel } from './phase-label'
 import { useManagedTournament } from './tournament-manager-context'
 import { TournamentProgressBar } from './tournament-progress-bar'
@@ -73,7 +74,10 @@ export function TournamentOverviewView({
             {tournament.name}
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-            <TournamentLifecycleBadge lifecycle={tournament.lifecycle} />
+            <TournamentLifecycleBadge
+              lifecycle={tournament.lifecycle}
+              draftStarted={tournament.draftStarted}
+            />
             <span className="capitalize">{tournament.format}</span>
             {board ? <span>{describeShape(board)}</span> : null}
             {board ? <span>{describeField(board)}</span> : null}
@@ -256,6 +260,33 @@ function StateCard({
         </Button>
       )
       break
+    case 'draft': {
+      const stage = liveDraft(board)?.draftStatus
+      title =
+        stage === 'drafting'
+          ? 'Players are drafting'
+          : stage === 'building'
+            ? 'Players are building decks'
+            : 'The draft is over'
+      text =
+        stage === 'drafting'
+          ? 'Each player can see their pod, their seat and a diagram of their table. Start deck building when every pod is done.'
+          : stage === 'building'
+            ? 'Pair the first round when time is up, or sooner if every deck is ready.'
+            : 'Pair the first round when everyone is ready.'
+      action = (
+        <Button asChild type="button" variant="outline">
+          <Link
+            to="/admin/tournaments/$tournamentId/pairings"
+            params={params}
+            search={{ meeting: true }}
+          >
+            Draft seats
+          </Link>
+        </Button>
+      )
+      break
+    }
     case 'between-rounds':
       title = `${describeCurrentRound(board)} complete`
       // A later phase with its own player meeting is seated before it is
@@ -266,7 +297,9 @@ function StateCard({
           : 'Standings are posted.',
         board.nextStep.kind === 'startPlayerMeeting'
           ? 'Start the player meeting to seat the next phase. The seats fix who made the cut and set the field for the first round.'
-          : 'Generate the next round when the room is ready. New pairings reflect any drops made now.',
+          : board.nextStep.kind === 'startDraft'
+            ? 'Seat the draft for the next phase. The seats fix who made the cut and who can play each other.'
+            : 'Generate the next round when the room is ready. New pairings reflect any drops made now.',
       ].join(' ')
       action = (
         <Button asChild type="button" variant="outline">
@@ -341,7 +374,7 @@ function describeShape(board: PairingsBoard) {
 // event; registration against capacity before it.
 function describeField(board: PairingsBoard) {
   const { field, tournament } = board
-  if (tournament.lifecycle !== 'in_progress') {
+  if (!fieldIsSet(tournament)) {
     return `${field.confirmed} of ${tournament.playerCapacity} registered`
   }
   const departures = field.dropped + field.eliminated + field.disqualified
@@ -386,6 +419,11 @@ function EventDetails({ board }: { board: PairingsBoard | undefined }) {
       {tournament.format !== 'registration only' && (
         <Detail label="Round length">
           {formatTimer(tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS)}
+        </Detail>
+      )}
+      {tournament.format === 'draft' && (
+        <Detail label="Deck building">
+          {formatTimer(tournament.buildDurationMs ?? DEFAULT_BUILD_DURATION_MS)}
         </Detail>
       )}
       {tournament.isTestEvent ? <Detail label="Test event">Yes</Detail> : null}

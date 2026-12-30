@@ -144,7 +144,7 @@ export const getMyEntryOrder = query({
       user._id,
     );
     const tournament = registration
-      ? await ctx.db.get(args.tournamentId)
+      ? await ctx.db.get("tournaments", args.tournamentId)
       : null;
     if (!registration || !tournament) {
       return null;
@@ -253,7 +253,9 @@ export const getMyBadgeOrder = query({
       return null;
     }
     const badge = await badgeForUser(ctx, args.conventionId, user._id);
-    const convention = badge ? await ctx.db.get(args.conventionId) : null;
+    const convention = badge
+      ? await ctx.db.get("conventions", args.conventionId)
+      : null;
     if (!badge || !convention) {
       return null;
     }
@@ -282,7 +284,7 @@ export const getMyRefundFlag = query({
       user._id,
     );
     const tournament = registration
-      ? await ctx.db.get(args.tournamentId)
+      ? await ctx.db.get("tournaments", args.tournamentId)
       : null;
     // A card hold costs nothing to leave, however often.
     if (!registration || !tournament || onDemandDay(tournament)) {
@@ -309,7 +311,9 @@ export const getMyBadgeRefundFlag = query({
       return { repeatDropFeesKept: false };
     }
     const badge = await badgeForUser(ctx, args.conventionId, user._id);
-    const convention = badge ? await ctx.db.get(args.conventionId) : null;
+    const convention = badge
+      ? await ctx.db.get("conventions", args.conventionId)
+      : null;
     if (!badge || !convention) {
       return { repeatDropFeesKept: false };
     }

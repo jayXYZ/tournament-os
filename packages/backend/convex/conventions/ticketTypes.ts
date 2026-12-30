@@ -25,9 +25,7 @@ import {
   requireTicketTypePriceEditable,
   ticketTypeHasOrders,
   syncTicketWindow,
-  validIncludedTournamentIds,
   validTicketTypeInputs,
-  type TicketTypeInputs,
 } from "../model/ticketTypes";
 import { project, storedDoc } from "../model/views";
 
@@ -44,11 +42,8 @@ const ticketTypeInputArgs = {
   admissionEndDate: v.optional(v.number()),
   saleStartDate: v.optional(v.number()),
   saleEndDate: v.optional(v.number()),
-  includedTournamentIds: v.optional(v.array(v.id("tournaments"))),
 };
 
-// Only organizers get the inclusion list. It can reference unpublished or
-// detached children. The tournament page reports the viewer's own benefit.
 const publicTicketType = v.object({
   ticketTypeId: v.id("conventionTicketTypes"),
   name: v.string(),
@@ -73,11 +68,15 @@ const publicTicketType = v.object({
 // advances, so the client refreshes it rather than the handler reading
 // Date.now().
 export const listPublicTicketTypes = query({
-  args: { conventionId: v.id("conventions"), now: v.number() },
+  args: {
+    conventionId: v.id("conventions"),
+    inviteCode: v.optional(v.string()),
+    now: v.number(),
+  },
   returns: v.array(publicTicketType),
   handler: async (ctx, args) => {
     const convention = await requireConvention(ctx, args.conventionId);
-    if (!(await canViewConvention(ctx, convention))) {
+    if (!(await canViewConvention(ctx, convention, args.inviteCode))) {
       return [];
     }
     const now = args.now;
@@ -121,7 +120,6 @@ const managedTicketType = storedDoc("conventionTicketTypes").pick(
   "admissionEndDate",
   "saleStartDate",
   "saleEndDate",
-  "includedTournamentIds",
   "updatedAt",
 );
 
@@ -154,22 +152,6 @@ export const listTicketTypesForOrganizer = query({
     );
   },
 });
-
-async function validatedInputs(
-  ctx: MutationCtx,
-  convention: Doc<"conventions">,
-  args: TicketTypeInputs & {
-    includedTournamentIds?: Array<Doc<"tournaments">["_id"]>;
-  },
-) {
-  const inputs = validTicketTypeInputs(convention, args);
-  const includedTournamentIds = await validIncludedTournamentIds(
-    ctx,
-    convention,
-    args.includedTournamentIds ?? [],
-  );
-  return { inputs, includedTournamentIds };
-}
 
 // The gate on a price BECOMING paid — create, or an update actually changing
 // the price: real conventions only, and only once the organization can be
@@ -213,11 +195,7 @@ export const createTicketType = mutation({
         `A convention can offer at most ${MAX_TICKET_TYPES_PER_CONVENTION} ticket types`,
       );
     }
-    const { inputs, includedTournamentIds } = await validatedInputs(
-      ctx,
-      convention,
-      args,
-    );
+    const inputs = validTicketTypeInputs(convention, args);
     if (isPaidTicketType(inputs)) {
       await requireCanChargeForTickets(ctx, convention);
     }
@@ -237,7 +215,6 @@ export const createTicketType = mutation({
       admissionEndDate: inputs.admissionEndDate,
       saleStartDate: inputs.saleStartDate,
       saleEndDate: inputs.saleEndDate,
-      includedTournamentIds,
       updatedAt: now,
     });
     await syncTicketWindow(ctx, args.conventionId, ticketTypeId);
@@ -246,7 +223,7 @@ export const createTicketType = mutation({
 });
 
 // Full-field update; the one frozen field is a sold type's price (the
-// stored breakdowns snapshotted it). Windows, capacity, name, and comps
+// stored breakdowns snapshotted it). Windows, capacity, and name
 // stay live-editable — they are policy the reads consult, not snapshots.
 export const updateTicketType = mutation({
   args: {
@@ -261,11 +238,7 @@ export const updateTicketType = mutation({
       ticketType.conventionId,
     );
     requireConventionEditable(convention);
-    const { inputs, includedTournamentIds } = await validatedInputs(
-      ctx,
-      convention,
-      args,
-    );
+    const inputs = validTicketTypeInputs(convention, args);
     if (inputs.priceCents !== ticketType.priceCents) {
       await requireTicketTypePriceEditable(ctx, ticketType._id);
       if (isPaidTicketType(inputs)) {
@@ -280,7 +253,7 @@ export const updateTicketType = mutation({
         "Ticket capacity cannot be lower than its confirmed badge count",
       );
     }
-    await ctx.db.patch(ticketType._id, {
+    await ctx.db.patch("conventionTicketTypes", ticketType._id, {
       name: inputs.name,
       description: inputs.description,
       priceCents: inputs.priceCents,
@@ -289,7 +262,6 @@ export const updateTicketType = mutation({
       admissionEndDate: inputs.admissionEndDate,
       saleStartDate: inputs.saleStartDate,
       saleEndDate: inputs.saleEndDate,
-      includedTournamentIds,
       updatedAt: Date.now(),
     });
     await syncTicketWindow(ctx, ticketType.conventionId, ticketType._id);
@@ -308,7 +280,7 @@ export const deleteTicketType = mutation({
     );
     requireConventionEditable(convention);
     await requireTicketTypeDeletable(ctx, args.ticketTypeId);
-    await ctx.db.delete(args.ticketTypeId);
+    await ctx.db.delete("conventionTicketTypes", args.ticketTypeId);
     await syncTicketWindow(ctx, ticketType.conventionId, ticketType._id);
     return args.ticketTypeId;
   },

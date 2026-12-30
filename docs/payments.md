@@ -52,7 +52,8 @@ Web shows the warning for direct entry, including personal invitations,
 and paid queue requests. An application alone needs no payment. The
 warning appears when an approved player can pay, including when resuming
 Checkout. Badge sales show it when a paid pass is available or the player
-can complete a badge payment. Native uses the same tournament wording.
+can complete a badge payment. A badge request alone needs no payment.
+Native uses the same tournament wording.
 
 **Local verification on 2026-12-18.** On the pinned checkout revision
 `f1414b07`, web component tests reproduced the receipt claim with a
@@ -120,9 +121,9 @@ A matching success still goes through the normal seat and refund checks.
 An expiry event during replacement does not cancel the filing.
 
 A matching `checkout.session.async_payment_failed` has the same effect
-before and after detachment. Direct orders and badges fail and their
-pending entries close. A fresh filing must pass admission again. Ordinary
-post-approval orders keep their approval and frozen price and can start a
+before and after detachment. Direct orders fail and their pending entries
+or badges close. A fresh filing must pass admission again. Ordinary
+post-approval orders, including those for approved badges, keep their approval and frozen price and can start a
 new session. Timed offers close and release capacity even after approval.
 
 ### Reviewing older pre-production orders
@@ -553,7 +554,9 @@ that capture and release both work with the restricted key, and that
 All Stripe I/O funnels through `convex/stripe/client.ts` (fetch HTTP client +
 SubtleCrypto webhook verification — no Node runtime), which is also the mock
 seam for the specs. Guests cannot pay (self-serve only); test events cannot
-charge.
+charge. A Guest badge on a paid ticket keeps its price in
+`organizerSettledFeeCents` and has no order, refund or payout share
+([Guest badges](convention-guests.md)).
 
 ## Native tournament Checkout
 

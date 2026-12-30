@@ -194,7 +194,6 @@ type Order = {
 type Convention = {
   name: string
   publicCode: string
-  myBadgeCompsThisEvent: boolean
 }
 type BadgeGate = 'missing' | 'wrong_day' | null
 
@@ -205,6 +204,7 @@ type Scenario = {
   joinAccess?: Core.PlayerTournamentEvent['joinAccess']
   publication?: Core.PlayerTournamentEvent['publication']
   lifecycle?: Lifecycle
+  draftStarted?: true
   paid?: boolean
   approval?: boolean
   automaticWaitlist?: boolean
@@ -230,6 +230,7 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
     createdBy: 'user' as Id<'users'>,
     visibility: scenario.visibility ?? 'public',
     lifecycle: scenario.lifecycle ?? 'registration',
+    draftStarted: scenario.draftStarted,
     startDate: 0,
     timeZone: 'America/New_York',
     onDemand: scenario.onDemand,
@@ -301,15 +302,10 @@ const order = (
 const summerCon: Convention = {
   name: 'Summer Con',
   publicCode: 'SUMCON',
-  myBadgeCompsThisEvent: false,
 }
 const noBadge = { convention: summerCon, badgeGate: 'missing' } as const
 const wrongDayBadge = { convention: summerCon, badgeGate: 'wrong_day' } as const
 const admittingBadge = { convention: summerCon, badgeGate: null } as const
-const compingBadge = {
-  convention: { ...summerCon, myBadgeCompsThisEvent: true },
-  badgeGate: null,
-} as const
 // A badge-gated parent the viewer may not open: no summary, still gated.
 const hiddenNoBadge = { convention: null, badgeGate: 'missing' } as const
 const hiddenWrongDay = { convention: null, badgeGate: 'wrong_day' } as const
@@ -611,9 +607,11 @@ const missingBadgeNotice = [
   'link(/conventions/SUMCON): register for the convention',
 ]
 const wrongDayNotice = [
-  "note: Your Summer Con badge does not cover this event's date — upgrade your badge first.",
-  'link(/conventions/SUMCON): upgrade your badge',
+  "note: Your Summer Con badge does not cover this event's date. Review the convention or contact the organizer.",
+  'link(/conventions/SUMCON): Review the convention',
 ]
+const hiddenWrongDayNotice =
+  "note: Your convention badge does not cover this event's date. Contact the organizer for help."
 const hiddenMissingNotice =
   'note: This event requires a confirmed convention badge.'
 const missingBadgeButton = 'button(disabled): Convention badge required'
@@ -730,19 +728,14 @@ const rows: Array<[string, Scenario, Array<string>]> = [
     [registered, cancel, noRefundNote],
   ],
   [
+    'active on a paid event with no order, as staff enroll a player',
+    { paid: true, registration: confirmed('active'), order: null },
+    [registered, cancel],
+  ],
+  [
     'active on a paid event while the order loads',
     { paid: true, registration: confirmed('active'), order: undefined },
     [registered, 'button(disabled): Checking refund terms'],
-  ],
-  [
-    'active on a comped paid event (no order)',
-    {
-      paid: true,
-      registration: confirmed('active'),
-      order: null,
-      ...compingBadge,
-    },
-    [registered, cancel],
   ],
   [
     'active while the event runs',
@@ -993,33 +986,6 @@ const rows: Array<[string, Scenario, Array<string>]> = [
     [approvedBadge, 'button(disabled): Tournament is full', withdraw],
   ],
   [
-    // Checkout refuses a comped viewer; registerSelf seats the entry free.
-    'an approved application owing payment the badge now comps',
-    {
-      registration: pending(),
-      approval: true,
-      paid: true,
-      order: order('requires_payment', 'post_approval'),
-      ...compingBadge,
-    },
-    [
-      'button: Register for this event',
-      'note: 10 spots left · included with your convention badge',
-      withdraw,
-    ],
-  ],
-  [
-    'an unfinished direct checkout the badge now comps, on a full event',
-    {
-      registration: pending(),
-      paid: true,
-      order: order('awaiting_payment', 'registration'),
-      ...compingBadge,
-      spotsLeft: 0,
-    },
-    [directDueBadge, 'button(disabled): Tournament is full', withdraw],
-  ],
-  [
     'an approved application owing payment behind a wrong-day badge',
     {
       registration: pending(),
@@ -1191,43 +1157,22 @@ const rows: Array<[string, Scenario, Array<string>]> = [
     ],
   ],
   [
-    'a paid event the badge comps',
-    { paid: true, ...compingBadge, refundFlag: { repeatDropFeesKept: true } },
-    [
-      'button: Register for this event',
-      'note: 10 spots left · included with your convention badge',
-    ],
-  ],
-  [
-    'a paid event in approval mode the badge comps',
-    { paid: true, approval: true, ...compingBadge },
-    [
-      'button: Request to register',
-      'note: 10 spots left · included with your convention badge',
-    ],
-  ],
-  [
-    'a free event the badge would comp',
-    { ...compingBadge },
-    ['button: Register for this event', spots],
-  ],
-  [
     'a badge-gated event the badge admits',
     { ...admittingBadge },
     ['button: Register for this event', spots],
   ],
   ['registration closed', { lifecycle: 'in_progress' }, [closedNote]],
+  [
+    'a seated draft on a badge-gated event without a badge',
+    { draftStarted: true, ...noBadge },
+    [closedNote],
+  ],
   ['a completed event', { lifecycle: 'completed' }, [closedNote]],
   ['a cancelled event', { lifecycle: 'cancelled' }, [closedNote]],
   ['a full event', { spotsLeft: 0 }, ['button(disabled): Tournament is full']],
   [
     'a full event in approval mode',
     { spotsLeft: 0, approval: true },
-    ['button(disabled): Tournament is full'],
-  ],
-  [
-    'a full paid event the badge comps',
-    { spotsLeft: 0, paid: true, ...compingBadge },
     ['button(disabled): Tournament is full'],
   ],
   [
@@ -1263,11 +1208,18 @@ const rows: Array<[string, Scenario, Array<string>]> = [
   [
     'a hidden badge-gated parent with a wrong-day badge',
     { ...hiddenWrongDay },
-    [
-      "note: Your convention badge does not cover this event's date.",
-      wrongDayButton,
-      spots,
-    ],
+    [hiddenWrongDayNotice, wrongDayButton, spots],
+  ],
+  [
+    'an approved application behind a hidden parent with a wrong-day badge',
+    {
+      registration: pending(),
+      approval: true,
+      paid: true,
+      order: order('requires_payment', 'post_approval'),
+      ...hiddenWrongDay,
+    },
+    [hiddenWrongDayNotice, approvedBadge, wrongDayButton, withdraw],
   ],
   [
     'an unfinished direct checkout behind a hidden badge-gated parent',
@@ -1520,37 +1472,6 @@ describe('RegistrationPanel actions', () => {
     expect(state.toast.success).toHaveBeenCalledWith(
       'Registration submitted for organizer approval.',
     )
-  })
-
-  test('a comped viewer registers directly, never through Checkout', async () => {
-    state.registerSelf.mockResolvedValue('registration-1')
-    render({ paid: true, ...compingBadge })
-    await click('Register for this event')
-    expect(state.registerSelf).toHaveBeenCalledWith({
-      tournamentId,
-      inviteCode,
-    })
-    expect(state.createEntryCheckout).not.toHaveBeenCalled()
-  })
-
-  test('an entry owing payment the badge now comps registers through registerSelf', async () => {
-    state.registerSelf.mockResolvedValue('registration-1')
-    render({
-      registration: pending(),
-      approval: true,
-      paid: true,
-      order: order('requires_payment', 'post_approval'),
-      ...compingBadge,
-    })
-    await click('Register for this event')
-    expect(state.registerSelf).toHaveBeenCalledWith({
-      tournamentId,
-      inviteCode,
-    })
-    expect(state.toast.success).toHaveBeenCalledWith(
-      "You're registered. See you at the event!",
-    )
-    expect(state.createEntryCheckout).not.toHaveBeenCalled()
   })
 
   test('a failed registration toasts the error', async () => {

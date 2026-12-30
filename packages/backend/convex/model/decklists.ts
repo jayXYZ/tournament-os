@@ -146,9 +146,9 @@ async function reuseDestination(
   const user = await currentUserOrNull(ctx);
   const participant = user && (await participantForUser(ctx, user._id));
   if (!participant) return null;
-  const entry = await ctx.db.get(id);
+  const entry = await ctx.db.get("tournamentRegistrations", id);
   if (entry?.participantId !== participant._id) return null;
-  const event = await ctx.db.get(entry.tournamentId);
+  const event = await ctx.db.get("tournaments", entry.tournamentId);
   return event &&
     event.format !== "registration only" &&
     submissionOpen(event, entry, now)
@@ -189,7 +189,7 @@ export async function previousDecklists(
   const page = [];
   for (const source of result.page) {
     if (!reusableSource(destination, source)) continue;
-    const event = await ctx.db.get(source.tournamentId);
+    const event = await ctx.db.get("tournaments", source.tournamentId);
     if (!event || event.format === "registration only") continue;
     page.push({
       registrationId: source._id,
@@ -212,9 +212,9 @@ export async function previousDecklist(
 ) {
   const destination = await reuseDestination(ctx, destinationId, now);
   if (!destination) return null;
-  const source = await ctx.db.get(sourceId);
+  const source = await ctx.db.get("tournamentRegistrations", sourceId);
   if (!source || !reusableSource(destination, source)) return null;
-  const event = await ctx.db.get(source.tournamentId);
+  const event = await ctx.db.get("tournaments", source.tournamentId);
   if (!event || event.format === "registration only") return null;
   const list = await decklistForRegistration(ctx, sourceId);
   if (
@@ -360,7 +360,10 @@ export async function reviewDecklists(
       catalog,
     );
     if (status === "legal") continue;
-    const registration = await ctx.db.get(list.registrationId);
+    const registration = await ctx.db.get(
+      "tournamentRegistrations",
+      list.registrationId,
+    );
     if (
       registration &&
       registration.tournamentId === tournament._id &&
@@ -418,7 +421,7 @@ export async function setDecklistException(
   ) {
     throw userError("Only a guest can receive a guest exception");
   }
-  await ctx.db.patch(registration._id, {
+  await ctx.db.patch("tournamentRegistrations", registration._id, {
     decklistException: args.exception ?? undefined,
     decklistRevision: args.expectedRevision + 1,
     updatedAt: Date.now(),
@@ -549,7 +552,8 @@ export async function submitDecklist(
     });
   } else if (existing?.corrected && !correction) {
     const original = await originalForRegistration(ctx, registration._id);
-    if (original) await ctx.db.delete(original._id);
+    if (original)
+      await ctx.db.delete("tournamentDecklistOriginals", original._id);
   }
   // Freeze recognition alongside the accepted verdict. Limited pool checks
   // don't resolve names, and later catalog changes must never publish text
@@ -576,7 +580,7 @@ export async function submitDecklist(
     // replace, not patch: a resubmission is a complete statement of the
     // list, so optional fields omitted this time (deckName, rawText) clear
     // instead of surviving from the previous submission.
-    await ctx.db.replace(existing._id, decklist);
+    await ctx.db.replace("tournamentDecklists", existing._id, decklist);
     decklistId = existing._id;
   } else {
     decklistId = await ctx.db.insert("tournamentDecklists", decklist);
@@ -598,7 +602,7 @@ export async function submitDecklist(
   // Write the roster's denormalized copy through (see the schema comment on
   // tournamentRegistrations). deckName is patched even when undefined so a
   // resubmission that dropped the name clears the copy too.
-  await ctx.db.patch(registration._id, {
+  await ctx.db.patch("tournamentRegistrations", registration._id, {
     decklistId,
     decklistCode,
     decklistRevision: args.expectedRevision + 1,
