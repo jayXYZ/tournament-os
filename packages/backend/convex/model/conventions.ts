@@ -11,6 +11,7 @@ import {
 import type { AuditActorRole } from "./auditLog";
 import { conventionAuditPlayerRef, logConventionAuditEvent } from "./auditLog";
 import { userError } from "./errors";
+import { conventionInviteGrantsAccess } from "./invites";
 import { ensureParticipantForUser, participantForUser } from "./participants";
 import { latestOrderForRegistration } from "./payments";
 import { mintUniquePublicCode } from "./publicCodes";
@@ -110,13 +111,19 @@ export function isConventionRegistrationOpen(convention: Doc<"conventions">) {
 // access rule, shared by every public read hanging off it (ticket types
 // included, ADR 0004: a hidden convention exposes no types, prices, or
 // availability). A non-public convention resolves only for the organizing
-// team and badge holders — any badge row, so cancelling never swaps the
-// page for "not found".
+// team, badge holders — any badge row, so cancelling never swaps the page
+// for "not found" — and, once published, anyone presenting its live invite
+// code (CONTEXT.md "Invite Link"). `inviteCode` is required so each caller
+// says whether its viewer could be carrying one.
 export async function canViewConvention(
   ctx: QueryCtx,
   convention: Doc<"conventions">,
+  inviteCode: string | undefined,
 ) {
   if (isPubliclyViewable(convention)) {
+    return true;
+  }
+  if (await conventionInviteGrantsAccess(ctx, convention, inviteCode)) {
     return true;
   }
   const user = await currentUserOrNull(ctx);
@@ -158,6 +165,26 @@ export async function conventionVisibleTo(
     return false;
   }
   return (typeof badge === "function" ? await badge() : badge) !== null;
+}
+
+// The self-serve door both badge flows share (registerSelfForConvention and
+// beginBadgeCheckout): an open convention, and on a private one either its
+// live invite code or an existing badge row, the standing re-admission for
+// someone already let in. Ticket sale, capacity, and payment checks follow.
+export async function requireBadgeSelfEntry(
+  ctx: QueryCtx,
+  convention: Doc<"conventions">,
+  existing: Doc<"conventionRegistrations"> | null,
+  inviteCode: string | undefined,
+) {
+  if (
+    !isConventionRegistrationOpen(convention) ||
+    (convention.visibility === "private" &&
+      existing === null &&
+      !(await conventionInviteGrantsAccess(ctx, convention, inviteCode)))
+  ) {
+    throw userError("Convention registration is not open");
+  }
 }
 
 export function requireConventionSetupEditable(convention: Doc<"conventions">) {

@@ -191,7 +191,7 @@ export const resolve = query({
       tournament.conventionId &&
       (await ctx.db.get("conventions", tournament.conventionId));
     const convention =
-      parent && (await canViewConvention(ctx, parent))
+      parent && (await canViewConvention(ctx, parent, undefined))
         ? { kind: "convention" as const, code: parent.publicCode }
         : undefined;
     const round = await ctx.db.get("tournamentRounds", d.roundId);

@@ -1148,11 +1148,16 @@ registration, the organizer convention workspace, and the public landing page.
       The convention stays in `registration` throughout its live run until
       completion or cancellation; there is no separate start action.
 - [ ] Convention follow-ups deliberately out of v1
-  - [ ] Badge approval/waitlist flows (the shared entry-status validator
-        already admits the states). Implemented on a branch, not merged:
+  - [x] Badge approval/waitlist flows (PR #192):
         [organizer review and a manual waitlist](docs/convention-badge-approval.md).
         Automatic promotion is not included.
-  - [ ] Convention invite links for private conventions
+  - [x] Convention invite links for private conventions (PR #193):
+        organizers create, rotate and disable `/conventions/<code>?invite=`
+        from convention settings, and it admits a first free or paid badge,
+        or a first badge request ([guide](docs/convention-invites.md)).
+        Covered by `conventionInvites.convex.spec.ts` and the paid case in
+        `conventionPayments.convex.spec.ts`. No browser run against a
+        deployment yet
   - [ ] Guest badge enrollment
   - [ ] Multiple passes per participant, pass upgrades, and per-type refund
         deadlines, if needed; the current model allows one badge per participant

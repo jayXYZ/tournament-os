@@ -449,6 +449,15 @@ kills every previously shared copy but never unseats a player it admitted.
 It is purely an entry grant: it never overrides an entry decision (a
 rejected player stays rejected), capacity, or lifecycle gates, and it opens
 nothing before publication.
+A convention has one too, managed by its organizing team. It opens the
+convention page, its public and unlisted events, and its ticket types, and
+lets a signed-in player take or request a first Badge while the convention is
+private. Ticket sale windows, capacity and fees still apply. It grants
+nothing at a Child Event: a private one stays unlisted and needs its own
+Invite Link, and a badge-gated one still needs the confirmed Badge. The
+link is the convention page's own URL with the code added, never a `/join`
+URL. Rotating or disabling it leaves existing badges and started checkouts
+alone, and any badge row, even a cancelled one, keeps that player's access.
 _Avoid_: invite code (as a distinct concept — the code is the link's
 URL-embedded, human-readable form)
 
@@ -808,8 +817,10 @@ means obscure, not protected. A private event's code opens it only for
 the players and organizers who could already see it. For a private
 tournament, everyone else needs an Invite Link or Personal Invitation.
 Organizers can view the event, but need an invitation for their own first
-registration under the same rules as other players. A private convention has
-no invite, and admits only its organizing team and its badge holders.
+registration under the same rules as other players. A private convention
+opens only for its organizing team, its badge holders and visitors using its
+Invite Link, and a first self-registered badge there takes that link, even
+for an organizer. The public code alone opens nothing.
 Players have a numeric public code of their own for profile URLs, which is
 a different thing.
 _Avoid_: tournament id (the Convex document id, which never reaches a URL)

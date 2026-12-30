@@ -67,7 +67,8 @@ deployment readiness.
 ## Reference
 
 - [Native player connectivity and offline limits](docs/native-reconnect.md)
-- [Schedule convention events](docs/convention-schedules.md)
+- [Schedule convention events](docs/convention-schedules.md) and
+  [invite people to a private convention](docs/convention-invites.md)
 - [Approve and waitlist convention badges](docs/convention-badge-approval.md)
 - [Private organizer favorites](docs/organizer-favorites.md)
 - [Import entrants from CSV](docs/entrant-import.md)

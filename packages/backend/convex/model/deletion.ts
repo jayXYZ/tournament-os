@@ -403,6 +403,15 @@ export async function deleteConventionOperationalDataBatch(
 ): Promise<boolean> {
   const pass = newDeletionPass();
 
+  // The invite goes first: the convention document outlives this batch, and
+  // a live code would keep opening its page until the last one.
+  const invites = await ctx.db
+    .query("conventionInvites")
+    .withIndex("by_conventionId", (q) => q.eq("conventionId", conventionId))
+    .take(16);
+  if (!(await drainPage(ctx, pass, "conventionInvites", invites, 16)))
+    return false;
+
   if (!(await drainOutbox(ctx, pass, conventionId))) return false;
   // Force-detach children first so no tournament ever points at a deleted
   // convention. Patches spend the same write budget as deletes.

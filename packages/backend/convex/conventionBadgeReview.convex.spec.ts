@@ -67,7 +67,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-const { badgeReview, lifecycle, registrations, ticketTypes } = api.conventions;
+const { badgeReview, invites, lifecycle, registrations, ticketTypes } =
+  api.conventions;
 type T = TestConvex<typeof schema>;
 type Review = "approveBadge" | "rejectBadge" | "waitlistBadge";
 
@@ -466,6 +467,46 @@ test("a private convention takes no first application, and an applicant keeps ac
   await c.decide(1, "rejectBadge");
   expect((await page(1))?.convention.registrationRequiresApproval).toBe(true);
   await expect(c.apply(1)).rejects.toThrow("declined");
+});
+
+test("an invite link files a first request, and grants no more than that", async () => {
+  const c = await setup({ price: 2000 });
+  const { conventionId, ticketTypeId } = c;
+  await c.organizer.mutation(lifecycle.updateConventionVisibility, {
+    conventionId,
+    visibility: "private",
+  });
+  const inviteCode = await c.organizer.mutation(invites.createInviteLink, {
+    conventionId,
+  });
+  const args = { conventionId, ticketTypeId, inviteCode };
+  await expect(
+    c.player(1).action(api.payments.checkout.createBadgeCheckout, args),
+  ).rejects.toThrow("request one before paying");
+  await c.player(1).mutation(registrations.registerSelfForConvention, args);
+  expect(await c.badge(1)).toMatchObject({
+    entryStatus: "pending",
+    awaitingReview: true,
+  });
+
+  // The request stands without the link, through approval and payment.
+  await c.organizer.mutation(invites.disableInviteLink, { conventionId });
+  await c.decide(1, "approveBadge");
+  await c.checkout(1);
+  expect(stripe.sessions).toBe(1);
+
+  // A live link does not reopen the door to someone rejected.
+  await c.decide(1, "rejectBadge");
+  const reissued = await c.organizer.mutation(invites.createInviteLink, {
+    conventionId,
+  });
+  await expect(
+    c.player(1).mutation(registrations.registerSelfForConvention, {
+      ...args,
+      inviteCode: reissued,
+      expectedRevision: (await c.badge(1)).admissionRevision,
+    }),
+  ).rejects.toThrow("declined");
 });
 
 test("rejection declines, removes or bars, and only an approval reverses it", async () => {

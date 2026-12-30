@@ -8,6 +8,7 @@ import { ConventionDangerZoneCard } from './convention-danger-zone-card'
 import { ConventionLifecycleCard } from './convention-lifecycle-card'
 import { ConventionPayoutCard } from './convention-payout-card'
 import { ConventionSettingsCard } from './convention-settings-card'
+import { InviteLinkCard } from './invite-link-card'
 import { isConventionLocked } from './is-convention-locked'
 import { RefundPolicyCard } from './refund-policy-card'
 import { TicketTypesCard } from './ticket-types-card'
@@ -42,8 +43,8 @@ export function ConventionSettingsView() {
       {isConventionLocked(convention) ? (
         <p className="rounded-md border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
           {convention.lifecycle === 'cancelled'
-            ? 'This convention has been cancelled. Its settings can no longer be changed.'
-            : 'Settings are locked once the convention is over. Visibility can still be changed.'}
+            ? 'This convention has been cancelled. Its settings can no longer be changed, but a live invite link can still be disabled.'
+            : 'Settings are locked once the convention is over. Visibility can still be changed, and a live invite link can still be disabled.'}
         </p>
       ) : null}
       <ConventionSettingsCard
@@ -56,6 +57,7 @@ export function ConventionSettingsView() {
         ])}
         convention={convention}
       />
+      <InviteLinkCard convention={convention} />
       <BadgeApprovalCard convention={convention} />
       <BadgeGatingCard convention={convention} />
       <TicketTypesCard key={convention.timeZone} convention={convention} />

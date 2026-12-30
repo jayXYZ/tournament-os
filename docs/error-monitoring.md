@@ -24,7 +24,9 @@ Enabled by `VITE_SENTRY_DSN` (build-time, same handling as
 - `src/instrument.client.ts` / `src/instrument.server.ts` — `Sentry.init`
   for the browser and the SSR server. Loaded first by the custom entries
   `src/client.tsx` and `src/server.ts`; the server entry also wraps the
-  request handler with `wrapFetchWithSentry`.
+  request handler with `wrapFetchWithSentry`. Both mask `?invite=` codes in
+  every error, breadcrumb and trace (`src/lib/redact-invite-codes.ts`),
+  because the code admits its holder to a private event.
 - `src/start.ts` — `sentryGlobalRequestMiddleware` (before Clerk, so auth
   failures are captured too) and `sentryGlobalFunctionMiddleware` for server
   functions.
