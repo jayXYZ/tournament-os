@@ -35,7 +35,7 @@ jobs:
         env:
           BRANCH: ${{ github.event.pull_request.head.ref }}
           CONVEX_API: https://api.convex.dev/v1
-          CONVEX_PROJECT: tournament-os
+          CONVEX_PROJECT: paper-pairings
           CONVEX_TEAM: jayxyz
           CONVEX_TOKEN: ${{ secrets.CONVEX_TEAM_ACCESS_TOKEN }}
           GH_TOKEN: ${{ github.token }}

@@ -577,7 +577,10 @@ The open work separates missing coverage from deployment verification.
 - [ ] Verify web browser/SSR and native Sentry capture, with readable source
       locations, in the intended deployments/builds. Wiring is merged and a
       setup-script run was previously reported; event receipt and source-map
-      verification are not recorded (`docs/error-monitoring.md`).
+      verification are not recorded (`docs/error-monitoring.md`). Production
+      web builds drop `Sentry.init`. Fix that first. It adds about 64 kB of
+      entry JS, which exceeds the entry JS limits by 4,607 raw and 4,697 gzip
+      bytes, and the total client limits by 6,710 and 2,553.
 - [ ] Enable and verify Convex exception reporting. The recorded blocker is
       the Convex Pro integration requirement; confirm the current team plan
       and target deployment before carrying that blocker forward. No backend

@@ -31,7 +31,7 @@
     "@paper-pairings/core": "workspace:*",
     "@paper-pairings/shared": "workspace:*",
     "@radix-ui/colors": "^3.0.0",
-    "@sentry/tanstackstart-react": "^10.78.2",
+    "@sentry/tanstackstart-react": "^11.29.0",
     "@tanstack/react-query": "^5.109.0",
     "@tanstack/react-router": "^1.172.1",
     "@tanstack/react-router-devtools": "^1.167.7",
@@ -66,7 +66,7 @@
   "devDependencies": {
     "@convex-dev/eslint-plugin": "^6.0.1",
     "@playwright/test": "^1.66.1",
-    "@sentry/browser-utils": "^10.78.2",
+    "@sentry/browser-utils": "^11.29.0",
     "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/eslint-config": "^0.4.0",
