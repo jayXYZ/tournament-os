@@ -55,12 +55,13 @@ export function TournamentSettingsCard({
 }: {
   tournament: Doc<'tournaments'>
 }) {
-  // Starting play elsewhere closes this draft. A rewind must reopen the
-  // saved settings, including the actual collection and sharing choices.
+  // Starting play or seating the draft elsewhere closes this form's draft. A
+  // rewind must reopen the saved settings, including the actual collection and
+  // sharing choices.
   const locked = isPreStartLocked(tournament)
   return (
     <SettingsForm
-      key={`${tournament._id}-${locked}`}
+      key={`${tournament._id}-${locked}-${!!tournament.draftStarted}`}
       tournament={tournament}
       locked={locked}
     />
@@ -93,7 +94,11 @@ function SettingsForm({
     timeZone: tournament.timeZone,
     venue: tournament.venueId ?? null,
   }
+  // Seating an on-demand draft set the start to when it happened.
+  const startIsFact = !!tournament.draftStarted && !!tournament.onDemand
   const basics = { ...saved, ...draft }
+  if (startIsFact)
+    basics.startDateTime = venueInput(tournament.startDate, basics.timeZone)
   function editBasics(next: TournamentBasicsValue) {
     setDraft({
       ...(next.venue !== saved.venue && {
@@ -113,9 +118,7 @@ function SettingsForm({
       ...(next.day !== saved.day && { day: next.day }),
     })
   }
-  const [nextFormat, setFormat] = useState<CompetitiveFormat>()
-  // A colleague can seat the draft while this form holds an unsaved choice.
-  const formatChange = tournament.draftStarted ? undefined : nextFormat
+  const [formatChange, setFormat] = useState<CompetitiveFormat>()
   const format = formatChange ?? tournament.format
   const [enforce, setEnforce] = useState<boolean>()
   // Leave untouched collection settings out of unrelated saves, so another
@@ -169,7 +172,8 @@ function SettingsForm({
               onDemand: true,
               startDate: venueDayTimestamp(basics.day, basics.timeZone),
             }
-          : (draft.timeZone !== undefined || draft.onDemand !== undefined) && {
+          : !startIsFact &&
+            (draft.timeZone !== undefined || draft.onDemand !== undefined) && {
               ...(waiting && { onDemand: false }),
               startDate: editedTimestamp(
                 basics.startDateTime,
@@ -267,6 +271,7 @@ function SettingsForm({
               }
               current={tournament.venue}
               disabled={disabled}
+              startDisabled={startIsFact}
               idPrefix="settings"
               competition={
                 format === 'registration only'
@@ -283,7 +288,8 @@ function SettingsForm({
             {!registrationOnly && (
               <>
                 {basics.timeZone !== tournament.timeZone &&
-                  !basics.onDemand && (
+                  !basics.onDemand &&
+                  !startIsFact && (
                     <FieldDescription role="status">
                       The start stays at the time shown in the new zone. Saved
                       decklist and refund deadlines keep their original instants

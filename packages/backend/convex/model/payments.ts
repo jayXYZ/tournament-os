@@ -1,4 +1,7 @@
-import { onDemandDay } from "@paper-pairings/shared/event-start";
+import {
+  awaitsOnDemandStart,
+  onDemandDay,
+} from "@paper-pairings/shared/event-start";
 import { internal } from "../_generated/api";
 import { ConvexError, v, type Infer } from "convex/values";
 import { recordFact } from "./outbox";
@@ -540,6 +543,11 @@ export async function paidEntryCancelOutcome(
   }
   if (order.status !== "paid") {
     return null;
+  }
+  // Paid before the event was on demand. Leaving one costs nothing until it
+  // starts, however often.
+  if (owner.kind === "tournament" && awaitsOnDemandStart(owner.event)) {
+    return "full_refund";
   }
   if (!paidEntryRefundWindowOpen(owner, now)) {
     return "no_refund";

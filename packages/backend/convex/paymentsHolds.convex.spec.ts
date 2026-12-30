@@ -80,6 +80,11 @@ vi.mock("./stripe/client", () => {
         await during?.();
         return { state, chargeId: `ch_${paymentIntentId}` };
       },
+      retrievePaymentIntentCharge: ({
+        paymentIntentId,
+      }: {
+        paymentIntentId: string;
+      }) => Promise.resolve({ chargeId: `ch_${paymentIntentId}` }),
       captureHold: async (args: { paymentIntentId: string }) =>
         await settle("captured")(args),
       releaseHold: async (args: { paymentIntentId: string }) =>
@@ -509,6 +514,32 @@ test("undoing the start keeps the charge, and leaving then refunds it", async ()
   expect((await order(orderId)).status).toBe("refunded");
 });
 
+test("undoing a seated draft keeps the charge, and leaving then refunds it", async () => {
+  const { t, owner, event, pay, order, read, settle } = await setup({
+    draft: true,
+  });
+  const { orderId } = await pay(1);
+  await pay(2);
+  stripe.outage = 2;
+  await settle();
+  // Undone before the retry: the draft was seated, so the charge goes through.
+  const board = await owner.query(rounds.getPairingsBoard, event);
+  await owner.mutation(api.tournaments.draft.undoDraft, {
+    phaseId: board.phases[0].phase._id,
+    expectedRevision: board.tournament.progressionRevision ?? 0,
+  });
+  expect((await order(orderId)).status).toBe("authorized");
+  await settle(60_000);
+  expect((await order(orderId)).status).toBe("paid");
+  await cancelRegistrationAsPlayer(
+    t.withIdentity(playerIdentity(1)),
+    event.tournamentId,
+  );
+  await settle();
+  expect((await order(orderId)).status).toBe("refunded");
+  expect((await read()).confirmedRegistrationCount).toBe(1);
+});
+
 test("a checkout keeps to the terms its player saw", async () => {
   const { t, owner, event } = await setup();
   const start = (expectedHoldDay: number | null) =>
@@ -605,6 +636,54 @@ test("switching to on demand holds the card of a player who had yet to pay", asy
     status: "authorized",
     hold: "held",
   });
+});
+
+test("a charge finishing after the switch to on demand is refunded", async () => {
+  const { owner, event, checkout, order, read, settle } = await setup({
+    onDemand: false,
+  });
+  const { orderId, paymentIntent, complete } = await checkout(1);
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    onDemand: true,
+    startDate: Date.now(),
+  });
+  // Paid before the switch could close the checkout.
+  await complete();
+  expect((await read()).confirmedRegistrationCount).toBe(0);
+  await settle();
+  expect(await order(orderId)).toMatchObject({
+    status: "refunded",
+    entryStatus: "cancelled",
+  });
+  expect(stripe.refunds).toEqual([`ch_${paymentIntent}`]);
+});
+
+test("a player who paid before the switch to on demand still leaves for free", async () => {
+  const { t, owner, event, pay, settle } = await setup({ onDemand: false });
+  const player = t.withIdentity(playerIdentity(1));
+  await pay(1);
+  await cancelRegistrationAsPlayer(player, event.tournamentId);
+  await settle();
+  await pay(1);
+  const outcome = async () =>
+    (
+      await player.query(api.payments.queries.getMyEntryOrder, {
+        ...event,
+        now: Date.now(),
+      })
+    )?.cancelOutcome;
+  expect(await outcome()).toBe("entry_only_refund");
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    onDemand: true,
+    startDate: Date.now(),
+  });
+  expect(await outcome()).toBe("full_refund");
+  await cancelRegistrationAsPlayer(player, event.tournamentId);
+  await settle();
+  const refunds = await t.run((ctx) => ctx.db.query("paymentRefunds").take(5));
+  expect(refunds.map((refund) => refund.kind)).toEqual(["full", "full"]);
 });
 
 test("a hold finishing after the event took a set start is released", async () => {

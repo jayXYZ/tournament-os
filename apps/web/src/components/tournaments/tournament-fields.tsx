@@ -43,6 +43,7 @@ export function TournamentBasicsFields({
   competition,
   className,
   disabled,
+  startDisabled,
   idPrefix,
   onChange,
   value,
@@ -57,6 +58,8 @@ export function TournamentBasicsFields({
   current?: Doc<'venues'>['address']
   className?: string
   disabled: boolean
+  // The start already happened, so only it is fixed.
+  startDisabled?: boolean
   idPrefix: string
   onChange: (value: TournamentBasicsValue) => void
   value: TournamentBasicsValue
@@ -115,7 +118,7 @@ export function TournamentBasicsFields({
       ) : (
         <Field
           className={cn(!competition && 'col-span-full')}
-          data-disabled={disabled || undefined}
+          data-disabled={disabled || startDisabled || undefined}
         >
           <FieldLabel htmlFor={`${idPrefix}-start`}>
             Start date and time
@@ -127,7 +130,7 @@ export function TournamentBasicsFields({
               onChange({ ...value, startDateTime: event.target.value })
             }
             type="datetime-local"
-            disabled={disabled}
+            disabled={disabled || startDisabled}
             required
           />
         </Field>

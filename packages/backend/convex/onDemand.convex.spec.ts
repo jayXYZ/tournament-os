@@ -4,6 +4,8 @@ import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
   cancelRegistrationAsPlayer,
+  organizerDrop,
+  organizerReinstate,
   organizerIdentity,
   playerIdentity,
   rawSeed,
@@ -268,6 +270,12 @@ test("a draft event seats its pods when it fills, and undoing that hands it over
       onDemand: true,
     }),
   ).rejects.toThrow("The draft has started");
+  await expect(
+    owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      startDate: today.closesAt + 1,
+    }),
+  ).rejects.toThrow("its start can't change");
   vi.setSystemTime(today.closesAt + 1);
   await t.mutation(internal.tournaments.lifecycle.closeOnDemandDay, event);
   expect((await read()).lifecycle).toBe("registration");
@@ -318,6 +326,30 @@ test("undoing the seating of an on-demand draft never seats it again", async () 
   const undone = await read();
   expect(undone.draftStarted).toBeUndefined();
   expect(undone.onDemand).toBeUndefined();
+});
+
+test("reinstating the last player seats a full on-demand draft", async () => {
+  const { owner, event, join, read, settle } = await setup({
+    playerCapacity: 2,
+    draft: true,
+  });
+  const [, dropped] = await join(1, 2);
+  await organizerDrop(owner, dropped);
+  const board = await owner.query(rounds.getPairingsBoard, event);
+  await owner.mutation(api.tournaments.draft.undoDraft, {
+    phaseId: board.phases[0].phase._id,
+    expectedRevision: board.tournament.progressionRevision ?? 0,
+  });
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    onDemand: true,
+    startDate: Date.now(),
+  });
+  await settle();
+  expect((await read()).draftStarted).toBeUndefined();
+  await organizerReinstate(owner, dropped);
+  await settle();
+  expect((await read()).draftStarted).toBe(true);
 });
 
 test("a player meeting leaves the start to the organizer", async () => {
@@ -470,6 +502,22 @@ test("a copy of a finished or running on-demand event waits for its own field", 
     startDate: today.closesAt,
     autoPublishPairings: true,
   });
+});
+
+test("a copy reviewed before the switch to a midnight start is refused", async () => {
+  const { owner, event } = await setup({ day: "2027-03-08T12:00Z" });
+  const { revision } = await owner.query(
+    lifecycle.previewTournamentCopy,
+    event,
+  );
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    onDemand: false,
+    startDate: Date.parse("2027-03-08T00:00Z"),
+  });
+  expect(
+    (await owner.query(lifecycle.previewTournamentCopy, event)).revision,
+  ).not.toBe(revision);
 });
 
 test("a waiting event stays in upcoming listings all day", async () => {
@@ -813,6 +861,36 @@ describe("the day an on-demand event runs", () => {
     await owner.mutation(lifecycle.updateTournamentPhases, phases(true));
     await owner.mutation(rounds.startTournament, event);
     expect((await read()).lifecycle).toBe("in_progress");
+  });
+
+  test("one save can give an event whose day is over a new day and a draft", async () => {
+    const { t, owner, event, tournamentId, join, read, settle } = await setup({
+      playerMeeting: true,
+    });
+    await join(1, 2);
+    const phase = await t.run((ctx) =>
+      ctx.db
+        .query("tournamentPhases")
+        .withIndex("by_tournamentId_and_phaseOrder", (q) =>
+          q.eq("tournamentId", tournamentId),
+        )
+        .first(),
+    );
+    await owner.mutation(api.tournaments.playerMeeting.startPlayerMeeting, {
+      phaseId: phase!._id,
+    });
+    vi.advanceTimersByTime(today.closesAt + 1000 - Date.now());
+    await settle();
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      startDate: Date.now(),
+      format: "draft",
+    });
+    expect(await read()).toMatchObject({
+      lifecycle: "registration",
+      format: "draft",
+      onDemand: { opensAt: today.closesAt + 1 },
+    });
   });
 
   test("a full event moved to an earlier midnight isn't started by the old one", async () => {

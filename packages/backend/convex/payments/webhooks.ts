@@ -12,7 +12,10 @@ import {
 } from "../model/paidEvents";
 import { isOpenOrderStatus, patchOrder } from "../model/payments";
 import { internal } from "../_generated/api";
-import { onDemandDay } from "@paper-pairings/shared/event-start";
+import {
+  awaitsOnDemandStart,
+  onDemandDay,
+} from "@paper-pairings/shared/event-start";
 import { recordRelease, releaseHold, scheduleSettlement } from "./holds";
 import { excludeOrderFromPayout } from "./payouts";
 import { queueRefund } from "./refunds";
@@ -275,6 +278,12 @@ export const handleCheckoutCompleted = internalMutation({
     // type selling out counts the same as the whole convention).
     if (
       !lateSuccess &&
+      // A checkout from before the event was on demand charged at once, and
+      // nobody pays until such an event starts. The player is refunded and can
+      // sign up again on the new terms.
+      (args.held ||
+        owner.kind !== "tournament" ||
+        !awaitsOnDemandStart(owner.event)) &&
       (order.offerExpiresAt === undefined ||
         (order.offerExpiresAt > now &&
           owner.kind === "tournament" &&

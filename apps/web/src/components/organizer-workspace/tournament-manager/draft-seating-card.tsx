@@ -24,6 +24,7 @@ export function DraftSeatingCard({
   phase,
   ended,
   reopensRegistration,
+  onDemand,
   revision,
 }: {
   phase: Pick<
@@ -33,6 +34,7 @@ export function DraftSeatingCard({
   // The event was cancelled or completed, so this is only a record.
   ended: boolean
   reopensRegistration: boolean
+  onDemand: boolean
   // The tournament's progressionRevision, which an undo is checked against.
   revision: number
 }) {
@@ -79,7 +81,7 @@ export function DraftSeatingCard({
               icon={<Undo2 />}
               destructive
               title="Undo this draft?"
-              description={`All pods and seats are removed.${reopensRegistration ? ' Registration opens again so you can add players. Personal invitations, waitlist places and unpaid checkouts that ended do not come back.' : ''} Seating the draft again may give players different pods and seats.`}
+              description={`All pods and seats are removed.${reopensRegistration ? ' Registration opens again so you can add players. Personal invitations, waitlist places and unpaid checkouts that ended do not come back.' : ''}${onDemand ? ' The event no longer starts by itself when it fills, or ends with its day.' : ''} Seating the draft again may give players different pods and seats.`}
               cancelLabel="Keep seats"
               actionLabel="Undo draft"
               failureMessage="Could not undo the draft."

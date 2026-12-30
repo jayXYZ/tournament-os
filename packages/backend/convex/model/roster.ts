@@ -82,7 +82,7 @@ import {
   requireNoDraft,
   rosterLifecycle,
 } from "./registrations";
-import { requireOnDemandOpen } from "./onDemand";
+import { requestOnDemandStart, requireOnDemandOpen } from "./onDemand";
 import { tiebreakRandom } from "./random";
 import {
   claimEmail,
@@ -344,6 +344,8 @@ export async function reinstatePlayer(
       player: auditPlayerRef(registration),
     },
   });
+  // The seat was never given up, so no count changes to announce a full field.
+  await requestOnDemandStart(ctx, tournament);
 }
 
 // Cancels an entry before play. For a confirmed seat the entry is cancelled

@@ -857,10 +857,12 @@ ordinary dated event, so it never restarts by itself. A badge admits to an on-de
 Ticket Type's admission window overlaps the event's day.
 
 A paid On-demand Event takes a **Card Hold** at signup and charges it when
-play starts, which for a draft event is when the pods are seated. It has no refund deadline: anyone who leaves before the start
-pays nothing. The day cannot change while cards are on hold. Changing the day,
+play starts, which for a draft event is when the pods are seated. It has no
+refund deadline: anyone who leaves before the start pays nothing, even if they
+paid while the event still had a start time. The day cannot change while cards are on hold. Changing the day,
 or switching to or from on demand, closes checkouts already open, and has to
-wait while a waitlisted player holds a payment offer. A player who reviewed
+wait while a waitlisted player holds a payment offer. A payment that lands
+after the switch to on demand is refunded and takes no seat. A player who reviewed
 the old terms has to review the new ones before Checkout opens.
 _Avoid_: queue, pickup event, side event
 

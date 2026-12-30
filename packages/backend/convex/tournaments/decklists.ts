@@ -147,7 +147,7 @@ export const listMyPreviousDecklists = query({
       tournamentName: v.string(),
       format: tournamentFormatValidator,
       startDate: v.number(),
-      // Set while an on-demand event still waits, so has no start time yet.
+      // Set for an on-demand event that never started, so has no start time.
       onDemandDay: v.optional(onDemandDayValidator),
       timeZone: v.string(),
     }),

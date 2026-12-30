@@ -513,7 +513,7 @@ export const updateTournamentSetup = mutation({
         requireNoDraft(tournament, "changing the format");
       if (args.format === "draft" && tournament.format !== "draft") {
         await retirePlayerMeetings(ctx, tournament._id);
-        await requireMeetingKept(ctx, tournament);
+        await requireMeetingKept(ctx, { ...tournament, ...patch });
       }
       patch.format = args.format;
     }
@@ -662,10 +662,15 @@ function editedStart(
   // Seating the first draft started the event, so its start is a real time.
   if (args.onDemand !== undefined)
     requireNoDraft(tournament, "changing how this event starts");
-  if (tournament.draftStarted)
-    return startDate === undefined
-      ? null
-      : { startDate, onDemand: tournament.onDemand };
+  if (tournament.draftStarted) {
+    if (startDate === undefined || startDate === tournament.startDate)
+      return null;
+    if (tournament.onDemand)
+      throw userError(
+        "This event started when its draft was seated, so its start can't change.",
+      );
+    return { startDate };
+  }
   const waiting = tournament.onDemand;
   if (args.onDemand ?? waiting !== undefined) {
     if (startDate !== undefined || !waiting)

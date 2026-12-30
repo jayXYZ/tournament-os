@@ -83,6 +83,7 @@ async function sourceSettings(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
     tournament.venue,
     tournament.conventionId,
     // Starting an on-demand source changes nothing the copy would use.
+    tournament.onDemand !== undefined,
     tournament.onDemand?.opensAt ?? tournament.startDate,
     tournament.decklistDeadline,
     tournament.refundDeadline,
