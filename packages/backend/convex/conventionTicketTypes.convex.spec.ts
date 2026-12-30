@@ -566,6 +566,86 @@ test("the badge gate requires the pass's admission window to cover the child eve
   expect(refusal).not.toMatch(/Live Gathering|Today pass/);
 });
 
+test("the badge gate stops a paid checkout before it creates an entry or an order", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  await makePayoutsReady(t, organizationId);
+  const { conventionId, startDate, liveAt, endDate, defaultTicketTypeId } =
+    await seedUpcomingConvention(t, organizationId);
+  const organizer = t.withIdentity(organizerIdentity);
+  await organizer.mutation(api.conventions.lifecycle.updateConventionSetup, {
+    conventionId,
+    badgeRequiredForChildEvents: true,
+  });
+  const tournamentId: Id<"tournaments"> = await organizer.mutation(
+    api.conventions.events.createTournamentForConvention,
+    {
+      conventionId,
+      name: "Paid Tomorrow Event",
+      startDate: endDate - 60_000,
+      playerCapacity: 8,
+      format: "modern",
+      phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
+    },
+  );
+  await organizer.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+    tournamentId,
+    entryFeeCents: 2500,
+  });
+  await organizer.mutation(api.tournaments.lifecycle.publishTournament, {
+    tournamentId,
+  });
+  const todayPassId = await createTicketType(t, {
+    conventionId,
+    name: "Today pass",
+    priceCents: 0,
+    admissionStartDate: startDate,
+    admissionEndDate: liveAt + DAY / 2,
+  });
+  vi.setSystemTime(liveAt);
+
+  const asPlayer = async (playerNumber: number) => {
+    await insertPlayerUser(t, playerNumber);
+    const player = t.withIdentity(playerIdentity(playerNumber));
+    return {
+      takeBadge: (ticketTypeId: Id<"conventionTicketTypes">) =>
+        player.mutation(
+          api.conventions.registrations.registerSelfForConvention,
+          { conventionId, ticketTypeId },
+        ),
+      checkout: () =>
+        player.action(api.payments.checkout.createEntryCheckout, {
+          tournamentId,
+        }),
+    };
+  };
+  const filed = () =>
+    t.run(async (ctx) => ({
+      entries: await ctx.db.query("tournamentRegistrations").take(8),
+      orders: await ctx.db.query("paymentOrders").take(8),
+    }));
+
+  const player = await asPlayer(1);
+  await expect(player.checkout()).rejects.toThrow(
+    "This event requires a Live Gathering badge — register for the convention first",
+  );
+  await player.takeBadge(todayPassId);
+  await expect(player.checkout()).rejects.toThrow(
+    "Your Live Gathering badge (Today pass) does not cover this event's date.",
+  );
+  expect(await filed()).toEqual({ entries: [], orders: [] });
+  expect(gatewayState.nextSessionNumber).toBe(1);
+
+  // A pass that covers the event's date reaches Stripe.
+  const weekender = await asPlayer(2);
+  await weekender.takeBadge(defaultTicketTypeId);
+  await weekender.checkout();
+  const { entries, orders } = await filed();
+  expect(entries).toHaveLength(1);
+  expect(orders).toMatchObject([{ status: "awaiting_payment" }]);
+  expect(gatewayState.nextSessionNumber).toBe(2);
+});
+
 test("a ticket type with registrations cannot be deleted; an unused one can", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);

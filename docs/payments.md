@@ -13,7 +13,8 @@ otherwise. The invariants are pinned by
 `packages/backend/convex/payments.structure.convex.spec.ts`; the behavioral
 suites are `paymentsConnect` / `entryFeeSettings` / `paymentsCheckout` /
 `paymentsRefunds` / `paymentsPayouts` / `paymentsSweeps` /
-`conventionPayments` `.convex.spec.ts`.
+`paymentsWebhookRoute` / `stripeSignatures` / `conventionPayments`
+`.convex.spec.ts`.
 
 ## Delivery and verification status
 

@@ -58,6 +58,14 @@ const assets = new Map(
   bundle.output.map((item) => ['/' + item.fileName, item.code ?? item.source]),
 )
 
+// Linux Chromium rounds every glyph to whole pixels unless hinting is off,
+// which widens text and moves boxes compared with macOS and Windows.
+export function launch(engine) {
+  const args =
+    engine.name() === 'chromium' ? ['--font-render-hinting=none'] : []
+  return engine.launch({ args })
+}
+
 export async function serve(route) {
   const url = new URL(route.request().url())
   if (url.hostname !== 'layout.test') return route.abort()

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdir } from 'node:fs/promises'
 import { chromium, webkit } from '@playwright/test'
-import { originalViewport, resize, serve } from './harness.mjs'
+import { launch, originalViewport, resize, serve } from './harness.mjs'
 import { checkMotion } from './motion.mjs'
 
 const motion = process.argv.includes('--motion')
@@ -571,7 +571,7 @@ async function exerciseCreation(page) {
 }
 
 async function run(engine) {
-  const browser = await engine.launch()
+  const browser = await launch(engine)
   const errors = []
   const fail = (message) => {
     errors.push(message)

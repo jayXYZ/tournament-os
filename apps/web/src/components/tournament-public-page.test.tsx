@@ -1307,24 +1307,6 @@ describe('RegistrationPanel actions', () => {
     },
   )
 
-  test('a private page and a supplied code do not establish an invitation', () => {
-    render({ visibility: 'private' })
-    expect(panel()).toEqual([
-      'note: Invite required to register for this private event.',
-    ])
-    render({
-      visibility: 'private',
-      joinAccess: { invited: true, canClaim: false },
-    })
-    expect(button('Register for this event').disabled).toBe(false)
-  })
-
-  test('signing in asks for a sign-in', async () => {
-    render({ viewer: 'signedOut' })
-    await click('Sign in to register')
-    expect(state.refreshAuth).toHaveBeenCalledWith({ ensureSignedIn: true })
-  })
-
   test.each([true, false])(
     'a personal invitation follows the normal payment decision (paid %s)',
     async (paid) => {

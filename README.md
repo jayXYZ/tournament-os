@@ -44,7 +44,7 @@ pnpm dev:native     # apps/native (Metro dev server; needs a dev build first)
 - `pnpm build` — build the web app and export the native bundles
 - `pnpm check:performance` — rebuild and check [bundle budgets and signed-out routes](docs/performance.md)
 - `pnpm start` — serve the built web app (`apps/web/dist` via srvx on :3000)
-- `pnpm lint` — eslint over web, native, and backend
+- `pnpm lint` — eslint over every workspace
 - `pnpm typecheck` — run workspace typecheck scripts; web/native TypeScript
   checks also run through their lint scripts
 - `pnpm format` / `pnpm format:check` — prettier over the whole repo
@@ -59,10 +59,11 @@ Use the [pilot checklist](docs/pilot-device-checks.md) for hardware checks
 and [event rehearsals](docs/rehearsals.md) for competitive operations and
 communications.
 
-CI runs the performance checks in the production web build and iOS/Android
-export jobs alongside `pnpm check`. Browser E2E runs separately against the
-configured development backend. Neither builds nor unit tests establish
-deployment readiness.
+[CI](docs/ci.md) runs `pnpm check`, both performance checks, the offline
+browser suites and two local event rehearsals on every pull request, and
+`main` only accepts pull requests that pass. Playwright E2E against the
+development backend runs separately. None of these establish deployment
+readiness.
 
 ## Reference
 
@@ -76,6 +77,7 @@ deployment readiness.
 - [Export standings for prizes](docs/rehearsals.md#standings-csv)
 - [Competitive rules and vocabulary](CONTEXT.md), [decklist checks](docs/decklist-legality.md)
   and [audit policy](docs/audit-policy.md)
+- [What CI checks and how `main` is protected](docs/ci.md)
 - [Dependency advisories and exceptions](docs/dependency-advisories.md)
 - [Native Maestro suite in CI](docs/native-e2e-ci.md)
 - [Environment](docs/environment.md), [monitoring](docs/error-monitoring.md),

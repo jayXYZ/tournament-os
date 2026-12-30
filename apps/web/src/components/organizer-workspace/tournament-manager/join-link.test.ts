@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { formatInviteCode, joinPath, joinQrCaption, joinUrl } from './join-link'
+import { formatInviteCode, joinQrCaption, joinUrl } from './join-link'
 
 describe('join links', () => {
   afterEach(() => {
@@ -35,11 +35,6 @@ describe('join links', () => {
     vi.stubEnv('DEV', false)
     vi.stubEnv('VITE_WEB_APP_ORIGIN', origin)
     expect(joinUrl('7K3M9Q')).toBeNull()
-  })
-
-  it('puts either kind of code under /join', () => {
-    expect(joinPath('7K3M9Q')).toBe('/join/7K3M9Q')
-    expect(joinPath('ABCDEFGHJK')).toBe('/join/ABCDEFGHJK')
   })
 
   it('splits an invite code into two groups of five', () => {

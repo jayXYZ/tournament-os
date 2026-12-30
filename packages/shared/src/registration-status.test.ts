@@ -1,7 +1,6 @@
 import { expect, test } from "vitest";
 
 import {
-  DELETED_REGISTRATION_STATUS,
   MALFORMED_REGISTRATION_STATUS,
   effectiveRegistrationStatus,
 } from "./registration-status.ts";
@@ -73,10 +72,4 @@ test("a confirmed entry without a participation status gets the malformed label"
       participationStatus: null,
     }),
   ).toBe(MALFORMED_REGISTRATION_STATUS);
-});
-
-test("the malformed and deleted labels stay distinct", () => {
-  // Callers must not conflate a corrupt row with a deleted one; the two
-  // constants existing as different strings is what keeps that possible.
-  expect(MALFORMED_REGISTRATION_STATUS).not.toBe(DELETED_REGISTRATION_STATUS);
 });

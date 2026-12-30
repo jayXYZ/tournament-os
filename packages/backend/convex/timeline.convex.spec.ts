@@ -63,12 +63,15 @@ test("a later phase starts after the rounds planned before it", () => {
 test("a phase's real first round wins over the projection", () => {
   expect(
     phaseTimelines([
-      board("completed", 3, [1, 2, 3, 4]),
-      board("in_progress", 2, [5]),
+      // Ended a round short of its plan, which projects the next start at 4.
+      board("completed", 3, [1, 2]),
+      board("in_progress", 2, [3]),
+      board("upcoming", 1),
     ]),
   ).toEqual([
-    { startRoundNumber: 1, plannedRoundCount: 4 },
-    { startRoundNumber: 5, plannedRoundCount: 2 },
+    { startRoundNumber: 1, plannedRoundCount: 3 },
+    { startRoundNumber: 3, plannedRoundCount: 2 },
+    { startRoundNumber: 5, plannedRoundCount: 1 },
   ]);
 });
 

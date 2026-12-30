@@ -1544,8 +1544,8 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
           through "Open the event" and back home on the simulator.
     - [ ] Run the suite in CI or EAS Workflows. The opt-in
           [native-e2e workflow](docs/native-e2e-ci.md) is written and tested
-          with stand-in services. Set up its environment, then record a
-          passing hosted run.
+          with stand-in services, and its environment is set up. Record a
+          passing hosted run, then put it on a schedule.
 - [ ] Add real safe-area support to the web app chrome; ship all parts together
   - [ ] Add `viewport-fit=cover` to the root viewport meta in `apps/web/src/routes/__root.tsx`
   - [ ] Add bottom safe-area padding to SiteShell's fixed bottom-bar chrome
@@ -1752,14 +1752,12 @@ in [the design guide](docs/design/README.md).
       (`docs/rate-limiting.md`)
 - [x] Committed `.env.example` contracts and typed Convex env declarations
       via `defineApp({ env })` (`docs/environment.md`)
-- [x] CI on pull requests (against the merge ref) and pushes to `main`, with
-      four jobs: test, checks (single-copy
-      guard for react/react-dom/react-native/convex via
-      `scripts/check-single-version.js`, lint, typecheck, format), native
-      smoke export, and production web build. The local `pnpm check` runs
-      dependency, format, type, lint, and test checks; it does not build or
-      run browser E2E. The CI web artifact has no runtime credentials and
-      is not deployed. Expo's
+- [x] [CI](docs/ci.md) on pull requests (against the merge ref) and pushes
+      to `main`: tests, dependency, format, type and lint checks, the web
+      build and native exports, the offline browser suites and two local
+      event rehearsals. A ruleset keeps `main` to pull requests that pass.
+      The local `pnpm check` does not build or run browsers. The CI web
+      artifact has no runtime credentials and is not deployed. Expo's
       `expo install --check` runs weekly in `expo-drift.yml` and files an
       issue, since it tracks npm release state rather than the commit.
 - [x] Backend ESLint at zero warnings
