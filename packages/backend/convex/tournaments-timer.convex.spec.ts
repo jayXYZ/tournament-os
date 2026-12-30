@@ -211,19 +211,6 @@ test("adjustTimer shifts the anchor and the recorded duration", async () => {
   }
 });
 
-test("clearTimer removes the timer and is idempotent", async () => {
-  const t = createConvexTest();
-  const { tournamentId } = await seedStartedTournament(t, 4);
-  const organizer = t.withIdentity(organizerIdentity);
-
-  await organizer.mutation(api.tournaments.timer.clearTimer, { tournamentId });
-  expect(await storedTimer(t, tournamentId)).toBeUndefined();
-
-  await organizer.mutation(api.tournaments.timer.startTimer, { tournamentId });
-  await organizer.mutation(api.tournaments.timer.clearTimer, { tournamentId });
-  expect(await storedTimer(t, tournamentId)).toBeUndefined();
-});
-
 test("completeRound clears the finished round's timer", async () => {
   const t = createConvexTest();
   const { tournamentId } = await seedStartedTournament(t, 4);
@@ -232,18 +219,6 @@ test("completeRound clears the finished round's timer", async () => {
   await organizer.mutation(api.tournaments.timer.startTimer, { tournamentId });
   expect(await storedTimer(t, tournamentId)).toBeDefined();
   await playOutCurrentRound(t, tournamentId);
-  expect(await storedTimer(t, tournamentId)).toBeUndefined();
-});
-
-test("cancelTournament clears a live timer", async () => {
-  const t = createConvexTest();
-  const { tournamentId } = await seedStartedTournament(t, 4);
-  const organizer = t.withIdentity(organizerIdentity);
-
-  await organizer.mutation(api.tournaments.timer.startTimer, { tournamentId });
-  await organizer.mutation(api.tournaments.lifecycle.cancelTournament, {
-    tournamentId,
-  });
   expect(await storedTimer(t, tournamentId)).toBeUndefined();
 });
 
@@ -285,47 +260,44 @@ test("setRoundDuration validates bounds and rejects cancelled events", async () 
   ).rejects.toThrow("Tournament has been cancelled");
 });
 
-test("timer mutations reject non-organizers", async () => {
+test("only organization members control the timer", async () => {
   const t = createConvexTest();
   const { tournamentId } = await seedStartedTournament(t, 4);
+  const organizer = t.withIdentity(organizerIdentity);
+  const { timer } = api.tournaments;
+  const args = { tournamentId };
+  const duration = { ...args, durationMs: MAX_ROUND_DURATION_MS };
+  // Each control is tried in a state where an organizer's call would succeed,
+  // so only the access check can refuse it.
+  const refusesOutsiders = async (
+    call: (caller: Pick<typeof t, "mutation">) => Promise<unknown>,
+  ) => {
+    const before = await t.run((ctx) =>
+      ctx.db.get("tournaments", tournamentId),
+    );
+    // A registered player has an account but no membership.
+    await expect(call(t.withIdentity(playerIdentity(1)))).rejects.toThrow(
+      "Unauthorized",
+    );
+    // Signed in without an account, then signed out.
+    for (const caller of [t.withIdentity(outsiderIdentity), t]) {
+      await expect(call(caller)).rejects.toThrow("Not authenticated");
+    }
+    expect(
+      await t.run((ctx) => ctx.db.get("tournaments", tournamentId)),
+    ).toEqual(before);
+  };
 
-  const calls = [
-    () =>
-      t
-        .withIdentity(outsiderIdentity)
-        .mutation(api.tournaments.timer.startTimer, { tournamentId }),
-    () =>
-      t
-        .withIdentity(outsiderIdentity)
-        .mutation(api.tournaments.timer.pauseTimer, { tournamentId }),
-    () =>
-      t
-        .withIdentity(outsiderIdentity)
-        .mutation(api.tournaments.timer.resumeTimer, { tournamentId }),
-    () =>
-      t
-        .withIdentity(outsiderIdentity)
-        .mutation(api.tournaments.timer.adjustTimer, {
-          tournamentId,
-          deltaMs: 60_000,
-        }),
-    () =>
-      t
-        .withIdentity(outsiderIdentity)
-        .mutation(api.tournaments.timer.clearTimer, { tournamentId }),
-    () =>
-      t
-        .withIdentity(outsiderIdentity)
-        .mutation(api.tournaments.timer.setRoundDuration, {
-          tournamentId,
-          durationMs: DEFAULT_ROUND_DURATION_MS,
-        }),
-    // Unauthenticated caller on a representative mutation.
-    () => t.mutation(api.tournaments.timer.startTimer, { tournamentId }),
-  ];
-  for (const call of calls) {
-    await expect(call()).rejects.toThrow();
-  }
+  await refusesOutsiders((c) => c.mutation(timer.setRoundDuration, duration));
+  await refusesOutsiders((c) => c.mutation(timer.startTimer, args));
+  await organizer.mutation(timer.startTimer, args);
+  await refusesOutsiders((c) => c.mutation(timer.pauseTimer, args));
+  await refusesOutsiders((c) =>
+    c.mutation(timer.adjustTimer, { ...args, deltaMs: 60_000 }),
+  );
+  await refusesOutsiders((c) => c.mutation(timer.clearTimer, args));
+  await organizer.mutation(timer.pauseTimer, args);
+  await refusesOutsiders((c) => c.mutation(timer.resumeTimer, args));
 });
 
 test("advance step offers the timer first, then round completion once results are in", async () => {

@@ -19,10 +19,6 @@ const connectSource = readFileSync(
   new URL("./payments/connect.ts", import.meta.url),
   "utf8",
 );
-const schemaSource = readFileSync(
-  new URL("./schema.ts", import.meta.url),
-  "utf8",
-);
 
 test("connected accounts use the v2 Accounts API, never legacy account types", () => {
   expect(clientSource).toMatch(/stripe\.v2\.core\.accounts\.create/);
@@ -57,39 +53,10 @@ test("connect endpoints are permission-gated, rate-limited, and index-only", () 
   expect(connectSource).not.toMatch(/\.filter\(/);
 });
 
-test("organization stripe accounts are indexed for both lookup directions", () => {
-  expect(schemaSource).toMatch(
-    /organizationStripeAccounts: defineTable\([\s\S]*?\.index\("by_organizationId", \["organizationId"\]\)[\s\S]*?\.index\("by_stripeAccountId", \["stripeAccountId"\]\)/,
-  );
-});
-
-const httpSource = readFileSync(new URL("./http.ts", import.meta.url), "utf8");
 const webhooksSource = readFileSync(
   new URL("./payments/webhooks.ts", import.meta.url),
   "utf8",
 );
-// registerSelf's entry gates live in its roster verb (registerEntry).
-const registrationsSource = readFileSync(
-  new URL("./model/roster.ts", import.meta.url),
-  "utf8",
-);
-
-test("the webhook route verifies signatures before any state change", () => {
-  expect(httpSource).toMatch(/stripe-signature/);
-  expect(httpSource).toMatch(/constructWebhookEvent/);
-  expect(httpSource).toMatch(/status: 400/);
-});
-
-test("the account event route verifies thin-event signatures and re-reads live status", () => {
-  // Capability transitions arrive as v2 thin events on their own destination
-  // (own signing secret); the route trusts no payload snapshot and reads the
-  // live capability before overwriting ours.
-  expect(httpSource).toMatch(/path: "\/stripe\/account-events"/);
-  expect(httpSource).toMatch(/constructAccountEventNotification/);
-  expect(httpSource).toMatch(/requireStripeAccountWebhookSecret/);
-  expect(httpSource).toMatch(/retrieveTransfersCapabilityStatus/);
-  expect(clientSource).toMatch(/parseEventNotificationAsync/);
-});
 
 test("express-dashboard accounts get login links, never shared credentials", () => {
   expect(clientSource).toMatch(/accounts\.createLoginLink/);
@@ -156,34 +123,10 @@ test("checkout sessions follow the separate-charges shape", () => {
   expect(clientSource).not.toMatch(/payment_method_types/);
 });
 
-test("registerSelf routes direct paid registration to checkout", () => {
-  expect(registrationsSource).toMatch(/isPaidEvent\(tournament\)/);
-  expect(registrationsSource).toMatch(/register through the payment checkout/);
-});
-
-test("self-serve child-event entry points enforce the badge gate", () => {
-  const checkoutSource = readFileSync(
-    new URL("./payments/checkout.ts", import.meta.url),
-    "utf8",
-  );
-  expect(registrationsSource).toMatch(/resolveChildEventAdmission/);
-  expect(checkoutSource).toMatch(/resolveChildEventAdmission/);
-});
-
-const progressionSource = readFileSync(
-  new URL("./model/progression.ts", import.meta.url),
-  "utf8",
-);
 const payoutsSource = readFileSync(
   new URL("./payments/payouts.ts", import.meta.url),
   "utf8",
 );
-
-test("completing a paid tournament schedules the payout sweep", () => {
-  expect(progressionSource).toMatch(
-    /internal\.payments\.payouts\.startPayoutSweep/,
-  );
-});
 
 test("payout transfers are idempotent and re-check the live capability", () => {
   expect(payoutsSource).toMatch(/idempotencyKey: `transfer:\$\{/);

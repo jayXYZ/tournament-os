@@ -24,6 +24,9 @@ import type schema from "./schema";
 // that succeeds on creation is the one case Stripe sends no later update
 // for, so it alone recovers a lost executor write for such a refund.
 //
+// The account event route (/stripe/account-events) has its own signing secret
+// and takes the account's status from Stripe, never from the payload.
+//
 // Signature verification is mocked at the gateway (one fixed header
 // passes; the payload is the event). Fake timers throughout: the cancel
 // that queues a refund also schedules its executor and guard, and each
@@ -31,6 +34,9 @@ import type schema from "./schema";
 
 const gatewayState = vi.hoisted(() => ({
   webhookSecret: "whsec_test",
+  accountWebhookSecret: "whsec_account_test",
+  liveCapabilityStatus: "active",
+  capabilityReads: [] as string[],
   validSignature: "t=1,v1=valid",
   nextSessionNumber: 1,
   completedSession: "",
@@ -53,6 +59,7 @@ vi.mock("./stripe/config", async (importOriginal) => {
       return "rk_test_fake";
     },
     requireStripeWebhookSecret: () => gatewayState.webhookSecret,
+    requireStripeAccountWebhookSecret: () => gatewayState.accountWebhookSecret,
     requireWebAppOrigin: () => "https://app.test",
     isStripeConfigured: () => true,
   };
@@ -95,6 +102,29 @@ vi.mock("./stripe/client", () => ({
       }
       return JSON.parse(args.payload);
     },
+    constructAccountEventNotification: async (args: {
+      payload: string;
+      signature: string;
+      secret: string;
+    }) => {
+      if (
+        args.signature !== gatewayState.validSignature ||
+        args.secret !== gatewayState.accountWebhookSecret
+      ) {
+        throw new Error("Invalid signature");
+      }
+      const event = JSON.parse(args.payload);
+      return {
+        type: event.type,
+        stripeAccountId: event.related_object?.id ?? null,
+      };
+    },
+    retrieveTransfersCapabilityStatus: async (args: {
+      stripeAccountId: string;
+    }) => {
+      gatewayState.capabilityReads.push(args.stripeAccountId);
+      return gatewayState.liveCapabilityStatus;
+    },
   }),
 }));
 
@@ -104,6 +134,8 @@ beforeEach(() => {
   gatewayState.nextSessionNumber = 1;
   gatewayState.creates = 0;
   gatewayState.secretKeyError = null;
+  gatewayState.liveCapabilityStatus = "active";
+  gatewayState.capabilityReads = [];
 });
 
 afterEach(() => {
@@ -950,4 +982,59 @@ test("an event type the route does not name is acknowledged and leaves no record
   expect(response.status).toBe(200);
   expect(await processedEventType(t, "evt_charge_refunded")).toBeNull();
   expect(await refundRow(t, refund._id)).toMatchObject({ status: "pending" });
+});
+
+test("an account event is refused unsigned, then stores the live status rather than the payload's", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  await seedPaidTournament(t, organizationId);
+  const account = () =>
+    t.run((ctx) =>
+      ctx.db
+        .query("organizationStripeAccounts")
+        .withIndex("by_stripeAccountId", (q) =>
+          q.eq("stripeAccountId", "acct_test_ready"),
+        )
+        .unique(),
+    );
+  const send = (type: string, signature: string | null) =>
+    t.fetch("/stripe/account-events", {
+      method: "POST",
+      headers: signature === null ? {} : { "stripe-signature": signature },
+      body: JSON.stringify({
+        type,
+        related_object: { id: "acct_test_ready" },
+        data: { transfersCapabilityStatus: "active" },
+      }),
+    });
+  const accountUpdated =
+    "v2.core.account[configuration.recipient].capability_status_updated";
+  // The write is dropped unless its read is newer than the stored snapshot.
+  vi.advanceTimersByTime(1_000);
+  gatewayState.liveCapabilityStatus = "restricted";
+  const before = await account();
+  expect(before).toMatchObject({ payoutsReady: true });
+
+  const unsigned = await send(accountUpdated, null);
+  expect(unsigned.status).toBe(400);
+  expect(await unsigned.text()).toBe("Missing signature");
+  const forged = await send(accountUpdated, "t=1,v1=forged");
+  expect(forged.status).toBe(400);
+  expect(await forged.text()).toBe("Invalid signature");
+  // Signed, but not about an account: acknowledged and ignored.
+  const unrelated = await send(
+    "v2.core.event_destination.ping",
+    gatewayState.validSignature,
+  );
+  expect(unrelated.status).toBe(200);
+  expect(gatewayState.capabilityReads).toEqual([]);
+  expect(await account()).toEqual(before);
+
+  const signed = await send(accountUpdated, gatewayState.validSignature);
+  expect(signed.status).toBe(200);
+  expect(gatewayState.capabilityReads).toEqual(["acct_test_ready"]);
+  expect(await account()).toMatchObject({
+    transfersCapabilityStatus: "restricted",
+    payoutsReady: false,
+  });
 });

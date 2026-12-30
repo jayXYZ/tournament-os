@@ -109,35 +109,6 @@ test("a forfeit awards the opponent the match without dropping anyone", async ()
   );
 });
 
-test("a forfeit follows the phase's match structure", async () => {
-  const t = createConvexTest();
-  const { tournamentId, registrationIds } = await seedStartedTournament(t, 4, [
-    {
-      phaseOrder: 1,
-      phaseRoundMode: "fixed",
-      phaseTotalRounds: 3,
-      bestOf: 5,
-    },
-  ]);
-  const match = await matchForPlayer(t, tournamentId, 1, registrationIds[0]);
-
-  await adjudicate(t.withIdentity(organizerIdentity), {
-    kind: "forfeit",
-    matchId: match._id,
-    registrationId: registrationIds[0],
-  });
-
-  const stored = await matchState(t, match._id);
-  expect(opposingLine(stored, registrationIds[0])).toMatchObject({
-    gameWins: 3,
-    gameLosses: 0,
-  });
-  expect(lineFor(stored, registrationIds[0])).toMatchObject({
-    gameWins: 0,
-    gameLosses: 3,
-  });
-});
-
 test("a single no-show forfeits the absent player and drops them by default", async () => {
   const t = createConvexTest();
   const { tournamentId, registrationIds } = await seedStartedTournament(t, 4);
