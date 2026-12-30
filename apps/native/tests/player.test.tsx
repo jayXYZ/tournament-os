@@ -1154,7 +1154,9 @@ test("deck sharing follows the server and an account switch removes the player t
     },
   });
   render();
-  expect(document.body.textContent).toContain("Decklists stay private");
+  expect(document.body.textContent).toContain(
+    "Decklists aren’t shared on the event page",
+  );
   expect(document.body.textContent).toContain(
     "Organizers can change sharing before play starts",
   );
@@ -1167,7 +1169,9 @@ test("deck sharing follows the server and an account switch removes the player t
   render();
   expect(document.body.textContent).toContain("Join");
   expect(document.querySelector("[role=tab]")).toBeNull();
-  expect(document.body.textContent).not.toContain("Decklists stay private");
+  expect(document.body.textContent).not.toContain(
+    "Decklists aren’t shared on the event page",
+  );
 });
 
 test("in-app opt-out leaves reporting available and starts and reminders never replay pairing", async () => {

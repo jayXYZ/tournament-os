@@ -541,6 +541,24 @@ across formats unless a separate decision reopens them.
       workspace or native judge app. Assess judge call assignment and a
       featured-match queue separately with floor staff.
 
+### Later work — Broadcast
+
+This does not block the pilot. See the
+[plan](docs/plans/features/F31-broadcast-overlays.md),
+[decisions](docs/adr/0005-broadcast-app-reads-live-data.md) and
+[OBS trial](docs/obs-trial.md).
+
+- [ ] F31 · Show live tournament data in OBS browser sources, replacing
+      ManaStream for Paper Pairings events.
+  - [x] Phase 0: record decisions and try a test page in OBS on one Mac.
+        Every overlay computer must run OBS 33.0.3 or later at events.
+  - [ ] Phase 1: one live match overlay, run from a desk in the web app.
+  - [ ] Phase 2: connect the native life tracker and support tablets.
+  - [ ] Phase 3: commentary, standings and bracket.
+  - [ ] Phase 4: cards and decks.
+  - [ ] Phase 5: themes and image templates.
+  - [ ] Phase 6: a data feed for custom pages.
+
 ### Deferred integrations
 
 - **Organizer API** — Revisit when a named integration needs more than

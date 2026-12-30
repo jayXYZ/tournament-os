@@ -30,7 +30,7 @@ export function decklistSharingLabel(
       ? " Organizers can change sharing before play starts."
       : "";
   if (policy.timing === "private")
-    return "Decklists stay private to each player and event staff." + notice;
+    return "Decklists aren’t shared on the event page." + notice;
   const audience =
     policy.audience === "registered"
       ? "registered players"

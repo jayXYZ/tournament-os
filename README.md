@@ -85,6 +85,7 @@ deployment readiness.
   and [organization archival](docs/organization-archive.md)
 - [Qualifier registration fields and deletion](docs/registration-fields.md)
 - [Visiting tournament staff](docs/event-staff.md)
+- [OBS browser source trial](docs/obs-trial.md)
 - [Pairing alerts and delivery capture](docs/outbox.md) and [invitation email](docs/invitation-email.md)
 - [Web design conventions](docs/design/README.md), [architecture decisions](docs/adr/)
   and [refactor records](docs/refactors/README.md)

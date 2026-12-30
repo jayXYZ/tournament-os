@@ -795,6 +795,8 @@ entry keeps following the account after completion or cancellation. The event
 page’s matches keep the name as it stood when the round was paired.
 _Avoid_: spectator view, live results
 
+These rules do not apply to a [Broadcast](#broadcast), which shows live data.
+
 **Standings CSV**:
 Organization members can download a scorekeeper’s prize sheet for a
 completed round with released standings. With staff review, each round
@@ -807,6 +809,32 @@ available, with email-shaped names withheld and the printed event-local
 number appended. A phase export uses the last round of a completed phase.
 A final export requires completed play and released final standings.
 Rewind invalidates open export previews.
+
+### Broadcast
+
+Planned in [F31](docs/plans/features/F31-broadcast-overlays.md) and not built
+yet. See [ADR 0005](docs/adr/0005-broadcast-app-reads-live-data.md).
+
+**Broadcast**:
+An organization's stream setup. It holds Outputs, Feature Tables and
+commentators, and points at one tournament at a time. Only organization
+members can operate it. It ignores the tournament's publication settings, so
+a producer can show private decklists, held pairings and unreleased standings.
+_Avoid_: stream, channel
+
+**Output**:
+One OBS browser source, with a kind (such as match, deck or standings) and its
+own secret URL. OBS decides when viewers see it.
+_Avoid_: overlay (in the data model), widget
+
+**Feature Table**:
+A physical table with cameras. Matches move through it during an event. It is
+unrelated to a match's table number and to a Fixed Table.
+_Avoid_: feature match (for the table)
+
+**Live Game**:
+The life totals and games won currently shown for a Feature Table. It is never
+a Reported Result and never creates one.
 
 ### Containers
 
