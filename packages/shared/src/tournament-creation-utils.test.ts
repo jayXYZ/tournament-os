@@ -7,6 +7,7 @@ import {
   canRemoveTournamentCreationPhase,
   createDefaultTournamentCreationPhase,
   moveTournamentCreationPhase,
+  powerPairsFinalRound,
   removeTournamentCreationPhase,
   setTournamentCreationPhaseType,
   toTournamentCreationPhasePayload,
@@ -154,7 +155,7 @@ test("toTournamentCreationPhasePayload sends contiguous phase orders", () => {
   // playerMeeting stays absent when false, matching the backend's
   // absent-default field; a phase with a following phase states its "none"
   // cut as an explicit null.
-  assert.deepEqual(toTournamentCreationPhasePayload(phases), [
+  assert.deepEqual(toTournamentCreationPhasePayload(phases, "modern"), [
     {
       phaseOrder: 1,
       phaseType: "swiss",
@@ -177,7 +178,7 @@ test("toTournamentCreationPhasePayload emits playerMeeting only when enabled", (
     { ...createDefaultTournamentCreationPhase("phase-1"), playerMeeting: true },
   ];
 
-  assert.deepEqual(toTournamentCreationPhasePayload(phases), [
+  assert.deepEqual(toTournamentCreationPhasePayload(phases, "modern"), [
     {
       phaseOrder: 1,
       phaseType: "swiss",
@@ -201,11 +202,43 @@ test("toTournamentCreationPhasePayload sends power pairing only when a Swiss pha
   ];
 
   assert.deepEqual(
-    toTournamentCreationPhasePayload(phases).map(
+    toTournamentCreationPhasePayload(phases, "modern").map(
       (phase) => phase.powerPairFinalRound,
     ),
     [undefined, false, undefined],
   );
+});
+
+test("toTournamentCreationPhasePayload leaves out what the format doesn't use", () => {
+  const everything = {
+    playerMeeting: true,
+    keepDecks: true,
+    powerPairFinalRound: false,
+  };
+  const phases = [1, 2].map((order) => ({
+    ...createDefaultTournamentCreationPhase(`phase-${order}`),
+    ...everything,
+  }));
+  const sent = (format: "modern" | "sealed" | "draft") =>
+    toTournamentCreationPhasePayload(phases, format).map((phase) =>
+      Object.keys(everything).filter((key) => key in phase),
+    );
+  assert.deepEqual(sent("modern"), [
+    ["playerMeeting", "powerPairFinalRound"],
+    ["playerMeeting", "powerPairFinalRound"],
+  ]);
+  assert.deepEqual(sent("sealed"), [["playerMeeting"], ["playerMeeting"]]);
+  // The first phase always drafts. The second keeps its decks, so it can meet.
+  assert.deepEqual(sent("draft"), [[], ["playerMeeting", "keepDecks"]]);
+});
+
+test("only constructed events power-pair, on by default", () => {
+  assert.equal(powerPairsFinalRound({ format: "modern" }, {}), true);
+  const off = { powerPairFinalRound: false };
+  assert.equal(powerPairsFinalRound({ format: "modern" }, off), false);
+  const on = { powerPairFinalRound: true };
+  for (const format of ["sealed", "draft"] as const)
+    assert.equal(powerPairsFinalRound({ format }, on), false);
 });
 
 test("toTournamentCreationPhasePayload emits a cutoff only where one can apply", () => {
@@ -224,7 +257,7 @@ test("toTournamentCreationPhasePayload emits a cutoff only where one can apply",
 
   // Phase 2 is the final phase, so its configured cutoff is dropped rather
   // than sent to fail backend validation.
-  assert.deepEqual(toTournamentCreationPhasePayload(phases), [
+  assert.deepEqual(toTournamentCreationPhasePayload(phases, "modern"), [
     {
       phaseOrder: 1,
       phaseType: "swiss",
@@ -249,7 +282,7 @@ test("toTournamentCreationPhasePayload sends the cut feeding a playoff", () => {
     },
   ];
 
-  assert.deepEqual(toTournamentCreationPhasePayload(phases), [
+  assert.deepEqual(toTournamentCreationPhasePayload(phases, "modern"), [
     {
       phaseOrder: 1,
       phaseType: "swiss",
@@ -277,7 +310,7 @@ test("toTournamentCreationPhasePayload sends an explicit no-cut feeding a playof
 
   // An omitted cut would be defaulted to top-8 by the backend, so a form
   // showing "No cut" must send the null explicitly.
-  assert.deepEqual(toTournamentCreationPhasePayload(phases), [
+  assert.deepEqual(toTournamentCreationPhasePayload(phases, "modern"), [
     {
       phaseOrder: 1,
       phaseType: "swiss",
@@ -342,7 +375,7 @@ test("toTournamentCreationPhasePayload sends a single-elimination phase as dynam
     phaseType: "single_elimination" as const,
   };
 
-  assert.deepEqual(toTournamentCreationPhasePayload([phase]), [
+  assert.deepEqual(toTournamentCreationPhasePayload([phase], "modern"), [
     {
       phaseOrder: 1,
       phaseType: "single_elimination",
@@ -364,7 +397,9 @@ test("toTournamentCreationPhasePayload sends keepDecks only for a later phase", 
     },
   ];
   assert.deepEqual(
-    toTournamentCreationPhasePayload(phases).map((phase) => phase.keepDecks),
+    toTournamentCreationPhasePayload(phases, "draft").map(
+      (phase) => phase.keepDecks,
+    ),
     [undefined, true, true],
   );
 });

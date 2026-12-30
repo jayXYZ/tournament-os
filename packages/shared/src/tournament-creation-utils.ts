@@ -1,3 +1,5 @@
+import { isConstructed } from "./decklist-coverage";
+import { phaseDrafts } from "./draft";
 import { DEFAULT_BEST_OF, isBestOf, type BestOf } from "./match-structure";
 
 export const competitiveFormats = [
@@ -36,7 +38,7 @@ export type TournamentCreationPhaseForm = {
   bestOf: string;
   phaseCutoffKind: TournamentCreationPhaseCutoffKind;
   phaseCutoffValue: string;
-  // Swiss phases only (CONTEXT.md "Power Pairing").
+  // Swiss phases of constructed events only (CONTEXT.md "Power Pairing").
   powerPairFinalRound: boolean;
   playerMeeting: boolean;
   // Draft events only: play this phase with the decks from the last draft.
@@ -263,21 +265,40 @@ export function removeTournamentCreationPhase(
   );
 }
 
+// Whether a phase power-pairs its final round. Limited events never do. The
+// format decides it, so changing the format never has to rewrite its phases.
+export function powerPairsFinalRound(
+  tournament: { format: TournamentFormat },
+  phase: { powerPairFinalRound?: boolean },
+): boolean {
+  return (
+    isConstructed(tournament.format) && phase.powerPairFinalRound !== false
+  );
+}
+
+// The form keeps every value while the format hides its field, so switching
+// back restores it. Only what applies to the format is sent.
 export function toTournamentCreationPhasePayload(
   phases: TournamentCreationPhaseForm[],
+  format: TournamentFormat,
 ): TournamentCreationPhasePayload[] {
   return phases.map((phase, index) => {
     const phaseOrder = index + 1;
     // Emitted only when true, matching the backend's absent-default field.
-    const playerMeeting = phase.playerMeeting
-      ? { playerMeeting: true as const }
-      : {};
+    const playerMeeting =
+      phase.playerMeeting &&
+      !phaseDrafts({ format }, { phaseOrder, keepDecks: phase.keepDecks })
+        ? { playerMeeting: true as const }
+        : {};
     // On unless stated otherwise, so only turning it off is sent.
-    const powerPairing = phase.powerPairFinalRound
-      ? {}
-      : { powerPairFinalRound: false as const };
+    const powerPairing =
+      isConstructed(format) && !phase.powerPairFinalRound
+        ? { powerPairFinalRound: false as const }
+        : {};
     const keepDecks =
-      phase.keepDecks && phaseOrder > 1 ? { keepDecks: true as const } : {};
+      format === "draft" && phase.keepDecks && phaseOrder > 1
+        ? { keepDecks: true as const }
+        : {};
     // Sent only when it parses to a supported structure; the backend defaults
     // a missing value to best-of-3.
     const parsedBestOf = Number(phase.bestOf);

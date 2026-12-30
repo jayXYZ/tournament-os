@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 
+import { isConstructed } from '@paper-pairings/shared/decklist-coverage'
 import { phaseDrafts } from '@paper-pairings/shared/draft'
 import { bestOfOptions } from '@paper-pairings/shared/match-structure'
 import {
@@ -14,7 +15,10 @@ import {
   tournamentCreationPhaseCutoffFeedsPlayoff,
 } from '@paper-pairings/shared/tournament-creation-utils'
 import { RoundConfigurationFields } from './tournament-fields'
-import type { TournamentCreationPhaseForm } from '@paper-pairings/shared/tournament-creation-utils'
+import type {
+  TournamentCreationPhaseForm,
+  TournamentFormat,
+} from '@paper-pairings/shared/tournament-creation-utils'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -43,7 +47,7 @@ export function TournamentPhaseEditor({
   onChange,
 }: {
   disabled: boolean
-  format: string
+  format: TournamentFormat
   phases: Array<TournamentCreationPhaseForm>
   onChange: (phases: Array<TournamentCreationPhaseForm>) => void
 }) {
@@ -108,7 +112,7 @@ function TournamentPhaseField({
   phases,
 }: {
   disabled: boolean
-  format: string
+  format: TournamentFormat
   index: number
   onPhasesChange: (phases: Array<TournamentCreationPhaseForm>) => void
   phase: TournamentCreationPhaseForm
@@ -356,7 +360,7 @@ function TournamentPhaseField({
         </FieldGroup>
       ) : null}
 
-      {!isSingleElimination && (
+      {!isSingleElimination && isConstructed(format) && (
         <Field orientation="horizontal" data-disabled={disabled}>
           <Checkbox
             id={`${phase.id}-power-pairing`}

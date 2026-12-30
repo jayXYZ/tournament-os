@@ -58,7 +58,7 @@ export const tournamentStructures: readonly TournamentStructure[] = [
     id: "swiss_top_8",
     name: "Swiss + Top 8",
     description:
-      "Swiss rounds based on how many players start, with the last one power paired. Then a top 8 playoff.",
+      "Swiss rounds based on how many players start, then a top 8 playoff.",
     playerCapacity: "32",
     phases: [phase(1, topEight), phase(2, playoff)],
   },
@@ -66,7 +66,7 @@ export const tournamentStructures: readonly TournamentStructure[] = [
     id: "two_day",
     name: "2-Day event",
     description:
-      "9 Swiss rounds, then 6 more for players with 18 or more points, with the last one power paired. Then a top 8 playoff.",
+      "9 Swiss rounds, then 6 more for players with 18 or more points, then a top 8 playoff.",
     // Nine rounds is the dynamic length for a field this size.
     playerCapacity: "512",
     phases: [
@@ -82,9 +82,6 @@ export const tournamentStructures: readonly TournamentStructure[] = [
   },
 ];
 
-const payload = (phases: TournamentCreationPhaseForm[]) =>
-  JSON.stringify(toTournamentCreationPhasePayload(phases));
-
 // The structure these settings amount to, or undefined once Advanced has
 // changed them into something not on the list.
 export function matchingTournamentStructure(settings: {
@@ -93,6 +90,8 @@ export function matchingTournamentStructure(settings: {
   phases: TournamentCreationPhaseForm[];
 }): TournamentStructure | undefined {
   const drafts = settings.format === "draft";
+  const payload = (phases: TournamentCreationPhaseForm[]) =>
+    JSON.stringify(toTournamentCreationPhasePayload(phases, settings.format));
   return tournamentStructures.find(
     (structure) =>
       (structure.id === "draft") === drafts &&

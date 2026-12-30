@@ -60,7 +60,7 @@ and playoffs. **Advanced** edits the same settings, starting from that
 structure. Draft locks the format and capacity in Simple. Returning to
 Simple keeps custom changes and shows the structure as **Custom**. In
 Advanced, use **Rounds and playoffs** for fixed rounds, match structure,
-power pairing, player meetings or additional phases. **Add playoff** inserts
+power pairing (constructed only), player meetings or additional phases. **Add playoff** inserts
 a final single-elimination bracket and shows the cut on the preceding Swiss
 phase. Review the draft in **Settings** before publishing. **Rounds** jumps
 to the phase editor and pairing controls.

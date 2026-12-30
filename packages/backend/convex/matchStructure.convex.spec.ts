@@ -142,6 +142,69 @@ test("power pairing the last round is a Swiss phase setting, on by default", asy
   ]);
 });
 
+test("a limited event pairs its last round at random, whatever its phase says", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t, 1_000);
+  const organizer = t.withIdentity(organizerIdentity);
+  // The same field, results and seed, so only the last round's order differs.
+  const lastRound = async (
+    format: "modern" | "sealed",
+    powerPairFinalRound: boolean,
+  ) => {
+    const tournamentId = await organizer.mutation(
+      api.tournaments.testing.createTestTournament,
+      { organizationId, format, dummyPlayerCount: 16, seed: 7 },
+    );
+    const { phases } = await organizer.query(
+      api.tournaments.lifecycle.getTournamentSetup,
+      { tournamentId },
+    );
+    await organizer.mutation(api.tournaments.lifecycle.updateTournamentPhases, {
+      tournamentId,
+      phases: [
+        {
+          phaseId: phases[0]._id,
+          phaseOrder: 1,
+          phaseType: "swiss",
+          phaseRoundMode: "fixed",
+          phaseTotalRounds: 4,
+          powerPairFinalRound,
+        },
+      ],
+    });
+    await organizer.mutation(api.tournaments.lifecycle.publishTournament, {
+      tournamentId,
+    });
+    await organizer.mutation(api.tournaments.rounds.startTournament, {
+      tournamentId,
+    });
+    for (let round = 1; round < 4; round++)
+      await organizer.mutation(api.tournaments.testing.advanceTestRound, {
+        tournamentId,
+      });
+    const round = await organizer.query(
+      api.tournaments.rounds.getCurrentRound,
+      { tournamentId },
+    );
+    expect(round!.roundNumber).toBe(4);
+    const pairings = await organizer.query(
+      api.tournaments.rounds.listRoundPairings,
+      { roundId: round!._id },
+    );
+    return pairings
+      .map(({ players }) =>
+        players
+          .map((player) => player.playerName)
+          .sort()
+          .join("|"),
+      )
+      .sort();
+  };
+  const random = await lastRound("modern", false);
+  expect(await lastRound("modern", true)).not.toEqual(random);
+  expect(await lastRound("sealed", true)).toEqual(random);
+});
+
 // Starts a test tournament whose only Swiss phase uses the given structure,
 // returning the in-progress first round's pairings.
 async function startStructuredTournament(

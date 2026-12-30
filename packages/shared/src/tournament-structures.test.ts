@@ -14,14 +14,12 @@ test("a structure matches its own settings until a phase changes", () => {
         structure.id === "draft" ? ("draft" as const) : ("modern" as const),
     };
     assert.equal(matchingTournamentStructure(settings), structure);
+    // Best of 5 changes any phase, whatever the format.
     const [first, ...rest] = structure.phases;
     assert.equal(
       matchingTournamentStructure({
         ...settings,
-        phases: [
-          { ...first, powerPairFinalRound: !first.powerPairFinalRound },
-          ...rest,
-        ],
+        phases: [{ ...first, bestOf: "5" }, ...rest],
       }),
       undefined,
     );

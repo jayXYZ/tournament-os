@@ -4,6 +4,7 @@ import { useMutation, useQuery } from 'convex/react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { isConstructed } from '@paper-pairings/shared/decklist-coverage'
 import {
   competitiveFormats,
   toTournamentCreationPhasePayload,
@@ -260,7 +261,7 @@ function CreateTournamentForm({
         format,
         decklistRequired,
         enforceDecklistLegality: decklistRequired ? enforce : true,
-        phases: toTournamentCreationPhasePayload(phases),
+        phases: toTournamentCreationPhasePayload(phases, format),
       }
       if (convention) {
         await createForConvention({ conventionId: convention._id, ...shared })
@@ -331,6 +332,7 @@ function CreateTournamentForm({
                 {simple && (
                   <StructureField
                     disabled={disabled}
+                    format={format}
                     selected={structure}
                     onSelect={chooseStructure}
                   />
@@ -498,10 +500,12 @@ function focusOnMount(link: HTMLAnchorElement | null) {
 
 function StructureField({
   disabled,
+  format,
   selected,
   onSelect,
 }: {
   disabled: boolean
+  format: CompetitiveFormat
   selected: TournamentStructure | undefined
   onSelect: (structure: TournamentStructure) => void
 }) {
@@ -536,8 +540,12 @@ function StructureField({
         </SelectContent>
       </Select>
       <FieldDescription id="tournament-structure-note">
-        {selected?.description ??
-          'Uses your setup from Advanced. Choosing a structure replaces its rounds and playoffs.'}
+        {selected
+          ? selected.description +
+            (isConstructed(format)
+              ? ' The last Swiss round is power paired.'
+              : '')
+          : 'Uses your setup from Advanced. Choosing a structure replaces its rounds and playoffs.'}
       </FieldDescription>
     </Field>
   )

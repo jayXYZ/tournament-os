@@ -541,12 +541,17 @@ test.each([
   )
 })
 
-function pickFormat(format: string) {
-  const native = input('format').parentElement!.querySelector('select')!
+function pickOption(id: string, value: string) {
+  const native = document
+    .getElementById(id)!
+    .parentElement!.querySelector('select')!
   act(() => {
-    native.value = format
+    native.value = value
     native.dispatchEvent(new Event('change', { bubbles: true }))
   })
+}
+function pickFormat(format: string) {
+  pickOption('tournament-format', format)
 }
 
 test('Draft fixes the format and size, then gives back the organizer’s own', async () => {
@@ -569,7 +574,7 @@ test('Draft fixes the format and size, then gives back the organizer’s own', a
   // The same after customizing Draft, or choosing its format, in Advanced.
   pick('draft')
   press('Advanced')
-  act(() => document.getElementById('phase-1-power-pairing')!.click())
+  pickOption('phase-1-match-structure', '1')
   press('Simple')
   expect(picked()).toBe('Custom')
   pick('swiss')
@@ -591,6 +596,56 @@ test('a cleared capacity takes the next structure’s suggestion', async () => {
   change('capacity', '')
   pick('two_day')
   expect(input('capacity').value).toBe('512')
+})
+
+test('settings the format hides never make a structure Custom', async () => {
+  await open()
+  change('start', '2027-05-10T10:00')
+  const toggle = (id: string) => act(() => document.getElementById(id)!.click())
+  pick('swiss_top_8')
+  press('Advanced')
+  toggle('phase-1-player-meeting')
+  pickFormat('draft')
+  toggle('phase-2-draft')
+  pickFormat('modern')
+  // The meeting is in view again, and the decks setting isn't.
+  toggle('phase-1-player-meeting')
+  expect(document.getElementById('phase-2-draft')).toBeNull()
+  press('Simple')
+  expect(picked()).toBe('Swiss + Top 8')
+  await submit()
+  expect(create.mock.lastCall![0].phases[1]).not.toHaveProperty('keepDecks')
+})
+
+test('a drafting phase ignores the meeting it can’t show', async () => {
+  await open()
+  pick('draft')
+  press('Advanced')
+  pickFormat('modern')
+  act(() => document.getElementById('phase-1-player-meeting')!.click())
+  pickFormat('draft')
+  expect(document.getElementById('phase-1-player-meeting')).toBeNull()
+  press('Simple')
+  expect(picked()).toBe('Draft')
+})
+
+test('only constructed events offer power pairing', async () => {
+  await open()
+  change('start', '2027-05-10T10:00')
+  pick('two_day')
+  expect(container.textContent).toContain('last Swiss round is power paired')
+  pickFormat('sealed')
+  expect(picked()).toBe('2-Day event')
+  expect(container.textContent).not.toContain('power paired')
+  press('Advanced')
+  const boxes = () => container.querySelectorAll('[id$="-power-pairing"]')
+  expect(boxes()).toHaveLength(0)
+  pickFormat('modern')
+  expect(boxes()).toHaveLength(2)
+  pickFormat('sealed')
+  await submit()
+  for (const phase of create.mock.lastCall![0].phases)
+    expect(phase).not.toHaveProperty('powerPairFinalRound')
 })
 
 test('typing a custom draft’s capacity through 8 never locks the field', async () => {
