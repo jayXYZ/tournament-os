@@ -43,6 +43,7 @@ export function TournamentBasicsFields({
   organizationId: Id<'organizations'> | null | undefined
   competition?: {
     format: CompetitiveFormat
+    disabled?: boolean
     onChange: (format: CompetitiveFormat) => void
   }
   current?: Doc<'venues'>['address']
@@ -101,11 +102,11 @@ export function TournamentBasicsFields({
         />
       </Field>
       {competition && (
-        <Field data-disabled={disabled}>
+        <Field data-disabled={disabled || competition.disabled}>
           <FieldLabel htmlFor={idPrefix + '-format'}>Format</FieldLabel>
           <Select
             value={competition.format}
-            disabled={disabled}
+            disabled={disabled || competition.disabled}
             onValueChange={(format) =>
               competition.onChange(format as CompetitiveFormat)
             }

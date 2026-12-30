@@ -246,6 +246,9 @@ export function RegistrationsView({
   const tournamentId = tournament._id
   const registrationOnly = tournament.format === 'registration only'
   const live = !registrationOnly && tournament.lifecycle === 'in_progress'
+  // A first draft closes the field while the event is still in registration.
+  const admitting =
+    tournament.lifecycle === 'registration' && !tournament.draftStarted
   const collectsDecklists = !registrationOnly && tournament.decklistRequired
   const attendance = useQuery(
     api.tournaments.registrations.getAttendance,
@@ -416,13 +419,18 @@ export function RegistrationsView({
           close={() => setInspecting(null)}
         />
       ) : null}
-      {tournament.automaticWaitlist &&
-      tournament.lifecycle === 'registration' ? (
+      {tournament.automaticWaitlist && admitting ? (
         <p className="text-sm text-muted-foreground">
           Waitlist tickets advance in order. Moving an application to the
           waitlist approves automatic admission when a spot opens.
           {!!tournament.entryFeeCents &&
             ' Unpaid offers expire after 24 hours.'}
+        </p>
+      ) : null}
+      {tournament.draftStarted && tournament.lifecycle === 'registration' ? (
+        <p className="text-sm text-muted-foreground">
+          The draft is seated, so nobody can join. To add a player, undo the
+          draft in Pairings and seat it again.
         </p>
       ) : null}
       <div>
@@ -452,7 +460,7 @@ export function RegistrationsView({
           }
           actions={
             <>
-              {(tournament.lifecycle === 'registration' || live) && (
+              {(admitting || live) && !tournament.draftStarted && (
                 <EntrantImportDialog
                   key={`csv-${tournamentId}-${tournament.lifecycle}`}
                   fields={tournament.registrationFields}
@@ -462,7 +470,7 @@ export function RegistrationsView({
                   }
                 />
               )}
-              {live ? (
+              {live && !tournament.draftStarted ? (
                 <LateEntryDialog
                   fields={tournament.registrationFields}
                   key={tournamentId}
@@ -476,25 +484,26 @@ export function RegistrationsView({
                 />
               ) : (
                 <>
-                  {tournament.lifecycle === 'registration' && (
+                  {admitting && (
                     <InviteByEmail
                       key={tournamentId}
                       tournamentId={tournamentId}
                     />
                   )}
-                  {(!registrationOnly ||
-                    tournament.lifecycle === 'registration') && (
-                    <>
-                      <EnrollPlayerDialog
-                        key={`email-${tournamentId}`}
-                        tournament={tournament}
-                      />
-                      <AddGuestDialog
-                        key={`guest-${tournamentId}`}
-                        tournament={tournament}
-                      />
-                    </>
-                  )}
+                  {!tournament.draftStarted &&
+                    (!registrationOnly ||
+                      tournament.lifecycle === 'registration') && (
+                      <>
+                        <EnrollPlayerDialog
+                          key={`email-${tournamentId}`}
+                          tournament={tournament}
+                        />
+                        <AddGuestDialog
+                          key={`guest-${tournamentId}`}
+                          tournament={tournament}
+                        />
+                      </>
+                    )}
                   {!registrationOnly && (
                     <RegistrationSettingsMenu tournament={tournament} />
                   )}
@@ -542,6 +551,7 @@ function RegistrationSettingsMenu({
     !tournament.registrationFields &&
     (tournament.lifecycle === 'registration' ||
       tournament.lifecycle === 'setup') &&
+    !tournament.draftStarted &&
     remainingSeats > 0
 
   async function handleGenerateTestUsers() {

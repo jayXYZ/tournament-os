@@ -150,6 +150,12 @@ test("a dropped player sees dropped copy, never a promise of pairings", () => {
       }),
     ),
   ).toMatchObject({ kind: "status", title: "No seat for the player meeting" });
+  // Dropping during the first draft, before any round exists.
+  expect(
+    describeCurrentMatch(
+      currentMatch({ kind: "not_started", myRegistrationStatus: "dropped" }),
+    ),
+  ).toMatchObject({ kind: "status", title: "Dropped" });
 });
 
 test("a disqualified player gets no seat, no pairing promise, and a badge saying so", () => {
@@ -561,3 +567,75 @@ test.each(["not_started", "between_rounds", "pairings_pending"])(
     expect(reportAction(state)).toBeNull();
   },
 );
+
+const pod = (
+  stage: "drafting" | "building",
+  seats: { name: string | null; left?: boolean }[],
+  seatNumber = 1,
+) =>
+  currentMatch({
+    kind: "draft",
+    draft: {
+      stage,
+      phaseName: "Phase 1",
+      podNumber: 2,
+      seatNumber,
+      seats: seats.map(({ name, left = false }, index) => ({
+        seatNumber: index + 1,
+        name,
+        left,
+      })),
+    },
+  });
+
+test("a draft shows the pod, the seat, the table and who sits either side", () => {
+  const four = [
+    { name: "Ada" },
+    { name: "Bo" },
+    { name: "Cy" },
+    { name: null },
+  ];
+  const drafting = pod("drafting", four);
+  expect(describeCurrentMatch(drafting)).toMatchObject({
+    kind: "draft",
+    label: "Draft",
+    title: "Pod 2 · Seat 1",
+    // Seats run clockwise: the next number is on the left.
+    subtitle: "Bo is on your left, Unnamed player on your right",
+    table: {
+      mySeat: 1,
+      seats: [
+        { seatNumber: 1, label: "Ada", left: false },
+        { seatNumber: 2, label: "Bo", left: false },
+        { seatNumber: 3, label: "Cy", left: false },
+        { seatNumber: 4, label: "Unnamed player", left: false },
+      ],
+    },
+  });
+  expect(describeHeaderBadge(drafting)?.label).toBe("Drafting");
+
+  const building = pod("building", four, 4);
+  expect(describeCurrentMatch(building)).toMatchObject({
+    label: "Deck building",
+    title: "Pod 2 · Seat 4",
+    subtitle: "Ada is on your left, Cy on your right",
+  });
+  expect(describeHeaderBadge(building)?.label).toBe("Deck building");
+});
+
+test("neighbours skip empty seats", () => {
+  const gone = { name: "Bo", left: true };
+  expect(
+    describeCurrentMatch(
+      pod("drafting", [{ name: "Ada" }, gone, { name: "Cy" }, { name: "Di" }]),
+    ),
+  ).toMatchObject({ subtitle: "Cy is on your left, Di on your right" });
+  expect(
+    describeCurrentMatch(
+      pod("drafting", [{ name: "Ada" }, gone, { name: "Cy" }]),
+    ),
+  ).toMatchObject({ subtitle: "Cy is across from you" });
+  expect(
+    describeCurrentMatch(pod("drafting", [{ name: "Ada" }, gone])),
+  ).toMatchObject({ subtitle: null });
+});

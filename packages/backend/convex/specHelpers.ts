@@ -216,6 +216,7 @@ export async function seedTournamentWithPlayers(
   options: {
     name: string;
     playerCount: number;
+    format?: "standard" | "draft";
     phases?: TournamentPhaseInputs;
     autoPublishPairings?: boolean;
     tiebreak?: "ascending" | "descending";
@@ -225,6 +226,7 @@ export async function seedTournamentWithPlayers(
   const {
     name,
     playerCount,
+    format = "standard",
     phases = [{ phaseOrder: 1, phaseRoundMode: "fixed", phaseTotalRounds: 3 }],
     autoPublishPairings = true,
     tiebreak = "ascending",
@@ -239,7 +241,7 @@ export async function seedTournamentWithPlayers(
       name,
       startDate: Date.now(),
       playerCapacity: Math.max(16, playerCount),
-      format: "standard",
+      format,
       phases,
     },
   );

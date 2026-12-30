@@ -291,7 +291,10 @@ export async function organizerDropToken(
   concessionMatchId?: Id<"tournamentMatches">,
   refundOrderIds?: Id<"paymentOrders">[],
 ) {
-  const effect = registrationDropEffect(tournament.lifecycle, registration);
+  const effect = registrationDropEffect(
+    rosterLifecycle(tournament),
+    registration,
+  );
   if (!effect) return null;
   const bytes = new TextEncoder().encode(
     JSON.stringify([
@@ -303,6 +306,8 @@ export async function organizerDropToken(
       registration.playerName,
       registration.organizerLabel,
       registration.participationStatus,
+      // A draft seated since the review may have given the player a new seat.
+      tournament.draftsSeated,
       effect,
       effect === "cancel" ? tournament.entryFeeCents : null,
       effect === "cancel" ? registration.paymentStatus : null,
@@ -500,10 +505,8 @@ export function entryReviewActions(
   registration: Doc<"tournamentRegistrations">,
   busy = false,
 ) {
-  const approveEffect = registrationApproveEffect(
-    tournament.lifecycle,
-    registration,
-  );
+  const lifecycle = rosterLifecycle(tournament);
+  const approveEffect = registrationApproveEffect(lifecycle, registration);
   return {
     approveEffect:
       approveEffect !== null &&
@@ -512,11 +515,11 @@ export function entryReviewActions(
       !registration.waitlistTicket
         ? approveEffect
         : null,
-    rejectEffect: registrationRejectEffect(tournament.lifecycle, registration),
+    rejectEffect: registrationRejectEffect(lifecycle, registration),
     waitlistEffect:
       tournament.automaticWaitlist && (!busy || !registration.awaitingReview)
         ? null
-        : registrationWaitlistEffect(tournament.lifecycle, registration),
+        : registrationWaitlistEffect(lifecycle, registration),
   };
 }
 
@@ -784,7 +787,7 @@ export async function pendingReviewCount(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
 ): Promise<{ count: number; capped: boolean }> {
-  if (tournament.lifecycle !== "registration") {
+  if (!admissionOpen(tournament)) {
     return { count: 0, capped: false };
   }
   const rows = await ctx.db
@@ -914,6 +917,35 @@ export function hasCapacityAvailable(event: {
   playerCapacity: number;
 }) {
   return event.confirmedRegistrationCount < event.playerCapacity;
+}
+
+// Whether players can still join. The first draft closes the field while the
+// event is still in its "registration" lifecycle (CONTEXT.md "Draft"), and
+// its pods stay set until an organizer undoes it. Structural over tournaments
+// and conventions, which never draft.
+export function admissionOpen(event: {
+  lifecycle: Doc<"tournaments">["lifecycle"] | Doc<"conventions">["lifecycle"];
+  draftStarted?: true;
+}) {
+  return event.lifecycle === "registration" && !event.draftStarted;
+}
+
+// The lifecycle that roster decisions follow. Once the first draft is seated the
+// field is fixed and product is open, so leaving is a Drop that keeps the seat
+// and the entry, and nobody is admitted, exactly as in play. The tournament's
+// own lifecycle only moves when round one is paired.
+export function rosterLifecycle(
+  tournament: Pick<Doc<"tournaments">, "lifecycle" | "draftStarted">,
+): Doc<"tournaments">["lifecycle"] {
+  return tournament.lifecycle === "registration" && tournament.draftStarted
+    ? "in_progress"
+    : tournament.lifecycle;
+}
+
+export function requireNoDraft(tournament: Doc<"tournaments">, before: string) {
+  if (tournament.draftStarted) {
+    throw userError(`The draft has started. Undo it before ${before}.`);
+  }
 }
 
 export function requireCapacityAvailable(tournament: Doc<"tournaments">) {

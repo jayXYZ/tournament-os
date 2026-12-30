@@ -27,7 +27,7 @@ import {
 } from "./paidEventOwner";
 import type { eventConventionDetails } from "./conventions";
 import { intakeComplete } from "./registrationFields";
-import { hasCapacityAvailable } from "./registrations";
+import { hasCapacityAvailable, admissionOpen } from "./registrations";
 import { stripeAccountForOrganization } from "./stripeAccounts";
 
 // Paid-event domain rules. Everything money-shaped hangs off order records
@@ -169,7 +169,7 @@ export function paymentRetryBlock(
   order: Doc<"paymentOrders">,
   details: Awaited<ReturnType<typeof eventConventionDetails>> | null,
 ): Infer<typeof retryBlock> {
-  if (event.lifecycle !== "registration") return "closed";
+  if (!admissionOpen(event)) return "closed";
   if (!hasCapacityAvailable(event)) return "full";
   if (details?.badgeGate) return "badge";
   if (details?.convention?.myBadgeCompsThisEvent) return "included";

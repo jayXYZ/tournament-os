@@ -74,7 +74,7 @@ function JoinQrBody({ tournament }: { tournament: Doc<'tournaments'> }) {
   if (tournament.lifecycle === 'setup') {
     return <JoinQrNote>Publish the event to get a QR code.</JoinQrNote>
   }
-  if (tournament.lifecycle !== 'registration') {
+  if (tournament.lifecycle !== 'registration' || tournament.draftStarted) {
     return (
       <JoinQrNote>
         Registration is closed, so there&apos;s nothing to scan.

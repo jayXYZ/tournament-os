@@ -37,6 +37,8 @@ export type TournamentCreationPhaseForm = {
   phaseCutoffKind: TournamentCreationPhaseCutoffKind;
   phaseCutoffValue: string;
   playerMeeting: boolean;
+  // Draft events only: play this phase with the decks from the last draft.
+  keepDecks: boolean;
 };
 
 export type TournamentCreationPhaseCutoffPayload =
@@ -53,6 +55,7 @@ export type TournamentCreationPhasePayload = {
   // omitted cut to top-8, so the two are not interchangeable there.
   phaseCutoff?: TournamentCreationPhaseCutoffPayload | null;
   playerMeeting?: boolean;
+  keepDecks?: boolean;
 };
 
 // The largest real events need 5–6 phases (e.g. draft, constructed, draft,
@@ -78,6 +81,7 @@ export function createDefaultTournamentCreationPhase(
     phaseCutoffKind: "none",
     phaseCutoffValue: String(DEFAULT_PLAYOFF_CUT_PLAYER_COUNT),
     playerMeeting: false,
+    keepDecks: false,
   };
 }
 
@@ -264,6 +268,8 @@ export function toTournamentCreationPhasePayload(
     const playerMeeting = phase.playerMeeting
       ? { playerMeeting: true as const }
       : {};
+    const keepDecks =
+      phase.keepDecks && phaseOrder > 1 ? { keepDecks: true as const } : {};
     // Sent only when it parses to a supported structure; the backend defaults
     // a missing value to best-of-3.
     const parsedBestOf = Number(phase.bestOf);
@@ -296,6 +302,7 @@ export function toTournamentCreationPhasePayload(
         phaseType: "single_elimination" as const,
         phaseRoundMode: "dynamic" as const,
         ...bestOf,
+        ...keepDecks,
       };
     }
     if (phase.phaseRoundMode === "dynamic") {
@@ -306,6 +313,7 @@ export function toTournamentCreationPhasePayload(
         ...bestOf,
         ...phaseCutoff,
         ...playerMeeting,
+        ...keepDecks,
       };
     }
 
@@ -317,6 +325,7 @@ export function toTournamentCreationPhasePayload(
       ...bestOf,
       ...phaseCutoff,
       ...playerMeeting,
+      ...keepDecks,
     };
   });
 }

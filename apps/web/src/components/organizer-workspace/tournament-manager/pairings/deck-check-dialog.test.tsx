@@ -407,3 +407,18 @@ test('closing a check during the menu exit restores pointer input', async () => 
   expect(document.querySelector('[role=dialog]')).toBeNull()
   expect(document.body.style.pointerEvents).toBe(before)
 })
+
+test('after a later draft the check says why there is no list and still grants time', async () => {
+  const { players } = review()
+  db.query.mockReturnValue({
+    collecting: true,
+    outdated: true,
+    players: players.map((player) => ({ ...player, list: null })),
+  })
+  await menu()
+  await click('Check decklists')
+  expect(content()).toContain('Players have drafted again')
+  expect(content()).not.toContain('No decklist submitted')
+  await click('Add time extension')
+  expect(document.querySelector('form')).not.toBeNull()
+})
