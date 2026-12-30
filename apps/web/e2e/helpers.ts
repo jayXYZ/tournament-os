@@ -1,5 +1,4 @@
 import { expect } from '@playwright/test'
-import { devDeployment } from './dev-deployment'
 import type { Locator, Page } from '@playwright/test'
 
 // Give slow reactive updates (Convex round-trips) more room than the default
@@ -95,6 +94,9 @@ export async function ensureOrganization(page: Page) {
 // Specs publish public events and invite staff, which need an approved
 // organization (docs/organization-review.md).
 async function approveOrganization() {
+  // The local rehearsals load this file in plain Node, which cannot resolve
+  // the module, and have no dev deployment.
+  const { devDeployment } = await import('./dev-deployment')
   const { cli } = devDeployment()
   const pending = JSON.parse(
     await cli('run', 'organizationReviews:listPending', '{}'),
