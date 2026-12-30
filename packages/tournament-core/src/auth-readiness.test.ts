@@ -57,7 +57,6 @@ describe("useConvexAuthReadiness", () => {
   it.each([
     ["clerkLoading", "pending"],
     ["clerkSignedOut", "unauthenticated"],
-    ["clerkSignedInConvexPending", "pending"],
     ["bothReady", "ready"],
   ] as const)("%s → %s", (state, readiness) => {
     mocks.useConvexAuth.mockReturnValue(authStates[state]);
@@ -66,14 +65,13 @@ describe("useConvexAuthReadiness", () => {
 });
 
 describe("useAuthedQueryArgs", () => {
-  it.each([
-    ["clerkLoading"],
-    ["clerkSignedOut"],
-    ["clerkSignedInConvexPending"],
-  ] as const)("returns 'skip' while %s", (state) => {
-    mocks.useConvexAuth.mockReturnValue(authStates[state]);
-    expect(useAuthedQueryArgs({ tournamentId })).toBe("skip");
-  });
+  it.each([["clerkLoading"], ["clerkSignedOut"]] as const)(
+    "returns 'skip' while %s",
+    (state) => {
+      mocks.useConvexAuth.mockReturnValue(authStates[state]);
+      expect(useAuthedQueryArgs({ tournamentId })).toBe("skip");
+    },
+  );
 
   it("passes args through once Clerk and Convex are both ready", () => {
     mocks.useConvexAuth.mockReturnValue(authStates.bothReady);

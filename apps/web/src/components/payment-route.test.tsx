@@ -144,7 +144,7 @@ describe.each([
     expect(card.textContent).toBe('Checking your payment')
     render('paid', 'confirmed')
     expect(card.textContent).toContain(`${entry} is confirmed`)
-    expect(card.textContent).not.toContain('don’t pay again')
+    expect(card.textContent).not.toMatch(/don’t pay again|refund/i)
   })
 
   test('a confirmed roster entry alone cannot confirm payment', () => {
@@ -193,12 +193,6 @@ describe.each([
       /automatically|in full|being refunded|on its way|sold out/i,
     )
     expect(card.querySelector('a')?.getAttribute('href')).toBe(href)
-  })
-
-  test('a confirmed purchase shows registration success', () => {
-    const card = render('paid', 'confirmed')
-    expect(card.textContent).toContain(`${entry} is confirmed`)
-    expect(card.textContent).not.toMatch(/refund/i)
   })
 
   test('a partial refund does not identify which part was refunded', () => {

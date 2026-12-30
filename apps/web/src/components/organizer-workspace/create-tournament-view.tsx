@@ -27,6 +27,7 @@ import { SectionHeader } from '@/components/shared/section-header'
 import { SectionStack } from '@/components/shared/section-stack'
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
 import {
+  KeepRunningDescription,
   TournamentDetailsFields,
   TournamentScheduleFields,
 } from '@/components/tournaments'
@@ -48,13 +49,19 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { cn } from '@/lib/utils'
-import { editedTimestamp, venueInput } from '@/lib/venue-time'
+import {
+  editedTimestamp,
+  venueDay,
+  venueDayTimestamp,
+  venueInput,
+} from '@/lib/venue-time'
 
 const initialSettings = {
   format: 'standard' as CompetitiveFormat,
   decklistRequired: false,
   enforce: true,
   isTestEvent: false,
+  repeats: true,
   phases: [
     createDefaultTournamentCreationPhase('phase-1'),
   ] as Array<TournamentCreationPhaseForm>,
@@ -123,6 +130,8 @@ function CreateTournamentForm({
     startDateTime: convention
       ? venueInput(convention.startDate, convention.timeZone)
       : '',
+    onDemand: false,
+    day: convention ? venueDay(convention.startDate, convention.timeZone) : '',
   }
   // Only edited fields are recorded. The rest follow a live convention.
   const [draft, setDraft] = useState<Partial<TournamentBasicsValue>>({})
@@ -140,7 +149,8 @@ function CreateTournamentForm({
   const [settings, setSettings] = useState(initialSettings)
   const change = (patch: Partial<typeof initialSettings>) =>
     setSettings({ ...settings, ...patch })
-  const { format, decklistRequired, enforce, isTestEvent, phases } = settings
+  const { format, decklistRequired, enforce, isTestEvent, repeats, phases } =
+    settings
 
   const dirty =
     !created && (Object.keys(draft).length > 0 || settings !== initialSettings)
@@ -180,11 +190,16 @@ function CreateTournamentForm({
     await run(async () => {
       const shared = {
         name: basics.name,
-        startDate: editedTimestamp(
-          basics.startDateTime,
-          basics.timeZone,
-          draft.startDateTime === undefined ? convention?.startDate : undefined,
-        ),
+        startDate: basics.onDemand
+          ? venueDayTimestamp(basics.day, basics.timeZone)
+          : editedTimestamp(
+              basics.startDateTime,
+              basics.timeZone,
+              draft.startDateTime === undefined
+                ? convention?.startDate
+                : undefined,
+            ),
+        ...(basics.onDemand && { onDemand: true, repeats }),
         timeZone: basics.timeZone,
         venue: basics.venue,
         playerCapacity: Number.parseInt(basics.playerCapacity, 10),
@@ -235,6 +250,7 @@ function CreateTournamentForm({
         <FormSection title="Details">
           <FieldGroup className="grid grid-cols-1 sm:grid-cols-[2fr_1fr_1fr]">
             <TournamentDetailsFields
+              allowOnDemand
               disabled={disabled}
               idPrefix="tournament"
               competition={{
@@ -256,6 +272,7 @@ function CreateTournamentForm({
         >
           <FieldGroup className="grid grid-cols-1 sm:grid-cols-2">
             <TournamentScheduleFields
+              allowOnDemand
               organizationId={organizationId}
               current={current}
               defaultTimeZone={defaults.timeZone}
@@ -266,6 +283,24 @@ function CreateTournamentForm({
               onChange={changeBasics}
             />
           </FieldGroup>
+          {basics.onDemand && (
+            <Field orientation="horizontal" data-disabled={disabled}>
+              <Checkbox
+                id="tournament-keep-running"
+                checked={repeats}
+                onCheckedChange={(checked) =>
+                  change({ repeats: checked === true })
+                }
+                disabled={disabled}
+              />
+              <FieldContent>
+                <FieldLabel htmlFor="tournament-keep-running">
+                  Keep running
+                </FieldLabel>
+                <KeepRunningDescription />
+              </FieldContent>
+            </Field>
+          )}
         </FormSection>
 
         <FormSection

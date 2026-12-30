@@ -21,16 +21,86 @@ export function normalizeInviteCode(value: string): string | null {
   return normalizeCode(value, INVITE_CODE_LENGTH);
 }
 
-// At most one invite row exists per tournament (the management mutations
-// upsert through this index), so unique() is safe.
+// At most one invite row exists per tournament or series (the verbs below
+// upsert through these indexes), so unique() is safe.
+export async function inviteForSeries(
+  ctx: QueryCtx,
+  seriesId: Id<"eventSeries">,
+) {
+  return await ctx.db
+    .query("eventSeriesInvites")
+    .withIndex("by_seriesId", (q) => q.eq("seriesId", seriesId))
+    .unique();
+}
+
+// The live invite that opens this tournament. Sessions of a series share the
+// series' one (CONTEXT.md "Series"), so there is a single link to revoke.
 export async function inviteForTournament(
   ctx: QueryCtx,
-  tournamentId: Id<"tournaments">,
+  tournament: InviteOwner,
 ) {
+  return tournament.seriesId
+    ? await inviteForSeries(ctx, tournament.seriesId)
+    : await ownInvite(ctx, tournament._id);
+}
+
+type InviteOwner = Pick<Doc<"tournaments">, "_id" | "seriesId">;
+
+async function ownInvite(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
   return await ctx.db
     .query("tournamentInvites")
     .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
     .unique();
+}
+
+export async function deleteInvite(ctx: MutationCtx, tournament: InviteOwner) {
+  if (tournament.seriesId) {
+    const invite = await inviteForSeries(ctx, tournament.seriesId);
+    if (invite) await ctx.db.delete("eventSeriesInvites", invite._id);
+    return;
+  }
+  const invite = await ownInvite(ctx, tournament._id);
+  if (invite) await ctx.db.delete("tournamentInvites", invite._id);
+}
+
+// Issues a fresh code, replacing any the tournament or its series had.
+export async function issueInvite(
+  ctx: MutationCtx,
+  tournament: InviteOwner,
+): Promise<string> {
+  const code = await mintUniqueInviteCode(ctx);
+  await deleteInvite(ctx, tournament);
+  await insertInvite(ctx, tournament, code);
+  return code;
+}
+
+async function insertInvite(
+  ctx: MutationCtx,
+  { _id, seriesId }: InviteOwner,
+  code: string,
+) {
+  const updatedAt = Date.now();
+  if (seriesId)
+    await ctx.db.insert("eventSeriesInvites", { seriesId, code, updatedAt });
+  else
+    await ctx.db.insert("tournamentInvites", {
+      tournamentId: _id,
+      code,
+      updatedAt,
+    });
+}
+
+// A tournament's link becomes its series' when it first goes on demand, so a
+// copy already printed keeps working and there is still one to revoke.
+export async function moveInviteToSeries(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+  seriesId: Id<"eventSeries">,
+) {
+  const invite = await ownInvite(ctx, tournamentId);
+  if (!invite) return;
+  await ctx.db.delete("tournamentInvites", invite._id);
+  await insertInvite(ctx, { _id: tournamentId, seriesId }, invite.code);
 }
 
 // Whether a caller-supplied code is the tournament's live invite code. Setup
@@ -51,20 +121,23 @@ export async function inviteCodeGrantsAccess(
   if (code === null) {
     return false;
   }
-  const invite = await inviteForTournament(ctx, tournament._id);
+  const invite = await inviteForTournament(ctx, tournament);
   return invite !== null && invite.code === code;
 }
 
-// Mints a code no other tournament holds. Collisions are astronomically
+// Mints a code no other tournament or series holds. Collisions are astronomically
 // unlikely at 50 bits, but the by_code index makes ruling them out one read,
 // and resolveJoinCode's unique() lookup depends on it.
-export async function mintUniqueInviteCode(ctx: MutationCtx): Promise<string> {
+async function mintUniqueInviteCode(ctx: MutationCtx): Promise<string> {
   return await mintUniqueCode(INVITE_CODE_LENGTH, async (code) => {
-    const taken = await ctx.db
-      .query("tournamentInvites")
-      .withIndex("by_code", (q) => q.eq("code", code))
-      .unique();
-    return taken !== null;
+    for (const table of ["tournamentInvites", "eventSeriesInvites"] as const) {
+      const taken = await ctx.db
+        .query(table)
+        .withIndex("by_code", (q) => q.eq("code", code))
+        .unique();
+      if (taken) return true;
+    }
+    return false;
   });
 }
 

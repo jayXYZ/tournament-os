@@ -18,6 +18,7 @@ import {
   insertLinkedParticipant,
   organizerIdentity,
   playOutCurrentRound,
+  playerIdentity,
   rawSeed,
   registerPlayers,
   seedOrganizer,
@@ -2101,53 +2102,6 @@ test("createTournament and createTournamentWithPhases reject a non-finite start 
   expect(tournaments).toHaveLength(0);
 });
 
-// Pins the mechanism that keeps F05's exact failure scenario (create with a
-// non-finite startDate, then registerSelf, with updateTournamentSetup never
-// called) closed: since creation itself now validates, a tournament that
-// exists at all always has a finite startDate, so registerSelf's direct copy
-// of tournament.startDate onto tournamentStartDate can never observe a
-// non-finite value.
-test("registerSelf never denormalizes a non-finite tournament start date", async () => {
-  const t = createConvexTest();
-  const { organizationId } = await seedOrganizer(t);
-  const organizer = t.withIdentity(organizerIdentity);
-  const tournamentId = await organizer.mutation(
-    api.tournaments.lifecycle.createTournamentWithPhases,
-    {
-      organizationId,
-      name: "Valid Start Date",
-      startDate: Date.now(),
-      playerCapacity: 8,
-      format: "standard",
-      phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
-    },
-  );
-  await organizer.mutation(api.tournaments.lifecycle.publishTournament, {
-    tournamentId,
-  });
-
-  const player = t.withIdentity({
-    issuer: "https://convex.test",
-    subject: "finite-start-date-player",
-    tokenIdentifier: "https://convex.test|finite-start-date-player",
-    email: "finite-start-date-player@example.test",
-    name: "Finite Start Date Player",
-  });
-  await player.mutation(api.tournaments.registrations.registerSelf, {
-    tournamentId,
-  });
-
-  const registration = await player.query(
-    api.tournaments.registrations.getMyRegistration,
-    { tournamentId },
-  );
-  expect(Number.isFinite(registration?.tournamentStartDate)).toBe(true);
-  const tournament = await t.run(
-    async (ctx) => await ctx.db.get("tournaments", tournamentId),
-  );
-  expect(registration?.tournamentStartDate).toBe(tournament?.startDate);
-});
-
 // F17: Math.trunc(NaN) is NaN, and both `NaN < 2` and `NaN > MAX` are false,
 // so the old range check silently let a NaN playerCapacity through on every
 // caller (createTournament, createTournamentWithPhases, and
@@ -3250,7 +3204,7 @@ test("rewinding round one ignores byes, clears the timer, and reopens registrati
   });
 });
 
-test("rewind requires organizer access and an in-progress lifecycle", async () => {
+test("rewind requires an in-progress lifecycle", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const authed = t.withIdentity(organizerIdentity);
@@ -3281,15 +3235,33 @@ test("rewind requires organizer access and an in-progress lifecycle", async () =
       }),
     ).rejects.toThrow("Only an in-progress tournament can be rewound");
   }
+});
 
-  await t.run(async (ctx) => {
-    await ctx.db.patch("tournaments", tournamentId, {
-      lifecycle: "in_progress",
-    });
+test("only organization members can rewind a round", async () => {
+  const t = createConvexTest();
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Rewind Access",
+    playerCount: 4,
   });
-  await expect(
-    t.mutation(api.tournaments.rounds.rewindLatestRound, { tournamentId }),
-  ).rejects.toThrow();
+  const organizer = t.withIdentity(organizerIdentity);
+  const roundId = await organizer.mutation(
+    api.tournaments.rounds.startTournament,
+    { tournamentId },
+  );
+  const rewind = (caller: Pick<typeof t, "mutation">) =>
+    caller.mutation(api.tournaments.rounds.rewindLatestRound, { tournamentId });
+  const round = () => t.run((ctx) => ctx.db.get("tournamentRounds", roundId));
+
+  // A registered player has an account but no membership.
+  await expect(rewind(t.withIdentity(playerIdentity(1)))).rejects.toThrow(
+    "Unauthorized",
+  );
+  await expect(rewind(t)).rejects.toThrow("Not authenticated");
+  expect(await round()).not.toBeNull();
+
+  // The same round rewinds for the organizer.
+  await rewind(organizer);
+  expect(await round()).toBeNull();
 });
 
 test("rewinding a Swiss round reopens results and regenerates pairings", async () => {

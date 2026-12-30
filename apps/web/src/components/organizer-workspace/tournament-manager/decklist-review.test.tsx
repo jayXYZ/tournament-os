@@ -237,6 +237,57 @@ test('an unrelated save preserves a live venue correction by another organizer',
   expect(args).not.toHaveProperty('startDate')
 })
 
+const onDemand = {
+  opensAt: Date.UTC(2027, 0, 2, 5),
+  closesAt: Date.UTC(2027, 0, 3, 5) - 1,
+}
+
+test('switching a scheduled event to on demand keeps its day, and an unrelated save leaves on demand alone', async () => {
+  const submit = () =>
+    act(() => {
+      container
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+  const click = (id: string) =>
+    act(() => container.querySelector<HTMLButtonElement>(id)!.click())
+  act(() => root.render(<TournamentSettingsCard tournament={tournament} />))
+  click('#settings-on-demand')
+  expect(container.querySelector('#settings-start')).toBeNull()
+  await submit()
+  expect(mutate.mock.calls[0][0]).toMatchObject({
+    startDate: expect.any(Number),
+    onDemand: true,
+  })
+
+  act(() =>
+    root.render(
+      <TournamentSettingsCard
+        tournament={{ ...tournament, startDate: onDemand.closesAt, onDemand }}
+      />,
+    ),
+  )
+  click('#settings-registration-approval')
+  await submit()
+  expect(mutate.mock.calls[1][0]).not.toHaveProperty('startDate')
+  click('#settings-on-demand')
+  const start = container.querySelector<HTMLInputElement>('#settings-start')!
+  expect(start.value).toBe('')
+  expect(start.required).toBe(true)
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(start, '2027-01-02T10:00')
+    start.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await submit()
+  expect(mutate.mock.calls[2][0]).toMatchObject({
+    onDemand: false,
+    startDate: Date.UTC(2027, 0, 2, 15),
+  })
+})
+
 test('an untouched deadline is omitted, clearing sends null and disabling collection omits the cutoff', async () => {
   act(() => root.render(<TournamentSettingsCard tournament={tournament} />))
   const submit = () =>

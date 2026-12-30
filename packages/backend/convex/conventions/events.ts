@@ -231,6 +231,8 @@ export const createTournamentForConvention = mutation({
       organizationId: convention.organizationId,
       name: args.name,
       startDate: args.startDate ?? convention.startDate,
+      onDemand: args.onDemand,
+      repeats: args.repeats,
       // A saved venue brings its own zone, which attaching checks.
       timeZone:
         typeof args.venue === "string" ? undefined : convention.timeZone,

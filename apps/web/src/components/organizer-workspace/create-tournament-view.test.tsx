@@ -376,6 +376,54 @@ test('adds a seeded playoff in one action and submits the displayed cut', async 
   )
 })
 
+test('an on-demand event trades its start for a day and the players it needs', async () => {
+  await open(convention)
+  act(() => input('on-demand').click())
+  expect(input('start')).toBeNull()
+  // The convention's day, until the organizer picks another.
+  expect(input('day').value).toBe('2027-11-07')
+  const note = input('day').getAttribute('aria-describedby')!
+  expect(document.getElementById(note)?.textContent).toContain(
+    'Times are in America/New_York, the convention’s time zone.',
+  )
+  await render({ ...convention, startDate: Date.parse('2027-11-08T15:00Z') })
+  expect(input('day').value).toBe('2027-11-08')
+  change('day', '2027-11-06')
+  await render(convention)
+  expect(input('day').value).toBe('2027-11-06')
+  expect(document.body.textContent).toContain('Players needed to start')
+  change('capacity', '8')
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      conventionId: 'con',
+      startDate: Date.parse('2027-11-06T16:00Z'),
+      onDemand: true,
+      playerCapacity: 8,
+    }),
+  )
+})
+
+test('an on-demand event keeps running unless the organizer turns it off', async () => {
+  await open()
+  expect(input('keep-running')).toBeNull()
+  change('start', '2027-05-10T10:00')
+  act(() => input('on-demand').click())
+  expect(input('day').value).toBe('2027-05-10')
+  await submit()
+  expect(create).toHaveBeenLastCalledWith(
+    expect.objectContaining({ onDemand: true, repeats: true }),
+  )
+  await act(() => root.render(<span />))
+  await open(convention)
+  act(() => input('on-demand').click())
+  act(() => input('keep-running').click())
+  await submit()
+  expect(create).toHaveBeenLastCalledWith(
+    expect.objectContaining({ onDemand: true, repeats: false }),
+  )
+})
+
 test('returns to the originating list once the draft exists', async () => {
   await open(convention)
   await submit()

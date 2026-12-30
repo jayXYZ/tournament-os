@@ -1,0 +1,15 @@
+/* Typography for organizer-written markdown. It is imported by
+   markdown-content.tsx so that pages without markdown don't download it.
+
+   The classes go in the components layer. This file can load after app.css,
+   and utilities such as max-w-none must still override `prose`. */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme' layer(theme) theme(reference);
+@import 'tailwindcss/utilities' layer(components) source(none);
+
+@plugin '@tailwindcss/typography';
+
+@custom-variant dark (&:is(.dark *));
+
+/* Keep in step with markdownProseClasses. */
+@source inline('prose prose-sm prose-neutral dark:prose-invert');

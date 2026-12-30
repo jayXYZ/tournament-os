@@ -16,10 +16,7 @@ import {
   closeOpenOrdersForRegistration,
   settleOrdersOnEntryExit,
 } from "../payments/refunds";
-import {
-  participantBadgeCompsChildEvent,
-  resolveChildEventAdmission,
-} from "./conventions";
+import { requireChildEventBadge } from "./conventions";
 import { UserError, userError } from "./errors";
 import { requireEnrollmentName } from "./nameStamps";
 import {
@@ -55,6 +52,7 @@ import {
   ensurePostApprovalOrder,
   isPaidEvent,
   openOrderForRegistration,
+  heldOrderForRegistration,
   refundableOrdersOnExit,
   restorablePaidOrder,
 } from "./payments";
@@ -64,7 +62,6 @@ import {
   participantRegistrations,
   adjustConfirmedRegistrationCount,
   registrationApproveEffect,
-  holdsPaymentOffer,
   registrationCancelEffect,
   registrationDropEffect,
   organizerDropToken,
@@ -85,6 +82,7 @@ import {
   requireNoDraft,
   rosterLifecycle,
 } from "./registrations";
+import { requestOnDemandStart, requireOnDemandOpen } from "./onDemand";
 import { tiebreakRandom } from "./random";
 import {
   claimEmail,
@@ -149,13 +147,20 @@ export async function organizerCancellationReview(
   )
     return null;
   const orders = await refundableOrdersOnExit(ctx, registration, "organizer");
+  const held = await heldOrderForRegistration(ctx, registration._id);
   const dropToken = await organizerDropToken(
     tournament,
     registration,
     undefined,
-    orders.map((order) => order._id),
+    [...(held ? [held] : []), ...orders].map((order) => order._id),
   );
-  return dropToken ? { dropToken, refundCount: orders.length } : null;
+  return dropToken
+    ? {
+        dropToken,
+        refundCount: orders.length,
+        ...(held && { cardHeld: true as const }),
+      }
+    : null;
 }
 
 // The roster and the unnamed-entry shortcut both require a fresh review.
@@ -339,6 +344,8 @@ export async function reinstatePlayer(
       player: auditPlayerRef(registration),
     },
   });
+  // The seat was never given up, so no count changes to announce a full field.
+  await requestOnDemandStart(ctx, tournament);
 }
 
 // Cancels an entry before play. For a confirmed seat the entry is cancelled
@@ -439,6 +446,7 @@ export async function restoreEntry(
   ) {
     throw userError("Registration cannot be reinstated in its current state");
   }
+  requireOnDemandOpen(tournament);
   requireCapacityAvailable(tournament);
   if (
     tournament.registrationFields &&
@@ -453,26 +461,14 @@ export async function restoreEntry(
   const paidOrder = isPaidEvent(tournament)
     ? await restorablePaidOrder(ctx, registration._id)
     : null;
-  // A pass that comps this event reseats the entry free (ADR 0004), audited
-  // as a comped entry; an entry whose own paid order still stands is a paid
-  // reseat, not a comp.
-  const compedByBadge =
-    isPaidEvent(tournament) &&
-    !paidOrder &&
-    (await participantBadgeCompsChildEvent(
-      ctx,
-      tournament,
-      registration.participantId,
-    ));
-  // An enrolled entry (entryFeeExempt) reseats through the free arm like a
-  // comped one: the organizer who enrolled it settles any fee outside the
-  // app, and that holds after the Claim hands the entry to an account. A
-  // guest has no account to pay from (createEntryOrder refuses one), so any
-  // guest's entry — a test player's included — takes the free arm too.
+  // An enrolled entry (entryFeeExempt) reseats through the free arm: the
+  // organizer who enrolled it settles any fee outside the app, and that holds
+  // after the Claim hands the entry to an account. A guest has no account to
+  // pay from (createEntryOrder refuses one), so any guest's entry — a test
+  // player's included — takes the free arm too.
   const payable =
     isPaidEvent(tournament) &&
     !paidOrder &&
-    !compedByBadge &&
     !(await entrySettlesFeeOutsideApp(ctx, registration));
   if (payable) {
     await setRegistrationState(ctx, registration._id, {
@@ -520,7 +516,6 @@ export async function restoreEntry(
     event: {
       type: "player_reinstated",
       player: auditPlayerRef(registration),
-      compedByBadge: compedByBadge || undefined,
     },
   });
 }
@@ -554,11 +549,12 @@ export async function approveEntry(
   if (
     tournament.automaticWaitlist &&
     (registration.entryStatus === "waitlisted" ||
-      (!holdsPaymentOffer(registration) && (await queueBusy(ctx, tournament))))
+      (await queueBusy(ctx, tournament)))
   )
     throw userError(
       "Automatic waitlist priority applies. Use the waitlist for reviewed applications.",
     );
+  requireOnDemandOpen(tournament);
   requireCapacityAvailable(tournament);
   if (approveEffect === "rejected") {
     // A pending approval never sends an intake object. Reversing rejection
@@ -582,22 +578,12 @@ export async function approveEntry(
   // (re)enters "pending" — no seat, no participation status — alongside a
   // payable order, and the Checkout webhook confirms the seat when the
   // payment lands (payments/webhooks.ts). Capacity was only a courtesy check
-  // here; it is re-checked when the payment arrives. A participant whose
-  // convention pass comps this event (ADR 0004) skips payment and seats
-  // through the free arm below, audited as a comped entry.
-  const compedByBadge =
-    isPaidEvent(tournament) &&
-    (await participantBadgeCompsChildEvent(
-      ctx,
-      tournament,
-      registration.participantId,
-    ));
-  // An enrolled entry, or any guest's, seats through the free arm like a
-  // comped one — the fee, if any, is the organizer's to settle at the door
+  // here; it is re-checked when the payment arrives. An enrolled entry, or
+  // any guest's, seats through the free arm below — the fee, if any, is the
+  // organizer's to settle at the door
   // (entrySettlesFeeOutsideApp).
   const payable =
     isPaidEvent(tournament) &&
-    !compedByBadge &&
     !(await entrySettlesFeeOutsideApp(ctx, registration));
   // An approved entry can still be pending payment. Retrying that
   // decision cannot create another approval or duplicate an open order.
@@ -656,10 +642,6 @@ export async function approveEntry(
     tournamentStartDate: tournament.startDate,
     updatedAt: now,
   });
-  // A newly comped approval supersedes the pending checkout. Retire its
-  // offer in this transaction so the seat and offer never count twice.
-  if (awaitingPayment)
-    await closeOpenOrdersForRegistration(ctx, registration._id);
   await adjustConfirmedRegistrationCount(ctx, tournament, 1, now);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
@@ -669,7 +651,6 @@ export async function approveEntry(
       type: "registration_approved",
       player: auditPlayerRef(registration),
       previousEntryStatus: approveEffect,
-      compedByBadge: compedByBadge || undefined,
     },
   });
 }
@@ -1025,14 +1006,11 @@ export async function registerEntry(
   ) {
     throw userError("Tournament is not open for registration");
   }
+  requireOnDemandOpen(tournament);
   // A badge-gated child event admits self-registration only with a
   // confirmed convention badge (model/conventions.ts). Organizer verbs
   // (approve, guest enroll) bypass the gate by never routing here.
-  const childAdmission = await resolveChildEventAdmission(
-    ctx,
-    tournament,
-    user._id,
-  );
+  await requireChildEventBadge(ctx, tournament, user._id);
   const currentOrder =
     existing?.entryStatus === "pending" && isPaidEvent(tournament)
       ? await openOrderForRegistration(ctx, existing._id)
@@ -1043,41 +1021,13 @@ export async function registerEntry(
     !currentOffer(tournament, currentOrder, now)
   )
     throw userError("This payment offer expired.");
-  // A pass can start comping the event after the entry came to owe payment
-  // (ADR 0004): the organizer adds the event to the player's ticket type
-  // between an approval, or the player's own unfinished checkout, and the
-  // payment. Checkout refuses a comped player, so this is their way in: the
-  // entry is seated free, as approval seats a comped applicant, and the
-  // order nobody will pay closes.
-  if (
-    existing?.entryStatus === "pending" &&
-    isPaidEvent(tournament) &&
-    childAdmission.compedByBadge &&
-    currentOrder
-  ) {
-    requireIntake(tournament, existing);
-    return await seatCompedEntryOwingPayment(ctx, {
-      tournament,
-      user,
-      registration: existing,
-      now,
-    });
-  }
   // Without the automatic waitlist, direct paid entry uses the Checkout action
   // (payments/checkout.ts), which files the pending row itself; the seat
   // is only ever taken by the payment webhook. Approval-mode paid events
   // still file their free application here — payment is requested at
-  // approval. A player whose convention pass comps this event (ADR 0004)
-  // registers free right here: no order is ever created for them, and the
-  // audit row records the comp.
-  const compedByBadge =
-    isPaidEvent(tournament) &&
-    !tournament.registrationRequiresApproval &&
-    childAdmission.compedByBadge;
+  // approval.
   const payable =
-    isPaidEvent(tournament) &&
-    !tournament.registrationRequiresApproval &&
-    !compedByBadge;
+    isPaidEvent(tournament) && !tournament.registrationRequiresApproval;
   if (payable && !tournament.automaticWaitlist) {
     throw userError(
       "This event charges an entry fee — register through the payment checkout",
@@ -1168,57 +1118,9 @@ export async function registerEntry(
       ? { type: "registration_waitlisted", player }
       : requiresApproval
         ? { type: "registration_requested", player }
-        : {
-            type: "player_registered",
-            player,
-            compedByBadge: compedByBadge || undefined,
-          },
+        : { type: "player_registered", player },
   });
   return registrationId;
-}
-
-// registerEntry's comp arm for a pending entry with a payable order (see
-// there). Capacity is checked as for any seat taken here — the decision the
-// Checkout webhook makes when a payment lands (isEntrySeatable), made before
-// anything is paid; a payment that still lands on the closed order is a
-// late success and refunds (payments/webhooks.ts), never seating the entry
-// twice. The audit line is the comped registration's, as on a fresh comped
-// entry.
-async function seatCompedEntryOwingPayment(
-  ctx: MutationCtx,
-  {
-    tournament,
-    user,
-    registration,
-    now,
-  }: {
-    tournament: Doc<"tournaments">;
-    user: Doc<"users">;
-    registration: Doc<"tournamentRegistrations">;
-    now: number;
-  },
-): Promise<Id<"tournamentRegistrations">> {
-  requireCapacityAvailable(tournament);
-  await setRegistrationState(ctx, registration._id, {
-    entryStatus: "confirmed",
-    participationStatus: "active",
-    ...registrationNameStamp(user),
-    tournamentStartDate: tournament.startDate,
-    updatedAt: now,
-  });
-  await closeOpenOrdersForRegistration(ctx, registration._id);
-  await adjustConfirmedRegistrationCount(ctx, tournament, 1, now);
-  await logAuditEvent(ctx, {
-    tournamentId: tournament._id,
-    actor: user,
-    actorRole: "player",
-    event: {
-      type: "player_registered",
-      player: auditPlayerRefForUser(registration._id, user),
-      compedByBadge: true,
-    },
-  });
-  return registration._id;
 }
 
 // The longest address SMTP delivers (RFC 5321's path limit); the enrollment
@@ -1317,6 +1219,7 @@ async function requireEnrollmentOpen(
   if (tournament.lifecycle !== "registration") {
     throw userError("Tournament is not open for registration");
   }
+  requireOnDemandOpen(tournament);
   requireNoDraft(tournament, "adding a player");
   requireCapacityAvailable(tournament);
   if (tournament.automaticWaitlist && (await nextWaiting(ctx, tournament)))

@@ -38,6 +38,7 @@ import type {
 } from "../model/payments";
 import {
   paidEntryCancelOutcome,
+  heldOrderForRegistration,
   refundableOrdersOnExit,
   isOpenOrderStatus,
   OPEN_ORDER_STATUSES,
@@ -49,6 +50,7 @@ import {
 } from "../model/payments";
 import { clampPageSize } from "../model/pagination";
 import { admissionOpen } from "../model/registrations";
+import { releaseHold } from "./holds";
 import { enforceRateLimit } from "../rateLimits";
 import {
   getStripeGateway,
@@ -184,6 +186,18 @@ export async function settleOrdersOnEntryExit(
   },
 ) {
   await closeOpenOrdersForRegistration(ctx, args.registration._id);
+  // A held card was never charged, so whoever decided the exit it is let go
+  // whole: no refund, no fee and nothing for the repeat-drop rule to count.
+  const held = await heldOrderForRegistration(ctx, args.registration._id);
+  if (held)
+    await releaseHold(
+      ctx,
+      held,
+      args.registration,
+      args.actorRole === "system"
+        ? { actorRole: "system" }
+        : { actor: args.actor, actorRole: args.actorRole },
+    );
   const orders = await refundableOrdersOnExit(
     ctx,
     args.registration,

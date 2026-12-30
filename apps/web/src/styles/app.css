@@ -28,8 +28,6 @@
    `dark:` utilities; this import lets Tailwind generate those classes. */
 @import '@clerk/themes/shadcn.css';
 
-@plugin '@tailwindcss/typography';
-
 @custom-variant dark (&:is(.dark *));
 
 /* duration-(--motion-…) drives both transitions and tw-animate-css. */

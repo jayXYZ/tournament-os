@@ -194,7 +194,8 @@ installed workspace dependencies, Playwright Chromium, Python 3, Poppler
 `pdftotext` and an existing local Convex binary. Use two unused consecutive
 loopback ports. The web origin `127.0.0.1:49723` is fulfilled in memory
 by Playwright. No web server or environment file is needed. Keep separate
-from field-size probes and run one copy at a time.
+from field-size probes and run one copy at a time. [CI](ci.md) runs this and
+the [weekly event](weekly-venues.md) on every pull request.
 
 ```sh
 git rev-parse HEAD

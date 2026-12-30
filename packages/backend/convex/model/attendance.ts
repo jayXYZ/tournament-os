@@ -3,6 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { auditPlayerRef, logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
+import { requestOnDemandStart } from "./onDemand";
 import { activeRegistrations, requireRegistration } from "./registrations";
 import type { TournamentAccess } from "./tournaments";
 import type { attendanceDecisionValidator } from "../validators";
@@ -70,6 +71,7 @@ export async function configureCheckIn(
     actorRole: "organizer",
     event: { type: "check_in_setting_changed", enabled },
   });
+  if (!enabled) await requestOnDemandStart(ctx, tournament);
 }
 
 export async function recordAttendance(
@@ -128,4 +130,5 @@ export async function recordAttendance(
       decision,
     },
   });
+  if (decision) await requestOnDemandStart(ctx, tournament);
 }
