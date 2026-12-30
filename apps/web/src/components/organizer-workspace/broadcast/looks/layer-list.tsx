@@ -26,6 +26,7 @@ export function LayerList({
   kind,
   layers,
   library,
+  onBusy,
   onChange,
   onChangeLayer,
   onSelect,
@@ -34,6 +35,7 @@ export function LayerList({
   kind: TemplateKind
   layers: Array<DraftLayer>
   library: Library
+  onBusy: (busy: boolean) => void
   onChange: ChangeLayers
   onChangeLayer: ChangeLayer
   onSelect: (id: number | null | ((now: number | null) => number)) => void
@@ -124,6 +126,7 @@ export function LayerList({
           label="Upload image"
           kind="image"
           disabled={full}
+          onBusy={onBusy}
           organizationId={library.organizationId}
           onChoose={() => (file) => {
             const id = add('image', file)

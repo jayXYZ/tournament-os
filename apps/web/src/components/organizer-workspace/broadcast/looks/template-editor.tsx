@@ -14,6 +14,7 @@ import {
   templateProblem,
   withAddresses,
 } from '@paper-pairings/shared/broadcast-look'
+import { useUploads } from './files'
 import { LayerList } from './layer-list'
 import { LayerPanel } from './layer-panel'
 import { LayerBoxes } from './layer-boxes'
@@ -71,6 +72,7 @@ function Editor({ template }: { template: Template }) {
   const [selected, setSelected] = useState<number | null>(null)
   const [sample, setSample] = useState<SampleName>('typical')
   const { busy, run } = useBusyAction()
+  const { onBusy, uploading } = useUploads()
   const { layers, name } = draft
   const entered = layers.map(withoutId)
   const dirty = contentOf({ name, layers: entered }) !== contentOf(base)
@@ -81,9 +83,13 @@ function Editor({ template }: { template: Template }) {
   }
   useBlocker({
     shouldBlockFn: () =>
-      !window.confirm('This template has unsaved changes. Leave without them?'),
-    enableBeforeUnload: () => dirty,
-    disabled: !dirty,
+      !window.confirm(
+        uploading
+          ? 'An upload is still running. Leave without it?'
+          : 'This template has unsaved changes. Leave without them?',
+      ),
+    enableBeforeUnload: () => dirty || uploading,
+    disabled: !dirty && !uploading,
   })
 
   const changeLayers: ChangeLayers = (change) =>
@@ -95,15 +101,17 @@ function Editor({ template }: { template: Template }) {
       ),
     )
   // For each file of a layer, the last one chosen wins. An upload that was
-  // started earlier can finish after it, even with another layer selected.
-  const choices = useRef(new Map<string, number>())
+  // started earlier can finish after it, even with another layer selected. One
+  // that fails counts for nothing.
+  const lastChoice = useRef(0)
+  const applied = useRef(new Map<string, number>())
   const chooseFile = (id: number, key: LayerFile) => () => {
+    const choice = ++lastChoice.current
     const field = `${id} ${key}`
-    const choice = (choices.current.get(field) ?? 0) + 1
-    choices.current.set(field, choice)
     return (fileId: FileId | null) => {
-      if (choices.current.get(field) === choice)
-        changeLayer(id, { [key]: fileId })
+      if (choice < (applied.current.get(field) ?? 0)) return
+      applied.current.set(field, choice)
+      changeLayer(id, { [key]: fileId })
     }
   }
 
@@ -148,8 +156,11 @@ function Editor({ template }: { template: Template }) {
             setDraft((now) => ({ ...now, name: typed }))
           }}
         />
-        <Button type="submit" disabled={busy || !dirty || problem !== null}>
-          Save
+        <Button
+          type="submit"
+          disabled={busy || uploading || !dirty || problem !== null}
+        >
+          {uploading ? 'Uploading…' : 'Save'}
         </Button>
         <Button
           type="button"
@@ -204,6 +215,7 @@ function Editor({ template }: { template: Template }) {
             library={library}
             selected={selected}
             onChange={changeLayers}
+            onBusy={onBusy}
             onChangeLayer={changeLayer}
             onSelect={setSelected}
           />
@@ -214,6 +226,7 @@ function Editor({ template }: { template: Template }) {
               layer={current}
               library={library}
               onChange={(changes) => changeLayer(current.id, changes)}
+              onBusy={onBusy}
               onFile={(key) => chooseFile(current.id, key)}
             />
           )}

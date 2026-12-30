@@ -180,14 +180,18 @@ test('every new layer can be saved', () => {
 })
 
 // Chooses a file and returns what lets its upload finish.
-async function chooseFile(input: HTMLInputElement, name = 'Frame.png') {
+async function chooseFile(
+  input: HTMLInputElement,
+  name = 'Frame.png',
+  width = 10,
+) {
   let finish = () => {}
   vi.stubGlobal('fetch', () => {
     const response = { ok: true, json: () => ({ storageId: 'upload' }) }
     return new Promise((done) => (finish = () => done(response)))
   })
   vi.stubGlobal('createImageBitmap', () =>
-    Promise.resolve({ width: 10, height: 10, close() {} }),
+    Promise.resolve({ width, height: 10, close() {} }),
   )
   const file = new File(['x'], name, { type: 'image/png' })
   Object.defineProperty(input, 'files', { value: [file], configurable: true })
@@ -209,6 +213,9 @@ test('an upload keeps what was changed while it ran', async () => {
   let finish = await chooseFile(box.querySelector('input[type=file]')!)
   await click('Box')
   await press('ArrowRight')
+  // Saving or leaving now would publish the template without it.
+  expect(button('Save')).toBeUndefined()
+  expect(button('Uploading…').disabled).toBe(true)
   await finish()
   // The layer being worked on stays selected.
   expect(left()?.value).toBe('21')
@@ -276,6 +283,25 @@ test.each(['first', 'second'])(
     expect(saved().layers).toEqual([layer(20), image('Second.png')])
   },
 )
+
+test('an upload that fails leaves the one before it alone', async () => {
+  await show(1, 20, [
+    { type: 'image', file: 'old' as FileId, box: { x: 0, y: 0, w: 9, h: 9 } },
+  ])
+  await click('Image')
+  const input = () =>
+    box.querySelectorAll<HTMLInputElement>('input[type=file]')[1]
+  const finish = await chooseFile(input(), 'First.png')
+  expect(db.blocking).toBe(true)
+  await click('Box')
+  await click('Image')
+  // Refused before it is sent.
+  await chooseFile(input(), 'Huge.png', 5000)
+  await finish()
+  await click('Save')
+  expect(saved().layers).toMatchObject([layer(20), { file: 'First.png' }])
+  expect(db.blocking).toBe(false)
+})
 
 test('a file uploaded to the library is kept', async () => {
   act(() =>

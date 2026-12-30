@@ -53,6 +53,13 @@ async function openProblem(kind: BroadcastFileKind, file: File) {
 // long after that, so it must change what is there by then.
 export type OnChoose = () => (fileId: FileId | null) => void
 
+// For what must not be saved or left before its uploads have joined it.
+export function useUploads() {
+  const [count, setCount] = useState(0)
+  const onBusy = (busy: boolean) => setCount((now) => now + (busy ? 1 : -1))
+  return { onBusy, uploading: count > 0 }
+}
+
 export function UploadButton({
   disabled,
   label,
@@ -64,7 +71,6 @@ export function UploadButton({
   disabled?: boolean
   label: string
   kind: BroadcastFileKind
-  // For a form that must not be sent without the file.
   onBusy?: (busy: boolean) => void
   onChoose?: () => (fileId: FileId) => void
   organizationId: Id<'organizations'>

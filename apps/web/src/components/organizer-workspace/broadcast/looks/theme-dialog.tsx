@@ -15,7 +15,7 @@ import {
   TEMPLATE_SIZES,
 } from '@paper-pairings/shared/broadcast-look'
 import { ColorField } from './color-field'
-import { FileSelect } from './files'
+import { FileSelect, useUploads } from './files'
 import { SAMPLES, sampleFor } from './samples'
 import { Scaled } from './scaled'
 import type { FileId, Library, Looks } from './files'
@@ -74,9 +74,7 @@ export function ThemeDialog({
       return fields
     },
   )
-  const [uploads, setUploads] = useState(0)
-  const onBusy = (uploading: boolean) =>
-    setUploads((count) => count + (uploading ? 1 : -1))
+  const { onBusy, uploading } = useUploads()
   const { busy, run } = useBusyAction()
   const change = (changes: Partial<typeof draft>) =>
     setDraft((current) => ({ ...current, ...changes }))
@@ -171,8 +169,8 @@ export function ThemeDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={busy || uploads > 0}>
-              {uploads > 0 ? 'Uploading…' : 'Save theme'}
+            <Button type="submit" disabled={busy || uploading}>
+              {uploading ? 'Uploading…' : 'Save theme'}
             </Button>
           </DialogFooter>
         </form>

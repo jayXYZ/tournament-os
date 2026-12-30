@@ -29,6 +29,7 @@ type Of<TType extends DraftLayer['type']> = Extract<DraftLayer, { type: TType }>
 type OnFile = (key: LayerFile) => OnChoose
 type PanelProps<TLayer> = {
   change: (changes: Partial<TLayer>) => void
+  onBusy: (busy: boolean) => void
   onFile: OnFile
   kind: TemplateKind
   layer: TLayer
@@ -40,12 +41,14 @@ export function LayerPanel({
   kind,
   layer,
   library,
+  onBusy,
   onChange,
   onFile,
 }: {
   kind: TemplateKind
   layer: DraftLayer
   library: Library
+  onBusy: (busy: boolean) => void
   onChange: (changes: Partial<DraftLayer>) => void
   onFile: OnFile
 }) {
@@ -60,7 +63,7 @@ export function LayerPanel({
       onChange={(value) => onChange({ box: { ...layer.box, [key]: value } })}
     />
   )
-  const props = { change: onChange, kind, library, onFile }
+  const props = { change: onChange, kind, library, onBusy, onFile }
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader title={layerName(layer, library.files)} />
@@ -74,6 +77,7 @@ export function LayerPanel({
               kind="image"
               library={library}
               value={layer.file}
+              onBusy={onBusy}
               onChoose={onFile('file')}
             />
           )}
@@ -170,6 +174,7 @@ function TextPanel({
   kind,
   layer,
   library,
+  onBusy,
   onFile,
 }: PanelProps<Of<'text'>>) {
   const { shadow } = layer
@@ -203,6 +208,7 @@ function TextPanel({
             library={library}
             none="Built-in font"
             value={layer.font}
+            onBusy={onBusy}
             onChoose={onFile('font')}
           />
         )}
@@ -345,6 +351,7 @@ function GamesPanel({
   change,
   layer: { color, lost, side, won },
   library,
+  onBusy,
   onFile,
 }: PanelProps<Of<'games'>>) {
   return (
@@ -370,6 +377,7 @@ function GamesPanel({
               library={library}
               none={won || lost ? 'Nothing' : 'Dot'}
               value={key === 'won' ? won : lost}
+              onBusy={onBusy}
               onChoose={onFile(key)}
             />
           )}
