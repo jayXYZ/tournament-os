@@ -21,7 +21,8 @@ import { KIND_NAMES } from './looks-section'
 import { sampleFor } from './samples'
 import { Scaled } from './scaled'
 import { SampleButtons } from './theme-dialog'
-import type { DraftLayer } from './layers'
+import { withId, withoutId } from './layers'
+import type { ChangeLayer, ChangeLayers, DraftLayer } from './layers'
 import type { SampleName } from './samples'
 import type { FunctionReturnType } from 'convex/server'
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
@@ -49,7 +50,14 @@ export function TemplateEditor({ templateId }: { templateId: string }) {
   return <Editor key={template.templateId} template={template} />
 }
 
-const contentOf = ({ layers, name }: Pick<Template, 'layers' | 'name'>) =>
+type Content = Pick<Template, 'layers' | 'name'>
+type Draft = { name: string; layers: Array<DraftLayer> }
+
+const draftOf = ({ layers, name }: Content): Draft => ({
+  name,
+  layers: layers.map(withId),
+})
+const contentOf = ({ layers, name }: Content) =>
   JSON.stringify({ layers, name })
 
 function Editor({ template }: { template: Template }) {
@@ -58,18 +66,16 @@ function Editor({ template }: { template: Template }) {
   // The version being edited. Someone else's newer one replaces it only while
   // nothing here would be lost.
   const [base, setBase] = useState(template)
-  const [draft, setDraft] = useState({
-    name: template.name,
-    layers: template.layers,
-  })
+  const [draft, setDraft] = useState(() => draftOf(template))
   const [selected, setSelected] = useState<number | null>(null)
   const [sample, setSample] = useState<SampleName>('typical')
   const { busy, run } = useBusyAction()
   const { layers, name } = draft
-  const dirty = contentOf(draft) !== contentOf(base)
+  const entered = layers.map(withoutId)
+  const dirty = contentOf({ name, layers: entered }) !== contentOf(base)
   if (!dirty && template.revision > base.revision) {
     setBase(template)
-    setDraft({ name: template.name, layers: template.layers })
+    setDraft(draftOf(template))
     setSelected(null)
   }
   useBlocker({
@@ -79,13 +85,14 @@ function Editor({ template }: { template: Template }) {
     disabled: !dirty,
   })
 
-  const setLayers = (next: Array<DraftLayer>) =>
-    setDraft((current) => ({ ...current, layers: next }))
-  const changeLayer = (index: number, layer: DraftLayer) =>
-    setDraft((current) => ({
-      ...current,
-      layers: current.layers.map((old, at) => (at === index ? layer : old)),
-    }))
+  const changeLayers: ChangeLayers = (change) =>
+    setDraft((now) => ({ ...now, layers: change(now.layers) }))
+  const changeLayer: ChangeLayer = (id, changes) =>
+    changeLayers((now) =>
+      now.map((layer) =>
+        layer.id === id ? ({ ...layer, ...changes } as DraftLayer) : layer,
+      ),
+    )
 
   const drawn = withAddresses(
     layers,
@@ -99,7 +106,7 @@ function Editor({ template }: { template: Template }) {
   )
   const library = { files, organizationId }
   const problem = templateProblem(kind, layers)
-  const current = selected === null ? undefined : layers.at(selected)
+  const current = layers.find(({ id }) => id === selected)
 
   return (
     <div className="flex flex-col gap-6">
@@ -110,8 +117,9 @@ function Editor({ template }: { template: Template }) {
           event.preventDefault()
           void run(async () => {
             const { revision } = base
-            await save({ templateId, name, layers, revision })
-            setBase({ ...base, name, layers, revision: revision + 1 })
+            const saved = { name, layers: entered }
+            await save({ templateId, ...saved, revision })
+            setBase({ ...base, ...saved, revision: revision + 1 })
             toast.success('Template saved.')
           }, 'Could not save the template.')
         }}
@@ -135,7 +143,7 @@ function Editor({ template }: { template: Template }) {
           variant="outline"
           disabled={busy || !dirty}
           onClick={() => {
-            setDraft({ name: base.name, layers: base.layers })
+            setDraft(draftOf(base))
             setSelected(null)
           }}
         >
@@ -182,16 +190,17 @@ function Editor({ template }: { template: Template }) {
             layers={layers}
             library={library}
             selected={selected}
-            onChange={setLayers}
+            onChange={changeLayers}
+            onChangeLayer={changeLayer}
             onSelect={setSelected}
           />
-          {current && selected !== null && (
+          {current && (
             <LayerPanel
-              key={selected}
+              key={current.id}
               kind={kind}
               layer={current}
               library={library}
-              onChange={(layer) => changeLayer(selected, layer)}
+              onChange={(changes) => changeLayer(current.id, changes)}
             />
           )}
         </div>

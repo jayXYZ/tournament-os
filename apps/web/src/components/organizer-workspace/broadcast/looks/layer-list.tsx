@@ -4,9 +4,9 @@ import { ArrowDown, ArrowUp, Copy, Trash2 } from 'lucide-react'
 import { MAX_LAYERS } from '@paper-pairings/shared/broadcast-look'
 import { UploadButton } from './files'
 import { arrowMove } from './layer-boxes'
-import { layerName, newLayer } from './layers'
+import { layerName, newLayer, withId } from './layers'
 import type { FileId, Library } from './files'
-import type { DraftLayer } from './layers'
+import type { ChangeLayer, ChangeLayers, DraftLayer } from './layers'
 import type { TemplateKind } from '@paper-pairings/shared/broadcast-look'
 import { SectionHeader } from '@/components/shared/section-header'
 import { Button } from '@/components/ui/button'
@@ -18,28 +18,37 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 
+const focusName = (within: Element | null) =>
+  within?.closest('li')?.querySelector('button')?.focus()
+
 // Front to back, as image editors list them. The array is back to front.
 export function LayerList({
   kind,
   layers,
   library,
   onChange,
+  onChangeLayer,
   onSelect,
   selected,
 }: {
   kind: TemplateKind
   layers: Array<DraftLayer>
   library: Library
-  onChange: (layers: Array<DraftLayer>) => void
-  onSelect: (index: number | null) => void
+  onChange: ChangeLayers
+  onChangeLayer: ChangeLayer
+  onSelect: (id: number | null | ((now: number | null) => number)) => void
   selected: number | null
 }) {
   const list = useRef<HTMLOListElement>(null)
+  // Set by a control that is about to go, so a keyboard stays in the list.
+  const focusSelected = useRef(false)
   const full = layers.length >= MAX_LAYERS
   // Only the list. Scrolling the page would move the overlay under a finger.
   useEffect(() => {
     const row = list.current?.querySelector<HTMLElement>('[data-selected]')
     if (!row) return
+    if (focusSelected.current) row.querySelector('button')?.focus()
+    focusSelected.current = false
     const box = list.current!
     const above = row.offsetTop - box.offsetTop
     if (above < box.scrollTop) box.scrollTop = above
@@ -48,18 +57,24 @@ export function LayerList({
   }, [selected])
   const images = library.files.filter((file) => file.kind === 'image')
 
-  function insert(layer: DraftLayer | null, at = layers.length) {
-    if (!layer || full) return
-    onChange([...layers.slice(0, at), layer, ...layers.slice(at)])
-    onSelect(at)
+  function add(type: DraftLayer['type'], file: FileId | null = null) {
+    const made = newLayer(type, kind, file)
+    if (!made) return null
+    const layer = withId(made)
+    onChange((now) => (now.length < MAX_LAYERS ? [...now, layer] : now))
+    return layer.id
   }
-  const add = (type: DraftLayer['type'], file: FileId | null = null) =>
-    insert(newLayer(type, kind, file))
-  function swap(index: number, by: 1 | -1) {
-    const next = [...layers]
-    ;[next[index], next[index + by]] = [next[index + by], next[index]]
-    onChange(next)
-    onSelect(index + by)
+  const addAndSelect = (type: DraftLayer['type'], file?: FileId) =>
+    onSelect(add(type, file))
+  function swap(row: HTMLElement, index: number, by: 1 | -1) {
+    const next = index + by
+    onChange((now) => {
+      const swapped = [...now]
+      ;[swapped[index], swapped[next]] = [swapped[next], swapped[index]]
+      return swapped
+    })
+    // The pressed button is disabled at either end.
+    if (next === 0 || next === layers.length - 1) focusName(row)
   }
 
   return (
@@ -73,22 +88,26 @@ export function LayerList({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
-            <DropdownMenuItem onSelect={() => add('text')}>
+            <DropdownMenuItem onSelect={() => addAndSelect('text')}>
               Text
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => add('box')}>Box</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => addAndSelect('box')}>
+              Box
+            </DropdownMenuItem>
             {kind === 'match' && (
-              <DropdownMenuItem onSelect={() => add('games')}>
+              <DropdownMenuItem onSelect={() => addAndSelect('games')}>
                 Games won
               </DropdownMenuItem>
             )}
             {kind === 'card' && !layers.some(({ type }) => type === 'card') && (
-              <DropdownMenuItem onSelect={() => add('card')}>
+              <DropdownMenuItem onSelect={() => addAndSelect('card')}>
                 Card picture
               </DropdownMenuItem>
             )}
             {images.length > 0 && (
-              <DropdownMenuItem onSelect={() => add('image', images[0].fileId)}>
+              <DropdownMenuItem
+                onSelect={() => addAndSelect('image', images[0].fileId)}
+              >
                 Uploaded image
               </DropdownMenuItem>
             )}
@@ -97,8 +116,13 @@ export function LayerList({
         <UploadButton
           label="Upload image"
           kind="image"
+          disabled={full}
           organizationId={library.organizationId}
-          onUploaded={(file) => add('image', file)}
+          onUploaded={(file) => {
+            const id = add('image', file)
+            // It never takes over from a layer being worked on.
+            if (id) onSelect((now) => now ?? id)
+          }}
         />
       </div>
       {layers.length === 0 ? (
@@ -112,35 +136,31 @@ export function LayerList({
         >
           {layers
             .map((layer, index) => {
+              const { id } = layer
               const name = layerName(layer, library.files)
               return (
                 <li
-                  key={index}
-                  data-selected={index === selected || undefined}
+                  key={id}
+                  data-selected={id === selected || undefined}
                   className={cn(
                     'flex items-center',
-                    index === selected && 'bg-iris-a3',
+                    id === selected && 'bg-iris-a3',
                   )}
                 >
                   <button
                     type="button"
-                    aria-pressed={index === selected}
+                    aria-pressed={id === selected}
                     className="min-h-10 min-w-0 flex-1 truncate px-3 text-left text-sm outline-none focus-visible:focus-ring"
-                    onClick={() => onSelect(index)}
+                    onClick={() => onSelect(id)}
                     onKeyDown={(event) => {
-                      if (index !== selected) return
+                      if (id !== selected) return
                       const box = arrowMove(event, layer.box, kind)
-                      if (box)
-                        onChange(
-                          layers.map((old, at) =>
-                            at === index ? { ...layer, box } : old,
-                          ),
-                        )
+                      if (box) onChangeLayer(id, { box })
                     }}
                   >
                     {name}
                   </button>
-                  {index === selected && (
+                  {id === selected && (
                     <span className="flex">
                       <Button
                         type="button"
@@ -148,7 +168,7 @@ export function LayerList({
                         variant="ghost"
                         aria-label={`Bring ${name} forward`}
                         disabled={index === layers.length - 1}
-                        onClick={() => swap(index, 1)}
+                        onClick={(event) => swap(event.currentTarget, index, 1)}
                       >
                         <ArrowUp />
                       </Button>
@@ -158,7 +178,9 @@ export function LayerList({
                         variant="ghost"
                         aria-label={`Send ${name} back`}
                         disabled={index === 0}
-                        onClick={() => swap(index, -1)}
+                        onClick={(event) =>
+                          swap(event.currentTarget, index, -1)
+                        }
                       >
                         <ArrowDown />
                       </Button>
@@ -168,7 +190,16 @@ export function LayerList({
                         variant="ghost"
                         aria-label={`Copy ${name}`}
                         disabled={full || layer.type === 'card'}
-                        onClick={() => insert(layer, index + 1)}
+                        onClick={() => {
+                          const copy = withId(layer)
+                          onChange((now) => [
+                            ...now.slice(0, index + 1),
+                            copy,
+                            ...now.slice(index + 1),
+                          ])
+                          focusSelected.current = true
+                          onSelect(copy.id)
+                        }}
                       >
                         <Copy />
                       </Button>
@@ -177,8 +208,13 @@ export function LayerList({
                         size="icon"
                         variant="ghost"
                         aria-label={`Delete ${name}`}
-                        onClick={() => {
-                          onChange(layers.filter((_, at) => at !== index))
+                        onClick={(event) => {
+                          const row = event.currentTarget.closest('li')!
+                          focusName(
+                            row.nextElementSibling ??
+                              row.previousElementSibling,
+                          )
+                          onChange((now) => now.filter((old) => old.id !== id))
                           onSelect(null)
                         }}
                       >

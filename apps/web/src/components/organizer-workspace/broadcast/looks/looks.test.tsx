@@ -8,10 +8,13 @@ import {
   TEMPLATE_KINDS,
   templateProblem,
 } from '@paper-pairings/shared/broadcast-look'
-import { moved, newLayer, resized } from './layers'
+import { UploadButton } from './files'
+import { LayerBoxes, handlePlace } from './layer-boxes'
+import { moved, newLayer, resized, withId } from './layers'
 import { TemplateEditor } from './template-editor'
 import type { FileId } from './files'
-import type { DraftLayer } from './layers'
+import type { ChangeLayer, Corner } from './layers'
+import type { Layer } from '@paper-pairings/shared/broadcast-look'
 import type { Root } from 'react-dom/client'
 
 const db = vi.hoisted(
@@ -26,8 +29,9 @@ vi.mock('convex/react', () => ({
   useMutation:
     (ref: Parameters<typeof getFunctionName>[0]) =>
     (args: Record<string, unknown>) => {
-      db.calls.push([getFunctionName(ref).split(':')[1], args])
-      return Promise.resolve(null)
+      const name = getFunctionName(ref).split(':')[1]
+      db.calls.push([name, args])
+      return Promise.resolve(name === 'addFile' ? 'new-file' : null)
     },
 }))
 vi.mock('@tanstack/react-router', async (original) => ({
@@ -59,19 +63,19 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const layer = (x: number): DraftLayer => ({
+const layer = (x: number): Layer<FileId> => ({
   type: 'box',
   box: { x, y: 10, w: 100, h: 50 },
   fill: '#000000',
   border: null,
 })
-const show = (revision: number, x: number) => {
+const show = (revision: number, x: number, more: Array<Layer<FileId>> = []) => {
   db.template = {
     organizationId: 'org',
     templateId: 'template',
     name: 'Harvest',
     kind: 'match',
-    layers: [layer(x)],
+    layers: [layer(x), ...more],
     revision,
     files: [],
   }
@@ -111,7 +115,7 @@ test('a layer moves by keyboard and each save builds on the one before', async (
   expect(
     db.calls.map(([name, { layers, revision }]) => [
       name,
-      (layers as Array<DraftLayer>)[0].box.x,
+      (layers as Array<Layer<FileId>>)[0].box.x,
       revision,
     ]),
   ).toEqual([
@@ -163,4 +167,201 @@ test('every new layer can be saved', () => {
     templateProblem('match', [newLayer('games', 'match', null)!]),
   ).toBeNull()
   expect(templateProblem('card', [newLayer('card', 'card', null)!])).toBeNull()
+})
+
+// Chooses a file and returns what lets its upload finish.
+async function chooseFile(input: HTMLInputElement, name = 'Frame.png') {
+  let finish = () => {}
+  vi.stubGlobal('fetch', () => {
+    const response = { ok: true, json: () => ({ storageId: 'upload' }) }
+    return new Promise((done) => (finish = () => done(response)))
+  })
+  vi.stubGlobal('createImageBitmap', () =>
+    Promise.resolve({ width: 10, height: 10, close() {} }),
+  )
+  const file = new File(['x'], name, { type: 'image/png' })
+  Object.defineProperty(input, 'files', { value: [file], configurable: true })
+  // One turn for each step before the upload itself.
+  const settle = () => act(() => new Promise((done) => setTimeout(done)))
+  act(() => {
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await settle()
+  return () => {
+    finish()
+    return settle()
+  }
+}
+const saved = () => db.calls.at(-1)![1]
+
+test('an upload keeps what was changed while it ran', async () => {
+  await show(1, 20)
+  let finish = await chooseFile(box.querySelector('input[type=file]')!)
+  await click('Box')
+  await press('ArrowRight')
+  await finish()
+  // The layer being worked on stays selected.
+  expect(left()?.value).toBe('21')
+  await click('Save')
+  expect(saved()).toMatchObject({
+    layers: [layer(21), { type: 'image', file: 'new-file' }],
+    revision: 1,
+  })
+  expect(JSON.stringify(saved())).not.toContain('"id"')
+
+  // Nor does it bring back a version that someone else has replaced.
+  finish = await chooseFile(box.querySelector('input[type=file]')!)
+  await show(3, 90)
+  await finish()
+  await click('Save')
+  expect(saved()).toMatchObject({
+    layers: [layer(90), { type: 'image', file: 'new-file' }],
+    revision: 3,
+  })
+})
+
+test('a file for one layer never lands on another', async () => {
+  const text = newLayer('text', 'match', null)!
+  await show(1, 20, [text])
+  await click('Text')
+  // The first is for a new image layer, the second for this layer's font.
+  const [, font] = box.querySelectorAll<HTMLInputElement>('input[type=file]')
+  vi.stubGlobal(
+    'FontFace',
+    class {
+      load = () => Promise.resolve()
+    },
+  )
+  const finish = await chooseFile(font, 'Title.woff2')
+  await click('Send Text back')
+  await press('ArrowRight')
+  await finish()
+  await click('Save')
+  expect(saved().layers).toEqual([{ ...text, font: 'new-file' }, layer(20)])
+})
+
+test('a file uploaded to the library is kept', async () => {
+  act(() =>
+    root.render(
+      <UploadButton
+        label="Upload image"
+        kind="image"
+        organizationId={'org' as never}
+      />,
+    ),
+  )
+  const finish = await chooseFile(box.querySelector('input')!)
+  await finish()
+  expect(db.calls.at(-1)).toEqual([
+    'addFile',
+    {
+      organizationId: 'org',
+      kind: 'image',
+      name: expect.any(String),
+      storageId: 'upload',
+    },
+  ])
+})
+
+test('the keyboard stays with a layer that is moved, copied or deleted', async () => {
+  await show(1, 20, [newLayer('text', 'match', null)!])
+  const focused = () =>
+    document.activeElement?.getAttribute('aria-label') ??
+    document.activeElement?.textContent
+  await click('Box')
+  button('Bring Box forward').focus()
+  await click('Bring Box forward')
+  // It is in front now, so that button is disabled.
+  expect(focused()).toBe('Box')
+  button('Copy Box').focus()
+  await click('Copy Box')
+  expect(focused()).toBe('Box')
+  button('Delete Box').focus()
+  await click('Delete Box')
+  expect(focused()).toBe('Box')
+})
+
+test('a second finger never moves or ends a drag', () => {
+  const captured = new Map<number, Element>()
+  Object.assign(HTMLElement.prototype, {
+    setPointerCapture(this: Element, id: number) {
+      captured.set(id, this)
+    },
+    hasPointerCapture(this: Element, id: number) {
+      return captured.get(id) === this
+    },
+  })
+  const [first, second] = [layer(100), layer(600)].map(withId)
+  const onChange = vi.fn<ChangeLayer>()
+  const onSelect = vi.fn()
+  act(() =>
+    root.render(
+      <LayerBoxes
+        kind="match"
+        layers={[first, second]}
+        scale={0.5}
+        selected={null}
+        onChange={onChange}
+        onSelect={onSelect}
+      />,
+    ),
+  )
+  const touch = (id: number, type: string, pointerId: number, x: number) =>
+    act(() => {
+      box.querySelector(`[data-layer="${id}"]`)!.dispatchEvent(
+        new PointerEvent(type, {
+          pointerId,
+          clientX: x,
+          clientY: 0,
+          bubbles: true,
+        }),
+      )
+    })
+  touch(first.id, 'pointerdown', 1, 0)
+  touch(second.id, 'pointerdown', 2, 300)
+  touch(second.id, 'pointermove', 2, 350)
+  touch(second.id, 'pointerup', 2, 350)
+  expect(onChange).not.toHaveBeenCalled()
+  touch(first.id, 'pointermove', 1, 50)
+  expect(onChange.mock.calls).toEqual([
+    [first.id, { box: { ...first.box, x: 200 } }],
+  ])
+  expect(onSelect.mock.calls).toEqual([[first.id]])
+})
+
+test('no handle covers a small layer', () => {
+  const corners: Array<Corner> = [
+    { left: true, top: true },
+    { left: false, top: true },
+    { left: true, top: false },
+    { left: false, top: false },
+  ]
+  const scale = 0.45
+  for (const at of [
+    { x: 900, y: 500 },
+    { x: 0, y: 0 },
+    { x: 1896, y: 500 },
+    { x: 1896, y: 1016 },
+  ]) {
+    const small = { ...at, w: 24, h: 64 }
+    const shown = corners
+      .map((corner) => handlePlace(small, 'match', corner, scale))
+      .filter(({ hidden }) => !hidden)
+    expect(shown.length).toBeGreaterThan(1)
+    for (const { style } of shown)
+      expect(
+        style.left < small.x + small.w &&
+          style.left + style.width > small.x &&
+          style.top < small.y + small.h &&
+          style.top + style.height > small.y,
+      ).toBe(false)
+  }
+  // Artwork that fills the overlay has all four, inside it.
+  const full = { x: 0, y: 0, w: 1920, h: 1080 }
+  for (const corner of corners) {
+    const { hidden, style } = handlePlace(full, 'match', corner, scale)
+    expect(hidden).toBe(false)
+    expect(style.left).toBeGreaterThanOrEqual(0)
+    expect(style.left + style.width).toBeLessThanOrEqual(1920)
+  }
 })

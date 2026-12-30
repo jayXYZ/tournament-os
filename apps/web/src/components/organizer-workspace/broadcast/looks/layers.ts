@@ -9,9 +9,23 @@ import type {
   TemplateKind,
 } from '@paper-pairings/shared/broadcast-look'
 
-export type DraftLayer = Layer<FileId>
+// The id lasts for one visit, so a change still finds its layer after others
+// were moved, added or deleted.
+export type DraftLayer = Layer<FileId> & { id: number }
+export type ChangeLayers = (
+  change: (layers: Array<DraftLayer>) => Array<DraftLayer>,
+) => void
+export type ChangeLayer = (id: number, changes: Partial<DraftLayer>) => void
 
-export function layerName(layer: DraftLayer, files: Array<LibraryFile>) {
+let lastId = 0
+export const withId = (layer: Layer<FileId>): DraftLayer => ({
+  ...layer,
+  id: ++lastId,
+})
+export const withoutId = ({ id: _, ...layer }: DraftLayer): Layer<FileId> =>
+  layer
+
+export function layerName(layer: Layer<FileId>, files: Array<LibraryFile>) {
   switch (layer.type) {
     case 'text':
       return layer.field === 'text'
@@ -69,7 +83,7 @@ export function newLayer(
   type: DraftLayer['type'],
   kind: TemplateKind,
   file: FileId | null,
-): DraftLayer | null {
+): Layer<FileId> | null {
   const { height, width } = TEMPLATE_SIZES[kind]
   const middle = (w: number, h: number) => ({
     x: Math.round((width - w) / 2),

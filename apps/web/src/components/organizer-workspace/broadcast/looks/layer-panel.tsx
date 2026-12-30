@@ -43,7 +43,7 @@ export function LayerPanel({
   kind: TemplateKind
   layer: DraftLayer
   library: Library
-  onChange: (layer: DraftLayer) => void
+  onChange: (changes: Partial<DraftLayer>) => void
 }) {
   const { height, width } = TEMPLATE_SIZES[kind]
   const { h, w, x, y } = layer.box
@@ -53,14 +53,10 @@ export function LayerPanel({
       min={key === 'w' || key === 'h' ? 1 : 0}
       max={max}
       value={layer.box[key]}
-      onChange={(value) =>
-        onChange({ ...layer, box: { ...layer.box, [key]: value } })
-      }
+      onChange={(value) => onChange({ box: { ...layer.box, [key]: value } })}
     />
   )
-  const change = (changes: Partial<DraftLayer>) =>
-    onChange({ ...layer, ...changes } as DraftLayer)
-  const props = { change, kind, library }
+  const props = { change: onChange, kind, library }
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader title={layerName(layer, library.files)} />
@@ -74,7 +70,7 @@ export function LayerPanel({
               kind="image"
               library={library}
               value={layer.file}
-              onChange={(file) => file && change({ file })}
+              onChange={(file) => file && onChange({ file })}
             />
           )}
         </Labelled>

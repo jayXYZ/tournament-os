@@ -8,7 +8,7 @@ import {
   StandingsOverlay,
   palettes,
   themePalette,
-  useLook,
+  usePictures,
 } from '@paper-pairings/broadcast-renderer'
 import {
   MAX_SPONSORS,
@@ -145,7 +145,12 @@ export function ThemeDialog({
               <Sponsors
                 library={library}
                 sponsorIds={draft.sponsorIds}
-                onChange={(sponsorIds) => change({ sponsorIds })}
+                onChange={(next) =>
+                  setDraft((current) => ({
+                    ...current,
+                    sponsorIds: next(current.sponsorIds),
+                  }))
+                }
               />
               {file('backgroundId', 'Background for full-screen overlays')}
             </div>
@@ -171,7 +176,7 @@ function Sponsors({
   sponsorIds,
 }: {
   library: Library
-  onChange: (sponsorIds: Array<FileId>) => void
+  onChange: (change: (sponsorIds: Array<FileId>) => Array<FileId>) => void
   sponsorIds: Array<FileId>
 }) {
   return (
@@ -192,7 +197,7 @@ function Sponsors({
                   variant="ghost"
                   aria-label={`Remove ${name}`}
                   onClick={() =>
-                    onChange(sponsorIds.filter((other) => other !== id))
+                    onChange((now) => now.filter((other) => other !== id))
                   }
                 >
                   <X />
@@ -214,7 +219,9 @@ function Sponsors({
           }}
           none="Add a sponsor"
           value={null}
-          onChange={(id) => id && onChange([...sponsorIds, id])}
+          onChange={(id) =>
+            id && onChange((now) => [...now, id].slice(0, MAX_SPONSORS))
+          }
         />
       )}
     </Field>
@@ -240,16 +247,24 @@ function Preview({
   const [sample, setSample] = useState<SampleName>('typical')
   const url = (id: FileId | null) =>
     files.find(({ fileId }) => fileId === id)?.url ?? null
-  const shown = useLook({
+  const look: ThemeLook = {
     kind: 'theme',
     colors: draft.colors,
     font: url(draft.fontId),
     logo: url(draft.logoId),
     sponsors: draft.sponsorIds.map(url).filter((image) => image !== null),
     background: url(draft.backgroundId),
-  })
-  if (!shown) return null
-  const palette = themePalette(shown.value as ThemeLook, shown.loaded)
+  }
+  // Only the files, so a color changes while it is being picked.
+  const ready = usePictures(
+    {
+      fonts: [look.font],
+      images: [look.logo, look.background, ...look.sponsors],
+    },
+    ({ images }) => images,
+    ({ fonts }) => fonts,
+  )
+  const palette = themePalette(look, ready?.loaded ?? new Map())
   const data = sampleFor('match', sample).data as MatchData
   const player = data.match?.players[0]
   return (

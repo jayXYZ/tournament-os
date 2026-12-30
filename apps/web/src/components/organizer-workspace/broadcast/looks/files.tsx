@@ -38,7 +38,9 @@ async function openProblem(kind: BroadcastFileKind, file: File) {
       await new FontFace('upload-check', await file.arrayBuffer()).load()
       return null
     }
-    const { height, width } = await createImageBitmap(file)
+    const image = await createImageBitmap(file)
+    const { height, width } = image
+    image.close()
     return Math.max(height, width) > MAX_IMAGE_SIDE
       ? `Images must be ${MAX_IMAGE_SIDE} pixels or smaller on each side.`
       : null
@@ -47,12 +49,16 @@ async function openProblem(kind: BroadcastFileKind, file: File) {
   }
 }
 
+// onUploaded runs long after the button was pressed, so it must change what is
+// there by then and not what it was made with.
 export function UploadButton({
+  disabled,
   label,
   kind,
   onUploaded,
   organizationId,
 }: {
+  disabled?: boolean
   label: string
   kind: BroadcastFileKind
   onUploaded?: (fileId: FileId) => void
@@ -80,7 +86,8 @@ export function UploadButton({
         storageId: Id<'_storage'>
       }
       const name = file.name.slice(0, 100)
-      onUploaded?.(await addFile({ organizationId, kind, name, storageId }))
+      const fileId = await addFile({ organizationId, kind, name, storageId })
+      onUploaded?.(fileId)
     }, 'Could not upload the file.')
   }
 
@@ -101,7 +108,7 @@ export function UploadButton({
       <Button
         type="button"
         variant="outline"
-        disabled={busy}
+        disabled={busy || disabled}
         onClick={() => input.current?.click()}
       >
         {busy ? 'Uploading…' : label}
