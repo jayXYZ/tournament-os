@@ -14,7 +14,10 @@ import {
   tournamentCreationPhaseCutoffFeedsPlayoff,
 } from '@paper-pairings/shared/tournament-creation-utils'
 import { RoundConfigurationFields } from './tournament-fields'
-import type { TournamentCreationPhaseForm } from '@paper-pairings/shared/tournament-creation-utils'
+import type {
+  TournamentCreationPhaseForm,
+  TournamentFormat,
+} from '@paper-pairings/shared/tournament-creation-utils'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -43,7 +46,7 @@ export function TournamentPhaseEditor({
   onChange,
 }: {
   disabled: boolean
-  format: string
+  format: TournamentFormat
   phases: Array<TournamentCreationPhaseForm>
   onChange: (phases: Array<TournamentCreationPhaseForm>) => void
 }) {
@@ -108,7 +111,7 @@ function TournamentPhaseField({
   phases,
 }: {
   disabled: boolean
-  format: string
+  format: TournamentFormat
   index: number
   onPhasesChange: (phases: Array<TournamentCreationPhaseForm>) => void
   phase: TournamentCreationPhaseForm
@@ -343,6 +346,11 @@ function TournamentPhaseField({
                 }
                 type="number"
                 min={phase.phaseCutoffKind === 'X_points_or_more' ? 1 : 2}
+                max={
+                  phase.phaseCutoffKind === 'X_points_or_more'
+                    ? undefined
+                    : 2048
+                }
                 disabled={disabled}
                 required
               />
@@ -350,6 +358,28 @@ function TournamentPhaseField({
           )}
         </FieldGroup>
       ) : null}
+
+      {!isSingleElimination && format !== 'draft' && (
+        <Field orientation="horizontal" data-disabled={disabled}>
+          <Checkbox
+            id={`${phase.id}-power-pairing`}
+            checked={phase.powerPairFinalRound}
+            onCheckedChange={(checked) =>
+              patchPhase({ powerPairFinalRound: checked === true })
+            }
+            disabled={disabled}
+          />
+          <FieldContent>
+            <FieldLabel htmlFor={`${phase.id}-power-pairing`}>
+              Power pair the last round
+            </FieldLabel>
+            <FieldDescription>
+              Players on the same points are paired in standings order instead
+              of at random.
+            </FieldDescription>
+          </FieldContent>
+        </Field>
+      )}
 
       {isSingleElimination ? (
         <FieldDescription>

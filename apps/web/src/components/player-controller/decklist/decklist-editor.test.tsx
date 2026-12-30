@@ -61,7 +61,6 @@ beforeEach(() => {
   })
   mutate.mockReset()
   catalog.mockReturnValue(fixtureCatalog)
-  Element.prototype.scrollIntoView = vi.fn()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   container = document.createElement('div')
   document.body.append(container)
@@ -71,7 +70,6 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
-  Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()

@@ -1,5 +1,5 @@
 import { competitiveFormats } from '@paper-pairings/shared/tournament-creation-utils'
-import { VenueFields } from './venue-fields'
+import { EventTimeZone, VenueFields } from './venue-fields'
 import type { CompetitiveFormat } from '@paper-pairings/shared/tournament-creation-utils'
 import type { VenueValue } from './venue-fields'
 import type {
@@ -48,39 +48,52 @@ export function KeepRunningDescription() {
   )
 }
 
-export function TournamentBasicsFields({
-  organizationId,
-  allowOnDemand,
-  current,
-  competition,
-  className,
-  disabled,
-  startDisabled,
-  idPrefix,
-  onChange,
-  value,
-}: {
-  organizationId: Id<'organizations'> | null | undefined
+type BasicsProps = {
   allowOnDemand: boolean
-  competition?: {
-    format: CompetitiveFormat
-    disabled?: boolean
-    onChange: (format: CompetitiveFormat) => void
-  }
-  current?: Doc<'venues'>['address']
-  className?: string
   disabled: boolean
-  // The start already happened, so only it is fixed.
-  startDisabled?: boolean
   idPrefix: string
   onChange: (value: TournamentBasicsValue) => void
   value: TournamentBasicsValue
-}) {
-  const onDemand = allowOnDemand && value.onDemand
+}
+type DetailsProps = BasicsProps & {
+  capacityDisabled?: boolean
+  competition?: {
+    format: CompetitiveFormat
+    options?: ReadonlyArray<CompetitiveFormat>
+    disabled?: boolean
+    onChange: (format: CompetitiveFormat) => void
+  }
+}
+type ScheduleProps = BasicsProps & {
+  organizationId: Id<'organizations'> | null | undefined
+  current?: Doc<'venues'>['address']
+  defaultTimeZone: string
+  zoneLock?: string
+  // The start already happened, so only it is fixed.
+  startDisabled?: boolean
+}
+
+export function TournamentBasicsFields(props: DetailsProps & ScheduleProps) {
   return (
-    <FieldGroup
-      className={cn('grid grid-cols-1 gap-4 sm:grid-cols-2', className)}
-    >
+    <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <TournamentDetailsFields {...props} />
+      <TournamentScheduleFields {...props} />
+    </FieldGroup>
+  )
+}
+
+// These render bare fields so the page's own grid can place them.
+export function TournamentDetailsFields({
+  allowOnDemand,
+  capacityDisabled,
+  competition,
+  disabled,
+  idPrefix,
+  onChange,
+  value,
+}: DetailsProps) {
+  return (
+    <>
       <Field data-disabled={disabled || undefined}>
         <FieldLabel htmlFor={`${idPrefix}-name`}>Name</FieldLabel>
         <Input
@@ -92,9 +105,11 @@ export function TournamentBasicsFields({
           required
         />
       </Field>
-      <Field data-disabled={disabled || undefined}>
+      <Field data-disabled={disabled || capacityDisabled || undefined}>
         <FieldLabel htmlFor={`${idPrefix}-capacity`}>
-          {onDemand ? 'Players needed to start' : 'Capacity'}
+          {allowOnDemand && value.onDemand
+            ? 'Players needed to start'
+            : 'Capacity'}
         </FieldLabel>
         <Input
           id={`${idPrefix}-capacity`}
@@ -105,57 +120,21 @@ export function TournamentBasicsFields({
           type="number"
           min={2}
           max={2048}
-          disabled={disabled}
+          disabled={disabled || capacityDisabled}
           required
         />
       </Field>
-      {onDemand ? (
-        <Field
-          className={cn(!competition && 'col-span-full')}
-          data-disabled={disabled || undefined}
-        >
-          <FieldLabel htmlFor={`${idPrefix}-day`}>Day</FieldLabel>
-          <Input
-            id={`${idPrefix}-day`}
-            value={value.day}
-            onChange={(event) =>
-              onChange({ ...value, day: event.target.value })
-            }
-            type="date"
-            max="9999-12-31"
-            disabled={disabled}
-            required
-          />
-        </Field>
-      ) : (
-        <Field
-          className={cn(!competition && 'col-span-full')}
-          data-disabled={disabled || startDisabled || undefined}
-        >
-          <FieldLabel htmlFor={`${idPrefix}-start`}>
-            Start date and time
-          </FieldLabel>
-          <Input
-            id={`${idPrefix}-start`}
-            value={value.startDateTime}
-            onChange={(event) =>
-              onChange({ ...value, startDateTime: event.target.value })
-            }
-            type="datetime-local"
-            disabled={disabled || startDisabled}
-            required
-          />
-        </Field>
-      )}
       {competition && (
         <Field data-disabled={disabled || competition.disabled}>
           <FieldLabel htmlFor={idPrefix + '-format'}>Format</FieldLabel>
           <Select
             value={competition.format}
             disabled={disabled || competition.disabled}
-            onValueChange={(format) =>
-              competition.onChange(format as CompetitiveFormat)
-            }
+            onValueChange={(format) => {
+              // Radix reports '' when the value and the options change
+              // together, before it registers the new options.
+              if (format) competition.onChange(format as CompetitiveFormat)
+            }}
           >
             <SelectTrigger
               id={idPrefix + '-format'}
@@ -165,7 +144,7 @@ export function TournamentBasicsFields({
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                {competitiveFormats.map((option) => (
+                {(competition.options ?? competitiveFormats).map((option) => (
                   <SelectItem
                     key={option}
                     value={option}
@@ -179,9 +158,74 @@ export function TournamentBasicsFields({
           </Select>
         </Field>
       )}
+    </>
+  )
+}
+
+export function TournamentScheduleFields({
+  organizationId,
+  allowOnDemand,
+  current,
+  defaultTimeZone,
+  zoneLock,
+  disabled,
+  startDisabled,
+  idPrefix,
+  onChange,
+  value,
+}: ScheduleProps) {
+  const onDemand = allowOnDemand && value.onDemand
+  const dateDisabled = disabled || (!onDemand && startDisabled)
+  return (
+    <>
+      <div className="flex flex-col gap-2">
+        <Field data-disabled={dateDisabled || undefined}>
+          <FieldLabel htmlFor={`${idPrefix}-${onDemand ? 'day' : 'start'}`}>
+            {onDemand ? 'Day' : 'Start date and time'}
+          </FieldLabel>
+          {onDemand ? (
+            <Input
+              key="day"
+              id={`${idPrefix}-day`}
+              value={value.day}
+              onChange={(event) =>
+                onChange({ ...value, day: event.target.value })
+              }
+              type="date"
+              max="9999-12-31"
+              aria-describedby={`${idPrefix}-zone-note`}
+              disabled={dateDisabled}
+              required
+            />
+          ) : (
+            <Input
+              key="start"
+              id={`${idPrefix}-start`}
+              value={value.startDateTime}
+              onChange={(event) =>
+                onChange({ ...value, startDateTime: event.target.value })
+              }
+              type="datetime-local"
+              aria-describedby={`${idPrefix}-zone-note`}
+              disabled={dateDisabled}
+              required
+            />
+          )}
+        </Field>
+        {/* Outside the field, so a fixed start doesn't dim the zone. */}
+        <EventTimeZone
+          value={value}
+          zoneLock={zoneLock}
+          disabled={disabled}
+          idPrefix={idPrefix}
+          onChange={(next) => onChange({ ...value, ...next })}
+        />
+      </div>
       <VenueFields
         organizationId={organizationId}
         current={current}
+        defaultTimeZone={defaultTimeZone}
+        zoneLock={zoneLock}
         value={value}
         disabled={disabled}
         idPrefix={idPrefix}
@@ -217,7 +261,7 @@ export function TournamentBasicsFields({
           </FieldContent>
         </Field>
       )}
-    </FieldGroup>
+    </>
   )
 }
 

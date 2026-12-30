@@ -3,27 +3,31 @@
 ## Create a child tournament
 
 In the organizer workspace, open the convention, choose **Events**, then
-**Create event**. Check the venue, time zone and start before saving.
-A new tournament starts with the convention's venue and start. A convention
-without a venue still supplies its time zone. Check that the proposed start
+**Create event**. Check the venue and start before saving. A new tournament
+starts with the convention's venue and start. Check that the proposed start
 is still suitable if the convention has already begun.
 
-- Change the date or time to schedule a different slot. Selecting another
-  venue keeps the displayed wall time and uses the new venue's zone. Clear
-  the venue to choose a zone independently. Avoid times the clock skips or
-  repeats. Leaving the inherited start untouched in its original zone
-  preserves the exact instant, including seconds and the original
-  occurrence of a repeated hour. Typing a start sets a new time to the
-  minute, even if the parent later moves to the same displayed time.
+A convention and its events always share the convention's time zone. An
+event can use a different venue if that venue is in the same zone, and a new
+venue takes it. To attach a tournament from another zone, change its zone
+first. To move a convention to another zone, detach its events. Events that
+have started can't be detached, so the zone is then permanent.
+
+- Change the date or time to schedule a different slot. Avoid times the
+  clock skips or repeats. Leaving the inherited start untouched preserves
+  the exact instant, including seconds and the original occurrence of a
+  repeated hour. Typing a start sets a new time to the minute, even if the
+  parent later moves to the same displayed time.
 - The child creation API takes an optional start in epoch milliseconds.
   Omitting it copies the convention's instant. The web form submits the
   reviewed instant. Updates to the parent refresh the start and venue
-  defaults while you edit. Once you override the start, the form keeps
-  that time with your selected venue and zone even if the convention moves.
-  To supply a different zone without a saved venue through the API, send
-  `venue: null` along with `timeZone`. Saved children keep their schedules.
+  defaults while you edit. Once you override the start or venue, the form
+  keeps yours even if the convention's changes. An API `timeZone` for a child
+  must match the convention's. Send it with a start so the request is refused
+  if the convention has moved. Saved children keep their schedules.
 - Choose **On demand** for an event that starts when it fills. Pick its day,
-  which defaults to the convention's first. Players register on that day only.
+  which defaults to the date of a start you've typed, or else the
+  convention's first. Players register on that day only.
   A badge admits when its admission window overlaps the day, and the event
   never causes a same-start warning. Through the API, send `onDemand: true`
   and any `startDate` on that day. See
@@ -93,9 +97,9 @@ uses the existing seat and sends no new registration answers. A paid
 handoff still opens Checkout on the web.
 
 - **Same start** means another entry at this convention has the same
-  scheduled instant, even if the venues show different local times. The
-  check compares milliseconds. Two starts in the same displayed minute
-  can differ if one was set through the API with extra seconds. Open
+  scheduled instant. The check compares milliseconds. Two starts in the
+  same displayed minute can differ if one was set through the API with
+  extra seconds. Open
   applications, waitlists and pending payments count while registration
   is open. They do not guarantee seats.
 - **Both underway** means you have active confirmed seats in two live

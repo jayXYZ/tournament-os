@@ -127,6 +127,7 @@ export function AdminSidebar() {
 
 export function AdminHeader() {
   const { user, signOut } = useAppAuth()
+  const { mayLeaveDraft } = useOrganization()
 
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background px-4 sm:px-6">
@@ -141,7 +142,9 @@ export function AdminHeader() {
         <UserMenu
           email={user?.email ?? undefined}
           name={user?.firstName ?? undefined}
-          onSignOut={() => void signOut()}
+          onSignOut={() => {
+            if (mayLeaveDraft('account')) void signOut()
+          }}
         />
       </div>
     </header>

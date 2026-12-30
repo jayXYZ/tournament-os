@@ -448,6 +448,62 @@ These were local offline builds with synthetic fixtures. No release
 candidate was designated, and nothing was deployed or run on a device.
 Repeat the check on the release candidate.
 
+## Dependency refresh on 2026-12-29
+
+`pnpm check:performance` passed on `ae0e15334bcaac8c47c2a1501ad57db7f0151810`,
+which refreshes the dependencies and holds `radix-ui` at 1.4.3. It ran on
+macOS arm64 with Node 26.13.1 and pnpm 11.9.0. These assets have the least
+room, in raw bytes.
+
+| Asset                              |      Measured / limit | Remaining |
+| ---------------------------------- | --------------------: | --------: |
+| `/`                                |       34,752 / 35,000 |       248 |
+| Entry CSS                          |     193,843 / 195,000 |     1,157 |
+| `/admin/tournaments/demo/pairings` |     109,807 / 112,000 |     2,193 |
+| `/tournaments/demo`                |     217,784 / 220,000 |     2,216 |
+| Entry JS                           | 1,181,686 / 1,200,000 |    18,314 |
+| All client JS + CSS                | 2,655,875 / 2,700,000 |    44,125 |
+
+Before the rebase onto `fda4339f`, `radix-ui` 1.10.1 failed three limits.
+Entry JS reached 1,233,225 bytes, all client JS and CSS 2,709,857, and `/`
+35,096. Releases 1.6.7, 1.7.0 and 1.8.0 failed on `/` alone. The `~1.4.3`
+range in `apps/web/package.json` allows 1.4 patches but stops `pnpm update`
+from taking a newer minor. To take one, first free room on `/` or agree new
+limits. No limits changed.
+
+These numbers predate the bundle changes below. See the
+[measurements after merging them](#dependency-refresh-after-merging-main-on-2026-12-30).
+
+## Sentry 11 web upgrade on 2026-12-29
+
+`pnpm check:performance` passed with `@sentry/tanstackstart-react` 11.29.0
+on top of `main` at `fda4339f`. The Sentry 10 column is `5ca5667a`. Both ran
+on macOS arm64 with Node 26.13.1 and pnpm 11.9.0. No limits changed.
+
+| Asset            | Sentry 10.69.0 | Sentry 11.29.0 / limit (remaining) |
+| ---------------- | -------------: | ---------------------------------: |
+| Entry JS, raw    |      1,180,725 |      1,198,526 / 1,200,000 (1,474) |
+| Entry JS, gzip   |        355,801 |         362,008 / 375,000 (12,992) |
+| All client, raw  |      2,638,308 |     2,656,655 / 2,700,000 (43,345) |
+| All client, gzip |        804,136 |         810,658 / 830,000 (19,342) |
+| iOS Hermes       |      9,018,693 |   9,219,851 / 10,000,000 (780,149) |
+| Android Hermes   |      9,105,682 |   9,323,443 / 10,200,000 (876,557) |
+
+Entry JS had 19,275 raw bytes left before. It then joined the finder (854) and
+entry CSS (1,157) as the tightest limits. The upgrade added nothing to entry
+CSS or to any route's raw size. #179, also between those revisions, added 546
+bytes to all client code and removed 46 from entry CSS.
+
+These builds leave out `Sentry.init`, as production does.
+[Keeping it](error-monitoring.md#web-appsweb--sentrytanstackstart-react) puts
+entry JS at 1,262,581 bytes, or 1,241,084 with Sentry 10.69.0. Both exceeded the
+limit at the time.
+
+Native still uses `@sentry/react-native` 8.28.1 on Sentry 10. Its bundles grew
+because the web packages now claim the top-level `@sentry/conventions`, so
+each Sentry 10 package installs its own copy of the older one. A React Native
+SDK on Sentry 11 would share a copy again. Native assets did not change.
+
 ## Organizer code out of the entry on 2026-12-29
 
 The registrations route used `isRegistrationFilter` in `validateSearch`, and
@@ -568,6 +624,23 @@ On `0258a572`, the parts of `pnpm check` passed in two parallel groups with
 3,042 workspace tests (175 shared, 1,320 backend, 538 core, 330
 native and 679 web) and 44 Node tests. Nothing was deployed.
 
+## Sentry 11 merged with main on 2026-12-30
+
+`pnpm perf:web` and `pnpm perf:native` passed on the merge of `7588851a` and
+`main` at `f3fa2b8c`, built on macOS arm64 with Node 26.13.1 and pnpm 11.9.0.
+No limits changed.
+
+| Asset               |            Raw / limit |      Gzip / limit |
+| ------------------- | ---------------------: | ----------------: |
+| Entry JS            |      877,155 / 940,000 | 273,277 / 292,000 |
+| Entry CSS           |      193,549 / 195,000 |   31,513 / 32,000 |
+| All client JS + CSS |  2,708,070 / 2,780,000 | 849,878 / 875,000 |
+| iOS Hermes          | 9,259,024 / 10,000,000 |                 — |
+| Android Hermes      | 9,363,434 / 10,200,000 |                 — |
+
+A separate build that kept `Sentry.init` had 941,254 raw and 295,612 gzip
+bytes of entry JS. That is 1,254 and 3,612 over the limits.
+
 ## Markdown typography out of the entry CSS on 2026-12-30
 
 Entry CSS caused 25 of the 29 failed pull request runs before this change
@@ -595,15 +668,58 @@ two widths, in both themes and in both load orders. In Chromium against the
 dev deployment, the details editor and the public event page both rendered
 the styles.
 
+## Sentry 11 merged with main at 30579f87 on 2026-12-30
+
+`pnpm perf:web` and `pnpm perf:native` passed on the merge of `150169c8` and
+`main` at `30579f87`, built on macOS 27.2.1 arm64 with Node 26.13.1 and pnpm
+11.9.0. This includes the typography change above and on-demand events. No
+limits changed.
+
+| Asset               |            Raw / limit |      Gzip / limit |
+| ------------------- | ---------------------: | ----------------: |
+| Entry JS            |      880,515 / 940,000 | 274,392 / 292,000 |
+| Entry CSS           |      172,650 / 183,000 |   28,787 / 30,500 |
+| All client JS + CSS |  2,723,058 / 2,780,000 | 855,435 / 875,000 |
+| iOS Hermes          | 9,270,817 / 10,000,000 |                 — |
+| Android Hermes      | 9,375,110 / 10,200,000 |                 — |
+
+A separate build that kept `Sentry.init` exceeded four limits:
+
+| Asset               | Raw (over limit by) | Gzip (over limit by) |
+| ------------------- | ------------------: | -------------------: |
+| Entry JS            |     944,607 (4,607) |      296,697 (4,697) |
+| All client JS + CSS |   2,786,710 (6,710) |      877,553 (2,553) |
+
+## Dependency refresh after merging main on 2026-12-30
+
+Merge commit `b6ca5dc768e7dc4e9940c93e5d4cffd3d223be5e` combines the refreshed
+dependencies with everything above, including Sentry 11.29.0. `pnpm perf:web`
+and `pnpm perf:native` passed on macOS 27.2.1 arm64 with Node 26.13.1 and pnpm
+11.9.0. No limits changed.
+
+| Asset               |            Raw / limit |      Gzip / limit |
+| ------------------- | ---------------------: | ----------------: |
+| Entry JS            |      879,961 / 940,000 | 275,086 / 292,000 |
+| Entry CSS           |      172,650 / 183,000 |   28,787 / 30,500 |
+| `/`                 |      250,488 / 306,000 |  85,153 / 106,000 |
+| `/tournaments/demo` |      301,407 / 337,000 |  96,213 / 115,000 |
+| Markdown editor     |      690,760 / 730,000 | 211,403 / 230,000 |
+| All client JS + CSS |  2,737,622 / 2,780,000 | 861,540 / 875,000 |
+| iOS Hermes          | 9,279,443 / 10,000,000 |                 — |
+| Android Hermes      | 9,377,081 / 10,200,000 |                 — |
+
+`/` now has room for a newer `radix-ui`, but 1.10.1 has not been measured
+against the current limits. All client code has 42,378 raw bytes left.
+
 ## Maintaining the checks
 
 - Relative to the December 17 baseline, the ceilings allowed about 6%
   growth in entry JS and total client code, 12–19% in HTML, 3.5% in Hermes
   per platform and 6–7% in native assets. File ceilings catch extra
   requests even when bytes stay flat.
-- Check the [latest measurements](#markdown-typography-out-of-the-entry-css-on-2026-12-30)
+- Check the [latest measurements](#dependency-refresh-after-merging-main-on-2026-12-30)
   before adding dependencies or global styles. Client code in total has the
-  least room, about 3%.
+  least room, about 1.5%.
   Import styles used only by lazy views from their component, then
   confirm in the build output that they left the entry stylesheet.
 - A route's `validateSearch`, `loader` and `beforeLoad` run in the entry.

@@ -106,19 +106,9 @@ export function matchResultKindLabel(
 
 type StandingStatusInput = {
   registrationStatus:
-    | "active"
-    | "eliminated"
-    | "dropped"
-    | "disqualified"
-    | null
-    | undefined;
+    "active" | "eliminated" | "dropped" | "disqualified" | null | undefined;
   playoffStatus?:
-    | "not_started"
-    | "active"
-    | "champion"
-    | "eliminated"
-    | "cut"
-    | null;
+    "not_started" | "active" | "champion" | "eliminated" | "cut" | null;
   eliminatedInRoundNumber?: number | null;
 };
 

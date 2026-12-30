@@ -23,7 +23,7 @@ Production: set in the Vercel project (except `VITE_CONVEX_URL`, see below).
 | `VITE_CLERK_PUBLISHABLE_KEY`                                                                                                               | yes         | Clerk publishable key, read implicitly by the Clerk SDK. Same Clerk app as native.                                                                                                                                                      |
 | `CLERK_SECRET_KEY`                                                                                                                         | yes         | Clerk secret key for SSR/server functions. Server-only; never expose with a `VITE_` prefix.                                                                                                                                             |
 | `VITE_CLERK_SIGN_IN_URL`, `VITE_CLERK_SIGN_UP_URL`, `VITE_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL`, `VITE_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL` | no          | Clerk routing, read implicitly by the Clerk SDK (`/sign-in`, `/sign-up`, `/`, `/`).                                                                                                                                                     |
-| `VITE_SENTRY_DSN`                                                                                                                          | no          | Enables web error reporting; see [error-monitoring.md](./error-monitoring.md).                                                                                                                                                          |
+| `VITE_SENTRY_DSN`                                                                                                                          | no          | Web error reporting. Production builds do not start it yet; see [error-monitoring.md](./error-monitoring.md).                                                                                                                           |
 | `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN`                                                                                        | no          | Build-time source-map upload; upload activates only when `SENTRY_AUTH_TOKEN` is set. Org/project are the Sentry URL slugs (not the DSN or token); the build fails fast on other values.                                                 |
 
 Set the join origin at build time, including for preview builds. The target
@@ -33,19 +33,20 @@ Only a loopback development server can use its own address when unset.
 
 Tournaments and conventions require an IANA `timeZone`. Reset and reseed
 pre-production databases containing either kind of event without that
-field before applying this schema. No migration is provided.
+field before applying this schema. Also reset any with a convention event in
+a different zone from its convention. No migration is provided.
 
 In event creation or settings, choose a saved venue or **Add a new venue**.
 Saving the event adds the new address and zone to the organization's list.
 For a correction, add a new venue and select it on each affected event.
 Earlier events retain their snapshots. A child starts with the convention's
-venue. Select **No venue** to use just a time zone. The browser zone is the
-initial choice for a standalone event. API calls without a venue or zone
-default to UTC on standalone creation. For a new child, omit `venue` to
-inherit or send `null` to opt out. A saved venue supplies its own zone.
-For a new child address or no venue, omitting `timeZone` uses the convention
-zone. Always pair wall times with their zone
-before submitting epoch milliseconds.
+venue. The venue sets the time zone, shown below the start. A new venue asks
+for its zone once. With **No venue**, a standalone event uses the browser
+zone. Choose **Change** below the start to override it. API calls without a
+venue or zone default to UTC on standalone creation. For a new child, omit
+`venue` to inherit or send `null` to opt out. A child always uses its
+convention's zone, so a saved venue must be in that zone. Always pair wall
+times with their zone before submitting epoch milliseconds.
 
 To repeat a tournament, open its organizer overview and choose **Copy
 event**. The date defaults to one week later. A warning flags past starts

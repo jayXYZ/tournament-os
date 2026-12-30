@@ -15,11 +15,11 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@noble/hashes": "2.5.0",
+    "@noble/hashes": "2.5.1",
     "@paper-pairings/backend": "workspace:*",
     "@paper-pairings/shared": "workspace:*",
     "fflate": "^0.8.4",
-    "idb-keyval": "6.2.1",
+    "idb-keyval": "6.3.0",
     "whatwg-fetch": "3.6.20"
   },
   "peerDependencies": {
@@ -32,7 +32,7 @@
     "eslint": "^9.39.4",
     "eslint-plugin-react-hooks": "^7.1.1",
     "fake-indexeddb": "^6.2.9",
-    "jsdom": "^30.1.3",
+    "jsdom": "^31.3.0",
     "react-dom": "catalog:",
     "typescript": "catalog:",
     "typescript-eslint": "^8.60.0",

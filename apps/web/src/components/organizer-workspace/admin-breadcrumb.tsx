@@ -32,6 +32,7 @@ const tournamentPageLabels: Record<string, string> = {
 const conventionPageLabels: Record<string, string> = {
   registrations: 'Registrations',
   events: 'Events',
+  'events/new': 'Create event',
   settings: 'Settings',
   log: 'Log',
 }
@@ -50,7 +51,21 @@ export function viewFromPathname(pathname: string): AdminView {
 }
 
 export function AdminBreadcrumb() {
-  const pathname = useLocation().pathname
+  // A directly loaded URL can keep its trailing slash.
+  const pathname = useLocation().pathname.replace(/\/+$/, '')
+
+  if (pathname === '/admin/tournaments/new') {
+    return (
+      <ManagedEventBreadcrumb
+        listTo="/admin"
+        listLabel="Tournaments"
+        loading={false}
+        name="Create tournament"
+        base={pathname}
+      />
+    )
+  }
+
   const tournamentMatch = pathname.match(
     /^\/admin\/tournaments\/([^/]+)(?:\/([^/]+))?/,
   )
@@ -65,7 +80,7 @@ export function AdminBreadcrumb() {
   }
 
   const conventionMatch = pathname.match(
-    /^\/admin\/conventions\/([^/]+)(?:\/([^/]+))?/,
+    /^\/admin\/conventions\/([^/]+)(?:\/(.+))?/,
   )
 
   if (conventionMatch) {

@@ -1031,6 +1031,13 @@ export async function attachTournamentToConvention(
   ) {
     throw userError("Only events that have not started can join a convention");
   }
+  // One convention, one clock. updateTournamentSetup and
+  // updateConventionSetup keep the pair equal from here on.
+  if (args.tournament.timeZone !== args.convention.timeZone) {
+    throw userError(
+      `Convention events use the convention's time zone, ${args.convention.timeZone}.`,
+    );
+  }
   await ctx.db.patch("tournaments", args.tournament._id, {
     conventionId: args.convention._id,
     updatedAt: Date.now(),

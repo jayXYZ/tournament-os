@@ -24,6 +24,7 @@ import {
   publicListing,
   publicTournamentPage,
 } from "../model/discovery";
+import { userError } from "../model/errors";
 import { enforceRateLimit } from "../rateLimits";
 import { tournamentCreationArgs } from "../validators";
 import { managedTournament, project } from "../model/views";
@@ -153,7 +154,8 @@ export const countChildEvents = query({
 });
 
 // The organization's tournaments an attach dialog can offer: unattached,
-// not started, newest start first. The conventionId filter is in memory
+// not started, in the convention's time zone, newest start first. The
+// conventionId filter is in memory
 // over a bounded read — no index can express "field absent".
 export const listAttachableTournaments = query({
   args: { conventionId: v.id("conventions") },
@@ -183,6 +185,7 @@ export const listAttachableTournaments = query({
       .filter(
         (tournament) =>
           tournament.conventionId === undefined &&
+          tournament.timeZone === convention.timeZone &&
           tournament.format !== "registration only",
       )
       .map((tournament) => ({
@@ -251,15 +254,21 @@ export const createTournamentForConvention = mutation({
       ctx,
       args.conventionId,
     );
+    // The zone the organizer entered the start in. A stale one would save a
+    // different local time than they reviewed.
+    if (args.timeZone !== undefined && args.timeZone !== convention.timeZone)
+      throw userError(
+        `Convention events use the convention's time zone, ${convention.timeZone}. Check the start time and try again.`,
+      );
     const { tournamentId } = await createTournamentModel(ctx, {
       organizationId: convention.organizationId,
       name: args.name,
       startDate: args.startDate ?? convention.startDate,
       onDemand: args.onDemand,
       repeats: args.repeats,
+      // A saved venue brings its own zone, which attaching checks.
       timeZone:
-        args.timeZone ??
-        (typeof args.venue === "string" ? undefined : convention.timeZone),
+        typeof args.venue === "string" ? undefined : convention.timeZone,
       venue: args.venue === undefined ? convention.venueId : args.venue,
       playerCapacity: args.playerCapacity,
       format: args.format,

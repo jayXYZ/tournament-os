@@ -47,6 +47,7 @@ export type TournamentPhaseInput = {
   phaseTotalRounds?: number;
   bestOf?: number;
   phaseCutoff?: TournamentPhaseCutoffInput | null;
+  powerPairFinalRound?: boolean;
   playerMeeting?: boolean;
   keepDecks?: boolean;
 };
@@ -428,7 +429,7 @@ export async function writePhases(
       bestOf: phase.bestOf,
       phaseCurrentRound: undefined,
       phaseCutoff: phase.phaseCutoff,
-      powerPairFinalRound: phase.phaseType === SWISS_FORMAT ? true : undefined,
+      powerPairFinalRound: phase.powerPairFinalRound,
       playerMeeting: phase.playerMeeting,
       keepDecks: phase.keepDecks,
       ...(resetMeeting ? { playerMeetingStatus: undefined } : {}),
@@ -765,6 +766,11 @@ export function validPhaseInputs(phases: TournamentPhaseInput[]) {
     }
     // Absent-default convention: store true or leave the field off entirely.
     const playerMeeting = phase.playerMeeting === true ? true : undefined;
+    // On by default (CONTEXT.md "Power Pairing"). A bracket pairs by seed.
+    const powerPairFinalRound =
+      phaseType === SWISS_FORMAT
+        ? (phase.powerPairFinalRound ?? true)
+        : undefined;
     // The first phase of a draft event always drafts, so it has no choice.
     const keepDecks =
       phase.keepDecks === true && expectedOrder > 1
@@ -815,6 +821,7 @@ export function validPhaseInputs(phases: TournamentPhaseInput[]) {
         phaseTotalRounds: null,
         bestOf,
         phaseCutoff: null,
+        powerPairFinalRound,
         playerMeeting: undefined,
         keepDecks,
       };
@@ -827,6 +834,7 @@ export function validPhaseInputs(phases: TournamentPhaseInput[]) {
         phaseTotalRounds: null,
         bestOf,
         phaseCutoff,
+        powerPairFinalRound,
         playerMeeting,
         keepDecks,
       };
@@ -839,6 +847,7 @@ export function validPhaseInputs(phases: TournamentPhaseInput[]) {
       phaseTotalRounds: validRoundCount(phase.phaseTotalRounds ?? 0),
       bestOf,
       phaseCutoff,
+      powerPairFinalRound,
       playerMeeting,
       keepDecks,
     };
