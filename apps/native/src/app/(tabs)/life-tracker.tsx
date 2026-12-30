@@ -35,21 +35,29 @@ import {
   ledger,
   remainingWindow,
   type LifeChange,
-  type LifeGame,
   type Side,
 } from "@/lib/life-history";
-import { changeLife, useLifeTotals } from "@/lib/life-totals";
+import {
+  playerName,
+  usePersonalLife,
+  useTableLife,
+  type LifeSource,
+} from "@/lib/life-source";
 import { palette } from "@/lib/palette";
 import { useTabTournament } from "@/lib/tab-tournament";
+import type { TableMatch } from "@/lib/table-tracker";
 import { TrackerMenuContext } from "@/lib/tracker-menu";
 import { useNumeralFont } from "@/lib/typography";
 
 export default function LifeTrackerScreen() {
-  const { current, saved, resetCount } = useLifeTotals();
-  return <Tracker key={resetCount} current={current} saved={saved} />;
+  const personal = usePersonalLife();
+  const table = useTableLife();
+  const life = table ?? personal;
+  return <Tracker key={life.id} life={life} />;
 }
 
-function Tracker({ current, saved }: { current: LifeGame; saved: boolean }) {
+function Tracker({ life }: { life: LifeSource }) {
+  const { current, saved, table } = life;
   const code = useTabTournament();
   const { live, scope } = usePlayerConnection();
   const focused = useIsFocused();
@@ -88,16 +96,26 @@ function Tracker({ current, saved }: { current: LifeGame; saved: boolean }) {
           <View key={side} style={[styles.half, styles[side]]}>
             {histories.includes(side) ? (
               <LifeHistory
+                life={life}
                 side={side}
                 inset={insets[side]}
                 onClose={() =>
                   setHistories((open) => open.filter((s) => s !== side))
                 }
               />
+            ) : table && !table.match ? (
+              <WaitingPanel
+                side={side}
+                inset={insets[side]}
+                lost={table.status === "lost"}
+                onSettings={() => setSettings(side)}
+              />
             ) : (
               <LifePanel
                 side={side}
                 inset={insets[side]}
+                player={table?.match?.[side]}
+                onChange={(amount) => life.changeLife(side, amount)}
                 total={totals[side]}
                 change={current.changes.findLast(
                   (entry) => entry.side === side,
@@ -108,7 +126,8 @@ function Tracker({ current, saved }: { current: LifeGame; saved: boolean }) {
           </View>
         ))}
         <View pointerEvents="box-none" style={styles.status}>
-          {focused && live && (
+          {table && <TableStatus label={table.label} status={table.status} />}
+          {focused && live && !table && (
             <RetryBoundary hideFallback key={scope + ":" + code}>
               {code ? <EventTimer codes={[code]} /> : <ActiveEventTimer />}
             </RetryBoundary>
@@ -122,6 +141,7 @@ function Tracker({ current, saved }: { current: LifeGame; saved: boolean }) {
       </View>
       {focused && settings && (
         <LifeTrackerSettings
+          life={life}
           side={settings}
           inset={insets[settings]}
           onHistory={() => openHistory(settings)}
@@ -175,17 +195,105 @@ function FadingDelta({ change }: { change: LifeChange }) {
   );
 }
 
-function LifePanel({
+const problems = {
+  connecting: "Connecting…",
+  offline: "Offline. Life changes will be sent later.",
+  refused: "Sign in as a member of the organization to update the broadcast.",
+  lost: "No longer connected",
+};
+
+type TableStatusValue = NonNullable<LifeSource["table"]>["status"];
+
+function TableStatus({
+  label,
+  status,
+}: {
+  label: string;
+  status: TableStatusValue;
+}) {
+  const problem = status === "live" ? null : problems[status];
+  return (
+    <View
+      accessible
+      accessibilityLiveRegion="polite"
+      accessibilityLabel={[label, problem ?? "Connected"].join(". ")}
+      style={styles.table}
+    >
+      <Text numberOfLines={1} style={styles.tableLabel}>
+        {label}
+      </Text>
+      {problem && <Text style={styles.problem}>{problem}</Text>}
+    </View>
+  );
+}
+
+function WaitingPanel({
   side,
-  total,
-  change,
   inset,
+  lost,
   onSettings,
 }: {
   side: Side;
+  inset: number;
+  lost: boolean;
+  onSettings: () => void;
+}) {
+  return (
+    <View style={styles.panel}>
+      <View style={[styles.waiting, { paddingBottom: inset }]}>
+        <Text style={styles.waitingText}>
+          {lost
+            ? "Another device took over this table, or the broadcast was deleted. Disconnect in the menu to go back to your own game."
+            : "Waiting for the next match"}
+        </Text>
+      </View>
+      <SettingsButton side={side} onPress={onSettings} />
+    </View>
+  );
+}
+
+function SettingsButton({
+  side,
+  onPress,
+}: {
+  side: Side;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={
+        side === "top" ? "Player 2 settings" : "Player 1 settings"
+      }
+      onPress={onPress}
+      style={({ pressed }) => [styles.gear, pressed && styles.pressed]}
+    >
+      <SymbolView
+        name={{ ios: "gearshape.fill", android: "settings" }}
+        size={23}
+        tintColor={palette.foreground}
+        fallback={<Text style={styles.gearFallback}>⚙</Text>}
+      />
+    </Pressable>
+  );
+}
+
+function LifePanel({
+  side,
+  player,
+  total,
+  change,
+  inset,
+  onChange,
+  onSettings,
+}: {
+  side: Side;
+  // Only for a broadcast.
+  player?: TableMatch[Side];
   total: number;
   change?: LifeChange;
   inset: number;
+  onChange: (amount: 1 | -1) => void;
   onSettings: () => void;
 }) {
   const numeral = useNumeralFont();
@@ -201,7 +309,7 @@ function LifePanel({
           exclusive={false}
           accessible={false}
           onPress={(pointerInside) => {
-            if (pointerInside) changeLife(side, amount);
+            if (pointerInside) onChange(amount);
           }}
           style={{ flex: 1 }}
         >
@@ -210,13 +318,14 @@ function LifePanel({
           <View
             accessible
             accessibilityRole="button"
-            accessibilityLabel={`${amount > 0 ? "Increase" : "Decrease"} ${side} life`}
+            accessibilityLabel={`${amount > 0 ? "Increase" : "Decrease"} ${
+              player ? `${playerName(player, side)}’s` : side
+            } life`}
             accessibilityValue={{ text: `${total} life` }}
-            onAccessibilityTap={() => changeLife(side, amount)}
+            onAccessibilityTap={() => onChange(amount)}
             accessibilityActions={[{ name: "activate" }]}
             onAccessibilityAction={({ nativeEvent }) => {
-              if (nativeEvent.actionName === "activate")
-                changeLife(side, amount);
+              if (nativeEvent.actionName === "activate") onChange(amount);
             }}
             style={[
               styles.target,
@@ -246,21 +355,20 @@ function LifePanel({
         </Text>
         {change && change.delta !== 0 && <FadingDelta change={change} />}
       </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={
-          side === "top" ? "Player 2 settings" : "Player 1 settings"
-        }
-        onPress={onSettings}
-        style={({ pressed }) => [styles.gear, pressed && styles.pressed]}
-      >
-        <SymbolView
-          name={{ ios: "gearshape.fill", android: "settings" }}
-          size={23}
-          tintColor={palette.foreground}
-          fallback={<Text style={styles.gearFallback}>⚙</Text>}
-        />
-      </Pressable>
+      {player && (
+        <View
+          pointerEvents="none"
+          style={[styles.player, { bottom: inset + 12 }]}
+        >
+          <Text numberOfLines={1} style={styles.playerName}>
+            {playerName(player, side)}
+          </Text>
+          <Text style={styles.games}>
+            {player.gamesWon} {player.gamesWon === 1 ? "win" : "wins"}
+          </Text>
+        </View>
+      )}
+      <SettingsButton side={side} onPress={onSettings} />
     </View>
   );
 }
@@ -330,6 +438,52 @@ const styles = StyleSheet.create({
   },
   gearFallback: { fontSize: 23, color: palette.foreground },
   pressed: { backgroundColor: "rgba(0,0,0,0.4)" },
+  player: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "baseline",
+    gap: 8,
+  },
+  playerName: {
+    flexShrink: 1,
+    color: palette.foreground,
+    fontSize: 20,
+    fontWeight: "600",
+  },
+  games: { color: palette.foreground, opacity: 0.8, fontSize: 16 },
+  waiting: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 64,
+  },
+  waitingText: {
+    color: palette.foreground,
+    fontSize: 20,
+    textAlign: "center",
+    maxWidth: 440,
+  },
+  table: {
+    backgroundColor: palette.background,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    maxWidth: 440,
+  },
+  tableLabel: {
+    color: palette.foreground,
+    fontSize: 15,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  problem: {
+    color: palette.destructive,
+    fontSize: 14,
+    textAlign: "center",
+  },
   status: {
     ...StyleSheet.absoluteFill,
     alignItems: "center",

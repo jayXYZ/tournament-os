@@ -12,10 +12,10 @@ import {
 
 import { Action } from "@/components/player/controls";
 import { ledger, type LifeRow, type Side } from "@/lib/life-history";
-import { readArchive, useLifeTotals } from "@/lib/life-totals";
+import type { LifeSource } from "@/lib/life-source";
 import { palette } from "@/lib/palette";
 
-const players = { bottom: "Player 1", top: "Player 2" };
+const seats = { bottom: "Player 1", top: "Player 2" };
 
 function signed(value: number) {
   return value > 0 ? `+${value}` : String(value);
@@ -58,23 +58,26 @@ function IconButton({
 }
 
 export function LifeHistory({
+  life,
   side,
   inset,
   onClose,
 }: {
+  life: LifeSource;
   side: Side;
   inset: number;
   onClose: () => void;
 }) {
-  const { current, archives } = useLifeTotals();
+  const { current, archives, readArchive } = life;
   const [index, setIndex] = useState(archives.length);
   const id = archives[index];
   const live = id === undefined;
   const archived = useMemo(
     () => (id === undefined ? null : readArchive(id)),
-    [id],
+    [id, readArchive],
   );
   const game = live ? current : archived;
+  const players = game?.players ?? seats;
   const rows = useMemo(() => (game ? ledger(game) : []), [game]);
   const list = useRef<FlatList<LifeRow>>(null);
   const follow = useRef(true);
@@ -153,7 +156,11 @@ export function LifeHistory({
                   player === "bottom" ? styles.coral : styles.blue,
                 ]}
               />
-              <Text maxFontSizeMultiplier={1.3} style={styles.column}>
+              <Text
+                maxFontSizeMultiplier={1.3}
+                numberOfLines={1}
+                style={[styles.column, styles.name]}
+              >
                 {players[player]}
               </Text>
             </View>
@@ -192,6 +199,7 @@ export function LifeHistory({
             game && (
               <Entry
                 columns={columns}
+                players={players}
                 row={item}
                 startedAt={game.startedAt}
                 latest={rowIndex === rows.length - 1}
@@ -227,23 +235,30 @@ export function LifeHistory({
 
 function Entry({
   columns,
+  players,
   row,
   startedAt,
   latest,
 }: {
   columns: Side[];
+  players: Record<Side, string>;
   row: LifeRow;
   startedAt: number;
   latest: boolean;
 }) {
   const { change, totals } = row;
+  const note = change?.undo
+    ? "Undo"
+    : change?.correction
+      ? "Correction"
+      : undefined;
   const when = change ? elapsed(startedAt, change.taps[0]) : "Start";
   return (
     <View
       accessible
       accessibilityLabel={[
         when,
-        change?.undo && "Undo",
+        note,
         change && `${players[change.side]} ${signed(change.delta)}`,
         ...columns.map((side) => `${players[side]} at ${totals[side]}`),
       ]
@@ -253,7 +268,7 @@ function Entry({
     >
       <View style={styles.time}>
         <Text style={styles.muted}>{when}</Text>
-        {change?.undo && <Text style={styles.correction}>Undo</Text>}
+        {note && <Text style={styles.correction}>{note}</Text>}
       </View>
       {columns.map((side) => {
         const delta = change?.side === side ? change.delta : 0;
@@ -327,6 +342,7 @@ const styles = StyleSheet.create({
   head: { minHeight: 34 },
   date: { textAlign: "center", padding: 8 },
   column: { fontSize: 14, color: palette.foreground, fontWeight: "600" },
+  name: { flexShrink: 1 },
   dot: { width: 10, height: 10, borderRadius: 5 },
   coral: { backgroundColor: "#E8898F" },
   blue: { backgroundColor: "#86BFE5" },

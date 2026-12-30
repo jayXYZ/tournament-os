@@ -1,4 +1,6 @@
-export const startingLife = 20;
+import { STARTING_LIFE } from "@paper-pairings/shared/live-game";
+
+export const startingLife = STARTING_LIFE;
 export const groupWindow = 2000;
 
 export type LifeTotals = { top: number; bottom: number };
@@ -12,12 +14,16 @@ export type LifeChange = {
   directions?: (1 | -1)[];
   // Older games can include a single tap reversing a whole group.
   undo?: true;
+  // The broadcast desk changed the total, not a player.
+  correction?: true;
 };
 
 export type LifeGame = {
   startedAt: number;
   opening: LifeTotals;
   changes: LifeChange[];
+  // Only in games for a broadcast.
+  players?: { top: string; bottom: string };
 };
 
 export function newGame(
@@ -28,7 +34,7 @@ export function newGame(
 
 export function remainingWindow(change: LifeChange, now = Date.now()) {
   const elapsed = now - change.taps.at(-1)!;
-  if (change.undo || elapsed < 0) return 0;
+  if (change.undo || change.correction || elapsed < 0) return 0;
   return Math.max(0, groupWindow - elapsed);
 }
 
@@ -55,6 +61,43 @@ export function recordTap(
     changes.push({ side, delta: amount, taps: [now], directions: [amount] });
   }
   return { ...game, changes };
+}
+
+export function recordCorrection(
+  game: LifeGame,
+  side: Side,
+  delta: number,
+): LifeGame {
+  const change = { side, delta, taps: [Date.now()], correction: true as const };
+  return { ...game, changes: [...game.changes, change] };
+}
+
+const otherSide = { top: "bottom", bottom: "top" } as const;
+
+// The same game with the players at opposite ends of the device.
+export function switchEnds(game: LifeGame): LifeGame {
+  const swap = <T>({ top, bottom }: { top: T; bottom: T }) => ({
+    top: bottom,
+    bottom: top,
+  });
+  return {
+    ...game,
+    opening: swap(game.opening),
+    changes: game.changes.map((change) => ({
+      ...change,
+      side: otherSide[change.side],
+    })),
+    ...(game.players && { players: swap(game.players) }),
+  };
+}
+
+// An untouched game is not worth keeping.
+export function wasPlayed({ changes, opening }: LifeGame) {
+  return (
+    opening.top !== startingLife ||
+    opening.bottom !== startingLife ||
+    changes.some((change) => change.delta !== 0)
+  );
 }
 
 // Replaying the saved changes gives every row both players' totals, including
@@ -84,6 +127,17 @@ export function isTotals(value: unknown): value is LifeTotals {
   );
 }
 
+function isNames(value: unknown) {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "top" in value &&
+    typeof value.top === "string" &&
+    "bottom" in value &&
+    typeof value.bottom === "string"
+  );
+}
+
 export function isGame(value: unknown): value is LifeGame {
   if (
     !value ||
@@ -93,7 +147,8 @@ export function isGame(value: unknown): value is LifeGame {
     !("startedAt" in value) ||
     !Number.isSafeInteger(value.startedAt) ||
     !("changes" in value) ||
-    !Array.isArray(value.changes)
+    !Array.isArray(value.changes) ||
+    ("players" in value && !isNames(value.players))
   )
     return false;
   return value.changes.every((change: LifeChange, index, changes) => {
@@ -106,6 +161,13 @@ export function isGame(value: unknown): value is LifeGame {
       !change.taps.every(Number.isSafeInteger)
     )
       return false;
+    if (change.correction !== undefined)
+      return (
+        change.correction === true &&
+        change.undo === undefined &&
+        change.directions === undefined &&
+        change.taps.length === 1
+      );
     if (change.directions !== undefined) {
       const { directions } = change;
       return (
