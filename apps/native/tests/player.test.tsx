@@ -389,12 +389,15 @@ test("a live release reaches Standings once, opens Match and retires on account 
 test("a fresh observation after reconnect keeps the same score form and never replays an alert", async () => {
   await enterWin();
   const form = button("Hold to submit result");
+  // The life tracker passes the same arguments to share this subscription.
+  expect(mocks.current).toHaveBeenLastCalledWith("event", 1);
   mocks.connection.mockReturnValue({
     isWebSocketConnected: true,
     connectionCount: 2,
   });
   mocks.current.mockReturnValue(undefined);
   render();
+  expect(mocks.current).toHaveBeenLastCalledWith("event", 2);
   expect(button("Hold to submit result")).toBe(form);
   mocks.current.mockReturnValue(match);
   render();

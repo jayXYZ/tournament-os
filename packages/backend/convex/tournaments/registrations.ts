@@ -585,10 +585,8 @@ export const searchRegistrations = query({
   },
 });
 
-// The roster (or unnamed-entry shortcut) identifies the selected seat.
-// Keep the live refund review scoped to that selection.
-// Reads one player's match and payments, only while staff review that drop.
-// Null once the entry is no longer the one they opened.
+// What dropping the seat staff selected would do. Reads one player's match and
+// payments. Null once the entry is no longer the one they opened.
 export const getDropReview = query({
   args: {
     registrationId: v.id("tournamentRegistrations"),
