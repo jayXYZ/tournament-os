@@ -5,6 +5,7 @@ import { getFunctionName } from 'convex/server'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import {
+  MAX_LAYERS,
   TEMPLATE_KINDS,
   templateProblem,
 } from '@paper-pairings/shared/broadcast-look'
@@ -235,6 +236,17 @@ test('an upload keeps what was changed while it ran', async () => {
     layers: [layer(90), { type: 'image', file: 'new-file' }],
     revision: 3,
   })
+})
+
+test('an image being uploaded keeps the last free place', async () => {
+  const more = Array.from({ length: MAX_LAYERS - 2 }, () => layer(20))
+  await show(1, 20, more)
+  expect(button('Add layer').disabled).toBe(false)
+  const finish = await chooseFile(box.querySelector('input[type=file]')!)
+  expect(button('Add layer').disabled).toBe(true)
+  await finish()
+  await click('Save')
+  expect(saved().layers).toHaveLength(MAX_LAYERS)
 })
 
 test('a file for one layer never lands on another', async () => {

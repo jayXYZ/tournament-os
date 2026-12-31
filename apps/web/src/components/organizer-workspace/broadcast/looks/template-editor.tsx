@@ -84,9 +84,11 @@ function Editor({ template }: { template: Template }) {
   useBlocker({
     shouldBlockFn: () =>
       !window.confirm(
-        uploading
-          ? 'An upload is still running. Leave without it?'
-          : 'This template has unsaved changes. Leave without them?',
+        !uploading
+          ? 'This template has unsaved changes. Leave without them?'
+          : dirty
+            ? 'An upload is still running and this template has unsaved changes. Leave without them?'
+            : 'An upload is still running. Leave without it?',
       ),
     enableBeforeUnload: () => dirty || uploading,
     disabled: !dirty && !uploading,

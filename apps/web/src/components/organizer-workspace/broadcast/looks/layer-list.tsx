@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Copy, Trash2 } from 'lucide-react'
 
 import { MAX_LAYERS } from '@paper-pairings/shared/broadcast-look'
@@ -45,7 +45,9 @@ export function LayerList({
   const addButton = useRef<HTMLButtonElement>(null)
   // Set by a control that is about to go, so a keyboard stays in the list.
   const focusSelected = useRef(false)
-  const full = layers.length >= MAX_LAYERS
+  // An image being uploaded has its place already, or there could be none left.
+  const [adding, setAdding] = useState(false)
+  const full = layers.length + (adding ? 1 : 0) >= MAX_LAYERS
   const place = layers.findIndex(({ id }) => id === selected)
   // Only the list. Scrolling the page would move the overlay under a finger.
   useEffect(() => {
@@ -126,7 +128,10 @@ export function LayerList({
           label="Upload image"
           kind="image"
           disabled={full}
-          onBusy={onBusy}
+          onBusy={(busy) => {
+            setAdding(busy)
+            onBusy(busy)
+          }}
           organizationId={library.organizationId}
           onChoose={() => (file) => {
             const id = add('image', file)

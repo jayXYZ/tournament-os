@@ -49,6 +49,10 @@ async function openProblem(kind: BroadcastFileKind, file: File) {
   }
 }
 
+// A stalled upload holds back saving, so it ends in time. This is enough for the
+// largest file at 0.5 Mbit/s.
+const UPLOAD_LIMIT_MS = 3 * 60_000
+
 // Called when a file is chosen. What it returns is given the file, for an upload
 // long after that, so it must change what is there by then.
 export type OnChoose = () => (fileId: FileId | null) => void
@@ -93,6 +97,11 @@ export function UploadButton({
         method: 'POST',
         headers: { 'Content-Type': type },
         body: file,
+        signal: AbortSignal.timeout(UPLOAD_LIMIT_MS),
+      }).catch(() => {
+        throw new Error(
+          'Could not upload the file. Check the connection and try again.',
+        )
       })
       if (!response.ok) throw new Error('Could not upload the file.')
       const { storageId } = (await response.json()) as {
