@@ -595,3 +595,23 @@ test('outside a provider the name is plain text', async () => {
   expect(container.querySelector('button')).toBeNull()
   expect(container.textContent).toBe('Ada')
 })
+
+test('a dropped player who missed the draft shows why they cannot be reinstated', async () => {
+  const refusal = 'This player has no draft seat.'
+  state.detail = detail({
+    registration: { participationStatus: 'dropped' },
+    dropEffect: null,
+    dropToken: null,
+    reinstateRefusal: refusal,
+  })
+  await mount()
+  await openDialog()
+  const button = Array.from(dialog().querySelectorAll('button')).find(
+    ({ textContent }) => textContent === 'Reinstate player',
+  )!
+  expect(button.disabled).toBe(true)
+  expect(
+    document.getElementById(button.getAttribute('aria-describedby')!)
+      ?.textContent,
+  ).toBe(refusal)
+})

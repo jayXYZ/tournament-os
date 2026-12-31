@@ -435,6 +435,9 @@ function PlayerDetailBody({ detail }: { detail: PlayerDetail }) {
                 type="button"
                 variant={action.destructive ? 'destructive' : 'outline'}
                 disabled={action.disabled}
+                aria-describedby={
+                  action.refusal ? `${statusHeading}-${action.key}` : undefined
+                }
                 onClick={(event) => {
                   pressedAction.current = event.currentTarget
                   action.onSelect()
@@ -445,6 +448,18 @@ function PlayerDetailBody({ detail }: { detail: PlayerDetail }) {
               </Button>
             ))}
           </div>
+        )}
+        {available.map(
+          (action) =>
+            action.refusal && (
+              <p
+                key={action.key}
+                id={`${statusHeading}-${action.key}`}
+                className="text-sm text-muted-foreground"
+              >
+                {action.refusal}
+              </p>
+            ),
         )}
       </section>
       {dialogs}

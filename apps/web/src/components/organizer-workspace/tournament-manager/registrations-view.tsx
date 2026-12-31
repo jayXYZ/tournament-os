@@ -958,6 +958,7 @@ function ManagePlayerMenu({
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"
+          className="w-64"
           onCloseAutoFocus={(event) => {
             if (disqualifying || conduct || seating) event.preventDefault()
           }}
@@ -993,17 +994,33 @@ function ManagePlayerMenu({
                 open={setConduct}
               />
             )}
-            {actions.map((action) => (
-              <DropdownMenuItem
-                key={action.key}
-                variant={action.destructive ? 'destructive' : 'default'}
-                disabled={action.disabled}
-                onSelect={action.onSelect}
-              >
-                <action.icon />
-                {action.label}
-              </DropdownMenuItem>
-            ))}
+            {actions.map((action) =>
+              action.refusal ? (
+                // Still reachable by keyboard, so the reason can be read.
+                <DropdownMenuItem
+                  key={action.key}
+                  aria-disabled
+                  className="items-start text-muted-foreground"
+                  onSelect={(event) => event.preventDefault()}
+                >
+                  <action.icon className="mt-0.5" />
+                  <span className="flex min-w-0 flex-col gap-1">
+                    <span>{action.label}</span>
+                    <span className="text-xs">{action.refusal}</span>
+                  </span>
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem
+                  key={action.key}
+                  variant={action.destructive ? 'destructive' : 'default'}
+                  disabled={action.disabled}
+                  onSelect={action.onSelect}
+                >
+                  <action.icon />
+                  {action.label}
+                </DropdownMenuItem>
+              ),
+            )}
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>

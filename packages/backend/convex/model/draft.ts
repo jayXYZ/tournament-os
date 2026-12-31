@@ -172,13 +172,14 @@ export function podDraft(
   return cutSince ? null : draft;
 }
 
-// Why a player cannot return to active play, or null. A drafted phase has no place
-// for someone who was not in the draft: no pod to be paired in and no deck.
-export async function draftReturnRefusal(
+// The draft a player needs a seat in to return to active play, and why one
+// without a seat can't, or null when none is needed. A drafted phase has no
+// place for someone who was not in the draft: no pod to be paired in and no
+// deck. Read once for a whole page of players.
+export async function draftToReturnTo(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
-  registrationId: Id<"tournamentRegistrations">,
-): Promise<string | null> {
+): Promise<{ draftId: Id<"tournamentPhases">; refusal: string } | null> {
   if (tournament.format !== "draft") return null;
   const phases = await phasesInOrder(ctx, tournament._id);
   const phase = phases.find(draftIsLive) ?? selectCurrentPhase(phases);
@@ -192,12 +193,15 @@ export async function draftReturnRefusal(
   if (!next || (phaseDrafts(tournament, next) && !next.draftStatus))
     return null;
   const draft = deckDraft(phases, next);
-  if (!draft || (await draftSeatFor(ctx, draft._id, registrationId)))
-    return null;
-  // Only a draft whose phase has no round yet can be undone.
-  return draft._id === next._id && next.phaseStatus === "upcoming"
-    ? "This player has no draft seat. They can return if you undo the draft and seat it again."
-    : "This player has no draft seat, so they cannot join this phase.";
+  if (!draft) return null;
+  return {
+    draftId: draft._id,
+    // Only a draft whose phase has no round yet can be undone.
+    refusal:
+      draft._id === next._id && next.phaseStatus === "upcoming"
+        ? "This player has no draft seat. They can return if you undo the draft and seat it again."
+        : "This player has no draft seat, so they cannot join this phase.",
+  };
 }
 
 // Why a phase's next round cannot be paired yet, or null. Players without a
