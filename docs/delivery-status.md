@@ -5685,7 +5685,8 @@ is not a release approval.
 This covers the overrides on `t3/fix-ws-advisories`, rebased onto main at
 `ef8dafd41a5ed2879a59f21c4c7ff759de8ace44`. No exceptions were applied.
 Every run was local, with Node 24.24.0, pnpm 11.9.0 and the existing
-[checker](dependency-advisories.md) or the same `pnpm audit` request.
+[checker](dependency-advisories.md) or the same `pnpm audit` request. The
+heading uses the US Eastern date.
 
 | Run (UTC)          | Lockfile                       | Locked versions | Critical | High | Moderate | Low | Exit |
 | ------------------ | ------------------------------ | --------------: | -------: | ---: | -------: | --: | ---: |
@@ -5694,7 +5695,8 @@ Every run was local, with Node 24.24.0, pnpm 11.9.0 and the existing
 | 31 December, 03:39 | fixed, `9bb22dda`              |           1,596 |        0 |    0 |        1 |   1 |    0 |
 
 GitHub published the first two `ws` notices after 21:10 UTC on 30 December
-and two more after 00:19 UTC on the 31st.
+and two more at 00:19 and 00:23 UTC on the 31st. The 00:25 run did not
+report that second pair yet.
 
 ### Findings and fix
 
@@ -5720,24 +5722,28 @@ path is Sentry's bundler plugins, which run at build time.
 [GHSA-ph72-6qx5-m2gq](https://github.com/advisories/GHSA-ph72-6qx5-m2gq)
 needs `includeChildMatches: false` and
 [GHSA-w4g8-mp59-hhc3](https://github.com/advisories/GHSA-w4g8-mp59-hhc3)
-mainly affects custom ignore objects. The plugins use neither. The fixes
-need 15.0.14, a major version past the plugins' `^14.0.6`.
+mainly affects custom ignore objects. The plugins use neither. They are
+fixed in 15.0.5 and 15.0.14. Plugins 11 ask for `^14.0.6`, and plugins 10
+ask for `^13.0.6` and get 14 from an existing override, so clearing both
+takes a major upgrade.
 
 ### Copies the audit cannot see
 
 Some packages compile `ws` into their own files, where neither the audit nor
 an override reaches. Convex 1.52.0 includes 8.23.1 in its Node
-`ConvexClient`. In this repository only the
+`ConvexClient`, but only as a fallback when there is no global `WebSocket`.
+Node 24 has one, so nothing in this repository uses that copy. Only the
 [field-size helper](../scripts/field-size/local.mjs), the rehearsals built on
-it and one test open that client, against loopback addresses. The web server
+it and one test open that client, all on loopback addresses. The web server
 loads the same Convex entry point but uses only its HTTP client. Convex's CLI
 loads the installed `ws`, so the override covers it.
 
-Vitest, Playwright and Nitro's `crossws` also include copies without the
-8.23.2 fixes. A local build with
-the Vercel preset and dummy keys put no `ws` code in the server function.
-Only new releases can replace these copies, so check
-for them when updating those packages.
+Vitest, Playwright, Nitro's `crossws` and the standalone build of
+`react-devtools-core` also include copies without any of the four fixes. A
+local build with the Vercel preset and dummy keys put no `ws` code in the
+server function, and nothing here loads the standalone devtools. Only new
+releases can replace these copies, so check for them when updating those
+packages.
 
 ### Local checks on the fixed lockfile
 
@@ -5745,6 +5751,10 @@ for them when updating those packages.
   uncaught error on 8.23.1. The 8.23.4 copies installed for Convex, viem and
   `isows` did not throw it, and each echoed a normal message. The other
   three notices were not reproduced.
+- The [reconnect relay](../scripts/native-reconnect.mjs), which runs on
+  Convex's installed `ws`, passed live data to a Node `ConvexClient`. The
+  client reconnected after a forced drop and got a new value. No phone was
+  used.
 - The steps of `pnpm check` passed, run side by side with
   `VITEST_MAX_WORKERS=2` for tests. They ran 3,587 Vitest tests and 51
   Node tests.

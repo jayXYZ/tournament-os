@@ -297,7 +297,9 @@ open until they pass on the intended build and equipment.
   at `455ffb1e` found no remaining advisories. The weekly job now runs on
   the default branch. It passed on 21 December and reported a new high on
   the 28th. The [29 December audit](docs/delivery-status.md#dependency-re-audit-after-174-and-175-2026-12-29)
-  covers main through #175 and the pending lockfile fix.
+  covers main through #175 and a lockfile fix that has since merged. The
+  [30 December fix](docs/delivery-status.md#ws-advisory-fix-2026-12-30)
+  clears four new highs in `ws`.
 - [Editor and contrast](docs/design/web-accessibility.md) (#166, #167).
   The event editor now uses its visible heading as its accessible name. The contrast
   checks cover errors, overtime and placeholders. #171 also exercises the
