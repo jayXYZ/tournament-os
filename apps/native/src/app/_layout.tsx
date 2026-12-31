@@ -63,7 +63,10 @@ if (!envPublishableKey) {
 const publishableKey: string = envPublishableKey;
 
 // Keep the native splash up until BootScreen has drawn the same mark.
+// expo-router's sitemap renders without this layout, so never hold it longer
+// than BootScreen would.
 void SplashScreen.preventAutoHideAsync();
+setTimeout(SplashScreen.hide, 8000);
 
 function RootLayout() {
   const [covered, setCovered] = useState(false);
@@ -88,10 +91,10 @@ function RootLayout() {
     <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
       <ConvexClerkAuthProvider client={convex} useAuth={useAuth}>
         <PlayerConnectionProvider>
-          {/* Screen readers would otherwise reach the screens behind boot
-              or setup, which covers itself on iOS.
-              Without collapsable, Android drops and recreates this view as the
-              prop changes, detaching every screen. */}
+          {/* Screen readers would otherwise reach the screens behind boot or
+              setup. On iOS setup is modal, which already hides them. Without
+              collapsable, Android drops and recreates this view as the prop
+              changes, detaching every screen. */}
           <View
             collapsable={false}
             style={{ flex: 1 }}

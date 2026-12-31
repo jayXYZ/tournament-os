@@ -1,5 +1,5 @@
 import { useIsFocused } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Platform, Text, View } from "react-native";
 import { useBooting } from "@/lib/booting";
 import { usePlayerConnection } from "@/lib/player-connection";
@@ -28,8 +28,13 @@ export function ConnectionStatus() {
           : status === "failed" || slow
             ? "Can’t refresh event data. Check your connection and try again. If account loading stalls, reopen the app."
             : "Checking connection and access…";
+  // Android's live region stays silent when BootScreen uncovers text that was
+  // already there, so announce that once.
+  const covered = useRef(booting);
   useEffect(() => {
-    if (focused && !booting && Platform.OS === "ios")
+    const uncovered = covered.current && !booting;
+    covered.current = booting;
+    if (focused && !booting && (Platform.OS === "ios" || uncovered))
       AccessibilityInfo.announceForAccessibility(message);
   }, [message, focused, booting]);
   return (

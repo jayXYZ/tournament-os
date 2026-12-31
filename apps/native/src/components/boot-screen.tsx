@@ -5,11 +5,13 @@ import {
   AccessibilityInfo,
   ActivityIndicator,
   Animated,
+  BackHandler,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
-  View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/button";
 import { palette } from "@/lib/palette";
@@ -19,8 +21,8 @@ import { usePlayerConnection } from "@/lib/player-connection";
 // splash hands over without the mark moving.
 const MARK = 120;
 const SLOW_MS = 3000;
-// ConnectionStatus starts the same eight-second wait underneath. When this
-// screen gives up, the one behind it already explains what is wrong.
+// A ConnectionStatus mounted at launch waits the same eight seconds, so it
+// explains what is wrong by the time this screen gives up.
 const LIMIT_MS = 8000;
 
 // Covers the navigator from launch until the first connection attempt
@@ -31,12 +33,18 @@ export function BootScreen({ onDone }: { onDone: () => void }) {
   const { status } = usePlayerConnection();
   const onTracker = usePathname() === "/life-tracker";
   const router = useRouter();
-  const [stage, setStage] = useState<"booting" | "leaving" | "gone">("booting");
+  const insets = useSafeAreaInsets();
+  const [stage, setStage] = useState<"booting" | "leaving" | "gone">(
+    onTracker ? "gone" : "booting",
+  );
   const [slow, setSlow] = useState(false);
   const [opacity] = useState(() => new Animated.Value(1));
   const booting = stage === "booting";
-  const waiting = status === "connecting" || status === "checking";
-  if (booting && (!waiting || onTracker)) setStage("leaving");
+  // The first socket can drop while the session is verified. That is still
+  // the first attempt, so "offline" keeps waiting too.
+  const settled =
+    status === "live" || status === "unverified" || status === "failed";
+  if (booting && (settled || onTracker)) setStage("leaving");
 
   useEffect(() => {
     if (!booting) return;
@@ -55,12 +63,35 @@ export function BootScreen({ onDone }: { onDone: () => void }) {
       );
   }, [slow]);
 
+  // Android's Back would otherwise pop the hidden screen a link opened. Leave
+  // the app instead, as from the splash. The navigator's own listener is
+  // added in the same commit but after this one, and the last one added runs
+  // first, so wait a tick.
+  useEffect(() => {
+    if (!booting || Platform.OS !== "android") return;
+    let back: ReturnType<typeof BackHandler.addEventListener> | undefined;
+    const tick = setTimeout(() => {
+      back = BackHandler.addEventListener("hardwareBackPress", () => {
+        BackHandler.exitApp();
+        return true;
+      });
+    });
+    return () => {
+      clearTimeout(tick);
+      back?.remove();
+    };
+  }, [booting]);
+
+  useLayoutEffect(() => {
+    if (booting) return;
+    // The mark may not have loaded yet.
+    SplashScreen.hide();
+    onDone();
+  }, [booting, onDone]);
+
   const leaving = stage === "leaving";
   useLayoutEffect(() => {
     if (!leaving) return;
-    // The mark may not have loaded yet, or may have failed to.
-    SplashScreen.hide();
-    onDone();
     const fade = Animated.timing(opacity, {
       toValue: 0,
       duration: 240,
@@ -71,7 +102,7 @@ export function BootScreen({ onDone }: { onDone: () => void }) {
       if (finished) setStage("gone");
     });
     return () => fade.stop();
-  }, [leaving, opacity, onDone]);
+  }, [leaving, opacity]);
 
   if (stage === "gone") return null;
   return (
@@ -82,7 +113,13 @@ export function BootScreen({ onDone }: { onDone: () => void }) {
       style={[styles.screen, leaving && styles.leaving, { opacity }]}
     >
       <BrandMark size={MARK} onLoadEnd={SplashScreen.hide} />
-      <View style={styles.below}>
+      <ScrollView
+        style={styles.below}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: insets.bottom + 16 },
+        ]}
+      >
         <ActivityIndicator
           accessibilityLabel="Connecting"
           color={palette.mutedForeground}
@@ -99,7 +136,7 @@ export function BootScreen({ onDone }: { onDone: () => void }) {
             />
           </>
         )}
-      </View>
+      </ScrollView>
     </Animated.View>
   );
 }
@@ -115,15 +152,20 @@ const styles = StyleSheet.create({
     elevation: 20,
   },
   leaving: { pointerEvents: "none" },
-  // Out of the flow, so the mark stays centered as this fills in.
+  // Out of the flow, so the mark stays centered as this fills in. Scrolls
+  // when large text leaves no room for the button.
   below: {
     position: "absolute",
     top: "50%",
-    left: 32,
-    right: 32,
+    bottom: 0,
+    left: 0,
+    right: 0,
     marginTop: MARK / 2 + 32,
+  },
+  content: {
     alignItems: "center",
     gap: 20,
+    paddingHorizontal: 32,
   },
   text: {
     color: palette.mutedForeground,
