@@ -19,7 +19,6 @@ nodeLinker: hoisted
 overrides:
   react: 19.3.0
   react-dom: 19.3.0
-  "@clerk/clerk-react>react-dom": 19.3.0
   "@clerk/react>react-dom": 19.3.0
   "@clerk/shared>react-dom": 19.3.0
   # These overrides enforce patched versions while dependent ranges

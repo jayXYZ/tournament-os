@@ -16,7 +16,7 @@ const [command, ...prefix] =
 // Reviewed public package names plus exact prereleases and build metadata.
 // Stable version changes do not require a new review.
 const publicInputs =
-  "6142334e7bdd758f449482d25665ca206dfce00900ff0af287e413675f72393b";
+  "3ac358948825bee3c5623d9d27a8249a28ca325d036a6be561e5e4a389cbe6a0";
 
 export function fingerprint(request) {
   if (
