@@ -116,7 +116,7 @@ const MarkdownContent = lazy(() =>
 )
 
 function PlainDetails({ markdown }: { markdown: string }) {
-  return <p className="text-sm whitespace-pre-wrap">{markdown}</p>
+  return <p className="text-sm wrap-anywhere whitespace-pre-wrap">{markdown}</p>
 }
 
 function LoadingEvent() {

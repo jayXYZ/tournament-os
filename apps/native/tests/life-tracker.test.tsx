@@ -999,7 +999,7 @@ test("Match follows its specific event and updates through overtime", () => {
   expect(document.body.textContent).toContain("+0:01");
 });
 
-test("the clock shares the match screen's subscription and stays up while a reconnect reloads it", () => {
+test("the clock shares the match screen's subscription and returns after a reconnect", () => {
   mocks.params.mockReturnValue({ code: "SECOND" });
   const seat = (id: string) => ({
     state: "ready",
@@ -1024,8 +1024,15 @@ test("the clock shares the match screen's subscription and stays up while a reco
   expect(mocks.current).toHaveBeenLastCalledWith("event", 1);
   expect(document.body.textContent).toContain("1:30");
 
-  mocks.connections.mockReturnValue(2);
-  mocks.current.mockReturnValue(undefined);
+  // Offline, then connected but still checking the session: no clock.
+  const network = { scope: "test-session", subject: "a" };
+  for (const status of ["offline", "checking"]) {
+    if (status === "checking") mocks.connections.mockReturnValue(2);
+    mocks.network.mockReturnValue({ ...network, live: false, status });
+    visit("/life-tracker");
+    expect(document.body.textContent).not.toContain("1:30");
+  }
+  mocks.network.mockReturnValue({ ...network, live: true, status: "live" });
   visit("/life-tracker");
   expect(mocks.current).toHaveBeenLastCalledWith("event", 2);
   expect(document.body.textContent).toContain("1:30");

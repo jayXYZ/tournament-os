@@ -362,7 +362,7 @@ test("getMyDecklist is null for signed-out, unregistered, and cancelled callers"
 
 test("the player controller's status agrees with the full deck view without returning cards", async () => {
   const t = createConvexTest();
-  const { tournamentId } = await seedOpenTournament(t, 1);
+  const { tournamentId, registrationIds } = await seedOpenTournament(t, 2);
   const { getMyDecklist, getMyDecklistStatus, submitMyDecklist } =
     api.tournaments.decklists;
   const player = t.withIdentity(playerIdentity(1));
@@ -406,6 +406,32 @@ test("the player controller's status agrees with the full deck view without retu
     },
   });
   expect(JSON.stringify(light)).not.toContain("Island");
+
+  // The deadline goes to the client, whose clock closes the action. An
+  // exception closes it on the server.
+  const organizer = t.withIdentity(organizerIdentity);
+  const decklistDeadline = Math.floor(Date.now() / 60_000) * 60_000 - 60_000;
+  await organizer.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+    tournamentId,
+    decklistDeadline,
+  });
+  expect(await status()).toMatchObject({
+    submissionOpen: true,
+    deadline: decklistDeadline,
+  });
+  await organizer.mutation(api.tournaments.decklists.setDecklistException, {
+    registrationId: registrationIds[1],
+    expectedRevision: 0,
+    exception: "paper",
+  });
+  expect(
+    await t
+      .withIdentity(playerIdentity(2))
+      .query(getMyDecklistStatus, { tournamentId }),
+  ).toMatchObject({
+    submissionOpen: false,
+    exception: "paper",
+  });
 
   await player.mutation(api.tournaments.registrations.cancelMyRegistration, {
     tournamentId,

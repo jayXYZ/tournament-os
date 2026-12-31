@@ -718,10 +718,10 @@ Measured at `44c0669d` and on the commit that adds this section, on macOS
 
 | Asset               |    Raw before → after | Gzip before → after | New limit (raw / gzip) |
 | ------------------- | --------------------: | ------------------: | ---------------------: |
-| `/tournaments/demo` |     303,232 → 120,080 |     97,152 → 46,967 |       160,000 / 62,000 |
+| `/tournaments/demo` |     303,232 → 120,094 |     97,152 → 47,004 |       160,000 / 62,000 |
 | iOS assets          |   1,680,627 → 120,775 |                   — |                130,000 |
 | Android assets      | 2,655,530 → 1,095,678 |                   — |              1,170,000 |
-| All client JS + CSS | 2,760,145 → 2,761,341 |   867,389 → 867,512 |              unchanged |
+| All client JS + CSS | 2,760,145 → 2,761,355 |   867,389 → 867,606 |              unchanged |
 
 The event page loads the Markdown renderer only for an event with a
 description. Such a page still downloads the same code in a second step and

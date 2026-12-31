@@ -1,6 +1,5 @@
 import {
   myMatchTimeExtension,
-  useMatchDuringReconnect,
   useMyCurrentMatch,
   useMyTournaments,
   usePlayerTournamentAccess,
@@ -49,16 +48,11 @@ export function EventTimer({
   const access = usePlayerTournamentAccess(codes[0], useAppAuth());
   const event = access.state === "ready" ? access.event.tournament : null;
   // The match screen stays mounted under this tab. Pass the observation it
-  // passes, so both share one subscription. It changes on a reconnect, and the
-  // last match then holds the clock up until the fresh one loads.
+  // passes, so both share one subscription.
   const { connectionCount } = useConvexConnectionState();
-  const current = useMatchDuringReconnect(
-    useMyCurrentMatch(
-      event?.roundTimer ? event._id : null,
-      Math.max(1, connectionCount),
-    ),
-    access.state === "ready" ? access.registration._id : null,
-    connectionCount,
+  const current = useMyCurrentMatch(
+    event?.roundTimer ? event._id : null,
+    Math.max(1, connectionCount),
   );
   if (access.state === "loading") return null;
   if (!event?.roundTimer) {

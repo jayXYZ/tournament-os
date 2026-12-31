@@ -105,7 +105,7 @@ function renderTables(timer: RoundTimerState | null) {
 test('staff see and search the organizer label once both reads load', async () => {
   const match = pairing(1)
   match.players[0].playerId = 'reg-1' as Id<'tournamentRegistrations'>
-  db.rows = [match]
+  db.rows = [match, pairing(2)]
   db.labels = undefined
   await renderTables(null)
   expect(container.textContent).not.toContain('North 1')
@@ -116,7 +116,8 @@ test('staff see and search the organizer label once both reads load', async () =
   expect(table.textContent).toContain('South 1')
   expect(container.textContent).not.toContain('North 1')
   await input(container.querySelector('input[type=search]')!, 'jane')
-  expect(table.rows).toHaveLength(1)
+  expect(table.textContent).toContain('Jane Doe (Nightfall)')
+  expect(table.textContent).not.toContain('North 2')
   db.labels = []
 })
 
