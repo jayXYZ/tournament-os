@@ -14,27 +14,32 @@ async function openImage(url: string) {
 }
 
 // What the built-in layouts write without shrinking it, at its widest: a clock,
-// a record, a rank or life total, and a mark on a card. The room is in ems.
+// a record, a rank or life total, a mark on a card and the title over a
+// sideboard. The room is in ems, and each 0 stands for the widest digit.
 const FIXED_TEXT = [
-  { text: "0:00:00", room: 4.6 },
+  { text: "+0:00:00", room: 4.8 },
   { text: "00-00-00", room: 5.8 },
   { text: "0000", room: 3.5 },
   { text: "Companion", room: 8 },
+  { text: "SIDEBOARD00", room: 9.4 },
 ];
 
 // How much smaller a font must be drawn for all of that to fit.
 function fontScale(name: string) {
-  const context = document.createElement("canvas").getContext("2d")!;
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return 1;
   context.font = `600 100px "${name}"`;
+  const width = (text: string) => context.measureText(text).width;
+  const digit = [..."0123456789"].reduce((widest, next) =>
+    width(next) > width(widest) ? next : widest,
+  );
   const scales = FIXED_TEXT.map(
-    ({ room, text }) => (room * 100) / context.measureText(text).width,
+    ({ room, text }) => (room * 100) / width(text.replaceAll("0", digit)),
   );
   return Math.min(1, ...scales);
 }
 
-const fonts = new Set<string>();
-async function openFont(url: string) {
-  if (fonts.has(url)) return;
+async function loadFont(url: string) {
   const name = fontName(url);
   const open = async (scale: number) => {
     const settings = {
@@ -53,7 +58,17 @@ async function openFont(url: string) {
     document.fonts.delete(font);
     await open(scale);
   }
-  fonts.add(url);
+}
+
+// Kept while it loads too, so a change to the theme does not ask for it again.
+const fonts = new Map<string, Promise<void>>();
+function openFont(url: string) {
+  const known = fonts.get(url);
+  if (known) return known;
+  const loading = loadFont(url);
+  fonts.set(url, loading);
+  loading.catch(() => fonts.delete(url));
+  return loading;
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

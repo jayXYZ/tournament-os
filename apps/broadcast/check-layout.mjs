@@ -366,6 +366,7 @@ Object.assign(cases, {
   "theme-timer-wide": anHour("timer"),
   "theme-standings-wide": themed("standings-names"),
   "theme-deck-wide": themed("deck-names"),
+  "theme-sideboard-wide": themed("deck-narrow"),
   "theme-card": themed("card"),
   "template-match": drawn("dark", matchTemplate),
   "template-match-tall": drawn("dark", matchTemplate),

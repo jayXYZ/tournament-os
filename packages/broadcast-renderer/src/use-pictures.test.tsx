@@ -120,7 +120,7 @@ test("cards are as large as the deck allows", () => {
 test("a new look waits for its font behind the last one", async () => {
   const fonts: Array<{ url: string; size: string; done: () => void }> = [];
   const add = vi.fn();
-  // Digits one em wide, and "0:00:00" has room for 4.6.
+  // Every character one em wide, and "+0:00:00" has room for 4.8.
   const measureText = (text: string) => ({ width: text.length * 100 });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
     measureText,
@@ -165,6 +165,10 @@ test("a new look waits for its font behind the last one", async () => {
   expect(box.textContent).toBe("palette");
   await wear(theme);
   await settle("logo");
+  // A change while the font loads does not ask for it again.
+  await wear({ ...theme, sponsors: ["logo"] });
+  await settle("logo");
+  expect(fonts).toHaveLength(1);
   expect(box.textContent).toBe("palette");
   const arrive = (index: number) =>
     act(async () => {
@@ -177,7 +181,7 @@ test("a new look waits for its font behind the last one", async () => {
   await arrive(1);
   expect(fonts.map(({ size }) => parseFloat(size))).toEqual([
     100,
-    expect.closeTo(65.7, 1),
+    expect.closeTo(60, 1),
   ]);
   expect(add).toHaveBeenCalledTimes(2);
   expect(box.textContent).toBe("'upload-https-files-test-title-theme' logo");

@@ -2,7 +2,7 @@ import { TEMPLATE_SIZES } from "@paper-pairings/shared/broadcast-look";
 import { Fragment, useLayoutEffect, useRef } from "react";
 import { CARD_RATIO, CardPicture } from "./card-picture";
 import { useClock } from "./clock";
-import { fontFamily, palettes } from "./palettes";
+import { FONT, fontFamily, palettes } from "./palettes";
 import { templateContent } from "./template-content";
 import { usePictures } from "./use-pictures";
 import type { ClockData } from "./clock";
@@ -93,7 +93,7 @@ export function TemplateOverlay({
       case "card":
         return (
           content.card && (
-            <div style={{ ...place(box), ...centered }}>
+            <div style={{ ...place(box), ...centered, fontFamily: FONT }}>
               <CardPicture
                 image={content.card.image}
                 loaded={card!.loaded}
