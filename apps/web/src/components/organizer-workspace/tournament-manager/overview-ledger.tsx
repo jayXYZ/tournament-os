@@ -282,7 +282,10 @@ function PlayerReportedRow({
           </Button>
         </span>
       </div>
-      <ScoreSlipResult row={toScoreSlip(row)} />
+      <ScoreSlipResult
+        row={toScoreSlip(row)}
+        renderName={pairingPlayerName(row)}
+      />
       <p className="text-xs text-muted-foreground">
         Reported by{' '}
         {reporter ? (

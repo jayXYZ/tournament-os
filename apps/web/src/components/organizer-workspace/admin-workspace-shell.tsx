@@ -22,7 +22,11 @@ export function AdminWorkspaceShell({
         <OrganizationProvider>
           <SidebarProvider defaultOpen={defaultSidebarOpen}>
             <AdminSidebar />
-            <SidebarInset className="h-(--safe-height) overflow-hidden">
+            {/* Focusable, so a dialog whose opener is gone can return here. */}
+            <SidebarInset
+              tabIndex={-1}
+              className="h-(--safe-height) overflow-hidden outline-none"
+            >
               <AdminHeader />
               <div className="flex min-h-0 flex-1 flex-col">{children}</div>
             </SidebarInset>

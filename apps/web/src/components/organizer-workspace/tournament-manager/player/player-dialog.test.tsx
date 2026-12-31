@@ -128,6 +128,8 @@ let container: HTMLDivElement
 let root: ReturnType<typeof createRoot>
 // Renders the page again, as a live query update would.
 let refresh: () => void
+// Whether the list still holds the player's name.
+let listed = true
 
 async function mount(
   tournament: Partial<Doc<'tournaments'>> = { decklistRequired: true },
@@ -146,7 +148,9 @@ async function mount(
         }}
       >
         <PlayerDialogProvider>
-          <PlayerNameButton registrationId={registrationId} name="Ada" />
+          {listed ? (
+            <PlayerNameButton registrationId={registrationId} name="Ada" />
+          ) : null}
         </PlayerDialogProvider>
       </ManagedTournamentProvider>,
     )
@@ -162,6 +166,7 @@ afterEach(async () => {
   state.queries.length = 0
   state.mutations.length = 0
   state.onMutation = () => {}
+  listed = true
   vi.unstubAllGlobals()
 })
 
@@ -232,6 +237,43 @@ test('closing the dialog returns focus to the name that opened it', async () => 
   await vi.waitFor(() =>
     expect(document.activeElement).toBe(container.querySelector('button')),
   )
+})
+
+test('closing the dialog stays on the page when the name has left its list', async () => {
+  const main = document.body.appendChild(document.createElement('main'))
+  // As the admin shell renders it.
+  main.tabIndex = -1
+  main.dataset.slot = 'sidebar-inset'
+  state.detail = detail()
+  await mount()
+  await openDialog()
+  listed = false
+  await act(refresh)
+
+  await press(dialog(), 'Close')
+
+  await vi.waitFor(() => expect(document.activeElement).toBe(main))
+})
+
+test('a refused action that asks nothing first keeps its focus', async () => {
+  state.detail = detail({
+    dropEffect: null,
+    dropToken: null,
+    approveEffect: 'pending',
+  })
+  state.onMutation = () => {
+    // Chrome drops focus from a button as it is disabled; jsdom does not.
+    ;(document.activeElement as HTMLElement).blur()
+    throw new Error('Refused')
+  }
+  await mount()
+  await openDialog()
+  const approve = Array.from(dialog().querySelectorAll('button')).find(
+    (button) => button.textContent.trim() === 'Approve registration',
+  )!
+  approve.focus()
+  await act(() => approve.click())
+  await vi.waitFor(() => expect(document.activeElement).toBe(approve))
 })
 
 test('cancelling a confirmation returns focus to the action that opened it', async () => {

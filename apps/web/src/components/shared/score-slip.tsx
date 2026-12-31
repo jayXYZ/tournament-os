@@ -118,10 +118,13 @@ export function ScoreSlipResult({
   row,
   className,
   pendingLabel = 'Awaiting',
+  renderName,
 }: {
   row: ScoreSlip
   className?: string
   pendingLabel?: string
+  // As on ScoreSlipPlayers, for a row that names the winner only here.
+  renderName?: (name: string, index: number) => ReactNode
 }) {
   const playerOne = row.players.at(0)
   const playerTwo = row.players.at(1)
@@ -151,7 +154,7 @@ export function ScoreSlipResult({
   const gameDraws = playerOne?.gameDraws ?? 0
   const kindLabel = matchResultKindLabel(row.resultKind)
 
-  let summary: string
+  let summary: ReactNode
   if (
     row.resultKind === 'no_show' &&
     playerOneWins === 0 &&
@@ -162,12 +165,19 @@ export function ScoreSlipResult({
     summary = `Draw ${formatGameScoreline(playerOneWins, playerTwoWins, gameDraws)}`
   } else {
     const playerOneWon = playerOneWins > playerTwoWins
-    const winnerName = displayPlayerName(
-      (playerOneWon ? playerOne : playerTwo)?.name,
-    )
+    const winner = playerOneWon ? 0 : 1
+    const winnerName = displayPlayerName(row.players.at(winner)?.name)
     const winnerWins = playerOneWon ? playerOneWins : playerTwoWins
     const loserWins = playerOneWon ? playerTwoWins : playerOneWins
-    summary = `${winnerName} wins ${formatGameScoreline(winnerWins, loserWins, gameDraws)}`
+    const outcome = ` wins ${formatGameScoreline(winnerWins, loserWins, gameDraws)}`
+    summary = renderName ? (
+      <>
+        {renderName(winnerName, winner)}
+        {outcome}
+      </>
+    ) : (
+      winnerName + outcome
+    )
   }
 
   return (

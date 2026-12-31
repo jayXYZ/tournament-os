@@ -11,7 +11,7 @@ import type { FunctionReference } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 
 // Names that sit outside a table row still open their own player's dialog:
-// the bye and the reporter on the overview, and every draft seat.
+// the bye, the reporter and the winner on the overview, and every draft seat.
 
 const opened = vi.hoisted((): Array<unknown> => [])
 
@@ -48,8 +48,8 @@ vi.mock('convex/react', () => ({
               reportedByRegistrationId: 'reporter',
             },
             players: [
-              { playerId: 'reporter', playerName: 'Di', gameWins: 2 },
-              { playerId: 'opponent', playerName: 'Ed', gameWins: 0 },
+              { playerId: 'reporter', playerName: 'Di', gameWins: 0 },
+              { playerId: 'winner', playerName: 'Ed', gameWins: 2 },
             ],
           },
         ]
@@ -89,7 +89,7 @@ async function open(name: string) {
   return opened.at(-1)
 }
 
-test('byes and result reporters on the overview open their own dialog', async () => {
+test('byes, result reporters and winners on the overview open their own dialog', async () => {
   await mount(
     <OverviewLedger
       roundId={'round-1' as Id<'tournamentRounds'>}
@@ -106,6 +106,8 @@ test('byes and result reporters on the overview open their own dialog', async ()
   expect(await open('Bo')).toBe('bye-one')
   expect(await open('Cy')).toBe('bye-two')
   expect(await open('Di')).toBe('reporter')
+  expect(host.textContent).toContain('Ed wins 2–0')
+  expect(await open('Ed')).toBe('winner')
 })
 
 test('draft seats open their own dialog, including a player who left', async () => {

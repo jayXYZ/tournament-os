@@ -84,7 +84,17 @@ export function PlayerDialogProvider({
           key={registrationId}
           registrationId={registrationId}
           onClose={() => setRegistrationId(null)}
-          restoreFocus={() => opener.current?.focus()}
+          restoreFocus={() => {
+            if (opener.current?.isConnected) {
+              opener.current.focus()
+              return
+            }
+            // The change made here can take the name off its list, such as a
+            // player approved from a filtered roster. Stay on the page.
+            document
+              .querySelector<HTMLElement>('[data-slot=sidebar-inset]')
+              ?.focus({ preventScroll: true })
+          }}
         />
       ) : null}
     </PlayerDialogContext.Provider>
@@ -120,7 +130,7 @@ export function PlayerNameButton({
       disabled={disabled}
       className={cn(
         // The padding makes a 24px target where names stack in a table.
-        'cursor-pointer rounded-(--radius-1) py-0.5 text-left font-medium text-inherit underline-offset-4 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid',
+        'cursor-pointer rounded-(--radius-1) py-0.5 text-left font-medium text-inherit underline-offset-4 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid disabled:cursor-default disabled:no-underline',
         className,
       )}
       onClick={(event) => openPlayer(registrationId, event.currentTarget)}
@@ -194,16 +204,17 @@ function PlayerDetailBody({ detail }: { detail: PlayerDetail }) {
   const registrationOnly = tournament.format === 'registration only'
   const pressedAction = useRef<HTMLButtonElement>(null)
   const statusSection = useRef<HTMLElement>(null)
+  // Back to the button that asked, or to its section once the change has
+  // taken that button away.
+  function focusAction() {
+    const button = pressedAction.current
+    if (button?.isConnected && !button.disabled) button.focus()
+    else statusSection.current?.focus()
+  }
   const { actions, dialogs, busy } = useRegistrationActions(detail, {
     registrationOnly,
     fields: tournament.registrationFields,
-    // Back to the button that asked, or to its section once the change has
-    // taken that button away.
-    restoreFocus: () => {
-      const button = pressedAction.current
-      if (button?.isConnected && !button.disabled) button.focus()
-      else statusSection.current?.focus()
-    },
+    restoreFocus: focusAction,
   })
   const [showDecklist, setShowDecklist] = useState(false)
   const statusHeading = useId()
@@ -216,16 +227,17 @@ function PlayerDetailBody({ detail }: { detail: PlayerDetail }) {
   const hasDecklist = registration.decklistId !== undefined
   const isPaidEvent = (tournament.entryFeeCents ?? 0) > 0
   const available = actions.filter((action) => action.available)
-  // The live row can also take the pressed button away while it holds focus,
-  // once its dialog has closed or when the action never needed one.
+  // The pressed button also loses focus when the live row takes it away after
+  // its dialog has closed, or while an action that needs no dialog disables it.
   const offered = available.map((action) => action.key).join()
   useEffect(() => {
     if (
-      pressedAction.current?.isConnected === false &&
+      !busy &&
+      pressedAction.current &&
       document.activeElement === document.body
     )
-      statusSection.current?.focus()
-  }, [offered])
+      focusAction()
+  }, [offered, busy])
 
   return (
     <>
