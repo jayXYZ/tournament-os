@@ -351,36 +351,48 @@ test.each(['before', 'after'])(
   },
 )
 
-test('a change that refuses its own button after closing keeps focus in the dialog', async () => {
-  const dropped = {
-    registration: { participationStatus: 'dropped' as const },
-    dropEffect: null,
-    dropToken: null,
-  }
-  state.detail = detail({ ...dropped, canReinstate: true, reinstateVersion: 1 })
-  await mount()
-  await openDialog()
-  await press(dialog(), 'Reinstate player')
-  await press(
-    document.body.querySelector<HTMLElement>('[role="alertdialog"]')!,
-    'Cancel',
-  )
-  await vi.waitFor(() =>
-    expect(document.activeElement?.textContent).toBe('Reinstate player'),
-  )
+test.each(['pressed and cancelled', 'only focused'])(
+  'a change that refuses a button that was %s keeps focus in the dialog',
+  async (use) => {
+    const dropped = {
+      registration: { participationStatus: 'dropped' as const },
+      dropEffect: null,
+      dropToken: null,
+    }
+    state.detail = detail({
+      ...dropped,
+      canReinstate: true,
+      reinstateVersion: 1,
+    })
+    await mount()
+    await openDialog()
+    if (use === 'only focused') {
+      Array.from(dialog().querySelectorAll('button'))
+        .find((button) => button.textContent.trim() === 'Reinstate player')!
+        .focus()
+    } else {
+      await press(dialog(), 'Reinstate player')
+      await press(
+        document.body.querySelector<HTMLElement>('[role="alertdialog"]')!,
+        'Cancel',
+      )
+    }
+    await vi.waitFor(() =>
+      expect(document.activeElement?.textContent).toBe('Reinstate player'),
+    )
 
-  // Chrome drops focus from a button as it is disabled; jsdom does not.
-  ;(document.activeElement as HTMLElement).blur()
-  state.detail = detail({
-    ...dropped,
-    canReinstate: false,
-    reinstateRefusal: 'This player has no draft seat.',
-  })
-  await act(refresh)
+    state.detail = detail({
+      ...dropped,
+      canReinstate: false,
+      reinstateRefusal: 'This player has no draft seat.',
+    })
+    await act(refresh)
 
-  expect(dialogButtons()).toContain('Reinstate player')
-  expect(dialog().contains(document.activeElement)).toBe(true)
-})
+    // Left on the disabled button, a browser would then drop it to the page.
+    expect(dialogButtons()).toContain('Reinstate player')
+    expect(document.activeElement?.tagName).toBe('SECTION')
+  },
+)
 
 test('a disqualified player reads as unranked, with their record', async () => {
   state.detail = detail({
