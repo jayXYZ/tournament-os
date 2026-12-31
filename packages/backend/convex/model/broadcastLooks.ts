@@ -366,13 +366,27 @@ function themeImages(content: Doc<"broadcastOutputs">["content"]) {
   }
 }
 
-// Empty fixed text and a box without a fill or a border show nothing.
-const isDrawn = (layer: Layer<string>) =>
-  layer.type === "box"
-    ? layer.fill !== null || layer.border !== null
-    : layer.type !== "text" ||
-      layer.field !== "text" ||
-      layer.text.trim() !== "";
+// Whether any of these colors can be seen. One ending in 00 is transparent.
+const isSeen = (...colors: (string | null | undefined)[]) =>
+  colors.some((color) => color && !/^#.{6}00$/.test(color));
+
+// False for a layer that shows nothing whatever happens in the match.
+function isDrawn(layer: Layer<FileId>) {
+  switch (layer.type) {
+    case "text":
+      return (
+        (layer.field !== "text" || layer.text.trim() !== "") &&
+        isSeen(layer.color, layer.shadow?.color)
+      );
+    case "box":
+      return isSeen(layer.fill, layer.border?.color);
+    case "games":
+      return isSeen(layer.color) || layer.won !== null || layer.lost !== null;
+    case "image":
+    case "card":
+      return true;
+  }
+}
 
 // A look with the address of each file in place of its id.
 export async function outputLook(
@@ -413,11 +427,13 @@ export async function outputLook(
   if (look?.kind === "template") {
     const template = await ctx.db.get("broadcastTemplates", look.templateId);
     if (template) {
-      const { fonts, images } = layerFiles(template.layers);
+      // An overlay waits for every file it is sent.
+      const drawn = template.layers.filter(isDrawn);
+      const { fonts, images } = layerFiles(drawn);
       const urls = await addresses([...fonts, ...images]);
-      const layers = withAddresses(template.layers, (id) => urls.get(id));
+      const layers = withAddresses(drawn, (id) => urls.get(id));
       // One nobody has filled in yet must not blank the overlay.
-      if (layers.some(isDrawn)) return { kind: "template", layers };
+      if (layers.length > 0) return { kind: "template", layers };
     }
   }
   return { kind: "palette" };
