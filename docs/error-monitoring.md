@@ -102,9 +102,12 @@ Enabled by `EXPO_PUBLIC_SENTRY_DSN`.
   source-map/dSYM upload, reading `SENTRY_ORG` / `SENTRY_PROJECT` /
   `SENTRY_AUTH_TOKEN` from the build environment. Prebuild disables automatic
   uploads when `SENTRY_PROJECT` is absent. Set the org and project as plain
-  text in EAS and keep only the token secret. With `SENTRY_PROJECT` set, a
-  missing token fails the build. Regenerate local native projects after
-  changing whether `SENTRY_PROJECT` is set. Verify JS and native-crash
+  text in EAS. With `SENTRY_PROJECT` set, a missing token fails release
+  builds. Regenerate local native projects after changing whether
+  `SENTRY_PROJECT` is set. [EAS updates](testflight.md#update-an-installed-beta)
+  don't upload source maps. After publishing one, run
+  `pnpm exec sentry-expo-upload-sourcemaps dist` from `apps/native`.
+  Verify JS and native-crash
   capture in a development or EAS build. This app requires Clerk's native
   modules as well and cannot run in Expo Go; see the
   [native README](../apps/native/README.md).

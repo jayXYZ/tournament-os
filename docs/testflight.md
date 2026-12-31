@@ -106,28 +106,31 @@ without a new build. Build 0.1.0 (1) predates it and cannot receive updates.
 
 1. Check out the commit to release, with a clean tree. The update contains
    whatever is in the working directory. Run `pnpm install --frozen-lockfile`.
-2. Deploy any backend changes it needs to `dev/testflight`. Keep the
+2. In `apps/native`, run `pnpm run testflight:fingerprint`. Compare the
+   result with the **Runtime version** on the installed build's EAS page. If
+   they differ, that build cannot receive the update. Make a new one with
+   `pnpm run testflight` instead.
+3. Deploy any backend changes the update needs to `dev/testflight`. Keep the
    functions that installed builds still call.
-3. Publish from `apps/native`.
+4. Publish.
 
    ```sh
    pnpm run testflight:update --message "Fix the round timer"
    ```
 
-4. Compare the **Runtime version** it prints with the one on the installed
-   build's EAS page. If they differ, no installed app will receive the
-   update. Make a new build with `pnpm run testflight` instead.
 5. Open the app to download the update, then force close and reopen it.
 
 The runtime version is a fingerprint of the native code and settings. New
-native packages, Expo upgrades, icons, permissions and edits to
-`app.config.ts` change it. So do edits to the `scripts` in
-`apps/native/package.json`.
+native packages, Expo upgrades, icons, permissions, files in `plugins/` and
+the `scripts` in `apps/native/package.json` change it. Keep custom native
+changes in `plugins/`. The fingerprint does not see code written directly in
+`app.config.ts`, so an update could reach a build without that change.
 
-The script reads the **preview** environment and ignores local `.env` files.
-It sets `EXPO_PUBLIC_PUSH_ENVIRONMENT` itself because that value lives in
-`eas.json`, which updates don't read. If you add another variable to a build
-profile's `env`, add it to the script too.
+The TestFlight scripts use the **preview** environment and the profile's
+`env` in `eas.json`. They ignore local `.env` files and any app settings
+exported in your shell. Give `EXPO_PUBLIC_*` variables **Plain text** or
+**Sensitive** visibility in EAS, because updates cannot read secrets.
+An update with a missing Convex URL or Clerk key stops before publishing.
 
 To undo an update, run `pnpm run eas update:rollback`.
 
