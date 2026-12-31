@@ -10,7 +10,7 @@ import {
   tournamentRoundTimerValidator,
   matchOutcomeValidator,
   matchResultKindValidator,
-  releasedStanding,
+  standingValues,
 } from "../validators";
 
 // Only object tables expose the fields used here. The deliveries validator is a union.
@@ -81,7 +81,6 @@ export const managedTournament = storedDoc("tournaments").pick(
   "refundDeadline",
   "detailsMarkdown",
   "confirmedRegistrationCount",
-  "participationCounts",
   "seed",
   "roundTimer",
   "roundDurationMs",
@@ -239,9 +238,9 @@ export const publicHistoryRow = matchHistory.element.pick(
   "result",
 );
 
-export const displayedPlayoffStatus = releasedStanding.fields.playoffStatus;
+export const displayedPlayoffStatus = standingValues.fields.playoffStatus;
 
-export const publicStanding = releasedStanding.extend({
+export const publicStanding = standingValues.extend({
   name: v.union(v.string(), v.null()),
 });
 

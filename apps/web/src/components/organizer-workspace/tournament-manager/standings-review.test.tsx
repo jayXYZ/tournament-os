@@ -44,7 +44,6 @@ function render(token: string) {
         matchLosses: 0,
         matchDraws: 0,
         matchPoints: 6,
-        registrationStatus: 'active',
         playoffStatus: 'champion',
       },
     ],

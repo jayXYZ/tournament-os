@@ -2061,7 +2061,6 @@ export async function rewindLatestRound(
     await ctx.db.patch("tournamentRounds", previousRound._id, {
       roundStatus: "in_progress",
       standingsRelease: undefined,
-      cutEliminations: undefined,
       updatedAt: now,
     });
     await reopenPhaseAtRound(ctx, previousPhase._id, previousRound._id);

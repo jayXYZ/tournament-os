@@ -165,7 +165,7 @@ async function check(browser, size, playerView, dark) {
     node.properties.find((p) => p.name === name)?.value.value;
   expect(property(buttons[0], "expanded")).toBe(true);
   expect(property(buttons[1], "expanded")).toBe(false);
-  expect(buttons[1].name.value).toContain("Dropped");
+  expect(buttons[1].name.value).toContain("Still active");
   const last = buttons.at(-1);
   expect(property(last, "focused")).toBe(true);
   expect(property(last, "expanded")).toBe(true);
@@ -183,7 +183,7 @@ async function check(browser, size, playerView, dark) {
     "OGW, opponents’ game-win percentage 50.0%",
   );
 
-  // Releasing a cut adds labels above the focused rank, changing row heights.
+  // Playoff results add labels above the focused rank, changing row heights.
   await page.evaluate(() => window.renderField(window.size, 2));
   await expect(rows.last()).toContainText("· GW 62.5% ·");
   await expect(rows.last()).toBeFocused();

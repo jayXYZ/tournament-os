@@ -1278,8 +1278,8 @@ Keep event discovery separate from what visitors can see on the event page.
   - [x] Enforce the same audience rules on event pages, profiles and player
         queries. Preserve staff access in management views.
   - [x] Publish released matches and the latest completed standings on the
-        event page (#52). Public and registered standings reveal the cut
-        together on release. Entrants retain their own eligibility and
+        event page (#52). Public and registered standings are a snapshot of
+        the round and show only playoff results after a cut. Entrants retain their own eligibility and
         concession information. Organizers can see held pairings (#59, M1).
   - [x] Project schedule, detail, child-event and personal reads explicitly.
         Keep private ranking inputs out of public results (#59, #61).

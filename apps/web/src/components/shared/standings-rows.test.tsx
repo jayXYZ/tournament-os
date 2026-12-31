@@ -17,7 +17,6 @@ function row(rank: number): StandingsRowData {
     gameWinPct: 0.5,
     opponentGameWinPct: 0.5,
     playoffStatus: 'not_started',
-    registrationStatus: 'active',
     eliminatedInRoundNumber: null,
   }
 }

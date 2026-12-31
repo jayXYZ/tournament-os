@@ -340,6 +340,14 @@ export async function deleteTournamentOperationalDataBatch(
     return false;
   }
 
+  const counts = await ctx.db
+    .query("participationCounts")
+    .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+    .take(2);
+  if (!(await drainPage(ctx, pass, "participationCounts", counts, 2))) {
+    return false;
+  }
+
   const testPlayers = await ctx.db
     .query("testTournamentPlayers")
     .withIndex("by_tournamentId_and_playerNumber", (q) =>

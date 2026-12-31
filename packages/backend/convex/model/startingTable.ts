@@ -1,7 +1,7 @@
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { LAST_TABLE } from "./fixedTables";
-import { ZERO_PARTICIPATION_COUNTS } from "./participation";
+import { participationCounts } from "./participation";
 import { phasesInOrder, selectCurrentPhase } from "./phases";
 import { MAX_TOURNAMENT_PLAYERS } from "./registrations";
 
@@ -15,9 +15,11 @@ export const NO_AUTOMATIC_TABLE =
 
 // Tables one round of the event needs at most, with the bye's table to spare
 // so that one late entry never spills into the next event.
-function tablesNeeded(tournament: Doc<"tournaments">) {
-  const { dropped, eliminated, disqualified } =
-    tournament.participationCounts ?? ZERO_PARTICIPATION_COUNTS;
+async function tablesNeeded(ctx: QueryCtx, tournament: Doc<"tournaments">) {
+  const { dropped, eliminated, disqualified } = await participationCounts(
+    ctx,
+    tournament._id,
+  );
   return Math.ceil(
     (tournament.confirmedRegistrationCount -
       (dropped + eliminated + disqualified)) /
@@ -59,7 +61,7 @@ export async function nextStartingTable(
 
   const taken = await tablesInUseByOthers(ctx, tournament);
   if (!taken) return null;
-  const needed = Math.max(1, tablesNeeded(tournament));
+  const needed = Math.max(1, await tablesNeeded(ctx, tournament));
   // Round one stays where the player meeting sat, unless the field has since
   // grown into another event's tables.
   const met = tournament.meetingTable;
@@ -151,7 +153,7 @@ async function eventTables(
   if (!round && !seats) return [];
 
   const from = laterStartingTable(event, round);
-  const end = from + tablesNeeded(event);
+  const end = from + (await tablesNeeded(ctx, event));
   const inUse = seats ? [seats] : [];
   // An open meeting on automatic numbers holds only its seats. If its field
   // outgrows them, round one moves and its neighbors stay put.

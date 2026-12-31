@@ -298,7 +298,7 @@ await local(async (env) => {
     await published(region, swiss);
     const approved = await publicTable();
     assert.equal(approved.roundNumber, 1);
-    assert(approved.rows.every((r) => r.registrationStatus === "active"));
+    assert(approved.rows.every((r) => !("registrationStatus" in r)));
     const request = { ...event, roundId: first, requestKey: "desk" };
     for (const [query, args] of [
       [rounds.previewStandings, { roundId: first }],

@@ -768,9 +768,8 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
       for (const key of [
         "seed",
         "tiebreakRandom",
-        "participationCounts",
         "eliminatedByRoundId",
-        "eliminatedBeforeRound",
+        "registrationStatus",
         "opponentIds",
       ]) {
         expect(keys).not.toContain(key);
@@ -783,12 +782,7 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
   await start(t, tournamentId);
   const { round: swiss } = await playOutCurrentRound(t, tournamentId);
   const before = await snapshot("in_progress");
-  expect(before.standings?.rows.map((row) => row.registrationStatus)).toEqual([
-    "active",
-    "active",
-    "active",
-    "active",
-  ]);
+  expect(before.standings?.rows).toHaveLength(4);
 
   await organizer.mutation(api.tournaments.rounds.generateNextRound, {
     tournamentId,
@@ -861,9 +855,8 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
   });
   const published = await snapshot("in_progress");
   expect(published.matches?.round?.roundId).toBe(playoff._id);
-  expect(
-    published.standings?.rows.map((row) => row.registrationStatus),
-  ).toEqual(cut.map((row) => row.registrationStatus));
+  // The released cut shows in the pairings. The Swiss table stays as it was.
+  expect(published.standings).toEqual(before.standings);
 
   await organizer.mutation(api.tournaments.rounds.rewindLatestRound, {
     tournamentId,
@@ -878,7 +871,7 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
   expect((await board()).field).toMatchObject({ active: 4, eliminated: 0 });
 });
 
-test("holding a second cut keeps the first cut visible in both standings", async () => {
+test("cuts, a rewind and a drop leave both standings as the round ended", async () => {
   const t = createConvexTest();
   const { tournamentId } = await seedTournamentWithPlayers(t, {
     name: "Two cuts",
@@ -917,16 +910,14 @@ test("holding a second cut keeps the first cut visible in both standings", async
   });
   await start(t, tournamentId);
   await playOutCurrentRound(t, tournamentId);
+  const opening = await read();
   await organizer.mutation(api.tournaments.rounds.generateNextRound, {
     tournamentId,
   });
+  expect(await read()).toEqual(opening);
   await playOutCurrentRound(t, tournamentId);
   const before = await read();
-  for (const standings of [before.public?.standings, before.registered]) {
-    expect(
-      standings?.rows.filter((row) => row.registrationStatus === "eliminated"),
-    ).toHaveLength(4);
-  }
+  expect(before.registered?.rows).toHaveLength(8);
 
   await organizer.mutation(api.tournaments.rounds.generateNextRound, {
     tournamentId,
@@ -938,17 +929,11 @@ test("holding a second cut keeps the first cut visible in both standings", async
   expect(await read()).toEqual(before);
 
   // Rewind before publishing. Round two reopens, so round one's standings
-  // again show the first (published) cut and no trace of the second.
+  // are current again and read as they did when it ended.
   await organizer.mutation(api.tournaments.rounds.rewindLatestRound, {
     tournamentId,
   });
-  const rewound = await read();
-  for (const standings of [rewound.public?.standings, rewound.registered]) {
-    expect(standings?.roundNumber).toBe(1);
-    expect(
-      standings?.rows.filter((row) => row.registrationStatus === "eliminated"),
-    ).toHaveLength(4);
-  }
+  expect(await read()).toEqual(opening);
   await playOutCurrentRound(t, tournamentId);
   const restored = await read();
   const finalId = await organizer.mutation(
@@ -957,28 +942,19 @@ test("holding a second cut keeps the first cut visible in both standings", async
   );
   expect(await read()).toEqual(restored);
 
-  // A finalist drops. That change is public immediately, even though the
-  // new cut and the concession in the held final are still private.
+  // A finalist drops. The final and its concession are still private, and
+  // the last round's standings don't record who left later.
   const [final] = await organizer.query(
     api.tournaments.rounds.listRoundPairings,
     { roundId: finalId },
   );
   const finalist = final.players[0];
   await organizerDrop(organizer, finalist.playerId);
-  const dropped = await read();
-  for (const standings of [dropped.public?.standings, dropped.registered]) {
-    expect(
-      standings?.rows.find((row) => row.name === finalist.playerName)
-        ?.registrationStatus,
-    ).toBe("dropped");
-    expect(
-      standings?.rows.filter((row) => row.registrationStatus === "eliminated"),
-    ).toHaveLength(4);
-  }
+  expect(await read()).toEqual(restored);
   await organizer.mutation(api.tournaments.lifecycle.cancelTournament, {
     tournamentId,
   });
-  expect(await read()).toEqual(dropped);
+  expect(await read()).toEqual(restored);
   expect(
     (
       await t.query(api.tournaments.publicResults.getPublicMatches, {

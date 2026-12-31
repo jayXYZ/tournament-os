@@ -207,9 +207,9 @@ test("a disqualified player takes no place in the standings and everyone below m
   ]);
   expect(after.map((row) => row.rank)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   expect(after.map((row) => row.sortKey)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-  expect(after.map((row) => row.participationStatus ?? "active")).toEqual([
-    ...Array.from({ length: 7 }, () => "active"),
-    "disqualified",
+  expect(after.map((row) => row.disqualified)).toEqual([
+    ...Array.from({ length: 7 }, () => undefined),
+    true,
   ]);
   expect(after[7]).toMatchObject({
     matchPoints: before[1].matchPoints,
@@ -246,7 +246,7 @@ test("a disqualified player takes no place in the standings and everyone below m
   const roundTwoRows = await storedStandings(t, roundTwo._id);
   expect(roundTwoRows.at(-1)).toMatchObject({
     playerId: disqualifiedId,
-    participationStatus: "disqualified",
+    disqualified: true,
     rank: 8,
   });
   expect(await rankedPlayerIds(t, roundTwo._id)).toHaveLength(7);
@@ -361,9 +361,10 @@ test("earlier rounds and a rewind leave a disqualified player out too", async ()
       .map((row) => row.playerId)
       .filter((id) => disqualifiedIds.includes(id)),
   ]);
-  expect(promoted.slice(6).map((row) => row.participationStatus)).toEqual([
-    "disqualified",
-    "disqualified",
+  expect(promoted.map((row) => row.disqualified)).toEqual([
+    ...Array.from({ length: 6 }, () => undefined),
+    true,
+    true,
   ]);
   for (const registrationId of disqualifiedIds) {
     expect(await participationOf(t, registrationId)).toBe("disqualified");
@@ -635,7 +636,7 @@ async function rankedPlayerIds(
   roundId: Id<"tournamentRounds">,
 ) {
   return (await storedStandings(t, roundId))
-    .filter((row) => row.participationStatus !== "disqualified")
+    .filter((row) => !row.disqualified)
     .map((row) => row.playerId);
 }
 

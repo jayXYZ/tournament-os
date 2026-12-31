@@ -2,34 +2,27 @@ import { eraseAnswers } from "./registrationFields";
 import { latestStandingsRowFor } from "./latestStanding";
 import { recordFact, recordParticipationChange } from "./outbox";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
 import type { CutoffPartition } from "./cutoffs";
 import { syncRegistrationPaymentStatusFor } from "./payments";
-import { MAX_TOURNAMENT_PLAYERS, activeRegistrations } from "./registrations";
+import { activeRegistrations } from "./registrations";
 import {
   invalidateReopenedStandings,
   moveDisqualifiedToStandingsTail,
-  standingsInRankOrder,
-  type StandingStamps,
 } from "./standings";
 
-// The player-participation module: the one place that knows how a change to a
-// player's participation reaches EVERY copy of that fact — the registration
-// row (the source of truth), the participationStatus denormalized onto the
-// player's standings row (or the round's cut snapshot for large cuts), which
-// is what every standings table reads (see publicStandings in
-// model/publicResults.ts), and the per-status tally on the tournament row that
-// the organizer board reads (participationCounts in schema.ts). One status
-// changes more than the copy: a disqualified player takes no place in the
-// standings, so that transition also moves their row to the tail and
-// everyone below up a place. Callers name
-// the participation change they want: a
+// The player-participation module: the one place that changes a player's
+// participation. The registration row is the source of truth. The event's
+// per-status tally (participationCounts in schema.ts) is the only copy, and
+// changes in the same transaction. A round's standings are a snapshot from
+// the end of that round, so a drop, reinstatement or cut never touches them.
+// A disqualified player takes no place, so that one transition also moves
+// their row to the tail of the current standings and everyone below up one.
+// Callers name the participation change they want: a
 // single transition through setRegistrationState, a round's eliminations
 // through eliminatePlayers, a cut through eliminateNonQualifiers, or a
-// rewind's unwind through restoreEliminationsForRewind. How the standings
-// copy is repaired — which rows, at what read cost, in what order relative to
-// deletions — is decided here and nowhere else.
+// rewind's unwind through restoreEliminationsForRewind.
 
 type RegistrationStateUpdate =
   | {
@@ -96,27 +89,38 @@ type RegistrationStateArgs = RegistrationStateUpdate & {
   updatedAt?: number;
 };
 
-// The two fields a status repair touches on a standings row. Kept this narrow
-// so already-held rows can feed a batch without a full Doc<"roundStandings">
-// (which a fresh insert cannot supply — it lacks _creationTime). A full Doc
-// satisfies it.
-type StandingsRowRef = Pick<
-  Doc<"roundStandings">,
-  "_id" | "participationStatus"
->;
-
 type NonActiveStatus = "dropped" | "eliminated" | "disqualified";
 
-// The third copy of a participation fact: the tournament's tally of confirmed
-// entrants per non-active status (tournaments.participationCounts), which the
-// organizer board reads in place of scanning the non-active roster.
+// The event's tally of confirmed entrants per non-active status, which the
+// organizer board and automatic table numbers read in place of scanning the
+// non-active roster.
 export type ParticipationCounts = Record<NonActiveStatus, number>;
 
-export const ZERO_PARTICIPATION_COUNTS: ParticipationCounts = {
+const ZERO_PARTICIPATION_COUNTS: ParticipationCounts = {
   dropped: 0,
   eliminated: 0,
   disqualified: 0,
 };
+
+async function participationCountsRow(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  return await ctx.db
+    .query("participationCounts")
+    .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+    .unique();
+}
+
+export async function participationCounts(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+): Promise<ParticipationCounts> {
+  const row = await participationCountsRow(ctx, tournamentId);
+  if (!row) return ZERO_PARTICIPATION_COUNTS;
+  const { dropped, eliminated, disqualified } = row;
+  return { dropped, eliminated, disqualified };
+}
 
 // The tally a registration row contributes to, or undefined for none: an
 // active player, or an entry that is not confirmed (whose participationStatus
@@ -138,8 +142,8 @@ function countedStatus(
 }
 
 // Accumulates the tally changes of one operation's transitions so the
-// tournament row is patched once at the end. Batches patch registrations
-// concurrently (mapAsyncInBatches), and a get-then-patch of the tournament
+// tally row is patched once at the end. Batches patch registrations
+// concurrently (mapAsyncInBatches), and a get-then-patch of the tally
 // inside each would interleave across awaits and lose increments; the
 // synchronous += here cannot.
 class ParticipationCountDelta {
@@ -157,11 +161,10 @@ class ParticipationCountDelta {
     }
   }
 
-  // Applies the accumulated change to the tournament. Read fresh rather than
-  // from a caller's held Doc: the same transaction may already have patched
-  // the tournament (a lifecycle change, the seat counter), and a stale base
-  // would write the tally back wrong. Clamped like the seat counter so a
-  // tally can never go negative.
+  // Applies the accumulated change. The first departure creates the row, so
+  // a new, copied or reset event starts at zero without one. Two first
+  // departures at once conflict on the empty index range, and one retries.
+  // Clamped like the seat counter so a tally can never go negative.
   async apply(ctx: MutationCtx, tournamentId: Id<"tournaments">) {
     const delta = this.counts;
     if (
@@ -171,26 +174,22 @@ class ParticipationCountDelta {
     ) {
       return;
     }
-    const tournament = await ctx.db.get("tournaments", tournamentId);
-    if (!tournament) {
-      throw new Error("Tournament not found");
-    }
-    const current = tournament.participationCounts ?? ZERO_PARTICIPATION_COUNTS;
-    await ctx.db.patch("tournaments", tournamentId, {
-      participationCounts: {
-        dropped: Math.max(0, current.dropped + delta.dropped),
-        eliminated: Math.max(0, current.eliminated + delta.eliminated),
-        disqualified: Math.max(0, current.disqualified + delta.disqualified),
-      },
-      updatedAt: Date.now(),
-    });
+    const row = await participationCountsRow(ctx, tournamentId);
+    const current = row ?? ZERO_PARTICIPATION_COUNTS;
+    const counts = {
+      dropped: Math.max(0, current.dropped + delta.dropped),
+      eliminated: Math.max(0, current.eliminated + delta.eliminated),
+      disqualified: Math.max(0, current.disqualified + delta.disqualified),
+    };
+    if (row) await ctx.db.patch("participationCounts", row._id, counts);
+    else
+      await ctx.db.insert("participationCounts", { tournamentId, ...counts });
   }
 }
 
-// Writes the registration-row half of a transition. Every operation in this
+// Writes the registration row of a transition. Every operation in this
 // module funnels through here, so the transition contract (the union typing
-// above) is enforced in exactly one place; what varies per operation is only
-// how the standings copy is repaired afterwards. Single transitions reload
+// above) is enforced in exactly one place. Single transitions reload
 // the row. Cut and rewind batches already hold distinct fresh rows from a
 // single range read, including each stream's most recent version.
 async function patchRegistrationRow(
@@ -198,14 +197,7 @@ async function patchRegistrationRow(
   existing: Doc<"tournamentRegistrations">,
   update: RegistrationStateArgs,
   delta: ParticipationCountDelta,
-): Promise<{
-  participationStatus: Doc<"tournamentRegistrations">["participationStatus"];
-  updatedAt: number;
-  tournamentId: Id<"tournaments">;
-  // Whether the row entered or left the confirmed state, which is what the
-  // payment-status mirror reads (setRegistrationState resyncs it then).
-  crossedConfirmed: boolean;
-}> {
+) {
   const registrationId = existing._id;
   const endFiling =
     existing.intakeChecked &&
@@ -228,8 +220,7 @@ async function patchRegistrationRow(
       update.participationStatus === "disqualified") &&
     eliminatedByRoundId === undefined;
   // A non-confirmed entry carries no competitive state, so the registration
-  // document legitimately clears its participationStatus. The standings copy
-  // is another matter — see the guard in syncStatusOntoStandingsRow.
+  // document legitimately clears its participationStatus.
   const participationStatus =
     update.entryStatus === "confirmed" ? update.participationStatus : undefined;
   const factVersion =
@@ -303,64 +294,10 @@ async function patchRegistrationRow(
     countedStatus(existing),
     countedStatus({ entryStatus: update.entryStatus, participationStatus }),
   );
-  return {
-    participationStatus,
-    updatedAt,
-    tournamentId: existing.tournamentId,
-    crossedConfirmed:
-      (existing.entryStatus === "confirmed") !==
-      (update.entryStatus === "confirmed"),
-  };
 }
 
-// Writes a new participation status through to a standings row, or returns
-// undefined when the player has none to repair. Returns the row's resulting
-// state so a batch can keep its held copy in step with disk.
-async function syncStatusOntoStandingsRow(
-  ctx: MutationCtx,
-  participationStatus: Doc<"tournamentRegistrations">["participationStatus"],
-  updatedAt: number,
-  row: StandingsRowRef | undefined,
-): Promise<StandingsRowRef | undefined> {
-  if (!row) {
-    return undefined;
-  }
-  // A registration leaving the confirmed state clears its participation
-  // status (see patchRegistrationRow), but a standings row has no way to say
-  // "no longer entered": every reader renders an absent status as "Active" —
-  // the one thing a cancelled or rejected player is not. Rewind also
-  // rejects a standing without a confirmed registration. Every non-confirmed
-  // transition today runs in lifecycle "registration", where no standings
-  // rows exist and the row lookup already came back empty; a caller adding
-  // one that can reach a row (approval/rejection of a mid-play entry, a
-  // mid-play cancel) trips this and must decide the row's fate explicitly —
-  // keep the entry confirmed (e.g. "dropped"), or add a participation
-  // operation that deletes or rewrites the player's standings in the same
-  // transaction and skips this sync, the way restoreEliminationsForRewind
-  // does. Checked before the unchanged-status short-circuit below: a row
-  // whose stored status is absent (reads as active) would compare equal to
-  // the cleared status and slip through exactly this case.
-  if (participationStatus === undefined) {
-    throw new Error(
-      "Registration cannot leave the confirmed state while it holds a standings row: " +
-        "standings render a missing participation status as active. Route the change " +
-        "through a participation operation that deletes or rewrites the player's " +
-        "standings in the same transaction, or keep the entry confirmed.",
-    );
-  }
-  if (row.participationStatus === participationStatus) {
-    return row;
-  }
-  await ctx.db.patch("roundStandings", row._id, {
-    participationStatus,
-    updatedAt,
-  });
-  return { _id: row._id, participationStatus };
-}
-
-// A single player's transition: one registration patch, one standings-row
-// lookup, one repair patch. The union typing makes illegal registration
-// transitions unrepresentable; the standings copy follows automatically.
+// A single player's transition. The union typing makes illegal registration
+// transitions unrepresentable.
 export async function setRegistrationState(
   ctx: MutationCtx,
   registrationId: Id<"tournamentRegistrations">,
@@ -372,52 +309,45 @@ export async function setRegistrationState(
     registrationId,
   );
   if (!registration) throw new Error("Registration not found");
-  const { participationStatus, updatedAt, tournamentId, crossedConfirmed } =
-    await patchRegistrationRow(ctx, registration, update, delta);
-  if (participationStatus === "disqualified") {
-    // More than a status stamp: the player gives up their place and
-    // everyone below moves up one (CONTEXT.md "Disqualification (DQ)").
-    await moveDisqualifiedToStandingsTail(ctx, tournamentId, registrationId);
-  } else {
-    await syncStatusOntoStandingsRow(
-      ctx,
-      participationStatus,
-      updatedAt,
-      await latestStandingsRowFor(ctx, registrationId),
+  const { tournamentId } = registration;
+  const leavesConfirmed =
+    registration.entryStatus === "confirmed" &&
+    update.entryStatus !== "confirmed";
+  // A standings row must keep its confirmed entry: ranking, pairing and
+  // rewind all read the player through it. Every transition out of the
+  // confirmed state today runs before play, where no rows exist. A caller
+  // that can reach one must delete or rewrite the player's standings first.
+  if (leavesConfirmed && (await latestStandingsRowFor(ctx, registrationId))) {
+    throw new Error(
+      "Registration cannot leave the confirmed state while it holds a standings row",
     );
+  }
+  await patchRegistrationRow(ctx, registration, update, delta);
+  if (update.participationStatus === "disqualified") {
+    // More than a status: the player gives up their place and everyone
+    // below moves up one (CONTEXT.md "Disqualification (DQ)").
+    await moveDisqualifiedToStandingsTail(ctx, tournamentId, registrationId);
   }
   await delta.apply(ctx, tournamentId);
   // The payment-status mirror reads differently on a confirmed seat (a
   // closed unpaid order owes nothing there), so a row entering or leaving
   // the confirmed state re-derives it — an enrollment or free restore of a
   // cancelled entry whose checkout lapsed writes no order of its own.
-  if (crossedConfirmed) {
+  if (
+    leavesConfirmed ||
+    (registration.entryStatus !== "confirmed" &&
+      update.entryStatus === "confirmed")
+  ) {
     await syncRegistrationPaymentStatusFor(ctx, registrationId);
   }
 }
 
-function standingsRowsByPlayer(
-  rows: ReadonlyArray<
-    StandingsRowRef & { playerId: Id<"tournamentRegistrations"> }
-  >,
-): Map<Id<"tournamentRegistrations">, StandingsRowRef> {
-  return new Map(
-    rows.map((row) => [
-      row.playerId,
-      { _id: row._id, participationStatus: row.participationStatus },
-    ]),
-  );
-}
-
-// Applies one transition to a batch of registrations, repairing each player's
-// standings copy from the held rows. An absent row needs no repair (the
-// bracket insert or the cut snapshot has handled it). The tally lands on the
-// tournament once, after the batch.
+// Applies one transition to a batch of registrations. The tally changes once,
+// after the batch.
 async function applyStateBatch(
   ctx: MutationCtx,
   registrations: Doc<"tournamentRegistrations">[],
   update: RegistrationStateArgs,
-  rows: Map<Id<"tournamentRegistrations">, StandingsRowRef>,
 ) {
   if (registrations.length === 0) {
     return;
@@ -426,26 +356,7 @@ async function applyStateBatch(
   await mapAsyncInBatches(
     registrations,
     DATABASE_IO_BATCH_SIZE,
-    async (registration) => {
-      const { participationStatus, updatedAt } = await patchRegistrationRow(
-        ctx,
-        registration,
-        update,
-        delta,
-      );
-      const synced = await syncStatusOntoStandingsRow(
-        ctx,
-        participationStatus,
-        updatedAt,
-        rows.get(registration._id),
-      );
-      // Keep the held copy in step with disk so a second change to the same
-      // player inside one transaction still short-circuits on an unchanged
-      // status.
-      if (synced) {
-        rows.set(registration._id, synced);
-      }
-    },
+    (registration) => patchRegistrationRow(ctx, registration, update, delta),
   );
   await delta.apply(ctx, registrations[0].tournamentId);
 }
@@ -462,45 +373,33 @@ function unstampedDrops(registrations: Doc<"tournamentRegistrations">[]) {
 
 // The two halves of any elimination batch: active players leave play stamped
 // "eliminated"; already-dropped players keep their drop but gain the
-// stamp (unless one exists), so a later in-play reinstate restores them to
-// eliminated instead of reviving them past the round that cut them.
+// stamp, so a later in-play reinstate restores them to eliminated instead of
+// reviving them past the round that cut them.
 async function applyEliminations(
   ctx: MutationCtx,
   args: {
     active: Doc<"tournamentRegistrations">[];
-    droppedToStamp: Doc<"tournamentRegistrations">[];
+    dropped: Doc<"tournamentRegistrations">[];
     byRoundId: Id<"tournamentRounds">;
-    rows: Map<Id<"tournamentRegistrations">, StandingsRowRef>;
   },
 ) {
   const now = Date.now();
-  await applyStateBatch(
-    ctx,
-    args.active,
-    {
-      entryStatus: "confirmed",
-      participationStatus: "eliminated",
-      eliminatedByRoundId: args.byRoundId,
-      updatedAt: now,
-    },
-    args.rows,
-  );
-  await applyStateBatch(
-    ctx,
-    args.droppedToStamp,
-    {
-      entryStatus: "confirmed",
-      participationStatus: "dropped",
-      eliminatedByRoundId: args.byRoundId,
-      updatedAt: now,
-    },
-    args.rows,
-  );
+  await applyStateBatch(ctx, args.active, {
+    entryStatus: "confirmed",
+    participationStatus: "eliminated",
+    eliminatedByRoundId: args.byRoundId,
+    updatedAt: now,
+  });
+  await applyStateBatch(ctx, unstampedDrops(args.dropped), {
+    entryStatus: "confirmed",
+    participationStatus: "dropped",
+    eliminatedByRoundId: args.byRoundId,
+    updatedAt: now,
+  });
 }
 
-// The bracket standings insertion already stamped these departures. Reuse
-// its partition and skip per-loser row lookups and repair patches, leaving
-// room to replace an invalidated snapshot on recompletion.
+// The players a completed bracket round put out, as its standings insertion
+// partitioned them.
 export async function eliminatePlayers(
   ctx: MutationCtx,
   args: {
@@ -509,87 +408,42 @@ export async function eliminatePlayers(
     byRoundId: Id<"tournamentRounds">;
   },
 ) {
-  await applyEliminations(ctx, {
-    active: args.active,
-    droppedToStamp: args.dropped,
-    byRoundId: args.byRoundId,
-    rows: new Map(),
-  });
+  await applyEliminations(ctx, args);
 }
 
 // Applies the elimination side of a cut (see the stamping invariant in
 // model/cutoffs.ts): every active player outside the qualifiers is
 // eliminated, and every dropped non-qualifier gets an elimination record, so
-// no reinstate can grow the field past the cut it was drawn to.
+// no reinstate can grow the field past the cut it was drawn to. The round
+// whose standings drew the cut keeps them as they were.
 //
-// The cut is drawn from the round it stamps, and generateNextRound only
-// reaches here with that round completed and the next one not yet played, so
-// it is the tournament's latest completed round — the one whose standings
-// carry the denormalized status. A partition that walked those standings
-// hands back the active players outside the cut and the rows it walked, so
-// nothing is re-read here; a seat-decided cut read neither, so both are
-// fetched now — one roster range and one standings range for the whole batch
-// either way.
+// A partition that walked those standings hands back the active players
+// outside the cut. A seat-decided cut never read the active roster, so it is
+// fetched now.
 export async function eliminateNonQualifiers(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,
   cut: CutoffPartition,
   eliminatedByRoundId: Id<"tournamentRounds">,
 ) {
-  const { activeNonQualifiers, rows } = cut.elimination
-    ? {
-        activeNonQualifiers: cut.elimination.activeNonQualifiers,
-        rows: standingsRowsByPlayer(cut.elimination.standings),
-      }
-    : await seatDecidedElimination(ctx, tournament, cut, eliminatedByRoundId);
-  // A patch also consumes a database query. Above half capacity, keep
-  // the cut's status changes in one bounded snapshot on the source round.
-  if (activeNonQualifiers.length > MAX_TOURNAMENT_PLAYERS / 2) {
-    await ctx.db.patch("tournamentRounds", eliminatedByRoundId, {
-      cutEliminations: activeNonQualifiers.map((r) => r._id),
-    });
-    for (const player of activeNonQualifiers) rows.delete(player._id);
+  let active = cut.activeNonQualifiers;
+  if (active === null) {
+    const qualifierIds = new Set(cut.qualifiers.map(({ _id }) => _id));
+    active = (await activeRegistrations(ctx, tournament._id)).filter(
+      ({ _id }) => !qualifierIds.has(_id),
+    );
   }
   await applyEliminations(ctx, {
-    active: activeNonQualifiers,
-    droppedToStamp: unstampedDrops(cut.droppedNonQualifiers),
+    active,
+    dropped: cut.droppedNonQualifiers,
     byRoundId: eliminatedByRoundId,
-    rows,
   });
 }
 
-// The elimination side of a cut whose partition never read the standings or
-// the active roster (a live player meeting's seats decided it): everyone
-// active outside the qualifying seats, plus the cut round's standings rows
-// for the status repair.
-async function seatDecidedElimination(
-  ctx: MutationCtx,
-  tournament: Doc<"tournaments">,
-  cut: CutoffPartition,
-  eliminatedByRoundId: Id<"tournamentRounds">,
-) {
-  const qualifierIds = new Set(
-    cut.qualifiers.map((registration) => registration._id),
-  );
-  const [active, standings] = await Promise.all([
-    activeRegistrations(ctx, tournament._id),
-    standingsInRankOrder(ctx, eliminatedByRoundId),
-  ]);
-  return {
-    activeNonQualifiers: active.filter(
-      (registration) => !qualifierIds.has(registration._id),
-    ),
-    rows: standingsRowsByPlayer(standings),
-  };
-}
-
 // Undoes the participation consequences of the rounds a rewind removes or
-// reopens, and repairs the standings the rewind promotes back to "latest
-// completed" — one operation, because only one internal ordering makes it
-// correct.
-//
-// Restore registrations before repairing the promoted snapshot. The
-// reopened round's own rows are invalidated, so skip syncing those.
+// reopens. The reopened round's standings are invalidated. The round before
+// it becomes current again as it stood when it ended, with only current names
+// and disqualifications applied.
 export async function restoreEliminationsForRewind(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,
@@ -661,21 +515,13 @@ export async function restoreEliminationsForRewind(
   );
   await delta.apply(ctx, tournament._id);
   if (rounds.reopenedRound) {
-    // The names still match the field we loaded. Only restored players
-    // changed status, so carry those edits into the promoted snapshot.
-    const stamps = new Map<Id<"tournamentRegistrations">, StandingStamps>(
-      field.map((registration) => [registration._id, registration]),
-    );
-    for (const r of restored)
-      stamps.set(r._id, {
-        playerName: r.playerName,
-        participationStatus: "active",
-      });
+    // A rewind changes neither names nor disqualifications, so the field the
+    // caller loaded still has the right ones.
     await invalidateReopenedStandings(
       ctx,
       tournament,
       rounds.reopenedRound,
-      stamps,
+      new Map(field.map((registration) => [registration._id, registration])),
     );
   }
 }

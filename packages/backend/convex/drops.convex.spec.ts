@@ -11,7 +11,10 @@ import { expect, test, vi } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { setRegistrationState } from "./model/participation";
+import {
+  participationCounts,
+  setRegistrationState,
+} from "./model/participation";
 import schema from "./schema";
 import {
   organizerReinstate,
@@ -786,10 +789,12 @@ test.each([false, true])(
       ).toEqual(before);
       expect(
         await t.run((ctx) => ctx.db.get("tournaments", tournamentId)),
-      ).toMatchObject({
-        confirmedRegistrationCount: 4,
-        participationCounts: { dropped: 1 },
-      });
+      ).toMatchObject({ confirmedRegistrationCount: 4 });
+      const dropped = () =>
+        t.run(
+          async (ctx) => (await participationCounts(ctx, tournamentId)).dropped,
+        );
+      expect(await dropped()).toBe(1);
       expect(
         await auditEventsOfType(t, tournamentId, "player_reinstated"),
       ).toHaveLength(1);
@@ -826,10 +831,8 @@ test.each([false, true])(
       });
       expect(
         await t.run((ctx) => ctx.db.get("tournaments", tournamentId)),
-      ).toMatchObject({
-        confirmedRegistrationCount: 4,
-        participationCounts: { dropped: 0 },
-      });
+      ).toMatchObject({ confirmedRegistrationCount: 4 });
+      expect(await dropped()).toBe(0);
       expect(
         await auditEventsOfType(t, tournamentId, "player_reinstated"),
       ).toHaveLength(2);

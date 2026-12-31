@@ -128,7 +128,6 @@ const standings = {
         opponentGameWinPct: 0.4,
         playoffStatus: 'not_started',
         eliminatedInRoundNumber: null,
-        registrationStatus: 'active',
       },
       {
         rank: 2,
@@ -142,7 +141,6 @@ const standings = {
         opponentGameWinPct: 0.6,
         playoffStatus: 'not_started',
         eliminatedInRoundNumber: null,
-        registrationStatus: 'dropped',
       },
     ],
   },
@@ -319,10 +317,7 @@ describe('standings', () => {
     const standingRows = Array.from(
       container.querySelectorAll('button[aria-expanded]'),
     ).map((row) => clean(row.textContent))
-    expect(standingRows).toEqual([
-      'Rank 1Ada1–0–03',
-      'Rank 2BrookDropped0–1–00',
-    ])
+    expect(standingRows).toEqual(['Rank 1Ada1–0–03', 'Rank 2Brook0–1–00'])
   })
 
   test('a completed event does not call an earlier release final', () => {

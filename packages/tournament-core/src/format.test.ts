@@ -40,6 +40,18 @@ test("playoff states label active players", () => {
   ).toBe("Missed cut");
 });
 
+test("a row without a registration status shows playoff results alone", () => {
+  expect(standingStatusLabel({ playoffStatus: "champion" })).toBe("Champion");
+  expect(standingStatusLabel({ playoffStatus: "cut" })).toBe("Missed cut");
+  expect(
+    standingStatusLabel({
+      playoffStatus: "eliminated",
+      eliminatedInRoundNumber: 17,
+    }),
+  ).toBe("Eliminated R17");
+  expect(standingStatusLabel({ playoffStatus: "not_started" })).toBeNull();
+});
+
 test("a playoff elimination includes the round when known", () => {
   expect(
     standingStatusLabel({

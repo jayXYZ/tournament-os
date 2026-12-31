@@ -116,8 +116,7 @@ import { normalizeEmail, presentText } from "../validators";
 // in model/adjudication.ts alongside its match consequence.
 //
 // Each verb owns its eligibility per actor, the registration write (through
-// setRegistrationState, which keeps the standings copy in step — see
-// model/participation.ts), the audit event, and — for a drop — the
+// setRegistrationState in model/participation.ts), the audit event, and — for a drop — the
 // Concession, in one enforced order. Endpoints stay thin adapters: they
 // resolve auth, rate limits, and endpoint-specific error messages, then pass
 // the actor. The organizer roster actions route here on the same effect
