@@ -7,7 +7,10 @@ import { type Infer, v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { tournamentPhaseBestOfValidator } from "../validators";
+import {
+  tablePlayerIdValidator,
+  tournamentPhaseBestOfValidator,
+} from "../validators";
 import { currentUserOrNull, requireCurrentUser } from "./access";
 import {
   broadcastTables,
@@ -17,8 +20,8 @@ import {
   trackerFor,
 } from "./broadcasts";
 import { userError } from "./errors";
-import { assignedMatch } from "./featureTables";
-import { publicPlayerName } from "./publicResults";
+import { countedMatch } from "./featureTables";
+import { shownEventName } from "./manualEvent";
 
 // The life tracker on the device at a feature table. It keeps counting without
 // a connection, so its changes can arrive late, twice or after the match has
@@ -77,7 +80,7 @@ export async function connectableTables(
         broadcastId: broadcast._id,
         name: broadcast.name,
         organization: organization.name,
-        event: tournament?.name ?? null,
+        event: shownEventName(broadcast, tournament),
         tables,
       });
     }
@@ -132,7 +135,7 @@ export const trackerStateValidator = v.union(
         // Left, then right on camera.
         players: v.array(
           v.object({
-            registrationId: v.id("tournamentRegistrations"),
+            registrationId: tablePlayerIdValidator,
             name: nullableText,
             life: v.number(),
             gamesWon: v.number(),
@@ -152,21 +155,21 @@ export async function trackerState(
   const open = await openTracker(ctx, trackerId);
   if (!open) return null;
   const { broadcast, table, tracker } = open;
-  const assigned = await assignedMatch(ctx, broadcast, table);
-  const game = assigned && (await liveGameFor(ctx, table._id));
+  const match = await countedMatch(ctx, broadcast, table);
+  const game = match && (await liveGameFor(ctx, table._id));
   return {
     lastSequence: tracker.lastSequence,
     assignmentRevision: table.assignmentRevision,
     match: game && {
-      bestOf: assigned.phase.bestOf,
+      bestOf: match.bestOf,
       gameNumber: game.gameNumber,
-      players: assigned.seats.map(({ display, player, registrationId }) => {
+      players: match.seats.map(({ display, name, registrationId }) => {
         const line = game.players.find(
           (row) => row.registrationId === registrationId,
         )!;
         return {
           registrationId,
-          name: display.name || publicPlayerName(player.playerName),
+          name: display.name || name,
           life: line.life,
           gamesWon: line.gamesWon,
         };
@@ -185,7 +188,7 @@ export async function sendTrackerAction(
     sequence: number;
     assignmentRevision: number;
     gameNumber: number;
-    action: TrackerAction<Id<"tournamentRegistrations">>;
+    action: TrackerAction<Infer<typeof tablePlayerIdValidator>>;
   },
 ) {
   const { action } = args;
@@ -207,11 +210,10 @@ export async function sendTrackerAction(
     ...(seenIsOld(tracker.seenAt) && { seenAt: Date.now() }),
   });
   if (table.assignmentRevision !== args.assignmentRevision) return;
-  const assigned = await assignedMatch(ctx, broadcast, table);
-  const game = assigned && (await liveGameFor(ctx, table._id));
+  const match = await countedMatch(ctx, broadcast, table);
+  const game = match && (await liveGameFor(ctx, table._id));
   const next =
-    game &&
-    applyTrackerAction(game, assigned.phase.bestOf, args.gameNumber, action);
+    game && applyTrackerAction(game, match.bestOf, args.gameNumber, action);
   if (next)
     await ctx.db.patch("liveGames", game._id, {
       ...next,

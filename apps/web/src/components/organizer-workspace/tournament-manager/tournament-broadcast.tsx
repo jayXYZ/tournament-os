@@ -4,6 +4,7 @@ import { useMutation, useQuery } from 'convex/react'
 import { RadioTower } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { showingEvent } from '../broadcast/desk'
 import { useBroadcastAccess } from '../broadcast/use-broadcast-access'
 import { useOffline } from '../broadcast/use-offline'
 import { useManagedTournament } from './tournament-manager-context'
@@ -48,8 +49,11 @@ export function TournamentBroadcast() {
   if (lifecycle === 'cancelled') return null
   return (
     <ChooseBroadcast
-      // Closes if another producer moves one meanwhile, or offline.
-      key={JSON.stringify([offline, broadcasts.map((row) => row.tournament)])}
+      // Closes if another producer moves or uses one meanwhile, or offline.
+      key={JSON.stringify([
+        offline,
+        broadcasts.map((row) => [row.tournament, !!row.manualEvent]),
+      ])}
       broadcasts={broadcasts}
       offline={offline}
     />
@@ -80,13 +84,13 @@ function ChooseBroadcast({
         <DialogHeader>
           <DialogTitle>Broadcast this event</DialogTitle>
           <DialogDescription>
-            A broadcast shows one event at a time, so its current event
-            disappears from the overlays at once. The links in OBS stay the
-            same.
+            A broadcast shows one event at a time, so its current event, or
+            anything typed in without one, disappears from the overlays at once.
+            The links in OBS stay the same.
           </DialogDescription>
         </DialogHeader>
         <ul className="flex flex-col divide-y divide-border">
-          {broadcasts.map(({ broadcastId, name, tournament: current }) => (
+          {broadcasts.map(({ broadcastId, name, ...showing }) => (
             <li
               key={broadcastId}
               className="flex items-center justify-between gap-3 py-3"
@@ -94,7 +98,7 @@ function ChooseBroadcast({
               <div className="min-w-0 text-sm">
                 <p className="font-medium wrap-anywhere">{name}</p>
                 <p className="text-muted-foreground wrap-anywhere">
-                  {current ? `Showing ${current.name}` : 'Not showing an event'}
+                  {showingEvent(showing)}
                 </p>
               </div>
               <Button
@@ -107,7 +111,9 @@ function ChooseBroadcast({
                     await follow({
                       broadcastId,
                       tournamentId,
-                      expectedTournamentId: current?.tournamentId ?? null,
+                      expectedTournamentId:
+                        showing.tournament?.tournamentId ?? null,
+                      discardManualEvent: !!showing.manualEvent,
                     })
                     await navigate({
                       to: '/admin/broadcasts/$broadcastId',

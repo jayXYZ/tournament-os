@@ -7,6 +7,7 @@ import {
   maxGameWinsGiven,
   requiredGameWins,
 } from '@paper-pairings/shared/match-structure'
+import { MatchEntry } from './match-entry'
 import { MatchPicker } from './match-picker'
 import { TrackerStatus } from './output-status'
 import { PlayerTextDialog } from './player-text-dialog'
@@ -46,7 +47,8 @@ export function FeatureTable({
   decks?: FunctionReturnType<typeof api.broadcasts.cards.decks>
   offline: boolean
   table: Table
-  tournamentId: Id<'tournaments'>
+  /** Null without an event, when matches are typed in. */
+  tournamentId: Id<'tournaments'> | null
   /** When the life tracker at this table last reported, if one is connected. */
   trackerSeenAt?: number
 }) {
@@ -61,6 +63,11 @@ export function FeatureTable({
   // The assignment the picker was opened for. If another producer changes the
   // match meanwhile, the picker closes instead of replacing theirs.
   const [picking, setPicking] = useState<number | null>(null)
+  const dialog = {
+    open: !offline && picking === assignmentRevision,
+    onOpenChange: () => setPicking(null),
+    table,
+  }
   const { busy, run } = useBusyAction()
   const ending = useBusyAction()
   // The next game is ready as soon as this one ends, so a double tap would win
@@ -82,7 +89,7 @@ export function FeatureTable({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold">{label}</h2>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm wrap-anywhere text-muted-foreground">
             {match
               ? [
                   match.roundName,
@@ -102,7 +109,11 @@ export function FeatureTable({
             variant={match?.isCurrentRound ? 'outline' : 'default'}
             onClick={() => setPicking(assignmentRevision)}
           >
-            {match ? 'Change match' : 'Choose match'}
+            {match
+              ? 'Change match'
+              : tournamentId
+                ? 'Choose match'
+                : 'Enter match'}
           </Button>
           {state !== 'empty' && (
             <ConfirmActionDialog
@@ -176,7 +187,10 @@ export function FeatureTable({
           <div className="grid gap-4 @2xl:grid-cols-2">
             {match.players.map((player, index) => (
               <PlayerControls
-                key={player.registrationId}
+                // A press held while the match changes must not count for the
+                // next one, whose typed players have the same ids.
+                key={`${assignmentRevision}-${player.registrationId}`}
+                manual={!tournamentId}
                 match={match}
                 ending={ending.busy}
                 onWon={() => endGame(match, player.registrationId)}
@@ -221,13 +235,15 @@ export function FeatureTable({
           </div>
         </>
       )}
-      <MatchPicker
-        key={assignmentRevision}
-        open={!offline && picking === assignmentRevision}
-        onOpenChange={() => setPicking(null)}
-        table={table}
-        tournamentId={tournamentId}
-      />
+      {tournamentId ? (
+        <MatchPicker
+          key={assignmentRevision}
+          {...dialog}
+          tournamentId={tournamentId}
+        />
+      ) : (
+        <MatchEntry key={assignmentRevision} {...dialog} />
+      )}
     </article>
   )
 }
@@ -260,6 +276,7 @@ export function Notice({
 
 function PlayerControls({
   ending,
+  manual,
   match,
   offline,
   onWon,
@@ -269,6 +286,8 @@ function PlayerControls({
 }: {
   /** Whether a game was just ended, by either player or as a draw. */
   ending: boolean
+  /** Whether the match was typed in. */
+  manual: boolean
   match: Match
   offline: boolean
   onWon: () => void
@@ -415,6 +434,7 @@ function PlayerControls({
         </Notice>
       )}
       <PlayerTextDialog
+        manual={manual}
         key={`${table.assignmentRevision}-${editing}`}
         open={!offline && editing === table.assignmentRevision}
         onOpenChange={() => setEditing(null)}

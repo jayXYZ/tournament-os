@@ -7,6 +7,7 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { CopyLinkButton, LinkField } from '../paid-event/share-link'
 import { outputUrl } from '../tournament-manager/join-link'
 import { LookSelect } from './looks/look-select'
+import { showingEvent } from './desk'
 import { useManagedBroadcast } from './managed-broadcast'
 import { OutputStatus, useConnections } from './output-status'
 import { useOffline } from './use-offline'
@@ -57,7 +58,7 @@ export function BroadcastSetup() {
 }
 
 function SetupHeader({
-  broadcast: { broadcastId, name, tournament },
+  broadcast: { broadcastId, manualEvent, name, tournament },
 }: {
   broadcast: ManagedBroadcast
 }) {
@@ -115,21 +116,23 @@ function SetupHeader({
             Rename
           </Button>
           <ConfirmActionDialog
-            // Closes if someone puts the broadcast on another event, or offline.
-            key={`${tournament?.tournamentId}-${offline}`}
+            // Closes if someone puts the broadcast on another event or types one
+            // in, or offline.
+            key={`${tournament?.tournamentId}-${!!manualEvent}-${offline}`}
             trigger={
               <Button type="button" variant="destructive" disabled={offline}>
                 Delete
               </Button>
             }
             title={`Delete ${name}?`}
-            description={`${tournament ? `It is showing ${tournament.name}. ` : ''}Every link below stops working, and OBS shows nothing where they were.`}
+            description={`${tournament || manualEvent ? `${showingEvent({ manualEvent, tournament })}. ` : ''}Every link below stops working, and OBS shows nothing where they were.`}
             actionLabel="Delete broadcast"
             destructive
             onConfirm={async () => {
               await remove({
                 broadcastId,
                 expectedTournamentId: tournament?.tournamentId ?? null,
+                discardManualEvent: !!manualEvent,
               })
               await navigate({ to: '/admin/broadcasts' })
             }}

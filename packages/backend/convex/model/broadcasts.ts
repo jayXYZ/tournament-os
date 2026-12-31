@@ -1,5 +1,6 @@
 import type { Infer } from "convex/values";
 
+import { DEFAULT_BEST_OF } from "@paper-pairings/shared/match-structure";
 import {
   canRunBroadcast,
   MAX_BROADCASTS_PER_ORGANIZATION,
@@ -15,7 +16,8 @@ import { requireOrganizerAccess } from "./tournaments";
 
 // Broadcasts (CONTEXT.md "Broadcast", ADR 0005): an organization's outputs and
 // feature tables, and the one tournament they currently show, if any.
-// model/featureTables.ts owns what happens on a table,
+// model/manualEvent.ts owns what is typed in without one,
+// model/featureTables.ts what happens on a table,
 // model/tableTrackers.ts the device beside it, model/broadcastScreens.ts the
 // standings and bracket, model/broadcastCards.ts cards and decks,
 // model/broadcastLooks.ts themes and templates, and model/broadcastOutputs.ts
@@ -27,6 +29,7 @@ const FEATURE_TABLE_LABELS = ["Table A", "Table B"];
 // Room for later kinds. Creation is the only writer today.
 const MAX_FEATURE_TABLES = 8;
 const MAX_OUTPUTS = 32;
+export const MAX_OVERLAY_TEXT_LENGTH = 80;
 
 // 100 bits. A query cannot be rate limited, so an output code must hold up
 // against unlimited guesses, unlike an invite code someone reads aloud.
@@ -108,6 +111,16 @@ export function cleanLabel(value: string, label: string, max = 60) {
   if (!text) throw userError(`${label} cannot be blank`);
   if (text.length > max)
     throw userError(`${label} must be ${max} characters or fewer`);
+  return text;
+}
+
+// Text a producer types for the overlays. Blank hides it.
+export function cleanOverlayText(value: string) {
+  const text = value.trim();
+  if (text.length > MAX_OVERLAY_TEXT_LENGTH)
+    throw userError(
+      `Overlay text must be ${MAX_OVERLAY_TEXT_LENGTH} characters or fewer`,
+    );
   return text;
 }
 
@@ -207,6 +220,33 @@ export function requireSameEvent(
 ) {
   if ((broadcast?.tournamentId ?? null) !== tournamentId)
     throw userError(MOVED);
+}
+
+// Whether choosing an event or deleting the broadcast would lose anything
+// typed in. Typed players need no event name, so the tables count too.
+export async function manualEventInUse(
+  ctx: QueryCtx,
+  { _id, manualEvent, tournamentId }: Doc<"broadcasts">,
+) {
+  if (tournamentId) return false;
+  if (manualEvent) {
+    const { bestOf, name, round, timer } = manualEvent;
+    if (name || round || timer || bestOf !== DEFAULT_BEST_OF) return true;
+  }
+  const tables = await broadcastTables(ctx, _id);
+  return tables.some(({ assignment }) => assignment !== null);
+}
+
+// Refuses to discard what another producer typed in after this one looked.
+export async function requireManualEventSeen(
+  ctx: QueryCtx,
+  broadcast: Doc<"broadcasts">,
+  discardManualEvent: boolean | undefined,
+) {
+  if (!discardManualEvent && (await manualEventInUse(ctx, broadcast)))
+    throw userError(
+      "Someone just typed in an event on this broadcast. Check it and try again.",
+    );
 }
 
 export async function setCommentators(
@@ -312,18 +352,21 @@ async function resetOutputs(ctx: MutationCtx, broadcastId: Id<"broadcasts">) {
   return writes;
 }
 
-// Points a broadcast at another tournament, or at none. Leaving one clears both
-// tables, so it names the tournament the producer saw. A press made before
-// someone else moved the broadcast is refused.
+// Points a broadcast at another tournament, or at none. Either way it clears
+// both tables and anything typed in without an event, so it names the
+// tournament the producer saw and whether they saw anything typed in. A press
+// made before someone else moved or used the broadcast is refused.
 export async function followTournament(
   ctx: MutationCtx,
   broadcast: Doc<"broadcasts">,
   tournamentId: Id<"tournaments"> | null,
   expectedTournamentId: Id<"tournaments"> | null,
+  discardManualEvent?: boolean,
 ) {
   const current = broadcast.tournamentId ?? null;
   if (current === tournamentId) return;
   requireSameEvent(broadcast, expectedTournamentId);
+  await requireManualEventSeen(ctx, broadcast, discardManualEvent);
   if (tournamentId) {
     const { tournament } = await requireOrganizerAccess(ctx, tournamentId);
     if (tournament.organizationId !== broadcast.organizationId)
@@ -331,13 +374,12 @@ export async function followTournament(
     if (tournament.format === "registration only")
       throw userError("A registration-only event has no matches to show");
   }
-  // Without an event only a card can be up, and it was not chosen for one.
-  if (current) {
-    await clearTables(ctx, broadcast._id);
-    await resetOutputs(ctx, broadcast._id);
-  }
+  await clearTables(ctx, broadcast._id);
+  // A card put up without an event was not chosen for one, so it stays.
+  if (current) await resetOutputs(ctx, broadcast._id);
   await ctx.db.patch("broadcasts", broadcast._id, {
     tournamentId: tournamentId ?? undefined,
+    manualEvent: undefined,
     updatedAt: Date.now(),
   });
 }

@@ -47,12 +47,36 @@ members of the organization can run one. Visiting staff cannot.
    cleared.
 6. When the next round is paired, the old match stays until you change it.
 
-**Card** and **Commentators** work without an event, for a stream that has none
-yet. A card shown that way stays up when you choose an event. Changing or
+A card shown before you choose an event stays up when you choose one. Changing or
 stopping an event takes its card down.
 
 The pencil beside a player changes their name, deck or record on the overlay for
 this match only. An empty box hides that field.
+
+### An event you run somewhere else
+
+You can use the overlays without an event from here. Leave **Choose event** alone
+and type in what they show.
+
+1. Under **Event details**, type the event's name and the round, choose the match
+   length and press **Save details**. Both tables, the commentary overlays and the
+   round clock follow them.
+2. **Enter match** on a table takes each player's name, deck and record. The overlay
+   shows them at once, at 20 life. The pencil beside a player corrects them.
+3. **Start clock** starts the clock on the match overlays and the round clock. If
+   the round is already running, type the minutes it has left.
+4. Life, games, **Swap sides**, the life tracker, cards and commentators work as
+   they do with an event.
+5. For the next round, change the round and **Save details**, press **Remove clock**
+   and start a new one, then **Change match**. A match already on a table shows the
+   new round and match length too. Making matches longer sends a finished one on to
+   its next game at 20 life, so change its match first if it is still on screen. A
+   shorter length is refused while it would end a match still being played, or leave
+   both players with enough wins.
+
+Standings, the bracket and the deck overlays stay empty, because they need an
+event's players, results and lists. Choosing an event replaces everything typed in
+except the commentators and the card.
 
 ### Commentary, standings and the bracket
 
@@ -202,7 +226,8 @@ old one had not sent.
   overlay shows its games, and the desk says so if they differ.
 - If a rewind or a pairing change removes the match, the overlay keeps its frame
   without players and the desk shows an alert.
-- The clock shows on a match overlay only while it is timing that match's round.
+- An event's clock shows on a match overlay only while it is timing that match's
+  round. A clock you typed in shows on every match.
 - After a later draft in the same event, decks are hidden, because the lists on
   file are from the earlier one.
 - **Connected** means OBS or the life tracker has reported in the last two and a half minutes.

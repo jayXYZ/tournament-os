@@ -5,6 +5,7 @@ import type { Doc } from "../_generated/dataModel";
 import { mutation, query, type QueryCtx } from "../_generated/server";
 import { canOpenWorkspace } from "../model/access";
 import * as broadcasts from "../model/broadcasts";
+import { shownEventName } from "../model/manualEvent";
 import {
   broadcastCommentatorValidator,
   broadcastOutputKindValidator,
@@ -25,6 +26,12 @@ const summary = v.object({
       name: v.string(),
     }),
   ),
+  // What a producer typed in while it follows no tournament, which can be a
+  // match without an event name. Null while nothing is.
+  manualEvent: v.union(
+    v.null(),
+    v.object({ name: v.union(v.string(), v.null()) }),
+  ),
 });
 
 async function summarize(ctx: QueryCtx, broadcast: Doc<"broadcasts">) {
@@ -39,6 +46,9 @@ async function summarize(ctx: QueryCtx, broadcast: Doc<"broadcasts">) {
       publicCode: tournament.publicCode,
       name: tournament.name,
     },
+    manualEvent: (await broadcasts.manualEventInUse(ctx, broadcast))
+      ? { name: shownEventName(broadcast, null) }
+      : null,
   };
 }
 
@@ -135,20 +145,26 @@ export const rename = mutation({
   },
 });
 
+// The producer saw what was typed in, and that it will be lost.
+const discardManualEvent = v.optional(v.boolean());
+
 export const follow = mutation({
   args: {
     broadcastId: v.id("broadcasts"),
     tournamentId: v.union(v.id("tournaments"), v.null()),
     expectedTournamentId: v.union(v.id("tournaments"), v.null()),
+    discardManualEvent,
   },
   returns: v.null(),
-  handler: async (ctx, { broadcastId, expectedTournamentId, tournamentId }) => {
-    const broadcast = await broadcasts.requireBroadcast(ctx, broadcastId);
+  handler: async (ctx, args) => {
+    const { expectedTournamentId, tournamentId } = args;
+    const broadcast = await broadcasts.requireBroadcast(ctx, args.broadcastId);
     await broadcasts.followTournament(
       ctx,
       broadcast,
       tournamentId,
       expectedTournamentId,
+      args.discardManualEvent,
     );
     return null;
   },
@@ -158,11 +174,17 @@ export const remove = mutation({
   args: {
     broadcastId: v.id("broadcasts"),
     expectedTournamentId: v.union(v.id("tournaments"), v.null()),
+    discardManualEvent,
   },
   returns: v.null(),
-  handler: async (ctx, { broadcastId, expectedTournamentId }) => {
-    const broadcast = await broadcasts.requireBroadcast(ctx, broadcastId);
-    broadcasts.requireSameEvent(broadcast, expectedTournamentId);
+  handler: async (ctx, args) => {
+    const broadcast = await broadcasts.requireBroadcast(ctx, args.broadcastId);
+    broadcasts.requireSameEvent(broadcast, args.expectedTournamentId);
+    await broadcasts.requireManualEventSeen(
+      ctx,
+      broadcast,
+      args.discardManualEvent,
+    );
     await broadcasts.deleteBroadcast(ctx, broadcast);
     return null;
   },

@@ -26,11 +26,13 @@ import { useBusyAction } from '@/hooks/use-busy-action'
 
 type Target = Pick<ManagedBroadcast, 'broadcastId' | 'organizationId'> & {
   current: ManagedBroadcast['tournament']
+  /** Whether choosing an event discards something typed in. */
+  typedIn: boolean
 }
 
 // Chooses the event a broadcast shows.
 export function EventPicker(target: Target) {
-  const { current } = target
+  const { current, typedIn } = target
   const [open, setOpen] = useState(false)
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -45,7 +47,9 @@ export function EventPicker(target: Target) {
           <DialogDescription>
             {current
               ? `${current.name} disappears from the overlays at once. The links in OBS stay the same.`
-              : 'The overlays show it at once.'}
+              : typedIn
+                ? 'The overlays show it at once. The matches, event details and clock typed in are discarded.'
+                : 'The overlays show it at once.'}
           </DialogDescription>
         </DialogHeader>
         <Events {...target} onDone={() => setOpen(false)} />
@@ -60,6 +64,7 @@ function Events({
   current,
   onDone,
   organizationId,
+  typedIn,
 }: Target & { onDone: () => void }) {
   const follow = useMutation(api.broadcasts.setup.follow)
   const [search, setSearch] = useState('')
@@ -105,6 +110,7 @@ function Events({
                         broadcastId,
                         tournamentId: event._id,
                         expectedTournamentId: current?.tournamentId ?? null,
+                        discardManualEvent: typedIn,
                       })
                       onDone()
                     }, 'Could not show that event.')

@@ -100,6 +100,7 @@ const broadcastFiles = [
 const mainStream = {
   broadcastId: 'broadcast',
   name: 'Main stream',
+  manualEvent: null,
   tournament: params.has('noevent')
     ? null
     : {
@@ -698,6 +699,19 @@ const answers: Record<string, unknown> = {
   })),
   'broadcasts/desk:trackers': [{ featureTableId: 'Table A', seenAt: 0 }],
   'broadcasts/desk:get': {
+    manualEvent: params.has('noevent')
+      ? {
+          name: 'Friday Night Championship at Another Store',
+          round: 'Q'.repeat(80),
+          bestOf: 3,
+          timer: {
+            kind: 'paused',
+            remainingMs: -600_000,
+            durationMs: 3_000_000,
+            startedAt: 0,
+          },
+        }
+      : null,
     decklistRequired: true,
     tables: ['Table A', 'Table B'].map((label) => ({
       featureTableId: label,
@@ -705,8 +719,8 @@ const answers: Record<string, unknown> = {
       assignmentRevision: 1,
       state: 'assigned',
       match: {
-        roundName: round.roundName,
-        isCurrentRound: false,
+        roundName: params.has('noevent') ? 'Q'.repeat(80) : round.roundName,
+        isCurrentRound: params.has('noevent'),
         held: true,
         recordsHeld: true,
         tableNumber: 12,
