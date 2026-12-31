@@ -116,14 +116,11 @@ async function readField({ client }) {
       assert(view.rows.some((r) => r.name === "Renamed"));
       assert(!view.rows.some((r) => r.name === "Seat0"));
     }
-    assert.equal(mine.rows.find((r) => r.isMe).name, "Seat1");
-    if (review) {
-      assert.deepEqual(posted.rows, approvals.get(number));
-      assert.deepEqual(
-        mine.rows.map(({ isMe, ...row }) => row),
-        approvals.get(number),
-      );
-    }
+    const own = await entrant.query(player.getMyStanding, event);
+    assert.equal(own.version, mine.version);
+    assert.equal(mine.rows.find((r) => r.rank === own.rank).name, "Seat1");
+    assert.deepEqual(mine, posted);
+    if (review) assert.deepEqual(posted.rows, approvals.get(number));
   };
   const pause = () => sleep(size === 2048 ? 4000 : 0);
   await pause();

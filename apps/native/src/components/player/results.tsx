@@ -54,8 +54,12 @@ function Ranking({ row }: { row: StandingRow }) {
   );
 }
 
-export function Standings({ tournamentId }: EventProps) {
-  const data = useLatestStandings(tournamentId);
+export function Standings({
+  event,
+}: {
+  event: Parameters<typeof useLatestStandings>[0];
+}) {
+  const data = useLatestStandings(event);
   const [mine, setMine] = useState(false);
   if (!data)
     return (

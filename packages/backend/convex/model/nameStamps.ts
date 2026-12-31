@@ -1,4 +1,8 @@
-import { type PlayerNames, realName } from "@paper-pairings/shared/player-name";
+import {
+  type PlayerNames,
+  isEmailShaped,
+  realName,
+} from "@paper-pairings/shared/player-name";
 import { latestStandingsRowFor } from "./latestStanding";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
@@ -71,8 +75,9 @@ export function organizerPlayerName(
 export const MAX_ENROLLMENT_NAME_LENGTH = 80;
 
 // The name an organizer types for an entry ("Add guest", "Continue as
-// guest") or a Guest's badge: trimmed, present, and within the stamp's
-// length — it is the player-safe stamp every player-facing row will carry.
+// guest", late entry, CSV import) or a Guest's badge: trimmed, present,
+// within the stamp's length and never an email address — it is the
+// player-safe stamp every player-facing row will carry.
 export function requireEnrollmentName(raw: string): string {
   const displayName = presentText(raw);
   if (displayName === undefined) {
@@ -82,6 +87,9 @@ export function requireEnrollmentName(raw: string): string {
     throw userError(
       `Player name must be ${MAX_ENROLLMENT_NAME_LENGTH} characters or fewer`,
     );
+  }
+  if (isEmailShaped(displayName)) {
+    throw userError("Use a player name instead of an email address.");
   }
   return displayName;
 }
@@ -135,7 +143,7 @@ export function nameStampIsStale(
 
 // Rewrites one tournament registration's name stamps, and the player-safe
 // copy on its row in its tournament's latest completed round — the row
-// getLatestStandings reads. Match players and meeting seats are snapshots
+// every standings table reads. Match players and meeting seats are snapshots
 // left alone: they carry the name as it stood when the round was paired or
 // the meeting seated. A row whose stamps already match is skipped.
 // Shared by the sign-in re-stamp, the Claim (which stamps a claimed entry

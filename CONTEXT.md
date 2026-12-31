@@ -352,7 +352,8 @@ account and run its first Claim when setup is saved, so the provider's name
 is never listed ahead of the player's choice. A change reaches the account's
 entries and current standings at once. Pairings already made keep the
 earlier name. An entry staff named follows this name once the player
-claims it.
+claims it. No name can be an email address, whether the player or staff
+enter it.
 _Avoid_: display name (for the choice), handle, nickname
 
 **Organizer favorite**:
@@ -735,11 +736,9 @@ through the Draft and Deck Building.
 During a hold, entrants can see their own eligibility in their registration
 and Player View, including whether dropping would concede. They can see
 that a round is pending, but its opponents and tables stay hidden. Their
-standings mark their own row and use the stored display names, including
-email-shaped text entered as a name. A contact email never fills in for a
-missing name. The event page withholds email-shaped names even for a
-confirmed entrant. Both views follow the Public Results release rule for
-a cut, including on the entrant’s own row.
+standings are the Public Results standings, row for row, with their own row
+marked. This holds whichever audience may read them. The mark follows the
+same release rule, so it never shows a place or a cut before release.
 _Avoid_: current match (as a concept name), play surface
 
 A new live assignment appears on Match and is announced once. On another
@@ -807,8 +806,9 @@ the same release rule for every viewer, including organizers.
 A Rewind reopens a finished round in public view and revokes that round's
 standings. Standings fall back to the latest earlier release, skipping
 unapproved rounds. A replacement needs its own approval in review mode.
-Names are the player-safe name stamps, never an email: a stamp shaped like
-an email address is withheld. Standings carry a player's current name,
+Names are the player-safe name stamps, never an email. Saving a name refuses
+an email address, and a stored one is still withheld from players and the
+public alike. Standings carry a player's current name,
 including when an earlier round becomes current again after a Rewind.
 Older rounds retain the names recorded at the time for printouts.
 Private organizer views still identify accounts by their current real names.

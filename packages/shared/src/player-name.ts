@@ -31,6 +31,15 @@ const RESERVED_USERNAMES = new Set(["bye", "unnamed", "unknown", "player"]);
 // printed name. ZWNJ and ZWJ stay: some scripts need them.
 const UNPRINTABLE = /(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
+// Anything on both sides of an "@" reads as an email address, single-label
+// domains, spaces and invisible characters included, since a pasted address
+// can carry any of them. A handle written "@name" is not an address.
+const EMAIL_SHAPED = /.@./s;
+
+export function isEmailShaped(name: string) {
+  return EMAIL_SHAPED.test(name);
+}
+
 // Usernames are unique whatever their capitalization.
 export function usernameKey(username: string) {
   return username.trim().toLowerCase();
@@ -58,7 +67,7 @@ function realNameError(name: string, label: string) {
   if (!name) return `Enter your ${label}.`;
   if (name.length > REAL_NAME_MAX_LENGTH)
     return `Use ${REAL_NAME_MAX_LENGTH} characters or fewer.`;
-  // Public pages withhold anything shaped like an email address.
+  // No player name may be an email address. Real names need no "@" at all.
   if (name.includes("@") || UNPRINTABLE.test(name) || !/\p{L}/u.test(name))
     return `Enter a valid ${label}.`;
   return undefined;

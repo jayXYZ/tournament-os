@@ -254,7 +254,11 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
 function setScenario(scenario: Scenario) {
   state.answers.event = {
     tournament: tournament(scenario),
-    publication: scenario.publication ?? { pairings: true, standings: true },
+    publication: scenario.publication ?? {
+      pairings: true,
+      standings: true,
+      standingsOpen: true,
+    },
     organizationName: null,
     organizerReviewed: true,
     suspended: false,
@@ -421,7 +425,7 @@ describe('Open in the app', () => {
   test('a registration-only join keeps the app link and web admission without a player view', async () => {
     setScenario({
       registrationOnly: true,
-      publication: { pairings: false, standings: false },
+      publication: { pairings: false, standings: false, standingsOpen: false },
     })
     state.resolveJoinCode.mockReturnValue({ publicCode })
     show(publicCode)
@@ -1659,7 +1663,11 @@ describe('RegistrationPanel actions', () => {
 })
 
 test('restricted results wait for viewer authentication to settle', () => {
-  const publication = { pairings: false, standings: false }
+  const publication = {
+    pairings: false,
+    standings: false,
+    standingsOpen: false,
+  }
   render({ viewer: 'pending', publication })
   expect(
     container.querySelector('[aria-label="Checking results access"]'),
@@ -1681,6 +1689,7 @@ test('a private decklist selection waits for authorization and disappears with a
       publication: {
         pairings: false,
         standings: false,
+        standingsOpen: false,
         decklists: { timing: 'completion', audience: 'registered', canView },
       },
     })
@@ -1729,7 +1738,7 @@ test('a private decklist selection waits for authorization and disappears with a
 test('registration-only event offers admission and withdrawal without results or a player view', async () => {
   const scenario = {
     registrationOnly: true,
-    publication: { pairings: false, standings: false },
+    publication: { pairings: false, standings: false, standingsOpen: false },
   }
   render({ ...scenario, spotsLeft: 0 })
   expect(panel()).toEqual(['button(disabled): Event is full'])

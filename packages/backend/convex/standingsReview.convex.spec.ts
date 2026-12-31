@@ -10,6 +10,7 @@ import {
   playerIdentity,
   playOutCurrentRound,
   seedTournamentWithPlayers,
+  playerStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -106,7 +107,7 @@ async function field({
     profile,
     standings: async () =>
       (await t.query(publicResults.getPublicStandings, page))?.standings,
-    mine: () => entrant.query(player.getLatestStandings, args),
+    mine: () => playerStandings(entrant, args),
     finish: () => playOutCurrentRound(t, tournamentId),
     next: () => staff.mutation(rounds.generateNextRound, args),
     rewind: () => staff.mutation(rounds.rewindLatestRound, args),
@@ -342,7 +343,7 @@ test("an all-disqualified field releases no places and staff review the unranked
   expect(review.unranked[0]).not.toHaveProperty("rank");
   expect(JSON.stringify(review)).not.toContain("Private ruling");
   await f.release(f.first, review.token);
-  expect(await f.mine()).toEqual({ roundNumber: 1, rows: [] });
+  expect(await f.mine()).toEqual({ ...(await f.standings()), rows: [] });
   expect(await f.standings()).toMatchObject({ roundNumber: 1, rows: [] });
   expect(await f.standings()).not.toHaveProperty("unranked");
   await f.staff.mutation(lifecycle.completeTournament, f.args);
@@ -497,17 +498,19 @@ test("rewind keeps names current on the prior release and the next approval", as
   await f.finish();
   await f.next();
   await f.t
+    .withIdentity({ ...playerIdentity(1), name: "Changed" })
+    .mutation(api.users.upsertMe, {});
+  // An address from the provider is no name, so it replaces nothing.
+  await f.t
     .withIdentity({ ...playerIdentity(1), name: "changed@example.test" })
     .mutation(api.users.upsertMe, {});
-  expect((await f.mine())?.rows.find((row) => row.isMe)?.name).toBe(
-    "changed@example.test",
-  );
+  expect((await f.mine())?.rows.find((row) => row.isMe)?.name).toBe("Changed");
   await f.rewind();
   const snapshot = await f.mine();
   expect(snapshot?.roundNumber).toBe(1);
   const me = snapshot!.rows.find((row) => row.isMe)!;
-  expect(me.name).toBe("changed@example.test");
-  expect((await f.standings())!.rows[me.rank - 1].name).toBeNull();
+  expect(me.name).toBe("Changed");
+  expect((await f.standings())!.rows[me.rank - 1].name).toBe("Changed");
   await organizerDrop(f.staff, f.registrationIds[1]);
   const review = await f.preview(f.first);
   expect(review?.rows[me.rank - 1].name).toBe(me.name);
@@ -606,9 +609,7 @@ test("a reinstated player outside a no-cut bracket stays dropped until staff rel
   const entrant = t.withIdentity(playerIdentity(1));
   const event = { tournamentId };
   const mine = async () =>
-    (await entrant.query(player.getLatestStandings, event))?.rows.find(
-      (row) => row.isMe,
-    );
+    (await playerStandings(entrant, event))?.rows.find((row) => row.isMe);
   await staff.mutation(lifecycle.updateTournamentSetup, {
     ...event,
     reviewStandings: true,

@@ -1,3 +1,4 @@
+import { isEmailShaped } from "@paper-pairings/shared/player-name";
 import { v, type Infer } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
@@ -16,6 +17,7 @@ import { loadPhaseBoards } from "./progression";
 import {
   standingsInRankOrder,
   displayRows,
+  holdsPlace,
   standingsForDisplay,
   type DisplayStanding,
 } from "./standings";
@@ -23,6 +25,7 @@ import {
   isPairingsVisibleToPlayers,
   roundMatchesWithPlayers,
 } from "./tournaments";
+import { publicStanding } from "./views";
 import {
   tournamentRoundStatusValidator,
   tournamentPhaseTypeValidator,
@@ -41,21 +44,14 @@ import {
 // standings carry the current name, a round's matches the name as it stood
 // when the round was paired.
 
-// A stamp is whatever the account holds or the organizer typed, and the
-// enrollment forms accept an email address typed into the name field. That
-// is a contact detail the public page must not print, so a stamp shaped like
-// an address is withheld and the row reads as an unnamed player. Enrollment
-// takes anything with an "@" as an email (model/roster.ts), single-label
-// domains included, so the shape here is as loose: anything on both sides
-// of an "@", invisible characters and spaces included, since a pasted
-// address can carry either. A handle written "@name" is not an address and
-// passes.
-const EMAIL_SHAPED = /.@./s;
-
+// Every writer of a name refuses an email address (requireEnrollmentName,
+// parsePlayerNames, upsertUser). This is the second check, on the way out:
+// a contact detail must not reach other players even if a row holds one, so
+// it is withheld and the row reads as an unnamed player.
 export function publicPlayerName(
   stamp: string | null | undefined,
 ): string | null {
-  return stamp == null || EMAIL_SHAPED.test(stamp) ? null : stamp;
+  return stamp == null || isEmailShaped(stamp) ? null : stamp;
 }
 
 // Play has begun at some point: before that there are no rounds or standings
@@ -69,9 +65,7 @@ function playHasStarted(tournament: Doc<"tournaments">) {
   );
 }
 
-// One standings row as anyone may see it. Shared with the player standings
-// (getLatestStandings), which adds only its own "is this me" marker, so the
-// public and player tables carry the same columns and tiebreak values.
+// One standings row as anyone may see it.
 function standingRowProjection(standing: DisplayStanding, heldCut: boolean) {
   return {
     rank: standing.rank,
@@ -205,7 +199,12 @@ export async function releaseStandings(
   );
   await ctx.db.patch("tournamentRounds", roundId, {
     standingsRelease: {
-      revision: (round.standingsRelease?.revision ?? 0) + 1,
+      // A rewind clears the release. Counting from the clock keeps a later
+      // approval of the same round from repeating an earlier revision.
+      revision: Math.max(
+        (round.standingsRelease?.revision ?? 0) + 1,
+        Date.now(),
+      ),
       final,
     },
   });
@@ -235,6 +234,27 @@ export async function releasedRound(
   return latest && isPairingsVisibleToPlayers(latest.round) ? latest : null;
 }
 
+// The values staff approved for a row the reviewed table shows.
+function approvedValues({ released }: Doc<"roundStandings">) {
+  return released?.registrationStatus === "disqualified" ? undefined : released;
+}
+
+// Names the order of one released table. Two reads with the same version put
+// the same player at every place, whatever else about the rows has changed
+// since. Places move only when a round completes, a late entry reranks it or
+// a disqualification closes a gap, and each of those advances the round's
+// updatedAt. With staff review they move only on a release. A round and its
+// predecessor can share a timestamp, so the number is part of the version.
+function placesVersion(
+  tournament: Doc<"tournaments">,
+  round: Doc<"tournamentRounds">,
+) {
+  const at = tournament.reviewStandings
+    ? round.standingsRelease?.revision
+    : round.updatedAt;
+  return `${round.roundNumber}.${at}`;
+}
+
 export async function releasedStandings(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
@@ -255,33 +275,36 @@ export async function releasedStandings(
             ),
           );
     const rows = standings
-      .flatMap(({ playerId, playerName, released }) =>
-        released && released.registrationStatus !== "disqualified"
-          ? [
-              {
-                playerId,
-                row: {
-                  ...released,
-                  name: (names ? names.get(playerId) : playerName) ?? null,
-                },
-              },
-            ]
-          : [],
-      )
-      .sort((a, b) => a.row.rank - b.row.rank);
+      .flatMap((standing) => {
+        const values = approvedValues(standing);
+        const { playerId, playerName } = standing;
+        const name = (names ? names.get(playerId) : playerName) ?? null;
+        return values ? [{ ...values, name }] : [];
+      })
+      .sort((a, b) => a.rank - b.rank);
     return { round, rows };
   }
   const heldCut = cutIsHeld(nextPhaseOpener);
   const standings = await standingsForDisplay(ctx, tournament, round);
   return {
     round,
-    rows: standings.map((standing) => ({
-      playerId: standing.playerId,
-      row: standingRowProjection(standing, heldCut),
-    })),
+    rows: standings.map((standing) => standingRowProjection(standing, heldCut)),
   };
 }
 
+export const publicStandingsValidator = v.union(
+  v.null(),
+  v.object({
+    roundNumber: v.number(),
+    roundName: v.string(),
+    final: v.optional(v.boolean()),
+    version: v.string(),
+    rows: v.array(publicStanding),
+  }),
+);
+
+// The released table, the same for players and the public. It reads nothing
+// about the viewer, so callers can share one cached result.
 export async function publicStandings(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
@@ -296,12 +319,43 @@ export async function publicStandings(
     ...(tournament.reviewStandings && {
       final: latest.round.standingsRelease?.final,
     }),
-    rows: latest.rows.map(({ row }) => ({
+    version: placesVersion(tournament, latest.round),
+    rows: latest.rows.map((row) => ({
       ...row,
-      // Entrants retain the stored name. Public results withhold addresses.
       name: publicPlayerName(row.name),
     })),
   };
+}
+
+export const ownPlaceValidator = v.union(
+  v.null(),
+  v.object({ version: v.string(), rank: v.number() }),
+);
+
+// Where one entrant sits in the released table, from their own row alone.
+// Null when the table has no row for them. It carries nothing the table
+// doesn't already show, and the client reads everything else from there.
+export async function ownPlace(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  const latest = await releasedRound(ctx, tournament);
+  if (!latest) return null;
+  const { round } = latest;
+  const standing = await ctx.db
+    .query("roundStandings")
+    .withIndex("by_tournamentRoundId_and_playerId", (q) =>
+      q.eq("tournamentRoundId", round._id).eq("playerId", registrationId),
+    )
+    .unique();
+  if (!standing) return null;
+  const shown = tournament.reviewStandings
+    ? approvedValues(standing)
+    : holdsPlace(standing) && standing;
+  return shown
+    ? { version: placesVersion(tournament, round), rank: shown.rank }
+    : null;
 }
 
 // Every round whose pairings are released to players, grouped by phase in

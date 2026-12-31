@@ -1,3 +1,4 @@
+import { isEmailShaped } from "@paper-pairings/shared/player-name";
 import { expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import {
@@ -8,6 +9,8 @@ import {
   playerIdentity,
   rawSeed,
   seedOrganizer,
+  playerStandings,
+  storeEmailName,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -840,7 +843,7 @@ test("private invite, capacity, application decisions and withdrawals survive th
 });
 
 test("export projects confirmed display names, escapes CSV and neutralizes spreadsheet formulas", async () => {
-  const { owner, event, player } = await setup();
+  const { owner, event, player, t } = await setup();
   await owner.mutation(lifecycle.publishTournament, event);
   await player.mutation(registrations.registerSelf, event);
   for (const displayName of [
@@ -856,7 +859,12 @@ test("export projects confirmed display names, escapes CSV and neutralizes sprea
     "\u200b\u200d",
     "زین\u200cالعابدین 👨\u200d👩\u200d👧",
   ]) {
-    await owner.mutation(registrations.addGuest, { ...event, displayName });
+    const add = (name: string) =>
+      owner.mutation(registrations.addGuest, { ...event, displayName: name });
+    if (isEmailShaped(displayName)) {
+      await expect(add(displayName)).rejects.toThrow("instead of an email");
+      await storeEmailName(t, await add("Contact"), displayName);
+    } else await add(displayName);
   }
   const csv = await owner.mutation(registrations.exportRoster, event);
   expect(csv.split("\r\n")).toEqual([
@@ -1325,9 +1333,9 @@ test("no visiting staff assignment or competition access, even with a stale staf
       now: Date.now(),
     }),
   ).rejects.toThrow("registration only");
-  await expect(
-    player.query(api.tournaments.player.getLatestStandings, event),
-  ).rejects.toThrow("registration only");
+  await expect(playerStandings(player, event)).rejects.toThrow(
+    "registration only",
+  );
   await expect(owner.query(rounds.getCurrentRound, event)).rejects.toThrow(
     "registration only",
   );

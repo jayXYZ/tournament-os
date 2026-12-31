@@ -1,5 +1,10 @@
 import { expect, test } from "vitest";
-import { listedName, parsePlayerNames, usernameKey } from "./player-name";
+import {
+  isEmailShaped,
+  listedName,
+  parsePlayerNames,
+  usernameKey,
+} from "./player-name";
 
 const draft = {
   username: " Night_Fall ",
@@ -53,3 +58,14 @@ test("requires a listing choice and reports every problem at once", () => {
     errors({ username: "", firstName: "", lastName: "", listedAs: undefined }),
   ).toEqual(["username", "firstName", "lastName", "listedAs"]);
 });
+
+test.each([
+  ["a@b", true],
+  ["sam@example.com", true],
+  ["Sam (sam@example.com)", true],
+  ["@sam", false],
+  ["Sam @", false],
+  ["Sam Lee", false],
+])("reads %j as an email address: %s", (name, expected) =>
+  expect(isEmailShaped(name)).toBe(expected),
+);

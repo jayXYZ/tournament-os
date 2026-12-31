@@ -149,6 +149,19 @@ async function state(t: T, conventionId: Id<"conventions">) {
   });
 }
 
+test("a guest badge refuses an email address as the name", async () => {
+  const t = createConvexTest();
+  const { conventionId, add } = await seed(t);
+  await expect(add("jordan@example.test")).rejects.toThrow(
+    "Use a player name instead of an email address.",
+  );
+  expect(await state(t, conventionId)).toMatchObject({
+    confirmed: 0,
+    badges: [],
+    guests: [],
+  });
+});
+
 test("a named guest gets a confirmed, counted and journaled badge with no account or order", async () => {
   const t = createConvexTest();
   const { conventionId, ticketTypeId, organizer, add } = await seed(t);

@@ -108,7 +108,7 @@ const event: PlayerTournamentEvent = {
     decklistRequired: false,
     registrationRequiresApproval: false,
   },
-  publication: { standings: false, pairings: false },
+  publication: { standings: false, pairings: false, standingsOpen: false },
   registeredCount: 0,
   joinAccess: { invited: false, canClaim: false },
   organizationName: null,

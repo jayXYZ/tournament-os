@@ -200,6 +200,7 @@ const event = {
   registeredCount: 24,
   publication: {
     standings: true,
+    standingsOpen: true,
     pairings: true,
     decklists: params.has('decklists')
       ? { audience: 'public', timing: 'start', canView: true }
@@ -263,7 +264,6 @@ const rows = Array.from({ length: 24 }, (_, i) => ({
   opponentMatchWinPct: 0.5,
   gameWinPct: 0.5,
   opponentGameWinPct: 0.5,
-  isMe: i === 0,
 }))
 const match = {
   _id: 'match',
@@ -539,7 +539,7 @@ const answers: Record<string, unknown> = {
     me: { isBye: false, name: player.name },
     opponent: { name: 'Avery Player' },
   },
-  'tournaments/player:getLatestStandings': { roundNumber: 1, rows },
+  'tournaments/player:getMyStanding': { version: '1.0', rank: 1 },
   'tournaments/player:getMyMatchHistory': [],
   'tournaments/decklists:getMyDecklist': {
     registrationId: 'reg',
@@ -636,8 +636,10 @@ const answers: Record<string, unknown> = {
   },
   'tournaments/publicResults:getPublicStandings': {
     standings: {
+      roundNumber: 1,
       roundName: 'Round 1',
-      rows: rows.map(({ isMe: _isMe, ...row }) => row),
+      version: '1.0',
+      rows,
     },
   },
   'tournaments/publicResults:getPublicMatches': {

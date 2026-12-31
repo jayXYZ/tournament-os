@@ -259,7 +259,7 @@ test("copies the review policy but leaves releases, play, submissions, table req
   expect(
     (await t.run((ctx) => ctx.db.get("tournamentRounds", roundId)))
       ?.standingsRelease,
-  ).toMatchObject({ revision: 1, final: false });
+  ).toEqual({ revision: expect.any(Number), final: false });
   expect(draft.testConfig).toBeNull();
   expect(draft.phases).toMatchObject([
     {

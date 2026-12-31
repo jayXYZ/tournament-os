@@ -8,34 +8,21 @@ import {
   publicRoundMatches,
   publicMatchesValidator,
   publicStandings,
+  publicStandingsValidator,
 } from "../model/publicResults";
-import { eventPublication } from "../model/publication";
-import { publicStanding } from "../model/views";
+import { eventPublication, standingsEvent } from "../model/publication";
 
 // A direct read checks both page access and its own audience. A refusal
 // returns null. An admitted viewer can still receive an empty result if
-// no round has been released or completed yet.
+// no round has been released or completed yet. Players subscribe to this too
+// whenever anyone may read the standings (publicationView standingsOpen), so
+// it must not read the viewer's identity on that path.
 export const getPublicStandings = query({
   args: { publicCode: v.string(), inviteCode: v.optional(v.string()) },
-  returns: v.union(
-    v.null(),
-    v.object({
-      standings: v.union(
-        v.null(),
-        v.object({
-          roundNumber: v.number(),
-          roundName: v.string(),
-          final: v.optional(v.boolean()),
-          rows: v.array(publicStanding),
-        }),
-      ),
-    }),
-  ),
+  returns: v.union(v.null(), v.object({ standings: publicStandingsValidator })),
   handler: async (ctx, args) => {
-    const access = await eventPublication(ctx, args);
-    if (!access?.publication.standings) return null;
-    const { tournament } = access;
-    return { standings: await publicStandings(ctx, tournament) };
+    const tournament = await standingsEvent(ctx, args);
+    return tournament && { standings: await publicStandings(ctx, tournament) };
   },
 });
 

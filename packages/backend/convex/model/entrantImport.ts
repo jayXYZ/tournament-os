@@ -19,7 +19,6 @@ import {
 } from "./lateEntry";
 import { recipient } from "./invitationMail";
 import { requireOnDemandOpen } from "./onDemand";
-import { publicPlayerName } from "./publicResults";
 import {
   registrationKnownNames,
   requireNoDraft,
@@ -87,7 +86,7 @@ function validate(record: CsvRecord, late: boolean) {
     );
   if (name) {
     requireEnrollmentName(name);
-    if (!publicPlayerName(name) || name.includes("@") || /\p{Cc}/u.test(name))
+    if (name.includes("@") || /\p{Cc}/u.test(name))
       throw userError(
         "Use a single-line player name without an email address.",
       );

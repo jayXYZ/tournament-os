@@ -239,15 +239,18 @@ export async function standingsForDisplay(
   return displayRows(ctx, tournament, round, rows);
 }
 
+// A disqualified player keeps a row at the tail but no place in the table.
+export function holdsPlace(row: Doc<"roundStandings">) {
+  return row.participationStatus !== "disqualified";
+}
+
 export async function displayRows(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,
   standings: Doc<"roundStandings">[],
 ) {
-  const rows = standings.filter(
-    (row) => row.participationStatus !== "disqualified",
-  );
+  const rows = standings.filter(holdsPlace);
   // Later drops and disqualifications always override the cut. The snapshot
   // disappears together with the cut when this round reopens.
   if (round.cutEliminations) {

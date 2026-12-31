@@ -9,7 +9,6 @@ import { requireEnrollmentName } from "./nameStamps";
 import { createGuestParticipant, requireParticipant } from "./participants";
 import { isOpenOrderStatus, ordersForRegistration } from "./payments";
 import { MAX_ROUNDS, swissPhaseByOrder } from "./phases";
-import { publicPlayerName } from "./publicResults";
 import {
   registrationNameStamp,
   requireCapacityAvailable,
@@ -113,8 +112,6 @@ export async function reviewLateEntry(
   if (!batchWindow) requireCapacityAvailable(tournament);
   const answers = validateAnswers(tournament, player.answers);
   const name = requireEnrollmentName(player.displayName);
-  if (!publicPlayerName(name))
-    throw userError("Use a player name instead of an email address.");
   const email =
     player.email === undefined
       ? undefined

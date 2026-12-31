@@ -187,6 +187,7 @@ const access = {
     publication: {
       pairings: true,
       standings: true,
+      standingsOpen: true,
       decklists: { timing: "completion", audience: "event", canView: false },
     },
   },

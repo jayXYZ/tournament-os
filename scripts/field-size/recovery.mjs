@@ -510,7 +510,12 @@ export async function recovery({
     event,
   );
   assert.equal(promoted.roundNumber, 1);
-  assert.equal(promoted.rows.find((r) => r.isMe).name, renamed.playerName);
+  const place = await entrants[index].query(player.getMyStanding, event);
+  assert.equal(place.version, promoted.version);
+  assert.equal(
+    promoted.rows.find((r) => r.rank === place.rank).name,
+    renamed.playerName,
+  );
   assert.deepEqual(await seats(roundIds[1]), history[1]);
   if (late)
     assert.deepEqual(

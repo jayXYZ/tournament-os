@@ -78,7 +78,7 @@ Jordan Hill,,SYN-0081,yes
 ## How seats are handled
 
 - Import uses organizer [Enrollment](../CONTEXT.md). A name alone
-  adds a guest. An email alone leaves a new entry awaiting player details.
+  adds a guest. A name can't be an email address. An email alone leaves a new entry awaiting player details.
   Supplying both also names that entry for this event until the player
   claims it. The entry then follows the name on their account. A name
   without an email is final. A cancelled email

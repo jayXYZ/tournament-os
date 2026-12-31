@@ -4,7 +4,11 @@ import type { QueryCtx } from "../_generated/server";
 import { currentUserOrNull } from "./access";
 import { phaseByOrder } from "./phases";
 import { registrationForUser } from "./registrations";
-import { tournamentByPublicCode, tournamentViewAccess } from "./tournaments";
+import {
+  isPubliclyViewable,
+  tournamentByPublicCode,
+  tournamentViewAccess,
+} from "./tournaments";
 import { decklistPublication, publicationAudience } from "../validators";
 
 type Tournament = Doc<"tournaments">;
@@ -12,6 +16,9 @@ type Tournament = Doc<"tournaments">;
 export const publicationView = v.object({
   pairings: v.boolean(),
   standings: v.boolean(),
+  // Whether anyone may read the standings, signed in or not. Every client
+  // then subscribes to getPublicStandings with the public code alone.
+  standingsOpen: v.boolean(),
   decklists: v.optional(
     v.object({
       audience: publicationAudience,
@@ -31,6 +38,43 @@ export function resultsAudience(tournament: Tournament, confirmed: boolean) {
     pairings: confirmed || tournament.pairingsAudience !== "registered",
     standings: confirmed || tournament.standingsAudience !== "registered",
   };
+}
+
+type ViewAccess = Pick<
+  Awaited<ReturnType<typeof tournamentViewAccess>>,
+  "viewer" | "confirmed" | "invited"
+>;
+
+// The viewer and whether they hold a confirmed seat, reusing whatever the
+// access check already read.
+async function confirmedViewer(
+  ctx: QueryCtx,
+  tournament: Tournament,
+  access: ViewAccess,
+) {
+  const viewer = access.viewer ?? (await currentUserOrNull(ctx));
+  const confirmed =
+    viewer !== null &&
+    (access.confirmed ??
+      (await registrationForUser(ctx, tournament._id, viewer._id))
+        ?.entryStatus === "confirmed");
+  return { viewer, confirmed };
+}
+
+// Standings check their own audience alone. Reading the viewer for a
+// restricted pairings or decklist audience would give every signed-in viewer
+// a separate cached copy of the whole table.
+export async function standingsEvent(
+  ctx: QueryCtx,
+  { publicCode, inviteCode }: { publicCode: string; inviteCode?: string },
+) {
+  const tournament = await tournamentByPublicCode(ctx, publicCode);
+  if (!tournament) return null;
+  const access = await tournamentViewAccess(ctx, tournament, inviteCode);
+  if (!access.allowed) return null;
+  if (resultsAudience(tournament, false).standings) return tournament;
+  const { confirmed } = await confirmedViewer(ctx, tournament, access);
+  return resultsAudience(tournament, confirmed).standings ? tournament : null;
 }
 
 export async function listsReleased(ctx: QueryCtx, tournament: Tournament) {
@@ -69,10 +113,7 @@ export async function eventPublication(
 export async function publicationForViewer(
   ctx: QueryCtx,
   tournament: Tournament,
-  access: Pick<
-    Awaited<ReturnType<typeof tournamentViewAccess>>,
-    "viewer" | "confirmed" | "invited"
-  >,
+  access: ViewAccess,
 ) {
   if (tournament.format === "registration only")
     return {
@@ -81,6 +122,7 @@ export async function publicationForViewer(
       invited: access.invited === true,
       publication: {
         ...resultsAudience(tournament, false),
+        standingsOpen: false,
         decklists: undefined,
       },
     };
@@ -90,16 +132,12 @@ export async function publicationForViewer(
     !unrestricted.pairings ||
     !unrestricted.standings ||
     (released && tournament.decklistAudience === "registered");
-  const viewer =
-    access.viewer ?? (needsSeat ? await currentUserOrNull(ctx) : null);
-  const confirmed =
-    needsSeat &&
-    viewer !== null &&
-    (access.confirmed ??
-      (await registrationForUser(ctx, tournament._id, viewer._id))
-        ?.entryStatus === "confirmed");
+  const { viewer, confirmed } = needsSeat
+    ? await confirmedViewer(ctx, tournament, access)
+    : { viewer: access.viewer, confirmed: false };
   const publication: Infer<typeof publicationView> = {
     ...resultsAudience(tournament, confirmed),
+    standingsOpen: isPubliclyViewable(tournament) && unrestricted.standings,
     decklists: tournament.decklistRequired
       ? {
           audience: tournament.decklistAudience ?? "event",
