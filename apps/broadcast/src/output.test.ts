@@ -191,6 +191,8 @@ test("a source that never hears its look draws the built-in one", () => {
   const source = open(null);
   source.push(match);
   source.connect(false);
+  // A refresh does not have to wait for it.
+  expect(open(null).shown).toEqual([plain]);
   vi.advanceTimersByTime(LONGEST_WAIT_MS - 1);
   expect(source.shown).toEqual([]);
   vi.advanceTimersByTime(1);

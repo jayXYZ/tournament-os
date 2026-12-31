@@ -65,15 +65,13 @@ export function openOutput(
   let drawn = look ?? BUILT_IN;
   // Before its first look arrives, a source has nothing right to draw.
   const opened = () => (live && look ? { data: live, look } : null);
-  const save = () => {
-    const next = opened();
-    writeSaved(route, next && { ...next, look: drawn }, liveAt);
-  };
+  // What to draw is saved at once, for a refresh while waiting for the look.
+  const save = () =>
+    writeSaved(route, live ? { data: live, look: drawn } : null, liveAt);
   const changed = () => {
-    const next = opened();
-    if (!next && live) return;
     save();
-    onUpdate(next);
+    const next = opened();
+    if (next || !live) onUpdate(next);
   };
   const withoutLook = () => {
     if (look) return;
@@ -120,7 +118,7 @@ export function openOutput(
   // An unchanged overlay hears nothing new, so its saved copy would age out
   // during a long match without this.
   const renew = setInterval(() => {
-    if (!live || !look || !connected()) return;
+    if (!live || !connected()) return;
     liveAt = Date.now();
     save();
   }, RENEW_INTERVAL_MS);
@@ -138,7 +136,7 @@ export function openOutput(
   return {
     keepLook: (shown: Look) => {
       drawn = shown;
-      if (live && look) save();
+      if (live) save();
     },
     close: () => {
       stop();
