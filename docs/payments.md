@@ -349,10 +349,11 @@ life of a hold. Conventions and events with a start time charge at Checkout.
 - **Other rules.** The event's day can't change while a card is on hold.
   Payout and deletion wait until every hold settles.
 
-The specs use a mocked Stripe gateway (`paymentsHolds.convex.spec.ts`). Before
-release, confirm in a Stripe sandbox that a manual-capture session completes,
-that capture and release both work with the restricted key, and that
-`payment_intent.canceled` arrives when a hold lapses.
+`paymentsHolds.convex.spec.ts` uses a mocked Stripe gateway. The
+[Stripe sandbox suite](../apps/web/e2e/README.md#stripe-sandbox) covers a real
+hold, its capture and release, and `payment_intent.canceled` when it lapses.
+Before release, run it with a restricted test key that has the same permissions
+as the live one, since a full secret key can't show a missing permission.
 
 ## Architecture
 

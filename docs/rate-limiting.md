@@ -120,8 +120,10 @@ pnpm may give the component package.
 ## Testing
 
 The [Stripe Playwright suite](../apps/web/e2e/README.md#stripe-sandbox) uses
-eight checkouts and seven tournaments per run. After verifying the sandbox,
-each worker calls `devSeed:prepareStripeE2E` through the Convex CLI. This
+eleven checkouts and ten tournaments per run. After verifying the sandbox,
+each worker calls `devSeed:prepareStripeE2E` through the Convex CLI. It calls
+it again before the three card hold cases, because eleven checkouts are more
+than a full bucket holds. This
 internal mutation requires a Clerk development issuer, a Stripe test key
 and an active organization whose creator can manage payments. It resets a bucket to full
 only when the remaining capacity is below the following thresholds.

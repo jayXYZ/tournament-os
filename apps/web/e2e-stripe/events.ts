@@ -32,10 +32,11 @@ export async function createDraft(
   const tournamentId = await organize(tournament.createTournamentWithPhases, {
     ...base,
     // Open today, so a card is held at signup and charged when play starts.
+    // The app closes the event at midnight, so pick a zone hours away from it.
     ...(kind === 'onDemand' && {
       startDate: Date.now(),
       onDemand: true,
-      timeZone: 'UTC',
+      timeZone: new Date().getUTCHours() < 12 ? 'UTC' : 'Pacific/Honolulu',
     }),
     format: 'modern',
     phases: [{ phaseOrder: 1, phaseRoundMode: 'fixed', phaseTotalRounds: 1 }],
@@ -117,6 +118,7 @@ export function state({ query }: Sandbox, event: EventFixture) {
       : 'by_tournamentId_and_status_and_offerGeneration'
   return query<{
     count: number
+    lifecycle: string
     order: Doc<'paymentOrders'>
     registration:
       Doc<'tournamentRegistrations'> | Doc<'conventionRegistrations'>
@@ -125,8 +127,9 @@ export function state({ query }: Sandbox, event: EventFixture) {
     const order = await ctx.db.query("paymentOrders")
       .withIndex("${index}", q => q.eq("${field}",id)).unique();
     if (!order) throw new Error("No checkout order");
+    const event = await ctx.db.get(id);
     return {order, registration:await ctx.db.get(order.registrationId),
-      count:(await ctx.db.get(id)).confirmedRegistrationCount};
+      count:event.confirmedRegistrationCount, lifecycle:event.lifecycle};
   `)
 }
 

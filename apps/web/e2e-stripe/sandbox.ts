@@ -95,15 +95,17 @@ export async function openSandbox() {
     )
   // The CLI's --identity mode can invoke only public functions. The
   // internal fixture resolves the creator from the checked organization.
-  const playerEmail: string = JSON.parse(
-    await cli(
-      'run',
-      getFunctionName(internal.devSeed.prepareStripeE2E),
-      JSON.stringify({ organizationId }),
-    ),
-  )
+  const prepare = async (): Promise<string> =>
+    JSON.parse(
+      await cli(
+        'run',
+        getFunctionName(internal.devSeed.prepareStripeE2E),
+        JSON.stringify({ organizationId }),
+      ),
+    )
   return {
-    playerEmail,
+    playerEmail: await prepare(),
+    prepare,
     stripe,
     organizationId,
     recipient,

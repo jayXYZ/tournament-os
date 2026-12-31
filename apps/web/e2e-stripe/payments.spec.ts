@@ -130,10 +130,13 @@ async function submitCard(page: Page, email: string, decline = false) {
     () => false,
   )
   if (offered) {
-    await save.uncheck()
-    await expect(
-      form.getByRole('textbox', { name: /mobile number/i }),
-    ).toBeHidden()
+    // A click can miss while the section is still sliding in.
+    await expect(async () => {
+      await save.uncheck({ timeout: 2_000 })
+      await expect(
+        form.getByRole('textbox', { name: /mobile number/i }),
+      ).toBeHidden({ timeout: 2_000 })
+    }).toPass({ timeout: 20_000 })
   }
   const submit = form.getByRole('button', { name: 'Pay', exact: true })
   await expect(submit).toBeEnabled()
@@ -400,6 +403,10 @@ test('replaying the same signed completion leaves one seat and one charge', asyn
 
 test.describe('card hold', () => {
   test.use({ kind: 'onDemand' })
+  // The whole file makes more checkouts than one full rate limit allows.
+  test.beforeAll(async ({ sandbox }) => {
+    await sandbox.prepare()
+  })
 
   async function hold(page: Page, sandbox: Sandbox, event: EventFixture) {
     if (event.kind === 'badge') throw new Error('Expected tournament')
@@ -410,6 +417,7 @@ test.describe('card hold', () => {
     const held = await state(sandbox, event)
     expect(held).toMatchObject({
       count: 1,
+      lifecycle: 'registration',
       order: { status: 'authorized', hold: 'held' },
       registration: { entryStatus: 'confirmed' },
     })
@@ -436,9 +444,16 @@ test.describe('card hold', () => {
     })
     await expect
       .poll(() => state(sandbox, event))
-      .toMatchObject({ order: { status: 'paid', hold: 'settled' } })
+      .toMatchObject({
+        count: 2,
+        lifecycle: 'in_progress',
+        order: { status: 'paid', hold: 'settled' },
+      })
+    const { stripeChargeId } = (await state(sandbox, event)).order
+    expect(stripeChargeId).toMatch(/^ch_/)
     expect(await sandbox.stripe.paymentIntents.retrieve(id)).toMatchObject({
       status: 'succeeded',
+      latest_charge: stripeChargeId,
       amount_received: order.amountBreakdown.totalCents,
     })
   })
@@ -456,7 +471,7 @@ test.describe('card hold', () => {
       .poll(() => state(sandbox, event))
       .toMatchObject({
         count: 0,
-        order: { hold: 'settled' },
+        order: { status: 'canceled', hold: 'settled' },
         registration: { entryStatus: 'cancelled' },
       })
     expect(await sandbox.stripe.paymentIntents.retrieve(id)).toMatchObject({

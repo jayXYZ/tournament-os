@@ -226,8 +226,9 @@ duplicate webhook handling. It also covers on-demand
 [card holds](../../../docs/payments.md#card-holds-for-on-demand-events):
 charged when the event fills, released when the player cancels, and lapsed
 when Stripe cancels the payment. The lapse case needs the snapshot endpoint
-to receive `payment_intent.canceled`. The suite checks the configured success URL and maps
-that exact redirect to the local Vite origin to preserve the Clerk session.
+to receive `payment_intent.canceled`. The suite checks the configured success
+URL and maps that exact redirect to the local Vite origin to preserve the
+Clerk session.
 It does not test tunnel availability. The first delivery comes from Stripe.
 For replay, the runner fetches the same event and signs a second delivery
 with the dev endpoint secret.
@@ -243,4 +244,4 @@ You can run the suite again immediately. Each worker calls the internal
 payout readiness. If the development deployment predates this helper, sync
 it once with `pnpm dev:backend`. The helper restores low
 [fixture rate limits](../../../docs/rate-limiting.md#testing) before tests
-start. Use separate dev deployments for concurrent runs.
+start, and again before the card hold cases. Use separate dev deployments for concurrent runs.

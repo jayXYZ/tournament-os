@@ -9,6 +9,9 @@ import type { Browser, Page } from '@playwright/test'
 // backend specs; this covers the browser path.
 const PLAYER_EMAIL = 'e2e-repeats@example.com'
 
+// The player's Clerk sign-in happens inside the test.
+test.use({ trace: 'off' })
+
 test('an organizer repeats an event and a player picks one session', async ({
   page,
   browser,
@@ -66,6 +69,7 @@ test('an organizer repeats an event and a player picks one session', async ({
   // -- A signed-out visitor sees one row, and the timetable behind it --------
   const visitor = await signedOutPage(browser, page)
   await visitor.goto('/')
+  await loadAllEvents(visitor)
   const row = visitor.getByRole('row').filter({ hasText: name })
   await expect(row).toHaveCount(1)
   await row.getByRole('button', { name: `Expand ${name} sessions` }).click()
@@ -98,7 +102,23 @@ test('an organizer repeats an event and a player picks one session', async ({
     '1 of 8 players',
     '0 of 8 players',
   ])
+  await visitor.context().close()
+  await player.context().close()
 })
+
+// Earlier runs leave events that can fill the schedule's first page.
+async function loadAllEvents(page: Page) {
+  await expect(
+    page.getByRole('link', { name: /^View (details|sessions)$/ }).first(),
+  ).toBeVisible()
+  const more = page.getByRole('button', { name: 'Load more events' })
+  while (await more.isVisible()) {
+    await more.click()
+    await expect(
+      page.getByRole('button', { name: 'Loading more events…' }),
+    ).toBeHidden()
+  }
+}
 
 async function signedOutPage(browser: Browser, page: Page) {
   const context = await browser.newContext({
