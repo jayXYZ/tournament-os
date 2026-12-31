@@ -242,7 +242,6 @@ test('closing the dialog returns focus to the name that opened it', async () => 
 test('closing the dialog stays on the page when the name has left its list', async () => {
   const view = document.body.appendChild(document.createElement('div'))
   // As AdminViewsLayout renders it.
-  view.tabIndex = -1
   view.dataset.slot = 'admin-view'
   state.detail = detail()
   await mount()
@@ -253,6 +252,9 @@ test('closing the dialog stays on the page when the name has left its list', asy
   await press(dialog(), 'Close')
 
   await vi.waitFor(() => expect(document.activeElement).toBe(view))
+  // It is focusable only while it holds that focus.
+  await act(() => view.blur())
+  expect(view.hasAttribute('tabindex')).toBe(false)
 })
 
 test('a refused action that asks nothing first keeps its focus', async () => {

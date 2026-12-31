@@ -110,19 +110,34 @@ async function exercise(page, mobile, open) {
     )
   }
 
-  // Clicking blank space must leave the page scrollable by keyboard. A
-  // focusable ancestor outside the scroller takes those keys and drops them.
+  // A click on plain text sets where the keyboard works from: Page Down
+  // scrolls this page, and Tab goes to the control beside the click. An area
+  // that takes focus on click breaks one or the other.
   await open('/admin/tournaments/LOCAL/standings')
   const view = page.locator('[data-slot=admin-view]')
   await page.getByRole('searchbox').waitFor()
   assert(await view.evaluate((el) => el.scrollHeight > el.clientHeight))
-  // The middle: the sidebar's own handle overlaps the edge.
-  const { x, y, width } = await view.boundingBox()
-  await page.mouse.click(x + width / 2, y + 4)
+  // Its margin, clear of the sidebar's handle.
+  const box = await view.boundingBox()
+  await page.mouse.click(box.x + 12, box.y + box.height / 2)
   await press('PageDown')
   await page
     .waitForFunction((el) => el.scrollTop > 0, await view.elementHandle())
     .catch(() => assert.fail('Page Down did not scroll the page'))
+  await view.evaluate((el) => el.scrollTo(0, el.scrollHeight))
+  const row = view.locator('tbody tr').last()
+  await row
+    .locator('td')
+    .filter({ hasNot: page.locator('a, button') })
+    .first()
+    .click()
+  await press('Tab')
+  assert(
+    await view.evaluate(
+      (el) => el.scrollTop > 0 && el.contains(document.activeElement),
+    ),
+    'Tab did not continue from the click',
+  )
 
   await open('/admin')
   const rail = page.locator('[data-slot=sidebar-header] [data-sidebar=trigger]')

@@ -91,9 +91,19 @@ export function PlayerDialogProvider({
             }
             // The change made here can take the name off its list, such as a
             // player approved from a filtered roster. Stay on the page.
-            document
-              .querySelector<HTMLElement>('[data-slot=admin-view]')
-              ?.focus({ preventScroll: true })
+            // The page's scroller takes focus only for this: left focusable,
+            // it would take every click on blank space and send Tab to the top.
+            const view = document.querySelector<HTMLElement>(
+              '[data-slot=admin-view]',
+            )
+            if (!view) return
+            view.tabIndex = -1
+            view.addEventListener(
+              'blur',
+              () => view.removeAttribute('tabindex'),
+              { once: true },
+            )
+            view.focus({ preventScroll: true })
           }}
         />
       ) : null}
