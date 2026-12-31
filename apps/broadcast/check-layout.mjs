@@ -606,8 +606,16 @@ async function checkOwnPage() {
   // Between matches, and once the link is replaced.
   send(cases.empty.data);
   await bar.waitFor({ state: "hidden" });
-  send(cases.dark.data);
+  // Without a record or a deck, the games won start where the name does.
+  const bare = structuredClone(cases.dark.data);
+  for (const player of bare.match.players) player.record = player.deck = null;
+  send(bare);
   await bar.waitFor();
+  const [name, wins] = await page
+    .locator(".player:first-child")
+    .locator(".name, .wins")
+    .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().left));
+  assert.equal(wins, name, "example: the games won are indented");
   send(null);
   await bar.waitFor({ state: "hidden" });
   assert.deepEqual(errors, [], "example: page errors");
