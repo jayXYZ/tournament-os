@@ -137,7 +137,7 @@ export async function standingsReview(
   if (release?.final === final && !rows.some((row) => row.changed)) return null;
 
   // Only the private approval dialog sees these labels. Release writes
-  // the score values alone. Bind both names to the review token.
+  // neither name. Bind both to the review token.
   const entries = await organizerRoundEntries(ctx, tournament._id);
   const reviewRows = rows.map((row) => {
     const entry = entries.get(row.playerId);

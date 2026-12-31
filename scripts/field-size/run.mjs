@@ -453,12 +453,14 @@ async function rehearse(
         publicResults.getPublicStandings,
         page,
       );
-      assert.deepEqual(
-        standings.rows.map((r) => r.playoffStatus),
-        standings.rows.map((_, i) =>
-          i < rows.length ? "active" : "eliminated",
-        ),
-      );
+      assert.equal(standings.rows.length, size);
+      const winners = new Set(rows.map((r) => r.players[0].playerName));
+      assert.equal(winners.size, rows.length);
+      for (const [i, row] of standings.rows.entries()) {
+        const advanced = winners.has(row.name);
+        assert.equal(advanced, i < rows.length);
+        assert.equal(row.playoffStatus, advanced ? "active" : "eliminated");
+      }
     }
     const original = await complete("bracket completion");
     if (review) {

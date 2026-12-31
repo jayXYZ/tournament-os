@@ -557,8 +557,8 @@ done
 - `--automatic-third` plays two rounds before the concessions. Rewind
   round four and then round three. Check the first round's promoted
   standings, including an account rename while the old snapshot is waiting
-  for removal. Only the staff table should show the drops. Both checked histories should end
-  with round two.
+  for removal. Only the staff table should show the drops. Both checked
+  histories should end with round two.
 - The oracle uses the disposable registration tiebreaks, opponents,
   byes and known 2–0 results through at most three rounds. It checks every
   staff and public rank. Metrics also cover adjudication and admission.
