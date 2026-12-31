@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useRef, useState } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
 import { ArrowUpRight, ChevronDown } from 'lucide-react'
@@ -90,11 +98,15 @@ export function PlayerDialogProvider({
 export function PlayerNameButton({
   registrationId,
   name,
+  disabled,
   className,
 }: {
   registrationId: RegistrationId
   // The label as the list already shows it (displayPlayerName applied).
   name: string
+  // True while the row may be a stale search result, so nobody acts on a
+  // player they were not looking for.
+  disabled?: boolean
   className?: string
 }) {
   const openPlayer = useContext(PlayerDialogContext)
@@ -105,6 +117,7 @@ export function PlayerNameButton({
     <button
       type="button"
       aria-haspopup="dialog"
+      disabled={disabled}
       className={cn(
         // The padding makes a 24px target where names stack in a table.
         'cursor-pointer rounded-(--radius-1) py-0.5 text-left font-medium text-inherit underline-offset-4 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid',
@@ -179,11 +192,21 @@ function PlayerDialog({
 function PlayerDetailBody({ detail }: { detail: PlayerDetail }) {
   const { tournament } = useManagedTournament()
   const registrationOnly = tournament.format === 'registration only'
+  const pressedAction = useRef<HTMLButtonElement>(null)
+  const statusSection = useRef<HTMLElement>(null)
   const { actions, dialogs, busy } = useRegistrationActions(detail, {
     registrationOnly,
     fields: tournament.registrationFields,
+    // Back to the button that asked, or to its section once the change has
+    // taken that button away.
+    restoreFocus: () => {
+      const button = pressedAction.current
+      if (button?.isConnected && !button.disabled) button.focus()
+      else statusSection.current?.focus()
+    },
   })
   const [showDecklist, setShowDecklist] = useState(false)
+  const statusHeading = useId()
 
   const { registration, profile, standing } = detail
   const name = displayPlayerName(detail.playerName)
@@ -193,6 +216,16 @@ function PlayerDetailBody({ detail }: { detail: PlayerDetail }) {
   const hasDecklist = registration.decklistId !== undefined
   const isPaidEvent = (tournament.entryFeeCents ?? 0) > 0
   const available = actions.filter((action) => action.available)
+  // The live row can also take the pressed button away while it holds focus,
+  // once its dialog has closed or when the action never needed one.
+  const offered = available.map((action) => action.key).join()
+  useEffect(() => {
+    if (
+      pressedAction.current?.isConnected === false &&
+      document.activeElement === document.body
+    )
+      statusSection.current?.focus()
+  }, [offered])
 
   return (
     <>
@@ -287,7 +320,8 @@ function PlayerDetailBody({ detail }: { detail: PlayerDetail }) {
           <DataListItem>
             <DataListLabel>Standing</DataListLabel>
             <DataListValue className="tabular-nums">
-              Rank {standing.rank}
+              {/* A disqualified player keeps their record but no placement. */}
+              {standing.rank === null ? 'Unranked' : `Rank ${standing.rank}`}
               <span className="font-normal text-muted-foreground">
                 {' · '}
                 {formatRecord(
@@ -354,8 +388,16 @@ function PlayerDetailBody({ detail }: { detail: PlayerDetail }) {
         <PlayerDecklist registrationId={registration._id} />
       ) : null}
 
-      <section className="flex flex-col gap-2 border-t border-border pt-4">
-        <h3 className="flex items-center gap-2 text-sm font-medium">
+      <section
+        ref={statusSection}
+        tabIndex={-1}
+        aria-labelledby={statusHeading}
+        className="flex flex-col gap-2 border-t border-border pt-4 outline-none"
+      >
+        <h3
+          id={statusHeading}
+          className="flex items-center gap-2 text-sm font-medium"
+        >
           Change registration status
           {busy ? <Spinner className="size-3.5" /> : null}
         </h3>
@@ -371,7 +413,10 @@ function PlayerDetailBody({ detail }: { detail: PlayerDetail }) {
                 type="button"
                 variant={action.destructive ? 'destructive' : 'outline'}
                 disabled={action.disabled}
-                onClick={action.onSelect}
+                onClick={(event) => {
+                  pressedAction.current = event.currentTarget
+                  action.onSelect()
+                }}
               >
                 <action.icon data-icon="inline-start" />
                 {action.label}

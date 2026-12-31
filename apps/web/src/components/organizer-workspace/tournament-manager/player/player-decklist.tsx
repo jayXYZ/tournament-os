@@ -52,6 +52,11 @@ export function PlayerDecklist({
         <Board title="Maindeck" entries={decklist.maindeck} />
         <Board title="Sideboard" entries={decklist.sideboard} />
       </div>
+      {decklist.companion ? (
+        <p className="text-sm wrap-anywhere">
+          Declared Companion · {decklist.companion} (included in sideboard)
+        </p>
+      ) : null}
       <p className="text-xs text-muted-foreground">
         Last updated {updatedFormatter.format(decklist.updatedAt)}.
         {data.submissionOpen

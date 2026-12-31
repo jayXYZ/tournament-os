@@ -97,9 +97,9 @@ export function useRegistrationActions(
     // they are acting on (a stale search result kept on screen), so every
     // action is held off.
     disabled?: boolean
-    // Where focus goes after the disqualification dialog, for a menu whose
-    // selected item is gone by then.
-    restoreFocus?: () => void
+    // Where focus goes when a follow-up dialog closes. None has a trigger of
+    // its own for Radix to return to, so focus would fall to the page.
+    restoreFocus: () => void
   },
 ) {
   const reinstateRegistration = useMutation(
@@ -314,6 +314,10 @@ export function useRegistrationActions(
     })
   }
 
+  const onCloseAutoFocus = (event: Event) => {
+    event.preventDefault()
+    restoreFocus()
+  }
   const dialogs = (
     <>
       {reenrolling?.registration.admissionRevision && (
@@ -325,6 +329,7 @@ export function useRegistrationActions(
             tournamentId: reenrolling.registration.tournamentId,
             revision: reenrolling.registration.admissionRevision,
             close: () => setReenrolling(undefined),
+            onCloseAutoFocus,
           }}
         />
       )}
@@ -335,7 +340,7 @@ export function useRegistrationActions(
             if (!open && !busy) setReversing(undefined)
           }}
         >
-          <DialogContent>
+          <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
             <DialogTitle>Approve {name}?</DialogTitle>
             <DialogDescription>
               Rejection erased the original answers. Collect fresh details
@@ -371,13 +376,7 @@ export function useRegistrationActions(
           key={registrationId}
           target={{ kind: 'dq', registrationId }}
           onClose={() => setDisqualifying(false)}
-          onCloseAutoFocus={
-            restoreFocus &&
-            ((event) => {
-              event.preventDefault()
-              restoreFocus()
-            })
-          }
+          onCloseAutoFocus={onCloseAutoFocus}
         />
       ) : null}
       {row.nameEffect !== null ? (
@@ -385,6 +384,7 @@ export function useRegistrationActions(
           registrationOnly={registrationOnly}
           open={naming}
           onOpenChange={setNaming}
+          onCloseAutoFocus={onCloseAutoFocus}
           registrationId={registrationId}
           currentLabel={name}
         />
@@ -396,6 +396,7 @@ export function useRegistrationActions(
           onOpenChange={(open) => {
             if (!open) setReviewedReinstate(undefined)
           }}
+          onCloseAutoFocus={onCloseAutoFocus}
           icon={<UserCheck />}
           title={`Reinstate ${name}?`}
           description="Undo the drop on this seat. Results, missed rounds and any elimination stay on record."
@@ -434,6 +435,7 @@ export function useRegistrationActions(
               current === reviewedDrop ? null : current,
             )
           }
+          onCloseAutoFocus={onCloseAutoFocus}
         />
       ) : null}
 
@@ -443,6 +445,7 @@ export function useRegistrationActions(
           onOpenChange={(open) => {
             if (!open) setReviewedReject(undefined)
           }}
+          onCloseAutoFocus={onCloseAutoFocus}
           icon={<UserX />}
           destructive
           title={`Reject ${name}?`}

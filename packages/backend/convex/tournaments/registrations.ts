@@ -186,13 +186,10 @@ const registrationDetail = registrationRow.extend({
     v.null(),
   ),
   standing: v.union(
-    storedDoc("roundStandings").pick(
-      "rank",
-      "matchPoints",
-      "matchWins",
-      "matchLosses",
-      "matchDraws",
-    ),
+    storedDoc("roundStandings")
+      .pick("matchPoints", "matchWins", "matchLosses", "matchDraws")
+      // Null once disqualified: they keep the record but no placement.
+      .extend({ rank: v.union(v.number(), v.null()) }),
     v.null(),
   ),
 });
@@ -212,7 +209,11 @@ async function registrationRows(
     : new Set(await favoriteIds(ctx, access, registrations));
   const busy = await queueBusy(ctx, tournament);
   // One open-round scan serves every row's concession fact below.
-  const concededByDrop = await registrationsConcededByDrop(ctx, tournament);
+  const concededByDrop = await registrationsConcededByDrop(
+    ctx,
+    tournament,
+    registrations,
+  );
   const dropTokens = await Promise.all(
     registrations.map((registration) =>
       organizerDropToken(
@@ -684,7 +685,12 @@ export const getRegistrationDetail = query({
       profile: await linkableProfileForRegistration(ctx, registration),
       standing: standing
         ? {
-            rank: standing.rank,
+            // The stored row moves to the tail to keep tiebreakers exact, so
+            // its number is not a placement.
+            rank:
+              registration.participationStatus === "disqualified"
+                ? null
+                : standing.rank,
             matchPoints: standing.matchPoints,
             matchWins: standing.matchWins,
             matchLosses: standing.matchLosses,

@@ -590,6 +590,7 @@ function getRegistrationColumns({
           <PlayerNameButton
             registrationId={row.original.registration._id}
             name={displayPlayerName(row.original.playerName)}
+            disabled={actionsDisabled}
             className="text-foreground"
           />
           {row.original.registration.waitlistTicket ? (

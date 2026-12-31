@@ -1625,6 +1625,8 @@ test.each([false, true])(
       paginationOpts: { numItems: 10, cursor: null },
     });
     expect(row.canReenrollByEmail).toBe(true);
+    // Restoring would seat them without the fresh answers this asks for.
+    expect(row.canRestore).toBeUndefined();
     expect(
       await owner.mutation(roster.enrollPlayer, {
         ...enrollment,

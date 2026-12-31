@@ -64,6 +64,7 @@ export function canEnroll(tournament: Doc<'tournaments'> | undefined) {
 export function EnrollmentDialog({
   open,
   onOpenChange,
+  onCloseAutoFocus,
   trigger,
   title,
   description,
@@ -75,6 +76,8 @@ export function EnrollmentDialog({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  // Where focus goes on close, for a dialog with no `trigger` of its own.
+  onCloseAutoFocus?: (event: Event) => void
   trigger?: ReactNode
   title: string
   description: string
@@ -94,7 +97,10 @@ export function EnrollmentDialog({
       }}
     >
       {trigger ? <DialogTrigger asChild>{trigger}</DialogTrigger> : null}
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+      <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-md"
+      >
         <form onSubmit={onSubmit} className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
@@ -126,6 +132,7 @@ type EmailEnrollment =
         registrationOnly: boolean
         revision: string
         close: () => void
+        onCloseAutoFocus?: (event: Event) => void
       }
     }
 
@@ -175,6 +182,7 @@ export function EnrollPlayerDialog({ tournament, review }: EmailEnrollment) {
         setOpen(next)
         if (!next) review?.close()
       }}
+      onCloseAutoFocus={review?.onCloseAutoFocus}
       trigger={
         !review && (
           <Button
@@ -326,6 +334,7 @@ export function ContinueAsGuestDialog({
   registrationOnly,
   open,
   onOpenChange,
+  onCloseAutoFocus,
   registrationId,
   // What the entry is labelled by now — the enrollment email for an
   // organizer-only dialog — so the organizer knows who they are naming.
@@ -333,6 +342,7 @@ export function ContinueAsGuestDialog({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  onCloseAutoFocus?: (event: Event) => void
   registrationId: Id<'tournamentRegistrations'>
   registrationOnly?: boolean
   currentLabel: string
@@ -357,6 +367,7 @@ export function ContinueAsGuestDialog({
     <EnrollmentDialog
       open={open}
       onOpenChange={onOpenChange}
+      onCloseAutoFocus={onCloseAutoFocus}
       title={`Continue ${currentLabel} as a guest`}
       description="Give this entry a name to use until the player claims it by signing in with their email. The seat, history, and fee treatment stay as they are."
       input={

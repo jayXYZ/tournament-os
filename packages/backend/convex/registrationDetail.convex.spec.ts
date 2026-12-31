@@ -11,6 +11,10 @@ import {
   rawSeed,
   seedTournamentWithPlayers,
 } from "./specHelpers";
+import {
+  adjudicate,
+  seedStartedTournament,
+} from "./adjudicationFixtures.runtime";
 import { createConvexTest } from "./specHelpers.runtime";
 
 // The organizer's player dialog reads one registration through
@@ -183,6 +187,30 @@ test("the row offers the way back from a cancellation and a drop, and the verb t
     await ctx.db.patch("tournaments", tournamentId, { playerCapacity: 16 });
   });
 
+  // Nor while someone is waiting on an automatic list: the free seat is theirs.
+  const setWaiting = (waiting: boolean) =>
+    rawSeed(
+      t,
+      "hold a free seat with a promotion still pending, which the scheduled promotion would otherwise settle at once",
+      async (ctx) => {
+        await ctx.db.patch("tournaments", tournamentId, {
+          automaticWaitlist: waiting,
+        });
+        await ctx.db.patch("tournamentRegistrations", registrationIds[3], {
+          waitlistTicket: waiting ? 1 : undefined,
+        });
+      },
+    );
+  await setWaiting(true);
+  expect(await detailOf(registrationIds[0])).not.toHaveProperty("canRestore");
+  await expect(
+    organizer.mutation(api.tournaments.registrations.reinstateRegistration, {
+      registrationId: registrationIds[0],
+      expectedRevision: await revisionOf(registrationIds[0]),
+    }),
+  ).rejects.toThrow("Wait for automatic promotion");
+  await setWaiting(false);
+
   await organizer.mutation(
     api.tournaments.registrations.reinstateRegistration,
     {
@@ -262,6 +290,55 @@ test("the standing is the player's row in the latest completed round", async () 
       )
     )?.standing,
   ).toBeNull();
+});
+
+test("a disqualified player keeps their record but shows no rank", async () => {
+  const t = createConvexTest();
+  const { tournamentId, registrationIds } = await seedStartedTournament(t, 4);
+  const organizer = t.withIdentity(organizerIdentity);
+  await playOutCurrentRound(t, tournamentId);
+  const standingOf = async () =>
+    (
+      await organizer.query(
+        api.tournaments.registrations.getRegistrationDetail,
+        { registrationId: registrationIds[0] },
+      )
+    )?.standing;
+  const before = await standingOf();
+  expect(before?.rank).toEqual(expect.any(Number));
+
+  await adjudicate(organizer, {
+    kind: "dq",
+    registrationId: registrationIds[0],
+    reason: "Synthetic ruling",
+  });
+
+  expect(await standingOf()).toEqual({ ...before, rank: null });
+});
+
+test("one player's detail agrees with the roster on what their drop would concede", async () => {
+  const t = createConvexTest();
+  // An odd field, so one player holds a bye with nothing to concede.
+  const { tournamentId, registrationIds } = await seedStartedTournament(t, 5);
+  const organizer = t.withIdentity(organizerIdentity);
+  const { page } = await organizer.query(
+    api.tournaments.registrations.listRegistrationPage,
+    { tournamentId, paginationOpts: { numItems: 10, cursor: null } },
+  );
+  expect(page.filter((row) => row.dropWouldConcede)).toHaveLength(4);
+  expect(page).toHaveLength(registrationIds.length);
+
+  for (const row of page) {
+    expect(
+      await organizer.query(
+        api.tournaments.registrations.getRegistrationDetail,
+        { registrationId: row.registration._id },
+      ),
+    ).toMatchObject({
+      dropWouldConcede: row.dropWouldConcede,
+      dropToken: row.dropToken,
+    });
+  }
 });
 
 test("a registration that no longer exists reads as null", async () => {

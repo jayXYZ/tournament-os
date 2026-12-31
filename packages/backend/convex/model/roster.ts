@@ -1389,7 +1389,9 @@ export async function canReenrollByEmail(
 // Whether restoreEntry would take a cancelled entry back right now, with no
 // further input. Events that collect registration details or take sign-ups
 // only re-admit by email instead (canReenrollByEmail), which files fresh
-// answers.
+// answers. Like the roster's other seat-taking actions, it leaves an on-demand
+// event's day to the verb (requireOnDemandOpen), whose refusal names the day:
+// a query cannot read the clock.
 export function canRestoreEntry(
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,

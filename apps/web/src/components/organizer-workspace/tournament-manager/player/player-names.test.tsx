@@ -1,0 +1,127 @@
+// @vitest-environment jsdom
+
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { getFunctionName } from 'convex/server'
+import { afterEach, expect, test, vi } from 'vitest'
+import { DraftSeatingCard } from '../draft-seating-card'
+import { OverviewLedger } from '../overview-ledger'
+import { PlayerDialogProvider } from './player-dialog'
+import type { FunctionReference } from 'convex/server'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+
+// Names that sit outside a table row still open their own player's dialog:
+// the bye and the reporter on the overview, and every draft seat.
+
+const opened = vi.hoisted((): Array<unknown> => [])
+
+vi.mock('convex/react', () => ({
+  useMutation: () => vi.fn(),
+  useQuery: (query: FunctionReference<'query'>, args: unknown) => {
+    const seat = (n: number, name: string) => ({
+      _id: `seat-${n}`,
+      registrationId: `seated-${n}`,
+      playerName: name,
+      podNumber: 1,
+      seatNumber: n,
+      registrationStatus: n === 1 ? 'active' : 'dropped',
+    })
+    switch (getFunctionName(query)) {
+      case 'tournaments/registrations:getRegistrationDetail':
+        opened.push((args as { registrationId: string }).registrationId)
+        return undefined
+      case 'tournaments/rounds:listRoundPairings':
+        return [
+          {
+            match: { _id: 'bye-1', matchStatus: 'completed' },
+            players: [{ playerId: 'bye-one', playerName: 'Bo', isBye: true }],
+          },
+          {
+            match: { _id: 'bye-2', matchStatus: 'completed' },
+            players: [{ playerId: 'bye-two', playerName: 'Cy', isBye: true }],
+          },
+          {
+            match: {
+              _id: 'match-1',
+              matchStatus: 'completed',
+              tableNumber: 1,
+              reportedByRegistrationId: 'reporter',
+            },
+            players: [
+              { playerId: 'reporter', playerName: 'Di', gameWins: 2 },
+              { playerId: 'opponent', playerName: 'Ed', gameWins: 0 },
+            ],
+          },
+        ]
+      case 'tournaments/draft:listDraftSeats':
+        return { seats: [seat(1, 'Flo'), seat(2, 'Gus')] }
+    }
+    throw new Error(`Unexpected query ${getFunctionName(query)}`)
+  },
+}))
+vi.mock('@tanstack/react-router', () => ({ Link: 'a' }))
+
+let host: HTMLDivElement
+let root: ReturnType<typeof createRoot>
+
+async function mount(children: React.ReactNode) {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  host = document.body.appendChild(document.createElement('div'))
+  root = createRoot(host)
+  await act(() =>
+    root.render(<PlayerDialogProvider>{children}</PlayerDialogProvider>),
+  )
+}
+
+afterEach(async () => {
+  await act(() => root.unmount())
+  host.remove()
+  opened.length = 0
+  vi.unstubAllGlobals()
+})
+
+async function open(name: string) {
+  const button = Array.from(
+    host.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]'),
+  ).find((node) => node.textContent === name)
+  if (!button) throw new Error(`${name} is not a way into their dialog`)
+  await act(() => button.click())
+  return opened.at(-1)
+}
+
+test('byes and result reporters on the overview open their own dialog', async () => {
+  await mount(
+    <OverviewLedger
+      roundId={'round-1' as Id<'tournamentRounds'>}
+      roundLabel="Round 1"
+      bestOf={3}
+      allowDraws
+      publicCode="7K3M9Q"
+    >
+      {null}
+    </OverviewLedger>,
+  )
+  expect(host.textContent).toContain('Byes this round: Bo, Cy. Awarded')
+  expect(host.textContent).toContain('Reported by Di.')
+  expect(await open('Bo')).toBe('bye-one')
+  expect(await open('Cy')).toBe('bye-two')
+  expect(await open('Di')).toBe('reporter')
+})
+
+test('draft seats open their own dialog, including a player who left', async () => {
+  await mount(
+    <DraftSeatingCard
+      phase={{
+        _id: 'phase-1' as Id<'tournamentPhases'>,
+        phaseStatus: 'upcoming',
+        draftStatus: 'drafting',
+      }}
+      ended={false}
+      reopensRegistration={false}
+      onDemand={false}
+      revision={1}
+    />,
+  )
+  expect(await open('Flo')).toBe('seated-1')
+  expect(await open('Gus')).toBe('seated-2')
+})

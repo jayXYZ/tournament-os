@@ -25,6 +25,7 @@ type State = {
   decklist: unknown
   queries: Array<string>
   mutations: Array<{ name: string; args: unknown }>
+  onMutation: () => void
 }
 
 const state = vi.hoisted((): State => ({
@@ -32,6 +33,7 @@ const state = vi.hoisted((): State => ({
   decklist: undefined,
   queries: [],
   mutations: [],
+  onMutation: () => {},
 }))
 
 vi.mock('convex/react', () => ({
@@ -45,6 +47,8 @@ vi.mock('convex/react', () => ({
     if (name === 'tournaments/decklists:getDecklistForRegistration') {
       return state.decklist
     }
+    // The disqualification review, still loading.
+    if (name === 'tournaments/adjudication:preview') return undefined
     // The decklist's display clock follows the card catalog; none is loaded.
     if (name === 'cardCatalog:latest') return null
     throw new Error(`Unexpected query ${name}`)
@@ -53,6 +57,7 @@ vi.mock('convex/react', () => ({
     const name = getFunctionName(mutation)
     return (args: unknown) => {
       state.mutations.push({ name, args })
+      state.onMutation()
       return Promise.resolve(null)
     }
   },
@@ -121,6 +126,8 @@ function detail(overrides: Record<string, unknown> = {}) {
 
 let container: HTMLDivElement
 let root: ReturnType<typeof createRoot>
+// Renders the page again, as a live query update would.
+let refresh: () => void
 
 async function mount(
   tournament: Partial<Doc<'tournaments'>> = { decklistRequired: true },
@@ -129,7 +136,7 @@ async function mount(
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  await act(() =>
+  refresh = () =>
     root.render(
       <ManagedTournamentProvider
         value={{
@@ -142,8 +149,8 @@ async function mount(
           <PlayerNameButton registrationId={registrationId} name="Ada" />
         </PlayerDialogProvider>
       </ManagedTournamentProvider>,
-    ),
-  )
+    )
+  await act(refresh)
 }
 
 afterEach(async () => {
@@ -154,6 +161,7 @@ afterEach(async () => {
   state.decklist = undefined
   state.queries.length = 0
   state.mutations.length = 0
+  state.onMutation = () => {}
   vi.unstubAllGlobals()
 })
 
@@ -226,6 +234,95 @@ test('closing the dialog returns focus to the name that opened it', async () => 
   )
 })
 
+test('cancelling a confirmation returns focus to the action that opened it', async () => {
+  state.detail = detail({
+    nameEffect: 'name',
+    disqualifyEffect: 'disqualify',
+    rejectEffect: 'remove',
+  })
+  await mount()
+  await openDialog()
+
+  for (const label of [
+    'Continue as guest',
+    'Drop player',
+    'Disqualify player',
+    'Reject registration',
+  ]) {
+    await press(dialog(), label)
+    const confirm = Array.from(
+      document.body.querySelectorAll<HTMLElement>(
+        '[role="alertdialog"], [role="dialog"]',
+      ),
+    ).at(-1)!
+    expect(confirm, label).not.toBe(dialog())
+    await act(() =>
+      confirm.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      ),
+    )
+    await vi.waitFor(() =>
+      expect(document.activeElement?.textContent, label).toBe(label),
+    )
+    expect(dialog().contains(document.activeElement), label).toBe(true)
+  }
+})
+
+// The live row can lose the action before or after the confirmation closes.
+test.each(['before', 'after'])(
+  'a change that removes its own button %s closing keeps focus in the dialog',
+  async (order) => {
+    const dropped = detail({
+      registration: { participationStatus: 'dropped' },
+      dropEffect: null,
+      dropToken: null,
+    })
+    state.detail = detail()
+    if (order === 'before') {
+      state.onMutation = () => {
+        state.detail = dropped
+        refresh()
+      }
+    }
+    await mount()
+    await openDialog()
+    await press(dialog(), 'Drop player')
+    await press(
+      document.body.querySelector<HTMLElement>('[role="alertdialog"]')!,
+      'Drop player',
+    )
+    expect(document.body.querySelector('[role="alertdialog"]')).toBeNull()
+    if (order === 'after') {
+      await vi.waitFor(() =>
+        expect(document.activeElement?.textContent).toBe('Drop player'),
+      )
+      state.detail = dropped
+      await act(refresh)
+    }
+
+    expect(dialogButtons()).toEqual([])
+    await vi.waitFor(() =>
+      expect(dialog().contains(document.activeElement)).toBe(true),
+    )
+  },
+)
+
+test('a disqualified player reads as unranked, with their record', async () => {
+  state.detail = detail({
+    registration: { participationStatus: 'disqualified' },
+    standing: {
+      rank: null,
+      matchPoints: 3,
+      matchWins: 1,
+      matchLosses: 0,
+      matchDraws: 0,
+    },
+  })
+  await mount()
+  await openDialog()
+  expect(dialog().textContent).toContain('Unranked · 1–0–0 · 3 points')
+})
+
 test('an entry with no linkable profile shows its name as plain text', async () => {
   state.detail = detail({
     profile: null,
@@ -254,6 +351,7 @@ test('the full decklist is fetched only once the organizer opens it', async () =
         { name: 'Mountain', quantity: 20 },
       ],
       sideboard: [{ name: 'Pyroblast', quantity: 3 }],
+      companion: 'Keruga, the Macrosage',
       updatedAt: Date.UTC(2026, 11, 2, 9, 0),
     },
   }
@@ -274,6 +372,7 @@ test('the full decklist is fetched only once the organizer opens it', async () =
   expect(text).toContain('Sideboard3')
   expect(text).toContain('Lightning Bolt')
   expect(text).toContain('Pyroblast')
+  expect(text).toContain('Declared Companion · Keruga, the Macrosage')
 
   await press(dialog(), 'Hide decklist')
   expect(dialog().textContent).not.toContain('Lightning Bolt')

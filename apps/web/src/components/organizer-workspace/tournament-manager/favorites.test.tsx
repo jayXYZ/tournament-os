@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { RegistrationsView } from './registrations-view'
 import { StandingsView } from './standings-view'
 import { PairingsTable } from './pairings/pairings-table'
+import { PlayerDialogProvider } from './player/player-dialog'
 import type {
   Doc,
   Id,
@@ -357,17 +358,19 @@ test('filter keeps byes, opponents and the full held table swap choices', async 
 function registrations() {
   return act(() =>
     root.render(
-      <RegistrationsView
-        tournament={
-          {
-            _id: tournamentId,
-            format: 'standard',
-            lifecycle: 'in_progress',
-          } as Doc<'tournaments'>
-        }
-        filter="active"
-        setFilter={vi.fn()}
-      />,
+      <PlayerDialogProvider>
+        <RegistrationsView
+          tournament={
+            {
+              _id: tournamentId,
+              format: 'standard',
+              lifecycle: 'in_progress',
+            } as Doc<'tournaments'>
+          }
+          filter="active"
+          setFilter={vi.fn()}
+        />
+      </PlayerDialogProvider>,
     ),
   )
 }
@@ -507,6 +510,19 @@ test('pending search results cannot change favorites and clearing does not reuse
   await toggle()
   expect(body().textContent).toContain('Searching registrations')
   expect(body().textContent).not.toContain('Alex')
+})
+
+test('a name left over from the previous search cannot open that player', async () => {
+  db.page.mockReturnValue({ status: 'Exhausted', results: [row] })
+  db.search.mockReturnValue([row])
+  await registrations()
+  await search('A')
+  expect(button('Alex').disabled).toBe(false)
+  db.search.mockReturnValue(undefined)
+  await search('Al')
+  expect(button('Alex').disabled).toBe(true)
+  await act(() => button('Alex').click())
+  expect(document.querySelector('[role=dialog]')).toBeNull()
 })
 
 test('an account change hides cached search stars while the next query loads', async () => {
