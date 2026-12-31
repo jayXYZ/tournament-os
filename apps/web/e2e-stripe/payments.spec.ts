@@ -121,14 +121,22 @@ async function submitCard(page: Page, email: string, decline = false) {
   if (await country.isVisible()) await country.selectOption('US')
   const zip = form.getByRole('textbox', { name: /zip|postal/i })
   if (await zip.isVisible()) await zip.fill('10001')
-  // Link can appear after the email lookup. Opt out after filling the
-  // billing fields, then submit by keyboard as the phone section collapses.
+  // Link appears once the email lookup returns, sometimes after every field is
+  // filled, and then requires a phone number. Give it time, then opt out and
+  // submit by keyboard as the phone section collapses.
   const save = form.getByRole('checkbox', { name: /save my information/i })
-  if (await save.isVisible()) {
-    await save.uncheck()
-    await expect(
-      form.getByRole('textbox', { name: /mobile number/i }),
-    ).toBeHidden()
+  const offered = await save.waitFor({ timeout: 5_000 }).then(
+    () => true,
+    () => false,
+  )
+  if (offered) {
+    // A click can miss while the section is still sliding in.
+    await expect(async () => {
+      await save.uncheck({ timeout: 2_000 })
+      await expect(
+        form.getByRole('textbox', { name: /mobile number/i }),
+      ).toBeHidden({ timeout: 2_000 })
+    }).toPass({ timeout: 20_000 })
   }
   const submit = form.getByRole('button', { name: 'Pay', exact: true })
   await expect(submit).toBeEnabled()
@@ -147,7 +155,11 @@ async function checkoutForm(page: Page) {
   return (await find())!
 }
 
-async function pay(page: Page, sandbox: Sandbox, event: EventFixture) {
+async function payAtCheckout(
+  page: Page,
+  sandbox: Sandbox,
+  event: EventFixture,
+) {
   const id = await checkout(page, sandbox, event)
   const path = `${event.path}/payment?session_id=${id}`
   // Keep the local Clerk session when Convex points to a tunnel. Only the
@@ -163,6 +175,11 @@ async function pay(page: Page, sandbox: Sandbox, event: EventFixture) {
   await page.waitForURL(local, {
     timeout: process.env.STRIPE_E2E_MANUAL === '1' ? 150_000 : 35_000,
   })
+  return id
+}
+
+async function pay(page: Page, sandbox: Sandbox, event: EventFixture) {
+  const id = await payAtCheckout(page, sandbox, event)
   await expect(
     page.getByText(
       /Payment received and your (seat|convention badge) is confirmed/,
@@ -382,4 +399,102 @@ test('replaying the same signed completion leaves one seat and one charge', asyn
   })
   expect(charges.data).toHaveLength(1)
   expect(charges.data[0].id).toBe(order.stripeChargeId)
+})
+
+test.describe('card hold', () => {
+  test.use({ kind: 'onDemand' })
+  // The whole file makes more checkouts than one full rate limit allows.
+  test.beforeAll(async ({ sandbox }) => {
+    await sandbox.prepare()
+  })
+
+  async function hold(page: Page, sandbox: Sandbox, event: EventFixture) {
+    if (event.kind === 'badge') throw new Error('Expected tournament')
+    await payAtCheckout(page, sandbox, event)
+    await expect(
+      page.getByText('Your card is on hold, not charged.', { exact: false }),
+    ).toBeVisible()
+    const held = await state(sandbox, event)
+    expect(held).toMatchObject({
+      count: 1,
+      lifecycle: 'registration',
+      order: { status: 'authorized', hold: 'held' },
+      registration: { entryStatus: 'confirmed' },
+    })
+    const id = held.order.stripePaymentIntentId!
+    expect(await sandbox.stripe.paymentIntents.retrieve(id)).toMatchObject({
+      status: 'requires_capture',
+      capture_method: 'manual',
+      amount_capturable: held.order.amountBreakdown.totalCents,
+      amount_received: 0,
+    })
+    return { id, tournamentId: event.id, order: held.order }
+  }
+
+  test('filling the event starts it and charges the card', async ({
+    page,
+    sandbox,
+    event,
+  }) => {
+    const { id, tournamentId, order } = await hold(page, sandbox, event)
+    // A guest is fee-exempt and takes the last seat.
+    await sandbox.organize(api.tournaments.registrations.addGuest, {
+      tournamentId,
+      displayName: 'E2E Guest',
+    })
+    await expect
+      .poll(() => state(sandbox, event))
+      .toMatchObject({
+        count: 2,
+        lifecycle: 'in_progress',
+        order: { status: 'paid', hold: 'settled' },
+      })
+    const { stripeChargeId } = (await state(sandbox, event)).order
+    expect(stripeChargeId).toMatch(/^ch_/)
+    expect(await sandbox.stripe.paymentIntents.retrieve(id)).toMatchObject({
+      status: 'succeeded',
+      latest_charge: stripeChargeId,
+      amount_received: order.amountBreakdown.totalCents,
+    })
+  })
+
+  test('cancelling before the start releases the card without a charge', async ({
+    page,
+    sandbox,
+    event,
+  }) => {
+    const { id } = await hold(page, sandbox, event)
+    await page.goto(event.path)
+    page.once('dialog', (dialog) => dialog.accept())
+    await page.getByRole('button', { name: 'Cancel registration' }).click()
+    await expect
+      .poll(() => state(sandbox, event))
+      .toMatchObject({
+        count: 0,
+        order: { status: 'canceled', hold: 'settled' },
+        registration: { entryStatus: 'cancelled' },
+      })
+    expect(await sandbox.stripe.paymentIntents.retrieve(id)).toMatchObject({
+      status: 'canceled',
+      amount_received: 0,
+    })
+  })
+
+  test('a hold that lapses frees the seat', async ({
+    page,
+    sandbox,
+    event,
+  }) => {
+    const { id } = await hold(page, sandbox, event)
+    // As when the bank drops it: Stripe cancels the payment on its own, and
+    // only payment_intent.canceled tells the app.
+    await sandbox.stripe.paymentIntents.cancel(id)
+    await expect
+      .poll(() => state(sandbox, event))
+      .toMatchObject({
+        count: 0,
+        order: { status: 'expired', hold: 'settled' },
+        registration: { entryStatus: 'cancelled' },
+      })
+  })
 })

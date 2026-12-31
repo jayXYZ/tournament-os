@@ -38,7 +38,7 @@ test('a signed-out visitor follows matches and standings live', async ({
   const visitor = await signedOutPage(browser, new URL(page.url()).origin)
   await visitor.goto(`/tournaments/${publicCode}`)
   await expect(
-    visitor.getByText('They appear here once the event begins'),
+    visitor.getByText('Pairings and standings appear here when released.'),
   ).toBeVisible()
 
   // -- Held pairings stay hidden -------------------------------------------

@@ -37,8 +37,9 @@ function requireDevelopmentDeployment() {
   return stripeKey;
 }
 
-// A full worker creates seven tournaments and a convention, each with one
-// Checkout. Top up only short buckets before setup, never during a scenario.
+// Before its card hold cases, a full worker creates seven tournaments and a
+// convention, each with one Checkout. Those cases then call this again. Top up
+// only short buckets before setup, never during a scenario.
 // All application calls still debit the usual per-identity limits.
 export const prepareStripeE2E = internalMutation({
   args: { organizationId: v.id("organizations") },

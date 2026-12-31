@@ -141,7 +141,7 @@ test('a player joins a private event through its invite link', async ({
   let confirm = page.getByRole('alertdialog', {
     name: 'Regenerate the invite link?',
   })
-  await expect(confirm.getByText(/every printed QR code/)).toBeVisible()
+  await expect(confirm.getByText(/every QR code printed/)).toBeVisible()
   await confirm.getByRole('button', { name: 'Cancel' }).click()
   await expect(confirm).toBeHidden()
   await expect(page.getByLabel('Invite link')).toHaveValue(inviteUrl)
@@ -161,7 +161,7 @@ test('a player joins a private event through its invite link', async ({
   // -- Disabling asks first, then leaves nothing to share ------------------
   await page.getByRole('button', { name: 'Disable' }).click()
   confirm = page.getByRole('alertdialog', { name: 'Disable the invite link?' })
-  await expect(confirm.getByText(/every printed QR code/)).toBeVisible()
+  await expect(confirm.getByText(/every QR code printed/)).toBeVisible()
   await confirm.getByRole('button', { name: 'Disable link' }).click()
   await expect(confirm).toBeHidden()
   await expect(
