@@ -427,13 +427,7 @@ export function useRegistrationActions(
           name={name}
           dropToken={reviewedDrop}
           action={
-            registrationOnly
-              ? 'remove'
-              : cancelsEntry
-                ? 'cancel'
-                : row.dropWouldConcede
-                  ? 'concede'
-                  : 'drop'
+            registrationOnly ? 'remove' : cancelsEntry ? 'cancel' : 'drop'
           }
           close={() =>
             setReviewedDrop((current) =>

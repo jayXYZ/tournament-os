@@ -8,6 +8,7 @@ import {
   playerIdentity,
   rawSeed,
   seedOrganizer,
+  orderNow,
 } from "./specHelpers";
 
 const invites = api.personalInvitations;
@@ -111,11 +112,7 @@ async function fixture(
     rawSeed(t, "Exercise local fee orders without a connected account", (ctx) =>
       ctx.db.patch("tournaments", tournamentId, { entryFeeCents: 1500 }),
     );
-  const order = (n: number) =>
-    player(n).query(api.payments.queries.getMyEntryOrder, {
-      ...event,
-      now: Date.now(),
-    });
+  const order = (n: number) => orderNow(player(n), { ...event });
   return {
     t,
     event,

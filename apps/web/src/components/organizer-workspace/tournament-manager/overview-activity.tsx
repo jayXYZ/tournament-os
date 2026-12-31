@@ -1,13 +1,11 @@
 import { Link } from '@tanstack/react-router'
-import { usePaginatedQuery } from 'convex/react'
+import { useQuery } from 'convex/react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { describeAuditEvent } from './audit-event-text'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { SectionHeader } from '@/components/shared/section-header'
 import { Skeleton } from '@/components/ui/skeleton'
-
-const RECENT_COUNT = 6
 
 const timeFormatter = new Intl.DateTimeFormat(undefined, {
   hour: 'numeric',
@@ -39,12 +37,9 @@ export function RecentActivityCard({
   tournamentId: Id<'tournaments'>
   publicCode: string
 }) {
-  const { results, status } = usePaginatedQuery(
-    api.tournaments.auditLog.listAuditEvents,
-    { tournamentId },
-    { initialNumItems: RECENT_COUNT },
-  )
-  const recent = results.slice(0, RECENT_COUNT)
+  const recent = useQuery(api.tournaments.auditLog.listRecentAuditEvents, {
+    tournamentId,
+  })
 
   return (
     <section data-sentry-block className="flex flex-col gap-4 print:hidden">
@@ -61,7 +56,7 @@ export function RecentActivityCard({
         }
       />
       <div>
-        {status === 'LoadingFirstPage' ? (
+        {recent === undefined ? (
           <div className="flex flex-col gap-2">
             <Skeleton className="h-5" />
             <Skeleton className="h-5" />

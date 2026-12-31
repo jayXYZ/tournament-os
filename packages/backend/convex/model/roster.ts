@@ -163,6 +163,39 @@ export async function organizerCancellationReview(
     : null;
 }
 
+// What dropping the entry would do right now, with the token that confirms
+// exactly that. It reads only this player's match and payments, so staff load
+// it for the one entry they are about to drop.
+export async function organizerDropReview(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  registration: Doc<"tournamentRegistrations">,
+) {
+  const effect = registrationDropEffect(
+    rosterLifecycle(tournament),
+    registration,
+  );
+  if (effect !== "drop") {
+    const review = await organizerCancellationReview(
+      ctx,
+      tournament,
+      registration,
+    );
+    return review && { ...review, concession: null };
+  }
+  const concession = await unfinishedMatchForDrop(
+    ctx,
+    tournament,
+    registration,
+  );
+  const dropToken = await organizerDropToken(
+    tournament,
+    registration,
+    concession?.match._id,
+  );
+  return dropToken ? { dropToken, refundCount: 0, concession } : null;
+}
+
 // The roster and the unnamed-entry shortcut both require a fresh review.
 // A no-show has its own reviewed adjudication and already recorded result.
 export async function dropReviewedRegistration(
@@ -186,20 +219,8 @@ export async function dropReviewedRegistration(
   if (!effect) {
     throw userError("Registration cannot be dropped in its current state");
   }
-  const concession =
-    effect === "drop"
-      ? await unfinishedMatchForDrop(ctx, tournament, registration)
-      : null;
-  const token =
-    effect === "cancel"
-      ? (await organizerCancellationReview(ctx, tournament, registration))
-          ?.dropToken
-      : await organizerDropToken(
-          tournament,
-          registration,
-          concession?.match._id,
-        );
-  if (args.expectedDropToken !== token) {
+  const review = await organizerDropReview(ctx, tournament, registration);
+  if (args.expectedDropToken !== review?.dropToken) {
     throw userError(
       "The entry or pairing changed. Review the player before dropping.",
     );
@@ -207,7 +228,7 @@ export async function dropReviewedRegistration(
   if (effect === "cancel") {
     await cancelEntry(ctx, args);
   } else {
-    await applyDrop(ctx, args, concession);
+    await applyDrop(ctx, args, review.concession);
   }
 }
 

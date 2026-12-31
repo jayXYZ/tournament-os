@@ -13,7 +13,7 @@ import type {
 
 const attendance = vi.hoisted(() => vi.fn())
 const drop = vi.hoisted(() => vi.fn())
-const refundReview = vi.hoisted(() => vi.fn())
+const dropReview = vi.hoisted(() => vi.fn())
 const roster = vi.hoisted(() => vi.fn())
 vi.mock('convex/react', () => ({
   useMutation: () => drop,
@@ -21,7 +21,7 @@ vi.mock('convex/react', () => ({
   useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     if (args === 'skip') return undefined
     const name = getFunctionName(ref)
-    if (name.endsWith('getDropCancellationReview')) return refundReview(args)
+    if (name.endsWith('getDropReview')) return dropReview(args)
     if (name.endsWith('getAttendance')) return attendance(args)
     if (name.endsWith('conduct:session'))
       return {
@@ -56,10 +56,11 @@ const active = {
   waitlistEffect: null,
   dropEffect: 'drop',
   dropToken: 'between-rounds',
-  dropWouldConcede: false,
 }
 const cancel = { ...active, dropEffect: 'cancel', dropToken: 'cancel' }
-const paired = { ...active, dropWouldConcede: true, dropToken: 'match-1' }
+// What the server says about the one entry under review.
+const settled = { dropToken: 'reviewed', refundCount: 0, concedes: false }
+const paired = { ...settled, concedes: true, dropToken: 'match-1' }
 
 let host: HTMLDivElement
 let root: ReturnType<typeof createRoot>
@@ -69,7 +70,8 @@ beforeEach(() => {
   root = createRoot(host)
   attendance.mockReset()
   drop.mockReset()
-  refundReview.mockReturnValue({ dropToken: 'no-refunds', refundCount: 0 })
+  dropReview.mockReset()
+  dropReview.mockReturnValue(settled)
 })
 afterEach(async () => {
   await unmountDialogRoot(root)
@@ -78,6 +80,12 @@ afterEach(async () => {
 })
 
 const dialog = () => document.querySelector('[role=alertdialog]')
+const confirmDrop = () =>
+  act(() =>
+    Array.from(dialog()!.querySelectorAll('button'))
+      .find((b) => b.textContent === 'Drop player')!
+      .click(),
+  )
 async function render(
   row: unknown,
   registrationOnly = false,
@@ -188,9 +196,6 @@ test.each([
   ['refund', cancel, { ...cancel, paymentStatus: 'paid', dropToken: 'refund' }],
   ['start', cancel, active],
   ['rewind', active, cancel],
-  ['new concession', active, paired],
-  ['replacement pairing', paired, { ...paired, dropToken: 'match-2' }],
-  ['reported result', paired, active],
 ] as const)(
   'dismisses a pending drop after a live change (%s) and requires another review',
   async (_, before, after) => {
@@ -207,18 +212,60 @@ test.each([
     expect(host.textContent).toContain('Fixed table 37')
     await selectAction('Drop player')
     expect(dialog()?.textContent).toContain('Drop Bo?')
-    await act(() =>
-      Array.from(dialog()!.querySelectorAll('button'))
-        .find((b) => b.textContent === 'Drop player')!
-        .click(),
-    )
+    await confirmDrop()
     expect(drop).toHaveBeenCalledExactlyOnceWith({
       registrationId: seat._id,
-      expectedDropToken:
-        before.dropEffect === 'cancel' ? 'no-refunds' : before.dropToken,
+      expectedDropToken: 'reviewed',
     })
   },
 )
+
+test.each([
+  ['new concession', settled, paired],
+  ['replacement pairing', paired, { ...paired, dropToken: 'match-2' }],
+  ['reported result', paired, settled],
+] as const)(
+  'dismisses a reviewed drop when its match changes (%s)',
+  async (_, before, after) => {
+    dropReview.mockReturnValue(before)
+    await render(active)
+    await selectAction('Drop player')
+    expect(dialog()!.textContent.includes('conceded')).toBe(before.concedes)
+    dropReview.mockReturnValue(after)
+    await render(active)
+    expect(dialog()).toBeNull()
+    expect(drop).not.toHaveBeenCalled()
+    await selectAction('Drop player')
+    expect(dialog()!.textContent.includes('conceded')).toBe(after.concedes)
+    await confirmDrop()
+    expect(drop).toHaveBeenCalledExactlyOnceWith({
+      registrationId: seat._id,
+      expectedDropToken: after.dropToken,
+    })
+  },
+)
+
+test('staff cannot confirm a drop before they see whether it concedes a match', async () => {
+  dropReview.mockReturnValue(undefined)
+  await render(active)
+  expect(dropReview).not.toHaveBeenCalled()
+  await selectAction('Drop player')
+  expect(dropReview).toHaveBeenCalledWith({
+    registrationId: seat._id,
+    expectedDropToken: active.dropToken,
+  })
+  expect(dialog()?.textContent).toContain('Checking their current match')
+  await confirmDrop()
+  expect(drop).not.toHaveBeenCalled()
+  dropReview.mockReturnValue(paired)
+  await render(active)
+  expect(dialog()?.textContent).toContain('conceded to their opponent')
+  await confirmDrop()
+  expect(drop).toHaveBeenCalledExactlyOnceWith({
+    registrationId: seat._id,
+    expectedDropToken: 'match-1',
+  })
+})
 
 test('a changed drop review preserves the same entry’s private ruling draft and fixed table', async () => {
   await render(active)
@@ -226,7 +273,7 @@ test('a changed drop review preserves the same entry’s private ruling draft an
   const ruling = () =>
     document.querySelector<HTMLTextAreaElement>('[name=ruling]')!
   ruling().value = 'Unsubmitted ruling'
-  await render(paired)
+  await render({ ...active, dropToken: 'changed' })
   expect(ruling().value).toBe('Unsubmitted ruling')
   expect(host.textContent).toContain('Fixed table 37')
   expect(drop).not.toHaveBeenCalled()
@@ -237,24 +284,24 @@ test('waits for refundable orders and dismisses a changed refund on the same sea
     dialog()!.querySelector<HTMLButtonElement>(
       '[data-slot=alert-dialog-action]',
     )!
-  refundReview.mockReturnValue(undefined)
+  dropReview.mockReturnValue(undefined)
   await render(cancel)
   await selectAction('Drop player')
   expect(button().disabled).toBe(true)
-  expect(refundReview).toHaveBeenCalledWith({
+  expect(dropReview).toHaveBeenCalledWith({
     registrationId: seat._id,
     expectedDropToken: cancel.dropToken,
   })
-  refundReview.mockReturnValue({ dropToken: 'no-refunds', refundCount: 0 })
+  dropReview.mockReturnValue({ dropToken: 'reviewed', refundCount: 0 })
   await render(cancel)
   expect(button().disabled).toBe(false)
-  refundReview.mockReturnValue({ dropToken: 'older-order', refundCount: 1 })
+  dropReview.mockReturnValue({ dropToken: 'older-order', refundCount: 1 })
   await render(cancel)
   expect(dialog()).toBeNull()
   expect(drop).not.toHaveBeenCalled()
   await selectAction('Drop player')
   expect(dialog()?.textContent).toContain('full refund')
-  refundReview.mockReturnValue({ dropToken: 'another-order', refundCount: 1 })
+  dropReview.mockReturnValue({ dropToken: 'another-order', refundCount: 1 })
   await render(cancel)
   expect(dialog()).toBeNull()
   await selectAction('Drop player')
@@ -266,7 +313,7 @@ test('waits for refundable orders and dismisses a changed refund on the same sea
 })
 
 test('removing a player whose card is on hold says the hold ends', async () => {
-  refundReview.mockReturnValue({
+  dropReview.mockReturnValue({
     dropToken: 'held',
     refundCount: 0,
     cardHeld: true,
@@ -316,7 +363,7 @@ test('the unnamed-entry shortcut drops a stale removal review and requires fresh
   )
   expect(drop).toHaveBeenCalledExactlyOnceWith({
     registrationId,
-    expectedDropToken: 'no-refunds',
+    expectedDropToken: 'reviewed',
   })
 })
 
@@ -476,7 +523,7 @@ test('registration only uses the reviewed cancellation token and closes stale re
   expect(dialog()?.textContent).not.toMatch(
     /pairing|result|Drop player|concede/i,
   )
-  expect(refundReview).toHaveBeenCalledWith({
+  expect(dropReview).toHaveBeenCalledWith({
     registrationId: seat._id,
     expectedDropToken: 'cancel',
   })
@@ -491,7 +538,7 @@ test('registration only uses the reviewed cancellation token and closes stale re
   )
   expect(drop).toHaveBeenCalledExactlyOnceWith({
     registrationId: seat._id,
-    expectedDropToken: 'no-refunds',
+    expectedDropToken: 'reviewed',
   })
 })
 

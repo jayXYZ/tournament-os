@@ -20,13 +20,13 @@ import {
 } from "../model/paymentExceptions";
 import type { AnyEntryRegistration, PaidEventRef } from "../model/payments";
 import {
-  cancellationOutcome,
+  cancellationOutcomes,
   hasPriorPlayerCancelFullRefund,
   playerEntryOrder,
   isOpenOrderStatus,
   paymentRetryBlock,
   retryBlock,
-  paidEntryCancelOutcome,
+  paidEntryCancelOutcomes,
 } from "../model/payments";
 import {
   tournamentByPublicCode,
@@ -59,7 +59,7 @@ const entryOrder = v.union(
     orderId: v.id("paymentOrders"),
     offerExpiresAt: v.optional(v.number()),
     offerRetired: v.optional(v.literal(true)),
-    cancelOutcome: v.union(cancellationOutcome, v.null()),
+    cancelOutcomes: v.union(cancellationOutcomes, v.null()),
   }),
 );
 const refundFlag = v.object({ repeatDropFeesKept: v.boolean() });
@@ -83,18 +83,15 @@ export const getFeePreview = query({
 });
 
 // The seat purchase or latest checkout attempt for the payment panels, with the
-// server-computed consequence of cancelling right now (the same rules
-// settleOrdersOnEntryExit applies — paidEntryCancelOutcome), so the cancel
-// button's warning can never drift from what confirming it does. Shared by
-// both entry kinds so tournament and badge behavior cannot diverge. `now` is
-// the client's clock (see the web app's useClientClock): the refund-window
-// verdict must expire at the deadline, and a query is not rerun merely
-// because time advances.
+// server-computed consequence of cancelling on each side of the refund cutoff
+// (the same rules settleOrdersOnEntryExit applies — paidEntryCancelOutcome),
+// so the cancel button's warning can never drift from what confirming it
+// does. Shared by both entry kinds so tournament and badge behavior cannot
+// diverge.
 async function entryOrderView(
   ctx: QueryCtx,
   owner: PaidEventRef,
   registration: AnyEntryRegistration,
-  now: number,
 ) {
   const order = await playerEntryOrder(ctx, registration);
   if (!order) {
@@ -114,14 +111,13 @@ async function entryOrderView(
     amountBreakdown: project(priceBreakdown, order.amountBreakdown),
     // The latest checkout may belong to an earlier admission. Only the
     // current seat purchase can be part of a cancellation confirmation.
-    cancelOutcome:
+    cancelOutcomes:
       registration.seatOrderId === order._id
-        ? await paidEntryCancelOutcome(
+        ? await paidEntryCancelOutcomes(
             ctx,
             owner,
             order,
             registration.participantId,
-            now,
           )
         : null,
   };
@@ -131,7 +127,7 @@ async function entryOrderView(
 // panel and the payment return page render. Reactive: the webhook's write
 // flips this the moment fulfillment lands.
 export const getMyEntryOrder = query({
-  args: { tournamentId: v.id("tournaments"), now: v.number() },
+  args: { tournamentId: v.id("tournaments") },
   returns: entryOrder,
   handler: async (ctx, args) => {
     const user = await currentUserOrNull(ctx);
@@ -153,7 +149,6 @@ export const getMyEntryOrder = query({
       ctx,
       { kind: "tournament", event: tournament },
       registration,
-      args.now,
     );
   },
 });
@@ -245,7 +240,7 @@ export const getMyEntryPayment = query({
 // The badge twin of getMyEntryOrder: the caller's latest badge order for a
 // convention — what the badge panel and the payment return page render.
 export const getMyBadgeOrder = query({
-  args: { conventionId: v.id("conventions"), now: v.number() },
+  args: { conventionId: v.id("conventions") },
   returns: entryOrder,
   handler: async (ctx, args) => {
     const user = await currentUserOrNull(ctx);
@@ -263,7 +258,6 @@ export const getMyBadgeOrder = query({
       ctx,
       { kind: "convention", event: convention },
       badge,
-      args.now,
     );
   },
 });

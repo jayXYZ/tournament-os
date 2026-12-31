@@ -5,7 +5,7 @@ import {
   onDemandDay,
 } from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
+import { Suspense, lazy, useDeferredValue, useState } from 'react'
 import {
   decklistSharingLabel,
   deriveRegistrationAction,
@@ -41,7 +41,6 @@ import type {
 import { SuspendedEventNotice } from '@/components/suspended-event-notice'
 import { DetailLine } from '@/components/shared/detail-line'
 import { LoadingCard } from '@/components/shared/loading-card'
-import { MarkdownContent } from '@/components/shared/markdown-content'
 import { OpenInApp } from '@/components/shared/open-in-app'
 import { PageNotFound } from '@/components/shared/page-not-found'
 import { SignInToViewEvent } from '@/components/shared/sign-in-to-view'
@@ -107,6 +106,28 @@ export function TournamentPublicPage({
   )
 }
 
+// Only an event with a description needs the Markdown renderer. If it can't
+// load, show the text as written: registration must not go down with it.
+const MarkdownContent = lazy(() =>
+  import('@/components/shared/markdown-content').then(
+    (module) => ({ default: module.MarkdownContent }),
+    () => ({ default: PlainDetails }),
+  ),
+)
+
+function PlainDetails({ markdown }: { markdown: string }) {
+  return <p className="text-sm wrap-anywhere whitespace-pre-wrap">{markdown}</p>
+}
+
+function LoadingEvent() {
+  return (
+    <LoadingCard
+      title="Loading tournament"
+      description="Fetching event details."
+    />
+  )
+}
+
 // The public event card without the page chrome, so the admin Overview can
 // embed the same view as an organizer preview of what players see. The
 // optional invite code (from a /join link's ?invite param) opens a private
@@ -153,10 +174,7 @@ export function TournamentPublicPageContent({
   const viewer = useViewerAuthGate({ user, loading })
 
   return event === undefined || (event === null && viewer === 'pending') ? (
-    <LoadingCard
-      title="Loading tournament"
-      description="Fetching event details."
-    />
+    <LoadingEvent />
   ) : event === null && viewer === 'signedOut' ? (
     <SignInToViewEvent className="min-h-80 border bg-card" />
   ) : event === null && viewer === 'unverified' ? (
@@ -167,28 +185,32 @@ export function TournamentPublicPageContent({
       description="This event does not exist or is not open to the public."
     />
   ) : (
-    <TournamentDetails
-      key={
-        event.tournament.registrationFields
-          ? JSON.stringify([event.tournament._id, viewer, userId])
-          : undefined
-      }
-      tournament={event.tournament}
-      joinCode={joinCode}
-      publication={event.publication}
-      organizationName={event.organizationName}
-      organizerReviewed={event.organizerReviewed}
-      suspended={event.suspended}
-      registeredCount={event.registeredCount}
-      convention={event.convention}
-      series={event.series}
-      badgeGate={event.badgeGate}
-      joinAccess={event.joinAccess}
-      inviteCode={inviteCode}
-      personalInvitation={invitation?.reference}
-      decklist={decklist}
-      viewer={viewer}
-    />
+    // The details may wait for the Markdown renderer. Hold the whole page for
+    // it: a description arriving later would push down everything below it.
+    <Suspense fallback={<LoadingEvent />}>
+      <TournamentDetails
+        key={
+          event.tournament.registrationFields
+            ? JSON.stringify([event.tournament._id, viewer, userId])
+            : undefined
+        }
+        tournament={event.tournament}
+        joinCode={joinCode}
+        publication={event.publication}
+        organizationName={event.organizationName}
+        organizerReviewed={event.organizerReviewed}
+        suspended={event.suspended}
+        registeredCount={event.registeredCount}
+        convention={event.convention}
+        series={event.series}
+        badgeGate={event.badgeGate}
+        joinAccess={event.joinAccess}
+        inviteCode={inviteCode}
+        personalInvitation={invitation?.reference}
+        decklist={decklist}
+        viewer={viewer}
+      />
+    </Suspense>
   )
 }
 
@@ -232,6 +254,9 @@ function TournamentDetails({
   // The viewer auth gate the notice waits on (below) and the panel reads.
   viewer: ViewerAuthGate
 }) {
+  // A description added while the page is open waits for its renderer without
+  // hiding a registration form someone is filling in.
+  const details = useDeferredValue(tournament.detailsMarkdown)
   const convention = useLiveConvention(
     tournament.format === 'registration only' ? null : summary,
     viewer,
@@ -434,10 +459,10 @@ function TournamentDetails({
           joinAccess={joinAccess}
           viewer={viewer}
         />
-        {tournament.detailsMarkdown ? (
+        {details ? (
           <>
             <Separator />
-            <MarkdownContent markdown={tournament.detailsMarkdown} />
+            <MarkdownContent markdown={details} />
           </>
         ) : null}
       </div>

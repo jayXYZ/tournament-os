@@ -1,6 +1,3 @@
-import type { FunctionReturnType } from "convex/server";
-
-import type { api } from "@paper-pairings/backend/convex/_generated/api";
 import {
   onDemandDay,
   onDemandRegistration,
@@ -8,6 +5,7 @@ import {
 } from "@paper-pairings/shared/event-start";
 
 import type { ViewerAuthGate } from "./auth-readiness";
+import type { EntryOrder } from "./hooks";
 import type {
   PlayerRegistration,
   PlayerTournamentEvent,
@@ -97,7 +95,7 @@ export type SeatAction =
   // statuses (model/registrations.ts registrationDropEffect), so no other
   // seat is offered a cancel it would refuse.
   // `cancelOutcome`: what cancelling does with a paid order's money
-  // (getMyEntryOrder); null on a free event, while the order loads, or when
+  // (useMyEntryOrder); null on a free event, while the order loads, or when
   // there is nothing to refund.
   | { kind: "cancel"; cancelOutcome: CancelOutcome }
   // The event is running, or its first draft is. The player controller admits every confirmed
@@ -162,9 +160,6 @@ export type JoinAction =
       canWithdraw: boolean;
     };
 
-type EntryOrder = NonNullable<
-  FunctionReturnType<typeof api.payments.queries.getMyEntryOrder>
->;
 type EntryOrderPurpose = EntryOrder["purpose"];
 type CancelOutcome = EntryOrder["cancelOutcome"];
 type Participation = NonNullable<PlayerRegistration["participationStatus"]>;
@@ -205,7 +200,7 @@ export type RegistrationActionInput = {
     | Pick<PlayerRegistration, "entryStatus" | "participationStatus">
     | null
     | undefined;
-  // getMyEntryOrder: undefined while it loads. Its status and purpose decide
+  // useMyEntryOrder: undefined while it loads. Its status and purpose decide
   // a pending entry on a paid event; its cancel outcome only annotates a
   // confirmed seat's cancel, and reads as null when absent.
   order:
@@ -246,7 +241,7 @@ export type JoinActionInput = Omit<
   // The viewer's row from getMyRegistration: undefined while it loads,
   // null when there is none. Ignored when signed out.
   registration: Pick<PlayerRegistration, "entryStatus"> | null | undefined;
-  // getMyEntryOrder: undefined while it loads. Consulted only for a pending
+  // useMyEntryOrder: undefined while it loads. Consulted only for a pending
   // entry on a paid event, the one case where it decides anything.
   order: Pick<EntryOrder, "status" | "purpose"> | null | undefined;
 };
@@ -384,7 +379,7 @@ function deriveForViewer(
               : badgeGate;
         return { kind: "completePayment", purpose: order.purpose, blocked };
       }
-      // No payable order. getMyEntryOrder returns the registration's
+      // No payable order. useMyEntryOrder returns the registration's
       // newest order, whatever attempt it belonged to, so a terminal one
       // here can sit under a live application: a player who paid,
       // cancelled for a refund, and re-applied holds a pending application

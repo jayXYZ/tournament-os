@@ -543,14 +543,21 @@ test("Staff see ordinary activity without recovery details and keep only their b
         paginationOpts,
       })
     ).page.map((row) => row.event),
+    recent: (
+      await viewer.query(api.tournaments.auditLog.listRecentAuditEvents, {
+        tournamentId,
+      })
+    ).map((row) => row.event),
   });
   const staff = await activity(member);
+  expect(staff.recent).toEqual(staff.tournament.slice(0, 6));
   expect(staff.convention[0]).toEqual({ type: "payment_activity" });
   expect(staff.tournament[0]).toEqual({ type: "payment_activity" });
   expect(staff.convention).toContainEqual(
     expect.objectContaining({ type: "badge_registered" }),
   );
   const full = await activity(owner);
+  expect(full.recent).toEqual(full.tournament.slice(0, 6));
   expect(full.convention[0]).toMatchObject({
     type: "refund_stalled",
     amountCents: 2250,

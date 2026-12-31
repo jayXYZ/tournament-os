@@ -711,15 +711,72 @@ and `pnpm perf:native` passed on macOS 27.2.1 arm64 with Node 26.13.1 and pnpm
 `/` now has room for a newer `radix-ui`, but 1.10.1 has not been measured
 against the current limits. All client code has 42,378 raw bytes left.
 
+## Ten small reductions on 2026-12-31
+
+All before figures are from `44c0669d` and all after figures from `8bbc9074`, on
+macOS 27.2.0 arm64. `pnpm check:performance` passed on both.
+
+| Asset               |    Raw before → after | Gzip before → after | New limit (raw / gzip) |
+| ------------------- | --------------------: | ------------------: | ---------------------: |
+| `/tournaments/demo` |     303,232 → 120,102 |     97,152 → 47,035 |       160,000 / 62,000 |
+| iOS assets          |   1,680,627 → 120,775 |                   — |                130,000 |
+| Android assets      | 2,655,530 → 1,095,678 |                   — |              1,170,000 |
+| All client JS + CSS | 2,760,145 → 2,761,363 |   867,389 → 867,713 |              unchanged |
+
+The event page loads the Markdown renderer only for an event with a
+description. Such a page still downloads the same code in a second step and
+keeps its loading card until that code arrives. Event data loads in the
+browser, so the server never rendered descriptions before this change either.
+The native app ships one weight of Geist. Its package root requires every
+weight and Metro includes each one.
+
+Database figures come from an isolated local backend holding one event with
+300 players and 150 tables, by mounting the real components and reading each
+function's reported `databaseIoReadBytes`. Reads that scan the field grow in
+proportion to its size.
+
+| Trigger                                              |                Before |              After |
+| ---------------------------------------------------- | --------------------: | -----------------: |
+| Registrations page, closed flagged-list panel        | 37 runs, 32,138,243 B |            no read |
+| Registrations page, closed missing-list panel        |             178,525 B |            no read |
+| Match page, deck status                              |             202,266 B |            3,848 B |
+| Pairings, one reported result                        |             372,228 B |          193,580 B |
+| Recent activity, 60 results                          |    78 runs, 624,102 B | 60 runs, 342,329 B |
+| Recent activity, one timer pause after those results |     12 runs, 72,865 B |     1 run, 5,618 B |
+| Registrations list and search, one reported result   |             498,346 B |            no read |
+| Attendance with check-in off, one timer start        |             180,273 B |            1,625 B |
+| Paid order, five minutes on screen                   |      5 runs, 11,060 B |     1 run, 2,212 B |
+| Match screen and life tracker, one timer resume      |      2 runs, 14,928 B |     1 run, 7,464 B |
+
+Opening a panel or the drop dialog reads what it shows. The two decklist
+panels read the same amount as before while open. The drop dialog read
+4,695 bytes. Player labels have their own subscription of about 180,000 bytes,
+which reruns when the roster changes and not when a result comes in.
+
+The branch then merged `main` at `82790b5b`, which opens a player dialog from
+every name in the tournament manager. The rows below repeat the same event on
+that `main` and on the merged code.
+
+| Trigger                                            | `82790b5b` |    Merged |
+| -------------------------------------------------- | ---------: | --------: |
+| Pairings, one reported result                      |  374,386 B | 194,842 B |
+| Registrations list and search, one reported result |  500,386 B |   no read |
+| Player dialog, open                                |    5,054 B |   2,285 B |
+| Player dialog, that player's own result            |    5,665 B |   no read |
+| Player dialog, another table's result              |    no read |   no read |
+
+Dropping from the player dialog uses the same drop dialog, which read
+4,665 bytes on the merged code.
+
 ## Maintaining the checks
 
 - Relative to the December 17 baseline, the ceilings allowed about 6%
   growth in entry JS and total client code, 12–19% in HTML, 3.5% in Hermes
   per platform and 6–7% in native assets. File ceilings catch extra
   requests even when bytes stay flat.
-- Check the [latest measurements](#dependency-refresh-after-merging-main-on-2026-12-30)
+- Check the [latest measurements](#ten-small-reductions-on-2026-12-31)
   before adding dependencies or global styles. Client code in total has the
-  least room, about 1.5%.
+  least room, under 1%.
   Import styles used only by lazy views from their component, then
   confirm in the build output that they left the entry stylesheet.
 - A route's `validateSearch`, `loader` and `beforeLoad` run in the entry.

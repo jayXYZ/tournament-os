@@ -19,7 +19,6 @@ import {
   decklistTag,
   decklistWindow,
 } from '@/components/shared/decklist-window'
-import { boardCount } from '@/components/player-controller/decklist/decklist-draft'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { ResultBadge } from '@/components/shared/result-badge'
 import { SectionHeader } from '@/components/shared/section-header'
@@ -27,7 +26,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 
 type MyDecklistData = FunctionReturnType<
-  typeof api.tournaments.decklists.getMyDecklist
+  typeof api.tournaments.decklists.getMyDecklistStatus
 >
 
 export function MoreTab({
@@ -41,9 +40,9 @@ export function MoreTab({
   publicCode: string
   collectsDecklists: boolean
   currentMatch: MyCurrentMatch | undefined
-  // The controller's getMyDecklist result, subscribed there only while the
-  // event collects decklists ('skip' otherwise). This tab holds no
-  // getMyDecklist subscription of its own, so mounting it never widens what
+  // The controller's getMyDecklistStatus result, subscribed there only while
+  // the event collects decklists ('skip' otherwise). This tab holds no
+  // decklist subscription of its own, so mounting it never widens what
   // the page reads from the server.
   myDecklist: MyDecklistData | undefined
 }) {
@@ -115,7 +114,7 @@ function DecklistCard({
       ? [
           decklist.corrected ? 'Staff corrected this list' : undefined,
           decklist.deckName,
-          `${boardCount(decklist.maindeck)} main · ${boardCount(decklist.sideboard)} side`,
+          `${decklist.mainCount} main · ${decklist.sideCount} side`,
         ]
           .filter(Boolean)
           .join(' — ')

@@ -9,6 +9,7 @@ import { mutation, query } from "../_generated/server";
 import type { QueryCtx } from "../_generated/server";
 import { currentUserOrNull } from "../model/access";
 import {
+  decklistStatusView,
   getDecklist,
   reusableDecklist,
   previousDecklist,
@@ -105,6 +106,24 @@ export const submitMyDecklist = mutation({
   },
 });
 
+async function myConfirmedEntry(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  const user = await currentUserOrNull(ctx);
+  if (!user) {
+    return null;
+  }
+  const tournament = await ctx.db.get("tournaments", tournamentId);
+  if (!tournament || tournament.format === "registration only") {
+    return null;
+  }
+  const registration = await registrationForUser(ctx, tournamentId, user._id);
+  return registration?.entryStatus === "confirmed"
+    ? { tournament, registration }
+    : null;
+}
+
 // The caller's decklist for the tournament, with the server's verdict on
 // whether submitMyDecklist would accept a (re)submission right now. Null when
 // the caller is signed out or holds no confirmed entry — indistinguishable on
@@ -114,23 +133,42 @@ export const getMyDecklist = query({
   args: { tournamentId: v.id("tournaments"), now: v.number() },
   returns: v.union(decklistView, v.null()),
   handler: async (ctx, args) => {
-    const user = await currentUserOrNull(ctx);
-    if (!user) {
-      return null;
-    }
-    const tournament = await ctx.db.get("tournaments", args.tournamentId);
-    if (!tournament || tournament.format === "registration only") {
-      return null;
-    }
-    const registration = await registrationForUser(
-      ctx,
-      args.tournamentId,
-      user._id,
+    const entry = await myConfirmedEntry(ctx, args.tournamentId);
+    return (
+      entry &&
+      (await getDecklist(ctx, entry.tournament, entry.registration, args.now))
     );
-    if (!registration || registration.entryStatus !== "confirmed") {
-      return null;
-    }
-    return await getDecklist(ctx, tournament, registration, args.now);
+  },
+});
+
+// The player controller's lighter read. Same audience as getMyDecklist.
+export const getMyDecklistStatus = query({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.union(
+    decklistView
+      .pick(
+        "registrationId",
+        "submissionOpen",
+        "deadline",
+        "timeZone",
+        "exception",
+      )
+      .extend({
+        decklist: v.union(
+          submittedDecklist
+            .pick("deckName", "corrected")
+            .extend({ mainCount: v.number(), sideCount: v.number() }),
+          v.null(),
+        ),
+      }),
+    v.null(),
+  ),
+  handler: async (ctx, args) => {
+    const entry = await myConfirmedEntry(ctx, args.tournamentId);
+    return (
+      entry &&
+      (await decklistStatusView(ctx, entry.tournament, entry.registration))
+    );
   },
 });
 

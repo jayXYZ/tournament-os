@@ -316,7 +316,7 @@ test("a disqualified player keeps their record but shows no rank", async () => {
   expect(await standingOf()).toEqual({ ...before, rank: null });
 });
 
-test("one player's detail agrees with the roster on what their drop would concede", async () => {
+test("a drop opened from one player's detail gets the review the roster would", async () => {
   const t = createConvexTest();
   // An odd field, so one player holds a bye with nothing to concede.
   const { tournamentId, registrationIds } = await seedStartedTournament(t, 5);
@@ -325,20 +325,26 @@ test("one player's detail agrees with the roster on what their drop would conced
     api.tournaments.registrations.listRegistrationPage,
     { tournamentId, paginationOpts: { numItems: 10, cursor: null } },
   );
-  expect(page.filter((row) => row.dropWouldConcede)).toHaveLength(4);
   expect(page).toHaveLength(registrationIds.length);
 
+  const concedes = [];
   for (const row of page) {
-    expect(
-      await organizer.query(
-        api.tournaments.registrations.getRegistrationDetail,
-        { registrationId: row.registration._id },
-      ),
-    ).toMatchObject({
-      dropWouldConcede: row.dropWouldConcede,
-      dropToken: row.dropToken,
-    });
+    const registrationId = row.registration._id;
+    const detail = await organizer.query(
+      api.tournaments.registrations.getRegistrationDetail,
+      { registrationId },
+    );
+    // Neither list nor detail says whether the drop concedes. Both hand the
+    // dialog the same token to ask with.
+    expect(detail?.dropToken).toBe(row.dropToken);
+    const review = await organizer.query(
+      api.tournaments.registrations.getDropReview,
+      { registrationId, expectedDropToken: detail!.dropToken! },
+    );
+    concedes.push(review?.concedes);
   }
+  expect(concedes.filter((value) => value)).toHaveLength(4);
+  expect(concedes.filter((value) => value === false)).toHaveLength(1);
 });
 
 test("a registration that no longer exists reads as null", async () => {

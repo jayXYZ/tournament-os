@@ -50,7 +50,6 @@ import {
   reviewLateEntry,
 } from "../model/lateEntry";
 import { latestStandingsRowFor } from "../model/latestStanding";
-import { registrationsConcededByDrop } from "../model/matchResults";
 import { ORGANIZER_LIST_PAGE_SIZE, requirePageSize } from "../model/pagination";
 import { linkableProfileForRegistration } from "../model/participants";
 import {
@@ -60,6 +59,7 @@ import {
 } from "../model/payments";
 import {
   activeRegistrations,
+  hasAttendanceDecision,
   cancelledFiling,
   entryReviewActions,
   paginateRegistrationHistory,
@@ -88,7 +88,7 @@ import {
   cancelEntry,
   continueAsGuest as continueAsGuestEntry,
   dropReviewedRegistration,
-  organizerCancellationReview,
+  organizerDropReview,
   enrollPlayerByEmail,
   registerEntry,
   reinstatePlayer,
@@ -153,7 +153,6 @@ const registrationRow = v.object({
   nameEffect: v.union(v.literal("name"), v.null()),
   disqualifyEffect: v.union(v.literal("disqualify"), v.null()),
   dropEffect: v.union(v.literal("cancel"), v.literal("drop"), v.null()),
-  dropWouldConcede: v.boolean(),
   dropToken: v.union(v.string(), v.null()),
   canReinstate: v.boolean(),
   reinstateVersion: v.optional(v.number()),
@@ -211,19 +210,9 @@ async function registrationRows(
     ? null
     : new Set(await favoriteIds(ctx, access, registrations));
   const busy = await queueBusy(ctx, tournament);
-  // One open-round scan serves every row's concession fact below.
-  const concededByDrop = await registrationsConcededByDrop(
-    ctx,
-    tournament,
-    registrations,
-  );
   const dropTokens = await Promise.all(
     registrations.map((registration) =>
-      organizerDropToken(
-        tournament,
-        registration,
-        concededByDrop.get(registration._id),
-      ),
+      organizerDropToken(tournament, registration),
     ),
   );
   const reenrollment = requiresEmailReview(tournament)
@@ -266,9 +255,9 @@ async function registrationRows(
       rosterLifecycle(tournament),
       registration,
     ),
-    // Whether that drop would also concede the row's unfinished match in
-    // the open round — same predicate the drop applies, so the dialog's
-    // wording always matches what confirming it will do.
+    // Identifies the entry as listed. The drop dialog trades it for a review
+    // (getDropReview), which alone knows whether the drop concedes a match.
+    // Every reported result can change that, so no row carries it.
     dropToken: dropTokens[index],
     // Rejected and cancelled rows can accept a fresh staff filing. Bind
     // it to this occurrence of the status, even across a rapid reversal.
@@ -277,7 +266,6 @@ async function registrationRows(
       registration.entryStatus === "cancelled")
       ? { filingVersion: registration.factVersion ?? 0 }
       : {}),
-    dropWouldConcede: concededByDrop.has(registration._id),
     ...(reenrollment?.[index] ? { canReenrollByEmail: true } : {}),
     ...(canRestoreEntry(tournament, registration, busy)
       ? { canRestore: true }
@@ -631,9 +619,9 @@ export const searchRegistrations = query({
   },
 });
 
-// The roster (or unnamed-entry shortcut) identifies the selected seat.
-// Keep the live refund review scoped to that selection.
-export const getDropCancellationReview = query({
+// What dropping the seat staff selected would do. Reads one player's match and
+// payments. Null once the entry is no longer the one they opened.
+export const getDropReview = query({
   args: {
     registrationId: v.id("tournamentRegistrations"),
     expectedDropToken: v.string(),
@@ -642,6 +630,7 @@ export const getDropCancellationReview = query({
     v.null(),
     v.object({
       dropToken: v.string(),
+      concedes: v.boolean(),
       refundCount: v.number(),
       cardHeld: v.optional(v.literal(true)),
     }),
@@ -661,7 +650,10 @@ export const getDropCancellationReview = query({
       (await organizerDropToken(tournament, registration))
     )
       return null;
-    return organizerCancellationReview(ctx, tournament, registration);
+    const review = await organizerDropReview(ctx, tournament, registration);
+    if (!review) return null;
+    const { concession, ...rest } = review;
+    return { ...rest, concedes: concession !== null };
   },
 });
 
@@ -855,13 +847,21 @@ export const getAttendance = query({
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     requireCompetition(tournament);
     const checkInEnabled = tournament.checkInEnabled ?? false;
+    const canConfigure = canConfigureCheckIn(tournament);
+    // Turning check-in off keeps any decisions already made, and staff still
+    // see their totals until play starts. Otherwise nothing shows them.
+    const shown =
+      checkInEnabled ||
+      (canConfigure && (await hasAttendanceDecision(ctx, tournament._id)));
     return {
       checkInEnabled,
-      canConfigure: canConfigureCheckIn(tournament),
+      canConfigure,
       canRecord: checkInEnabled && tournament.lifecycle === "registration",
       frozenAtStart: !!tournament.attendanceAtStart,
       ...(tournament.attendanceAtStart ??
-        attendanceTotals(await activeRegistrations(ctx, tournament._id))),
+        attendanceTotals(
+          shown ? await activeRegistrations(ctx, tournament._id) : [],
+        )),
     };
   },
 });

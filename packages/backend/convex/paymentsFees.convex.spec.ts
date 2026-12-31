@@ -10,6 +10,7 @@ import {
   rawSeed,
   registrationOf,
   seedOrganizer,
+  orderNow,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -219,11 +220,7 @@ test("entry and badge fees use frozen estimates, remain private and never repric
   const { t, owner, player, entry, badge, role, list, tournamentId } =
     await fixture();
   const pass = await badge();
-  const playerView = () =>
-    player.query(api.payments.queries.getMyEntryOrder, {
-      tournamentId,
-      now: Date.now(),
-    });
+  const playerView = () => orderNow(player, { tournamentId });
   const { publicCode } = (await t.run((ctx) =>
     ctx.db.get("tournaments", tournamentId),
   ))!;

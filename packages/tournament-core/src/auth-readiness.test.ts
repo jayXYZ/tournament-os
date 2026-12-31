@@ -28,6 +28,7 @@ import {
   useMyBadge,
   useMyBadgeRefundFlag,
   useMyDecklist,
+  useMyDecklistStatus,
   useStaffDecklist,
   useMyRefundFlag,
   useMyRegistration,
@@ -319,6 +320,23 @@ describe("identity query hooks", () => {
     expect(read(120000, 90000)).toBe(90000);
     expect(read(180000, 90000)).toBe(90000);
     expect(read(90000 + reviewAfter, 90000)).toBe(90000 + reviewAfter);
+  });
+
+  it("the decklist status closes at the deadline without another read", () => {
+    mocks.useConvexAuth.mockReturnValue(authStates.bothReady);
+    const deadline = 120_000;
+    const read = (clock: number) => {
+      mocks.useQuery.mockReturnValueOnce({ submissionOpen: true, deadline });
+      return useMyDecklistStatus(tournamentId, clock)?.submissionOpen;
+    };
+    expect(read(deadline - 1)).toBe(true);
+    const subscription = lastQueryCall();
+    expect(subscription).toEqual({
+      name: "tournaments/decklists:getMyDecklistStatus",
+      args: { tournamentId },
+    });
+    expect(read(deadline)).toBe(false);
+    expect(lastQueryCall()).toEqual(subscription);
   });
 
   it("useMyDecklist subscribes once ready with a tournament id", () => {

@@ -7,7 +7,7 @@ import {
   myMatchTimeExtension,
   useMatchDuringReconnect,
   useMyCurrentMatch,
-  useMyDecklist,
+  useMyDecklistStatus,
   usePairingAlert,
   useRoundTimer,
 } from '@paper-pairings/core'
@@ -139,12 +139,13 @@ function ControllerReady({
     registrationId,
     connectionCount,
   )
-  // The page's only getMyDecklist subscription — it feeds both the phone
+  // The page's only decklist subscription — it feeds both the phone
   // decklist callout and the More tab's DecklistCard (passed down as a prop),
   // and it is skipped entirely while the event does not collect decklists.
-  const myDecklist = useMyDecklist(
+  // It stays open all event, so it reads no card data. The decklist page
+  // shows the legality verdict.
+  const myDecklist = useMyDecklistStatus(
     event.tournament.decklistRequired ? typedTournamentId : null,
-    // This page shows no legality verdict, so the minute clock is enough.
     useClientClock({ enabled: event.tournament.decklistRequired }),
   )
   const [tab, setTab] = useState<ControllerTab>('match')

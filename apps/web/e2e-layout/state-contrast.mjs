@@ -345,9 +345,11 @@ export async function checkStates(page, open, theme, width) {
       await page.getByText('Missing decklists').click()
       // Tab scrolls each button just into view. Measure it where it lands.
       const missing = page.locator('details').getByRole('button')
-      // Each of the 24 players has a name that opens their dialog and a Review.
+      // The list loads once the panel is open. Each of the 24 players has a name
+      // that opens their dialog and a Review.
+      await missing.first().waitFor()
       assert.equal(await missing.count(), 48)
-      await page.locator('summary').focus()
+      await page.locator('summary').first().focus()
       for (let n = 0; n < 48; n++) {
         await page.keyboard.press('Tab')
         await perimeter(`Missing decklist button ${n + 1}`, missing.nth(n), {

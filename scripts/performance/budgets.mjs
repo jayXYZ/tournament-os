@@ -9,7 +9,7 @@ const admin = "Sign in to manage your organization";
 export const routes = [
   // path, TanStack split component, expected SSR shell, raw bytes, gzip bytes, files, HTML bytes
   ["/", "index", "Player tournament finder", 306000, 106000, 54, 45000],
-  ["/tournaments/demo", "tournaments.$tournamentId.index", "Tournament details", 337000, 115000, 60, 23000],
+  ["/tournaments/demo", "tournaments.$tournamentId.index", "Tournament details", 160000, 62000, 60, 23000],
   ["/tournaments/demo/play", "tournaments.$tournamentId.play", "Player controller", 168000, 67000, 57, 24000],
   ["/tournaments/demo/decklist", "tournaments.$tournamentId.decklist", ">Decklist<", 160000, 61500, 44, 24000],
   ["/admin/tournaments/demo", "admin.tournaments.$tournamentId.index", admin, 457000, 158500, 82, 23000],
@@ -207,8 +207,9 @@ export function checkNative(dir, expectedStrings) {
   );
   const { check, finish } = measure(dir);
   for (const [platform, bytecode, assetLimit] of [
-    ["ios", 10000000, 1800000],
-    ["android", 10200000, 2800000],
+    // One Geist weight. The full family adds about 1.5 MB.
+    ["ios", 10000000, 130000],
+    ["android", 10200000, 1170000],
   ]) {
     const data = fileMetadata?.[platform];
     assert(

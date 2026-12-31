@@ -57,6 +57,8 @@ vi.mock('convex/react', () => ({
         return currentStandings
       case 'listRoundPairings':
         return currentPairings
+      case 'listRoundPlayerLabels':
+        return []
     }
   },
 }))
@@ -298,6 +300,7 @@ test('filter keeps byes, opponents and the full held table swap choices', async 
     act(() =>
       root.render(
         <PairingsTable
+          tournamentId={tournamentId}
           roundId={roundId}
           bestOf={3}
           allowDraws

@@ -23,6 +23,8 @@ import type {
 type State = {
   detail: unknown
   decklist: unknown
+  // What dropping the player would do, as the confirmation loads it.
+  dropReview: unknown
   queries: Array<string>
   mutations: Array<{ name: string; args: unknown }>
   onMutation: () => void
@@ -31,6 +33,7 @@ type State = {
 const state = vi.hoisted((): State => ({
   detail: undefined,
   decklist: undefined,
+  dropReview: undefined,
   queries: [],
   mutations: [],
   onMutation: () => {},
@@ -46,6 +49,9 @@ vi.mock('convex/react', () => ({
     }
     if (name === 'tournaments/decklists:getDecklistForRegistration') {
       return state.decklist
+    }
+    if (name === 'tournaments/registrations:getDropReview') {
+      return state.dropReview
     }
     // The disqualification review, still loading.
     if (name === 'tournaments/adjudication:preview') return undefined
@@ -110,7 +116,6 @@ function detail(overrides: Record<string, unknown> = {}) {
     awaitingPlayerDetails: false,
     nameEffect: null,
     dropEffect: 'drop',
-    dropWouldConcede: false,
     dropToken: 'drop-1',
     disqualifyEffect: null,
     canReinstate: false,
@@ -123,6 +128,9 @@ function detail(overrides: Record<string, unknown> = {}) {
     ...rest,
   }
 }
+
+// The drop would concede the match this player is in.
+const concession = { dropToken: 'review-1', concedes: true, refundCount: 0 }
 
 let container: HTMLDivElement
 let root: ReturnType<typeof createRoot>
@@ -163,6 +171,7 @@ afterEach(async () => {
   document.body.innerHTML = ''
   state.detail = undefined
   state.decklist = undefined
+  state.dropReview = undefined
   state.queries.length = 0
   state.mutations.length = 0
   state.onMutation = () => {}
@@ -322,6 +331,7 @@ test.each(['before', 'after'])(
       dropToken: null,
     })
     state.detail = detail()
+    state.dropReview = concession
     if (order === 'before') {
       state.onMutation = () => {
         state.detail = dropped
@@ -393,6 +403,23 @@ test.each(['pressed and cancelled', 'only focused'])(
     expect(document.activeElement?.tagName).toBe('SECTION')
   },
 )
+
+test('a match scored during a drop confirmation closes it and keeps focus in the dialog', async () => {
+  state.detail = detail()
+  state.dropReview = concession
+  await mount()
+  await openDialog()
+  await press(dialog(), 'Drop player')
+  expect(document.body.querySelector('[role="alertdialog"]')).not.toBeNull()
+
+  state.dropReview = { dropToken: 'review-2', concedes: false, refundCount: 0 }
+  await act(refresh)
+  expect(document.body.querySelector('[role="alertdialog"]')).toBeNull()
+  expect(state.mutations).toEqual([])
+  await vi.waitFor(() =>
+    expect(document.activeElement?.textContent).toBe('Drop player'),
+  )
+})
 
 test('a disqualified player reads as unranked, with their record', async () => {
   state.detail = detail({
@@ -589,21 +616,29 @@ test('a cancelled entry can be restored, a dropped player reinstated after askin
   container.remove()
   state.mutations.length = 0
 
-  state.detail = detail({ dropWouldConcede: true })
+  state.detail = detail()
   await mount()
   await openDialog()
   expect(dialogButtons()).toEqual(['Drop player'])
+  // Their match is read once staff ask to drop them, not while they look.
+  expect(state.queries).not.toContain('tournaments/registrations:getDropReview')
   await press(dialog(), 'Drop player')
   const confirm = document.body.querySelector<HTMLElement>(
     '[role="alertdialog"]',
   )
   if (!confirm) throw new Error('confirmation not found')
+  expect(confirm.textContent).toContain('Checking their current match…')
+  await press(confirm, 'Drop player')
+  expect(state.mutations).toEqual([])
+
+  state.dropReview = concession
+  await act(refresh)
   expect(confirm.textContent).toContain('conceded to their opponent')
   await press(confirm, 'Drop player')
   expect(state.mutations).toEqual([
     {
       name: 'tournaments/registrations:dropRegistration',
-      args: { registrationId, expectedDropToken: 'drop-1' },
+      args: { registrationId, expectedDropToken: 'review-1' },
     },
   ])
 })

@@ -82,6 +82,12 @@ looks up the latest order for that entry. Reopening a Checkout link can
 therefore show a later outcome. The URL's `session_id` does not select
 the purchase.
 
+The queries take no clock. `cancelOutcomes` gives the outcome up to and
+including the refund cutoff, the outcome after it, and the cutoff. The app
+picks a side from its own clock and calls the result `cancelOutcome`
+(`@paper-pairings/shared/cancel-outcome`). The cancel mutation decides again
+from the server clock and refuses a cancellation whose terms have changed.
+
 - While either query loads, the page waits. An `awaiting_payment` order
   still needs confirmation. A `paid` order with a confirmed entry shows
   registration success. An `authorized` order says the card is on hold.

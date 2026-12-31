@@ -18,11 +18,7 @@ import {
   MATCH_WIN_POINTS,
   matchPointsForResult,
 } from "./standings";
-import {
-  matchPlayers,
-  playerMatchInRound,
-  roundMatchesWithPlayers,
-} from "./tournaments";
+import { matchPlayers, playerMatchInRound } from "./tournaments";
 
 export function resultRevisionsForMatch(
   ctx: QueryCtx,
@@ -525,7 +521,7 @@ export async function storedOutcomeForPlayer(
 
 // Whether a drop by one of the match's players concedes it. The one
 // statement of the Concession precondition: the drop mutations apply it and
-// the Player View and organizer roster warn from it, so the warnings can
+// the Player View and organizer drop dialog warn from it, so the warnings can
 // never drift from what a drop will do. "upcoming" is the only concedeable
 // state: byes complete at pairing time (the two-player check is their
 // backstop), and a match with a result stands — including the concession an
@@ -603,48 +599,4 @@ export async function concedeUnfinishedMatchOnDrop(
       concededBy: args.registration,
     },
   });
-}
-
-// The registrations whose drop would concede a match right now: every seat
-// in a concedeable match of the open round. Computed once per roster read so
-// each row's drop action can carry the fact instead of the client hedging.
-// A lone row reads only its own match, so a dialog open on one player does
-// not re-run on every result reported in the round.
-export async function registrationsConcededByDrop(
-  ctx: QueryCtx,
-  tournament: Doc<"tournaments">,
-  registrations: Array<Doc<"tournamentRegistrations">>,
-): Promise<Map<Id<"tournamentRegistrations">, Id<"tournamentMatches">>> {
-  const concedeable = new Map<
-    Id<"tournamentRegistrations">,
-    Id<"tournamentMatches">
-  >();
-  if (tournament.lifecycle !== "in_progress") {
-    return concedeable;
-  }
-  if (registrations.length === 1) {
-    const [registration] = registrations;
-    const found = await unfinishedMatchForDrop(ctx, tournament, registration);
-    if (found) concedeable.set(registration._id, found.match._id);
-    return concedeable;
-  }
-  const phase = await currentPhaseOrNull(ctx, tournament._id);
-  if (!phase?.phaseCurrentRound) {
-    return concedeable;
-  }
-  const round = await ctx.db.get("tournamentRounds", phase.phaseCurrentRound);
-  if (!round || round.roundStatus !== "in_progress") {
-    return concedeable;
-  }
-  for (const { match, players } of await roundMatchesWithPlayers(
-    ctx,
-    round._id,
-  )) {
-    if (dropConcedesMatch(round, match, players.length)) {
-      for (const player of players) {
-        concedeable.set(player.playerId, match._id);
-      }
-    }
-  }
-  return concedeable;
 }
