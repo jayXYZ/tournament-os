@@ -397,6 +397,17 @@ export async function outsiderNumber(
   return index + 1;
 }
 
+// What a timer control sends besides its own arguments: the clock it is for.
+export async function pressedClock(
+  t: TestConvex<typeof schema>,
+  tournamentId: Id<"tournaments">,
+) {
+  const tournament = await t.run(
+    async (ctx) => await ctx.db.get("tournaments", tournamentId),
+  );
+  return { tournamentId, startedAt: tournament?.roundTimer?.startedAt ?? 0 };
+}
+
 // The first phase's current round, straight from the database.
 export async function currentRound(
   t: TestConvex<typeof schema>,

@@ -13,6 +13,7 @@ import {
   rawSeed,
   rejection,
   seedTournamentWithPlayers,
+  pressedClock,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -441,7 +442,10 @@ test("a match shows the clock only while it times that match's round", async () 
     clock: { kind: "running", endsAt: roundEnd },
   });
   vi.setSystemTime(roundEnd + 2 * MINUTE);
-  await owner.mutation(timer.pauseTimer, event);
+  await owner.mutation(
+    timer.pauseTimer,
+    await pressedClock(t, event.tournamentId),
+  );
   const paused = (await onAir())!.match!.clock;
   if (paused?.kind !== "paused") throw new Error("Expected a paused clock");
   // The round is two minutes over, and this match still has three.

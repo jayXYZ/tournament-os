@@ -15,6 +15,7 @@ import {
   rejection,
   reviewOrganizerDrop,
   seedTournamentWithPlayers,
+  pressedClock,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -576,7 +577,7 @@ describe("what a seated draft closes", () => {
 });
 
 test("the deck building clock takes its set length and every timer control", async () => {
-  const { owner, args, advance, board } = await draftEvent(8);
+  const { t, owner, args, advance, board } = await draftEvent(8);
   await owner.mutation(timer.setBuildDuration, {
     ...args,
     durationMs: 30 * MINUTE,
@@ -591,14 +592,23 @@ test("the deck building clock takes its set length and every timer control", asy
   expect(await clock()).toMatchObject({ durationMs: 30 * MINUTE });
 
   vi.advanceTimersByTime(10 * MINUTE);
-  await owner.mutation(timer.pauseTimer, args);
+  await owner.mutation(
+    timer.pauseTimer,
+    await pressedClock(t, args.tournamentId),
+  );
   expect(await clock()).toMatchObject({
     kind: "paused",
     remainingMs: 20 * MINUTE,
   });
-  await owner.mutation(timer.adjustTimer, { ...args, deltaMs: 5 * MINUTE });
+  await owner.mutation(timer.adjustTimer, {
+    ...(await pressedClock(t, args.tournamentId)),
+    deltaMs: 5 * MINUTE,
+  });
   vi.advanceTimersByTime(MINUTE);
-  await owner.mutation(timer.resumeTimer, args);
+  await owner.mutation(
+    timer.resumeTimer,
+    await pressedClock(t, args.tournamentId),
+  );
   expect(await clock()).toMatchObject({
     kind: "running",
     endsAt: Date.now() + 25 * MINUTE,

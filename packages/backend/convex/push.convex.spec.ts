@@ -11,6 +11,7 @@ import {
   organizerIdentity,
   playerIdentity,
   seedTournamentWithPlayers,
+  pressedClock,
 } from "./specHelpers";
 
 const push = api.push;
@@ -240,8 +241,14 @@ test("held start, release and first timer are distinct and defaults narrow per e
   await t.mutation(jobs.finish, { ...lease, response: "accepted" });
   await clock();
   await drain();
-  await staff.mutation(timer.pauseTimer, event);
-  await staff.mutation(timer.resumeTimer, event);
+  await staff.mutation(
+    timer.pauseTimer,
+    await pressedClock(t, event.tournamentId),
+  );
+  await staff.mutation(
+    timer.resumeTimer,
+    await pressedClock(t, event.tournamentId),
+  );
   await clock();
   await drain();
   expect((await deliveries()).map((d) => d.notice)).toEqual([
@@ -324,11 +331,17 @@ test("15:00 + five minutes + two minutes, pause, reopen and single delivery afte
   vi.setSystemTime(now + 480000 - 1);
   await check();
   expect(await reminders()).toEqual([]);
-  await staff.mutation(timer.pauseTimer, event);
+  await staff.mutation(
+    timer.pauseTimer,
+    await pressedClock(t, event.tournamentId),
+  );
   vi.setSystemTime(now + 480000);
   await check();
   expect(await reminders()).toEqual([]);
-  await staff.mutation(timer.resumeTimer, event);
+  await staff.mutation(
+    timer.resumeTimer,
+    await pressedClock(t, event.tournamentId),
+  );
   await staff.mutation(rounds.setTableEmpty, {
     roundId,
     matchId,
@@ -1017,10 +1030,16 @@ test("a denied operator retry during a pause preserves a permanent refusal throu
       response: d === a ? "permanent" : "accepted",
     });
   }
-  await staff.mutation(timer.pauseTimer, event);
+  await staff.mutation(
+    timer.pauseTimer,
+    await pressedClock(t, event.tournamentId),
+  );
   expect(await t.mutation(jobs.retry, { id: a._id })).toBe(false);
   vi.setSystemTime(now + 182000);
-  await staff.mutation(timer.resumeTimer, event);
+  await staff.mutation(
+    timer.resumeTimer,
+    await pressedClock(t, event.tournamentId),
+  );
   await check();
   await t.mutation(jobs.pump, {});
   expect(await reminders()).toMatchObject([

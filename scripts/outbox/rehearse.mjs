@@ -367,6 +367,9 @@ async function publication(ctx, open) {
     ctx;
   const [a, b] = players;
   const read = (p) => p.query(player.getMyCurrentMatch, event);
+  const clockStart = async () =>
+    (await staff.query(rounds.getPairingsBoard, event)).tournament.roundTimer
+      .startedAt;
   for (const [i, p] of players.entries()) {
     const enabled = i < 2;
     const channels = {
@@ -582,6 +585,7 @@ async function publication(ctx, open) {
   await score(ctx, slip, [2, 0]);
   await staff.mutation(timer.adjustTimer, {
     ...event,
+    startedAt: await clockStart(),
     deltaMs: 8000 - 8 * minute,
   });
   const { endsAt } = (await staff.query(rounds.getPairingsBoard, event))
@@ -673,6 +677,7 @@ async function publication(ctx, open) {
   await staff.mutation(timer.startTimer, { ...event, durationMs: minute });
   await staff.mutation(timer.adjustTimer, {
     ...event,
+    startedAt: await clockStart(),
     deltaMs: 1000 - 3 * minute,
   });
   // Both tables come due together. Bravo's is open, and Alpha's is flagged.

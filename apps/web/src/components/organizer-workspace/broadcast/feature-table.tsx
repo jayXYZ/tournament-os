@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useMutation } from 'convex/react'
 import { ArrowLeftRight, Minus, Pencil, Plus } from 'lucide-react'
 
@@ -183,13 +183,13 @@ export function FeatureTable({
       )}
 
       {match && (
-        <>
+        // A press held while the match changes must not count for the next one,
+        // so every control for a match is replaced with it.
+        <Fragment key={`match-${assignmentRevision}`}>
           <div className="grid gap-4 @2xl:grid-cols-2">
             {match.players.map((player, index) => (
               <PlayerControls
-                // A press held while the match changes must not count for the
-                // next one, whose typed players have the same ids.
-                key={`${assignmentRevision}-${player.registrationId}`}
+                key={player.registrationId}
                 manual={!tournamentId}
                 match={match}
                 ending={ending.busy}
@@ -233,7 +233,7 @@ export function FeatureTable({
               Drawn game
             </Button>
           </div>
-        </>
+        </Fragment>
       )}
       {tournamentId ? (
         <MatchPicker

@@ -7,6 +7,7 @@ import tailwind from '@tailwindcss/vite'
 const stubs = [
   'convex/react',
   '@clerk/tanstack-react-start/server',
+  '@clerk/tanstack-react-start/errors',
   '@clerk/tanstack-react-start',
   '@tanstack/react-start/server',
   '@tanstack/react-start',

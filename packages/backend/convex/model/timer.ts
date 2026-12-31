@@ -318,18 +318,41 @@ async function resetOvertimeCredits(
   }
 }
 
-export async function pauseTimer(ctx: MutationCtx, access: TournamentAccess) {
+// Which clock a pause, resume or adjustment was pressed for. Every start makes
+// a new startedAt and nothing else changes it, so a press sent late (Convex
+// holds the ones made offline) never touches the next round's clock.
+type PressedClock = { startedAt: number };
+
+function pressedTimer(
+  { roundTimer }: Doc<"tournaments">,
+  { startedAt }: PressedClock,
+) {
+  if (roundTimer && roundTimer.startedAt !== startedAt) {
+    throw userError("The timer changed. Check it and try again.");
+  }
+  return roundTimer;
+}
+
+export async function pauseTimer(
+  ctx: MutationCtx,
+  access: TournamentAccess,
+  pressed: PressedClock,
+) {
   const { tournament } = access;
   const now = Date.now();
-  const timer = pausedClock(tournament.roundTimer, now);
+  const timer = pausedClock(pressedTimer(tournament, pressed), now);
   await writeTimer(ctx, access, "paused", timer, now);
   return tournament._id;
 }
 
-export async function resumeTimer(ctx: MutationCtx, access: TournamentAccess) {
+export async function resumeTimer(
+  ctx: MutationCtx,
+  access: TournamentAccess,
+  pressed: PressedClock,
+) {
   const { tournament } = access;
   const now = Date.now();
-  const timer = resumedClock(tournament.roundTimer, now);
+  const timer = resumedClock(pressedTimer(tournament, pressed), now);
   await writeTimer(ctx, access, "resumed", timer, now);
   return tournament._id;
 }
@@ -337,10 +360,10 @@ export async function resumeTimer(ctx: MutationCtx, access: TournamentAccess) {
 export async function adjustTimer(
   ctx: MutationCtx,
   access: TournamentAccess,
-  args: { deltaMs: number },
+  args: PressedClock & { deltaMs: number },
 ) {
   const { tournament } = access;
-  const timer = adjustedClock(tournament.roundTimer, args.deltaMs);
+  const timer = adjustedClock(pressedTimer(tournament, args), args.deltaMs);
   await writeTimer(ctx, access, "adjusted", timer, Date.now());
   return tournament._id;
 }
