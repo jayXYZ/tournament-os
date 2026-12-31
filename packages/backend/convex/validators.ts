@@ -887,12 +887,18 @@ export const manualEventValidator = v.object({
   timer: v.union(tournamentRoundTimerValidator, v.null()),
 });
 
+// Everything but a start names the clock it was pressed for, by when that clock
+// started, so a late press never touches the next round's.
 export const manualClockActionValidator = v.union(
   v.object({ kind: v.literal("start"), durationMs: v.number() }),
-  v.object({ kind: v.literal("pause") }),
-  v.object({ kind: v.literal("resume") }),
-  v.object({ kind: v.literal("adjust"), deltaMs: v.number() }),
-  v.object({ kind: v.literal("clear") }),
+  v.object({ kind: v.literal("pause"), startedAt: v.number() }),
+  v.object({ kind: v.literal("resume"), startedAt: v.number() }),
+  v.object({
+    kind: v.literal("adjust"),
+    startedAt: v.number(),
+    deltaMs: v.number(),
+  }),
+  v.object({ kind: v.literal("clear"), startedAt: v.number() }),
 );
 
 // What a connected life tracker sends (shared live-game TrackerAction).

@@ -76,7 +76,7 @@ this page says so. What is not listed here can change without notice.
 | `match`                    | `object \| null`        | `null` while the table has no match                                  |
 | `match.round`              | `string`                | The round's name. Empty when a producer typed none                   |
 | `match.bestOf`             | `1 \| 3 \| 5`           | The first to win `(bestOf + 1) / 2` games wins the match             |
-| `match.clock`              | `object \| null`        | `null` unless the clock times this round. See [clocks](#clocks)      |
+| `match.clock`              | `object \| null`        | `null` unless a clock times this match. See [clocks](#clocks)        |
 | `match.clock.kind`         | `"running" \| "paused"` |                                                                      |
 | `match.clock.endsAt`       | `number`                | Only while running                                                   |
 | `match.clock.remainingMs`  | `number`                | Only while paused                                                    |
@@ -90,13 +90,13 @@ this page says so. What is not listed here can change without notice.
 
 ### timer
 
-| Field               | Type                    | What it is                                                   |
-| ------------------- | ----------------------- | ------------------------------------------------------------ |
-| `label`             | `string \| null`        | The round's name, or `Deck building`                         |
-| `clock`             | `object \| null`        | `null` while the event's clock is off. See [clocks](#clocks) |
-| `clock.kind`        | `"running" \| "paused"` |                                                              |
-| `clock.endsAt`      | `number`                | Only while running                                           |
-| `clock.remainingMs` | `number`                | Only while paused                                            |
+| Field               | Type                    | What it is                                                              |
+| ------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| `label`             | `string \| null`        | The round's name, or `Deck building`. `null` when a producer typed none |
+| `clock`             | `object \| null`        | `null` while the event's clock is off. See [clocks](#clocks)            |
+| `clock.kind`        | `"running" \| "paused"` |                                                                         |
+| `clock.endsAt`      | `number`                | Only while running                                                      |
+| `clock.remainingMs` | `number`                | Only while paused                                                       |
 
 ### commentary
 

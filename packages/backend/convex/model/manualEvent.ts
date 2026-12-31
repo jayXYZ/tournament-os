@@ -1,3 +1,4 @@
+import { endGame, isDecided } from "@paper-pairings/shared/live-game";
 import type { Infer } from "convex/values";
 
 import type { Doc } from "../_generated/dataModel";
@@ -5,8 +6,14 @@ import type { MutationCtx } from "../_generated/server";
 import type {
   manualClockActionValidator,
   manualEventValidator,
+  tablePlayerIdValidator,
 } from "../validators";
-import { cleanOverlayText, requireSameEvent } from "./broadcasts";
+import {
+  broadcastTables,
+  cleanOverlayText,
+  liveGameFor,
+  requireSameEvent,
+} from "./broadcasts";
 import { userError } from "./errors";
 import {
   adjustedClock,
@@ -20,6 +27,7 @@ import {
 // clock on every overlay. model/featureTables.ts seats its matches.
 
 type ManualEvent = Infer<typeof manualEventValidator>;
+type TablePlayerId = Infer<typeof tablePlayerIdValidator>;
 
 const NOTHING_TYPED: ManualEvent = {
   name: "",
@@ -52,16 +60,33 @@ async function save(
   });
 }
 
+// Takes only what a producer changed, so two of them keep each other's edits.
 export async function setManualEvent(
   ctx: MutationCtx,
   broadcast: Doc<"broadcasts">,
-  { bestOf, name, round }: Omit<ManualEvent, "timer">,
+  { bestOf, name, round }: Partial<Omit<ManualEvent, "timer">>,
 ) {
+  const before = manualEvent(broadcast).bestOf;
   await save(ctx, broadcast, {
-    name: cleanOverlayText(name),
-    round: cleanOverlayText(round),
-    bestOf,
+    ...(name !== undefined && { name: cleanOverlayText(name) }),
+    ...(round !== undefined && { round: cleanOverlayText(round) }),
+    ...(bestOf !== undefined && { bestOf }),
   });
+  if (bestOf === undefined || bestOf <= before) return;
+  // A finished match that is no longer long enough goes on with its next game.
+  // Left on the last one, a repeated press would count that game twice.
+  for (const table of await broadcastTables(ctx, broadcast._id)) {
+    const game = await liveGameFor(ctx, table._id);
+    if (
+      game &&
+      isDecided(before, game.players) &&
+      !isDecided(bestOf, game.players)
+    )
+      await ctx.db.patch("liveGames", game._id, {
+        ...endGame(game, bestOf, null as TablePlayerId | null),
+        updatedAt: Date.now(),
+      });
+  }
 }
 
 export async function changeManualClock(
@@ -78,11 +103,16 @@ function nextTimer(
   action: Infer<typeof manualClockActionValidator>,
   now: number,
 ): ManualEvent["timer"] {
+  if (action.kind === "start") {
+    // A second press, or another producer's, would lose the time already run.
+    if (timer) throw userError("The clock was already started");
+    return runningClock(action.durationMs, now);
+  }
+  // Already removed, by this producer or another.
+  if (!timer && action.kind === "clear") return null;
+  if (timer?.startedAt !== action.startedAt)
+    throw userError("The clock changed. Check it and try again.");
   switch (action.kind) {
-    case "start":
-      // A second press, or another producer's, would lose the time already run.
-      if (timer) throw userError("The clock was already started");
-      return runningClock(action.durationMs, now);
     case "pause":
       return pausedClock(timer, now);
     case "resume":

@@ -43,7 +43,6 @@ export function ManualEvent({
   event,
   offline,
 }: Props & { offline: boolean }) {
-  const { bestOf, name, round, timer } = event
   return (
     <section
       aria-label="Event details"
@@ -57,37 +56,38 @@ export function ManualEvent({
           here.
         </p>
       </div>
-      <Details
-        // Another producer's save shows at once.
-        key={JSON.stringify([name, round, bestOf])}
-        broadcastId={broadcastId}
-        event={event}
-      />
-      <Clock
-        // Closes the confirmation if the clock changes, or offline.
-        key={`${timer?.startedAt}-${offline}`}
-        broadcastId={broadcastId}
-        event={event}
-      />
+      <Details broadcastId={broadcastId} event={event} />
+      <Clock broadcastId={broadcastId} event={event} offline={offline} />
     </section>
   )
 }
 
+type Edits = Partial<Omit<Props['event'], 'timer'>>
+
 function Details({ broadcastId, event }: Props) {
   const save = useMutation(api.broadcasts.desk.setManualEvent)
-  const saved = { name: event.name, round: event.round, bestOf: event.bestOf }
-  const [entered, setEntered] = useState(saved)
+  // Only what this producer typed. The rest follows whoever else saves.
+  const [edits, setEdits] = useState<Edits>({})
   const { busy, run } = useBusyAction()
-  const filled = {
-    ...entered,
-    name: entered.name.trim(),
-    round: entered.round.trim(),
+  const entered = { ...event, ...edits }
+  const changes: Edits = {
+    ...(entered.name.trim() !== event.name && { name: entered.name.trim() }),
+    ...(entered.round.trim() !== event.round && {
+      round: entered.round.trim(),
+    }),
+    ...(entered.bestOf !== event.bestOf && { bestOf: entered.bestOf }),
   }
 
   function submit(submitted: FormEvent) {
     submitted.preventDefault()
     void run(async () => {
-      await save({ broadcastId, ...filled })
+      await save({ broadcastId, ...changes })
+      // Keeps anything typed while it was saving.
+      setEdits((now) => ({
+        ...(now.name !== edits.name && { name: now.name }),
+        ...(now.round !== edits.round && { round: now.round }),
+        ...(now.bestOf !== edits.bestOf && { bestOf: now.bestOf }),
+      }))
       toast.success('Event details saved')
     }, 'Could not save the event details.')
   }
@@ -103,9 +103,7 @@ function Details({ broadcastId, event }: Props) {
           id="manual-event-name"
           maxLength={80}
           value={entered.name}
-          onChange={({ target }) =>
-            setEntered({ ...entered, name: target.value })
-          }
+          onChange={({ target }) => setEdits({ ...edits, name: target.value })}
         />
       </Field>
       <Field>
@@ -115,9 +113,7 @@ function Details({ broadcastId, event }: Props) {
           maxLength={80}
           placeholder="Round 1"
           value={entered.round}
-          onChange={({ target }) =>
-            setEntered({ ...entered, round: target.value })
-          }
+          onChange={({ target }) => setEdits({ ...edits, round: target.value })}
         />
       </Field>
       <Field>
@@ -128,7 +124,7 @@ function Details({ broadcastId, event }: Props) {
             const bestOf = bestOfOptions.find(
               (option) => String(option) === value,
             )
-            if (bestOf) setEntered({ ...entered, bestOf })
+            if (bestOf) setEdits({ ...edits, bestOf })
           }}
         >
           <SelectTrigger id="manual-event-best-of" className="w-full">
@@ -146,7 +142,7 @@ function Details({ broadcastId, event }: Props) {
       <Button
         type="submit"
         variant="outline"
-        disabled={busy || JSON.stringify(filled) === JSON.stringify(saved)}
+        disabled={busy || Object.keys(changes).length === 0}
       >
         Save details
       </Button>
@@ -154,7 +150,11 @@ function Details({ broadcastId, event }: Props) {
   )
 }
 
-function Clock({ broadcastId, event: { timer } }: Props) {
+function Clock({
+  broadcastId,
+  event: { timer },
+  offline,
+}: Props & { offline: boolean }) {
   const change = useMutation(api.broadcasts.desk.changeManualClock)
   const { formatted, remainingMs } = useRoundTimer(timer)
   const [minutes, setMinutes] = useState(
@@ -196,13 +196,18 @@ function Clock({ broadcastId, event: { timer } }: Props) {
         <Button
           type="submit"
           variant="outline"
-          disabled={busy || !isValidRoundDurationMs(durationMs)}
+          disabled={
+            busy ||
+            !Number.isInteger(Number(minutes)) ||
+            !isValidRoundDurationMs(durationMs)
+          }
         >
           <Play data-icon="inline-start" />
           Start clock
         </Button>
       </form>
     )
+  const { startedAt } = timer
   return (
     <div className="flex flex-wrap items-center gap-2">
       <p
@@ -218,7 +223,7 @@ function Clock({ broadcastId, event: { timer } }: Props) {
           type="button"
           variant="outline"
           disabled={busy}
-          onClick={() => press({ kind: 'pause' })}
+          onClick={() => press({ kind: 'pause', startedAt })}
         >
           <Pause data-icon="inline-start" />
           Pause clock
@@ -228,7 +233,7 @@ function Clock({ broadcastId, event: { timer } }: Props) {
           type="button"
           variant="outline"
           disabled={busy}
-          onClick={() => press({ kind: 'resume' })}
+          onClick={() => press({ kind: 'resume', startedAt })}
         >
           <Play data-icon="inline-start" />
           Resume clock
@@ -242,13 +247,19 @@ function Clock({ broadcastId, event: { timer } }: Props) {
           aria-label={amount > 0 ? 'Add a minute' : 'Take off a minute'}
           disabled={busy}
           onClick={() =>
-            press({ kind: 'adjust', deltaMs: minutesToDurationMs(amount) })
+            press({
+              kind: 'adjust',
+              startedAt,
+              deltaMs: minutesToDurationMs(amount),
+            })
           }
         >
           {amount > 0 ? <Plus /> : <Minus />}1 min
         </Button>
       ))}
       <ConfirmActionDialog
+        // Closes if another producer changes the clock, or offline.
+        key={`${startedAt}-${offline}`}
         trigger={
           <Button type="button" variant="ghost" disabled={busy}>
             Remove clock
@@ -258,7 +269,7 @@ function Clock({ broadcastId, event: { timer } }: Props) {
         description="It disappears from the overlays. You can start a new one."
         actionLabel="Remove clock"
         onConfirm={async () => {
-          await change({ broadcastId, action: { kind: 'clear' } })
+          await change({ broadcastId, action: { kind: 'clear', startedAt } })
         }}
         failureMessage="Could not remove the clock."
       />

@@ -113,9 +113,13 @@ function Tracker({ life }: { life: LifeSource }) {
               />
             ) : (
               <LifePanel
-                // A finger held down while the players swap must not count for
-                // the other one.
-                key={table?.match?.[side].registrationId}
+                // A finger held down while the players swap or the match
+                // changes must not count for someone else. Players typed in
+                // have the same ids in every match.
+                key={
+                  table?.match &&
+                  `${table.match.assignmentRevision}-${table.match[side].registrationId}`
+                }
                 side={side}
                 inset={insets[side]}
                 player={table?.match?.[side]}

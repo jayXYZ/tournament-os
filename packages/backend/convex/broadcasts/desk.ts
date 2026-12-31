@@ -112,7 +112,7 @@ export const setCommentators = mutation({
 export const setManualEvent = mutation({
   args: {
     broadcastId: v.id("broadcasts"),
-    ...manualEventValidator.omit("timer").fields,
+    ...manualEventValidator.omit("timer").partial().fields,
   },
   returns: v.null(),
   handler: async (ctx, { broadcastId, ...event }) => {

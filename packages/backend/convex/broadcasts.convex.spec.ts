@@ -789,14 +789,17 @@ test("a match typed in runs every overlay without an event", async () => {
   // There is no list behind a typed deck.
   expect(await owner.query(cards.decks, { broadcastId })).toEqual([]);
   expect(await owner.query(setup.list, { organizationId })).toMatchObject([
-    { tournament: null, manualEventName: "Store Championship" },
+    { tournament: null, manualEvent: { name: "Store Championship" } },
   ]);
 
   // The clock typed in is the only one, so every overlay shows it.
   const clock = (
     action: FunctionArgs<typeof desk.changeManualClock>["action"],
   ) => owner.mutation(desk.changeManualClock, { broadcastId, action });
-  await expect(clock({ kind: "pause" })).rejects.toThrow("not running");
+  const startedAt = async () => (await manualEvent())!.timer!.startedAt;
+  await expect(clock({ kind: "pause", startedAt: NOW })).rejects.toThrow(
+    "clock changed",
+  );
   await expect(clock({ kind: "start", durationMs: 1 })).rejects.toThrow(
     "Invalid round duration",
   );
@@ -805,7 +808,11 @@ test("a match typed in runs every overlay without an event", async () => {
   await expect(
     clock({ kind: "start", durationMs: 50 * MINUTE }),
   ).rejects.toThrow("already started");
-  await clock({ kind: "adjust", deltaMs: -MINUTE });
+  await clock({
+    kind: "adjust",
+    startedAt: await startedAt(),
+    deltaMs: -MINUTE,
+  });
   const running = (await onAir())!.match!.clock;
   if (running?.kind !== "running") throw new Error("Expected a running clock");
   // The test database moves time on by a few milliseconds.
@@ -817,7 +824,7 @@ test("a match typed in runs every overlay without an event", async () => {
     clock: running,
   });
   vi.setSystemTime(NOW + 10 * MINUTE);
-  await clock({ kind: "pause" });
+  await clock({ kind: "pause", startedAt: await startedAt() });
   const paused = (await onClock())!.clock;
   if (paused?.kind !== "paused") throw new Error("Expected a paused clock");
   expect(minutes(paused.remainingMs)).toBe(39);
@@ -829,7 +836,7 @@ test("a match typed in runs every overlay without an event", async () => {
     round: "Final",
     bestOf: 5,
   });
-  await clock({ kind: "resume" });
+  await clock({ kind: "resume", startedAt: await startedAt() });
   expect(await onAir()).toMatchObject({
     event: null,
     match: {
@@ -847,8 +854,19 @@ test("a match typed in runs every overlay without an event", async () => {
     event: null,
     round: "Final",
   });
-  await clock({ kind: "clear" });
+  // A press made for this clock never reaches the next one.
+  const old = await startedAt();
+  await clock({ kind: "clear", startedAt: old });
+  await clock({ kind: "clear", startedAt: old });
   expect((await onClock())!.clock).toBeNull();
+  await clock({ kind: "start", durationMs: 50 * MINUTE });
+  for (const late of [
+    { kind: "pause", startedAt: old },
+    { kind: "adjust", startedAt: old, deltaMs: MINUTE },
+    { kind: "clear", startedAt: old },
+  ] as const)
+    await expect(clock(late)).rejects.toThrow("clock changed");
+  expect((await onClock())!.clock).toMatchObject({ kind: "running" });
 });
 
 test("shorter matches never leave a game win that cannot be taken away", async () => {
@@ -882,6 +900,89 @@ test("shorter matches never leave a game win that cannot be taken away", async (
   await win("first", 0);
 });
 
+test("a finished match made longer goes on with its next game", async () => {
+  const { owner, event, broadcastId, table, game } = await stream();
+  await owner.mutation(setup.follow, {
+    broadcastId,
+    tournamentId: null,
+    expectedTournamentId: event.tournamentId,
+  });
+  const length = (bestOf: 1 | 3 | 5) =>
+    owner.mutation(desk.setManualEvent, { broadcastId, bestOf });
+  await owner.mutation(desk.setManualEvent, { broadcastId, round: "Final" });
+  await length(1);
+  await owner.mutation(desk.enterMatch, {
+    ...(await table()).args,
+    players: [typed("Ada"), typed("Grace")],
+  });
+  const first = await game();
+  await owner.mutation(desk.changeLife, {
+    ...{ ...first, registrationId: "second" },
+    change: -20,
+  });
+  const finish = { ...first, winner: "first" } as const;
+  await owner.mutation(desk.finishGame, finish);
+  expect((await table()).match).toMatchObject({ gameNumber: 1 });
+  await length(3);
+  // Only what changed is saved.
+  expect(await owner.query(desk.get, { broadcastId })).toMatchObject({
+    manualEvent: { round: "Final", bestOf: 3 },
+  });
+  await expect(owner.mutation(desk.finishGame, finish)).rejects.toThrow();
+  const next = {
+    gameNumber: 2,
+    players: [
+      { life: 20, gamesWon: 1 },
+      { life: 20, gamesWon: 0 },
+    ],
+  };
+  expect((await table()).match).toMatchObject(next);
+  // A match still being played keeps its game.
+  await length(5);
+  expect((await table()).match).toMatchObject(next);
+});
+
+test("something typed in is discarded only by a producer who saw it", async () => {
+  const { owner, event, organizationId, broadcastId, table } = await stream();
+  const follow = (
+    tournamentId: typeof event.tournamentId | null,
+    expectedTournamentId: typeof event.tournamentId | null,
+    discardManualEvent?: boolean,
+  ) =>
+    owner.mutation(setup.follow, {
+      ...{ broadcastId, tournamentId, expectedTournamentId },
+      discardManualEvent,
+    });
+  const summary = async () =>
+    (await owner.query(setup.list, { organizationId }))[0].manualEvent;
+  await follow(null, event.tournamentId);
+  expect(await summary()).toBeNull();
+  // A match alone counts, though the event has no name.
+  await owner.mutation(desk.enterMatch, {
+    ...(await table()).args,
+    players: [typed("Ada"), typed("Grace")],
+  });
+  expect(await summary()).toEqual({ name: null });
+  const remove = (discardManualEvent: boolean) =>
+    owner.mutation(setup.remove, {
+      ...{ broadcastId, expectedTournamentId: null },
+      discardManualEvent,
+    });
+  await expect(follow(event.tournamentId, null)).rejects.toThrow("typed in");
+  await expect(remove(false)).rejects.toThrow("typed in");
+  expect((await table()).match).not.toBeNull();
+  await owner.mutation(desk.clear, (await table()).args);
+  expect(await summary()).toBeNull();
+  await owner.mutation(desk.setManualEvent, { broadcastId, round: "Final" });
+  expect(await summary()).toEqual({ name: null });
+  await follow(event.tournamentId, null, true);
+  expect(await summary()).toBeNull();
+  await follow(null, event.tournamentId);
+  await owner.mutation(desk.setManualEvent, { broadcastId, name: "Elsewhere" });
+  await remove(true);
+  expect(await owner.query(setup.list, { organizationId })).toEqual([]);
+});
+
 test("choosing an event clears what was typed in, and only one can be used", async () => {
   const { t, owner, event, broadcastId, table, onAir } = await stream();
   const follow = (
@@ -892,6 +993,7 @@ test("choosing an event clears what was typed in, and only one can be used", asy
       broadcastId,
       tournamentId,
       expectedTournamentId,
+      discardManualEvent: true,
     });
   const enter = async () =>
     owner.mutation(desk.enterMatch, {
@@ -1025,7 +1127,7 @@ test("every member role runs a broadcast and nobody else can", async () => {
     () =>
       client.mutation(desk.changeManualClock, {
         broadcastId,
-        action: { kind: "clear" },
+        action: { kind: "clear", startedAt: 0 },
       }),
     async () =>
       await client.mutation(desk.assign, {

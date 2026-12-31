@@ -221,6 +221,31 @@ export function requireSameEvent(
     throw userError(MOVED);
 }
 
+// Whether choosing an event or deleting the broadcast would lose anything
+// typed in. Typed players need no event name, so the tables count too.
+export async function manualEventInUse(
+  ctx: QueryCtx,
+  { _id, manualEvent, tournamentId }: Doc<"broadcasts">,
+) {
+  if (tournamentId) return false;
+  if (manualEvent?.name || manualEvent?.round || manualEvent?.timer)
+    return true;
+  const tables = await broadcastTables(ctx, _id);
+  return tables.some(({ assignment }) => assignment !== null);
+}
+
+// Refuses to discard what another producer typed in after this one looked.
+export async function requireManualEventSeen(
+  ctx: QueryCtx,
+  broadcast: Doc<"broadcasts">,
+  discardManualEvent: boolean | undefined,
+) {
+  if (!discardManualEvent && (await manualEventInUse(ctx, broadcast)))
+    throw userError(
+      "Someone just typed in an event on this broadcast. Check it and try again.",
+    );
+}
+
 export async function setCommentators(
   ctx: MutationCtx,
   broadcast: Doc<"broadcasts">,
@@ -326,17 +351,19 @@ async function resetOutputs(ctx: MutationCtx, broadcastId: Id<"broadcasts">) {
 
 // Points a broadcast at another tournament, or at none. Either way it clears
 // both tables and anything typed in without an event, so it names the
-// tournament the producer saw. A press made before someone else moved the
-// broadcast is refused.
+// tournament the producer saw and whether they saw anything typed in. A press
+// made before someone else moved or used the broadcast is refused.
 export async function followTournament(
   ctx: MutationCtx,
   broadcast: Doc<"broadcasts">,
   tournamentId: Id<"tournaments"> | null,
   expectedTournamentId: Id<"tournaments"> | null,
+  discardManualEvent?: boolean,
 ) {
   const current = broadcast.tournamentId ?? null;
   if (current === tournamentId) return;
   requireSameEvent(broadcast, expectedTournamentId);
+  await requireManualEventSeen(ctx, broadcast, discardManualEvent);
   if (tournamentId) {
     const { tournament } = await requireOrganizerAccess(ctx, tournamentId);
     if (tournament.organizationId !== broadcast.organizationId)

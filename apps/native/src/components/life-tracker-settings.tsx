@@ -382,8 +382,9 @@ function FinishGame({
       </Text>
       {(["bottom", "top"] as const).map((side) => (
         <MenuAction
-          // Follows the player if the desk swaps sides during a press.
-          key={match[side].registrationId}
+          // Follows the player if the desk swaps sides during a press, and
+          // drops the press if it changes the match.
+          key={`${match.assignmentRevision}-${match[side].registrationId}`}
           label={playerName(match[side], side)}
           accessibilityLabel={`${playerName(match[side], side)} won`}
           onPress={() => finish(match[side].registrationId)}

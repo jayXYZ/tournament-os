@@ -49,8 +49,11 @@ export function TournamentBroadcast() {
   if (lifecycle === 'cancelled') return null
   return (
     <ChooseBroadcast
-      // Closes if another producer moves one meanwhile, or offline.
-      key={JSON.stringify([offline, broadcasts.map((row) => row.tournament)])}
+      // Closes if another producer moves or uses one meanwhile, or offline.
+      key={JSON.stringify([
+        offline,
+        broadcasts.map((row) => [row.tournament, !!row.manualEvent]),
+      ])}
       broadcasts={broadcasts}
       offline={offline}
     />
@@ -110,6 +113,7 @@ function ChooseBroadcast({
                       tournamentId,
                       expectedTournamentId:
                         showing.tournament?.tournamentId ?? null,
+                      discardManualEvent: !!showing.manualEvent,
                     })
                     await navigate({
                       to: '/admin/broadcasts/$broadcastId',

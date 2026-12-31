@@ -67,7 +67,14 @@ export function BroadcastDesk() {
 }
 
 function DeskHeader({
-  broadcast: { broadcastId, name, organizationId, outputs, tournament },
+  broadcast: {
+    broadcastId,
+    manualEvent,
+    name,
+    organizationId,
+    outputs,
+    tournament,
+  },
   offline,
 }: {
   broadcast: ManagedBroadcast
@@ -89,6 +96,7 @@ function DeskHeader({
               broadcastId={broadcastId}
               current={tournament}
               organizationId={organizationId}
+              typedIn={!!manualEvent}
             />
             {tournament && (
               <ConfirmActionDialog

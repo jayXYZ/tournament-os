@@ -288,13 +288,15 @@ test('the desk shows whether the device at a table is still reporting', async ()
   expect(text()).toContain('added if it reconnects')
 })
 
+const field = (label: string) =>
+  Array.from(document.querySelectorAll('input')).find(
+    (node) =>
+      node.getAttribute('aria-label') === label ||
+      node.labels?.[0]?.textContent === label,
+  )!
 const type = (label: string, value: string) =>
   act(() => {
-    const input = Array.from(document.querySelectorAll('input')).find(
-      (node) =>
-        node.getAttribute('aria-label') === label ||
-        node.labels?.[0]?.textContent === label,
-    )!
+    const input = field(label)
     Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
       'value',
@@ -579,7 +581,7 @@ test('a broadcast is deleted only from the event the producer saw', async () => 
   await setup(regional)
   expect(button('Delete broadcast')).toBeUndefined()
   await click('Delete')
-  expect(text()).toContain('It is showing Regional.')
+  expect(text()).toContain('Showing Regional.')
   db.connection = { ...online, isWebSocketConnected: false }
   await setup(regional)
   expect(button('Delete broadcast')).toBeUndefined()
@@ -589,7 +591,14 @@ test('a broadcast is deleted only from the event the producer saw', async () => 
   await click('Delete')
   await click('Delete broadcast')
   expect(db.calls).toEqual([
-    ['remove', { broadcastId: 'cast', expectedTournamentId: 'event' }],
+    [
+      'remove',
+      {
+        broadcastId: 'cast',
+        expectedTournamentId: 'event',
+        discardManualEvent: false,
+      },
+    ],
     ['navigate', { to: '/admin/broadcasts' }],
   ])
 })
@@ -786,8 +795,9 @@ test('a broadcast changes event only from the one the producer saw', async () =>
   await click('Stop showing event')
   await click('Stop showing event')
   const from = { broadcastId: 'cast', expectedTournamentId: 'two' }
+  const discardManualEvent = false
   expect(db.calls).toEqual([
-    ['follow', { ...from, tournamentId: 'event' }],
+    ['follow', { ...from, tournamentId: 'event', discardManualEvent }],
     ['follow', { ...from, tournamentId: null }],
   ])
 })
@@ -870,6 +880,8 @@ test('without an event its details and clock are typed in', async () => {
   await click('Save details')
   await type('Clock minutes', '0')
   expect(button('Start clock').disabled).toBe(true)
+  await type('Clock minutes', '37.5')
+  expect(button('Start clock').disabled).toBe(true)
   await type('Clock minutes', '37')
   await click('Start clock')
   const timer = { durationMs: 37 * 60_000, startedAt: 1 }
@@ -892,18 +904,50 @@ test('without an event its details and clock are typed in', async () => {
   expect(db.calls).toEqual([
     [
       'setManualEvent',
-      { broadcastId, name: 'Store Championship', round: 'Round 4', bestOf: 3 },
+      { broadcastId, name: 'Store Championship', round: 'Round 4' },
     ],
     clock({ kind: 'start', durationMs: 37 * 60_000 }),
-    clock({ kind: 'adjust', deltaMs: -60_000 }),
-    clock({ kind: 'pause' }),
-    clock({ kind: 'resume' }),
-    clock({ kind: 'clear' }),
+    clock({ kind: 'adjust', startedAt: 1, deltaMs: -60_000 }),
+    clock({ kind: 'pause', startedAt: 1 }),
+    clock({ kind: 'resume', startedAt: 1 }),
+    clock({ kind: 'clear', startedAt: 1 }),
   ])
 
   // An event from here brings its own.
   await show(table())
   expect(text()).not.toContain('Event details')
+})
+
+test('without an event what a producer is typing survives other changes', async () => {
+  const empty = table({ state: 'empty', match: null })
+  const value = (label: string) => field(label).value
+  await show(empty, manual, typedEvent())
+  await type('Round', 'Round 4')
+  await type('Clock minutes', '37')
+  const typing = field('Round')
+  // Another producer names the event.
+  await show(empty, manual, typedEvent({ name: 'Elsewhere' }))
+  expect(field('Round')).toBe(typing)
+  expect(value('Round')).toBe('Round 4')
+  expect(value('Event name')).toBe('Elsewhere')
+  await click('Save details')
+  expect(db.calls).toEqual([
+    ['setManualEvent', { broadcastId: 'cast', round: 'Round 4' }],
+  ])
+
+  await click('Enter match')
+  await type('Left player’s name', 'Ada')
+  db.connection = { ...online, isWebSocketConnected: false }
+  await show(empty, manual, typedEvent())
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  db.connection = online
+  await show(empty, manual, typedEvent())
+  expect(value('Left player’s name')).toBe('Ada')
+  expect(value('Clock minutes')).toBe('37')
+  // Closing it on purpose starts over.
+  await click('Close')
+  await click('Enter match')
+  expect(value('Left player’s name')).toBe('')
 })
 
 test('without an event the card and commentators still work', async () => {
@@ -952,9 +996,12 @@ test('an event leads to its broadcasts, or offers one', async () => {
   await showEvent()
   await click('Broadcast')
   expect(text()).toContain('Showing Other event')
-  db.answers.list = [{ ...side(null), manualEventName: 'Typed event' }]
+  db.answers.list = [{ ...side(null), manualEvent: { name: null } }]
   await showEvent()
   await click('Broadcast')
+  expect(text()).toContain('Showing a match or details typed in')
+  db.answers.list = [{ ...side(null), manualEvent: { name: 'Typed event' } }]
+  await showEvent()
   expect(text()).toContain('Showing Typed event')
   // Another producer moved it meanwhile.
   db.answers.list = [side({ ...other, tournamentId: 'two' })]
@@ -969,6 +1016,7 @@ test('an event leads to its broadcasts, or offers one', async () => {
         broadcastId: 'side',
         tournamentId: 'event',
         expectedTournamentId: 'two',
+        discardManualEvent: false,
       },
     ],
     [

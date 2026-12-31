@@ -3,16 +3,19 @@ import type { api } from '@paper-pairings/backend/convex/_generated/api'
 
 type Showing = Pick<
   FunctionReturnType<typeof api.broadcasts.setup.list>[number],
-  'manualEventName' | 'tournament'
+  'manualEvent' | 'tournament'
 >
 export type Desk = FunctionReturnType<typeof api.broadcasts.desk.get>
 export type Table = Desk['tables'][number]
 export type Match = NonNullable<Table['match']>
 export type Player = Match['players'][number]
 
-export function showingEvent({ manualEventName, tournament }: Showing) {
-  const name = tournament?.name ?? manualEventName
-  return name ? `Showing ${name}` : 'Not showing an event'
+export function showingEvent({ manualEvent, tournament }: Showing) {
+  const name = tournament?.name ?? manualEvent?.name
+  if (name) return `Showing ${name}`
+  return manualEvent
+    ? 'Showing a match or details typed in'
+    : 'Not showing an event'
 }
 
 // Typed text wins over the event's, and an empty one hides it, as on the

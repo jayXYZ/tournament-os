@@ -67,8 +67,10 @@ and type in what they show.
    the round is already running, type the minutes it has left.
 4. Life, games, **Swap sides**, the life tracker, cards and commentators work as
    they do with an event.
-5. For the next round, change the round and press **Change match**. A match already
-   on a table shows the new round and match length too.
+5. For the next round, change the round and **Save details**, press **Remove clock**
+   and start a new one, then **Change match**. A match already on a table shows the
+   new round and match length too. Making matches longer sends a finished one on to
+   its next game at 20 life, so change its match first if it is still on screen.
 
 Standings, the bracket and the deck overlays stay empty, because they need an
 event's players, results and lists. Choosing an event replaces everything typed in

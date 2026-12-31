@@ -26,7 +26,8 @@ const fields = [
 const sides = ['Left', 'Right'] as const
 
 // Types in a match for an event that is not run here. It always starts a new
-// one. The pencil beside a player corrects the match on the table.
+// one. The pencil beside a player corrects the match on the table. What was
+// typed stays while a lost connection keeps this closed.
 export function MatchEntry({
   open,
   onOpenChange,
@@ -36,20 +37,14 @@ export function MatchEntry({
   onOpenChange: (open: boolean) => void
   table: Table
 }) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <EntryForm table={table} onDone={() => onOpenChange(false)} />
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-// Mounted only while open, so it starts empty every time.
-function EntryForm({ onDone, table }: { onDone: () => void; table: Table }) {
   const enter = useMutation(api.broadcasts.desk.enterMatch)
   const [players, setPlayers] = useState([EMPTY, EMPTY])
   const { busy, run } = useBusyAction()
+
+  function change(next: boolean) {
+    if (!next) setPlayers([EMPTY, EMPTY])
+    onOpenChange(next)
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -59,59 +54,63 @@ function EntryForm({ onDone, table }: { onDone: () => void; table: Table }) {
         assignmentRevision: table.assignmentRevision,
         players,
       })
-      onDone()
+      change(false)
     }, 'Could not put that match on the table.')
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
-      <DialogHeader>
-        <DialogTitle>Match for {table.label}</DialogTitle>
-        <DialogDescription>
-          {table.match
-            ? 'Replaces the match on this table and starts at 20 life. To correct a name, use the pencil beside the player instead.'
-            : 'The overlay shows it at once, at 20 life. Leave a deck or record empty to hide it.'}
-        </DialogDescription>
-      </DialogHeader>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {sides.map((side, index) => (
-          <FieldGroup key={side}>
-            {fields.map(({ field, label }) => {
-              const id = `enter-${side}-${field}`
-              return (
-                <Field key={field}>
-                  <FieldLabel htmlFor={id}>
-                    {side} player’s {label.toLowerCase()}
-                  </FieldLabel>
-                  <Input
-                    id={id}
-                    maxLength={80}
-                    required={field === 'name'}
-                    value={players[index][field]}
-                    onChange={({ target }) =>
-                      setPlayers(
-                        players.map((player, at) =>
-                          at === index
-                            ? { ...player, [field]: target.value }
-                            : player,
-                        ),
-                      )
-                    }
-                  />
-                </Field>
-              )
-            })}
-          </FieldGroup>
-        ))}
-      </div>
-      <DialogFooter>
-        <Button
-          type="submit"
-          disabled={busy || players.some(({ name }) => !name.trim())}
-        >
-          Show match
-        </Button>
-      </DialogFooter>
-    </form>
+    <Dialog open={open} onOpenChange={change}>
+      <DialogContent>
+        <form onSubmit={submit} className="flex flex-col gap-4">
+          <DialogHeader>
+            <DialogTitle>Match for {table.label}</DialogTitle>
+            <DialogDescription>
+              {table.match
+                ? 'Replaces the match on this table and starts at 20 life. To correct a name, use the pencil beside the player instead.'
+                : 'The overlay shows it at once, at 20 life. Leave a deck or record empty to hide it.'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {sides.map((side, index) => (
+              <FieldGroup key={side}>
+                {fields.map(({ field, label }) => {
+                  const id = `enter-${side}-${field}`
+                  return (
+                    <Field key={field}>
+                      <FieldLabel htmlFor={id}>
+                        {side} player’s {label.toLowerCase()}
+                      </FieldLabel>
+                      <Input
+                        id={id}
+                        maxLength={80}
+                        required={field === 'name'}
+                        value={players[index][field]}
+                        onChange={({ target }) =>
+                          setPlayers(
+                            players.map((player, at) =>
+                              at === index
+                                ? { ...player, [field]: target.value }
+                                : player,
+                            ),
+                          )
+                        }
+                      />
+                    </Field>
+                  )
+                })}
+              </FieldGroup>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button
+              type="submit"
+              disabled={busy || players.some(({ name }) => !name.trim())}
+            >
+              Show match
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }

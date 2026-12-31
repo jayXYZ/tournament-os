@@ -100,7 +100,7 @@ const broadcastFiles = [
 const mainStream = {
   broadcastId: 'broadcast',
   name: 'Main stream',
-  manualEventName: null,
+  manualEvent: null,
   tournament: params.has('noevent')
     ? null
     : {
