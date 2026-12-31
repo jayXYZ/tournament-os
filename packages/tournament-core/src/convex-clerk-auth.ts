@@ -37,9 +37,9 @@ export function usePlayerToken() {
   return getToken;
 }
 
-// Keep SSR, subscriptions and one-shot writes on the same Clerk token.
+// Keep subscriptions and one-shot writes on the same Clerk token.
 // A JWT audience can be a single string or a list.
-export function convexTokenOptions(audience: unknown) {
+function convexTokenOptions(audience: unknown) {
   return audience === "convex" ||
     (Array.isArray(audience) && audience.includes("convex"))
     ? {}
