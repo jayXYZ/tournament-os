@@ -82,13 +82,14 @@ function Details({ broadcastId, event }: Props) {
     round: event.round,
     bestOf: event.bestOf,
   }
-  // Only what this producer typed. The rest follows whoever else saves.
+  // Only what this producer typed. The rest follows whoever else saves. The
+  // fields are locked while saving, so an edit is never about an older value.
   const [edits, setEdits] = useState<Edits>({})
   const [seen, setSeen] = useState(saved)
   const { busy, run } = useBusyAction()
   // When someone else saves, a field that was put back, or only had a space
   // added, takes their value. Sent later, it would undo it.
-  if (!busy && Object.keys(without(saved, seen)).length > 0) {
+  if (Object.keys(without(saved, seen)).length > 0) {
     setSeen(saved)
     setEdits(without(edits, seen))
   }
@@ -99,8 +100,7 @@ function Details({ broadcastId, event }: Props) {
     submitted.preventDefault()
     void run(async () => {
       await save({ broadcastId, ...changes })
-      // Anything typed while it was saving is an edit to what was just saved.
-      setSeen((before) => ({ ...before, ...changes }))
+      setEdits({})
       toast.success('Event details saved')
     }, 'Could not save the event details.')
   }
@@ -115,6 +115,7 @@ function Details({ broadcastId, event }: Props) {
         <Input
           id="manual-event-name"
           maxLength={80}
+          readOnly={busy}
           value={entered.name}
           onChange={({ target }) => setEdits({ ...edits, name: target.value })}
         />
@@ -125,6 +126,7 @@ function Details({ broadcastId, event }: Props) {
           id="manual-event-round"
           maxLength={80}
           placeholder="Round 1"
+          readOnly={busy}
           value={entered.round}
           onChange={({ target }) => setEdits({ ...edits, round: target.value })}
         />
@@ -132,6 +134,7 @@ function Details({ broadcastId, event }: Props) {
       <Field>
         <FieldLabel htmlFor="manual-event-best-of">Match length</FieldLabel>
         <Select
+          disabled={busy}
           value={String(entered.bestOf)}
           onValueChange={(value) => {
             const bestOf = bestOfOptions.find(

@@ -966,21 +966,31 @@ test('without an event what a producer is typing survives other changes', async 
   expect(value('Left player’s name')).toBe('')
 })
 
-test('a detail put back while it is saving is still a change', async () => {
+test('details cannot be typed over while they are saving', async () => {
   const empty = table({ state: 'empty', match: null })
   await show(empty, manual, typedEvent({ round: 'Round 4' }))
-  await type('Round', 'Round 5')
+  await type('Round', ' Round 5 ')
   let finish = () => {}
   db.pending = new Promise((resolve) => (finish = resolve))
   await click('Save details')
-  await type('Round', 'Round 4')
+  const locked = () => [
+    field('Event name').readOnly,
+    field('Round').readOnly,
+    document.querySelector<HTMLButtonElement>('#manual-event-best-of')!
+      .disabled,
+  ]
+  expect(locked()).toEqual([true, true, true])
   await show(empty, manual, typedEvent({ round: 'Round 5' }))
   await act(() => {
     finish()
     return Promise.resolve()
   })
-  expect(field('Round').value).toBe('Round 4')
-  db.pending = undefined
+  expect(locked()).toEqual([false, false, false])
+  expect(field('Round').value).toBe('Round 5')
+  // Putting it back is a new change, whatever else is saved meanwhile.
+  await type('Round', 'Round 4')
+  const renamed = { name: 'Elsewhere', round: 'Round 5' }
+  await show(empty, manual, typedEvent(renamed))
   await click('Save details')
   expect(db.calls).toEqual([
     ['setManualEvent', { broadcastId: 'cast', round: 'Round 5' }],
