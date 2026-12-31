@@ -85,8 +85,10 @@ on its provisioning profile.
    ```
 
 3. Check the build in **TestFlight** after the upload. Apple can still be
-   processing it when the uploader exits. If the build shows **Missing
-   Compliance**, choose **Manage** and complete Apple's
+   processing it when the uploader exits. `app.config.ts`
+   declares that the app only uses exempt encryption, so Apple shouldn't ask.
+   Review that answer if the app adds its own encryption. If the build shows
+   **Missing Compliance** anyway, choose **Manage** and complete Apple's
    [export compliance questions](https://developer.apple.com/help/app-store-connect/test-a-beta-version/provide-export-compliance-information-for-beta-builds/).
    The **Internal Testing** group uses manual distribution. Add the eligible
    build to that group and invite yourself. Install
