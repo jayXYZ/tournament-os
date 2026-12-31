@@ -57,6 +57,7 @@ import {
 } from "../model/payments";
 import {
   activeRegistrations,
+  hasAttendanceDecision,
   cancelledFiling,
   entryReviewActions,
   paginateRegistrationHistory,
@@ -771,12 +772,11 @@ export const getAttendance = query({
     requireCompetition(tournament);
     const checkInEnabled = tournament.checkInEnabled ?? false;
     const canConfigure = canConfigureCheckIn(tournament);
-    // Turning check-in off keeps the decisions already made, and staff still
-    // see their totals until play starts. With check-in never turned on, or
-    // off once play has started, nothing shows them.
+    // Turning check-in off keeps any decisions already made, and staff still
+    // see their totals until play starts. Otherwise nothing shows them.
     const shown =
       checkInEnabled ||
-      (canConfigure && tournament.checkInEnabled !== undefined);
+      (canConfigure && (await hasAttendanceDecision(ctx, tournament._id)));
     return {
       checkInEnabled,
       canConfigure,

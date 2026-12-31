@@ -5,7 +5,7 @@ import {
   onDemandDay,
 } from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
-import { Suspense, lazy, useState } from 'react'
+import { Suspense, lazy, useDeferredValue, useState } from 'react'
 import {
   decklistSharingLabel,
   deriveRegistrationAction,
@@ -254,6 +254,9 @@ function TournamentDetails({
   // The viewer auth gate the notice waits on (below) and the panel reads.
   viewer: ViewerAuthGate
 }) {
+  // A description added while the page is open waits for its renderer without
+  // hiding a registration form someone is filling in.
+  const details = useDeferredValue(tournament.detailsMarkdown)
   const convention = useLiveConvention(
     tournament.format === 'registration only' ? null : summary,
     viewer,
@@ -456,10 +459,10 @@ function TournamentDetails({
           joinAccess={joinAccess}
           viewer={viewer}
         />
-        {tournament.detailsMarkdown ? (
+        {details ? (
           <>
             <Separator />
-            <MarkdownContent markdown={tournament.detailsMarkdown} />
+            <MarkdownContent markdown={details} />
           </>
         ) : null}
       </div>

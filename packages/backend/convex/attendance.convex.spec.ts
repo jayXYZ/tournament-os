@@ -242,6 +242,10 @@ test("totals read the roster only where staff can see them", async () => {
 
   // Check-in was never turned on.
   expect(await scans()).toMatchObject({ totals: off, scans: 0 });
+  // Turned on and off again before anyone checked in.
+  await configure(true);
+  await configure(false);
+  expect(await scans()).toMatchObject({ totals: off, scans: 0 });
   await configure(true);
   await record(ids[0]);
   expect(await scans()).toMatchObject({

@@ -540,6 +540,25 @@ export async function activeRegistrations(
     .take(MAX_TOURNAMENT_PLAYERS);
 }
 
+// Whether staff have checked in or included any active player.
+export async function hasAttendanceDecision(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  const decided = await ctx.db
+    .query("tournamentRegistrations")
+    .withIndex(
+      "by_tournamentId_and_participationStatus_and_attendance_kind",
+      (q) =>
+        q
+          .eq("tournamentId", tournamentId)
+          .eq("participationStatus", "active")
+          .gt("attendance.kind", undefined),
+    )
+    .first();
+  return decided !== null;
+}
+
 // Every confirmed entrant who has dropped. Read from the index range rather
 // than by joining registrations to a round's standings: the dropped field is
 // normally a small fraction of the roster, while standings carry a row per

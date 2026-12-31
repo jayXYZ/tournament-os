@@ -483,10 +483,16 @@ test('an empty filtered page advances automatically and shows the verdict at sav
         <FlaggedDecklists tournamentId={tournament._id} inspect={vi.fn()} />,
       ),
     )
-  paginate.mockReturnValue({ results: [], status: 'CanLoadMore', loadMore })
+  query.mockReturnValue({ version: 'v1', updatedAt: Date.now() })
+  paginate.mockImplementation((_query, args) => ({
+    results: [],
+    status: args === 'skip' ? 'LoadingFirstPage' : 'CanLoadMore',
+    loadMore,
+  }))
   render()
+  expect(loadMore).not.toHaveBeenCalled()
   toggle(true)
-  expect(loadMore).toHaveBeenCalledWith(8)
+  expect(loadMore).toHaveBeenCalledExactlyOnceWith(8)
   expect(container.textContent).toContain('Checking submissions')
   paginate.mockReturnValue({
     results: [

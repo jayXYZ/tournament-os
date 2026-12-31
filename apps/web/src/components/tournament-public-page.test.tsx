@@ -415,6 +415,26 @@ test('the page waits for the Markdown renderer only when there is a description'
   expect(panel().join()).toContain('button: ')
 })
 
+test('a description added to an open page keeps the page up while its renderer loads', async () => {
+  vi.resetModules()
+  const page = await import('./tournament-public-page')
+  const show = (details?: string) => {
+    setScenario({ details })
+    root.render(<page.TournamentPublicPageContent publicCode={publicCode} />)
+  }
+  act(() => show())
+  const article = container.querySelector('article')!
+  act(() => show('**Bring** a decklist.'))
+  expect(container.textContent).not.toContain('Loading tournament')
+  expect(article.style.display).not.toBe('none')
+  await act(async () => {
+    await import('@/components/shared/markdown-content')
+  })
+  expect(article.isConnected).toBe(true)
+  expect(article.querySelector('strong')?.textContent).toBe('Bring')
+  vi.resetModules()
+})
+
 test('a failed Markdown download shows the text and keeps registration', async () => {
   vi.resetModules()
   vi.doMock('@/components/shared/markdown-content', () => {
