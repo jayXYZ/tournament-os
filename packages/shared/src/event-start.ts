@@ -93,3 +93,21 @@ export function onDemandStartLabel(
   const day = unstartedOnDemandDay(event);
   return day && `On demand · ${formatOnDemandDay(day, event.timeZone, style)}`;
 }
+
+// No calendar day is longer: a clock change adds an hour, or two at Troll
+// station in Antarctica.
+export const LONGEST_DAY_MS = 26 * 60 * 60 * 1000;
+
+// Whether an event could start within a searched range, both ends inclusive.
+// An on-demand event could start at any point in its day, so a viewer in
+// another time zone finds it under each of their own days that it touches.
+export function startsWithin(
+  event: { startDate: number; onDemand?: OnDemandDay },
+  { from = -Infinity, to = Infinity }: { from?: number; to?: number },
+) {
+  const day = unstartedOnDemandDay(event);
+  return (
+    (day?.opensAt ?? event.startDate) <= to &&
+    (day?.closesAt ?? event.startDate) >= from
+  );
+}

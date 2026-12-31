@@ -935,6 +935,34 @@ describe("a series' own link", () => {
     expect(page?.sessions.at(-1)?._id).toBe(tournamentId);
   });
 
+  test("finished sessions stay listed behind private ones, ten at most", async () => {
+    const { t, tournamentId, series, read } = await setup();
+    const { publicCode } = (await series())!;
+    const first = await read();
+    const add = (count: number, visibility: "public" | "private") =>
+      rawSeed(t, `${count} finished ${visibility} sessions`, async (ctx) => {
+        await ctx.db.patch("tournaments", tournamentId, {
+          lifecycle: "completed",
+        });
+        const { _id, _creationTime, ...copy } = first;
+        for (let i = 0; i < count; i++)
+          await ctx.db.insert("tournaments", {
+            ...copy,
+            publicCode: `${visibility}${i}`,
+            lifecycle: "completed",
+            visibility,
+          });
+      });
+    const ids = async () =>
+      (await t.query(api.series.get, { publicCode }))?.sessions.map(
+        (session) => session._id,
+      );
+    await add(20, "private");
+    expect(await ids()).toEqual([tournamentId]);
+    await add(12, "public");
+    expect(await ids()).toHaveLength(10);
+  });
+
   test("a free seat held for the queue says so", async () => {
     const { t, tournamentId, series } = await setup({ repeats: false });
     const { publicCode } = (await series())!;

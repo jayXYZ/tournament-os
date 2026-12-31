@@ -16,10 +16,14 @@ import {
 import {
   createTournament as createTournamentModel,
   isPubliclyViewable,
-  publicTournamentListing,
   requireTournament,
 } from "../model/tournaments";
-import { publicTournamentPage } from "../model/discovery";
+import {
+  conventionOnDemand,
+  pageOptions,
+  publicListing,
+  publicTournamentPage,
+} from "../model/discovery";
 import { userError } from "../model/errors";
 import { playerFacingOrganizer } from "../model/organizationReview";
 import { enforceRateLimit } from "../rateLimits";
@@ -87,22 +91,44 @@ export const listPublicChildEvents = query({
         q.eq("conventionId", args.conventionId),
       )
       .order("asc")
-      .paginate(args.paginationOpts);
-    const organization = await ctx.db.get(
-      "organizations",
-      convention.organizationId,
+      .paginate(pageOptions(args, 50));
+    const { organizationName } = playerFacingOrganizer(
+      await ctx.db.get("organizations", convention.organizationId),
     );
     return {
       ...result,
-      page: result.page
-        .filter((tournament) => isPubliclyViewable(tournament))
-        .map((tournament) =>
-          publicTournamentListing(
-            tournament,
-            playerFacingOrganizer(organization).organizationName,
+      page: await Promise.all(
+        result.page
+          .filter((tournament) => isPubliclyViewable(tournament))
+          .map((tournament) =>
+            publicListing(ctx, tournament, organizationName),
           ),
-        ),
+      ),
     };
+  },
+});
+
+// The same page's on-demand events still to come, which belong at the top of
+// the list however far down it their day ends.
+export const listPublicOnDemandEvents = query({
+  args: {
+    conventionId: v.id("conventions"),
+    inviteCode: v.optional(v.string()),
+    now: v.number(),
+  },
+  returns: v.array(publicTournamentPage.fields.page.element),
+  handler: async (ctx, args) => {
+    const convention = await requireConvention(ctx, args.conventionId);
+    if (!(await canViewConvention(ctx, convention, args.inviteCode))) return [];
+    const { organizationName } = playerFacingOrganizer(
+      await ctx.db.get("organizations", convention.organizationId),
+    );
+    const events = await conventionOnDemand(ctx, convention._id, args.now);
+    return await Promise.all(
+      events
+        .filter((tournament) => isPubliclyViewable(tournament))
+        .map((tournament) => publicListing(ctx, tournament, organizationName)),
+    );
   },
 });
 

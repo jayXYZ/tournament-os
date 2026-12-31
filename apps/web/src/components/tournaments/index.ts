@@ -31,7 +31,7 @@ export type {
   TournamentLifecycle,
   TournamentVisibility,
 } from './tournament-display'
-export { TournamentTable } from './tournament-table'
+export { TournamentTable, publicItems } from './tournament-table'
 export {
   parseTournamentTableSearch,
   parsePublicScheduleSearch,

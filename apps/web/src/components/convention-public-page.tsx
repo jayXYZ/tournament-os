@@ -40,6 +40,7 @@ import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import {
   TournamentLifecycleBadge,
   TournamentTable,
+  publicItems,
 } from '@/components/tournaments'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { useClientClock } from '@/hooks/use-client-clock'
@@ -166,15 +167,19 @@ function ConventionDetails({
     { conventionId: convention._id, inviteCode },
     { initialNumItems: EVENTS_PAGE_SIZE },
   )
+  const now = useClientClock()
+  // An event leaves this list when its day ends or it starts, so the time only
+  // keeps out days already over.
+  const [openedAt] = useState(now)
+  const onDemand = useQuery(api.conventions.events.listPublicOnDemandEvents, {
+    conventionId: convention._id,
+    inviteCode,
+    now: openedAt,
+  })
   const childItems =
-    childrenStatus === 'LoadingFirstPage'
+    childrenStatus === 'LoadingFirstPage' || onDemand === undefined
       ? undefined
-      : children.map((row) => ({
-          key: row._id,
-          organizationName: row.organizationName,
-          registeredCount: row.registeredCount,
-          tournament: row,
-        }))
+      : publicItems(children, onDemand)
 
   return (
     <div className="flex flex-col gap-6">
@@ -270,6 +275,7 @@ function ConventionDetails({
         // heads its own section.
         title="Events"
         items={childItems}
+        now={now}
         // The list arrives a page at a time, so the table's client-side
         // filters wait for the last one (see hasUnloadedItems).
         hasUnloadedItems={childrenStatus !== 'Exhausted'}

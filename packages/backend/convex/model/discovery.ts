@@ -1,4 +1,9 @@
-import { onDemandRegistration } from "@paper-pairings/shared/event-start";
+import {
+  LONGEST_DAY_MS,
+  onDemandDay,
+  onDemandRegistration,
+  startsWithin,
+} from "@paper-pairings/shared/event-start";
 import { normalizeCity as cityKey } from "@paper-pairings/shared/venue";
 import {
   paginationOptsValidator,
@@ -18,6 +23,7 @@ import { playerFacingOrganizer } from "./organizationReview";
 import { requirePageSize } from "./pagination";
 import { participantForUser } from "./participants";
 import { admissionOpen, hasCapacityAvailable } from "./registrations";
+import { splitSessionName } from "./series";
 import { MAX_LISTING_NAME_LENGTH, tournamentSummary } from "./tournaments";
 import { isTicketTypeOnSale } from "./ticketTypes";
 
@@ -67,7 +73,12 @@ const organizer = { organizationName: v.union(v.string(), v.null()) };
 export const tournamentPage = paginationResultValidator(tournamentRow);
 export const conventionPage = paginationResultValidator(conventionRow);
 export const publicTournamentPage = paginationResultValidator(
-  tournamentRow.extend(organizer),
+  tournamentRow.extend({
+    ...organizer,
+    // What a list groups an event's sessions by, and calls the group.
+    series: v.optional(v.object({ publicCode: v.string(), name: v.string() })),
+    inviteOnly: v.optional(v.boolean()),
+  }),
 );
 export const publicConventionPage = paginationResultValidator(
   conventionRow.extend(organizer),
@@ -140,8 +151,11 @@ function matchesTournament(event: Doc<"tournaments">, args: Search) {
 // A reactive endCursor can cover more rows than the initial target.
 // Preserve cursor/split metadata and any stricter client read budget.
 // Cap the range before joining organizations or registrations.
-function pageOptions({ paginationOpts }: Search) {
-  requirePageSize(paginationOpts.numItems, 25);
+export function pageOptions(
+  { paginationOpts }: Pick<Search, "paginationOpts">,
+  largest = 25,
+) {
+  requirePageSize(paginationOpts.numItems, largest);
   return {
     ...paginationOpts,
     maximumRowsRead: Math.min(64, paginationOpts.maximumRowsRead ?? 64),
@@ -216,14 +230,76 @@ export async function publicTournaments(
             .lte("startDate", to),
         );
   const result = await range.paginate(pageOptions(args));
-  const page = await Promise.all(
-    result.page
+  return { ...result, page: await publicRows(ctx, result.page, args) };
+}
+
+// Every event still waiting for its on-demand day to fill or end. The dated
+// list holds these too, but under the end of their day, behind everything else
+// that day. This one lets a schedule put them first.
+export async function publicOnDemand(
+  ctx: QueryCtx,
+  args: Search & PublicWindow,
+) {
+  const { from, to } = bounds(
+    args,
+    args.view === "upcoming" ? args.now : undefined,
+  );
+  // A day that is over is no longer waiting, whatever dates were asked for.
+  // One that is open now ends within a day, so later ones needn't be read.
+  const first = Math.max(from, args.now);
+  const last =
+    Math.min(to, args.view === "open" ? args.now : Infinity) + LONGEST_DAY_MS;
+  if (noMatches(args, from, to) || first > last) return emptyPage();
+  const city = cityKey(args.city ?? "");
+  const events = ctx.db.query("tournaments");
+  const range = city
+    ? events.withIndex(
+        "by_visibility_and_lifecycle_and_cityKey_and_onDemand_closesAt",
+        (q) =>
+          q
+            .eq("visibility", "public")
+            .eq("lifecycle", "registration")
+            .eq("cityKey", city)
+            .gte("onDemand.closesAt", first)
+            .lte("onDemand.closesAt", last),
+      )
+    : events.withIndex(
+        "by_visibility_and_lifecycle_and_onDemand_closesAt",
+        (q) =>
+          q
+            .eq("visibility", "public")
+            .eq("lifecycle", "registration")
+            .gte("onDemand.closesAt", first)
+            .lte("onDemand.closesAt", last),
+      );
+  const result = await range.paginate(pageOptions(args));
+  return {
+    ...result,
+    page: await publicRows(
+      ctx,
+      result.page.filter(
+        (event) =>
+          onDemandDay(event) !== null && startsWithin(event, { from, to }),
+      ),
+      args,
+    ),
+  };
+}
+
+async function publicRows(
+  ctx: QueryCtx,
+  events: Doc<"tournaments">[],
+  args: Search & PublicWindow,
+) {
+  return await Promise.all(
+    events
       .filter(
         (event) =>
           !event.suspended &&
           matchesTournament(event, args) &&
           (args.view === "upcoming" ||
             (admissionOpen(event) &&
+              !event.inviteOnly &&
               hasCapacityAvailable(event) &&
               onDemandRegistration(event, args.now) === "open")),
       )
@@ -234,17 +310,61 @@ export async function publicTournaments(
           ? await ctx.db.get("conventions", event.conventionId)
           : null;
         return {
-          ...tournamentRowSummary(event),
+          ...(await publicListing(
+            ctx,
+            event,
+            await organizationName(ctx, event.organizationId),
+          )),
           conventionId:
             parent?.visibility === "public" &&
             parent.lifecycle === "registration"
               ? parent._id
               : undefined,
-          organizationName: await organizationName(ctx, event.organizationId),
         };
       }),
   );
-  return { ...result, page };
+}
+
+export async function publicListing(
+  ctx: QueryCtx,
+  event: Doc<"tournaments">,
+  organizer: string | null,
+) {
+  const series =
+    event.seriesId && (await ctx.db.get("eventSeries", event.seriesId));
+  return {
+    ...tournamentRowSummary(event),
+    conventionId: event.conventionId,
+    organizationName: organizer,
+    inviteOnly: event.inviteOnly,
+    series: series
+      ? {
+          publicCode: series.publicCode,
+          name: splitSessionName(event.name).base,
+        }
+      : undefined,
+  };
+}
+
+const MAX_CONVENTION_ON_DEMAND = 100;
+
+// As publicOnDemand, for one convention's page. Any past the limit are still
+// in the page's own list, under the end of their day.
+export async function conventionOnDemand(
+  ctx: QueryCtx,
+  conventionId: Id<"conventions">,
+  now: number,
+) {
+  const events = await ctx.db
+    .query("tournaments")
+    .withIndex("by_conventionId_and_lifecycle_and_onDemand_closesAt", (q) =>
+      q
+        .eq("conventionId", conventionId)
+        .eq("lifecycle", "registration")
+        .gte("onDemand.closesAt", now),
+    )
+    .take(MAX_CONVENTION_ON_DEMAND);
+  return events.filter((event) => onDemandDay(event) !== null);
 }
 
 export async function publicConventions(
@@ -466,8 +586,7 @@ export async function playerTournaments(
           event.lifecycle !== "in_progress") ||
         (args.lifecycles?.length &&
           !args.lifecycles.includes(event.lifecycle)) ||
-        event.startDate < from ||
-        event.startDate > to ||
+        !startsWithin(event, { from, to }) ||
         (args.city?.trim() && event.cityKey !== cityKey(args.city)) ||
         !matchesTournament(event, args)
       ) {

@@ -56,10 +56,10 @@ import { cn } from '@/lib/utils'
 
 const DEFAULT_PAGE_SIZE_OPTIONS = [10, 25, 50, 100]
 
-// Expanded row model for a table whose `expanded` state holds the *collapsed*
+// Expanded row model for a table whose `expanded` state holds the *toggled*
 // row ids (see DataTable). TanStack's own `createExpandedRowModel()` hands
 // back the tree unexpanded whenever that record is empty, which here means
-// nothing is collapsed, so this one always walks it and lets
+// nothing was toggled, so this one walks it for a table without pages and lets
 // `getIsRowExpanded` decide parent by parent.
 function createOpenRowModel<TData extends RowData>() {
   return (
@@ -70,10 +70,16 @@ function createOpenRowModel<TData extends RowData>() {
         table.getPreExpandedRowModel(),
         table.atoms.expanded.get(),
       ],
-      fn: (rowModel) => expandRows(rowModel),
+      // A paged table's rows are expanded once its page is cut, so children
+      // stay on their parent's.
+      fn: (rowModel) =>
+        table.options.manualPagination ? expandRows(rowModel) : rowModel,
     })
 }
-type ExpandingFeatures = { rowExpandingFeature: typeof rowExpandingFeature }
+type ExpandingFeatures = {
+  rowExpandingFeature: typeof rowExpandingFeature
+  rowPaginationFeature: typeof rowPaginationFeature
+}
 
 // What every DataTable can do. TanStack only bundles, types and runs the
 // features listed here, and a column that names no filter or sort function
@@ -176,9 +182,6 @@ interface DataTableProps<TData extends RowData> {
   noResultsLabel?: React.ReactNode
   onRowClick?: (row: TData) => void
   toolbar?: (table: DataTableInstance<TData>) => React.ReactNode
-  // Column filters applied on first render (e.g. a Status chip preset to
-  // active states). The table owns the state afterwards.
-  initialColumnFilters?: ColumnFiltersState
   // Controlled column filters, for callers that keep them somewhere durable
   // such as the route's search params. Pass both or neither.
   columnFilters?: ColumnFiltersState
@@ -187,9 +190,11 @@ interface DataTableProps<TData extends RowData> {
   // expanded/selected state whenever data reorders.
   getRowId?: (row: TData) => string
   // Nested rows: a parent's children render indented beneath it and can be
-  // collapsed with `row.getToggleExpandedHandler()`. Every parent starts
-  // expanded, and a search that matches a child keeps its parent visible.
+  // collapsed with `row.getToggleExpandedHandler()`. A parent starts expanded
+  // unless `startsCollapsed`, and a search that matches a child keeps its
+  // parent visible.
   getSubRows?: (row: TData) => Array<TData> | undefined
+  startsCollapsed?: (row: TData) => boolean
   rowClassName?: (row: DataTableRow<TData>) => string | undefined
 }
 
@@ -204,26 +209,27 @@ export function DataTable<TData extends RowData>({
   noResultsLabel = 'No results.',
   onRowClick,
   toolbar,
-  initialColumnFilters = [],
   columnFilters: controlledColumnFilters,
   onColumnFiltersChange,
   getRowId,
   getSubRows,
+  startsCollapsed,
   rowClassName,
 }: DataTableProps<TData>) {
   const [sorting, setSorting] = React.useState<SortingState>([])
   const [internalColumnFilters, setInternalColumnFilters] =
-    React.useState<ColumnFiltersState>(initialColumnFilters)
+    React.useState<ColumnFiltersState>([])
   const columnFilters = controlledColumnFilters ?? internalColumnFilters
   const setColumnFilters = onColumnFiltersChange ?? setInternalColumnFilters
-  // Parents the user collapsed, keyed by row id; every other parent is open.
+  // Parents the user toggled, keyed by row id; every other parent is as it
+  // started, which is open unless `startsCollapsed` says otherwise.
   // TanStack's `expanded: true` opens everything too, but its first toggle
   // turns `true` into the ids visible at that moment, so a parent filtered
   // out just then, or one a live query adds later, comes back collapsed.
   // The table reads this record through `getIsRowExpanded`, and a bare
   // `row.toggleExpanded()` still toggles: it adds an id that is absent and
   // drops one that is present.
-  const [collapsed, setCollapsed] = React.useState<ExpandedStateList>({})
+  const [toggled, setToggled] = React.useState<ExpandedStateList>({})
   // The page the user is on, with the filters and sort they turned to it
   // under. TanStack would go back to the first page itself, but on every
   // new `data` array as much as on a filter change, and the lists here are
@@ -246,21 +252,23 @@ export function DataTable<TData extends RowData>({
     getSubRows,
     filterFromLeafRows: true,
     manualPagination,
+    paginateExpandedRows: false,
     autoResetPageIndex: false,
     // TanStack would also empty this record on every new `data` array, which
     // here reopens whatever the user collapsed.
     autoResetExpanded: false,
-    getIsRowExpanded: (row) => !collapsed[row.id],
+    getIsRowExpanded: (row) =>
+      !!toggled[row.id] === !!startsCollapsed?.(row.original),
     onSortingChange: setSorting,
     onColumnFiltersChange: setColumnFilters,
     onExpandedChange: (updater) =>
-      setCollapsed((previous) => {
+      setToggled((previous) => {
         const next = functionalUpdate(updater, previous)
-        // TanStack's `true` means everything open: here, the empty record.
+        // TanStack's `true` means everything open: here, back to the start.
         return next === true ? {} : next
       }),
     onPaginationChange: setPagination,
-    state: { sorting, columnFilters, expanded: collapsed, pagination },
+    state: { sorting, columnFilters, expanded: toggled, pagination },
   })
 
   // Settle the page for this render: the first one under new filters or
@@ -285,12 +293,11 @@ export function DataTable<TData extends RowData>({
   const pageCount = table.getPageCount()
   const currentPageSize = table.state.pagination.pageSize
   // Only surface pagination controls once there are more rows than the smallest
-  // page size — small tables shouldn't carry an empty footer. Count nested rows
-  // too: pagination slices the flattened expanded rows, so a handful of parents
-  // with many children can still overflow a page.
+  // page size — small tables shouldn't carry an empty footer. Nested rows don't
+  // count: they stay on their parent's page.
   const showFooter =
     !manualPagination &&
-    table.getCoreRowModel().flatRows.length > pageSizeOptions[0]
+    table.getCoreRowModel().rows.length > pageSizeOptions[0]
 
   return (
     <div className="flex flex-col gap-4">

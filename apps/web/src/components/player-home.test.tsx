@@ -51,11 +51,11 @@ test('public paging keeps its time across ticks and refreshes on request, filter
     if (!button) throw new Error('Missing ' + text)
     act(() => button.click())
   }
-  const tournamentArgs = () => mocks.pages.mock.calls.at(-2)?.[1]
+  const tournamentArgs = () => mocks.pages.mock.calls.at(-3)?.[1]
   try {
     render(60000)
     click('Load more events')
-    expect(loadMore).toHaveBeenCalledTimes(2)
+    expect(loadMore).toHaveBeenCalledTimes(3)
     render(120000)
     expect(tournamentArgs()).toMatchObject({ now: 60000, view: 'upcoming' })
     click('Refresh results')

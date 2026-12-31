@@ -568,6 +568,149 @@ test("a waiting event stays in upcoming listings all day", async () => {
   expect(await openAt(today.opensAt - 1)).not.toContain("Pod");
 });
 
+test("the on-demand list holds only events still waiting, named for their series", async () => {
+  const { t, owner, organizationId, event, join, read } = await setup();
+  await owner.mutation(api.series.setRepeats, { ...event, repeats: true });
+  await owner.mutation(lifecycle.createTournamentWithPhases, {
+    organizationId,
+    name: "Dated",
+    startDate: Date.now() + 60_000,
+    playerCapacity: 8,
+    format: "standard",
+    phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
+  });
+  const list = async (
+    args: { view?: "open"; from?: number; to?: number; city?: string } = {},
+    now = Date.now(),
+  ) =>
+    (
+      await t.query(lifecycle.listPublicOnDemand, {
+        view: "upcoming",
+        ...args,
+        now,
+        paginationOpts: { numItems: 10, cursor: null },
+      })
+    ).page;
+  const { seriesId } = await read();
+  const { publicCode } = (await t.run((ctx) =>
+    ctx.db.get("eventSeries", seriesId!),
+  ))!;
+  expect(await list()).toMatchObject([
+    { name: "Pod", series: { publicCode, name: "Pod" } },
+  ]);
+  // Filling it starts it and opens the next one.
+  await join(1, 2, 3, 4);
+  expect(await list()).toMatchObject([
+    { name: "Pod #2", series: { publicCode, name: "Pod" } },
+  ]);
+
+  // Each viewer's day it touches finds it, and no other.
+  expect(await list({ to: today.opensAt })).toHaveLength(0);
+  const early = today.opensAt - 1;
+  expect(await list({ to: early }, early)).toHaveLength(0);
+  expect(await list({ to: today.opensAt }, early)).toHaveLength(1);
+  expect(await list({ from: today.closesAt })).toHaveLength(1);
+  expect(await list({ from: today.closesAt + 1 })).toHaveLength(0);
+  expect(await list({}, today.closesAt + 1)).toHaveLength(0);
+  expect(await list({ city: "Boston" })).toHaveLength(0);
+  // Open now means today.
+  expect(await list({ view: "open" })).toHaveLength(1);
+  expect(await list({ view: "open" }, early)).toHaveLength(0);
+  // Even under a day of the viewer's that is over, if the event began in it.
+  const noon = today.opensAt + 12 * 3_600_000;
+  expect(await list({ view: "open", to: noon }, noon + 1)).toHaveLength(1);
+  // Nor is one that only invited players can enter.
+  const { seriesId: listed } = await read();
+  await owner.mutation(api.series.setRepeats, { ...event, repeats: false });
+  await rawSeed(t, "make the open session invitation only", async (ctx) => {
+    const open = await ctx.db
+      .query("tournaments")
+      .withIndex("by_seriesId", (q) => q.eq("seriesId", listed))
+      .order("desc")
+      .first();
+    await ctx.db.patch("tournaments", open!._id, { inviteOnly: true });
+  });
+  expect(await list({ view: "open" })).toHaveLength(0);
+  expect(await list()).toMatchObject([{ inviteOnly: true }]);
+});
+
+test("a player's day filter finds an on-demand event whose day ends after it", async () => {
+  const { t, tournamentId, join } = await setup();
+  await join(1);
+  // A viewer east of the event's zone: their day ends within the event's.
+  const mine = async (to: number) =>
+    (
+      await t
+        .withIdentity(playerIdentity(1))
+        .query(registrations.listMyTournaments, {
+          from: today.opensAt - 12 * 3_600_000,
+          to,
+          paginationOpts: { numItems: 10, cursor: null },
+        })
+    ).page.map((row) => row.tournament._id);
+  expect(await mine(today.opensAt + 12 * 3_600_000 - 1)).toEqual([
+    tournamentId,
+  ]);
+  expect(await mine(today.opensAt - 1)).toEqual([]);
+});
+
+test("a convention's page lists its on-demand events apart, to those who can open it", async () => {
+  const { t, owner, organizationId, tournamentId, event } = await setup();
+  const conventionId = await owner.mutation(
+    api.conventions.lifecycle.createConvention,
+    {
+      organizationId,
+      name: "Con",
+      startDate: today.opensAt,
+      endDate: today.closesAt,
+      playerCapacity: 100,
+    },
+  );
+  await owner.mutation(api.conventions.events.attachTournament, {
+    conventionId,
+    tournamentId,
+  });
+  const list = async (now = Date.now()) =>
+    (
+      await t.query(api.conventions.events.listPublicOnDemandEvents, {
+        conventionId,
+        now,
+      })
+    ).map((row) => row.name);
+  expect(await list()).toEqual([]);
+  await owner.mutation(api.conventions.lifecycle.publishConvention, {
+    conventionId,
+  });
+  expect(await list()).toEqual(["Pod"]);
+  expect(await list(today.closesAt + 1)).toEqual([]);
+
+  // Both of the page's lists name the organizer as players may see it.
+  const organizers = async () =>
+    [
+      ...(
+        await t.query(api.conventions.events.listPublicChildEvents, {
+          conventionId,
+          paginationOpts: { numItems: 10, cursor: null },
+        })
+      ).page,
+      ...(await t.query(api.conventions.events.listPublicOnDemandEvents, {
+        conventionId,
+        now: Date.now(),
+      })),
+    ].map((row) => row.organizationName);
+  expect(await organizers()).toEqual(["Test Org", "Test Org"]);
+  await t.run((ctx) =>
+    ctx.db.patch("organizations", organizationId, { reviewStatus: "rejected" }),
+  );
+  expect(await organizers()).toEqual([null, null]);
+
+  await owner.mutation(lifecycle.updateTournamentVisibility, {
+    ...event,
+    visibility: "private",
+  });
+  expect(await list()).toEqual([]);
+});
+
 test("a day pass admits only to on-demand events on its day", async () => {
   const { t, owner, organizationId } = await setup();
   const day = 86_400_000;

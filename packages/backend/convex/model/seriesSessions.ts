@@ -186,6 +186,8 @@ export const seriesPage = v.object({
 
 const MAX_LIVE = 50;
 const MAX_FINISHED = 10;
+// Read before the ones the viewer can't open are left out.
+const MAX_FINISHED_READ = 50;
 const MAX_OWN = 50;
 const MAX_LINKED = 10;
 
@@ -214,8 +216,8 @@ async function visibleSessions(
       [
         ["registration", MAX_REGISTERING],
         ["in_progress", MAX_LIVE],
-        ["completed", MAX_FINISHED],
-        ["cancelled", MAX_FINISHED],
+        ["completed", MAX_FINISHED_READ],
+        ["cancelled", MAX_FINISHED_READ],
       ] as const
     ).map(([lifecycle, limit]) =>
       ctx.db
@@ -243,11 +245,19 @@ async function visibleSessions(
   ]
     .filter((event) => event.pendingCleanup !== "delete")
     .sort((a, b) => b._creationTime - a._creationTime);
-  if (await openedByInvite(ctx, series, rawInvite)) return sessions;
+  const invited = await openedByInvite(ctx, series, rawInvite);
   const visible = await Promise.all(
-    sessions.map((event) => canViewTournament(ctx, event, rawInvite)),
+    sessions.map(
+      (event) => invited || canViewTournament(ctx, event, rawInvite),
+    ),
   );
-  return sessions.filter((_, index) => visible[index]);
+  const finished = { completed: 0, cancelled: 0 };
+  return sessions.filter(
+    ({ lifecycle }, index) =>
+      visible[index] &&
+      ((lifecycle !== "completed" && lifecycle !== "cancelled") ||
+        ++finished[lifecycle] <= MAX_FINISHED),
+  );
 }
 
 // A long day can leave more sessions under way than the page lists. The ones
