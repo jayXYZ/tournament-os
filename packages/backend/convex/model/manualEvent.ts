@@ -79,10 +79,11 @@ export async function setManualEvent(
     if (!game) continue;
     const wasDecided = isDecided(before, game.players);
     const decided = isDecided(bestOf, game.players);
-    // Nobody has won the game being played, and it could show two winners.
-    if (decided && !wasDecided)
+    // It would end a match nobody has won yet, or show two winners.
+    const bothWon = game.players.every((line) => isDecided(bestOf, [line]));
+    if (bothWon || (decided && !wasDecided))
       throw userError(
-        `That length would end the match on ${table.label} during a game. Change its game wins or clear it first.`,
+        `The game wins on ${table.label} do not fit that length. Clear its match or change its wins first.`,
       );
     // A finished match that is no longer long enough goes on with its next
     // game. Left on the last one, a repeated press would count that game twice.

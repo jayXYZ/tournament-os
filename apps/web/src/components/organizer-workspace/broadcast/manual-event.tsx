@@ -64,37 +64,43 @@ export function ManualEvent({
 
 type Edits = Partial<Omit<Props['event'], 'timer'>>
 
+// What was typed, except where it says the same as `values`.
 const without = (edits: Edits, values: Edits) =>
   Object.fromEntries(
-    Object.entries(edits).filter(
-      ([key, value]) => value !== values[key as keyof Edits],
-    ),
+    Object.entries(edits)
+      .map(([key, value]) => [
+        key,
+        typeof value === 'string' ? value.trim() : value,
+      ])
+      .filter(([key, value]) => value !== values[key as keyof Edits]),
   ) as Edits
 
 function Details({ broadcastId, event }: Props) {
   const save = useMutation(api.broadcasts.desk.setManualEvent)
+  const saved = {
+    name: event.name,
+    round: event.round,
+    bestOf: event.bestOf,
+  }
   // Only what this producer typed. The rest follows whoever else saves.
   const [edits, setEdits] = useState<Edits>({})
+  const [seen, setSeen] = useState(saved)
   const { busy, run } = useBusyAction()
-  // An edit that matches what is saved is not one. Kept, it would undo the next
-  // change another producer saves.
-  const pending = without(edits, event)
-  if (Object.keys(pending).length < Object.keys(edits).length) setEdits(pending)
-  const entered = { ...event, ...edits }
-  const changes: Edits = {
-    ...(entered.name.trim() !== event.name && { name: entered.name.trim() }),
-    ...(entered.round.trim() !== event.round && {
-      round: entered.round.trim(),
-    }),
-    ...(entered.bestOf !== event.bestOf && { bestOf: entered.bestOf }),
+  // When someone else saves, a field that was put back, or only had a space
+  // added, takes their value. Sent later, it would undo it.
+  if (!busy && Object.keys(without(saved, seen)).length > 0) {
+    setSeen(saved)
+    setEdits(without(edits, seen))
   }
+  const entered = { ...saved, ...edits }
+  const changes = without(edits, saved)
 
   function submit(submitted: FormEvent) {
     submitted.preventDefault()
     void run(async () => {
       await save({ broadcastId, ...changes })
-      // Keeps anything typed while it was saving.
-      setEdits((now) => without(now, edits))
+      // Anything typed while it was saving is an edit to what was just saved.
+      setSeen((before) => ({ ...before, ...changes }))
       toast.success('Event details saved')
     }, 'Could not save the event details.')
   }

@@ -28,6 +28,8 @@ type Db = {
     isWebSocketConnected: boolean
     timeOfOldestInflightRequest: Date | null
   }
+  /** Holds back every mutation's answer. */
+  pending?: Promise<void>
 }
 const online = {
   isWebSocketConnected: true,
@@ -57,7 +59,7 @@ vi.mock('convex/react', () => ({
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) => {
     const call = (args: unknown) => {
       db.calls.push([getFunctionName(ref).split(':')[1], args])
-      return Promise.resolve(null)
+      return db.pending ?? Promise.resolve(null)
     }
     return Object.assign(call, { withOptimisticUpdate: () => call })
   },
@@ -211,6 +213,7 @@ beforeEach(() => {
       disconnect() {}
     },
   )
+  db.pending = undefined
   db.role = 'staff'
   db.selected = 'org'
   db.connection = online
@@ -938,7 +941,8 @@ test('without an event what a producer is typing survives other changes', async 
   db.calls = []
   await show(empty, manual, typedEvent({ round: 'Round 4' }))
   await type('Round', 'Round 5')
-  await type('Round', 'Round 4')
+  await type('Round', 'Round 4 ')
+  expect(value('Round')).toBe('Round 4 ')
   await show(empty, manual, typedEvent({ round: 'Final' }))
   expect(value('Round')).toBe('Final')
   await type('Event name', 'Elsewhere')
@@ -960,6 +964,28 @@ test('without an event what a producer is typing survives other changes', async 
   await click('Close')
   await click('Enter match')
   expect(value('Left player’s name')).toBe('')
+})
+
+test('a detail put back while it is saving is still a change', async () => {
+  const empty = table({ state: 'empty', match: null })
+  await show(empty, manual, typedEvent({ round: 'Round 4' }))
+  await type('Round', 'Round 5')
+  let finish = () => {}
+  db.pending = new Promise((resolve) => (finish = resolve))
+  await click('Save details')
+  await type('Round', 'Round 4')
+  await show(empty, manual, typedEvent({ round: 'Round 5' }))
+  await act(() => {
+    finish()
+    return Promise.resolve()
+  })
+  expect(field('Round').value).toBe('Round 4')
+  db.pending = undefined
+  await click('Save details')
+  expect(db.calls).toEqual([
+    ['setManualEvent', { broadcastId: 'cast', round: 'Round 5' }],
+    ['setManualEvent', { broadcastId: 'cast', round: 'Round 4' }],
+  ])
 })
 
 test('something another producer types in closes what would discard or change it', async () => {
