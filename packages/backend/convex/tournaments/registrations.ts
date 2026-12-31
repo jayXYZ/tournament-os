@@ -49,7 +49,9 @@ import {
   latePreview,
   reviewLateEntry,
 } from "../model/lateEntry";
+import { latestStandingsRowFor } from "../model/latestStanding";
 import { ORGANIZER_LIST_PAGE_SIZE, requirePageSize } from "../model/pagination";
+import { linkableProfileForRegistration } from "../model/participants";
 import {
   expectedCancellation,
   requireCancellationQuote,
@@ -81,6 +83,7 @@ import {
   admissionContext,
   approveEntry,
   canReenrollByEmail,
+  canRestoreEntry,
   requiresEmailReview,
   cancelEntry,
   continueAsGuest as continueAsGuestEntry,
@@ -153,6 +156,7 @@ const registrationRow = v.object({
   canReinstate: v.boolean(),
   reinstateVersion: v.optional(v.number()),
   canReenrollByEmail: v.optional(v.boolean()),
+  canRestore: v.optional(v.boolean()),
   filingVersion: v.optional(v.number()),
   approveEffect: v.union(
     v.literal("pending"),
@@ -168,6 +172,25 @@ const registrationRow = v.object({
   ),
   waitlistEffect: v.union(v.literal("waitlist"), v.null()),
   paymentStatus: v.union(paymentOrderStatusValidator, v.null()),
+});
+
+// The organizer's player dialog: one roster row, plus the profile its name
+// may link to and the player's current standing.
+const registrationDetail = registrationRow.extend({
+  profile: v.union(
+    v.object({
+      publicCode: v.number(),
+      avatarUrl: v.union(v.string(), v.null()),
+    }),
+    v.null(),
+  ),
+  standing: v.union(
+    storedDoc("roundStandings")
+      .pick("matchPoints", "matchWins", "matchLosses", "matchDraws")
+      // Null once disqualified: they keep the record but no placement.
+      .extend({ rank: v.union(v.number(), v.null()) }),
+    v.null(),
+  ),
 });
 
 async function registrationRows(
@@ -240,6 +263,9 @@ async function registrationRows(
       ? { filingVersion: registration.factVersion ?? 0 }
       : {}),
     ...(reenrollment?.[index] ? { canReenrollByEmail: true } : {}),
+    ...(canRestoreEntry(tournament, registration, busy)
+      ? { canRestore: true }
+      : {}),
     ...reinstatementReview(rosterLifecycle(tournament), registration),
     // The entry-review actions available on this row (null when
     // unavailable), from the same projections and capacity rule the verbs
@@ -620,6 +646,50 @@ export const getDropReview = query({
     if (!review) return null;
     const { concession, ...rest } = review;
     return { ...rest, concedes: concession !== null };
+  },
+});
+
+// One player at a glance, for the organizer's player dialog: the same roster
+// row the Registrations tab lists (so the dialog's status actions are the
+// menu's, offered from the same server-computed effects), plus what only a
+// single-player surface can afford to join — the profile the name may link
+// to and the player's row in the latest completed round's standings. Opened
+// by registration id from any organizer list that names a player (pairings,
+// standings, seatings), so it resolves the tournament from the registration.
+// Null once the registration is gone, so a dialog left open across a deleted
+// entry says so instead of throwing.
+export const getRegistrationDetail = query({
+  args: { registrationId: v.id("tournamentRegistrations") },
+  returns: v.union(registrationDetail, v.null()),
+  handler: async (ctx, args) => {
+    const registration = await ctx.db.get(
+      "tournamentRegistrations",
+      args.registrationId,
+    );
+    if (!registration) {
+      return null;
+    }
+    const access = await requireOrganizerAccess(ctx, registration.tournamentId);
+    const [row] = await registrationRows(ctx, access, [registration]);
+    const standing = await latestStandingsRowFor(ctx, registration._id);
+    return {
+      ...row,
+      profile: await linkableProfileForRegistration(ctx, registration),
+      standing: standing
+        ? {
+            // The stored row moves to the tail to keep tiebreakers exact, so
+            // its number is not a placement.
+            rank:
+              registration.participationStatus === "disqualified"
+                ? null
+                : standing.rank,
+            matchPoints: standing.matchPoints,
+            matchWins: standing.matchWins,
+            matchLosses: standing.matchLosses,
+            matchDraws: standing.matchDraws,
+          }
+        : null,
+    };
   },
 });
 

@@ -12,12 +12,14 @@ export function OrganizerDropDialog({
   dropToken,
   action,
   close,
+  onCloseAutoFocus,
 }: {
   registrationId: Id<'tournamentRegistrations'>
   name: string
   dropToken: string
   action: 'remove' | 'cancel' | 'drop'
   close: () => void
+  onCloseAutoFocus?: (event: Event) => void
 }) {
   const drop = useMutation(api.tournaments.registrations.dropRegistration)
   const remove = action === 'remove'
@@ -53,6 +55,7 @@ export function OrganizerDropDialog({
       onOpenChange={(open) => {
         if (!open) close()
       }}
+      onCloseAutoFocus={onCloseAutoFocus}
       icon={<UserMinus />}
       destructive
       title={remove ? `Remove ${name}?` : `Drop ${name}?`}

@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName, mutationErrorMessage } from '@paper-pairings/core'
 import { useFixedTableNotices } from '../fixed-table-notices'
+import { PlayerNameButton } from '../player/player-dialog'
 import type { FunctionReturnType } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { Button } from '@/components/ui/button'
@@ -68,9 +69,11 @@ export function UnpairedPlayersPanel({
             key={player.registrationId}
             className="flex items-center justify-between gap-3 py-2"
           >
-            <span className="text-sm font-medium wrap-anywhere">
-              {displayPlayerName(player.playerName)}
-            </span>
+            <PlayerNameButton
+              registrationId={player.registrationId}
+              name={displayPlayerName(player.playerName)}
+              className="text-sm wrap-anywhere"
+            />
             <Button
               type="button"
               variant="outline"

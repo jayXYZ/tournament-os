@@ -5,11 +5,11 @@ import {
   playerIdentity,
   playOutCurrentRound,
   seedTournamentWithPlayers,
+  playerStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
-const { eventStaff, lifecycle, player, publicResults, rounds } =
-  api.tournaments;
+const { eventStaff, lifecycle, publicResults, rounds } = api.tournaments;
 
 test.each(["event", "registered"] as const)(
   "%s results redact display names even for staff and confirmed viewers",
@@ -79,21 +79,16 @@ test.each(["event", "registered"] as const)(
       ).rejects.toThrow();
     }
     for (const viewer of [owner, member, visitor, t]) {
-      await expect(
-        viewer.query(player.getLatestStandings, event),
-      ).rejects.toThrow();
+      await expect(playerStandings(viewer, event)).rejects.toThrow();
     }
     expect((await visitor.query(eventStaff.board, { link }))?.round).toBeNull();
     for (const released of [false, true]) {
       if (released) await owner.mutation(rounds.publishPairings, { roundId });
-      const registered = await entrant.query(player.getLatestStandings, event);
+      const registered = await playerStandings(entrant, event);
+      // The entrant's own stored address is withheld from them too.
       expect(registered?.rows.filter((r) => r.isMe).map((r) => r.name)).toEqual(
-        ["alias@club"],
+        [null],
       );
-      expect(registered?.rows.map((r) => r.name).sort()).toEqual(
-        [...names].sort(),
-      );
-      expect(JSON.stringify(registered)).not.toContain("@example.test");
       for (const viewer of [owner, member, visitor, entrant, t]) {
         const visible = await viewer.query(
           publicResults.getPublicStandings,
@@ -108,6 +103,10 @@ test.each(["event", "registered"] as const)(
           expect(matches).toBeNull();
           continue;
         }
+        expect(visible?.standings).toEqual({
+          ...registered,
+          rows: registered?.rows.map(({ isMe: _isMe, ...row }) => row),
+        });
         expect(visible?.standings?.rows.map((r) => r.name).sort()).toEqual([
           "@handle",
           "Fourth",
@@ -142,7 +141,7 @@ test.each([false, true])(
       name: "Name rewind",
       playerCount: 4,
       autoPublishPairings: released,
-      playerNames: ["Old", "old@club"],
+      playerNames: ["Old", "Second"],
     });
     const event = { tournamentId };
     const { tournament } = await owner.query(
@@ -155,8 +154,9 @@ test.each([false, true])(
     const second = await owner.mutation(rounds.generateNextRound, event);
     await playOutCurrentRound(t, tournamentId);
     const third = await owner.mutation(rounds.generateNextRound, event);
+    // The provider's new name for player 1 is an address, so it changes nothing.
     const changes = [
-      [1, "new@club", null],
+      [1, "new@club", "Old"],
       [2, "New", "New"],
     ] as const;
     for (const [id, name] of changes)
@@ -171,7 +171,7 @@ test.each([false, true])(
       "Old",
       "Player 3",
       "Player 4",
-      "old@club",
+      "Second",
     ]);
     const check = async (roundNumber: number, roundId: typeof first) => {
       const visible = (await t.query(publicResults.getPublicStandings, page))
@@ -179,22 +179,23 @@ test.each([false, true])(
       expect(visible?.roundNumber).toBe(roundNumber);
       expect(visible?.rows.map((r) => r.name).sort()).toEqual([
         "New",
+        "Old",
         "Player 3",
         "Player 4",
-        null,
       ]);
-      const registered = await entrant.query(player.getLatestStandings, event);
+      const registered = await playerStandings(entrant, event);
       expect(registered?.roundNumber).toBe(roundNumber);
-      const stored = ["New", "Player 3", "Player 4", "new@club"];
+      const stored = ["New", "Old", "Player 3", "Player 4"];
       expect(registered?.rows.map((r) => r.name).sort()).toEqual(stored);
-      for (const [id, name, publicName] of changes) {
-        const view = await t
-          .withIdentity(playerIdentity(id))
-          .query(player.getLatestStandings, event);
+      for (const [id, , name] of changes) {
+        const view = await playerStandings(
+          t.withIdentity(playerIdentity(id)),
+          event,
+        );
         const mine = view?.rows.find((row) => row.isMe);
         expect(mine?.name).toBe(name);
         expect(visible?.rows.find((row) => row.rank === mine?.rank)?.name).toBe(
-          publicName,
+          name,
         );
       }
       expect(await staffNames(roundId)).toEqual(stored);
@@ -207,9 +208,9 @@ test.each([false, true])(
       if (sheet?.kind !== "standings") throw Error("Missing standings");
       expect(sheet.rows.map((r) => r.player.name).sort()).toEqual([
         "New",
+        "Old",
         "Player 3",
         "Player 4",
-        "Unnamed player",
       ]);
     };
     await check(2, second);
@@ -232,7 +233,7 @@ test.each([false, true])(
       expect(matches?.round?.roundId).toBe(roundId);
       expect(
         matches?.matches.flatMap((m) => m.players.map((p) => p.name)).sort(),
-      ).toEqual(["Old", "Player 3", "Player 4", null]);
+      ).toEqual(["Old", "Player 3", "Player 4", "Second"]);
     }
     await owner.mutation(rounds.completeRound, { roundId: second });
     await check(2, second);
@@ -264,9 +265,7 @@ test.each(["completed", "cancelled"])(
     const entrant = t.withIdentity({ ...playerIdentity(1), name: "After" });
     await entrant.mutation(api.users.upsertMe, {});
     expect(
-      (await entrant.query(player.getLatestStandings, event))?.rows.find(
-        (r) => r.isMe,
-      )?.name,
+      (await playerStandings(entrant, event))?.rows.find((r) => r.isMe)?.name,
     ).toBe("After");
     expect(
       (await t.query(publicResults.getPublicStandings, page))?.standings?.rows
@@ -312,7 +311,7 @@ test("a claimed entry follows its account through rename and rewind", async () =
   await entrant.mutation(api.users.upsertMe, {});
   expect((await entrant.query(api.users.me, {}))?.name).toBe("Changed account");
   await owner.mutation(rounds.rewindLatestRound, event);
-  const registered = await entrant.query(player.getLatestStandings, event);
+  const registered = await playerStandings(entrant, event);
   expect(registered?.roundNumber).toBe(1);
   const mine = registered?.rows.find((row) => row.isMe);
   expect(mine?.name).toBe("Changed account");

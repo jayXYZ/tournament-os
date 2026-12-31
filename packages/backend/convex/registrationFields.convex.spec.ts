@@ -12,6 +12,7 @@ import {
   rawSeed,
   reviewReinstatement,
   seedOrganizer,
+  playerStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -1052,7 +1053,7 @@ test("an optional CSV admission with no answers stays empty through sign-in and 
 
 test("approved standings keep ranks private until release while CSV claims, names and rewind follow the current seat", async () => {
   const { t, owner, player, other, event, tournament, records } = await setup();
-  const { publicResults, player: entrant } = api.tournaments;
+  const { publicResults } = api.tournaments;
   const page = { publicCode: tournament.publicCode };
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
@@ -1102,7 +1103,7 @@ test("approved standings keep ranks private until release while CSV claims, name
   expect(await owner.query(privacy.shared, target)).toEqual(one.answers);
   const standings = async () =>
     (await t.query(publicResults.getPublicStandings, page))?.standings;
-  const mine = () => player.query(entrant.getLatestStandings, event);
+  const mine = () => playerStandings(player, event);
 
   const first = await owner.mutation(rounds.startTournament, event);
   // The same owner can see a shared filing, but the F2 prize sheet must
@@ -1158,7 +1159,7 @@ test("approved standings keep ranks private until release while CSV claims, name
   expect(await other.mutation(roster.registerSelf, claim)).toBe(
     two.registrationId,
   );
-  expect(await other.query(entrant.getLatestStandings, event)).toBeNull();
+  expect(await playerStandings(other, event)).toBeNull();
   expect(await other.query(privacy.mine, target)).toBeNull();
   expect(
     await owner.query(privacy.shared, { registrationId: two.registrationId }),
@@ -1177,9 +1178,7 @@ test("approved standings keep ranks private until release while CSV claims, name
   const approved = (await standings())!;
   expect(approved.rows).toEqual(claimed.rows);
   expect(
-    (await other.query(entrant.getLatestStandings, event))?.rows.find(
-      (r) => r.isMe,
-    )?.name,
+    (await playerStandings(other, event))?.rows.find((r) => r.isMe)?.name,
   ).toBe("Player 2");
 
   // Importing two late rows must leave the published four-player table intact.
@@ -1202,7 +1201,7 @@ test("approved standings keep ranks private until release while CSV claims, name
   expect(
     await late.query(privacy.mine, { registrationId: lateId }),
   ).toMatchObject({ shared: false, answers: { publisherId: "SYN-FIVE" } });
-  const frozen = await late.query(entrant.getLatestStandings, event);
+  const frozen = await playerStandings(late, event);
   expect(frozen?.roundNumber).toBe(1);
   expect(frozen?.rows).toHaveLength(4);
   expect(frozen?.rows.some((r) => r.isMe)).toBe(false);
@@ -1427,7 +1426,7 @@ test("Swiss rewind skips an unapproved round and keeps CSV filings through defer
       owner.query(rounds.previewStandings, { roundId });
     const release = (roundId: typeof first, expectedToken: string) =>
       owner.mutation(rounds.releaseStandings, { roundId, expectedToken });
-    const mine = () => player.query(entrant.getLatestStandings, event);
+    const mine = () => playerStandings(player, event);
     await finish();
     await release(first, (await preview(first))!.token);
     const approved = (await mine())!;
@@ -1625,6 +1624,8 @@ test.each([false, true])(
       paginationOpts: { numItems: 10, cursor: null },
     });
     expect(row.canReenrollByEmail).toBe(true);
+    // Restoring would seat them without the fresh answers this asks for.
+    expect(row.canRestore).toBeUndefined();
     expect(
       await owner.mutation(roster.enrollPlayer, {
         ...enrollment,

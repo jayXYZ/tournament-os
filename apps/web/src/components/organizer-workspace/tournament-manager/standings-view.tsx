@@ -15,6 +15,7 @@ import {
   RoundFavoritesProvider,
   useRoundFavorites,
 } from './favorites'
+import { PlayerNameButton } from './player/player-dialog'
 import { RoundPicker } from './round-picker'
 import { StandingsExport } from './standings-export'
 import { StandingsReview } from './standings-review'
@@ -165,7 +166,10 @@ const standingColumns: Array<DataTableColumnDef<StandingRow>> = [
       return (
         <p className="font-medium text-foreground">
           <FavoriteMark seat={row.original.standing.playerId} />
-          {displayPlayerName(row.original.playerName)}
+          <PlayerNameButton
+            registrationId={row.original.standing.playerId}
+            name={displayPlayerName(row.original.playerName)}
+          />
           {statusLabel ? (
             <span className="ml-2 text-xs font-normal text-muted-foreground">
               {statusLabel}

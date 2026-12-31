@@ -6,6 +6,8 @@ import type { FunctionArgs } from "convex/server";
 
 import { orderAt } from "@paper-pairings/shared/cancel-outcome";
 import { requiredGameWins } from "@paper-pairings/shared/match-structure";
+import { isEmailShaped } from "@paper-pairings/shared/player-name";
+import { markOwnRow } from "@paper-pairings/shared/standings";
 
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -26,6 +28,17 @@ export async function rejection(call: Promise<unknown>): Promise<unknown> {
     },
     (error: unknown) => error,
   );
+}
+
+// The standings an entrant sees, joined the way the apps join them
+// (useLatestStandings): the table, then the viewer's own place marked on it.
+export async function playerStandings(
+  viewer: Pick<TestConvex<typeof schema>, "query">,
+  args: { tournamentId: Id<"tournaments"> },
+) {
+  const { getLatestStandings, getMyStanding } = api.tournaments.player;
+  const table = await viewer.query(getLatestStandings, args);
+  return markOwnRow(table, await viewer.query(getMyStanding, args));
 }
 
 // The labeled escape hatch for fixture state the public mutations cannot
@@ -232,7 +245,8 @@ type TournamentPhaseInputs = FunctionArgs<
 //     "ascending" reverses that.
 //   - playerNames replaces the identities' "Player N" names, in player order;
 //     each reaches the account and the registration's stamps the way a
-//     provider name does at sign-in.
+//     provider name does at sign-in. An email address is stored directly
+//     (storeEmailName), because no writer accepts one.
 export async function seedTournamentWithPlayers(
   t: TestConvex<typeof schema>,
   options: {
@@ -285,6 +299,31 @@ export async function seedTournamentWithPlayers(
   return { tournamentId, registrationIds };
 }
 
+// Puts an email address where a player's name goes. Every writer refuses one,
+// and readers must still withhold it from other players.
+export async function storeEmailName(
+  t: TestConvex<typeof schema>,
+  registrationId: Id<"tournamentRegistrations">,
+  name: string,
+) {
+  await rawSeed(
+    t,
+    "no writer accepts an email address as a player's name",
+    async (ctx) => {
+      await ctx.db.patch("tournamentRegistrations", registrationId, {
+        playerName: name,
+        organizerLabel: name,
+      });
+      const entry = (await ctx.db.get(
+        "tournamentRegistrations",
+        registrationId,
+      ))!;
+      const person = await ctx.db.get("participants", entry.participantId);
+      if (person?.userId) await ctx.db.patch("users", person.userId, { name });
+    },
+  );
+}
+
 // Players 1..playerCount (playerIdentity numbers) each register themselves
 // for a tournament open for registration, exactly as a signed-in player
 // does: registerSelf creates the account, participant, and stamped row,
@@ -311,15 +350,18 @@ export async function registerPlayers(
   const registrationIds: Id<"tournamentRegistrations">[] = [];
   for (let playerNumber = 1; playerNumber <= playerCount; playerNumber += 1) {
     const identity = playerIdentity(playerNumber);
+    const name = playerNames?.[playerNumber - 1] ?? identity.name;
+    const stored = isEmailShaped(name);
     const player = t.withIdentity({
       ...identity,
-      name: playerNames?.[playerNumber - 1] ?? identity.name,
+      name: stored ? identity.name : name,
     });
-    registrationIds.push(
-      await player.mutation(api.tournaments.registrations.registerSelf, {
-        tournamentId,
-      }),
+    const registrationId = await player.mutation(
+      api.tournaments.registrations.registerSelf,
+      { tournamentId },
     );
+    if (stored) await storeEmailName(t, registrationId, name);
+    registrationIds.push(registrationId);
   }
   await rawSeed(
     t,

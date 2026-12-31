@@ -1,6 +1,10 @@
 import { expect, test, vi } from "vitest";
 import { releasedStandings } from "./model/publicResults";
-import { adjudicate, auditEvents } from "./adjudicationFixtures.runtime";
+import {
+  adjudicate,
+  auditEvents,
+  participationOf,
+} from "./adjudicationFixtures.runtime";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
@@ -10,6 +14,7 @@ import {
   playerIdentity,
   playOutCurrentRound,
   seedTournamentWithPlayers,
+  playerStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -106,7 +111,7 @@ async function field({
     profile,
     standings: async () =>
       (await t.query(publicResults.getPublicStandings, page))?.standings,
-    mine: () => entrant.query(player.getLatestStandings, args),
+    mine: () => playerStandings(entrant, args),
     finish: () => playOutCurrentRound(t, tournamentId),
     next: () => staff.mutation(rounds.generateNextRound, args),
     rewind: () => staff.mutation(rounds.rewindLatestRound, args),
@@ -169,25 +174,21 @@ test("only staff approve, print or preview, and only the audience sees a release
   expect((await f.mine())?.rows.filter((row) => row.isMe)).toHaveLength(1);
 });
 
-test("a held cut is masked on approval and pairing publication cannot update that snapshot or profile", async () => {
+test("a cut changes neither the approved table nor the review of it", async () => {
   const f = await field({ cut: true });
   await f.finish();
-  const before = (await f.preview(f.first))!;
-  const final = await f.next();
-  await expect(f.release(f.first, before.token)).rejects.toThrow(/changed/);
   const held = (await f.preview(f.first))!;
-  expect(held.rows.map((row) => row.registrationStatus)).toEqual(
-    Array(4).fill("active"),
-  );
+  for (const row of held.rows)
+    expect(row).not.toHaveProperty("registrationStatus");
+  const final = await f.next();
+  expect(await f.preview(f.first)).toEqual(held);
   await f.release(f.first, held.token);
   const approved = await f.mine();
+  const status = await participationOf(f.t, f.registrationIds[0]);
+  expect(await f.preview(f.first)).toBeNull();
   await f.staff.mutation(rounds.publishPairings, { roundId: final });
   expect(await f.mine()).toEqual(approved);
-  expect(
-    (await f.preview(f.first))?.rows.filter(
-      (row) => row.registrationStatus === "eliminated",
-    ),
-  ).toHaveLength(2);
+  expect(await f.preview(f.first)).toBeNull();
   await f.finish();
   const pending = (await f.preview(final))!;
   await f.staff.mutation(lifecycle.completeTournament, f.args);
@@ -201,7 +202,7 @@ test("a held cut is masked on approval and pairing publication cannot update tha
   const me = approved!.rows.find((r) => r.isMe)!;
   expect(await f.profile()).toMatchObject({
     provisionalRound: 1,
-    registrationStatus: "active",
+    registrationStatus: status,
     finalRank: me.rank,
     matchPoints: me.matchPoints,
     matchWins: me.matchWins,
@@ -219,7 +220,7 @@ test("a held cut is masked on approval and pairing publication cannot update tha
   const placed = (await f.mine())!.rows.find((r) => r.isMe)!;
   expect(await f.profile()).toMatchObject({
     finalRank: placed.rank,
-    registrationStatus: placed.registrationStatus,
+    registrationStatus: await participationOf(f.t, f.registrationIds[0]),
     matchWins: placed.matchWins,
     matchLosses: placed.matchLosses,
   });
@@ -342,7 +343,7 @@ test("an all-disqualified field releases no places and staff review the unranked
   expect(review.unranked[0]).not.toHaveProperty("rank");
   expect(JSON.stringify(review)).not.toContain("Private ruling");
   await f.release(f.first, review.token);
-  expect(await f.mine()).toEqual({ roundNumber: 1, rows: [] });
+  expect(await f.mine()).toEqual({ ...(await f.standings()), rows: [] });
   expect(await f.standings()).toMatchObject({ roundNumber: 1, rows: [] });
   expect(await f.standings()).not.toHaveProperty("unranked");
   await f.staff.mutation(lifecycle.completeTournament, f.args);
@@ -369,21 +370,17 @@ test("the approved field survives a DQ and re-ranking until a fresh review", asy
   expect(await f.mine()).toEqual(before);
   const replacement = (await f.preview(f.first))!;
   expect(replacement.rows.map((row) => row.rank)).toEqual([1, 2, 3]);
+  // A drop while staff review the new table doesn't change it.
   await organizerDrop(
     f.staff,
     f.registrationIds.find((id) => id !== winner.standing.playerId)!,
   );
-  await expect(f.release(f.first, replacement.token)).rejects.toThrow(
-    /changed/,
-  );
+  expect(await f.preview(f.first)).toEqual(replacement);
   expect(await f.mine()).toEqual(before);
-  await f.release(f.first);
+  await f.release(f.first, replacement.token);
   const rows = (await f.standings())!.rows;
   expect(rows).toHaveLength(3);
   expect(rows.some((row) => row.name === winner.playerName)).toBe(false);
-  expect(
-    rows.filter((row) => row.registrationStatus === "dropped"),
-  ).toHaveLength(1);
   const journal = await auditEvents(f.t, f.args.tournamentId);
   expect(
     journal.filter((row) => row.event.type === "standings_released"),
@@ -464,10 +461,7 @@ test("rewind skips held rounds and preserves approved values with current names,
   const third = await f.next();
   await f.finish();
   await f.release(third);
-  expect(
-    (await f.mine())?.rows.find((row) => row.name === "Player 3")
-      ?.registrationStatus,
-  ).toBe("dropped");
+  expect(await f.mine()).toMatchObject({ roundNumber: 3 });
   await f.next();
   expect(await f.rewind()).toBe(third);
   expect(
@@ -482,9 +476,6 @@ test("rewind skips held rounds and preserves approved values with current names,
     "Player 2",
     "Player 3",
   ]);
-  expect(
-    promoted.rows.find((row) => row.name === "Player 3")?.registrationStatus,
-  ).toBe("dropped");
   await f.release(second, promoted.token);
   expect((await f.standings())?.rows).toEqual(promoted.rows);
 });
@@ -497,20 +488,25 @@ test("rewind keeps names current on the prior release and the next approval", as
   await f.finish();
   await f.next();
   await f.t
+    .withIdentity({ ...playerIdentity(1), name: "Changed" })
+    .mutation(api.users.upsertMe, {});
+  // An address from the provider is no name, so it replaces nothing.
+  await f.t
     .withIdentity({ ...playerIdentity(1), name: "changed@example.test" })
     .mutation(api.users.upsertMe, {});
-  expect((await f.mine())?.rows.find((row) => row.isMe)?.name).toBe(
-    "changed@example.test",
-  );
+  expect((await f.mine())?.rows.find((row) => row.isMe)?.name).toBe("Changed");
   await f.rewind();
   const snapshot = await f.mine();
   expect(snapshot?.roundNumber).toBe(1);
   const me = snapshot!.rows.find((row) => row.isMe)!;
-  expect(me.name).toBe("changed@example.test");
-  expect((await f.standings())!.rows[me.rank - 1].name).toBeNull();
+  expect(me.name).toBe("Changed");
+  expect((await f.standings())!.rows[me.rank - 1].name).toBe("Changed");
+  // A drop alone leaves nothing to approve. The next round's table does.
   await organizerDrop(f.staff, f.registrationIds[1]);
-  const review = await f.preview(f.first);
-  expect(review?.rows[me.rank - 1].name).toBe(me.name);
+  expect(await f.preview(f.first)).toBeNull();
+  const { round } = await f.finish();
+  const review = await f.preview(round._id);
+  expect(review?.rows.filter((row) => row.name === me.name)).toHaveLength(1);
 });
 
 test("even an approved last round needs a separate final release", async () => {
@@ -582,7 +578,7 @@ test("a preview from before a later completion cannot be replayed after rewind",
   expect(await f.mine()).toBeNull();
 });
 
-test("a reinstated player outside a no-cut bracket stays dropped until staff release the elimination", async () => {
+test("reinstating a player outside a no-cut bracket eliminates them and leaves nothing to release", async () => {
   const t = createConvexTest(true);
   const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
     name: "Reviewed playoff",
@@ -606,9 +602,7 @@ test("a reinstated player outside a no-cut bracket stays dropped until staff rel
   const entrant = t.withIdentity(playerIdentity(1));
   const event = { tournamentId };
   const mine = async () =>
-    (await entrant.query(player.getLatestStandings, event))?.rows.find(
-      (row) => row.isMe,
-    );
+    (await playerStandings(entrant, event))?.rows.find((row) => row.isMe);
   await staff.mutation(lifecycle.updateTournamentSetup, {
     ...event,
     reviewStandings: true,
@@ -627,13 +621,13 @@ test("a reinstated player outside a no-cut bracket stays dropped until staff rel
     });
   };
   await release();
-  expect((await mine())?.registrationStatus).toBe("dropped");
+  const approved = await mine();
   await organizerReinstate(staff, registrationId);
-  expect((await mine())?.registrationStatus).toBe("dropped");
-  await release();
-  expect(await mine()).toMatchObject({
+  expect(await participationOf(t, registrationId)).toBe("eliminated");
+  expect(await staff.query(rounds.previewStandings, { roundId })).toBeNull();
+  expect(await mine()).toEqual(approved);
+  expect(approved).toMatchObject({
     rank: 6,
-    registrationStatus: "eliminated",
     playoffStatus: "eliminated",
     eliminatedInRoundNumber: null,
   });

@@ -753,6 +753,21 @@ panels read the same amount as before while open. The drop dialog read
 4,695 bytes. Player labels have their own subscription of about 180,000 bytes,
 which reruns when the roster changes and not when a result comes in.
 
+The branch then merged `main` at `82790b5b`, which opens a player dialog from
+every name in the tournament manager. The rows below repeat the same event on
+that `main` and on the merged code.
+
+| Trigger                                            | `82790b5b` |    Merged |
+| -------------------------------------------------- | ---------: | --------: |
+| Pairings, one reported result                      |  374,386 B | 194,842 B |
+| Registrations list and search, one reported result |  500,386 B |   no read |
+| Player dialog, open                                |    5,054 B |   2,285 B |
+| Player dialog, that player's own result            |    5,665 B |   no read |
+| Player dialog, another table's result              |    no read |   no read |
+
+Dropping from the player dialog uses the same drop dialog, which read
+4,665 bytes on the merged code.
+
 ## Maintaining the checks
 
 - Relative to the December 17 baseline, the ceilings allowed about 6%

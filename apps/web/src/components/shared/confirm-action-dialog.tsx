@@ -30,6 +30,7 @@ export function ConfirmActionDialog({
   trigger,
   open: controlledOpen,
   onOpenChange,
+  onCloseAutoFocus,
   icon,
   title,
   description,
@@ -44,6 +45,8 @@ export function ConfirmActionDialog({
   trigger?: React.ReactNode
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /** Where focus goes on close, for a dialog with no `trigger` of its own. */
+  onCloseAutoFocus?: (event: Event) => void
   icon?: React.ReactNode
   title: React.ReactNode
   description: React.ReactNode
@@ -101,7 +104,7 @@ export function ConfirmActionDialog({
       {trigger !== undefined ? (
         <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
       ) : null}
-      <AlertDialogContent>
+      <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <AlertDialogHeader>
           {icon !== undefined ? (
             <AlertDialogMedia

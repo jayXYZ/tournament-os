@@ -4,6 +4,7 @@ import {
 } from "@paper-pairings/shared/decklist-coverage";
 import { orderAt } from "@paper-pairings/shared/cancel-outcome";
 import { onDemandStartLabel } from "@paper-pairings/shared/event-start";
+import { markOwnRow } from "@paper-pairings/shared/standings";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   useConvex,
@@ -18,6 +19,7 @@ import { api } from "@paper-pairings/backend/convex/_generated/api";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 
 import { useAuthedQueryArgs } from "./auth-readiness";
+import type { PlayerTournamentEvent } from "./player-access";
 import { webPreview } from "./card-preview";
 import {
   CLIENT_CLOCK_RESOLUTION_MS,
@@ -56,10 +58,37 @@ export function useMyMatchHistory(tournamentId: Id<"tournaments"> | null) {
   );
 }
 
-export function useLatestStandings(tournamentId: Id<"tournaments"> | null) {
-  return useQuery(
+// The standings with the viewer's own row marked. When anyone may read them,
+// every player and the event page must use the same query and arguments, so
+// Convex runs it once for all of them. Never add an invite code or a clock.
+export function useLatestStandings({
+  tournament,
+  publication,
+}: {
+  tournament: Pick<PlayerTournamentEvent["tournament"], "_id" | "publicCode">;
+  publication: Pick<PlayerTournamentEvent["publication"], "standingsOpen">;
+}) {
+  const { publicCode } = tournament;
+  const args = useTournamentQueryArgs(tournament._id);
+  const open = publication.standingsOpen;
+  const shared = useQuery(
+    api.tournaments.publicResults.getPublicStandings,
+    open ? { publicCode } : "skip",
+  );
+  const restricted = useQuery(
     api.tournaments.player.getLatestStandings,
-    useTournamentQueryArgs(tournamentId),
+    open ? "skip" : args,
+  );
+  const own = useQuery(api.tournaments.player.getMyStanding, args);
+  // A refusal here means the event has just closed to the public. Keep
+  // loading until its page reports that and the other query takes over.
+  const table = open ? shared?.standings : restricted;
+  return useMemo(
+    () =>
+      table === undefined || own === undefined
+        ? undefined
+        : markOwnRow(table, own),
+    [table, own],
   );
 }
 

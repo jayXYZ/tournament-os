@@ -91,7 +91,12 @@ if (process.env.PLAYER_PARITY === '1')
                 myDecklist={null}
                 currentMatch={frame.current}
               />
-              <StandingsList tournamentId={frame.tournamentId} />
+              <StandingsList
+                event={{
+                  tournament: { _id: frame.tournamentId, publicCode: 'ABC123' },
+                  publication: { standingsOpen: true },
+                }}
+              />
             </div>,
           ),
         )

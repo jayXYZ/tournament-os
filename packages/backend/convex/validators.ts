@@ -209,7 +209,8 @@ export const tournamentParticipationStatusValidator = v.union(
   v.literal("disqualified"),
 );
 
-export const releasedStanding = v.object({
+// One row's place, record and tiebreakers as players and the public see them.
+export const standingValues = v.object({
   rank: v.number(),
   matchPoints: v.number(),
   matchWins: v.number(),
@@ -227,6 +228,11 @@ export const releasedStanding = v.object({
     v.null(),
   ),
   eliminatedInRoundNumber: v.union(v.number(), v.null()),
+});
+
+// A row staff approved. The player's status at that moment is for their
+// profile and to leave out a disqualified player. No standings table shows it.
+export const releasedStanding = standingValues.extend({
   registrationStatus: tournamentParticipationStatusValidator,
 });
 
@@ -281,7 +287,7 @@ export const badgeFilterValidator = v.union(
 export type BadgeFilter = Infer<typeof badgeFilterValidator>;
 
 // A tournament's tally of confirmed entrants in each non-active status
-// (tournaments.participationCounts); "active" is confirmed minus the sum.
+// (the participationCounts table); "active" is confirmed minus the sum.
 export const participationCountsValidator = v.object({
   dropped: v.number(),
   eliminated: v.number(),

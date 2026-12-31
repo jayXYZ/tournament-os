@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
+import { PlayerNameButton } from './player/player-dialog'
 import type { FunctionReturnType } from 'convex/server'
 import type { PairingsBoard } from './pairings-board'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
@@ -120,14 +121,14 @@ export function DraftSeatingCard({
                       <span className="w-14 shrink-0 text-sm text-muted-foreground tabular-nums">
                         Seat {seat.seatNumber}
                       </span>
-                      <span
+                      <PlayerNameButton
+                        registrationId={seat.registrationId}
+                        name={displayPlayerName(seat.playerName)}
                         className={cn(
                           'min-w-0 truncate font-medium',
                           left && 'text-muted-foreground line-through',
                         )}
-                      >
-                        {displayPlayerName(seat.playerName)}
-                      </span>
+                      />
                       {left ? (
                         <Badge variant="outline" className="ml-auto capitalize">
                           {seat.registrationStatus}

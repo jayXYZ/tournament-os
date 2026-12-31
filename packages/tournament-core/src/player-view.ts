@@ -197,7 +197,7 @@ export function describeCurrentMatch(
           : currentMatch.myRegistrationStatus === "disqualified"
             ? "You have been disqualified from this tournament, so you are no longer paired."
             : currentMatch.myRegistrationStatus === "eliminated"
-              ? "You have been eliminated. Standings show the cut once it is released."
+              ? "You have been eliminated, so you are no longer paired."
               : "You are not paired this round.",
     };
   }

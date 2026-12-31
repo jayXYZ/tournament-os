@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { UserMinus } from 'lucide-react'
 
 import { OrganizerDropDialog } from './organizer-drop-dialog'
+import { PlayerNameButton } from './player/player-dialog'
 import {
   ContinueAsGuestDialog,
   ContinueAsGuestIcon,
@@ -70,7 +71,11 @@ function AwaitingEntrantRow({
 
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
-      <span className="min-w-0 truncate text-sm font-medium">{label}</span>
+      <PlayerNameButton
+        registrationId={registrationId}
+        name={label}
+        className="min-w-0 truncate text-sm"
+      />
       <span className="flex shrink-0 items-center gap-2">
         <Button
           type="button"

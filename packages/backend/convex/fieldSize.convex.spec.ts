@@ -11,6 +11,7 @@ import {
   playerIdentity,
   playOutCurrentRound,
   seedTournamentWithPlayers,
+  playerStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -51,6 +52,8 @@ test.each([17, 2048])(
     const ranking = swiss.map((row) => row.standing.playerId);
     expect(ranking).toHaveLength(playerCount);
     async function cut() {
+      const before = await playerStandings(entrant, event);
+      expect(before!.rows).toHaveLength(playerCount);
       const { advanceTarget } = await owner.query(
         rounds.getPairingsBoard,
         event,
@@ -60,30 +63,18 @@ test.each([17, 2048])(
         expectedTarget: advanceTarget,
       });
       const opener = await owner.query(rounds.getCurrentRound, event);
-      // convex-test does not charge a query per patch/delete as the local
-      // backend does. Assert that the bounded cut snapshot was used too.
-      expect(
-        await t.run(
-          async (ctx) =>
-            (await ctx.db.get("tournamentRounds", roundId))?.cutEliminations
-              ?.length ?? 0,
-        ),
-      ).toBe(large ? playerCount - 8 : 0);
       const matches = await owner.query(rounds.listRoundPairings, {
         roundId: opener!._id,
       });
       const seats = matches.map((row) => row.players.map((p) => p.playerId));
       expect(new Set(seats.flat())).toEqual(new Set(ranking.slice(0, 8)));
-      expect(
-        (await entrant.query(player.getLatestStandings, event))!.rows.every(
-          (r) => r.registrationStatus === "active",
-        ),
-      ).toBe(true);
+      // Held or published, the cut leaves the round's standings alone.
+      expect(await playerStandings(entrant, event)).toEqual(before);
       await owner.mutation(rounds.publishPairings, { roundId: opener!._id });
-      const released = await entrant.query(player.getLatestStandings, event);
-      expect(released!.rows).toHaveLength(playerCount);
+      expect(await playerStandings(entrant, event)).toEqual(before);
+      const managed = await owner.query(rounds.listRoundStandings, { roundId });
       expect(
-        released!.rows.every(
+        managed.every(
           (r, i) => r.registrationStatus === (i < 8 ? "active" : "eliminated"),
         ),
       ).toBe(true);
@@ -147,7 +138,6 @@ test.each([17, 2048])(
       ctx.db.get("tournamentRounds", roundId),
     );
     expect(invalidated?.retainedStandings).toBe(large ? true : undefined);
-    expect(invalidated?.cutEliminations).toBeUndefined();
     // Prove the large snapshot still exists while every read path ignores it.
     expect(
       await t.run(
@@ -163,7 +153,7 @@ test.each([17, 2048])(
       (await t.query(api.users.getPublicPlayerResults, profile)).page,
     ).toEqual([]);
     expect(await leaderStanding()).toBeNull();
-    expect(await entrant.query(player.getLatestStandings, event)).toBeNull();
+    expect(await playerStandings(entrant, event)).toBeNull();
     expect(
       (await owner.query(rounds.getPairingsBoard, event)).field.active,
     ).toBe(playerCount);
@@ -182,9 +172,9 @@ test.each([17, 2048])(
     expect((await publicResults())?.standings?.rows[0].name).toBe(
       "Before rewind",
     );
-    expect(
-      (await entrant.query(player.getLatestStandings, event))?.rows[0].name,
-    ).toBe("Before rewind");
+    expect((await playerStandings(entrant, event))?.rows[0].name).toBe(
+      "Before rewind",
+    );
     // Rename again and drop while the invalidated snapshot is newer than
     // the promoted Swiss standings.
     const renamed = t.withIdentity({
@@ -193,7 +183,7 @@ test.each([17, 2048])(
     });
     await renamed.mutation(api.users.upsertMe, {});
     await organizerDrop(owner, leader);
-    const promoted = await entrant.query(player.getLatestStandings, event);
+    const promoted = await playerStandings(entrant, event);
 
     expect(
       (await t.query(api.users.getPublicPlayerResults, profile)).page,
@@ -206,12 +196,14 @@ test.each([17, 2048])(
     for (const visible of [promoted, (await publicResults())?.standings]) {
       expect(visible?.roundNumber).toBe(1);
       expect(visible?.rows).toHaveLength(playerCount);
-      expect(visible?.rows[0]).toMatchObject({
-        name: "Changed name",
-        registrationStatus: "dropped",
-      });
-      expect(visible?.rows.at(-1)?.registrationStatus).toBe("eliminated");
+      expect(visible?.rows[0].name).toBe("Changed name");
+      expect(visible?.rows.map((r) => r.matchPoints)).toEqual(
+        swiss.map((r) => r.standing.matchPoints),
+      );
     }
+    const managed = await owner.query(rounds.listRoundStandings, { roundId });
+    expect(managed[0].registrationStatus).toBe("dropped");
+    expect(managed.at(-1)?.registrationStatus).toBe("eliminated");
   },
   120000,
 );
@@ -244,15 +236,13 @@ test("a full opening bracket can be completed again after rewinding round two", 
     return rows.map(({ standing, registrationStatus }, index) => {
       const status = index < 1024 ? "active" : "eliminated";
       expect(registrationStatus).toBe(status);
-      expect(standing.participationStatus).toBe(status);
       expect(standing.playoffStatus).toBe(status);
-      expect(standing.eliminatedBeforeRound).toBe(false);
       return standing.playerId;
     });
   }
   const original = await snapshot();
   const entrant = t.withIdentity(playerIdentity(1));
-  const standings = () => entrant.query(player.getLatestStandings, event);
+  const standings = () => playerStandings(entrant, event);
   const preview = () => owner.query(rounds.previewStandings, { roundId });
   const release = (expectedToken: string) =>
     owner.mutation(rounds.releaseStandings, { roundId, expectedToken });
@@ -303,7 +293,9 @@ test("a full opening bracket can be completed again after rewinding round two", 
   expect(await standings()).toBeNull();
   await expect(release(approval.token)).rejects.toThrow(/changed/);
   await release((await preview())!.token);
-  expect(await standings()).toEqual(approved);
+  const again = await standings();
+  expect(again).toEqual({ ...approved, version: expect.any(String) });
+  expect(again?.version).not.toBe(approved?.version);
   expect(
     (await t.run((ctx) => ctx.db.get("tournamentRounds", roundId)))
       ?.retainedStandings,
@@ -416,7 +408,7 @@ test("Swiss cleanup preserves the prior approval and current names until a fresh
     api.tournaments.lifecycle.getTournamentSetup,
     event,
   );
-  const mine = () => entrant.query(player.getLatestStandings, event);
+  const mine = () => playerStandings(entrant, event);
   const first = await owner.mutation(rounds.startTournament, event);
   const approve = async (roundId: typeof first) => {
     const preview = await owner.query(rounds.previewStandings, { roundId });
@@ -432,7 +424,7 @@ test("Swiss cleanup preserves the prior approval and current names until a fresh
     row.isMe ? { ...row, name: "Current" } : row,
   );
   async function expectFirst() {
-    expect(await mine()).toEqual({ roundNumber: 1, rows: expected });
+    expect(await mine()).toEqual({ ...original, rows: expected });
     const page = await t.query(
       api.tournaments.publicResults.getPublicStandings,
       {
@@ -610,7 +602,7 @@ test.each([false, true])(
     async function expectApproval(table: typeof firstTable) {
       if (!reviewStandings) return;
       expect(await publicStandings()).toEqual(table);
-      const mine = (await entrant.query(player.getLatestStandings, event))!;
+      const mine = (await playerStandings(entrant, event))!;
       expect(mine.roundNumber).toBe(table.roundNumber);
       expect(mine.rows.map(({ isMe: _isMe, ...values }) => values)).toEqual(
         table.rows,
@@ -620,7 +612,7 @@ test.each([false, true])(
         provisionalRound: table.roundNumber,
         rank: me.rank,
         matchPoints: me.matchPoints,
-        registrationStatus: me.registrationStatus,
+        registrationStatus: "active",
       });
     }
     vi.useFakeTimers();
@@ -647,16 +639,10 @@ test.each([false, true])(
       await organizerDrop(owner, id);
       expect(await row(third)).toEqual(stale);
       expect((await row(second))?.playerName).not.toBe("Live");
-      expect(await row(first)).toMatchObject({
-        playerName: "Live",
-        participationStatus: "dropped",
-      });
-      const posted = await renamed.query(player.getLatestStandings, event);
+      expect((await row(first))?.playerName).toBe("Live");
+      const posted = await playerStandings(renamed, event);
       expect(posted?.roundNumber).toBe(1);
-      expect(posted?.rows.find((r) => r.isMe)).toMatchObject({
-        name: "Live",
-        registrationStatus: reviewStandings ? "active" : "dropped",
-      });
+      expect(posted?.rows.find((r) => r.isMe)?.name).toBe("Live");
       const current = {
         ...firstTable,
         rows: firstTable.rows.map((r) =>
@@ -668,9 +654,7 @@ test.each([false, true])(
       expect(await row(third)).toBeNull();
       expect(await row(second)).not.toBeNull();
       await expectApproval(current);
-      expect(await renamed.query(player.getLatestStandings, event)).toEqual(
-        posted,
-      );
+      expect(await playerStandings(renamed, event)).toEqual(posted);
     } finally {
       vi.useRealTimers();
     }
@@ -850,7 +834,7 @@ test.each([false, true])(
         roundId: first,
       });
       expect(promoted).toHaveLength(1028);
-      const published = await entrant.query(player.getLatestStandings, event);
+      const published = await playerStandings(entrant, event);
       expect(published?.roundNumber).toBe(1);
       if (approval)
         expect(published?.rows.map(({ isMe: _isMe, ...row }) => row)).toEqual(
@@ -872,16 +856,14 @@ test.each([false, true])(
       expect(
         replacement.flatMap((r) => r.players.map((p) => p.playerId)),
       ).toContain(admitted.registrationId);
-      const latest = await entrant.query(player.getLatestStandings, event);
+      const latest = await playerStandings(entrant, event);
       if (reviewStandings) expect(latest).toEqual(published);
       else {
         expect(latest?.roundNumber).toBe(2);
         expect(latest?.rows).toHaveLength(1028);
       }
       await t.finishAllScheduledFunctions(vi.runAllTimers);
-      expect(await entrant.query(player.getLatestStandings, event)).toEqual(
-        latest,
-      );
+      expect(await playerStandings(entrant, event)).toEqual(latest);
       expect(
         await t.run((ctx) => ctx.db.get("tournamentMatches", match._id)),
       ).toBeNull();

@@ -1,3 +1,4 @@
+import { isEmailShaped } from "@paper-pairings/shared/player-name";
 import { v, type Infer } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
@@ -16,6 +17,7 @@ import { loadPhaseBoards } from "./progression";
 import {
   standingsInRankOrder,
   displayRows,
+  holdsPlace,
   standingsForDisplay,
   type DisplayStanding,
 } from "./standings";
@@ -23,6 +25,7 @@ import {
   isPairingsVisibleToPlayers,
   roundMatchesWithPlayers,
 } from "./tournaments";
+import { publicStanding } from "./views";
 import {
   tournamentRoundStatusValidator,
   tournamentPhaseTypeValidator,
@@ -41,21 +44,14 @@ import {
 // standings carry the current name, a round's matches the name as it stood
 // when the round was paired.
 
-// A stamp is whatever the account holds or the organizer typed, and the
-// enrollment forms accept an email address typed into the name field. That
-// is a contact detail the public page must not print, so a stamp shaped like
-// an address is withheld and the row reads as an unnamed player. Enrollment
-// takes anything with an "@" as an email (model/roster.ts), single-label
-// domains included, so the shape here is as loose: anything on both sides
-// of an "@", invisible characters and spaces included, since a pasted
-// address can carry either. A handle written "@name" is not an address and
-// passes.
-const EMAIL_SHAPED = /.@./s;
-
+// Every writer of a name refuses an email address (requireEnrollmentName,
+// parsePlayerNames, upsertUser). This is the second check, on the way out:
+// a contact detail must not reach other players even if a row holds one, so
+// it is withheld and the row reads as an unnamed player.
 export function publicPlayerName(
   stamp: string | null | undefined,
 ): string | null {
-  return stamp == null || EMAIL_SHAPED.test(stamp) ? null : stamp;
+  return stamp == null || isEmailShaped(stamp) ? null : stamp;
 }
 
 // Play has begun at some point: before that there are no rounds or standings
@@ -69,10 +65,8 @@ function playHasStarted(tournament: Doc<"tournaments">) {
   );
 }
 
-// One standings row as anyone may see it. Shared with the player standings
-// (getLatestStandings), which adds only its own "is this me" marker, so the
-// public and player tables carry the same columns and tiebreak values.
-function standingRowProjection(standing: DisplayStanding, heldCut: boolean) {
+// One standings row as anyone may see it.
+function standingRowProjection(standing: DisplayStanding) {
   return {
     rank: standing.rank,
     name: standing.playerName ?? null,
@@ -85,22 +79,13 @@ function standingRowProjection(standing: DisplayStanding, heldCut: boolean) {
     opponentGameWinPct: standing.opponentGameWinPct,
     playoffStatus: standing.playoffStatus,
     eliminatedInRoundNumber: standing.eliminatedInRoundNumber ?? null,
-    // Bracket losses already belong to the released round. Only hide the
-    // eliminations caused by pairing the next, still unpublished phase.
-    registrationStatus:
-      heldCut &&
-      standing.participationStatus === "eliminated" &&
-      !standing.eliminatedBeforeRound &&
-      standing.playoffStatus !== "eliminated"
-        ? ("active" as const)
-        : (standing.participationStatus ?? "active"),
   };
 }
 
-// A release always targets the newest completed round. The pairing gate
-// applies even to a fresh approval made while the next cut is held.
-function cutIsHeld(opener: Doc<"tournamentRounds"> | null) {
-  return opener !== null && !isPairingsVisibleToPlayers(opener);
+function approvedAsDisqualified({
+  released,
+}: Pick<Doc<"roundStandings">, "released">) {
+  return released?.registrationStatus === "disqualified";
 }
 
 export async function standingsReview(
@@ -123,47 +108,47 @@ export async function standingsReview(
     !isPairingsVisibleToPlayers(latest.round)
   )
     return null;
-  const { round, nextPhaseOpener } = latest;
-  const held = cutIsHeld(nextPhaseOpener);
+  const { round } = latest;
   const raw = await standingsInRankOrder(ctx, roundId);
   if (raw.length === 0) return null;
   const ranked = await displayRows(ctx, tournament, round, raw);
   // DQs have no place in the table but keep a frozen record on profiles.
-  const rows = [
-    ...ranked,
-    ...raw.filter((row) => row.participationStatus === "disqualified"),
-  ].map((standing) => {
-    const { name, ...values } = standingRowProjection(standing, held);
-    return {
-      id: standing._id,
-      playerId: standing.playerId,
-      name,
-      values,
-      previous: standing.released,
-    };
-  });
+  const rows = [...ranked, ...raw.filter((row) => !holdsPlace(row))].map(
+    (standing) => {
+      const { name, ...values } = standingRowProjection(standing);
+      const disqualified = !holdsPlace(standing);
+      return {
+        id: standing._id,
+        playerId: standing.playerId,
+        name,
+        values,
+        disqualified,
+        changed:
+          !standing.released ||
+          approvedAsDisqualified(standing) !== disqualified ||
+          (Object.keys(values) as (keyof typeof values)[]).some(
+            (key) => values[key] !== standing.released?.[key],
+          ),
+      };
+    },
+  );
   const final = tournament.lifecycle === "completed";
   const release = round.standingsRelease;
-  const changed =
-    release?.final !== final ||
-    rows.some(
-      ({ values, previous }) =>
-        !previous ||
-        (Object.keys(values) as (keyof typeof values)[]).some(
-          (key) => values[key] !== previous[key],
-        ),
-    );
-  if (!changed) return null;
+  if (release?.final === final && !rows.some((row) => row.changed)) return null;
 
   // Only the private approval dialog sees these labels. Release writes
-  // the score values alone. Bind both names to the review token.
+  // neither name. Bind both to the review token.
   const entries = await organizerRoundEntries(ctx, tournament._id);
-  const reviewRows = rows.map((row) => ({
-    ...row,
-    organizerName:
-      organizerPlayerName(entries.get(row.playerId), row.name ?? undefined) ??
-      null,
-  }));
+  const reviewRows = rows.map((row) => {
+    const entry = entries.get(row.playerId);
+    return {
+      ...row,
+      organizerName: organizerPlayerName(entry, row.name ?? undefined) ?? null,
+      // Saved with the approval for the player's profile. The dialog doesn't
+      // show it, so a drop never invalidates an open review.
+      registrationStatus: entry?.participationStatus ?? ("active" as const),
+    };
+  });
 
   // Row ids change on recompletion, even with identical scores and clock.
   // Bind the confirmation to this exact preview and prior approval.
@@ -173,13 +158,12 @@ export async function standingsReview(
       final,
       release?.revision,
       tournament.standingsRewindRevision,
-      nextPhaseOpener?._id,
-      held,
-      reviewRows.map(({ id, name, organizerName, values }) => [
+      reviewRows.map(({ id, name, organizerName, values, disqualified }) => [
         id,
         name,
         organizerName,
         values,
+        disqualified,
       ]),
     ]),
   );
@@ -200,8 +184,13 @@ export async function releaseStandings(
       "Standings changed. Review the latest round before releasing.",
     );
   const { round, rows, final } = review;
-  await mapAsyncInBatches(rows, DATABASE_IO_BATCH_SIZE, ({ id, values }) =>
-    ctx.db.patch("roundStandings", id, { released: values }),
+  await mapAsyncInBatches(
+    rows,
+    DATABASE_IO_BATCH_SIZE,
+    ({ id, values, registrationStatus }) =>
+      ctx.db.patch("roundStandings", id, {
+        released: { ...values, registrationStatus },
+      }),
   );
   await ctx.db.patch("tournamentRounds", roundId, {
     standingsRelease: {
@@ -235,13 +224,38 @@ export async function releasedRound(
   return latest && isPairingsVisibleToPlayers(latest.round) ? latest : null;
 }
 
+// The values staff approved for a row the reviewed table shows.
+function approvedValues(standing: Doc<"roundStandings">) {
+  if (!standing.released || approvedAsDisqualified(standing)) return undefined;
+  const { registrationStatus: _, ...values } = standing.released;
+  return values;
+}
+
+// Names the order of one released table. Two reads with the same version put
+// the same player at every place, whatever else about the rows has changed
+// since. Places move only when a round completes, a late entry reranks it or
+// a disqualification closes a gap, and the last two always advance the
+// round's updatedAt. With staff review they move only on a release. A rewind
+// can start either count over, so the version also carries how many rewinds
+// came before this completion, and two rounds can share a timestamp, so it
+// carries the round number.
+function placesVersion(
+  tournament: Doc<"tournaments">,
+  round: Doc<"tournamentRounds">,
+) {
+  const at = tournament.reviewStandings
+    ? round.standingsRelease?.revision
+    : round.updatedAt;
+  return `${round.completedAfterRewinds ?? 0}.${round.roundNumber}.${at}`;
+}
+
 export async function releasedStandings(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
 ) {
   const latest = await releasedRound(ctx, tournament);
   if (!latest) return null;
-  const { round, nextPhaseOpener } = latest;
+  const { round } = latest;
   if (tournament.reviewStandings) {
     const standings = await standingsInRankOrder(ctx, round._id);
     // The newest completed round has the live name stamps, even if its
@@ -255,33 +269,34 @@ export async function releasedStandings(
             ),
           );
     const rows = standings
-      .flatMap(({ playerId, playerName, released }) =>
-        released && released.registrationStatus !== "disqualified"
-          ? [
-              {
-                playerId,
-                row: {
-                  ...released,
-                  name: (names ? names.get(playerId) : playerName) ?? null,
-                },
-              },
-            ]
-          : [],
-      )
-      .sort((a, b) => a.row.rank - b.row.rank);
+      .flatMap((standing) => {
+        const values = approvedValues(standing);
+        const { playerId, playerName } = standing;
+        const name = (names ? names.get(playerId) : playerName) ?? null;
+        return values ? [{ ...values, name }] : [];
+      })
+      .sort((a, b) => a.rank - b.rank);
     return { round, rows };
   }
-  const heldCut = cutIsHeld(nextPhaseOpener);
   const standings = await standingsForDisplay(ctx, tournament, round);
-  return {
-    round,
-    rows: standings.map((standing) => ({
-      playerId: standing.playerId,
-      row: standingRowProjection(standing, heldCut),
-    })),
-  };
+  return { round, rows: standings.map(standingRowProjection) };
 }
 
+export const publicStandingsValidator = v.union(
+  v.null(),
+  v.object({
+    roundNumber: v.number(),
+    roundName: v.string(),
+    final: v.optional(v.boolean()),
+    version: v.string(),
+    rows: v.array(publicStanding),
+  }),
+);
+
+// The released table, the same for players and the public. It reads nothing
+// about the viewer, so callers can share one cached result. It also reads no
+// registrations and carries no entry status. A drop therefore changes nothing
+// here, and a held cut has nothing to reveal.
 export async function publicStandings(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
@@ -296,12 +311,43 @@ export async function publicStandings(
     ...(tournament.reviewStandings && {
       final: latest.round.standingsRelease?.final,
     }),
-    rows: latest.rows.map(({ row }) => ({
+    version: placesVersion(tournament, latest.round),
+    rows: latest.rows.map((row) => ({
       ...row,
-      // Entrants retain the stored name. Public results withhold addresses.
       name: publicPlayerName(row.name),
     })),
   };
+}
+
+export const ownPlaceValidator = v.union(
+  v.null(),
+  v.object({ version: v.string(), rank: v.number() }),
+);
+
+// Where one entrant sits in the released table, from their own row alone.
+// Null when the table has no row for them. It carries nothing the table
+// doesn't already show, and the client reads everything else from there.
+export async function ownPlace(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  const latest = await releasedRound(ctx, tournament);
+  if (!latest) return null;
+  const { round } = latest;
+  const standing = await ctx.db
+    .query("roundStandings")
+    .withIndex("by_tournamentRoundId_and_playerId", (q) =>
+      q.eq("tournamentRoundId", round._id).eq("playerId", registrationId),
+    )
+    .unique();
+  if (!standing) return null;
+  const shown = tournament.reviewStandings
+    ? approvedValues(standing)
+    : holdsPlace(standing) && standing;
+  return shown
+    ? { version: placesVersion(tournament, round), rank: shown.rank }
+    : null;
 }
 
 // Every round whose pairings are released to players, grouped by phase in

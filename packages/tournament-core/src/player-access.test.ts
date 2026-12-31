@@ -32,7 +32,7 @@ vi.mock("./hooks", () => ({
 }));
 
 const event: PlayerTournamentEvent = {
-  publication: { pairings: true, standings: true },
+  publication: { pairings: true, standings: true, standingsOpen: true },
   tournament: {
     _id: "t1" as PlayerTournamentEvent["tournament"]["_id"],
     name: "Friday Night Modern",

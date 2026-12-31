@@ -87,6 +87,7 @@ import { tiebreakRandom } from "./random";
 import {
   claimEmail,
   ensureCurrentUser,
+  usableProviderName,
   userByTokenIdentifier,
   usersHoldingEmail,
 } from "./users";
@@ -115,9 +116,8 @@ import { normalizeEmail, presentText } from "../validators";
 // in model/adjudication.ts alongside its match consequence.
 //
 // Each verb owns its eligibility per actor, the registration write (through
-// setRegistrationState, which keeps the standings copy in step — see
-// model/participation.ts), the audit event, and — for a drop — the
-// Concession, in one enforced order. Endpoints stay thin adapters: they
+// setRegistrationState in model/participation.ts), the audit event, and — for
+// a drop — the Concession, in one enforced order. Endpoints stay thin adapters: they
 // resolve auth, rate limits, and endpoint-specific error messages, then pass
 // the actor. The organizer roster actions route here on the same effect
 // projections (registrationDropEffect, registrationReinstateEffect, and the
@@ -837,7 +837,7 @@ export async function guestJoinAccess(
   if (
     account
       ? await registrationForUser(ctx, tournament._id, account._id)
-      : !presentText(identity.name)
+      : !usableProviderName(identity.name)
   )
     return none;
   // A cancelled Guest can move to the viewer during registration or checkout. A
@@ -1404,6 +1404,26 @@ export async function canReenrollByEmail(
   return (
     !!account?.email &&
     (await usersHoldingEmail(ctx, account.email)).length === 1
+  );
+}
+
+// Whether restoreEntry would take a cancelled entry back right now, with no
+// further input. Events that collect registration details or take sign-ups
+// only re-admit by email instead (canReenrollByEmail), which files fresh
+// answers. Like the roster's other seat-taking actions, it leaves an on-demand
+// event's day to the verb (requireOnDemandOpen), whose refusal names the day:
+// a query cannot read the clock.
+export function canRestoreEntry(
+  tournament: Doc<"tournaments">,
+  registration: Doc<"tournamentRegistrations">,
+  queueBlocked: boolean,
+) {
+  return (
+    !requiresEmailReview(tournament) &&
+    !queueBlocked &&
+    hasCapacityAvailable(tournament) &&
+    registrationReinstateEffect(rosterLifecycle(tournament), registration) ===
+      "restore"
   );
 }
 

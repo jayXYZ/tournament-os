@@ -7,6 +7,7 @@ import {
   playOutCurrentRound,
   rawSeed,
   seedTournamentWithPlayers,
+  playerStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -152,9 +153,7 @@ test("an invite opens the private page but grants no registered audience, player
     expect(
       await viewer.query(publicResults.getPublicStandings, link),
     ).toBeNull();
-    await expect(
-      viewer.query(player.getLatestStandings, args),
-    ).rejects.toThrow();
+    await expect(playerStandings(viewer, args)).rejects.toThrow();
     await expect(
       viewer.query(player.getMyMatchHistory, args),
     ).rejects.toThrow();
@@ -174,9 +173,10 @@ test("an invite opens the private page but grants no registered audience, player
       ?.rows,
   ).toHaveLength(4);
   expect(
-    (await entrant.query(player.getLatestStandings, args))?.rows.find(
-      (row) => row.isMe,
-    )?.registrationStatus,
+    (await playerStandings(entrant, args))?.rows.filter((row) => row.isMe),
+  ).toHaveLength(1);
+  expect(
+    (await entrant.query(player.getMyCurrentMatch, args)).myRegistrationStatus,
   ).toBe("dropped");
 });
 
@@ -427,22 +427,19 @@ test("a player cut from playoffs keeps access without seeing the held cut", asyn
     entrants[
       seats.findIndex((seat) => seat?.participationStatus === "eliminated")
     ];
-  const statuses = async () =>
-    (
-      await cut.query(publicResults.getPublicStandings, { publicCode })
-    )?.standings?.rows.map((row) => row.registrationStatus);
+  const standings = async () =>
+    (await cut.query(publicResults.getPublicStandings, { publicCode }))
+      ?.standings;
   const matches = async () =>
     (await cut.query(publicResults.getPublicMatches, { publicCode, roundId }))
       ?.round?.roundNumber;
-  expect(await statuses()).toEqual(["active", "active", "active", "active"]);
+  const swiss = await standings();
+  expect(swiss?.rows).toHaveLength(4);
+  for (const row of swiss!.rows)
+    expect(row).not.toHaveProperty("registrationStatus");
   expect(await matches()).toBe(1);
   await staff.mutation(rounds.publishPairings, { roundId });
-  expect(await statuses()).toEqual([
-    "active",
-    "active",
-    "eliminated",
-    "eliminated",
-  ]);
+  expect(await standings()).toEqual(swiss);
   expect(await matches()).toBe(2);
 });
 
@@ -462,6 +459,7 @@ test("decklists alone can require a confirmed entry", async () => {
     ).toEqual({
       pairings: true,
       standings: true,
+      standingsOpen: true,
       decklists: {
         audience: "registered",
         timing: "completion",

@@ -27,6 +27,7 @@
     "./player-name": "./src/player-name.ts",
     "./registration-status": "./src/registration-status.ts",
     "./scan-intake": "./src/scan-intake.ts",
+    "./standings": "./src/standings.ts",
     "./venue": "./src/venue.ts",
     "./timer-utils": "./src/timer-utils.ts",
     "./tournament-creation-utils": "./src/tournament-creation-utils.ts",

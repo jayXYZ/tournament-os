@@ -128,7 +128,6 @@ const standings = {
         opponentGameWinPct: 0.4,
         playoffStatus: 'not_started',
         eliminatedInRoundNumber: null,
-        registrationStatus: 'active',
       },
       {
         rank: 2,
@@ -142,7 +141,6 @@ const standings = {
         opponentGameWinPct: 0.6,
         playoffStatus: 'not_started',
         eliminatedInRoundNumber: null,
-        registrationStatus: 'dropped',
       },
     ],
   },
@@ -169,7 +167,7 @@ afterEach(() => {
 
 function render(
   lifecycle: 'registration' | 'in_progress' | 'completed' | 'cancelled',
-  publication = { pairings: true, standings: true },
+  publication = { pairings: true, standings: true, standingsOpen: true },
 ) {
   act(() => {
     root.render(
@@ -319,10 +317,7 @@ describe('standings', () => {
     const standingRows = Array.from(
       container.querySelectorAll('button[aria-expanded]'),
     ).map((row) => clean(row.textContent))
-    expect(standingRows).toEqual([
-      'Rank 1Ada1–0–03',
-      'Rank 2BrookDropped0–1–00',
-    ])
+    expect(standingRows).toEqual(['Rank 1Ada1–0–03', 'Rank 2Brook0–1–00'])
   })
 
   test('a completed event does not call an earlier release final', () => {
@@ -362,7 +357,11 @@ test('an account change drops the loaded matches and skips both restricted queri
   render('in_progress')
   expect(rows()).toHaveLength(3)
   state.calls = []
-  render('in_progress', { pairings: false, standings: false })
+  render('in_progress', {
+    pairings: false,
+    standings: false,
+    standingsOpen: false,
+  })
   expect(text()).toContain('Only registered players')
   expect(rows()).toEqual([])
   expect(state.calls).toEqual([])
@@ -370,7 +369,11 @@ test('an account change drops the loaded matches and skips both restricted queri
 
 test('restricted matches leave the last completed standings open', () => {
   state.standings = standings
-  render('in_progress', { pairings: false, standings: true })
+  render('in_progress', {
+    pairings: false,
+    standings: true,
+    standingsOpen: true,
+  })
   expect(text()).toContain('Only registered players can see pairings')
   expect(text()).toContain('After Round')
   expect(
@@ -380,10 +383,26 @@ test('restricted matches leave the last completed standings open', () => {
 
 test('a completed event with restricted standings opens on the matches', () => {
   state.matches = () => matchesFor(2)
-  render('completed', { pairings: true, standings: false })
+  render('completed', {
+    pairings: true,
+    standings: false,
+    standingsOpen: false,
+  })
   expect(text()).toContain('Only registered players can see standings')
   expect(rows()).toHaveLength(3)
   expect(
     state.calls.every((call) => call.name.endsWith('getPublicMatches')),
   ).toBe(true)
+})
+
+test.each([
+  ['open standings share one query with every player', true, undefined],
+  ['a private event keeps the invitation', false, 'ABCDEFGHJK'],
+])('%s', (_name, standingsOpen, inviteCode) => {
+  state.standings = standings
+  render('in_progress', { pairings: false, standings: true, standingsOpen })
+  expect(state.calls.at(-1)).toEqual({
+    name: 'tournaments/publicResults:getPublicStandings',
+    args: { publicCode: '7K3M9Q', inviteCode },
+  })
 })

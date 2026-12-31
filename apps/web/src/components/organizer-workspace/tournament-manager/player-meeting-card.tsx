@@ -2,6 +2,7 @@ import { useQuery } from 'convex/react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
+import { PlayerNameButton } from './player/player-dialog'
 import type { FunctionReturnType } from 'convex/server'
 import type {
   Doc,
@@ -92,7 +93,17 @@ export function PlayerMeetingCard({
                             'text-muted-foreground line-through',
                         )}
                       >
-                        {displayPlayerName(seat.playerName)}
+                        <PlayerNameButton
+                          registrationId={seat.registrationId}
+                          name={displayPlayerName(seat.playerName)}
+                          // A struck-through seat keeps its strike on the
+                          // name, which a button would otherwise drop.
+                          className={
+                            seat.registrationStatus !== 'active'
+                              ? 'line-through'
+                              : undefined
+                          }
+                        />
                         {seat.registrationStatus !== 'active' ? (
                           // Raw status, matching the Registrations view badge:
                           // a pre-play organizer drop cancels the entry

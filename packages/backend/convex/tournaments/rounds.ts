@@ -29,7 +29,7 @@ import {
   requireCurrentPhase,
   requirePhase,
 } from "../model/phases";
-import { ZERO_PARTICIPATION_COUNTS } from "../model/participation";
+import { participationCounts } from "../model/participation";
 import {
   advanceReviewedStep as advanceTransition,
   advanceTarget,
@@ -534,13 +534,11 @@ export const getPairingsBoard = query({
     const analysis = await analyzeProgression(ctx, tournament, { phaseBoards });
 
     const { facts, nextStep, actions } = analysis;
-    // Who is still playing. Both counts are denormalized on the tournament
-    // row this query already holds (the participation module keeps the
-    // tally current), so the overview's "31 playing, 1 dropped" line costs
-    // no extra reads — every manager route subscribes to this board, and
-    // after a cut the non-active roster it would otherwise scan is nearly the
-    // whole field.
-    const counts = tournament.participationCounts ?? ZERO_PARTICIPATION_COUNTS;
+    // Who is still playing. The participation module keeps the tally
+    // current, so the overview's "31 playing, 1 dropped" line costs one small
+    // read. Every manager route subscribes to this board, and after a cut the
+    // non-active roster it would otherwise scan is nearly the whole field.
+    const counts = await participationCounts(ctx, tournament._id);
     const field = {
       confirmed: tournament.confirmedRegistrationCount,
       active:
@@ -613,8 +611,6 @@ const managedStanding = storedDoc("roundStandings")
     "gameWinPct",
     "opponentGameWinPct",
     "eliminatedInRoundNumber",
-    "eliminatedBeforeRound",
-    "participationStatus",
     "sortKey",
     "updatedAt",
   )
@@ -707,15 +703,15 @@ export const previewStandings = query({
       token: review.token,
       final: review.final,
       roundNumber: round.roundNumber,
-      unranked: review.rows.flatMap(({ organizerName: name, values }) => {
-        if (values.registrationStatus !== "disqualified") return [];
+      unranked: review.rows.flatMap((row) => {
+        if (!row.disqualified) return [];
+        const { organizerName: name, values } = row;
         const { matchWins, matchLosses, matchDraws, matchPoints } = values;
         return [{ name, matchWins, matchLosses, matchDraws, matchPoints }];
       }),
-      rows: review.rows.flatMap(({ organizerName: name, values }) =>
-        values.registrationStatus === "disqualified"
-          ? []
-          : [{ name, ...values }],
+      rows: review.rows.flatMap(
+        ({ organizerName: name, values, disqualified }) =>
+          disqualified ? [] : [{ name, ...values }],
       ),
     };
   },

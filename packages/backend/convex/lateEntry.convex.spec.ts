@@ -10,6 +10,7 @@ import {
   playOutCurrentRound,
   rawSeed,
   seedTournamentWithPlayers,
+  playerStandings,
 } from "./specHelpers";
 import {
   createConvexTest,
@@ -277,7 +278,7 @@ test("held and published entries leave all tables, slips, manual pairing and rel
     JSON.stringify([
       await history(),
       await entrant.query(roster.getMyRegistration, args),
-      await entrant.query(player.getLatestStandings, args),
+      await playerStandings(entrant, args),
       await publicRead(),
       before,
     ]),
@@ -815,5 +816,5 @@ test("reinstating a dropped late entrant preserves the seat, loss and manual pai
   await complete();
   expect(
     (await standings(roundId)).find((r) => r.playerId === registrationId),
-  ).toMatchObject({ matchLosses: 1, participationStatus: "active" });
+  ).toMatchObject({ matchLosses: 1 });
 });

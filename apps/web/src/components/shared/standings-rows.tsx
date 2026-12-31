@@ -16,10 +16,15 @@ import type { StandingRow } from '@paper-pairings/core'
 import type { KeyboardEvent, RefCallback } from 'react'
 import { cn } from '@/lib/utils'
 
-// One standings row as the player and public standings render it: the
-// public projection (model/publicResults.ts standingRowProjection), plus the
-// player view's own "is this me" marker where there is one.
-export type StandingsRowData = Omit<StandingRow, 'isMe'> & { isMe?: boolean }
+// One standings row: the public projection (model/publicResults.ts
+// standingRowProjection), plus the player view's own "is this me" marker or,
+// in the staff list, who has left the event.
+export type StandingsRowData = Omit<StandingRow, 'isMe'> & {
+  isMe?: boolean
+  registrationStatus?: Parameters<
+    typeof standingStatusLabel
+  >[0]['registrationStatus']
+}
 
 // Keep every rank available to browser Find and screen-reader list navigation.
 // Only the last focused disclosure participates in the page's Tab order.
@@ -47,7 +52,7 @@ export function StandingsRows({
     }
   }, [])
 
-  // A released cut can add status lines above the same focused button.
+  // Playoff results can add status lines above the same focused button.
   // Recheck its position after React has committed all the new rows.
   useLayoutEffect(() => {
     revealFocusedRow(focusTarget.current)

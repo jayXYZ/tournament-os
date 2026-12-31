@@ -85,6 +85,18 @@ Forfeits, No-Shows, Double Losses, DQ losses, and Missed Rounds. The winning sid
 recorded with the Match Structure's required game wins and zero losses (2–0
 in best-of-3); a double loss records zero wins for both players.
 
+**Round Standings**:
+The ranks, records and tiebreakers as they stood when a round ended. They
+are a snapshot: a later drop, reinstatement or cut changes nothing in them.
+Only a Disqualification, a Late Entry's Missed Rounds and a current name
+reach the latest completed round's table, and a Rewind that makes an earlier
+round current again applies the ones it missed.
+Player and public standings show playoff results from bracket play
+(**Champion**, **Still active**, **Missed cut**, **Eliminated R5**) and never a
+Participation Status. Staff standings add who dropped or was cut, read live
+from the registration.
+_Avoid_: live standings (for what players see)
+
 ### Structure
 
 **Phase**:
@@ -127,9 +139,9 @@ receive first-round Byes. A one-player field is never played; the tournament
 completes instead. Reinstatement cannot add a seat once the bracket is
 paired. A player who dropped before seeding has no match in the opening
 round and is recorded as out when that round completes. If there was no
-cut, reinstatement leaves them **Eliminated** in those standings, without
-a round number. **Missed cut** is reserved for players excluded by a cut.
-A player who remains dropped still reads **Dropped**.
+cut, those standings show them as **Eliminated** without a round number,
+reinstated or not. **Missed cut** is reserved for players excluded by a cut.
+Staff standings show **Dropped** instead while the drop stands.
 
 Bracket entrants rank by advancement, then by the cumulative tiebreakers
 within each group. Everyone outside the bracket follows in their relative
@@ -352,7 +364,8 @@ account and run its first Claim when setup is saved, so the provider's name
 is never listed ahead of the player's choice. A change reaches the account's
 entries and current standings at once. Pairings already made keep the
 earlier name. An entry staff named follows this name once the player
-claims it.
+claims it. No name can be an email address, whether the player or staff
+enter it.
 _Avoid_: display name (for the choice), handle, nickname
 
 **Organizer favorite**:
@@ -735,11 +748,9 @@ through the Draft and Deck Building.
 During a hold, entrants can see their own eligibility in their registration
 and Player View, including whether dropping would concede. They can see
 that a round is pending, but its opponents and tables stay hidden. Their
-standings mark their own row and use the stored display names, including
-email-shaped text entered as a name. A contact email never fills in for a
-missing name. The event page withholds email-shaped names even for a
-confirmed entrant. Both views follow the Public Results release rule for
-a cut, including on the entrant’s own row.
+standings are the Public Results standings, row for row, with their own row
+marked. This holds whichever audience may read them. The mark follows the
+same release rule, so it never shows a place before release.
 _Avoid_: current match (as a concept name), play surface
 
 A new live assignment appears on Match and is announced once. On another
@@ -777,10 +788,11 @@ By default, standings update automatically after each completed round.
 Before play, staff may instead choose **After staff review**. In that mode
 only an explicit release of the latest completed round updates standings.
 Until then, web, native, profiles and the public results API show the last approved
-ranks, records, tiebreakers and statuses, or none before the first release.
-An approved table keeps those values even when later pairings reveal a cut,
-a late entry changes ranks or a player drops or is disqualified. Staff can
-release a revised table for the same round. Names still follow the account.
+ranks, records, tiebreakers and playoff results, or none before the first
+release. An approved table keeps those values even when a late entry changes
+ranks or a player is disqualified. Staff can release a revised table for the
+same round. A drop, reinstatement or cut leaves nothing to revise. Names
+still follow the account.
 Organization members use live standings for pairing, adjudication and
 printing. A visiting event assignment grants no permission to preview,
 print, export or release standings.
@@ -797,8 +809,8 @@ organizer is absent, not shown as pending. Before play starts there is
 nothing to show; a completed or cancelled event keeps what it reached, and
 a cancelled event's record is frozen: no pairings are released and no
 result is entered after the cancel. A held round's cut is held with it:
-until a playoff's pairings are released, the players it cut still read as
-active in both public and registered standings. The schedule, convention
+until a playoff's pairings are released, no player or public view says who
+was cut, apart from each player's own status. The schedule, convention
 listings, My Tournaments and event page show confirmed seats, never the
 live elimination counts. Pairing seeds and random tiebreakers stay out of
 these views and personal registrations. Organizers use the management
@@ -807,8 +819,9 @@ the same release rule for every viewer, including organizers.
 A Rewind reopens a finished round in public view and revokes that round's
 standings. Standings fall back to the latest earlier release, skipping
 unapproved rounds. A replacement needs its own approval in review mode.
-Names are the player-safe name stamps, never an email: a stamp shaped like
-an email address is withheld. Standings carry a player's current name,
+Names are the player-safe name stamps, never an email. Saving a name refuses
+an email address, and a stored one is still withheld from players and the
+public alike. Standings carry a player's current name,
 including when an earlier round becomes current again after a Rewind.
 Older rounds retain the names recorded at the time for printouts.
 Private organizer views still identify accounts by their current real names.

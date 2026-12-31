@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 
+import { isEmailShaped } from "@paper-pairings/shared/player-name";
 import { expect, test } from "vitest";
 import type { FunctionArgs } from "convex/server";
 import { api } from "./_generated/api";
@@ -11,6 +12,7 @@ import {
   playOutCurrentRound,
   rejection,
   seedTournamentWithPlayers,
+  storeEmailName,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -620,7 +622,7 @@ test.each([
   },
 );
 
-test("private CSVs withhold an address typed as a name until the Claim replaces it", async () => {
+test("private CSVs withhold an address stored as a name until the Claim replaces it", async () => {
   const t = createConvexTest(true);
   const owner = t.withIdentity(organizerIdentity);
   const { tournamentId } = await seedTournamentWithPlayers(t, {
@@ -635,10 +637,13 @@ test("private CSVs withhold an address typed as a name until the Claim replaces 
       tournamentId,
       email: playerIdentity(n).email,
     });
-    await owner.mutation(registrations.continueAsGuest, {
-      registrationId,
-      displayName,
-    });
+    if (isEmailShaped(displayName))
+      await storeEmailName(t, registrationId, displayName);
+    else
+      await owner.mutation(registrations.continueAsGuest, {
+        registrationId,
+        displayName,
+      });
   }
   await owner.mutation(rounds.startTournament, { tournamentId });
   const round = (await owner.query(rounds.getCurrentRound, { tournamentId }))!;

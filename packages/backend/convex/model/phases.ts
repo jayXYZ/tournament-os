@@ -273,15 +273,11 @@ export async function latestCompletedRound(
   return (await latestCompletedRoundContext(ctx, tournamentId))?.round ?? null;
 }
 
-// When a new phase is paired but has no completed round, this walk has
-// already read its opener. Keep it for standings so checking publication
-// costs no extra round or phase reads.
 export async function latestCompletedRoundContext(
   ctx: QueryCtx,
   tournamentId: Id<"tournaments">,
   approvedOnly = false,
 ) {
-  let nextPhaseOpener: Doc<"tournamentRounds"> | null = null;
   let latestCompletedId: Id<"tournamentRounds"> | undefined;
   const phases = await phasesInOrder(ctx, tournamentId);
   for (const phase of [...phases].reverse()) {
@@ -298,9 +294,8 @@ export async function latestCompletedRoundContext(
       // Even when publication lags, this round carries current name stamps.
       latestCompletedId ??= round._id;
       if (!approvedOnly || round.standingsRelease)
-        return { round, nextPhaseOpener, latestCompletedId };
+        return { round, latestCompletedId };
     }
-    nextPhaseOpener = rounds.at(-1) ?? null;
   }
   return null;
 }

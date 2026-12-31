@@ -106,7 +106,6 @@ export async function recovery({
     await reviewStandings.approve(
       roundIds[n - 1],
       n,
-      null,
       false,
       field.length - Number(!!dq),
     );
@@ -143,11 +142,10 @@ export async function recovery({
       }
       assert.equal(staff[i].playerName, s.name);
       if (visible) assert.equal(visible.rows[i].name, s.name);
-      for (const r of visible ? [staff[i], visible.rows[i]] : [staff[i]])
-        assert.equal(
-          r.registrationStatus,
-          dropped.has(s.id) ? "dropped" : "active",
-        );
+      assert.equal(
+        staff[i].registrationStatus,
+        dropped.has(s.id) ? "dropped" : "active",
+      );
     }
     console.log("verified ranks", n, expected.length);
     return expected;
@@ -267,7 +265,6 @@ export async function recovery({
         i < field.length - dropped.size ? "active" : "dropped",
       );
       assert.equal(row.registrationStatus, status);
-      assert.equal(visible.rows[i].registrationStatus, status);
       assert.equal(visible.rows[i].name, row.playerName);
       assert.equal(visible.rows[i].rank, i + 1);
     }
@@ -510,7 +507,12 @@ export async function recovery({
     event,
   );
   assert.equal(promoted.roundNumber, 1);
-  assert.equal(promoted.rows.find((r) => r.isMe).name, renamed.playerName);
+  const place = await entrants[index].query(player.getMyStanding, event);
+  assert.equal(place.version, promoted.version);
+  assert.equal(
+    promoted.rows.find((r) => r.rank === place.rank).name,
+    renamed.playerName,
+  );
   assert.deepEqual(await seats(roundIds[1]), history[1]);
   if (late)
     assert.deepEqual(

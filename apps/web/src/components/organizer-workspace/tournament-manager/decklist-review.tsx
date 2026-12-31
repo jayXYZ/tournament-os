@@ -7,6 +7,7 @@ import {
   useCatalogClock,
   useStaffDecklist,
 } from '@paper-pairings/core'
+import { PlayerNameButton } from './player/player-dialog'
 import type {
   Doc,
   Id,
@@ -90,7 +91,10 @@ export function MissingDecklists({
             key={row.registrationId}
             className="flex items-center justify-between gap-2 py-1"
           >
-            {entryLabel(row.playerName, row.registrationId)}
+            <PlayerNameButton
+              registrationId={row.registrationId}
+              name={entryLabel(row.playerName, row.registrationId)}
+            />
             <Button
               size="sm"
               variant="outline"
@@ -318,8 +322,13 @@ export function FlaggedDecklists({
               key={row.registrationId}
               className="flex items-center justify-between gap-2 py-1"
             >
-              {entryLabel(row.playerName, row.registrationId)} · Now{' '}
-              {row.status} · At save {row.acceptedStatus}
+              <span>
+                <PlayerNameButton
+                  registrationId={row.registrationId}
+                  name={entryLabel(row.playerName, row.registrationId)}
+                />{' '}
+                · Now {row.status} · At save {row.acceptedStatus}
+              </span>
               {row.companion && (
                 <span className="wrap-anywhere">
                   Companion · {row.companion}

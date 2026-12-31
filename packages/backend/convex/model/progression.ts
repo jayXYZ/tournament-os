@@ -1458,6 +1458,7 @@ async function executeCompleteRound(
     // here prevents organizer-entered results from becoming permanently
     // hidden once phaseCurrentRound advances past an unpublished round.
     pairingsPublishedAt: round.pairingsPublishedAt ?? now,
+    completedAfterRewinds: tournament.standingsRewindRevision,
     updatedAt: now,
   });
   if (round.pairingsPublishedAt === undefined)
@@ -2060,7 +2061,6 @@ export async function rewindLatestRound(
     await ctx.db.patch("tournamentRounds", previousRound._id, {
       roundStatus: "in_progress",
       standingsRelease: undefined,
-      cutEliminations: undefined,
       updatedAt: now,
     });
     await reopenPhaseAtRound(ctx, previousPhase._id, previousRound._id);

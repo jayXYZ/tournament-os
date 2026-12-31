@@ -406,7 +406,7 @@ function ControllerReady({
                   tab === 'standings' ? 'grid gap-4' : 'hidden lg:grid',
                 )}
               >
-                <StandingsList tournamentId={typedTournamentId} />
+                <StandingsList event={event} />
               </section>
             ) : null}
           </div>

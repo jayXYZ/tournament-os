@@ -98,7 +98,9 @@ export function TournamentPublicResults({
   const standingsView = (
     <PublicStandingsView
       publicCode={publicCode}
-      inviteCode={inviteCode}
+      // Players share this query when anyone may read the standings. An
+      // invite code grants nothing then and would split its cache.
+      inviteCode={publication.standingsOpen ? undefined : inviteCode}
       final={lifecycle === 'completed'}
       cancelled={lifecycle === 'cancelled'}
     />

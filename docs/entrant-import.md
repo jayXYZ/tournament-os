@@ -78,10 +78,10 @@ Jordan Hill,,SYN-0081,yes
 ## How seats are handled
 
 - Import uses organizer [Enrollment](../CONTEXT.md). A name alone
-  adds a guest. An email alone leaves a new entry awaiting player details.
-  Supplying both also names that entry for this event until the player
-  claims it. The entry then follows the name on their account. A name
-  without an email is final. A cancelled email
+  adds a guest. A name can't be an email address. An email alone leaves a
+  new entry awaiting player details. Supplying both also names that entry
+  for this event until the player claims it. The entry then follows the
+  name on their account. A name without an email is final. A cancelled email
   registration can be reused and keeps its existing pre-start name. Import
   creates no account or payment order and sends no invitation.
   Invite-only events accept organizer enrollment. If an automatic waitlist

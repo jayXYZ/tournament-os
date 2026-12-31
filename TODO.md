@@ -1278,9 +1278,10 @@ Keep event discovery separate from what visitors can see on the event page.
   - [x] Enforce the same audience rules on event pages, profiles and player
         queries. Preserve staff access in management views.
   - [x] Publish released matches and the latest completed standings on the
-        event page (#52). Public and registered standings reveal the cut
-        together on release. Entrants retain their own eligibility and
-        concession information. Organizers can see held pairings (#59, M1).
+        event page (#52). Public and registered standings are a snapshot of
+        the round and show only playoff results after a cut. Entrants
+        retain their own eligibility and concession information.
+        Organizers can see held pairings (#59, M1).
   - [x] Project schedule, detail, child-event and personal reads explicitly.
         Keep private ranking inputs out of public results (#59, #61).
 - [x] Check email-shaped names in registered standings separately from
@@ -1321,6 +1322,8 @@ Keep event discovery separate from what visitors can see on the event page.
   - [x] Provide player decklist create/edit/read flows
   - [x] Give staff a missing-list queue, inspection, corrections with
         reasons, preserved originals and reversible paper or guest exceptions (#60, M3).
+  - [x] Show a player's submitted list from the player dialog, opened from
+        any player name in the tournament manager.
   - [x] Accept player edits until the earlier of the configured deadline
         and actual start. Recheck the server clock and revision on write.
         Rewinding round one permits edits again if the deadline allows.

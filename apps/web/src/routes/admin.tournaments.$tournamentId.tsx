@@ -9,6 +9,7 @@ import { useQuery } from 'convex/react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { AdminViewsLayout } from '@/components/organizer-workspace/admin-views-layout'
 import { FixedTableNotices } from '@/components/organizer-workspace/tournament-manager/fixed-table-notices'
+import { PlayerDialogProvider } from '@/components/organizer-workspace/tournament-manager/player/player-dialog'
 import { PrintedRounds } from '@/components/organizer-workspace/tournament-manager/printing/printed-rounds'
 import { ManagedTournamentProvider } from '@/components/organizer-workspace/tournament-manager/tournament-manager-context'
 import { TournamentManagerSubnav } from '@/components/organizer-workspace/tournament-manager/tournament-manager-subnav'
@@ -81,24 +82,28 @@ function TournamentManagerLayout() {
                 tournament: managed.tournament,
               }}
             >
-              {registrationOnly ? (
-                competitionRoute ? (
-                  <Navigate
-                    to="/admin/tournaments/$tournamentId"
-                    params={{ tournamentId: publicCode }}
-                    replace
-                  />
+              {/* Inside the tournament context: the dialog reads the event's
+                  settings from it. Keyed so it never outlives its event. */}
+              <PlayerDialogProvider key={managed.tournament._id}>
+                {registrationOnly ? (
+                  competitionRoute ? (
+                    <Navigate
+                      to="/admin/tournaments/$tournamentId"
+                      params={{ tournamentId: publicCode }}
+                      replace
+                    />
+                  ) : (
+                    <Outlet />
+                  )
                 ) : (
-                  <Outlet />
-                )
-              ) : (
-                <PrintedRounds
-                  key={managed.tournament._id}
-                  tournamentId={managed.tournament._id}
-                >
-                  <Outlet />
-                </PrintedRounds>
-              )}
+                  <PrintedRounds
+                    key={managed.tournament._id}
+                    tournamentId={managed.tournament._id}
+                  >
+                    <Outlet />
+                  </PrintedRounds>
+                )}
+              </PlayerDialogProvider>
             </ManagedTournamentProvider>
           )}
         </AdminViewsLayout>

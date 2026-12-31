@@ -1,7 +1,6 @@
 import { useLatestStandings } from '@paper-pairings/core'
 import { ListOrdered } from 'lucide-react'
 
-import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { SectionHeader } from '@/components/shared/section-header'
 import { StandingsRows } from '@/components/shared/standings-rows'
 import {
@@ -14,11 +13,11 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 
 export function StandingsList({
-  tournamentId,
+  event,
 }: {
-  tournamentId: Id<'tournaments'>
+  event: Parameters<typeof useLatestStandings>[0]
 }) {
-  const standings = useLatestStandings(tournamentId)
+  const standings = useLatestStandings(event)
 
   if (standings === undefined) {
     return <Skeleton className="h-56" />

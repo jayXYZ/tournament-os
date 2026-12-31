@@ -206,6 +206,8 @@ test("reset keeps the phase reachable until all match revisions are gone", async
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   const reset = await countTournamentRows(t, tournamentId);
   expect(reset.tournament?.lifecycle).toBe("setup");
+  // Replayed rounds must not repeat a standings version from the old run.
+  expect(reset.tournament?.standingsRewindRevision).toBe(1);
   expect(reset.phases).toHaveLength(1);
   expect(reset.configs).toHaveLength(1);
   expect(reset.tournament?.confirmedRegistrationCount).toBe(2);

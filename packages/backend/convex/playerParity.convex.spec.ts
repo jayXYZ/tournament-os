@@ -7,6 +7,7 @@ import {
   playerIdentity,
   playOutCurrentRound,
   seedTournamentWithPlayers,
+  playerStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -39,7 +40,7 @@ test("player history and standings follow publication, rewind and correction", a
       const me = entrant(n);
       const current = await me.query(player.getMyCurrentMatch, args);
       const history = await me.query(player.getMyMatchHistory, args);
-      const standings = await me.query(player.getLatestStandings, args);
+      const standings = await playerStandings(me, args);
       const frame = { label, tournamentId, current, history, standings };
       expect(JSON.stringify(frame)).not.toMatch(/Staff only|@/);
       if (current.kind === "pairings_pending") {

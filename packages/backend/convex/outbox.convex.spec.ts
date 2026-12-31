@@ -3,6 +3,7 @@ import { api, internal } from "./_generated/api";
 import { capture } from "./outbox";
 import { deliverySlots, retryAt } from "./model/delivery";
 import { recordFact } from "./model/outbox";
+import { participationCounts } from "./model/participation";
 import {
   organizerReinstate,
   organizerDrop,
@@ -718,15 +719,13 @@ test("a capacity cut and rewind fit the transaction budget with one fact per cha
     });
   });
   await organizer.mutation(rounds.generateNextRound, { tournamentId });
-  expect(
-    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))
-      ?.participationCounts?.eliminated,
-  ).toBe(2046);
+  const eliminated = () =>
+    t.run(
+      async (ctx) => (await participationCounts(ctx, tournamentId)).eliminated,
+    );
+  expect(await eliminated()).toBe(2046);
   await organizer.mutation(rounds.rewindLatestRound, { tournamentId });
-  expect(
-    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))
-      ?.participationCounts?.eliminated,
-  ).toBe(0);
+  expect(await eliminated()).toBe(0);
   const facts = await t.run((ctx) =>
     ctx.db
       .query("domainEvents")

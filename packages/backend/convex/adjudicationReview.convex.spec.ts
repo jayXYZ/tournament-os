@@ -17,6 +17,7 @@ import {
   rawSeed,
   seedTournamentWithPlayers,
   playOutCurrentRound,
+  playerStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -319,11 +320,8 @@ test("DQ at a held cut keeps pairings private and closes gaps in standings and p
   expect(publicStandings?.standings?.rows.map((row) => row.rank)).toEqual([
     1, 2, 3, 4, 5, 6, 7,
   ]);
-  expect(
-    publicStandings?.standings?.rows.every(
-      (row) => row.registrationStatus === "active",
-    ),
-  ).toBe(true);
+  for (const row of publicStandings!.standings!.rows)
+    expect(row).not.toHaveProperty("registrationStatus");
   const printed = await staff.query(rounds.getRoundPrint, {
     roundId,
     tournamentId,
@@ -769,9 +767,9 @@ test.each([true, false])(
     const reinstate = () => organizerReinstate(staff, registrationId);
     const entrant = t.withIdentity(playerIdentity(1));
     const mine = async () =>
-      (
-        await entrant.query(player.getLatestStandings, { tournamentId })
-      )?.rows.find((row) => row.isMe);
+      (await playerStandings(entrant, { tournamentId }))?.rows.find(
+        (row) => row.isMe,
+      );
     const opening = await currentPairings(t, tournamentId);
     const seats = opening.flatMap(({ players }) =>
       players.map((row) => row.playerId),
@@ -780,21 +778,21 @@ test.each([true, false])(
     expect(seats).not.toContain(registrationId);
     if (early) await reinstate();
     expect(await currentPairings(t, tournamentId)).toEqual(opening);
-    expect(await mine()).toMatchObject({
-      registrationStatus: early ? "active" : "dropped",
-      playoffStatus: "not_started",
-    });
+    expect(await participationOf(t, registrationId)).toBe(
+      early ? "active" : "dropped",
+    );
+    expect(await mine()).toMatchObject({ playoffStatus: "not_started" });
     await staff.mutation(rounds.publishPairings, { roundId });
     await playOutCurrentRound(t, tournamentId);
     if (!early) {
-      expect((await mine())?.registrationStatus).toBe("dropped");
+      expect(await participationOf(t, registrationId)).toBe("dropped");
       await reinstate();
     }
     const expectOutsideBracket = async () => {
       const row = await mine();
       expect(row?.rank).toBe(6);
+      expect(await participationOf(t, registrationId)).toBe("eliminated");
       expect(row).toMatchObject({
-        registrationStatus: "eliminated",
         playoffStatus: "eliminated",
         eliminatedInRoundNumber: null,
       });
@@ -822,10 +820,7 @@ test.each([true, false])(
     await staff.mutation(rounds.generateNextRound, { tournamentId });
     await staff.mutation(rounds.rewindLatestRound, { tournamentId });
     expect(await participationOf(t, registrationId)).toBe("active");
-    expect(await mine()).toMatchObject({
-      registrationStatus: "active",
-      playoffStatus: "not_started",
-    });
+    expect(await mine()).toMatchObject({ playoffStatus: "not_started" });
     expect(
       (await currentPairings(t, tournamentId)).flatMap(({ players }) =>
         players.map((row) => row.playerId),
