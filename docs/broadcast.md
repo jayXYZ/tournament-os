@@ -239,4 +239,5 @@ A backend that has never stored card pictures shows names in their place, and
   [an organization's own page](broadcast-own-page.md) loads. A test compares that
   guide's field tables with what the backend sends. If it fails because a field was
   removed or changed, keep the old field. Pages outside this repository read it.
-- `pnpm dev:broadcast` serves it at `http://localhost:3001`.
+- `pnpm dev:broadcast` serves it at `http://localhost:3001`. The example page needs
+  the built script, so run `build` and then `preview` in `apps/broadcast` for that.

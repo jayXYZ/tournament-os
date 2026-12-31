@@ -22,8 +22,8 @@ that are not public. Keep it after the `#`, where your web host never receives i
 and out of your page's source. If it leaks, choose **Replace link** and put the new
 one in OBS.
 
-You host the page, so it needs the internet when OBS starts or refreshes it. A
-built-in overlay does not.
+You host the page, so it needs the internet whenever OBS loads it. A built-in
+overlay that was already open survives a refresh without it for up to ten minutes.
 
 ## The script
 
@@ -42,11 +42,11 @@ const stop = followOutput(link, (data) => {
 });
 ```
 
-| Function                       | What it does                                                                                                                                                             |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `followOutput(link, onChange)` | Calls `onChange` with everything the output shows, once at the start and again after every change. Returns a function that stops it. Throws if it is not an output link. |
-| `clockText(clock)`             | What a clock reads now: `12:34`, `1:02:03`, or `+0:15` in overtime. Empty for `null`. Call it a few times a second.                                                      |
-| `pageIndex(timer, pageCount)`  | Which of several pages is up now, counted from 0. Call it a few times a second.                                                                                          |
+| Function                       | What it does                                                                                                                                                                     |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `followOutput(link, onChange)` | Calls `onChange` with everything the output shows, once at the start and again after every change. Returns a function that stops it at once. Throws if it is not an output link. |
+| `clockText(clock)`             | What a clock reads now: `12:34`, `1:02:03`, or `+0:15` in overtime. Empty for `null`. Call it a few times a second.                                                              |
+| `pageIndex(timer, pageCount)`  | Which of several pages is up now, counted from 0. Call it a few times a second.                                                                                                  |
 
 - `onChange` gets `null` when the link was replaced or does not exist. Go blank.
 - When the connection drops, nothing is called. Keep the last picture. The data
@@ -57,9 +57,10 @@ const stop = followOutput(link, (data) => {
 
 ## Fields
 
-Every kind of output has its own fields. A field that can be `null` often is: a
+Every kind of output has its own fields. None is ever missing. A field that can be `null` often is: a
 player without a deck, or a table between matches. Names and decks can be long and
-in any script.
+in any script. A producer can type over a player's name, deck and record, so none of
+them has a fixed form.
 
 These fields, and the three functions above, are kept. New ones can be added at any
 time, so ignore what you do not know. Before one is removed or changes its meaning,
@@ -67,24 +68,24 @@ this page says so. What is not listed here can change without notice.
 
 ### match
 
-| Field                      | Type                    | What it is                                                      |
-| -------------------------- | ----------------------- | --------------------------------------------------------------- |
-| `event`                    | `string \| null`        | The event's name                                                |
-| `commentators`             | `string[]`              | Up to four names                                                |
-| `match`                    | `object \| null`        | `null` while the table has no match                             |
-| `match.round`              | `string`                | The round's name                                                |
-| `match.bestOf`             | `1 \| 3 \| 5`           | Games in the match                                              |
-| `match.clock`              | `object \| null`        | `null` unless the clock times this round. See [clocks](#clocks) |
-| `match.clock.kind`         | `"running" \| "paused"` |                                                                 |
-| `match.clock.endsAt`       | `number`                | Only while running                                              |
-| `match.clock.remainingMs`  | `number`                | Only while paused                                               |
-| `match.extensionMs`        | `number \| null`        | Extra time given to this match, already in the clock            |
-| `match.players`            | `object[]`              | Two players, left then right                                    |
-| `match.players[].name`     | `string \| null`        |                                                                 |
-| `match.players[].deck`     | `string \| null`        | The deck's name                                                 |
-| `match.players[].record`   | `string \| null`        | Such as `5-1` or `5-0-1`                                        |
-| `match.players[].life`     | `number`                | Can be negative                                                 |
-| `match.players[].gamesWon` | `number`                |                                                                 |
+| Field                      | Type                    | What it is                                                           |
+| -------------------------- | ----------------------- | -------------------------------------------------------------------- |
+| `event`                    | `string \| null`        | The event's name                                                     |
+| `commentators`             | `string[]`              | Up to four names                                                     |
+| `match`                    | `object \| null`        | `null` while the table has no match                                  |
+| `match.round`              | `string`                | The round's name                                                     |
+| `match.bestOf`             | `1 \| 3 \| 5`           | The first to win `(bestOf + 1) / 2` games wins the match             |
+| `match.clock`              | `object \| null`        | `null` unless the clock times this round. See [clocks](#clocks)      |
+| `match.clock.kind`         | `"running" \| "paused"` |                                                                      |
+| `match.clock.endsAt`       | `number`                | Only while running                                                   |
+| `match.clock.remainingMs`  | `number`                | Only while paused                                                    |
+| `match.extensionMs`        | `number \| null`        | Extra time given to this match in milliseconds, already in the clock |
+| `match.players`            | `object[]`              | Two players, left then right                                         |
+| `match.players[].name`     | `string \| null`        |                                                                      |
+| `match.players[].deck`     | `string \| null`        | The deck's name                                                      |
+| `match.players[].record`   | `string \| null`        | Such as `5-1` or `5-0-1`, or what the producer typed                 |
+| `match.players[].life`     | `number`                | Can be negative                                                      |
+| `match.players[].gamesWon` | `number`                |                                                                      |
 
 ### timer
 
@@ -188,8 +189,10 @@ counting down, because OBS slows timers in hidden sources.
 ### Pages
 
 Standings and brackets can have more pages than fit on screen. When the producer
-lets them turn by themselves, `pages` holds all of them and `timer` says when to
-turn. Otherwise `pages` holds only the one to show.
+lets them turn by themselves, `pages` holds the ones to turn between, from the first
+up to the last the producer chose and never more than eight, and `timer` says when.
+Otherwise `pages` holds only the one to show. Either way there can be more players
+than you get.
 
 ```js
 const page =
