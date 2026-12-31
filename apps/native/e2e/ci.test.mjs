@@ -106,18 +106,66 @@ const junit = `<?xml version='1.0' encoding='UTF-8'?>
   <testsuite name="Test Suite" tests="2" failures="1" time="6.44">
     <testcase id="Free &gt; one" name="Free" classname="Free" file="/x/flows/01-free.yaml" time="4.441" status="SUCCESS"/>
     <testcase id="Paid" name="Paid" classname="Paid" file="/x/flows/03-paid.yaml" time="1.976" status="ERROR">
-      <failure>Element not found: INVITECODE</failure>
+      <failure>Assertion is false: &quot;Your tournaments&quot; is visible
+INVITECODE</failure>
     </testcase>
   </testsuite>
 </testsuites>`;
 
-test("reports only file names, outcomes and times", () => {
+test("reports only file names, outcomes, times and the flows' own text", () => {
   const flows = ["01-free.yaml", "03-paid.yaml", "22-deck.yaml"];
   assert.deepEqual(flowResults(junit, flows), [
     { flow: "01-free.yaml", outcome: "passed", seconds: 4 },
-    { flow: "03-paid.yaml", outcome: "failed", seconds: 2 },
+    {
+      flow: "03-paid.yaml",
+      outcome: "failed",
+      seconds: 2,
+      at: "Your tournaments",
+    },
     { flow: "22-deck.yaml", outcome: "not reported", seconds: 0 },
   ]);
+  const at = (message) =>
+    flowResults(
+      junit.replace(
+        /<failure>[\s\S]*<\/failure>/,
+        `<failure>${message}</failure>`,
+      ),
+      ["03-paid.yaml"],
+    )[0].at;
+  for (const [message, text] of [
+    [
+      "Element not found: Text matching regex: Scan a QR code",
+      "Scan a QR code",
+    ],
+    [
+      "Element not found: Id matching regex: scan-code-input",
+      "scan-code-input",
+    ],
+    [
+      "No visible element found: &quot;Submit decklist&quot;",
+      "Submit decklist",
+    ],
+    [
+      "Assertion is false: &quot;8 spots left&quot; is not visible",
+      "8 spots left",
+    ],
+    [
+      "Assertion is false: &quot;8 spots left&quot;, enabled is visible",
+      "8 spots left",
+    ],
+  ]) {
+    assert.equal(at(message), text);
+  }
+  // Text built from a value, or merely contained in the message, says nothing.
+  for (const message of [
+    "Assertion is false: &quot;INVITECODE&quot; is visible",
+    "No visible element found: &quot;INVITECODE&quot;",
+    "Assertion is false: &quot;E2E Paid Event|Turn on flashlight&quot; is not visible",
+    "ensureOpen() failed: HomeScreen Connection Closed",
+    "Unable to open link paperpairings://join/INVITECODE",
+  ]) {
+    assert.equal(at(message), undefined, message);
+  }
 });
 
 test("needs every selected flow to pass, whatever the exit code", () => {
@@ -221,6 +269,9 @@ if (args[0] === "env") {
   if (mode === "seed" && name.endsWith("createOrganizerOrganization")) {
     console.error("PRIVATEROW"); process.exit(1);
   }
+  if (mode === "wipe" && name === "maintenance:wipeAll") {
+    console.error("PRIVATEROW"); process.exit(1);
+  }
   if (mode === "catalog" && name === "catalogRefresh:refresh") {
     console.error("PRIVATEROW"); process.exit(1);
   }
@@ -276,6 +327,7 @@ const value = (name) => args.find((arg) => arg.startsWith(name + "=")).slice(nam
   const { ticket } = await response.json();
   console.log("Open paperpairings://dev/sign-in?ticket=" + ticket);
   console.log("Open paperpairings://join/" + value("INVITE_PRIVATE"));
+  if (value("CODE_PAID") !== "CODEpaid") throw new Error("The leak check looks for CODEpaid");
   if (mode === "cancel") { record("waiting"); return setInterval(() => {}, 1000); }
   const paths = args.slice(args.findLastIndex((arg) => arg === "-e") + 2);
   const files = paths.flatMap((file) => file.endsWith(".yaml") ? [file]
@@ -283,7 +335,7 @@ const value = (name) => args.find((arg) => arg.startsWith(name + "=")).slice(nam
   writeFileSync(args[args.indexOf("--output") + 1], files.map((file) => {
     const failed = mode === "flow" && basename(file) === "03-paid.yaml";
     return '<testcase id="x" file="' + file + '" time="1.2" status="' + (failed ? "ERROR" : "SUCCESS") + '">'
-      + (failed ? "<failure>INVITECODE " + ticket + "</failure>" : "") + "</testcase>";
+      + (failed ? "<failure>Assertion is false: &quot;8 spots left&quot; is visible\\nINVITECODE " + value("CODE_PAID") + " " + ticket + "</failure>" : "") + "</testcase>";
   }).join("\\n"));
   process.exit(mode === "flow" ? 1 : 0);
 })();
@@ -374,7 +426,7 @@ async function runFixture(mode, flows = "") {
   // Whatever happened, nothing private is visible or left on disk.
   assert.doesNotMatch(
     visible,
-    /SECRET|SIGNINTICKET|INVITECODE|PRIVATEROW|user_fixture|paperpairings:/,
+    /SECRET|SIGNINTICKET|INVITECODE|CODEpaid|PRIVATEROW|user_fixture|paperpairings:/,
   );
   assert.deepEqual(readdirSync(temp), []);
   const recorded = readFileSync(callsFile, "utf8")
@@ -423,7 +475,7 @@ describe("fixture runs", { concurrency: 4 }, () => {
     );
     assert.deepEqual(
       [...new Set(order)],
-      ["env", "expo", "bundle", "dev", "run", "maestro"],
+      ["env", "expo", "bundle", "run", "dev", "maestro"],
     );
     for (const { tool, env } of result.recorded) {
       const held = Object.entries(env)
@@ -475,6 +527,7 @@ describe("fixture runs", { concurrency: 4 }, () => {
     ["bundle", /\| TypeError: fetch failed[\s\S]*process: SIGKILL/, {}],
     ["issuer", /CLERK_JWT_ISSUER_DOMAIN is not/, {}],
     ["bare issuer", /CLERK_JWT_ISSUER_DOMAIN is not/, {}],
+    ["wipe", /Clear the CI deployment: failed/, {}],
     ["push", /Push this revision's Convex functions: failed/, { push: true }],
     [
       "catalog",
@@ -489,14 +542,18 @@ describe("fixture runs", { concurrency: 4 }, () => {
     [
       "seed",
       /Seeding the test users and events failed/,
-      { push: true, seed: true },
+      { push: true, refresh: true, seed: true },
     ],
     [
       "flow",
-      /failed .*03-paid\.yaml[\s\S]*did not pass/,
-      { push: true, seed: true },
+      /failed .*03-paid\.yaml {2}at "8 spots left"\n[\s\S]*did not pass/,
+      { push: true, refresh: true, seed: true },
     ],
-    ["verify", /backend check after them failed/, { push: true, seed: true }],
+    [
+      "verify",
+      /backend check after them failed/,
+      { push: true, refresh: true, seed: true },
+    ],
   ]) {
     test(`fails and says where: ${mode}`, async () => {
       const result = await runFixture(mode);

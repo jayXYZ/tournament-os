@@ -3,14 +3,15 @@
 // Setup, credentials and troubleshooting: docs/native-e2e-ci.md.
 //
 //   node ci.mjs configure   checks the settings and writes the .env.local files
-//   node ci.mjs suite       Metro, backend push, then run.mjs on $E2E_DEVICE
+//   node ci.mjs suite       Metro, clears the CI deployment, pushes the
+//                           backend, then runs run.mjs on $E2E_DEVICE
 //
 // The repository is public, and so are its Actions logs. Maestro, the Convex
 // CLI and run.mjs can print sign-in links, invite codes and user records,
 // so their output goes to a private directory that is deleted before this
-// process exits. Only text written in this file, flow file names, results
-// and durations reach the log. The one exception is Metro's own log when it
-// fails before any link is opened.
+// process exits. Only text written in this file or in the flow files, flow file
+// names, results and durations reach the log. The one exception is Metro's own
+// log when it fails before any link is opened.
 import { execFile, spawn } from "node:child_process";
 import {
   appendFileSync,
@@ -168,17 +169,54 @@ function configure() {
 
 // --- Results ---------------------------------------------------------------
 
+// The fixed text the flows look for. Text built from a code or a link is left
+// out.
+function flowTexts() {
+  const dir = path.join(e2eDir, "flows");
+  const texts = readdirSync(dir, { recursive: true })
+    .filter((name) => name.endsWith(".yaml"))
+    .flatMap((name) =>
+      readFileSync(path.join(dir, name), "utf8")
+        .replace(/^\s*#.*$/gm, "")
+        .match(/"(?:[^"\\\n]|\\.)+"/g),
+    )
+    .filter((text) => text && !text.includes("${"))
+    .map((text) => JSON.parse(text));
+  return new Set(texts);
+}
+
+// Where Maestro 2.12.1 names what it looked for, when waiting, scrolling and
+// tapping. Any other failure, such as a crashed driver, names nothing.
+const LOOKED_FOR =
+  /Assertion is false: "(.+)"(?:, (?:enabled|disabled))? is (?:not )?visible|No visible element found: "(.+)"|Element not found: (?:Text|Id) matching regex: (.+)/;
+
+const unescapeXml = (text) =>
+  text
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+
 // Reads only file names, statuses and times from Maestro's JUnit report.
 // Failure messages stay out: they quote what a flow looked for, which can
-// include a code or a link.
-export function flowResults(junit, flows) {
+// include a code or a link. `at` is what the flow looked for, and only when
+// the public flow files contain exactly that text.
+export function flowResults(junit, flows, texts = flowTexts()) {
   const found = new Map();
-  for (const [, attributes] of junit.matchAll(/<testcase\s([^>]*)>/g)) {
+  for (const [, attributes, body = ""] of junit.matchAll(
+    /<testcase\s([^>]*[^>/])(?:\/>|>([\s\S]*?)<\/testcase>)/g,
+  )) {
+    // Any "<" inside the message is still escaped here.
+    const failure = /<failure[^>]*>([^<]*)/.exec(body)?.[1] ?? "";
+    const message = unescapeXml(failure);
+    const lookedFor = LOOKED_FOR.exec(message)?.slice(1).find(Boolean);
     const attribute = (name) =>
       new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(attributes)?.[1] ?? "";
     found.set(path.basename(attribute("file")), {
       passed: attribute("status") === "SUCCESS",
       seconds: Math.round(Number(attribute("time")) || 0),
+      at: texts.has(lookedFor) ? lookedFor : undefined,
     });
   }
   return flows.map((flow) => {
@@ -187,6 +225,7 @@ export function flowResults(junit, flows) {
       flow,
       outcome: !result ? "not reported" : result.passed ? "passed" : "failed",
       seconds: result?.seconds ?? 0,
+      ...(result?.at && !result.passed ? { at: result.at } : {}),
     };
   });
 }
@@ -220,9 +259,9 @@ export function suiteVerdict({ exitCode, timedOut, results, output }) {
 function report(results, verdict) {
   const count = results.filter((result) => result.outcome === "passed").length;
   const heading = `${count} of ${results.length} flows passed.`;
-  for (const { flow, outcome, seconds } of results) {
+  for (const { flow, outcome, seconds, at } of results) {
     console.log(
-      `${outcome.padEnd(12)}  ${String(seconds).padStart(4)}s  ${flow}`,
+      `${outcome.padEnd(12)}  ${String(seconds).padStart(4)}s  ${flow}${at ? `  at ${JSON.stringify(at)}` : ""}`,
     );
   }
   console.log(heading);
@@ -437,6 +476,13 @@ async function suite() {
       }
     });
 
+    // Earlier runs' data may not fit this revision's schema, and Convex then
+    // refuses the push. This runs the last pushed revision's function, which
+    // knows every table that revision could fill.
+    await stage("Clear the CI deployment", () =>
+      convexRun(convexEnv, "maintenance:wipeAll", CONVEX_WRITE_MS),
+    );
+
     await stage("Push this revision's Convex functions", () =>
       convex(
         convexEnv,
@@ -456,16 +502,7 @@ async function suite() {
 
     // Its deck must pass automatic checks, which need current card data.
     if (settings.flows.includes("22-deck.yaml")) {
-      await stage("Check the card catalog for 22-deck", async () => {
-        const current = async () => {
-          const release = await convexRun(convexEnv, "cardCatalog:latest");
-          const age = Date.now() - release?.updatedAt;
-          return !release?.delayed && age >= 0 && age < CATALOG_MAX_AGE_MS;
-        };
-        // Only when needed: a failed refresh marks a good catalog delayed.
-        if (await current()) {
-          return;
-        }
+      await stage("Download the card catalog for 22-deck", async () => {
         await convexRun(
           convexEnv,
           "catalogRefresh:refresh",
@@ -473,7 +510,9 @@ async function suite() {
         ).catch(() => {
           throw new PublicError("The card catalog could not be refreshed.");
         });
-        if (!(await current())) {
+        const release = await convexRun(convexEnv, "cardCatalog:latest");
+        const age = Date.now() - release?.updatedAt;
+        if (release?.delayed || !(age >= 0 && age < CATALOG_MAX_AGE_MS)) {
           throw new PublicError("The card catalog is missing or delayed.");
         }
       });

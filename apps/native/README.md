@@ -337,7 +337,8 @@ Prerequisites:
 
 Maintainers can also run the iOS suite on GitHub with the opt-in
 [native-e2e workflow](../../docs/native-e2e-ci.md). It publishes only flow
-names and results, so debug a failure with a local run.
+names, results and the fixed text a failed flow was looking for, so debug a
+failure with a local run.
 
 Runs accumulate organizations named `E2E Native Join <run id>` in the dev
 deployment; `pnpm db:wipe` clears them. Seeded paid events use a stand-in
