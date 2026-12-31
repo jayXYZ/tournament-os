@@ -95,6 +95,10 @@ const config: ExpoConfig = {
   name: "Paper Pairings",
   slug: "paper-pairings-native",
   version: "0.1.0",
+  // Over-the-air updates reach only builds with the same native code.
+  // Everything this config reads must therefore resolve the same way on the
+  // EAS worker and in `pnpm run testflight:update`; see docs/testflight.md.
+  runtimeVersion: { policy: "fingerprint" },
   orientation: "portrait",
   icon: "./assets/images/icon.png",
   scheme: "paperpairings",
@@ -139,7 +143,9 @@ const config: ExpoConfig = {
     "@clerk/expo",
     [
       "@sentry/react-native",
-      { disableAutoUpload: !process.env.SENTRY_AUTH_TOKEN },
+      // Keyed on the plain-text project name. The token is an EAS secret
+      // that `eas update` cannot read, which would change the fingerprint.
+      { disableAutoUpload: !process.env.SENTRY_PROJECT },
     ],
     "expo-web-browser",
     "expo-image",
@@ -179,6 +185,7 @@ export default ({ config: base }: ConfigContext) => {
         owner:
           projectId === base.extra?.eas?.projectId ? base.owner : undefined,
         extra: { ...base.extra, eas: { projectId } },
+        updates: { url: `https://u.expo.dev/${projectId}` },
       }),
     ),
   );

@@ -99,13 +99,45 @@ on its provisioning profile.
    login and event code, and what to test. Submit the first build for beta
    review. After approval, invite testers by email or share a group link.
 
+## Update an installed beta
+
+EAS Update sends JavaScript, styling and image changes to installed betas
+without a new build. Build 0.1.0 (1) predates it and cannot receive updates.
+
+1. Check out the commit to release, with a clean tree. The update contains
+   whatever is in the working directory. Run `pnpm install --frozen-lockfile`.
+2. Deploy any backend changes it needs to `dev/testflight`. Keep the
+   functions that installed builds still call.
+3. Publish from `apps/native`.
+
+   ```sh
+   pnpm run testflight:update --message "Fix the round timer"
+   ```
+
+4. Compare the **Runtime version** it prints with the one on the installed
+   build's EAS page. If they differ, no installed app will receive the
+   update. Make a new build with `pnpm run testflight` instead.
+5. Open the app to download the update, then force close and reopen it.
+
+The runtime version is a fingerprint of the native code and settings. New
+native packages, Expo upgrades, icons, permissions and edits to
+`app.config.ts` change it. So do edits to the `scripts` in
+`apps/native/package.json`.
+
+The script reads the **preview** environment and ignores local `.env` files.
+It sets `EXPO_PUBLIC_PUSH_ENVIRONMENT` itself because that value lives in
+`eas.json`, which updates don't read. If you add another variable to a build
+profile's `env`, add it to the script too.
+
+To undo an update, run `pnpm run eas update:rollback`.
+
 Each build expires after 90 days. Public App Store release is separate.
 
 ## Build profiles
 
-| Profile       | EAS environment | Distribution                             |
-| ------------- | --------------- | ---------------------------------------- |
-| `development` | development     | Development client for Metro             |
-| `preview`     | preview         | Direct install on registered iOS devices |
-| `testflight`  | preview         | Store-signed beta for local upload       |
-| `production`  | production      | Store build with production services     |
+| Profile       | EAS environment | Update channel | Distribution                             |
+| ------------- | --------------- | -------------- | ---------------------------------------- |
+| `development` | development     | None           | Development client for Metro             |
+| `preview`     | preview         | `preview`      | Direct install on registered iOS devices |
+| `testflight`  | preview         | `testflight`   | Store-signed beta for local upload       |
+| `production`  | production      | `production`   | Store build with production services     |

@@ -101,8 +101,10 @@ Enabled by `EXPO_PUBLIC_SENTRY_DSN`.
 - `app.config.ts` — the `@sentry/react-native` config plugin handles native-build
   source-map/dSYM upload, reading `SENTRY_ORG` / `SENTRY_PROJECT` /
   `SENTRY_AUTH_TOKEN` from the build environment. Prebuild disables automatic
-  uploads when the token is absent. Regenerate local native projects after
-  changing whether the token is set. Verify JS and native-crash
+  uploads when `SENTRY_PROJECT` is absent. Set the org and project as plain
+  text in EAS and keep only the token secret. With `SENTRY_PROJECT` set, a
+  missing token fails the build. Regenerate local native projects after
+  changing whether `SENTRY_PROJECT` is set. Verify JS and native-crash
   capture in a development or EAS build. This app requires Clerk's native
   modules as well and cannot run in Expo Go; see the
   [native README](../apps/native/README.md).

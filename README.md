@@ -67,7 +67,7 @@ readiness.
 
 ## Reference
 
-- [Build and distribute the iOS beta with TestFlight](docs/testflight.md)
+- [Build, distribute and update the iOS beta with TestFlight](docs/testflight.md)
 - [Native player connectivity and offline limits](docs/native-reconnect.md)
 - [Schedule convention events](docs/convention-schedules.md) and
   [invite people to a private convention](docs/convention-invites.md)

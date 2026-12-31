@@ -34,6 +34,21 @@ test("standalone builds reject missing or invalid settings before compilation", 
   }
 });
 
+test("an over-the-air update resolves the same native config as its build", () => {
+  vi.stubEnv("EAS_BUILD_PROJECT_ID", "43e71991-4229-4a69-8227-a40aa008bccb");
+  vi.stubEnv("EXPO_PUBLIC_PUSH_ENVIRONMENT", "production");
+  vi.stubEnv("SENTRY_AUTH_TOKEN", "worker-only-secret");
+  const build = resolveConfig();
+  expect(build.updates?.url).toBe(
+    "https://u.expo.dev/43e71991-4229-4a69-8227-a40aa008bccb",
+  );
+  // `eas update` runs outside the worker and cannot read EAS secrets.
+  vi.stubEnv("EAS_BUILD_PROFILE", undefined);
+  vi.stubEnv("EAS_BUILD_PROJECT_ID", undefined);
+  vi.stubEnv("SENTRY_AUTH_TOKEN", undefined);
+  expect(resolveConfig()).toEqual(build);
+});
+
 test("local project selection works before the build environment is available", () => {
   vi.stubEnv("EAS_BUILD_PROFILE", undefined);
   vi.stubEnv("EAS_BUILD_PROJECT_ID", undefined);
