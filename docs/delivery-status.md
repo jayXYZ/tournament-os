@@ -5679,3 +5679,90 @@ left the result unchanged and a frozen install passed.
 part of this fix. No native binary, signing service or deployment was tested.
 The weekly job has not yet passed on main with the new lockfile. This audit
 is not a release approval.
+
+## `ws` advisory fix, 2026-12-30
+
+This covers the overrides on `t3/fix-ws-advisories`, rebased onto main at
+`ef8dafd41a5ed2879a59f21c4c7ff759de8ace44`. No exceptions were applied.
+Every run was local, with Node 24.24.0, pnpm 11.9.0 and the existing
+[checker](dependency-advisories.md) or the same `pnpm audit` request. The
+heading uses the US Eastern date.
+
+| Run (UTC)          | Lockfile                       | Locked versions | Critical | High | Moderate | Low | Exit |
+| ------------------ | ------------------------------ | --------------: | -------: | ---: | -------: | --: | ---: |
+| 31 December, 00:25 | main at `45f3108c`, `c9c4ee39` |           1,583 |        0 |    2 |        1 |   0 |    1 |
+| 31 December, 03:39 | main at `ef8dafd4`, `5963827c` |           1,597 |        0 |    4 |        1 |   1 |    1 |
+| 31 December, 03:39 | fixed, `9bb22dda`              |           1,596 |        0 |    0 |        1 |   1 |    0 |
+
+GitHub published the first two `ws` notices after 21:10 UTC on 30 December
+and two more at 00:19 and 00:23 UTC on the 31st. The 00:25 run did not
+report that second pair yet.
+
+### Findings and fix
+
+`ws` 8.23.1, labelled production, had four high findings. In each, one peer
+can take down or stall the other.
+
+| Notice                                                                   | Effect                                         | Fixed in |
+| ------------------------------------------------------------------------ | ---------------------------------------------- | -------- |
+| [GHSA-rx28-c24h-x234](https://github.com/advisories/GHSA-rx28-c24h-x234) | Small fragments retain large buffers           | 8.23.2   |
+| [GHSA-w7p6-25gg-jppr](https://github.com/advisories/GHSA-w7p6-25gg-jppr) | Timed frames throw an uncaught `TypeError`     | 8.23.2   |
+| [GHSA-8862-65x6-997w](https://github.com/advisories/GHSA-8862-65x6-997w) | Decompression continues past the payload limit | 8.23.4   |
+| [GHSA-25qv-j4h4-x525](https://github.com/advisories/GHSA-25qv-j4h4-x525) | Many tiny chunks block the event loop          | 8.23.4   |
+
+Convex and viem pin 8.23.1 exactly, including in their latest releases
+(1.52.0 and 2.58.18), so a lockfile update could not fix this. Two
+[overrides](../pnpm-workspace.yaml) move them to 8.23.4, which Expo CLI
+already used. `isows` follows viem. React Native keeps 7.5.16, which has
+all four fixes. The lockfile diff touches only `ws` entries and the override
+list. No public package name changed, so the fingerprint stayed the same.
+
+`glob` 14.0.9 has a moderate and a low finding, both still open. The only
+path is Sentry's bundler plugins, which run at build time.
+[GHSA-ph72-6qx5-m2gq](https://github.com/advisories/GHSA-ph72-6qx5-m2gq)
+needs `includeChildMatches: false` and
+[GHSA-w4g8-mp59-hhc3](https://github.com/advisories/GHSA-w4g8-mp59-hhc3)
+mainly affects custom ignore objects. The plugins use neither. They are
+fixed in 15.0.5 and 15.0.14. Plugins 11 ask for `^14.0.6`, and plugins 10
+ask for `^13.0.6` and get 14 from an existing override, so clearing both
+takes a major upgrade.
+
+### Copies the audit cannot see
+
+Some packages compile `ws` into their own files, where neither the audit nor
+an override reaches. Convex 1.52.0 includes 8.23.1 in its Node
+`ConvexClient`, but only as a fallback when there is no global `WebSocket`.
+Node 24 has one, so nothing in this repository uses that copy. Only the
+[field-size helper](../scripts/field-size/local.mjs), the rehearsals built on
+it and one test open that client, all on loopback addresses. The web server
+loads the same Convex entry point but uses only its HTTP client. Convex's CLI
+loads the installed `ws`, so the override covers it.
+
+Vitest, Playwright, Nitro's `crossws` and the standalone build of
+`react-devtools-core` also include copies without any of the four fixes. A
+local build with the Vercel preset and dummy keys put no `ws` code in the
+server function, and nothing here loads the standalone devtools. Only new
+releases can replace these copies, so check for them when updating those
+packages.
+
+### Local checks on the fixed lockfile
+
+- A loopback fixture adapted from the `TypeError` notice reproduced the
+  uncaught error on 8.23.1. The 8.23.4 copies installed for Convex, viem and
+  `isows` did not throw it, and each echoed a normal message. The other
+  three notices were not reproduced.
+- The [reconnect relay](../scripts/native-reconnect.mjs), which runs on
+  Convex's installed `ws`, passed live data to a Node `ConvexClient`. The
+  client reconnected after a forced drop and got a new value. No phone was
+  used.
+- The steps of `pnpm check` passed, run side by side with
+  `VITEST_MAX_WORKERS=2` for tests. They ran 3,587 Vitest tests and 51
+  Node tests.
+- `pnpm perf:web` built the app within budget and served all eight routes.
+- `pnpm perf:native` exported both platforms within budget, with Hermes
+  bundles of 9,261,046 bytes on iOS and 9,358,886 on Android.
+- The [Milestone 2 runner](../scripts/pilot/run.mjs) passed against the local
+  Convex backend `precompiled-2026-12-17-eff3605`, with headless Chromium.
+
+No native binary or deployment was tested. The weekly job has not run on
+main with this lockfile.

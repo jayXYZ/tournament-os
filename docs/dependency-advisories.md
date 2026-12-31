@@ -98,4 +98,4 @@ ignores or skip registry errors.
 
 See the [19 December 2026 review](dependency-advisories-2026-12-19.md) for
 findings and coordinated upgrades on the pilot lockfile at `43f92ad6`.
-The latest recorded audit is from [29 December](delivery-status.md#dependency-re-audit-after-174-and-175-2026-12-29).
+The latest recorded audit is from [30 December](delivery-status.md#ws-advisory-fix-2026-12-30).

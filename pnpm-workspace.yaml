@@ -33,6 +33,12 @@ overrides:
   "proxy-addr@>=1.1.0 <2.0.8": ^2.0.8
   # Tailwind Typography pins 6.0.10 (GHSA-rj75-hqrm-r3gf).
   "@tailwindcss/typography@0.5.20>postcss-selector-parser": ^6.1.5
+  # Convex and viem pin ws 8.23.1 exactly, up to convex 1.52.0 and viem 2.58.18
+  # (GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w,
+  # GHSA-25qv-j4h4-x525). Naming the parents leaves Expo's ws 8 and React
+  # Native's ws 7 alone. Remove each once its parent uses 8.23.4 or later.
+  "convex@1>ws": ^8.23.4
+  "viem@2>ws": ^8.23.4
   # No fixes on glob 13 or minimatch 10 for the ignore and escape issues.
   # Limit major upgrades to the affected consumers and leave ESLint's
   # legacy minimatch 3 API alone. Recheck when updating these packages.
