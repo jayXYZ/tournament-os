@@ -28,5 +28,13 @@ writes one. It is keyed by registration rather than by side of the table, so
 swapping sides cannot move a score to the wrong player. Trackers send changes
 tied to a match and a game, because a late total could overwrite a new game.
 
+A Broadcast that follows no tournament can show an event typed in at the desk
+(added 2026-12-31). The plan first left this to a test event with guest players,
+which made someone who runs their event elsewhere build a roster and pairings to
+show two names. A typed-in match uses the same Feature Table and Live Game. Its
+two players are keyed by the place they were typed in, because they have no
+registration. It is only possible without a tournament, so typed and live data
+never mix on one Broadcast.
+
 OBS keeps scenes, transitions and the choice of what viewers see. Desk changes
 reach their source at once, with no preview and take step.

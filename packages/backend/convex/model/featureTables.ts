@@ -12,17 +12,24 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
   tournamentPhaseBestOfValidator,
+  manualEventValidator,
   type playerDisplayChangesValidator,
+  tablePlayerIdValidator,
 } from "../validators";
 import {
   broadcastTables,
+  cleanLabel,
+  cleanOverlayText,
   clearTable,
   liveGameFor,
+  MAX_OVERLAY_TEXT_LENGTH,
   requireBroadcast,
+  requireSameEvent,
 } from "./broadcasts";
 import { listsOutdated } from "./draft";
 import { userError } from "./errors";
 import { latestStandingsRowFor } from "./latestStanding";
+import { manualEvent } from "./manualEvent";
 import { phasesInOrder, selectCurrentPhase } from "./phases";
 import { publicPlayerName } from "./publicResults";
 import {
@@ -36,19 +43,21 @@ import {
 // The match on a feature table and its Live Game. Nothing here writes an
 // official result, and an official result always wins on screen.
 
-const MAX_DISPLAY_LENGTH = 80;
+type TablePlayerId = Infer<typeof tablePlayerIdValidator>;
+type Seat = NonNullable<Doc<"featureTables">["assignment"]>["seats"][number];
 
 const STALE = "The match on this table changed. Check it and try again.";
 
-// The table's match while it is still the one that was assigned. A rewind
-// deletes matches and a manual edit can reseat one, and then nobody should be
-// named on stream until a producer looks at it.
+// The table's paired match while it is still the one that was assigned. A
+// rewind deletes matches and a manual edit can reseat one, and then nobody
+// should be named on stream until a producer looks at it. Null for a match
+// typed in, which has no records behind it.
 export async function assignedMatch(
   ctx: QueryCtx,
   broadcast: Doc<"broadcasts">,
   table: Doc<"featureTables">,
 ) {
-  if (!table.assignment) return null;
+  if (!table.assignment?.matchId) return null;
   const { matchId, seats } = table.assignment;
   const match = await ctx.db.get("tournamentMatches", matchId);
   if (!match || match.tournamentId !== broadcast.tournamentId) return null;
@@ -69,21 +78,66 @@ export async function assignedMatch(
     round,
     phase,
     phases,
-    seats: seats.map((seat) => ({
-      ...seat,
-      player: players.find((row) => row.playerId === seat.registrationId)!,
-    })),
+    seats: seats.map(({ display, registrationId }) => {
+      const player = players.find((row) => row.playerId === registrationId)!;
+      return { registrationId: player.playerId, display, player };
+    }),
   };
+}
+
+// What counting life and games needs of any match on a table, paired or typed
+// in.
+export async function countedMatch(
+  ctx: QueryCtx,
+  broadcast: Doc<"broadcasts">,
+  table: Doc<"featureTables">,
+) {
+  if (table.assignment?.matchId === null)
+    return {
+      bestOf: manualEvent(broadcast).bestOf,
+      seats: table.assignment.seats.map((seat) => ({ ...seat, name: null })),
+    };
+  const assigned = await assignedMatch(ctx, broadcast, table);
+  return (
+    assigned && {
+      bestOf: assigned.phase.bestOf,
+      seats: assigned.seats.map(({ display, player, registrationId }) => ({
+        registrationId,
+        display,
+        name: publicPlayerName(player.playerName),
+      })),
+    }
+  );
 }
 
 // Everything both the overlay and the desk show for a table's match. Live
 // tournament data on purpose: broadcasts ignore publication settings
 // (ADR 0005). Email-shaped names are withheld as they are everywhere public.
+// `paired` is null for a match typed in, which has no live values.
 export async function featureMatch(
   ctx: QueryCtx,
   broadcast: Doc<"broadcasts">,
   table: Doc<"featureTables">,
 ) {
+  if (table.assignment?.matchId === null) {
+    const { bestOf, round } = manualEvent(broadcast);
+    const game = await liveGameFor(ctx, table._id);
+    return {
+      paired: null,
+      roundName: round,
+      bestOf,
+      decksOutdated: false,
+      recordUnreleased: false,
+      gameNumber: game?.gameNumber ?? 1,
+      players: table.assignment.seats.map(({ display, registrationId }) => ({
+        registrationId,
+        live: { name: null, deck: null, record: null },
+        display,
+        ...counted(game, registrationId),
+        officialGamesWon: null,
+      })),
+    };
+  }
   const assigned = await assignedMatch(ctx, broadcast, table);
   if (!assigned) return null;
   const { match, phase, phases, round, seats } = assigned;
@@ -103,9 +157,6 @@ export async function featureMatch(
       recordUnreleased ||=
         !standing.released ||
         recordText(standing.released) !== recordText(standing);
-    const line = game?.players.find(
-      (row) => row.registrationId === registrationId,
-    );
     players.push({
       registrationId,
       live: {
@@ -114,22 +165,28 @@ export async function featureMatch(
         record: standing ? recordText(standing) : null,
       },
       display,
-      life: line?.life ?? STARTING_LIFE,
-      gamesWon: line?.gamesWon ?? 0,
+      ...counted(game, registrationId),
       officialGamesWon: match.currentResultRevisionId
         ? (player.gameWins ?? null)
         : null,
     });
   }
   return {
-    match,
-    round,
-    phase,
+    paired: { match, round },
+    roundName: round.roundName,
+    bestOf: phase.bestOf,
     decksOutdated,
     recordUnreleased,
     gameNumber: game?.gameNumber ?? 1,
     players,
   };
+}
+
+function counted(game: Doc<"liveGames"> | null, registrationId: TablePlayerId) {
+  const line = game?.players.find(
+    (row) => row.registrationId === registrationId,
+  );
+  return { life: line?.life ?? STARTING_LIFE, gamesWon: line?.gamesWon ?? 0 };
 }
 
 // A producer's text wins over the live value, and a blank one hides it.
@@ -171,9 +228,9 @@ async function requireAssigned(
     featureTableId,
     assignmentRevision,
   );
-  const assigned = await assignedMatch(ctx, broadcast, table);
-  if (!table.assignment || !assigned) throw userError(STALE);
-  return { table, assignment: table.assignment, phase: assigned.phase };
+  const match = await countedMatch(ctx, broadcast, table);
+  if (!table.assignment || !match) throw userError(STALE);
+  return { table, assignment: table.assignment, bestOf: match.bestOf };
 }
 
 export async function assignMatch(
@@ -207,24 +264,66 @@ export async function assignMatch(
   );
   if (!left) throw userError("Those players are no longer paired");
   const ordered = [left, ...players.filter((player) => player !== left)];
+  await seatMatch(
+    ctx,
+    table,
+    match._id,
+    ordered.map(({ playerId }) => ({ registrationId: playerId, display: {} })),
+  );
+}
+
+// Puts a match typed in by a producer on a table, for an event that is not run
+// here.
+export async function enterMatch(
+  ctx: MutationCtx,
+  args: {
+    featureTableId: Id<"featureTables">;
+    assignmentRevision: number;
+    // Left, then right.
+    players: { name: string; deck: string; record: string }[];
+  },
+) {
+  const { broadcast, table } = await requireTable(
+    ctx,
+    args.featureTableId,
+    args.assignmentRevision,
+  );
+  requireSameEvent(broadcast, null);
+  if (args.players.length !== 2) throw new Error("A match has two players");
+  await seatMatch(
+    ctx,
+    table,
+    null,
+    args.players.map(({ deck, name, record }, index) => ({
+      registrationId: index === 0 ? "first" : "second",
+      display: {
+        name: cleanLabel(name, "A player's name", MAX_OVERLAY_TEXT_LENGTH),
+        deck: cleanOverlayText(deck),
+        record: cleanOverlayText(record),
+      },
+    })),
+  );
+}
+
+// Replaces whatever is on the table and starts its first game.
+async function seatMatch(
+  ctx: MutationCtx,
+  table: Doc<"featureTables">,
+  matchId: Id<"tournamentMatches"> | null,
+  seats: Seat[],
+) {
   await clearTable(ctx, table);
   const updatedAt = Date.now();
   await ctx.db.patch("featureTables", table._id, {
-    assignment: {
-      matchId: match._id,
-      seats: ordered.map(({ playerId }) => ({
-        registrationId: playerId,
-        display: {},
-      })),
-    },
+    assignment: { matchId, seats },
     assignmentRevision: table.assignmentRevision + 1,
     updatedAt,
   });
   await ctx.db.insert("liveGames", {
     featureTableId: table._id,
     gameNumber: 1,
-    players: ordered.map(({ playerId }) => ({
-      registrationId: playerId,
+    players: seats.map(({ registrationId }) => ({
+      registrationId,
       life: STARTING_LIFE,
       gamesWon: 0,
     })),
@@ -238,7 +337,7 @@ export async function setLeftPlayer(
   args: {
     featureTableId: Id<"featureTables">;
     assignmentRevision: number;
-    registrationId: Id<"tournamentRegistrations">;
+    registrationId: TablePlayerId;
   },
 ) {
   const { assignment, table } = await requireAssigned(
@@ -264,7 +363,7 @@ export async function setPlayerDisplay(
   args: {
     featureTableId: Id<"featureTables">;
     assignmentRevision: number;
-    registrationId: Id<"tournamentRegistrations">;
+    registrationId: TablePlayerId;
     changes: Infer<typeof playerDisplayChangesValidator>;
   },
 ) {
@@ -279,16 +378,9 @@ export async function setPlayerDisplay(
   if (!edited) throw userError(STALE);
   const display = { ...edited.display };
   for (const field of ["name", "deck", "record"] as const) {
-    const text = args.changes[field]?.trim();
-    if (text === undefined) {
-      if (args.changes[field] === null) delete display[field];
-      continue;
-    }
-    if (text.length > MAX_DISPLAY_LENGTH)
-      throw userError(
-        `Overlay text must be ${MAX_DISPLAY_LENGTH} characters or fewer`,
-      );
-    display[field] = text;
+    const text = args.changes[field];
+    if (text === null) delete display[field];
+    else if (text !== undefined) display[field] = cleanOverlayText(text);
   }
   await ctx.db.patch("featureTables", table._id, {
     assignment: {
@@ -308,7 +400,7 @@ type GameArgs = {
 };
 
 async function requireGame(ctx: MutationCtx, args: GameArgs) {
-  const { phase, table } = await requireAssigned(
+  const { bestOf, table } = await requireAssigned(
     ctx,
     args.featureTableId,
     args.assignmentRevision,
@@ -316,13 +408,13 @@ async function requireGame(ctx: MutationCtx, args: GameArgs) {
   const game = await liveGameFor(ctx, table._id);
   if (!game || game.gameNumber !== args.gameNumber)
     throw userError("The game changed. Check it and try again.");
-  return { bestOf: phase.bestOf, game };
+  return { bestOf, game };
 }
 
 async function writeLine(
   ctx: MutationCtx,
   game: Doc<"liveGames">,
-  registrationId: Id<"tournamentRegistrations">,
+  registrationId: TablePlayerId,
   change: (
     line: Doc<"liveGames">["players"][number],
   ) => Partial<Pick<Doc<"liveGames">["players"][number], "life" | "gamesWon">>,
@@ -343,7 +435,7 @@ async function writeLine(
 export async function changeLife(
   ctx: MutationCtx,
   args: GameArgs & {
-    registrationId: Id<"tournamentRegistrations">;
+    registrationId: TablePlayerId;
     change: number;
   },
 ) {
@@ -358,7 +450,7 @@ export async function changeLife(
 export async function setGamesWon(
   ctx: MutationCtx,
   args: GameArgs & {
-    registrationId: Id<"tournamentRegistrations">;
+    registrationId: TablePlayerId;
     gamesWon: number;
   },
 ) {
@@ -367,10 +459,13 @@ export async function setGamesWon(
     (line) => line.registrationId !== args.registrationId,
   );
   const most = maxGameWinsGiven(bestOf, other?.gamesWon ?? 0);
+  // Taking a win away is always allowed: a producer can shorten a manual
+  // event's matches while one is on the table.
+  const { gamesWon } = counted(game, args.registrationId);
   if (
     !Number.isInteger(args.gamesWon) ||
     args.gamesWon < 0 ||
-    args.gamesWon > most
+    (args.gamesWon > most && args.gamesWon >= gamesWon)
   )
     throw userError(`This player can have 0 to ${most} game wins`);
   await writeLine(ctx, game, args.registrationId, () => ({
@@ -381,7 +476,7 @@ export async function setGamesWon(
 // Ends the numbered game, so a double press records one win.
 export async function finishGame(
   ctx: MutationCtx,
-  args: GameArgs & { winner: Id<"tournamentRegistrations"> | null },
+  args: GameArgs & { winner: TablePlayerId | null },
 ) {
   const { bestOf, game } = await requireGame(ctx, args);
   if (
@@ -462,6 +557,8 @@ export async function matchChoices(
 }
 
 export const deskValidator = v.object({
+  // Null while the broadcast follows a tournament.
+  manualEvent: v.union(v.null(), manualEventValidator),
   decklistRequired: v.boolean(),
   tables: v.array(
     v.object({
@@ -487,7 +584,7 @@ export const deskValidator = v.object({
           gameNumber: v.number(),
           players: v.array(
             v.object({
-              registrationId: v.id("tournamentRegistrations"),
+              registrationId: tablePlayerIdValidator,
               live: v.object({
                 name: nullableText,
                 deck: nullableText,
@@ -530,17 +627,23 @@ export async function broadcastDesk(
           ? ("gone" as const)
           : ("empty" as const),
       match: feature && {
-        roundName: feature.round.roundName,
-        isCurrentRound: feature.round._id === current?._id,
-        held: !isPairingsVisibleToPlayers(feature.round),
+        roundName: feature.roundName,
+        isCurrentRound:
+          !feature.paired || feature.paired.round._id === current?._id,
+        held:
+          !!feature.paired && !isPairingsVisibleToPlayers(feature.paired.round),
         recordsHeld: !!tournament?.reviewStandings && feature.recordUnreleased,
-        tableNumber: feature.match.tableNumber ?? null,
-        bestOf: feature.phase.bestOf,
+        tableNumber: feature.paired?.match.tableNumber ?? null,
+        bestOf: feature.bestOf,
         decksOutdated: feature.decksOutdated,
         gameNumber: feature.gameNumber,
         players: feature.players,
       },
     });
   }
-  return { decklistRequired: !!tournament?.decklistRequired, tables };
+  return {
+    manualEvent: tournamentId ? null : manualEvent(broadcast),
+    decklistRequired: !!tournament?.decklistRequired,
+    tables,
+  };
 }

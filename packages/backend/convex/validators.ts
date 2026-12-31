@@ -857,16 +857,43 @@ export const playerDisplayChangesValidator = v.object({
   record: v.optional(v.union(v.string(), v.null())),
 });
 
+// Who life and games are counted for. A player typed in without an event has no
+// registration, so the place they were typed in stands in for one.
+export const tablePlayerIdValidator = v.union(
+  v.id("tournamentRegistrations"),
+  v.literal("first"),
+  v.literal("second"),
+);
+
 export const featureMatchValidator = v.object({
-  matchId: v.id("tournamentMatches"),
+  // Null for a Manual Match, whose seats hold all there is to show.
+  matchId: v.union(v.id("tournamentMatches"), v.null()),
   // Left then right, as the camera sees them.
   seats: v.array(
     v.object({
-      registrationId: v.id("tournamentRegistrations"),
+      registrationId: tablePlayerIdValidator,
       display: playerDisplayValidator,
     }),
   ),
 });
+
+// What a producer types in while a broadcast follows no tournament (CONTEXT.md
+// "Manual Event"). Blank text shows nothing.
+export const manualEventValidator = v.object({
+  name: v.string(),
+  round: v.string(),
+  bestOf: tournamentPhaseBestOfValidator,
+  // Never has a roundId.
+  timer: v.union(tournamentRoundTimerValidator, v.null()),
+});
+
+export const manualClockActionValidator = v.union(
+  v.object({ kind: v.literal("start"), durationMs: v.number() }),
+  v.object({ kind: v.literal("pause") }),
+  v.object({ kind: v.literal("resume") }),
+  v.object({ kind: v.literal("adjust"), deltaMs: v.number() }),
+  v.object({ kind: v.literal("clear") }),
+);
 
 // What a connected life tracker sends (shared live-game TrackerAction).
 export const trackerActionValidator = v.union(
@@ -874,14 +901,14 @@ export const trackerActionValidator = v.union(
     kind: v.literal("life"),
     changes: v.array(
       v.object({
-        registrationId: v.id("tournamentRegistrations"),
+        registrationId: tablePlayerIdValidator,
         change: v.number(),
       }),
     ),
   }),
   v.object({
     kind: v.literal("finish"),
-    winner: v.union(v.id("tournamentRegistrations"), v.null()),
+    winner: v.union(tablePlayerIdValidator, v.null()),
   }),
 );
 

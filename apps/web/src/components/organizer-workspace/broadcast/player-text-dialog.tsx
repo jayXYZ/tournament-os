@@ -28,11 +28,14 @@ const fields = [
 // Overlay text for one player in this match. It never touches the event's own
 // records, and the next match starts from the live values again.
 export function PlayerTextDialog({
+  manual,
   open,
   onOpenChange,
   player,
   table,
 }: {
+  /** Whether the match was typed in, so there is no live value to go back to. */
+  manual: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
   player: Player
@@ -76,7 +79,7 @@ export function PlayerTextDialog({
           </DialogHeader>
           <FieldGroup>
             {fields.map(({ field, label }) => {
-              const typed = display[field]
+              const typed = display[field] ?? (manual ? '' : undefined)
               const live = player.live[field]
               const id = `overlay-${field}-${player.registrationId}`
               return (
@@ -92,18 +95,20 @@ export function PlayerTextDialog({
                       setDisplay({ ...display, [field]: event.target.value })
                     }
                   />
-                  <label className="flex min-h-8 items-center gap-2 text-sm">
-                    <Checkbox
-                      checked={typed === undefined}
-                      onCheckedChange={(checked) =>
-                        setDisplay({
-                          ...display,
-                          [field]: checked ? undefined : (live ?? ''),
-                        })
-                      }
-                    />
-                    Use the event’s {label.toLowerCase()}
-                  </label>
+                  {!manual && (
+                    <label className="flex min-h-8 items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={typed === undefined}
+                        onCheckedChange={(checked) =>
+                          setDisplay({
+                            ...display,
+                            [field]: checked ? undefined : (live ?? ''),
+                          })
+                        }
+                      />
+                      Use the event’s {label.toLowerCase()}
+                    </label>
+                  )}
                 </Field>
               )
             })}

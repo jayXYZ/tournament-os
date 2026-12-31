@@ -7,13 +7,17 @@ import {
   requireBroadcastPermission,
   setCommentators as saveCommentators,
 } from "../model/broadcasts";
+import * as manual from "../model/manualEvent";
 import * as screens from "../model/broadcastScreens";
 import * as tables from "../model/featureTables";
 import { broadcastTrackers } from "../model/tableTrackers";
 import { requireTournament } from "../model/tournaments";
 import {
   broadcastCommentatorValidator,
+  manualClockActionValidator,
+  manualEventValidator,
   playerDisplayChangesValidator,
+  tablePlayerIdValidator,
 } from "../validators";
 
 // The desk that runs one broadcast.
@@ -105,6 +109,32 @@ export const setCommentators = mutation({
   },
 });
 
+export const setManualEvent = mutation({
+  args: {
+    broadcastId: v.id("broadcasts"),
+    ...manualEventValidator.omit("timer").fields,
+  },
+  returns: v.null(),
+  handler: async (ctx, { broadcastId, ...event }) => {
+    const broadcast = await requireBroadcast(ctx, broadcastId);
+    await manual.setManualEvent(ctx, broadcast, event);
+    return null;
+  },
+});
+
+export const changeManualClock = mutation({
+  args: {
+    broadcastId: v.id("broadcasts"),
+    action: manualClockActionValidator,
+  },
+  returns: v.null(),
+  handler: async (ctx, { action, broadcastId }) => {
+    const broadcast = await requireBroadcast(ctx, broadcastId);
+    await manual.changeManualClock(ctx, broadcast, action);
+    return null;
+  },
+});
+
 const tableArgs = {
   featureTableId: v.id("featureTables"),
   assignmentRevision: v.number(),
@@ -124,6 +154,20 @@ export const assign = mutation({
   },
 });
 
+export const enterMatch = mutation({
+  args: {
+    ...tableArgs,
+    players: v.array(
+      v.object({ name: v.string(), deck: v.string(), record: v.string() }),
+    ),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await tables.enterMatch(ctx, args);
+    return null;
+  },
+});
+
 export const clear = mutation({
   args: tableArgs,
   returns: v.null(),
@@ -139,7 +183,7 @@ export const clear = mutation({
 });
 
 export const setLeftPlayer = mutation({
-  args: { ...tableArgs, registrationId: v.id("tournamentRegistrations") },
+  args: { ...tableArgs, registrationId: tablePlayerIdValidator },
   returns: v.null(),
   handler: async (ctx, args) => {
     await tables.setLeftPlayer(ctx, args);
@@ -150,7 +194,7 @@ export const setLeftPlayer = mutation({
 export const setPlayerDisplay = mutation({
   args: {
     ...tableArgs,
-    registrationId: v.id("tournamentRegistrations"),
+    registrationId: tablePlayerIdValidator,
     changes: playerDisplayChangesValidator,
   },
   returns: v.null(),
@@ -163,7 +207,7 @@ export const setPlayerDisplay = mutation({
 export const changeLife = mutation({
   args: {
     ...gameArgs,
-    registrationId: v.id("tournamentRegistrations"),
+    registrationId: tablePlayerIdValidator,
     change: v.number(),
   },
   returns: v.null(),
@@ -176,7 +220,7 @@ export const changeLife = mutation({
 export const setGamesWon = mutation({
   args: {
     ...gameArgs,
-    registrationId: v.id("tournamentRegistrations"),
+    registrationId: tablePlayerIdValidator,
     gamesWon: v.number(),
   },
   returns: v.null(),
@@ -189,7 +233,7 @@ export const setGamesWon = mutation({
 export const finishGame = mutation({
   args: {
     ...gameArgs,
-    winner: v.union(v.id("tournamentRegistrations"), v.null()),
+    winner: v.union(tablePlayerIdValidator, v.null()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {

@@ -68,6 +68,8 @@ import {
   broadcastTemplateKindValidator,
   broadcastThemeColorsValidator,
   featureMatchValidator,
+  manualEventValidator,
+  tablePlayerIdValidator,
   tournamentMatchStatusValidator,
   matchTimeExtensionValidator,
   userProfileVisibilityValidator,
@@ -1778,11 +1780,13 @@ export default defineSchema({
 
   // An organization's stream setup (CONTEXT.md "Broadcast", ADR 0005). It
   // belongs to the organization so OBS keeps its scenes between events, and
-  // works without a tournament for cards and commentary.
+  // works without a tournament for an event typed in.
   broadcasts: defineTable({
     organizationId: v.id("organizations"),
     name: v.string(),
     tournamentId: v.optional(v.id("tournaments")),
+    // Only without a tournament. Absent until a producer types something.
+    manualEvent: v.optional(manualEventValidator),
     commentators: v.array(broadcastCommentatorValidator),
     updatedAt: v.number(),
   })
@@ -1846,7 +1850,8 @@ export default defineSchema({
   }).index("by_outputId", ["outputId"]),
 
   // A physical table with cameras. Its match always belongs to the
-  // Broadcast's tournament: following another one clears the assignment.
+  // Broadcast's tournament, or is a Manual Match while it follows none:
+  // following another one clears the assignment.
   featureTables: defineTable({
     broadcastId: v.id("broadcasts"),
     label: v.string(),
@@ -1858,13 +1863,14 @@ export default defineSchema({
   }).index("by_broadcastId", ["broadcastId"]),
 
   // What the overlay counts for the assigned match, never an official result.
-  // Players are keyed by registration, so swapping sides cannot move a score.
+  // Players are keyed by registration, or by the place they were typed in, so
+  // swapping sides cannot move a score.
   liveGames: defineTable({
     featureTableId: v.id("featureTables"),
     gameNumber: v.number(),
     players: v.array(
       v.object({
-        registrationId: v.id("tournamentRegistrations"),
+        registrationId: tablePlayerIdValidator,
         life: v.number(),
         gamesWon: v.number(),
       }),

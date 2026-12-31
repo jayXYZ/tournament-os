@@ -822,10 +822,17 @@ templates. A developer's own page can
 **Broadcast**:
 An organization's stream setup, up to three per organization. It holds Outputs,
 Feature Tables and commentators, and points at one tournament at a time or at
-none. Without one, only a card and the commentators can show. Only organization
-members can operate it. It ignores the tournament's publication settings, so
+none. Without one it shows a Manual Event. Only organization members can operate
+it. It ignores the tournament's publication settings, so
 a producer can show private decklists, held pairings and unreleased standings.
 _Avoid_: stream, channel
+
+**Manual Event**:
+The event name, round, match length and clock typed in on a Broadcast that
+follows no tournament, for an event run elsewhere. Its Feature Tables take Manual
+Matches: two players typed in, with no registration, result or decklist behind
+them. Following a tournament discards both. It has no standings or bracket.
+_Avoid_: manual mode, guest (for a typed-in player), test event
 
 **Output**:
 One OBS browser source, with a kind (such as match, deck or standings) and its

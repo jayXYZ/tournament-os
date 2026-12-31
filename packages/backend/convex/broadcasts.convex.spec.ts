@@ -1,3 +1,4 @@
+import type { FunctionArgs } from "convex/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api } from "./_generated/api";
@@ -682,6 +683,244 @@ test("a broadcast works without an event and several can share one", async () =>
   expect(await owner.query(setup.get, { broadcastId: "nonsense" })).toBeNull();
 });
 
+const typed = (name: string, deck = "", record = "") => ({
+  name,
+  deck,
+  record,
+});
+
+test("a match typed in runs every overlay without an event", async () => {
+  const { t, owner, event, organizationId, broadcastId, ...rest } =
+    await stream();
+  const { table, game, onAir, onClock } = rest;
+  await owner.mutation(setup.follow, {
+    broadcastId,
+    tournamentId: null,
+    expectedTournamentId: event.tournamentId,
+  });
+  const manualEvent = async () =>
+    (await owner.query(desk.get, { broadcastId })).manualEvent;
+  expect(await manualEvent()).toEqual({
+    name: "",
+    round: "",
+    bestOf: 3,
+    timer: null,
+  });
+  await owner.mutation(desk.setManualEvent, {
+    broadcastId,
+    name: " Store Championship ",
+    round: "Round 4",
+    bestOf: 3,
+  });
+  const enter = async (...players: ReturnType<typeof typed>[]) =>
+    owner.mutation(desk.enterMatch, { ...(await table()).args, players });
+  await expect(enter(typed("Ada"), typed(" "))).rejects.toThrow(
+    "cannot be blank",
+  );
+  await expect(enter(typed("Ada"), typed("x".repeat(81)))).rejects.toThrow(
+    "80 characters",
+  );
+  await expect(enter(typed("Ada"))).rejects.toThrow("two players");
+  const late = (await table()).args;
+  await enter(typed(" Ada ", "Burn", "3-0"), typed("Grace"));
+  await expect(
+    owner.mutation(desk.enterMatch, {
+      ...late,
+      players: [typed("Eve"), typed("Mallory")],
+    }),
+  ).rejects.toThrow("match on this table changed");
+  expect(await onAir()).toEqual({
+    palette: "dark",
+    event: "Store Championship",
+    commentators: [],
+    match: {
+      round: "Round 4",
+      bestOf: 3,
+      clock: null,
+      extensionMs: null,
+      players: [
+        { name: "Ada", deck: "Burn", record: "3-0", life: 20, gamesWon: 0 },
+        { name: "Grace", deck: null, record: null, life: 20, gamesWon: 0 },
+      ],
+    },
+  });
+
+  // The desk and a tracker count for it as for any other match.
+  const { args, match } = await table();
+  const [ada, grace] = match!.players.map((row) => row.registrationId);
+  expect(match).toMatchObject({ isCurrentRound: true, tableNumber: null });
+  await owner.mutation(desk.changeLife, {
+    ...(await game()),
+    registrationId: ada,
+    change: -3,
+  });
+  await owner.mutation(desk.setLeftPlayer, { ...args, registrationId: grace });
+  await owner.mutation(desk.setPlayerDisplay, {
+    ...args,
+    registrationId: grace,
+    changes: { deck: "Control" },
+  });
+  expect((await onAir())!.match!.players).toMatchObject([
+    { name: "Grace", deck: "Control", life: 20 },
+    { name: "Ada", deck: "Burn", life: 17 },
+  ]);
+  const trackerId = await owner.mutation(tracker.connect, {
+    featureTableId: args.featureTableId,
+    replacing: null,
+  });
+  await owner.mutation(tracker.send, {
+    ...{ trackerId, sequence: 1, gameNumber: 1 },
+    assignmentRevision: args.assignmentRevision,
+    action: { kind: "finish", winner: ada },
+  });
+  expect(await owner.query(tracker.state, { trackerId })).toMatchObject({
+    match: {
+      bestOf: 3,
+      gameNumber: 2,
+      players: [
+        { registrationId: grace, name: "Grace", life: 20, gamesWon: 0 },
+        { registrationId: ada, name: "Ada", life: 20, gamesWon: 1 },
+      ],
+    },
+  });
+  expect(await owner.query(tracker.tables, {})).toMatchObject([
+    { event: "Store Championship" },
+  ]);
+  // There is no list behind a typed deck.
+  expect(await owner.query(cards.decks, { broadcastId })).toEqual([]);
+  expect(await owner.query(setup.list, { organizationId })).toMatchObject([
+    { tournament: null, manualEventName: "Store Championship" },
+  ]);
+
+  // The clock typed in is the only one, so every overlay shows it.
+  const clock = (
+    action: FunctionArgs<typeof desk.changeManualClock>["action"],
+  ) => owner.mutation(desk.changeManualClock, { broadcastId, action });
+  await expect(clock({ kind: "pause" })).rejects.toThrow("not running");
+  await expect(clock({ kind: "start", durationMs: 1 })).rejects.toThrow(
+    "Invalid round duration",
+  );
+  expect((await onClock())!.label).toBeNull();
+  await clock({ kind: "start", durationMs: 50 * MINUTE });
+  await expect(
+    clock({ kind: "start", durationMs: 50 * MINUTE }),
+  ).rejects.toThrow("already started");
+  await clock({ kind: "adjust", deltaMs: -MINUTE });
+  const running = (await onAir())!.match!.clock;
+  if (running?.kind !== "running") throw new Error("Expected a running clock");
+  // The test database moves time on by a few milliseconds.
+  const minutes = (ms: number) => Math.round(ms / MINUTE);
+  expect(minutes(running.endsAt - NOW)).toBe(49);
+  expect(await onClock()).toEqual({
+    palette: "dark",
+    label: "Round 4",
+    clock: running,
+  });
+  vi.setSystemTime(NOW + 10 * MINUTE);
+  await clock({ kind: "pause" });
+  const paused = (await onClock())!.clock;
+  if (paused?.kind !== "paused") throw new Error("Expected a paused clock");
+  expect(minutes(paused.remainingMs)).toBe(39);
+  vi.setSystemTime(NOW + 20 * MINUTE);
+  // Saving the round leaves the clock alone.
+  await owner.mutation(desk.setManualEvent, {
+    broadcastId,
+    name: "",
+    round: "Final",
+    bestOf: 5,
+  });
+  await clock({ kind: "resume" });
+  expect(await onAir()).toMatchObject({
+    event: null,
+    match: {
+      round: "Final",
+      bestOf: 5,
+      clock: { kind: "running" },
+    },
+  });
+  const resumed = (await onClock())!.clock;
+  if (resumed?.kind !== "running") throw new Error("Expected a running clock");
+  expect(minutes(resumed.endsAt - NOW)).toBe(59);
+  const { outputs: links } = (await owner.query(setup.get, { broadcastId }))!;
+  const { code } = links.find(({ kind }) => kind === "commentary")!;
+  expect(await t.query(outputs.commentary, { code })).toMatchObject({
+    event: null,
+    round: "Final",
+  });
+  await clock({ kind: "clear" });
+  expect((await onClock())!.clock).toBeNull();
+});
+
+test("shorter matches never leave a game win that cannot be taken away", async () => {
+  const { owner, event, broadcastId, table, game } = await stream();
+  await owner.mutation(setup.follow, {
+    broadcastId,
+    tournamentId: null,
+    expectedTournamentId: event.tournamentId,
+  });
+  const length = (bestOf: 1 | 5) =>
+    owner.mutation(desk.setManualEvent, {
+      ...{ broadcastId, name: "", round: "" },
+      bestOf,
+    });
+  await length(5);
+  await owner.mutation(desk.enterMatch, {
+    ...(await table()).args,
+    players: [typed("Ada"), typed("Grace")],
+  });
+  const win = async (registrationId: "first" | "second", gamesWon: number) =>
+    owner.mutation(desk.setGamesWon, {
+      ...(await game()),
+      registrationId,
+      gamesWon,
+    });
+  await win("first", 2);
+  await win("second", 2);
+  await length(1);
+  await expect(win("first", 3)).rejects.toThrow("0 to 0 game wins");
+  await win("first", 1);
+  await win("first", 0);
+});
+
+test("choosing an event clears what was typed in, and only one can be used", async () => {
+  const { t, owner, event, broadcastId, table, onAir } = await stream();
+  const follow = (
+    tournamentId: typeof event.tournamentId | null,
+    expectedTournamentId: typeof event.tournamentId | null,
+  ) =>
+    owner.mutation(setup.follow, {
+      broadcastId,
+      tournamentId,
+      expectedTournamentId,
+    });
+  const enter = async () =>
+    owner.mutation(desk.enterMatch, {
+      ...(await table()).args,
+      players: [typed("Ada"), typed("Grace")],
+    });
+  const name = () =>
+    owner.mutation(desk.setManualEvent, {
+      ...{ broadcastId, name: "Elsewhere", round: "Round 1" },
+      bestOf: 3,
+    });
+  const start = () =>
+    owner.mutation(desk.changeManualClock, {
+      broadcastId,
+      action: { kind: "start", durationMs: 50 * MINUTE },
+    });
+  for (const change of [enter, name, start])
+    await expect(change()).rejects.toThrow("event just changed");
+  expect((await owner.query(desk.get, { broadcastId })).manualEvent).toBeNull();
+  await follow(null, event.tournamentId);
+  for (const change of [enter, name, start]) await change();
+  await follow(event.tournamentId, null);
+  expect(await table()).toMatchObject({ state: "empty", match: null });
+  expect(await t.run((ctx) => ctx.db.query("liveGames").take(5))).toEqual([]);
+  expect(await onAir()).toMatchObject({ event: "Regional", match: null });
+  await follow(null, event.tournamentId);
+  expect(await onAir()).toMatchObject({ event: null, match: null });
+});
+
 test("every member role runs a broadcast and nobody else can", async () => {
   const {
     t,
@@ -773,6 +1012,21 @@ test("every member role runs a broadcast and nobody else can", async () => {
         replacing: trackerId,
       }),
     async () => await client.mutation(desk.clear, (await table()).args),
+    async () =>
+      await client.mutation(desk.enterMatch, {
+        ...(await table()).args,
+        players: [typed("Ada"), typed("Grace")],
+      }),
+    () =>
+      client.mutation(desk.setManualEvent, {
+        ...{ broadcastId, name: "", round: "" },
+        bestOf: 3,
+      }),
+    () =>
+      client.mutation(desk.changeManualClock, {
+        broadcastId,
+        action: { kind: "clear" },
+      }),
     async () =>
       await client.mutation(desk.assign, {
         ...(await table()).args,

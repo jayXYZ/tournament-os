@@ -19,6 +19,7 @@ import {
 } from "./broadcastScreens";
 import { cardImageUrl } from "./cardImages";
 import { currentRound, featureMatch, shown } from "./featureTables";
+import { manualEvent, shownEventName } from "./manualEvent";
 import { isMatchFinished } from "./timer";
 
 // What an OBS browser source receives. Each kind has its own query and its own
@@ -124,23 +125,25 @@ export async function matchOutput(
     output.content.featureTableId,
   );
   const feature = table && (await featureMatch(ctx, broadcast, table));
+  const paired = feature?.paired;
   // The event has one clock. It is this match's only while it times its round:
   // afterwards it belongs to the next round or to deck building.
-  const timer =
-    feature && tournament?.roundTimer?.roundId === feature.round._id
+  const roundTimer =
+    paired && tournament?.roundTimer?.roundId === paired.round._id
       ? tournament.roundTimer
       : null;
+  const timer = paired ? roundTimer : manualEvent(broadcast).timer;
   const extension =
-    timer && feature && !isMatchFinished(feature.match)
-      ? feature.match.timeExtension
+    roundTimer && paired && !isMatchFinished(paired.match)
+      ? paired.match.timeExtension
       : null;
   return {
     palette: output.palette,
-    event: tournament?.name ?? null,
+    event: shownEventName(broadcast, tournament),
     commentators: broadcast.commentators.map(({ name }) => name),
     match: feature && {
-      round: feature.round.roundName,
-      bestOf: feature.phase.bestOf,
+      round: feature.roundName,
+      bestOf: feature.bestOf,
       clock: clock(extendRoundTimer(timer, extension) ?? null),
       extensionMs: extension?.extensionMs ?? null,
       players: feature.players.map((player) => ({
@@ -163,22 +166,25 @@ export const timerOutputValidator = v.union(
   }),
 );
 
-// Follows the event's clock, whatever it is timing.
+// Follows the event's clock, whatever it is timing, or the one typed in.
 export async function timerOutput(
   ctx: QueryCtx,
   code: string,
 ): Promise<Infer<typeof timerOutputValidator>> {
   const open = await openOutput(ctx, code, "timer");
   if (!open) return null;
-  const tournament = open.broadcast.tournamentId
-    ? await ctx.db.get("tournaments", open.broadcast.tournamentId)
-    : null;
+  const { palette } = open.output;
+  if (!open.broadcast.tournamentId) {
+    const { round, timer } = manualEvent(open.broadcast);
+    return { palette, label: (timer && round) || null, clock: clock(timer) };
+  }
+  const tournament = await following(ctx, open.broadcast);
   const timer = tournament?.roundTimer ?? null;
   const round = timer?.roundId
     ? await ctx.db.get("tournamentRounds", timer.roundId)
     : null;
   return {
-    palette: open.output.palette,
+    palette,
     label:
       timer && (timer.roundId ? (round?.roundName ?? null) : "Deck building"),
     clock: clock(timer),
@@ -214,8 +220,10 @@ export async function commentaryOutput(
   return {
     palette: output.palette,
     layout: output.content.layout,
-    event: tournament?.name ?? null,
-    round: round?.roundName ?? null,
+    event: shownEventName(broadcast, tournament),
+    round: tournament
+      ? (round?.roundName ?? null)
+      : manualEvent(broadcast).round || null,
     commentators: broadcast.commentators.map(({ detail, name }) => ({
       name,
       detail: detail ?? null,
@@ -260,7 +268,7 @@ export async function standingsOutput(
     tournament && (await standingsScreen(ctx, tournament, output.content));
   return {
     palette: output.palette,
-    event: tournament?.name ?? null,
+    event: shownEventName(broadcast, tournament),
     commentators: broadcast.commentators.map(({ name }) => name),
     showDecks: output.content.showDecks,
     standings: screen && {
@@ -312,7 +320,7 @@ export async function bracketOutput(
     tournament && (await bracketScreen(ctx, tournament, output.content));
   return {
     palette: output.palette,
-    event: tournament?.name ?? null,
+    event: shownEventName(broadcast, tournament),
     commentators: broadcast.commentators.map(({ name }) => name),
     bracket: screen && {
       rounds: screen.rounds,
@@ -345,7 +353,7 @@ export async function deckOutput(
   const deck = await deckScreen(ctx, broadcast, output.content);
   return {
     palette: output.palette,
-    event: tournament?.name ?? null,
+    event: shownEventName(broadcast, tournament),
     commentators: broadcast.commentators.map(({ name }) => name),
     deck: deck === "none" ? null : deck,
   };

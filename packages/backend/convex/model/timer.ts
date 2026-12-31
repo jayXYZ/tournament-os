@@ -157,13 +157,60 @@ export async function setBuildDuration(
   return tournament._id;
 }
 
-function runningClock(durationMs: number, now: number) {
+// The steps of a clock, for the tournament's and for one typed in on a
+// broadcast (model/manualEvent.ts). None of them writes.
+type Timer = NonNullable<Doc<"tournaments">["roundTimer"]>;
+
+export function runningClock(durationMs: number, now: number) {
   return {
     kind: "running" as const,
     startedAt: now,
-    durationMs,
+    durationMs: validDurationMs(durationMs),
     endsAt: now + durationMs,
   };
+}
+
+export function pausedClock(
+  timer: Timer | null | undefined,
+  now: number,
+): Timer {
+  if (timer?.kind !== "running") {
+    throw userError("Timer is not running");
+  }
+  const { endsAt, ...rest } = timer;
+  // Negative when pausing in overtime; resume picks up mid-overtime.
+  return { ...rest, kind: "paused", remainingMs: endsAt - now };
+}
+
+export function resumedClock(
+  timer: Timer | null | undefined,
+  now: number,
+): Timer {
+  if (timer?.kind !== "paused") {
+    throw userError("Timer is not paused");
+  }
+  const { remainingMs, ...rest } = timer;
+  return { ...rest, kind: "running", endsAt: now + remainingMs };
+}
+
+export function adjustedClock(
+  timer: Timer | null | undefined,
+  deltaMs: number,
+): Timer {
+  if (!timer) {
+    throw userError("No timer to adjust");
+  }
+  if (
+    !Number.isInteger(deltaMs) ||
+    deltaMs === 0 ||
+    Math.abs(deltaMs) > MAX_TIMER_ADJUST_MS
+  ) {
+    throw userError("Invalid timer adjustment");
+  }
+  const durationMs = Math.max(timer.durationMs + deltaMs, 0);
+  return timer.kind === "running"
+    ? { ...timer, endsAt: timer.endsAt + deltaMs, durationMs }
+    : { ...timer, remainingMs: timer.remainingMs + deltaMs, durationMs };
 }
 
 // Starts the deck building clock as part of ending the draft
@@ -208,11 +255,10 @@ export async function startTimer(
       throw userError("The timer changed. Review it before starting it.");
     }
     const now = Date.now();
-    const durationMs = validDurationMs(
+    const durationMs =
       args.durationMs ??
-        tournament.buildDurationMs ??
-        DEFAULT_BUILD_DURATION_MS,
-    );
+      tournament.buildDurationMs ??
+      DEFAULT_BUILD_DURATION_MS;
     await writeTimer(
       ctx,
       access,
@@ -233,9 +279,8 @@ export async function startTimer(
       "The round or timer changed. Review the timer before starting it.",
     );
   }
-  const durationMs = validDurationMs(
-    args.durationMs ?? tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS,
-  );
+  const durationMs =
+    args.durationMs ?? tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS;
   const now = Date.now();
   await writeTimer(
     ctx,
@@ -275,48 +320,17 @@ async function resetOvertimeCredits(
 
 export async function pauseTimer(ctx: MutationCtx, access: TournamentAccess) {
   const { tournament } = access;
-  const timer = tournament.roundTimer;
-  if (timer?.kind !== "running") {
-    throw userError("Timer is not running");
-  }
   const now = Date.now();
-  await writeTimer(
-    ctx,
-    access,
-    "paused",
-    {
-      kind: "paused",
-      roundId: timer.roundId,
-      startedAt: timer.startedAt,
-      durationMs: timer.durationMs,
-      // Negative when pausing in overtime; resume picks up mid-overtime.
-      remainingMs: timer.endsAt - now,
-    },
-    now,
-  );
+  const timer = pausedClock(tournament.roundTimer, now);
+  await writeTimer(ctx, access, "paused", timer, now);
   return tournament._id;
 }
 
 export async function resumeTimer(ctx: MutationCtx, access: TournamentAccess) {
   const { tournament } = access;
-  const timer = tournament.roundTimer;
-  if (timer?.kind !== "paused") {
-    throw userError("Timer is not paused");
-  }
   const now = Date.now();
-  await writeTimer(
-    ctx,
-    access,
-    "resumed",
-    {
-      kind: "running",
-      roundId: timer.roundId,
-      startedAt: timer.startedAt,
-      durationMs: timer.durationMs,
-      endsAt: now + timer.remainingMs,
-    },
-    now,
-  );
+  const timer = resumedClock(tournament.roundTimer, now);
+  await writeTimer(ctx, access, "resumed", timer, now);
   return tournament._id;
 }
 
@@ -326,27 +340,8 @@ export async function adjustTimer(
   args: { deltaMs: number },
 ) {
   const { tournament } = access;
-  const timer = tournament.roundTimer;
-  if (!timer) {
-    throw userError("No timer to adjust");
-  }
-  if (
-    !Number.isInteger(args.deltaMs) ||
-    args.deltaMs === 0 ||
-    Math.abs(args.deltaMs) > MAX_TIMER_ADJUST_MS
-  ) {
-    throw userError("Invalid timer adjustment");
-  }
-  const durationMs = Math.max(timer.durationMs + args.deltaMs, 0);
-  await writeTimer(
-    ctx,
-    access,
-    "adjusted",
-    timer.kind === "running"
-      ? { ...timer, endsAt: timer.endsAt + args.deltaMs, durationMs }
-      : { ...timer, remainingMs: timer.remainingMs + args.deltaMs, durationMs },
-    Date.now(),
-  );
+  const timer = adjustedClock(tournament.roundTimer, args.deltaMs);
+  await writeTimer(ctx, access, "adjusted", timer, Date.now());
   return tournament._id;
 }
 

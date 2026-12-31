@@ -5,6 +5,7 @@ import type { Doc } from "../_generated/dataModel";
 import { mutation, query, type QueryCtx } from "../_generated/server";
 import { canOpenWorkspace } from "../model/access";
 import * as broadcasts from "../model/broadcasts";
+import { manualEvent } from "../model/manualEvent";
 import {
   broadcastCommentatorValidator,
   broadcastOutputKindValidator,
@@ -25,6 +26,8 @@ const summary = v.object({
       name: v.string(),
     }),
   ),
+  // Typed in while it follows no tournament.
+  manualEventName: v.union(v.string(), v.null()),
 });
 
 async function summarize(ctx: QueryCtx, broadcast: Doc<"broadcasts">) {
@@ -39,6 +42,7 @@ async function summarize(ctx: QueryCtx, broadcast: Doc<"broadcasts">) {
       publicCode: tournament.publicCode,
       name: tournament.name,
     },
+    manualEventName: manualEvent(broadcast).name || null,
   };
 }
 

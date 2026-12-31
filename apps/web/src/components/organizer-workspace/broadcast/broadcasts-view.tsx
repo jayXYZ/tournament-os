@@ -6,6 +6,7 @@ import { ChevronRight, RadioTower } from 'lucide-react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { MAX_BROADCASTS_PER_ORGANIZATION } from '@paper-pairings/shared/organizer-utils'
 import { useOrganization } from '../organization-context'
+import { showingEvent } from './desk'
 import { LooksSection } from './looks/looks-section'
 import type { Looks } from './looks/files'
 import type { FormEvent } from 'react'
@@ -68,7 +69,7 @@ function Broadcasts({
           ) : (
             <section>
               <ul className="divide-y divide-border rounded-lg border border-border">
-                {broadcasts.map(({ broadcastId, name, tournament }) => (
+                {broadcasts.map(({ broadcastId, name, ...showing }) => (
                   <li key={broadcastId}>
                     <Link
                       to="/admin/broadcasts/$broadcastId"
@@ -80,9 +81,7 @@ function Broadcasts({
                           {name}
                         </span>
                         <span className="block text-sm text-muted-foreground wrap-anywhere">
-                          {tournament
-                            ? `Showing ${tournament.name}`
-                            : 'Not showing an event'}
+                          {showingEvent(showing)}
                         </span>
                       </span>
                       <ChevronRight className="size-4 shrink-0 text-muted-foreground" />

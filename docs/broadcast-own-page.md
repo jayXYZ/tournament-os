@@ -74,7 +74,7 @@ this page says so. What is not listed here can change without notice.
 | `event`                    | `string \| null`        | The event's name                                                     |
 | `commentators`             | `string[]`              | Up to four names                                                     |
 | `match`                    | `object \| null`        | `null` while the table has no match                                  |
-| `match.round`              | `string`                | The round's name                                                     |
+| `match.round`              | `string`                | The round's name. Empty when a producer typed none                   |
 | `match.bestOf`             | `1 \| 3 \| 5`           | The first to win `(bestOf + 1) / 2` games wins the match             |
 | `match.clock`              | `object \| null`        | `null` unless the clock times this round. See [clocks](#clocks)      |
 | `match.clock.kind`         | `"running" \| "paused"` |                                                                      |

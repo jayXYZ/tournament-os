@@ -1,6 +1,5 @@
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQuery } from 'convex/react'
-import { Trophy } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { CardControls } from './card-controls'
@@ -8,6 +7,7 @@ import { Commentators } from './commentators'
 import { EventPicker } from './event-picker'
 import { FeatureTable, Notice } from './feature-table'
 import { useManagedBroadcast } from './managed-broadcast'
+import { ManualEvent } from './manual-event'
 import { OutputStatus, useConnections } from './output-status'
 import { ScreenControls } from './screen-controls'
 import { useOffline } from './use-offline'
@@ -15,13 +15,6 @@ import type { ManagedBroadcast } from './managed-broadcast'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
 import { Button } from '@/components/ui/button'
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
 
 // Runs one broadcast. Built for a tablet beside the feature table as much as
@@ -42,28 +35,13 @@ export function BroadcastDesk() {
       )}
       <fieldset disabled={offline} className="flex min-w-0 flex-col gap-6">
         <DeskHeader broadcast={broadcast} offline={offline} />
-        {tournamentId ? (
-          <EventControls
-            // Nothing half done for one event carries over to the next.
-            key={tournamentId}
-            broadcastId={broadcastId}
-            offline={offline}
-            tournamentId={tournamentId}
-          />
-        ) : (
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <Trophy />
-              </EmptyMedia>
-              <EmptyTitle>No event chosen</EmptyTitle>
-              <EmptyDescription>
-                Matches, the clock, standings, the bracket and decks come from
-                an event. The card and commentators work without one.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        )}
+        <EventControls
+          // Nothing half done for one event carries over to the next.
+          key={tournamentId}
+          broadcastId={broadcastId}
+          offline={offline}
+          tournamentId={tournamentId}
+        />
         <div className="grid gap-4 xl:grid-cols-2">
           {cards?.map((output) => (
             <CardControls
@@ -170,15 +148,26 @@ function EventControls({
 }: {
   broadcastId: ManagedBroadcast['broadcastId']
   offline: boolean
-  tournamentId: NonNullable<ManagedBroadcast['tournament']>['tournamentId']
+  tournamentId:
+    | NonNullable<ManagedBroadcast['tournament']>['tournamentId']
+    | null
 }) {
   const desk = useQuery(api.broadcasts.desk.get, { broadcastId })
   const trackers = useQuery(api.broadcasts.desk.trackers, { broadcastId })
-  const screens = useQuery(api.broadcasts.desk.listScreens, { broadcastId })
-  const decks = useQuery(api.broadcasts.cards.decks, { broadcastId })
+  // Both come from an event's own records.
+  const records = tournamentId ? { broadcastId } : 'skip'
+  const screens = useQuery(api.broadcasts.desk.listScreens, records)
+  const decks = useQuery(api.broadcasts.cards.decks, records)
   if (!desk) return <Skeleton className="h-72" />
   return (
     <>
+      {desk.manualEvent && (
+        <ManualEvent
+          broadcastId={broadcastId}
+          event={desk.manualEvent}
+          offline={offline}
+        />
+      )}
       <div className="grid gap-4 xl:grid-cols-2">
         {desk.tables.map((table) => (
           <FeatureTable
@@ -198,15 +187,17 @@ function EventControls({
           />
         ))}
       </div>
-      <div className="grid gap-4 xl:grid-cols-2">
-        {screens?.map((screen) => (
-          <ScreenControls
-            key={screen.outputId}
-            screen={screen}
-            tournamentId={tournamentId}
-          />
-        ))}
-      </div>
+      {tournamentId && (
+        <div className="grid gap-4 xl:grid-cols-2">
+          {screens?.map((screen) => (
+            <ScreenControls
+              key={screen.outputId}
+              screen={screen}
+              tournamentId={tournamentId}
+            />
+          ))}
+        </div>
+      )}
     </>
   )
 }

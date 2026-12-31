@@ -23,8 +23,10 @@ import { createLifeStore } from "./life-store";
 // always what this device should show, so every answer from the server is
 // checked against them. A difference means the desk made a correction.
 
-type PlayerId = Id<"tournamentRegistrations">;
 type ServerState = FunctionReturnType<typeof api.broadcasts.tracker.state>;
+type PlayerId = NonNullable<
+  NonNullable<ServerState>["match"]
+>["players"][number]["registrationId"];
 
 type QueuedAction = {
   // Given just before sending. Until then more taps can join this action.

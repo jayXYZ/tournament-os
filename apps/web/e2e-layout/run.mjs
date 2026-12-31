@@ -32,7 +32,7 @@ const cases = {
   '/admin/organization': 'Organization profile',
   '/admin/broadcasts': 'New broadcast',
   '/admin/broadcasts/LOCAL': 'Swap sides',
-  '/admin/broadcasts/LOCAL?noevent': 'No event chosen',
+  '/admin/broadcasts/LOCAL?noevent': 'Save details',
   '/admin/broadcasts/LOCAL/setup': 'Add a link to OBS',
   '/admin/broadcasts/templates/LOCAL': 'Undo all changes',
   '/admin/stripe-return': 'Back to organization',

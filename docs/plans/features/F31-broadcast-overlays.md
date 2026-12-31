@@ -641,7 +641,8 @@ Settled by the owner on 2026-12-29.
    to players about it.
 4. Only organization members can operate a broadcast.
 5. All Braun Dark overlays are ported. No other ManaStream look is.
-6. The feature covers Paper Pairings events only.
+6. The feature covers Paper Pairings events only. Changed on 2026-12-31: an
+   organization can also type in an event it runs elsewhere.
 7. The native life tracker feeds the overlay, usually from an iPad or another
    tablet. There is no web tracker, undo button, preview and take step, or
    on-air switch.
@@ -651,15 +652,14 @@ Settled by the owner on 2026-12-29.
 
 ### Remove
 
-| Original                                                                                                              | Reason                                                                          |
-| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Melee sync, polling, player matching and saved Melee credentials, including the 1,786-line `convex/tournamentSync.ts` | The tournament is already here.                                                 |
-| Reading bracket rounds from names such as "Quarterfinals"                                                             | Elimination matches store their bracket seat.                                   |
-| The separate manual timer and both timer hooks                                                                        | The round clock already handles pause, overtime and match extensions.           |
-| Manual mode for typed-in events                                                                                       | A test event with guest players covers it. Per-field overrides handle the rest. |
-| Player table editing, 1,206 lines in `app/dashboard/players/page.tsx`                                                 | The roster owns this. Overrides affect only the overlay.                        |
-| Lobstercon, Duress Crew and LC26 as separate components                                                               | Templates can rebuild them.                                                     |
-| The unused `templates` table and `fabric` dependency                                                                  | Nothing uses them.                                                              |
+| Original                                                                                                              | Reason                                                                |
+| --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Melee sync, polling, player matching and saved Melee credentials, including the 1,786-line `convex/tournamentSync.ts` | The tournament is already here.                                       |
+| Reading bracket rounds from names such as "Quarterfinals"                                                             | Elimination matches store their bracket seat.                         |
+| Both timer hooks                                                                                                      | The round clock already handles pause, overtime and match extensions. |
+| Player table editing, 1,206 lines in `app/dashboard/players/page.tsx`                                                 | The roster owns this. Overrides affect only the overlay.              |
+| Lobstercon, Duress Crew and LC26 as separate components                                                               | Templates can rebuild them.                                           |
+| The unused `templates` table and `fabric` dependency                                                                  | Nothing uses them.                                                    |
 
 ### Fix
 

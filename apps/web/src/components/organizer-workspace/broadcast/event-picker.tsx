@@ -45,7 +45,7 @@ export function EventPicker(target: Target) {
           <DialogDescription>
             {current
               ? `${current.name} disappears from the overlays at once. The links in OBS stay the same.`
-              : 'The overlays show it at once.'}
+              : 'The overlays show it at once. It replaces any match, event details and clock you typed in.'}
           </DialogDescription>
         </DialogHeader>
         <Events {...target} onDone={() => setOpen(false)} />
