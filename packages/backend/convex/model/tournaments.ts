@@ -444,7 +444,7 @@ export function roundHasRecordedResult(
 }
 
 // Common display fields only. Never spread a tournament document into a
-// player response: its seed drives ranking and its counters include held cuts.
+// player response: its seed drives ranking.
 export function tournamentSummary(tournament: Doc<"tournaments">) {
   return {
     _id: tournament._id,

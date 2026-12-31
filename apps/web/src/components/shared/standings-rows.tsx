@@ -52,7 +52,7 @@ export function StandingsRows({
     }
   }, [])
 
-  // A released cut can add status lines above the same focused button.
+  // Playoff results can add status lines above the same focused button.
   // Recheck its position after React has committed all the new rows.
   useLayoutEffect(() => {
     revealFocusedRow(focusTarget.current)

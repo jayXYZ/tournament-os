@@ -291,8 +291,8 @@ export async function deleteStandingsForRound(
   return standings;
 }
 
-// Only the latest completed standings follow name changes and
-// disqualifications. On rewind, give the promoted round the ones it missed in
+// Only the latest completed standings follow name changes, disqualifications
+// and late entries. On rewind, give the promoted round the ones it missed in
 // the same transaction. It otherwise reads as it did when it ended. Pairing
 // names remain historical.
 export async function invalidateReopenedStandings(

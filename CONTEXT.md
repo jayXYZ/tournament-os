@@ -90,7 +90,7 @@ The ranks, records and tiebreakers as they stood when a round ended. They
 are a snapshot: a later drop, reinstatement or cut changes nothing in them.
 Only a Disqualification, a Late Entry's Missed Rounds and a current name
 reach the latest completed round's table, and a Rewind that makes an earlier
-round current again applies the disqualifications and names it missed.
+round current again applies the ones it missed.
 Player and public standings show playoff results from bracket play
 (**Champion**, **Still active**, **Missed cut**, **Eliminated R5**) and never a
 Participation Status. Staff standings add who dropped or was cut, read live

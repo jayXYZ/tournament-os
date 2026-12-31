@@ -442,8 +442,8 @@ export async function eliminateNonQualifiers(
 
 // Undoes the participation consequences of the rounds a rewind removes or
 // reopens. The reopened round's standings are invalidated. The round before
-// it becomes current again as it stood when it ended, with only current names
-// and disqualifications applied.
+// it becomes current again as it stood when it ended, with only the names,
+// disqualifications and late entries it missed applied.
 export async function restoreEliminationsForRewind(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,

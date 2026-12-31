@@ -447,11 +447,25 @@ async function rehearse(
         );
       return result.map((row) => row.standing.playerId);
     }
+    // Every pairing sends one player on, including each opening bye.
+    async function assertAdvanced() {
+      const { standings } = await spectator.query(
+        publicResults.getPublicStandings,
+        page,
+      );
+      assert.deepEqual(
+        standings.rows.map((r) => r.playoffStatus),
+        standings.rows.map((_, i) =>
+          i < rows.length ? "active" : "eliminated",
+        ),
+      );
+    }
     const original = await complete("bracket completion");
     if (review) {
       await assertVisibleStandings(0);
       await approve(first, 1);
     }
+    await assertAdvanced();
     const second = await advance("bracket advance");
     assert(second);
     const originalSeats = draw(await seats(second));
@@ -472,6 +486,7 @@ async function rehearse(
       await assertVisibleStandings(0);
       await approve(first, 1);
     }
+    await assertAdvanced();
     const regenerated = await advance("bracket regeneration");
     assert(regenerated && regenerated !== second);
     assert.deepEqual(draw(await seats(regenerated)), originalSeats);

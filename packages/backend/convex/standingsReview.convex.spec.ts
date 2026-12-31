@@ -578,7 +578,7 @@ test("a preview from before a later completion cannot be replayed after rewind",
   expect(await f.mine()).toBeNull();
 });
 
-test("a reinstated player outside a no-cut bracket stays dropped until staff release the elimination", async () => {
+test("reinstating a player outside a no-cut bracket eliminates them and leaves nothing to release", async () => {
   const t = createConvexTest(true);
   const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
     name: "Reviewed playoff",

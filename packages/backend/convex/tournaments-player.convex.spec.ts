@@ -996,8 +996,10 @@ test("drops and reinstatements leave a finished round's standings alone", async 
   await organizer.mutation(api.tournaments.rounds.generateNextRound, {
     tournamentId,
   });
+  const live = await tournament();
   await organizerDrop(organizer, registrationIds[2]);
   expect(await read(roundOne._id)).toEqual(first);
+  expect(await tournament()).toEqual(live);
   await playOutCurrentRound(t, tournamentId);
   const roundTwo = await currentRound(t, tournamentId);
   expect((await read(roundTwo._id)).visible).toMatchObject({ roundNumber: 2 });
