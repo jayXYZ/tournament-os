@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ConvexClerkAuthProvider } from '@paper-pairings/core'
+import { ConvexReactClient } from 'convex/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { useConvexClerkAuth } from './use-convex-clerk-auth'
 import type { ComponentProps } from 'react'
@@ -45,10 +46,10 @@ function Write() {
 }
 
 let root: Root
-const render = () =>
+const render = (convex = client) =>
   act(() =>
     root.render(
-      <ConvexClerkAuthProvider client={client} useAuth={useConvexClerkAuth}>
+      <ConvexClerkAuthProvider client={convex} useAuth={useConvexClerkAuth}>
         <Write />
       </ConvexClerkAuthProvider>,
     ),
@@ -153,4 +154,74 @@ test('a first load without a token settles, for each account', async () => {
   const second = refresh()
   await wait(0)
   expect(second).toEqual({ token: null })
+})
+
+// Convex's side of the socket: it verifies every token it is sent.
+class Server {
+  static open: Server | undefined
+  static verified: Array<string> = []
+  onopen?: () => void
+  onclose?: (event: object) => void
+  onmessage?: (event: { data: string }) => void
+  readyState = 1
+  constructor() {
+    Server.open = this
+    setTimeout(() => this.onopen?.())
+  }
+  close() {
+    if (Server.open === this) Server.open = undefined
+    setTimeout(() => this.onclose?.({ code: 1000, reason: '' }))
+  }
+  reply(message: object) {
+    setTimeout(() => this.onmessage?.({ data: JSON.stringify(message) }))
+  }
+  send(data: string) {
+    const { type, baseVersion, value } = JSON.parse(data)
+    if (type !== 'Authenticate' || !value) return
+    Server.verified.push(JSON.parse(atob(value.split('.')[1])).sub)
+    const version = (identity: number) => ({
+      querySet: 0,
+      identity,
+      ts: 'AAAAAAAAAAA=',
+    })
+    this.reply({
+      type: 'Transition',
+      startVersion: version(baseVersion),
+      endVersion: version(baseVersion + 1),
+      modifications: [],
+    })
+  }
+}
+let issued = 0
+const jwt = (sub: string) =>
+  ['', btoa(JSON.stringify({ sub, iat: ++issued, exp: issued + 60 })), ''].join(
+    '.',
+  )
+
+test('an account that takes over from a waiting refresh is connected', async () => {
+  clerk.getToken.mockImplementation(() => Promise.resolve(jwt('ada')))
+  const convex = new ConvexReactClient('https://local.convex.cloud', {
+    webSocketConstructor: Server as unknown as typeof WebSocket,
+    logger: false,
+  })
+  await render(convex)
+  await act(() => wait(1000))
+  expect(Server.verified.at(-1)).toBe('ada')
+
+  // Ada's token expires while Clerk is down, so Convex stops its socket.
+  clerk.getToken.mockResolvedValue(null)
+  Server.open!.reply({
+    type: 'AuthError',
+    error: 'expired',
+    baseVersion: Server.verified.length - 1,
+    authUpdateAttempted: false,
+  })
+  await act(() => wait(1000))
+  expect(Server.open).toBeUndefined()
+
+  clerk.user = { id: 'bo' }
+  clerk.getToken.mockImplementation(() => Promise.resolve(jwt('bo')))
+  await render(convex)
+  await act(() => wait(5000))
+  expect(Server.verified.at(-1)).toBe('bo')
 })

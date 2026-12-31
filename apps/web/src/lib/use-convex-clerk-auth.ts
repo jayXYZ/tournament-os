@@ -1,6 +1,6 @@
 import { useAuth, useClerk } from '@clerk/tanstack-react-start'
 import { isClerkAPIResponseError } from '@clerk/tanstack-react-start/errors'
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 
 const RETRY_MS = 2000
 
@@ -27,23 +27,46 @@ export function useConvexClerkAuth() {
   const auth = useAuth()
   const clerk = useClerk()
   const { getToken: getClerkToken, userId } = auth
+  // The newest refresh Clerk has not answered.
+  const unanswered = useRef<{ userId: typeof userId } | null>(null)
   const getToken = useMemo(() => {
     let verified = false
-    const waitForToken: typeof getClerkToken = async (options) => {
+    const signedIn = () => clerk.isSignedIn && clerk.user?.id === userId
+    const refresh: typeof getClerkToken = async (options) => {
       for (;;) {
         let token: string | null = null
         try {
           token = await getClerkToken(options)
         } catch (error) {
-          if (isRefusal(error) || !verified || !options?.skipCache) throw error
+          if (isRefusal(error) || !verified) throw error
         }
         // A sign-out or another account while Clerk answered: neither this
         // token nor the next one is for the account that asked.
-        if (!clerk.isSignedIn || clerk.user?.id !== userId) return null
+        if (!signedIn()) return null
         verified ||= token !== null
-        if (token || !verified || !options?.skipCache) return token
+        if (token || !verified) return token
         await new Promise((resolve) => setTimeout(resolve, RETRY_MS))
       }
+    }
+    const waitForToken: typeof getClerkToken = async (options) => {
+      if (options?.skipCache) {
+        const mine = (unanswered.current = { userId })
+        try {
+          return await refresh(options)
+        } finally {
+          if (unanswered.current === mine) unanswered.current = null
+        }
+      }
+      // Convex may have stopped its socket for another account's refresh, and
+      // drops that answer now without starting it again. Only a forced refresh
+      // starts it, and Convex forces one when there is no cached token.
+      if (unanswered.current && unanswered.current.userId !== userId) {
+        return null
+      }
+      const token = await getClerkToken(options)
+      if (!signedIn()) return null
+      verified ||= token !== null
+      return token
     }
     return waitForToken
     // Another account starts over.
