@@ -105,18 +105,18 @@ export function matchResultKindLabel(
 }
 
 type StandingStatusInput = {
-  registrationStatus:
-    "active" | "eliminated" | "dropped" | "disqualified" | null | undefined;
+  registrationStatus?:
+    "active" | "eliminated" | "dropped" | "disqualified" | null;
   playoffStatus?:
     "not_started" | "active" | "champion" | "eliminated" | "cut" | null;
   eliminatedInRoundNumber?: number | null;
 };
 
-// Status marker shown next to a player's name in standings. Shared by the
-// organizer and player views so the two stay symmetrical.
+// Status marker shown next to a player's name in standings. Only staff rows
+// carry a registration status. Player and public standings are a snapshot of
+// the round, so they show playoff results alone.
 export function standingStatusLabel(row: StandingStatusInput) {
-  // Standings keep every participant ranked, so non-active players need a
-  // marker; a drop or DQ outranks any playoff state.
+  // A drop or DQ outranks any playoff state.
   if (row.registrationStatus === "dropped") {
     return "Dropped";
   }

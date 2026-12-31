@@ -75,21 +75,13 @@ export type CutoffPartition = {
   qualifiers: Doc<"tournamentRegistrations">[];
   droppedNonQualifiers: Doc<"tournamentRegistrations">[];
   heldPlaces: Doc<"tournamentRegistrations">[];
-  // What eliminateNonQualifiers (model/participation.ts) stamps and the rows
-  // it repairs statuses through, carried out of a partition whose boundary
-  // walk already read both so applying the cut re-reads nothing in the same
-  // transaction: `activeNonQualifiers` is the whole active roster minus
-  // `qualifiers` (including any active player the standings never ranked),
-  // and `standings` is the walked phase-final rows — the tournament's latest
-  // completed round's, the only state eliminateNonQualifiers runs in. null
-  // when the seats decided the cut: meetingCutoffPartition reads neither the
-  // standings nor the active roster, and fetching them just to fill this
-  // field would charge every read-only caller for data only the applying
-  // mutation needs.
-  elimination: {
-    activeNonQualifiers: Doc<"tournamentRegistrations">[];
-    standings: Doc<"roundStandings">[];
-  } | null;
+  // The whole active roster minus `qualifiers`, including any active player
+  // the standings never ranked. A partition whose boundary walk already read
+  // the roster carries this out, so applying the cut re-reads nothing. null
+  // when the seats decided the cut: fetching the roster just to fill this
+  // would charge every read-only caller for data only the applying mutation
+  // needs.
+  activeNonQualifiers: Doc<"tournamentRegistrations">[] | null;
 };
 
 // The boundary walk shared by every cut that reads standings. Walks the
@@ -171,12 +163,9 @@ async function standingsCutoffPartition(
     qualifiers,
     droppedNonQualifiers,
     heldPlaces,
-    elimination: {
-      activeNonQualifiers: active.filter(
-        (registration) => !qualifierIds.has(registration._id),
-      ),
-      standings,
-    },
+    activeNonQualifiers: active.filter(
+      (registration) => !qualifierIds.has(registration._id),
+    ),
   };
 }
 
@@ -278,10 +267,14 @@ async function meetingCutoffPartition(
   const droppedNonQualifiers = dropped.filter(
     (registration) => !seatedIds.has(registration._id),
   );
-  // No prefetched elimination side: this walk read neither the standings nor
-  // the active roster, so eliminateNonQualifiers fetches both itself — see the
-  // note on CutoffPartition.
-  return { qualifiers, droppedNonQualifiers, heldPlaces, elimination: null };
+  // This walk never read the active roster, so eliminateNonQualifiers fetches
+  // it itself — see the note on CutoffPartition.
+  return {
+    qualifiers,
+    droppedNonQualifiers,
+    heldPlaces,
+    activeNonQualifiers: null,
+  };
 }
 
 // A rewind reopens the round the cut was drawn from and deletes its standings,

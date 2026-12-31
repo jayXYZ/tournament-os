@@ -2900,13 +2900,7 @@ test("rewinding the round after a cutoff restores the eliminated players", async
   expect(reopenedRound?.roundStatus).toBe("in_progress");
 });
 
-// The rewind restores the cut's eliminations before it deletes the reopened
-// round's standings, because that deletion rebuilds the promoted round's
-// denormalized participation statuses from the live registrations. If the
-// restore ran second, the rebuild would stamp the promoted rows "eliminated"
-// from the still-stale registrations — the rows every player's standings
-// query reads.
-test("a cross-phase rewind leaves restored players active on the promoted round's standings", async () => {
+test("a cross-phase rewind restores the cut players and leaves the promoted round's standings alone", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const authed = t.withIdentity(organizerIdentity);
@@ -2941,6 +2935,17 @@ test("a cross-phase rewind leaves restored players active on the promoted round'
   await authed.mutation(api.tournaments.rounds.generateNextRound, {
     tournamentId,
   });
+  const promoted = () =>
+    t.run((ctx) =>
+      ctx.db
+        .query("roundStandings")
+        .withIndex("by_tournamentRoundId_and_rank", (q) =>
+          q.eq("tournamentRoundId", firstRound._id),
+        )
+        .collect(),
+    );
+  const before = await promoted();
+  expect(before).toHaveLength(4);
   const { round: cutRound } = await playOutCurrentRound(t, tournamentId);
   // Pairing phase 2's first round applies the cut and eliminates the two
   // players outside it, stamped with the phase-final round that produced it.
@@ -2971,20 +2976,11 @@ test("a cross-phase rewind leaves restored players active on the promoted round'
     tournamentId,
   });
 
-  await t.run(async (ctx) => {
-    const promotedStandings = await ctx.db
-      .query("roundStandings")
-      .withIndex("by_tournamentRoundId_and_rank", (q) =>
-        q.eq("tournamentRoundId", firstRound._id),
-      )
-      .collect();
-    expect(promotedStandings).toHaveLength(4);
-    expect(
-      promotedStandings.some(
-        (standing) => standing.participationStatus === "eliminated",
-      ),
-    ).toBe(false);
-  });
+  expect(await promoted()).toEqual(before);
+  const field = await listRegistrations(authed, tournamentId);
+  expect(
+    field.map(({ registration }) => registration.participationStatus),
+  ).toEqual(["active", "active", "active", "active"]);
 });
 
 test("phase cutoffs are validated against the phase structure", async () => {
@@ -3700,9 +3696,8 @@ test("disqualifying an eliminated player preserves the elimination record", asyn
 // where no standings rows exist, so no mutation can reach this yet. This pins
 // setRegistrationState's contract ahead of the flows that will (an
 // approval/rejection of a mid-play entry, a mid-play cancel): a standings row
-// has no value meaning "not entered" — readers render an absent status as
-// Active — so leaving the confirmed state while a row exists must throw
-// rather than silently stamp a dropped player's row back to Active.
+// needs its confirmed entry, so leaving that state while a row exists must
+// throw rather than leave a ranked player with no entry.
 test("a registration cannot leave the confirmed state while it holds a standings row", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
@@ -3742,11 +3737,9 @@ test("a registration cannot leave the confirmed state while it holds a standings
             .take(1)
         )[0],
     );
-  expect((await latestStandingsRow())?.participationStatus).toBe("active");
+  const row = await latestStandingsRow();
+  expect(row).toBeDefined();
 
-  // The default sync would stamp the cleared status onto the row — rendered
-  // as Active by every reader — so the transition throws instead, before
-  // touching the row.
   await expect(
     t.run(async (ctx) => {
       await setRegistrationState(ctx, target._id, {
@@ -3754,7 +3747,7 @@ test("a registration cannot leave the confirmed state while it holds a standings
       });
     }),
   ).rejects.toThrow(/cannot leave the confirmed state/);
-  expect((await latestStandingsRow())?.participationStatus).toBe("active");
+  expect(await latestStandingsRow()).toEqual(row);
 
   // The guard is about standings rows, not lifecycles: a confirmed entry
   // with no row (confirmed after the round completed, so never ranked) can

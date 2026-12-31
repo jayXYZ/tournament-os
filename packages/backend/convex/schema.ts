@@ -1107,13 +1107,6 @@ export default defineSchema({
     // Confirmed entries occupy capacity and remain part of the historical
     // field even after a later competitive drop or elimination.
     confirmedRegistrationCount: v.number(),
-    // How many of those confirmed entries have left active play, by status.
-    // Kept current by model/participation.ts — the one writer of a
-    // registration's participationStatus — so the organizer board every
-    // manager route subscribes to can report the field without scanning the
-    // non-active registrations (nearly the whole roster after a cut). Absent
-    // reads as all zero; the active count is confirmed minus the sum.
-    participationCounts: v.optional(participationCountsValidator),
     // Deterministic seed for pairing's within-bracket shuffle and each
     // registration's tiebreakRandom, so pairings are reproducible and
     // auditable.
@@ -1626,9 +1619,6 @@ export default defineSchema({
     ]),
 
   tournamentRounds: defineTable({
-    // Large cuts stamp this bounded set once instead of patching every
-    // standings row. Only active stamps are overridden.
-    cutEliminations: v.optional(v.array(v.id("tournamentRegistrations"))),
     // Invalidated rows awaiting replacement at recompletion.
     retainedStandings: v.optional(v.literal(true)),
     tournamentId: v.id("tournaments"),
@@ -1779,8 +1769,20 @@ export default defineSchema({
       "tournamentRoundId",
     ]),
 
+  // How many of an event's confirmed entries have left active play, by status.
+  // Written only by model/participation.ts, in the same transaction as the
+  // registrations. The organizer board and automatic table numbers read it
+  // without scanning the non-active roster. It has its own row because every
+  // player's queries read the tournament, and a drop must not re-run them.
+  // An event without a row has had no departures. The active count is
+  // confirmed minus the sum.
+  participationCounts: defineTable({
+    tournamentId: v.id("tournaments"),
+    ...participationCountsValidator.fields,
+  }).index("by_tournamentId", ["tournamentId"]),
+
   roundStandings: defineTable({
-    // Competition values at staff approval. Names still follow the account.
+    // What staff approved. Names still follow the account.
     released: v.optional(releasedStanding),
     tournamentId: v.id("tournaments"),
     tournamentPhaseId: v.id("tournamentPhases"),
@@ -1826,13 +1828,10 @@ export default defineSchema({
       v.literal("cut"),
     ),
     eliminatedInRoundNumber: v.optional(v.number()),
-    // Frozen at round completion, before the next cut. A held cut changes
-    // participationStatus, but must not hide an earlier elimination.
-    eliminatedBeforeRound: v.boolean(),
-    // The live stamp for the latest completed round. Large cuts store
-    // eliminations once on that round. standingsForDisplay combines both
-    // without a registration scan per subscriber. Absent means active.
-    participationStatus: v.optional(tournamentParticipationStatusValidator),
+    // A disqualified player's row stays at the tail and holds no place. The
+    // rest of the row is a snapshot from the end of the round, so drops,
+    // reinstatements and cuts appear only on the registration.
+    disqualified: v.optional(v.literal(true)),
     sortKey: v.number(),
     updatedAt: v.number(),
   })

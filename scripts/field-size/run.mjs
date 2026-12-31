@@ -339,26 +339,13 @@ async function rehearse(
     );
     assert.deepEqual(mine, posted);
   }
-  async function approve(
-    roundId,
-    number,
-    active,
-    final = false,
-    ranked = size,
-  ) {
+  async function approve(roundId, number, final = false, ranked = size) {
     const preview = await measure("preview standings " + number, () =>
       owner.query(rounds.previewStandings, { roundId }),
     );
     assert.equal(preview.roundNumber, number);
     assert.equal(preview.final, final);
     assert.equal(preview.rows.length, ranked);
-    if (active !== null)
-      assert(
-        preview.rows.every(
-          (r, i) =>
-            r.registrationStatus === (i < active ? "active" : "eliminated"),
-        ),
-      );
     const previous = approvals.get(number);
     if (previous)
       await assert.rejects(
@@ -441,8 +428,6 @@ async function rehearse(
     roundId = first;
     const rows = await seats(first);
     checkSeats(rows, ids, ids[0]);
-    // Every pairing advances one player, including each opening bye.
-    const advancing = rows.length;
     const matches = rows.filter((r) => r.players.length === 2);
     await publishAndScore({ live, page, roundId: first, rows, matches, staff });
     async function complete(label) {
@@ -462,11 +447,27 @@ async function rehearse(
         );
       return result.map((row) => row.standing.playerId);
     }
+    // Every pairing sends one player on, including each opening bye.
+    async function assertAdvanced() {
+      const { standings } = await spectator.query(
+        publicResults.getPublicStandings,
+        page,
+      );
+      assert.equal(standings.rows.length, size);
+      const winners = new Set(rows.map((r) => r.players[0].playerName));
+      assert.equal(winners.size, rows.length);
+      for (const [i, row] of standings.rows.entries()) {
+        const advanced = winners.has(row.name);
+        assert.equal(advanced, i < rows.length);
+        assert.equal(row.playoffStatus, advanced ? "active" : "eliminated");
+      }
+    }
     const original = await complete("bracket completion");
     if (review) {
       await assertVisibleStandings(0);
-      await approve(first, 1, advancing);
+      await approve(first, 1);
     }
+    await assertAdvanced();
     const second = await advance("bracket advance");
     assert(second);
     const originalSeats = draw(await seats(second));
@@ -485,8 +486,9 @@ async function rehearse(
     assert.deepEqual(await complete("bracket recompletion"), original);
     if (review) {
       await assertVisibleStandings(0);
-      await approve(first, 1, advancing);
+      await approve(first, 1);
     }
+    await assertAdvanced();
     const regenerated = await advance("bracket regeneration");
     assert(regenerated && regenerated !== second);
     assert.deepEqual(draw(await seats(regenerated)), originalSeats);
@@ -520,7 +522,7 @@ async function rehearse(
         await owner.mutation(rounds.completeRound, { roundId: reopened });
         if (review) {
           await assertVisibleStandings(1);
-          await approve(reopened, 2, size);
+          await approve(reopened, 2);
         }
         roundId = await advance("redraw");
         assert(roundId && roundId !== original);
@@ -583,7 +585,7 @@ async function rehearse(
     assert.deepEqual(new Set(ranking), new Set(ids));
     if (review) {
       await assertVisibleStandings(n - 1);
-      if (n < 3) await approve(roundId, n, size);
+      if (n < 3) await approve(roundId, n);
     }
   }
   console.log("pairs", pairs.size, "byes", byes.size);
@@ -601,7 +603,7 @@ async function rehearse(
       );
     if (review) {
       await assertVisibleStandings(2);
-      await approve(roundId, 3, size);
+      await approve(roundId, 3);
       const matches = await spectator.query(publicResults.getPublicMatches, {
         ...page,
         roundId: cut,
@@ -612,7 +614,8 @@ async function rehearse(
       assert.notEqual(matches.round?.roundId, cut);
     }
     const held = await spectator.query(publicResults.getPublicStandings, page);
-    assert(held.standings.rows.every((r) => r.registrationStatus === "active"));
+    assert.equal(held.standings.rows.length, size);
+    assert(!/eliminated"|"cut"/.test(JSON.stringify(held)));
     assert.equal((await board()).field.active, 8);
     await settle();
     await measure("cut rewind", () =>
@@ -641,19 +644,27 @@ async function rehearse(
     const regenerated = await advance("regenerate cut");
     assert(regenerated && regenerated !== cut);
     assert.deepEqual(draw(await seats(regenerated)), draw(bracket));
-    if (review) await approve(roundId, 3, size);
-    await owner.mutation(rounds.publishPairings, { roundId: regenerated });
-    if (review) {
-      await assertVisibleStandings(3);
-      await approve(roundId, 3, 8);
-    }
-    const visible = await spectator.query(
+    if (review) await approve(roundId, 3);
+    // The table is a snapshot of round three, so releasing the bracket shows
+    // the cut to staff alone and leaves nothing to approve again.
+    const before = await spectator.query(
       publicResults.getPublicStandings,
       page,
     );
-    assert.equal(visible.standings.rows.length, size);
+    await owner.mutation(rounds.publishPairings, { roundId: regenerated });
+    assert.deepEqual(
+      await spectator.query(publicResults.getPublicStandings, page),
+      before,
+    );
+    if (review)
+      assert.equal(
+        await owner.query(rounds.previewStandings, { roundId }),
+        null,
+      );
+    const staffRows = await owner.query(rounds.listRoundStandings, { roundId });
+    assert.equal(staffRows.length, size);
     assert(
-      visible.standings.rows.every(
+      staffRows.every(
         (r, i) => r.registrationStatus === (i < 8 ? "active" : "eliminated"),
       ),
     );
@@ -713,7 +724,7 @@ async function rehearse(
   );
   if (review) {
     await assertVisibleStandings(3);
-    await approve(final, 6, null, true);
+    await approve(final, 6, true);
   }
   const posted = await spectator.query(publicResults.getPublicStandings, page);
   assert.deepEqual(

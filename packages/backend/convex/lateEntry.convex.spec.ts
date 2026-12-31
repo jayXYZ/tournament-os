@@ -816,5 +816,5 @@ test("reinstating a dropped late entrant preserves the seat, loss and manual pai
   await complete();
   expect(
     (await standings(roundId)).find((r) => r.playerId === registrationId),
-  ).toMatchObject({ matchLosses: 1, participationStatus: "active" });
+  ).toMatchObject({ matchLosses: 1 });
 });

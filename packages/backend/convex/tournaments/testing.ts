@@ -23,7 +23,6 @@ import {
   writePhases,
 } from "../model/phases";
 import { advance, pairFirstRoundOfTournament } from "../model/progression";
-import { ZERO_PARTICIPATION_COUNTS } from "../model/participation";
 import { activeRegistrations, requireNoDraft } from "../model/registrations";
 import {
   createTournament as createTournamentModel,
@@ -101,7 +100,6 @@ async function resetTestTournamentBatch(
     openOffers: undefined,
     offerGeneration: undefined,
     standingsRewindRevision: (tournament?.standingsRewindRevision ?? 0) + 1,
-    participationCounts: ZERO_PARTICIPATION_COUNTS,
     updatedAt: Date.now(),
   });
   await writePhases(

@@ -199,7 +199,6 @@ test("the shared table and the own place carry no identifiers", async () => {
     "opponentMatchWinPct",
     "playoffStatus",
     "rank",
-    "registrationStatus",
   ]);
   const own = await t
     .withIdentity(playerIdentity(1))
@@ -353,10 +352,10 @@ test.each([
     const closed = await check([gone]);
     expect(closed?.rows).toHaveLength(6);
 
-    // A drop changes a status, not a place.
+    // A drop changes nothing in the table.
     const { registrationId: leaver } = people.find((p) => p.number !== gone)!;
     await organizerDrop(staff, leaver);
-    expect((await check([gone]))?.version).toBe(closed?.version);
+    expect(await check([gone])).toEqual(closed);
 
     // Rewinding falls back to round one, then round two is scored again.
     await staff.mutation(rounds.generateNextRound, args);
@@ -383,7 +382,7 @@ test.each([
     expect(rescored?.roundNumber).toBe(2);
     expect(rescored?.version).not.toBe(closed?.version);
 
-    // The cut into the playoff stays hidden while its pairings are held.
+    // The cut into the playoff never shows, held or published.
     const third = await staff.mutation(rounds.generateNextRound, args);
     await playOutCurrentRound(t, args.tournamentId);
     await release(third);
@@ -391,11 +390,7 @@ test.each([
     const final = await staff.mutation(rounds.generateNextRound, args);
     expect(await check([gone])).toEqual(swiss);
     await staff.mutation(rounds.publishPairings, { roundId: final });
-    const cut = await check([gone]);
-    expect(cut?.version).toBe(swiss?.version);
-    expect(
-      cut?.rows.some((row) => row.registrationStatus === "eliminated"),
-    ).toBe(!reviewStandings);
+    expect(await check([gone])).toEqual(swiss);
     await playOutCurrentRound(t, args.tournamentId);
     await release(final);
     await check([gone]);

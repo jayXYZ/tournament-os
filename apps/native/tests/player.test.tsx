@@ -446,9 +446,8 @@ test("tab changes preserve scores only for the same match and show released resu
         rank: 2,
         name: "Bob",
         isMe: true,
-        registrationStatus: "eliminated",
         playoffStatus: "eliminated",
-        eliminatedInRoundNumber: null,
+        eliminatedInRoundNumber: 4,
       },
     ],
   });
@@ -456,8 +455,7 @@ test("tab changes preserve scores only for the same match and show released resu
   await tap("Find my row");
   expect(document.body.textContent).toContain("After round 1");
   expect(document.body.textContent).toContain("#2 · Bob (you)");
-  expect(document.body.textContent).toContain("Bob (you) · Eliminated");
-  expect(document.body.textContent).not.toContain("Eliminated R");
+  expect(document.body.textContent).toContain("Bob (you) · Eliminated R4");
   expect(document.body.textContent).not.toContain("Missed cut");
   expect(document.body.textContent).not.toContain("Alice");
   mocks.history.mockReturnValue([

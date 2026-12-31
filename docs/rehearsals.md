@@ -104,8 +104,8 @@ browser connection, deployment, device or payment provider.
    status when the review button is gone.
 3. Choose **Release standings**. Check the event page and a registered
    player's Standings tab. Continue play independently of approval.
-   If a new cut is held, its eliminations stay hidden in the release.
-   Publishing pairings alone leaves the approved table unchanged.
+   A drop or a cut after the round changes neither table, so it leaves
+   nothing to release. Only the staff table shows who dropped or was cut.
    Move an unscored table in a held draw. Releasing standings must keep
    that assignment hidden and leave published tables locked.
 4. Recheck after a correction, late entry or rewind. Close stale previews
@@ -467,9 +467,10 @@ with earlier [facts](outbox.md) lack the new version counter.
   It stops there and skips the Swiss, browser and final-placement checks.
 - `--review-standings` enables manual approval. Compare public and player
   standings against the last approved preview across rewind and recompletion.
-  Reject the earlier token on replacement. In Swiss, approve a masked Top 8
-  cut, publish the regenerated pairings, then approve the eliminations and
-  later the final table. In a bracket opener, require a fresh release after
+  Reject the earlier token on replacement. In Swiss, approve the round
+  behind a held Top 8 cut. Publishing the regenerated pairings must leave
+  that table unchanged with nothing to approve. Approve the final table
+  later. In a bracket opener, require a fresh release after
   recompletion even when the order is unchanged. At 17 players, check that
   the 15 byes and one match winner all advance in both releases.
 - Add `--serial-registration` to isolate the standings workflow from
@@ -555,19 +556,19 @@ done
   with the drops intact and empty histories.
 - `--automatic-third` plays two rounds before the concessions. Rewind
   round four and then round three. Check the first round's promoted
-  standings, including the drops and an account rename while the old
-  snapshot is waiting for removal. Both checked histories should end
-  with round two.
+  standings, including an account rename while the old snapshot is waiting
+  for removal. Only the staff table should show the drops. Both checked
+  histories should end with round two.
 - The oracle uses the disposable registration tiebreaks, opponents,
   byes and known 2–0 results through at most three rounds. It checks every
   staff and public rank. Metrics also cover adjudication and admission.
 - Add `--review-standings` to any recovery probe to check both reader
   feeds before each approval, after rewind and after cleanup. During a
   roster change the live table follows the oracle and readers keep the
-  approved ranks, records and statuses with current names. With
+  approved ranks and records with current names. With
   `--automatic-third`, release the first three rounds. Each rewind must
   revoke the reopened round's approval. Readers return to round two and
-  then round one, without the later drops. Renaming a player must update
+  then round one, unchanged by the later drops. Renaming a player must update
   that first release even while two invalid snapshots remain. Cleanup
   must leave the earlier approval intact. When a probe recompletes a round,
   the old approval token must fail before a fresh release.

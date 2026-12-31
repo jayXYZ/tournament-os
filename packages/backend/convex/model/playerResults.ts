@@ -401,7 +401,9 @@ export async function qualifyingCompletedTournament(
   return audience && { tournament, audience };
 }
 
-// Profiles share the release boundary but read only the subject's row.
+// Profiles share the release boundary but read only the subject's row. With
+// staff review the status is the one they had at approval, so a held final
+// can't show who won. Otherwise the caller reads it from the registration.
 // A DQ keeps its record without a place. A held final can leave an
 // earlier round visible, which must not be labelled as final.
 export async function profileStanding(
@@ -442,8 +444,7 @@ export async function profileStanding(
     return null;
   }
   return {
-    rank:
-      standing.participationStatus === "disqualified" ? null : standing.rank,
+    rank: standing.disqualified ? null : standing.rank,
     matchPoints: standing.matchPoints,
     matchWins: standing.matchWins,
     matchLosses: standing.matchLosses,

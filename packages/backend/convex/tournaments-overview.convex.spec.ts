@@ -116,7 +116,7 @@ test("the board carries live round result progress and field counts", async () =
   expect(board.liveRound).toBeNull();
 });
 
-// The field counts come off the tournament row's stored tally, so every path
+// The field counts come from the event's participationCounts row, so every path
 // that changes a player's participation has to move it: a drop, a reinstate,
 // a cut's eliminations, and the rewind that undoes them.
 test("the field counts follow drops, reinstates, a cut, and its rewind", async () => {
