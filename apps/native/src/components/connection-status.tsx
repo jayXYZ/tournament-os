@@ -1,6 +1,7 @@
 import { useIsFocused } from "expo-router";
 import { useEffect, useState } from "react";
 import { AccessibilityInfo, Platform, Text, View } from "react-native";
+import { useBooting } from "@/lib/booting";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { Action, ui } from "./player/controls";
 import { UnverifiedViewerActions } from "./unverified-viewer-actions";
@@ -8,6 +9,7 @@ import { UnverifiedViewerActions } from "./unverified-viewer-actions";
 export function ConnectionStatus() {
   const { status, retry } = usePlayerConnection();
   const focused = useIsFocused();
+  const booting = useBooting();
   const [slow, setSlow] = useState(false);
   const waiting = status === "checking" || status === "connecting";
   if (!waiting && slow) setSlow(false);
@@ -27,9 +29,9 @@ export function ConnectionStatus() {
             ? "Can’t refresh event data. Check your connection and try again. If account loading stalls, reopen the app."
             : "Checking connection and access…";
   useEffect(() => {
-    if (focused && Platform.OS === "ios")
+    if (focused && !booting && Platform.OS === "ios")
       AccessibilityInfo.announceForAccessibility(message);
-  }, [message, focused]);
+  }, [message, focused, booting]);
   return (
     <View style={ui.content}>
       <Text accessibilityLiveRegion="polite" style={ui.text}>
