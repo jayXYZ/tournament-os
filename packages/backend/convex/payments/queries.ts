@@ -171,8 +171,8 @@ export const getMyEntryPayment = query({
       confirmed: v.boolean(),
       admissionRevision: v.optional(v.string()),
       retryBlocked: retryBlock,
-      // An on-demand event takes payment only within these hours. The client holds
-      // the clock.
+      // An on-demand event takes payment only within these hours. The client
+      // holds the clock.
       onDemandHours: v.optional(onDemandHoursValidator),
       scheduleWarning: scheduleWarningValidator,
       repeatDropFeesKept: v.optional(v.boolean()),

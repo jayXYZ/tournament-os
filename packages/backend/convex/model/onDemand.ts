@@ -126,8 +126,8 @@ export async function requestOnDemandStart(
   );
 }
 
-// A full event outlives its last start for the organizer to start. Once it loses a
-// seat it can no longer fill, so it ends like any other that didn't.
+// A full event outlives its last start for the organizer to start. Once it
+// loses a seat it can no longer fill, so it ends like any other that didn't.
 export async function requestOnDemandClose(
   ctx: MutationCtx,
   tournament: OnDemandState,

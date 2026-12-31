@@ -494,6 +494,24 @@ describe("a series that keeps running", () => {
     expect(await owner.query(api.series.forTournament, next)).toMatchObject({
       registering: { _id: tournamentId },
     });
+    // Unless its Player Meeting is under way, so the next one is a better bet.
+    const inMeeting = (playerMeetingStatus: "in_progress" | undefined) =>
+      rawSeed(t, "the earlier session's meeting", async (ctx) => {
+        const phase = await ctx.db
+          .query("tournamentPhases")
+          .withIndex("by_tournamentId_and_phaseOrder", (q) =>
+            q.eq("tournamentId", tournamentId),
+          )
+          .first();
+        await ctx.db.patch("tournamentPhases", phase!._id, {
+          playerMeetingStatus,
+        });
+      });
+    await inMeeting("in_progress");
+    expect(await owner.query(api.series.forTournament, next)).toMatchObject({
+      registering: { _id: next.tournamentId },
+    });
+    await inMeeting(undefined);
     await rawSeed(t, "the newest cancelled once more", (ctx) =>
       ctx.db.patch("tournaments", next.tournamentId, {
         lifecycle: "cancelled",

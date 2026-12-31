@@ -312,10 +312,17 @@ function copyStart(
   const zone = tournament.timeZone;
   if (tournament.onDemand) {
     if (!hours) throw userError("Choose when the copy opens and last starts.");
+    const { opensAt, closesAt } = tournament.onDemand;
+    // The form shows minutes. An unchanged time keeps its exact instant, which
+    // also says which one it is when clocks repeat an hour.
+    const resolve = (value: string, source: number, label: string) =>
+      value.slice(0, 16) === wallTime(source, zone).slice(0, 16)
+        ? source
+        : resolveWallTime(value, zone, label);
     return {
       onDemand: {
-        opensAt: resolveWallTime(hours.opensAt, zone, "opening time"),
-        closesAt: resolveWallTime(hours.closesAt, zone, "last start"),
+        opensAt: resolve(hours.opensAt, opensAt, "opening time"),
+        closesAt: resolve(hours.closesAt, closesAt, "last start"),
       },
     };
   }

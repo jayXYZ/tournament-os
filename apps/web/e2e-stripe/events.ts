@@ -31,9 +31,15 @@ export async function createDraft(
   }
   const tournamentId = await organize(tournament.createTournamentWithPhases, {
     ...base,
-    // Open now, so a card is held at signup and charged when play starts.
+    // Already open, so a card is held at signup and charged when play starts.
+    // The page's clock can run a minute behind.
     ...(kind === 'onDemand'
-      ? { onDemand: { opensAt: Date.now(), closesAt: Date.now() + day / 2 } }
+      ? {
+          onDemand: {
+            opensAt: Date.now() - 5 * 60_000,
+            closesAt: Date.now() + day / 2,
+          },
+        }
       : { startDate }),
     format: 'modern',
     phases: [{ phaseOrder: 1, phaseRoundMode: 'fixed', phaseTotalRounds: 1 }],

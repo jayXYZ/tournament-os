@@ -74,8 +74,8 @@ export type RegistrationAction =
 
 // Why a pending entry's payable order can't be paid now, or null when it
 // can. One reason is reported, in this order:
-// - "closed": registration closed, or an on-demand event's last start passed, before
-//   they paid, so nothing is left to do, withdrawal included.
+// - "closed": registration closed, or an on-demand event's last start passed,
+//   before they paid, so nothing is left to do, withdrawal included.
 // - "full": the event filled before they paid. Checkout refuses a payment
 //   at capacity in either mode (payments/checkout.ts): the approval's own
 //   check counted the seats as they stood then, and a payment that still

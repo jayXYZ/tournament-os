@@ -578,9 +578,10 @@ export const expireAbandonedSession = internalAction({
   },
 });
 
-// Closes the checkouts open when an on-demand event changed its opening time. Expiring the session settles the order (payments/webhooks.ts), and
-// the player starts again on the new terms. A held card that completes first
-// takes no seat. Checkouts opened since the change already carry the new one.
+// Closes the checkouts open when an on-demand event changed its opening time.
+// Expiring the session settles the order (payments/webhooks.ts), and the player
+// starts again on the new terms. A held card that completes first takes no
+// seat. Checkouts opened since the change already carry the new one.
 export const expireStaleCheckouts = internalMutation({
   args: {
     tournamentId: v.id("tournaments"),

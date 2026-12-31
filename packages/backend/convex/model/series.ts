@@ -7,6 +7,7 @@ import {
 } from "@paper-pairings/shared/event-start";
 import { internal } from "../_generated/api";
 import { userError } from "./errors";
+import { swissPhaseByOrder } from "./phases";
 import { mintUniquePublicCode, parsePublicCode } from "./publicCodes";
 
 // A Series (CONTEXT.md "Series") is the parent of an event that runs more than
@@ -188,7 +189,8 @@ export async function openSession(
 }
 
 // The session a printed code describes: the soonest it could bring players to,
-// with room if any has. Those that open together tie, and the newest leads.
+// with room if any has. Those that open together tie, and the newest leads. One
+// already holding its Player Meeting, perhaps past its last start, comes last.
 // While the newest is public the code is the Public Code, which opens no private
 // session.
 export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
@@ -203,13 +205,14 @@ export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
   const from = (event: Tournament) =>
     unstartedOnDemandHours(event)?.opensAt ?? event.startDate;
   opened.sort((a, b) => from(a) - from(b));
-  return (
-    opened.find(
-      (event) => event.confirmedRegistrationCount < event.playerCapacity,
-    ) ??
-    opened[0] ??
-    null
+  const roomy = opened.filter(
+    (event) => event.confirmedRegistrationCount < event.playerCapacity,
   );
+  for (const event of roomy) {
+    const phase = await swissPhaseByOrder(ctx, event._id, 1);
+    if (phase?.playerMeetingStatus !== "in_progress") return event;
+  }
+  return roomy[0] ?? opened[0] ?? null;
 }
 
 // Latecomers go to the next session, so one that repeats can neither queue

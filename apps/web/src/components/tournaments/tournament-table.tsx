@@ -143,6 +143,8 @@ export type TournamentTableConvention = {
 type EventFields = TournamentTableItem & {
   // On demand, and open.
   startsAnyTime?: boolean
+  // Where a public list's clock stands in an on-demand event's hours.
+  hoursState?: ReturnType<typeof onDemandRegistration>
 }
 type TournamentRow = { kind: 'tournament' } & EventFields
 // Several sessions of one Series. The row carries the details of the one a
@@ -482,11 +484,12 @@ function groupSessions(
   const rows: Array<EventRow> = []
   const bySeries = new Map<string, Array<TournamentRow>>()
   for (const item of items) {
+    const hoursState = onDemandRegistration(item.tournament, now)
     const row: TournamentRow = {
       kind: 'tournament',
       startsAnyTime:
-        onDemandHours(item.tournament) !== null &&
-        onDemandRegistration(item.tournament, now) === 'open',
+        onDemandHours(item.tournament) !== null && hoursState === 'open',
+      hoursState,
       ...item,
     }
     const code = item.series?.publicCode
@@ -844,6 +847,9 @@ function buildTournamentColumns(
             }
             draftStarted={
               item.kind !== 'convention' && item.tournament.draftStarted
+            }
+            registration={
+              item.kind === 'convention' ? undefined : item.hoursState
             }
             suspended={row.original.suspended}
           />

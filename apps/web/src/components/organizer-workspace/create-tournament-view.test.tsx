@@ -460,6 +460,21 @@ test('opening with the convention keeps its exact start', async () => {
   )
 })
 
+test('a typed opening time stays exact when the convention moves to it', async () => {
+  await open(convention)
+  act(() => input('on-demand').click())
+  change('opens', '10:00')
+  change('lastStart', '20:00')
+  await render({
+    ...convention,
+    startDate: Date.parse('2027-11-07T15:00:50Z'),
+  })
+  await submit()
+  expect(create.mock.lastCall![0].onDemand.opensAt).toBe(
+    Date.parse('2027-11-07T15:00Z'),
+  )
+})
+
 test('a last start before the opening time is the next day, and says so', async () => {
   await open(convention)
   act(() => input('on-demand').click())

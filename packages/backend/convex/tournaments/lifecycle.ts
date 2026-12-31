@@ -1,5 +1,4 @@
 import {
-  onDemandHours,
   onDemandRegistration,
   type OnDemandHours,
 } from "@paper-pairings/shared/event-start";
@@ -479,9 +478,9 @@ export const updateTournamentSetup = mutation({
     }
 
     const start = editedStart(tournament, args, patch.timeZone);
-    const hours = onDemandHours(tournament);
-    if (hours && !start && patch.timeZone)
-      requireWithinDay(hours, patch.timeZone);
+    // Later sessions copy the hours, even those of a draft that has started.
+    if (tournament.onDemand && !start && patch.timeZone)
+      requireWithinDay(tournament.onDemand, patch.timeZone);
     if (start) {
       const { onDemand, startDate } = start;
       if (
@@ -672,8 +671,8 @@ export const updateTournamentSetup = mutation({
   },
 });
 
-// Only its meeting keeps an unfilled event alive past its last start, and another
-// can't begin.
+// Only its meeting keeps an unfilled event alive past its last start, and
+// another can't begin.
 async function requireMeetingKept(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,

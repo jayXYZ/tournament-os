@@ -63,7 +63,8 @@ export const forTournament = query({
       // The hours of the session the next one copies, if any was on demand.
       repeatHours: v.union(v.null(), onDemandHoursValidator),
       newest: managedTournament,
-      // The one whose start and price a printed code shows, if any can be joined.
+      // The one whose start and price a printed code shows, if any can be
+      // joined.
       registering: v.union(v.null(), managedTournament),
       // Those that have not started, soonest first.
       upcoming: v.array(upcomingSession),

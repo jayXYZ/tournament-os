@@ -80,7 +80,8 @@ export function OnDemandHoursFields({
           })
         }
         {...(key === 'day'
-          ? { type: 'date', max: '9999-12-31' }
+          ? // The last start can fall on the day after.
+            { type: 'date', max: '9999-12-30' }
           : { type: 'time' })}
         aria-describedby={`${note} ${idPrefix}-zone-note`}
         disabled={disabled}

@@ -136,6 +136,16 @@ test('the start filter uses the labeled viewer date when the venue is across mid
   expect(container.textContent).toContain(`Your time · Jan ${day}, 2027`)
 })
 
+test('a convention’s events are open for registration only within their hours', () => {
+  const status = (now: number) => {
+    render({ now, items: [session(3, waiting, 2)] })
+    return container.querySelector('td[data-column="status"]')?.textContent
+  }
+  expect(status(DAY.opensAt - 1)).toBe('Registration not open yet')
+  expect(status(DAY.opensAt)).toBe('Open for registration')
+  expect(status(DAY.closesAt + 1)).toBe('Registration closed')
+})
+
 test('on-demand hours show in the viewer’s time too when the venue’s differ', () => {
   const opensAt = Date.parse('2027-01-01T15:30Z')
   const event = item('Remote Pod', 'draft', opensAt + 14_400_000)

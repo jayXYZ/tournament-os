@@ -467,6 +467,35 @@ test("a copy of a finished or running on-demand event waits for its own field", 
   });
 });
 
+test("a copy with unchanged hours keeps which repeated hour it opens in", async () => {
+  // The second 1:30 AM as clocks go back, with the seconds a form can't show.
+  const hours = {
+    opensAt: Date.parse("2027-11-07T06:30:41.123Z"),
+    closesAt: Date.parse("2027-11-08T01:00Z"),
+  };
+  const { t, owner, event } = await setup({
+    timeZone: "America/New_York",
+    hours,
+  });
+  const { revision } = await owner.query(
+    lifecycle.previewTournamentCopy,
+    event,
+  );
+  const copyAt = (opensAt: string) =>
+    owner.mutation(lifecycle.cloneTournament, {
+      ...event,
+      revision,
+      hours: { opensAt, closesAt: "2027-11-07T20:00:00.000" },
+      decklistDeadline: null,
+      refundDeadline: null,
+    });
+  const { tournamentId } = await copyAt("2027-11-07T01:30:00.000");
+  expect(
+    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))!.onDemand,
+  ).toEqual(hours);
+  await expect(copyAt("2027-11-07T01:45:00.000")).rejects.toThrow("repeated");
+});
+
 test("a waiting event stays in upcoming listings until its last start", async () => {
   const { t, owner, organizationId } = await setup();
   const dated = await owner.mutation(lifecycle.createTournamentWithPhases, {
@@ -814,13 +843,23 @@ describe("the hours an on-demand event runs", () => {
 
   test("a new time zone can't stretch the hours past a day", async () => {
     // 11 AM to 11 AM as clocks go back: 25 hours, but a day on the wall.
-    const { owner, event } = await setup({
+    const { t, owner, event } = await setup({
       timeZone: "America/New_York",
       hours: {
         opensAt: startOf("2027-11-06T15:00Z"),
         closesAt: startOf("2027-11-07T16:00Z"),
       },
     });
+    await expect(
+      owner.mutation(lifecycle.updateTournamentSetup, {
+        ...event,
+        timeZone: "UTC",
+      }),
+    ).rejects.toThrow("within a day");
+    // Later sessions copy the hours of a draft that has already started.
+    await rawSeed(t, "a seated first draft", (ctx) =>
+      ctx.db.patch("tournaments", event.tournamentId, { draftStarted: true }),
+    );
     await expect(
       owner.mutation(lifecycle.updateTournamentSetup, {
         ...event,

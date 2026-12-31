@@ -234,7 +234,8 @@ export async function publicTournaments(
 }
 
 // Every on-demand event still waiting to fill or end. The dated list holds
-// these too, but under their last start, behind everything else before it. This one lets a schedule put them first.
+// these too, but under their last start, behind everything else before it. This
+// one lets a schedule put them first.
 export async function publicOnDemand(
   ctx: QueryCtx,
   args: Search & PublicWindow,

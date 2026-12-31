@@ -267,9 +267,13 @@ function CreateTournamentForm({
         name: basics.name,
         ...(basics.onDemand
           ? {
-              // Opening with the convention keeps its exact instant.
+              // Opening with the convention keeps its exact instant, unless
+              // the organizer typed a time of their own.
               onDemand: editedHours(basics, basics.timeZone, {
-                opensAt: convention?.startDate,
+                opensAt:
+                  draft.day || draft.opens || draft.startDateTime
+                    ? undefined
+                    : convention?.startDate,
               }),
               repeats,
             }
