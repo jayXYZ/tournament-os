@@ -608,7 +608,9 @@ The open work separates missing coverage from deployment verification.
 - [ ] Re-audit production and tooling dependencies, triage remaining high
       advisories and add a recurring check with owners and expiring exceptions.
       The weekly check runs on main. The [29 December audit](docs/delivery-status.md#dependency-re-audit-after-174-and-175-2026-12-29)
-      found three highs. Close this once the lockfile fix is on main and
+      found three highs, and four more appeared by
+      [30 December](docs/delivery-status.md#ws-advisory-fix-2026-12-30).
+      The first fix is on main. Close this once the `ws` fix is too and
       the job exits 0 there.
 - [x] Validate all 145 public Convex return contracts counted in #61 (M5).
       Keep the export and field-leakage tests green for new functions.

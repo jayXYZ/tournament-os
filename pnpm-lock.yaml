@@ -34,6 +34,8 @@ overrides:
   cross-spawn@>=7.0.0 <7.1.0: ^7.1.0
   proxy-addr@>=1.1.0 <2.0.8: ^2.0.8
   '@tailwindcss/typography@0.5.20>postcss-selector-parser': ^6.1.5
+  convex@1>ws: ^8.23.4
+  viem@2>ws: ^8.23.4
   '@sentry/bundler-plugins@10>glob': ^14.0.6
   '@expo/fingerprint@0.22.0>minimatch': ^11.0.8
   '@typescript-eslint/typescript-estree@8>minimatch': ^11.0.8
@@ -8476,18 +8478,6 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.23.1:
-    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
   ws@8.23.4:
     resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
@@ -9641,7 +9631,7 @@ snapshots:
       tinyglobby: 0.2.17
       toqr: 0.1.1
       wrap-ansi: 7.0.0
-      ws: 8.23.4(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)(utf-8-validate@6.0.6)
     optionalDependencies:
       expo-router: 58.1.2(daaef544c90594a812eb83b919e1290f)
       react-native: 0.88.2(@babel/core@7.29.21)(@react-native/metro-config@0.88.2(@babel/core@7.29.21)(bufferutil@4.1.0))(@types/react@19.3.4)(bufferutil@4.1.0)(react@19.3.0)
@@ -9951,7 +9941,7 @@ snapshots:
     dependencies:
       2g: 1.0.1(typescript@6.0.3)
       fetch-nodeshim: 0.4.12
-      ws: 8.23.4(bufferutil@4.1.0)
+      ws: 8.23.4(bufferutil@4.1.0)(utf-8-validate@6.0.6)
     transitivePeerDependencies:
       - typescript
 
@@ -13257,7 +13247,7 @@ snapshots:
     dependencies:
       esbuild: 0.27.0
       prettier: 3.10.3
-      ws: 8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6)
+      ws: 8.23.4(bufferutil@4.1.0)(utf-8-validate@6.0.6)
     optionalDependencies:
       '@clerk/react': 6.22.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       react: 19.3.0
@@ -14862,9 +14852,9 @@ snapshots:
 
   isexe@3.1.5: {}
 
-  isows@1.0.7(ws@8.23.1(bufferutil@4.1.0)):
+  isows@1.0.7(ws@8.23.4(bufferutil@4.1.0)):
     dependencies:
-      ws: 8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6)
+      ws: 8.23.4(bufferutil@4.1.0)(utf-8-validate@6.0.6)
 
   iterator.prototype@1.1.5:
     dependencies:
@@ -17597,9 +17587,9 @@ snapshots:
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.2.3(typescript@6.0.3)(zod@4.6.7)
-      isows: 1.0.7(ws@8.23.1(bufferutil@4.1.0))
+      isows: 1.0.7(ws@8.23.4(bufferutil@4.1.0))
       ox: 0.16.9(typescript@6.0.3)(zod@4.6.7)
-      ws: 8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6)
+      ws: 8.23.4(bufferutil@4.1.0)(utf-8-validate@6.0.6)
     optionalDependencies:
       typescript: 6.0.3
     transitivePeerDependencies:
@@ -17808,14 +17798,10 @@ snapshots:
     optionalDependencies:
       bufferutil: 4.1.0
 
-  ws@8.23.1(bufferutil@4.1.0)(utf-8-validate@6.0.6):
+  ws@8.23.4(bufferutil@4.1.0)(utf-8-validate@6.0.6):
     optionalDependencies:
       bufferutil: 4.1.0
       utf-8-validate: 6.0.6
-
-  ws@8.23.4(bufferutil@4.1.0):
-    optionalDependencies:
-      bufferutil: 4.1.0
 
   wsl-utils@1.0.1:
     dependencies:
