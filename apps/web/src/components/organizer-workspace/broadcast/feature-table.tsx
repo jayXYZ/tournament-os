@@ -187,7 +187,9 @@ export function FeatureTable({
           <div className="grid gap-4 @2xl:grid-cols-2">
             {match.players.map((player, index) => (
               <PlayerControls
-                key={player.registrationId}
+                // A press held while the match changes must not count for the
+                // next one, whose typed players have the same ids.
+                key={`${assignmentRevision}-${player.registrationId}`}
                 manual={!tournamentId}
                 match={match}
                 ending={ending.busy}

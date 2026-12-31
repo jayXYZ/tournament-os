@@ -1,4 +1,5 @@
 import { endGame, isDecided } from "@paper-pairings/shared/live-game";
+import { DEFAULT_BEST_OF } from "@paper-pairings/shared/match-structure";
 import type { Infer } from "convex/values";
 
 import type { Doc } from "../_generated/dataModel";
@@ -32,7 +33,7 @@ type TablePlayerId = Infer<typeof tablePlayerIdValidator>;
 const NOTHING_TYPED: ManualEvent = {
   name: "",
   round: "",
-  bestOf: 3,
+  bestOf: DEFAULT_BEST_OF,
   timer: null,
 };
 
@@ -72,16 +73,20 @@ export async function setManualEvent(
     ...(round !== undefined && { round: cleanOverlayText(round) }),
     ...(bestOf !== undefined && { bestOf }),
   });
-  if (bestOf === undefined || bestOf <= before) return;
-  // A finished match that is no longer long enough goes on with its next game.
-  // Left on the last one, a repeated press would count that game twice.
+  if (bestOf === undefined || bestOf === before) return;
   for (const table of await broadcastTables(ctx, broadcast._id)) {
     const game = await liveGameFor(ctx, table._id);
-    if (
-      game &&
-      isDecided(before, game.players) &&
-      !isDecided(bestOf, game.players)
-    )
+    if (!game) continue;
+    const wasDecided = isDecided(before, game.players);
+    const decided = isDecided(bestOf, game.players);
+    // Nobody has won the game being played, and it could show two winners.
+    if (decided && !wasDecided)
+      throw userError(
+        `That length would end the match on ${table.label} during a game. Change its game wins or clear it first.`,
+      );
+    // A finished match that is no longer long enough goes on with its next
+    // game. Left on the last one, a repeated press would count that game twice.
+    if (wasDecided && !decided)
       await ctx.db.patch("liveGames", game._id, {
         ...endGame(game, bestOf, null as TablePlayerId | null),
         updatedAt: Date.now(),
@@ -94,6 +99,7 @@ export async function changeManualClock(
   broadcast: Doc<"broadcasts">,
   action: Infer<typeof manualClockActionValidator>,
 ) {
+  requireSameEvent(broadcast, null);
   const { timer } = manualEvent(broadcast);
   await save(ctx, broadcast, { timer: nextTimer(timer, action, Date.now()) });
 }

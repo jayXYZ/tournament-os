@@ -70,7 +70,8 @@ and type in what they show.
 5. For the next round, change the round and **Save details**, press **Remove clock**
    and start a new one, then **Change match**. A match already on a table shows the
    new round and match length too. Making matches longer sends a finished one on to
-   its next game at 20 life, so change its match first if it is still on screen.
+   its next game at 20 life, so change its match first if it is still on screen. A
+   shorter length is refused while it would end a match during a game.
 
 Standings, the bracket and the deck overlays stay empty, because they need an
 event's players, results and lists. Choosing an event replaces everything typed in

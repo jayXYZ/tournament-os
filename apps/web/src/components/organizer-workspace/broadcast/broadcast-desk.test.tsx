@@ -934,6 +934,18 @@ test('without an event what a producer is typing survives other changes', async 
   expect(db.calls).toEqual([
     ['setManualEvent', { broadcastId: 'cast', round: 'Round 4' }],
   ])
+  // A field put back is left alone when another producer saves it.
+  db.calls = []
+  await show(empty, manual, typedEvent({ round: 'Round 4' }))
+  await type('Round', 'Round 5')
+  await type('Round', 'Round 4')
+  await show(empty, manual, typedEvent({ round: 'Final' }))
+  expect(value('Round')).toBe('Final')
+  await type('Event name', 'Elsewhere')
+  await click('Save details')
+  expect(db.calls).toEqual([
+    ['setManualEvent', { broadcastId: 'cast', name: 'Elsewhere' }],
+  ])
 
   await click('Enter match')
   await type('Left player’s name', 'Ada')
@@ -948,6 +960,25 @@ test('without an event what a producer is typing survives other changes', async 
   await click('Close')
   await click('Enter match')
   expect(value('Left player’s name')).toBe('')
+})
+
+test('something another producer types in closes what would discard or change it', async () => {
+  const empty = table({ state: 'empty', match: null })
+  await show(empty, manual, typedEvent())
+  await click('Choose event')
+  expect(text()).not.toContain('are discarded')
+  const used = { ...manual, manualEvent: { name: null } }
+  await show(table(), used, typedEvent())
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  await click('Choose event')
+  expect(text()).toContain('typed in are discarded')
+  await click('Close')
+
+  // Typed players have the same ids in every match, so a held press would
+  // otherwise land on the next one.
+  const held = button('Player ada: lose 1 life')
+  await show(table({ assignmentRevision: 8 }), used, typedEvent())
+  expect(button('Player ada: lose 1 life')).not.toBe(held)
 })
 
 test('without an event the card and commentators still work', async () => {

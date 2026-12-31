@@ -64,11 +64,22 @@ export function ManualEvent({
 
 type Edits = Partial<Omit<Props['event'], 'timer'>>
 
+const without = (edits: Edits, values: Edits) =>
+  Object.fromEntries(
+    Object.entries(edits).filter(
+      ([key, value]) => value !== values[key as keyof Edits],
+    ),
+  ) as Edits
+
 function Details({ broadcastId, event }: Props) {
   const save = useMutation(api.broadcasts.desk.setManualEvent)
   // Only what this producer typed. The rest follows whoever else saves.
   const [edits, setEdits] = useState<Edits>({})
   const { busy, run } = useBusyAction()
+  // An edit that matches what is saved is not one. Kept, it would undo the next
+  // change another producer saves.
+  const pending = without(edits, event)
+  if (Object.keys(pending).length < Object.keys(edits).length) setEdits(pending)
   const entered = { ...event, ...edits }
   const changes: Edits = {
     ...(entered.name.trim() !== event.name && { name: entered.name.trim() }),
@@ -83,11 +94,7 @@ function Details({ broadcastId, event }: Props) {
     void run(async () => {
       await save({ broadcastId, ...changes })
       // Keeps anything typed while it was saving.
-      setEdits((now) => ({
-        ...(now.name !== edits.name && { name: now.name }),
-        ...(now.round !== edits.round && { round: now.round }),
-        ...(now.bestOf !== edits.bestOf && { bestOf: now.bestOf }),
-      }))
+      setEdits((now) => without(now, edits))
       toast.success('Event details saved')
     }, 'Could not save the event details.')
   }

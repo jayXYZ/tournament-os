@@ -892,10 +892,10 @@ test("shorter matches never leave a game win that cannot be taken away", async (
       registrationId,
       gamesWon,
     });
-  await win("first", 2);
   await win("second", 2);
+  await win("first", 3);
   await length(1);
-  await expect(win("first", 3)).rejects.toThrow("0 to 0 game wins");
+  await expect(win("first", 4)).rejects.toThrow("0 to 0 game wins");
   await win("first", 1);
   await win("first", 0);
 });
@@ -937,8 +937,10 @@ test("a finished match made longer goes on with its next game", async () => {
     ],
   };
   expect((await table()).match).toMatchObject(next);
-  // A match still being played keeps its game.
+  // A match still being played keeps its game, whatever is tried.
   await length(5);
+  await expect(length(1)).rejects.toThrow("the match on Table A");
+  await length(3);
   expect((await table()).match).toMatchObject(next);
 });
 
@@ -977,8 +979,15 @@ test("something typed in is discarded only by a producer who saw it", async () =
   expect(await summary()).toEqual({ name: null });
   await follow(event.tournamentId, null, true);
   expect(await summary()).toBeNull();
+  await expect(
+    owner.mutation(desk.changeManualClock, {
+      broadcastId,
+      action: { kind: "pause", startedAt: NOW },
+    }),
+  ).rejects.toThrow("event just changed");
   await follow(null, event.tournamentId);
-  await owner.mutation(desk.setManualEvent, { broadcastId, name: "Elsewhere" });
+  await owner.mutation(desk.setManualEvent, { broadcastId, bestOf: 5 });
+  expect(await summary()).toEqual({ name: null });
   await remove(true);
   expect(await owner.query(setup.list, { organizationId })).toEqual([]);
 });

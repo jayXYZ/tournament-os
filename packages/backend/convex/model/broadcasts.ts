@@ -1,5 +1,6 @@
 import type { Infer } from "convex/values";
 
+import { DEFAULT_BEST_OF } from "@paper-pairings/shared/match-structure";
 import {
   canRunBroadcast,
   MAX_BROADCASTS_PER_ORGANIZATION,
@@ -228,8 +229,10 @@ export async function manualEventInUse(
   { _id, manualEvent, tournamentId }: Doc<"broadcasts">,
 ) {
   if (tournamentId) return false;
-  if (manualEvent?.name || manualEvent?.round || manualEvent?.timer)
-    return true;
+  if (manualEvent) {
+    const { bestOf, name, round, timer } = manualEvent;
+    if (name || round || timer || bestOf !== DEFAULT_BEST_OF) return true;
+  }
   const tables = await broadcastTables(ctx, _id);
   return tables.some(({ assignment }) => assignment !== null);
 }

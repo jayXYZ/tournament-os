@@ -82,9 +82,9 @@ function DeskHeader({
 }) {
   const follow = useMutation(api.broadcasts.setup.follow)
   const connections = useConnections(broadcastId)
-  // Dialogs close if another producer moves the broadcast, or offline, when
-  // they sit outside the disabled fieldset.
-  const key = `${tournament?.tournamentId}-${offline}`
+  // Dialogs close if another producer moves the broadcast or types something
+  // in, or offline, when they sit outside the disabled fieldset.
+  const key = `${tournament?.tournamentId}-${!!manualEvent}-${offline}`
   return (
     <header className="flex flex-col gap-3">
       <WorkspacePageHeader
