@@ -1,15 +1,16 @@
-import { act, type ReactElement } from "react";
+import { act, type ComponentProps, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { PlayerTabs } from "@/components/player-tabs.android";
 
-const trackerListeners = { tabPress: vi.fn(), blur: vi.fn() };
+const trackerListeners = { tabPress: vi.fn() };
 const navigation = vi.hoisted(() => ({
   emit: vi.fn(),
   navigateToTab: vi.fn(),
   selected: 0,
   eventOpen: false,
+  exits: [] as unknown[],
 }));
 vi.mock("expo-router", () => ({
   usePathname: () => (navigation.eventOpen ? "/tournaments/demo" : "/"),
@@ -47,10 +48,24 @@ vi.mock("expo-symbols", () => ({
     <span data-icon={name.android} />
   ),
 }));
-vi.mock("react-native-reanimated", async () => ({
-  default: { View: (await import("react-native")).View },
-  useAnimatedStyle: () => ({}),
-}));
+vi.mock("react-native-reanimated", async () => {
+  const { View } = await import("react-native");
+  return {
+    default: {
+      View: ({
+        exiting,
+        ...props
+      }: ComponentProps<typeof View> & { exiting?: unknown }) => {
+        if (exiting) navigation.exits.push(exiting);
+        return <View {...props} />;
+      },
+    },
+    FadeInDown: { duration: () => undefined },
+    FadeOutDown: { duration: (ms: number) => `down ${ms}` },
+    useAnimatedStyle: () => ({}),
+    withSpring: (value: number) => value,
+  };
+});
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ bottom: 48 }),
 }));
@@ -61,6 +76,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   navigation.selected = 0;
   navigation.eventOpen = false;
+  navigation.exits = [];
   navigation.emit.mockReturnValue({ defaultPrevented: false });
   root = createRoot(document.body.appendChild(document.createElement("div")));
   act(() =>
@@ -94,6 +110,17 @@ test("the Android bar exposes the selected tab and hides for full-screen routes"
     root.render(<PlayerTabs hidden trackerListeners={trackerListeners} />),
   );
   expect(document.querySelector('[role="tablist"]')).toBeNull();
+});
+
+test("the bar animates away only from the tracker", () => {
+  expect(navigation.exits).toEqual([]);
+  navigation.selected = 1;
+  act(() =>
+    root.render(
+      <PlayerTabs hidden={false} trackerListeners={trackerListeners} />,
+    ),
+  );
+  expect(navigation.exits).toEqual(["down 240"]);
 });
 
 test("Tournament resumes the existing stack and reselecting it leaves the event open", () => {

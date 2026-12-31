@@ -74,8 +74,9 @@ NODE_OPTIONS=--dns-result-order=ipv4first EXPO_NO_METRO_LAZY=1 \
 ```
 
 1. Connect Layout Audit as in the socket audit. Wait for **Life audit · live**
-   and the first table. Open **Life**. Enter `start` in the runner. Check the
-   ten-minute clock appears. Increase top life and decrease bottom life.
+   and the first table. Open **Life** and choose **New game**. Enter `start` in
+   the runner. Check the ten-minute clock appears. Increase top life and
+   decrease bottom life.
 2. Enter `extend`, then `pause`, observing each change before continuing.
    Compare the displayed time with `playerMs` rounded up to seconds.
    Tap the paused clock and check the time and totals again. Enter `resume`
@@ -83,13 +84,13 @@ NODE_OPTIONS=--dns-result-order=ipv4first EXPO_NO_METRO_LAZY=1 \
    the retained minute should show 2:00.
    Enter `expire`. Staff move the base deadline 65 seconds into the past,
    putting the extended match five seconds into overtime. Watch it count up.
-3. Choose **Player 2 settings → Return to app**. Compare Match with **Life**
-   and check both totals. Choose **Prefs → Event notifications**.
+3. Choose **Player 2 settings → Return to app**. Compare Match with **Life →
+   Continue** and check both totals. Choose **Prefs → Event notifications**.
    Under **In app**, turn off **Pairings published**. Leave the draft open.
-4. Choose **Second**, wait for the new table, then **Life**. Check the new
-   clock and totals. In **Prefs**, check that the draft still names Loopback
-   Cup. Save, then enter `override` in the runner. Choose **Back** and reopen
-   **Event notifications**. Check Second Cup still inherits pairings.
+4. Choose **Second**, wait for the new table, then **Life → Continue**. Check
+   the new clock and totals. In **Prefs**, check that the draft still names
+   Loopback Cup. Save, then enter `override` in the runner. Choose **Back** and
+   reopen **Event notifications**. Check Second Cup still inherits pairings.
 5. Choose **Back → Notifications**. Under **In app**, turn on **Round clock starts**.
    Save and enter `defaults`. Reopen Second Cup's event editor.
    Confirm both switches are on. Use **Back**, then **First**. Wait for the

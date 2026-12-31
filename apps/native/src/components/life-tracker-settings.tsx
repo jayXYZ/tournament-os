@@ -48,8 +48,9 @@ export function LifeTrackerSettings({
     onClose();
   }
 
+  // The tab layout closes the menu once the route changes. Closing it here
+  // would start hiding the tab bar on the way out.
   function returnToApp() {
-    onClose();
     if (router.canGoBack()) router.back();
     else navigation.reset({ index: 0, routes: [{ name: "(home)" }] });
   }

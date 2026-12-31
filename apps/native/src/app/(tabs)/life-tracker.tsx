@@ -3,6 +3,7 @@ import { useKeepAwake } from "expo-keep-awake";
 import { useIsFocused } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import {
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -28,37 +29,91 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { LifeHistory } from "@/components/life-history";
 import { LifeTrackerSettings } from "@/components/life-tracker-settings";
+import { LifeTrackerStart } from "@/components/life-tracker-start";
 import { ActiveEventTimer, EventTimer } from "@/components/life-tracker-timer";
 import { RetryBoundary } from "@/components/player/controls";
 import {
   groupWindow,
+  inProgress,
   ledger,
   remainingWindow,
   type LifeChange,
   type LifeGame,
   type Side,
 } from "@/lib/life-history";
-import { changeLife, useLifeTotals } from "@/lib/life-totals";
+import { changeLife, resetLife, useLifeTotals } from "@/lib/life-totals";
 import { palette } from "@/lib/palette";
 import { useTabTournament } from "@/lib/tab-tournament";
 import { TrackerMenuContext } from "@/lib/tracker-menu";
 import { useNumeralFont } from "@/lib/typography";
 
 export default function LifeTrackerScreen() {
+  // Consume a linked event here, even if the player never starts counting.
+  const code = useTabTournament();
   const { current, saved, resetCount } = useLifeTotals();
-  return <Tracker key={resetCount} current={current} saved={saved} />;
+  const { playing, play } = useContext(TrackerMenuContext);
+  // Give each visit its own choice. One whose fade was interrupted may be
+  // left partly transparent.
+  const [choice, setChoice] = useState({ playing, visit: 0, shown: !playing });
+  if (choice.playing !== playing)
+    setChoice({
+      playing,
+      visit: playing ? choice.visit : choice.visit + 1,
+      shown: true,
+    });
+  const clear = useCallback(
+    () => setChoice((last) => ({ ...last, shown: false })),
+    [],
+  );
+
+  function startNew() {
+    // Ignore a second finger on New game after Continue.
+    if (playing) return;
+    resetLife();
+    play();
+  }
+
+  return (
+    <View style={styles.screen}>
+      <Tracker key={resetCount} code={code} current={current} saved={saved} />
+      {choice.shown && (
+        <LifeTrackerStart
+          key={`choice-${choice.visit}`}
+          leaving={playing}
+          resumable={inProgress(current)}
+          onContinue={play}
+          onNewGame={startNew}
+          onGone={clear}
+        />
+      )}
+    </View>
+  );
 }
 
-function Tracker({ current, saved }: { current: LifeGame; saved: boolean }) {
-  const code = useTabTournament();
+function Tracker({
+  code,
+  current,
+  saved,
+}: {
+  code?: string;
+  current: LifeGame;
+  saved: boolean;
+}) {
   const { live, scope } = usePlayerConnection();
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const totals = useMemo(() => ledger(current).at(-1)!.totals, [current]);
   const [histories, setHistories] = useState<Side[]>([]);
   if (!focused && histories.length) setHistories([]);
-  const { side: settings, select: setSettings } =
-    useContext(TrackerMenuContext);
+  const {
+    side: settings,
+    select: setSettings,
+    playing,
+    bottomInset,
+  } = useContext(TrackerMenuContext);
+  // iOS counts its tab bar in this screen's bottom inset. Leave the bar out
+  // so the total stays put as the bar comes and goes.
+  const edges = { top: insets.top, bottom: bottomInset };
 
   // Android Back dismisses the most recently opened ledger first.
   useEffect(() => {
@@ -75,10 +130,10 @@ function Tracker({ current, saved }: { current: LifeGame; saved: boolean }) {
     setHistories((open) => [...open, side]);
   }
 
-  const covered = settings !== null;
+  const covered = !playing || settings !== null;
   return (
     <GestureHandlerRootView style={styles.screen}>
-      {focused && <KeepAwake />}
+      {focused && playing && <KeepAwake />}
       <View
         style={[styles.screen, covered && styles.inactive]}
         accessibilityElementsHidden={covered}
@@ -89,7 +144,7 @@ function Tracker({ current, saved }: { current: LifeGame; saved: boolean }) {
             {histories.includes(side) ? (
               <LifeHistory
                 side={side}
-                inset={insets[side]}
+                inset={edges[side]}
                 onClose={() =>
                   setHistories((open) => open.filter((s) => s !== side))
                 }
@@ -97,7 +152,7 @@ function Tracker({ current, saved }: { current: LifeGame; saved: boolean }) {
             ) : (
               <LifePanel
                 side={side}
-                inset={insets[side]}
+                inset={edges[side]}
                 total={totals[side]}
                 change={current.changes.findLast(
                   (entry) => entry.side === side,
@@ -107,18 +162,20 @@ function Tracker({ current, saved }: { current: LifeGame; saved: boolean }) {
             )}
           </View>
         ))}
-        <View pointerEvents="box-none" style={styles.status}>
-          {focused && live && (
-            <RetryBoundary hideFallback key={scope + ":" + code}>
-              {code ? <EventTimer codes={[code]} /> : <ActiveEventTimer />}
-            </RetryBoundary>
-          )}
-          {!saved && (
-            <Text style={styles.warning} accessibilityRole="alert">
-              Couldn’t save totals on this device.
-            </Text>
-          )}
-        </View>
+        {playing && (
+          <View pointerEvents="box-none" style={styles.status}>
+            {focused && live && (
+              <RetryBoundary hideFallback key={scope + ":" + code}>
+                {code ? <EventTimer codes={[code]} /> : <ActiveEventTimer />}
+              </RetryBoundary>
+            )}
+            {!saved && (
+              <Text style={styles.warning} accessibilityRole="alert">
+                Couldn’t save totals on this device.
+              </Text>
+            )}
+          </View>
+        )}
       </View>
       {focused && settings && (
         <LifeTrackerSettings

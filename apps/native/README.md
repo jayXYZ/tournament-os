@@ -113,6 +113,7 @@ src/
     dev/[action].tsx       # __DEV__-only session links for test runs
                            #   (see "Headless sign-in for test runs")
   components/
+    life-tracker-start.tsx # Continue or New game, over the dimmed counters
     life-history.tsx     # Game ledger for each half of the tracker
     player-tabs.tsx      # Native iOS tabs
     player-tabs.android.tsx # Floating tabs with live blur on Android 12+
@@ -156,6 +157,14 @@ a Deck draft. Check that you can still read the focused field above the
 keyboard, switch to History and return to the same draft. Scroll to the last
 control on each page and check that it clears the tab bar.
 
+## Life tracker
+
+The Life tracker tab opens with the counters dimmed and the tab bar showing.
+Choose **Continue** or **New game** to start counting. Continue appears only if
+a game is in progress. Either choice fades the dimming and animates the tab bar
+away (iOS 17 and earlier hide it at once). Leaving the tab brings the choice
+back. New game archives a game in progress without asking for confirmation.
+
 ## Life history
 
 Choose **Life history** from either player's gear menu. The ledger opens on
@@ -167,9 +176,10 @@ last tap. The change amount fades over those two seconds. Each tap restores
 its brightness, including taps that correct an overshoot. Returning to the
 starting total within that window leaves no entry in the ledger.
 
-Reset starts a new game at 20–20 and archives the previous game if it had
-life changes or an imported score. Use the arrows in Life history to review
-previous games. Games stay on this device and work offline without signing in.
+Reset or New game starts a new game at 20–20 and archives the previous game if
+it had life changes or an imported score. Use the arrows in Life history to
+review previous games. Games stay on this device and work offline without
+signing in.
 
 Use the [live round rehearsal](../../docs/native-live-clock.md) to check
 the tracker clock, retained totals and notification preferences across two
