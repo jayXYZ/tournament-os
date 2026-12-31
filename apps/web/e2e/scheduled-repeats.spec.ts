@@ -112,12 +112,12 @@ async function loadAllEvents(page: Page) {
     page.getByRole('link', { name: /^View (details|sessions)$/ }).first(),
   ).toBeVisible()
   const more = page.getByRole('button', { name: 'Load more events' })
-  while (await more.isVisible()) {
-    await more.click()
-    await expect(
-      page.getByRole('button', { name: 'Loading more events…' }),
-    ).toBeHidden()
-  }
+  // Rows can show before the button does. The note stays until all have loaded.
+  const partial = page.getByText('Only loaded events are sorted.')
+  await expect(async () => {
+    if (await more.isVisible()) await more.click({ timeout: 2_000 })
+    await expect(partial).toBeHidden({ timeout: 1_000 })
+  }).toPass({ timeout: 60_000 })
 }
 
 async function signedOutPage(browser: Browser, page: Page) {

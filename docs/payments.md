@@ -352,8 +352,9 @@ life of a hold. Conventions and events with a start time charge at Checkout.
 `paymentsHolds.convex.spec.ts` uses a mocked Stripe gateway. The
 [Stripe sandbox suite](../apps/web/e2e/README.md#stripe-sandbox) covers a real
 hold, its capture and release, and `payment_intent.canceled` when it lapses.
-Before release, run it with a restricted test key that has the same permissions
-as the live one, since a full secret key can't show a missing permission.
+Before release, run it with a restricted test key, since a full secret key can't
+show a missing permission. Give it the live key's permissions plus the extra
+ones the suite lists for its runner.
 
 ## Architecture
 
