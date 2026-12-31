@@ -11,4 +11,4 @@ export type { TemplateData } from "./template-content";
 export { TemplateOverlay } from "./template-overlay";
 export { TimerOverlay } from "./timer-overlay";
 export { BUILT_IN, useLook } from "./use-look";
-export { usePictures } from "./use-pictures";
+export { LONGEST_WAIT_MS, usePictures } from "./use-pictures";

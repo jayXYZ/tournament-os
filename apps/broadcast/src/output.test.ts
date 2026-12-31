@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { BUILT_IN } from "@paper-pairings/broadcast-renderer";
+import { BUILT_IN, LONGEST_WAIT_MS } from "@paper-pairings/broadcast-renderer";
 import { getFunctionName } from "convex/server";
 import { SAVED_DATA_LIMIT_MS, openOutput } from "./output";
 import type { ConvexClient } from "convex/browser";
@@ -185,6 +185,20 @@ test("a source draws nothing until it knows its look, and keeps the last one", (
   third.failLook();
   expect(third.shown).toEqual([plain]);
   third.close();
+});
+
+test("a source that never hears its look draws the built-in one", () => {
+  const source = open(null);
+  source.push(match);
+  source.connect(false);
+  vi.advanceTimersByTime(LONGEST_WAIT_MS - 1);
+  expect(source.shown).toEqual([]);
+  vi.advanceTimersByTime(1);
+  expect(source.shown).toEqual([plain]);
+  source.look(template);
+  expect(source.shown.at(-1)).toEqual({ data: match, look: template });
+  source.close();
+  expect(open(null).shown).toEqual([plain]);
 });
 
 test("a design that never finished loading does not replace the saved one", () => {

@@ -1,5 +1,5 @@
 import { api } from "@paper-pairings/backend/convex/_generated/api";
-import { BUILT_IN } from "@paper-pairings/broadcast-renderer";
+import { BUILT_IN, LONGEST_WAIT_MS } from "@paper-pairings/broadcast-renderer";
 import { reportError } from "./report-error";
 import type { ConvexClient } from "convex/browser";
 import type { Look, OutputData } from "@paper-pairings/broadcast-renderer";
@@ -75,9 +75,17 @@ export function openOutput(
     save();
     onUpdate(next);
   };
+  const withoutLook = () => {
+    if (look) return;
+    look = BUILT_IN;
+    if (live) changed();
+  };
+  // The connection can drop between the first data and the first look.
+  let lookLimit: ReturnType<typeof setTimeout> | undefined;
   const update = (data: OutputData | null) => {
     live = data;
     liveAt = Date.now();
+    if (live && !look) lookLimit ??= setTimeout(withoutLook, LONGEST_WAIT_MS);
     changed();
   };
   const { code, kind } = route;
@@ -104,9 +112,7 @@ export function openOutput(
     },
     (error) => {
       reportError(error);
-      if (look) return;
-      look = BUILT_IN;
-      if (live) changed();
+      withoutLook();
     },
   );
 
@@ -138,6 +144,7 @@ export function openOutput(
       stop();
       stopLook();
       clearInterval(renew);
+      clearTimeout(lookLimit);
       clearTimeout(first);
       clearInterval(reports);
     },
