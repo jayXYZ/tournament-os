@@ -1,4 +1,5 @@
 import {
+  onDemandHours,
   onDemandRegistration,
   type OnDemandHours,
 } from "@paper-pairings/shared/event-start";
@@ -54,6 +55,7 @@ import {
   onDemandFieldComplete,
   onDemandStart,
   requestOnDemandStart,
+  requireWithinDay,
   scheduleOnDemandHours,
 } from "../model/onDemand";
 import {
@@ -477,6 +479,9 @@ export const updateTournamentSetup = mutation({
     }
 
     const start = editedStart(tournament, args, patch.timeZone);
+    const hours = onDemandHours(tournament);
+    if (hours && !start && patch.timeZone)
+      requireWithinDay(hours, patch.timeZone);
     if (start) {
       const { onDemand, startDate } = start;
       if (

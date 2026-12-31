@@ -30,14 +30,25 @@ export function onDemandStart(hours: OnDemandHours, timeZone: string) {
   validStartDate(closesAt);
   if (closesAt <= opensAt)
     throw userError("The last start has to be after the event opens.");
-  // The same time the next day, however long a clock change makes that. A card
-  // hold then stays well within its bank's limit, and nights are covered.
-  if (closesAt > moment.tz(opensAt, timeZone).add(1, "day").valueOf())
+  requireWithinDay(hours, timeZone);
+  requireHoursAhead(hours);
+  return { onDemand: { opensAt, closesAt }, startDate: closesAt };
+}
+
+// The last start is no later than the same wall time the next day, however long
+// a clock change makes that. A card hold then stays well within its bank's
+// limit, and nights are covered. A new zone can break this for unchanged hours.
+export function requireWithinDay(
+  { opensAt, closesAt }: OnDemandHours,
+  timeZone: string,
+) {
+  // Read as if in UTC, so a skipped or repeated hour can't shift the limit.
+  const wall = (instant: number) =>
+    instant + moment.tz(instant, timeZone).utcOffset() * 60_000;
+  if (wall(closesAt) > wall(opensAt) + 86_400_000)
     throw userError(
       "The last start has to be within a day of the event opening. Make a copy for each further day.",
     );
-  requireHoursAhead(hours);
-  return { onDemand: { opensAt, closesAt }, startDate: closesAt };
 }
 
 export function requireHoursAhead({ closesAt }: OnDemandHours) {

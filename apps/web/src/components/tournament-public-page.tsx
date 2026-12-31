@@ -3,6 +3,7 @@ import {
   formatOnDemandOpening,
   formatVenue,
   onDemandHours,
+  onDemandRegistration,
 } from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
 import { Suspense, lazy, useDeferredValue, useState } from 'react'
@@ -262,6 +263,7 @@ function TournamentDetails({
     viewer,
   )
   const spotsLeft = Math.max(tournament.playerCapacity - registeredCount, 0)
+  const now = useClientClock({ enabled: awaitsOnDemandStart(tournament) })
 
   return (
     <article className="flex flex-col gap-4">
@@ -273,6 +275,7 @@ function TournamentDetails({
           <TournamentLifecycleBadge
             lifecycle={tournament.lifecycle}
             draftStarted={tournament.draftStarted}
+            registration={onDemandRegistration(tournament, now)}
             suspended={suspended}
           />
           {viewer !== 'pending' && (

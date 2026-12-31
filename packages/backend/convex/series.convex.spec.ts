@@ -479,6 +479,26 @@ describe("a series that keeps running", () => {
         lifecycle: "cancelled",
       }),
     );
+    // One already open is described ahead of a newer one that ends first.
+    await rawSeed(t, "a newer session opening later the same day", (ctx) =>
+      ctx.db.patch("tournaments", next.tournamentId, {
+        lifecycle: "registration",
+        confirmedRegistrationCount: 0,
+        startDate: today.closesAt - 3_600_000,
+        onDemand: {
+          opensAt: today.closesAt - 7_200_000,
+          closesAt: today.closesAt - 3_600_000,
+        },
+      }),
+    );
+    expect(await owner.query(api.series.forTournament, next)).toMatchObject({
+      registering: { _id: tournamentId },
+    });
+    await rawSeed(t, "the newest cancelled once more", (ctx) =>
+      ctx.db.patch("tournaments", next.tournamentId, {
+        lifecycle: "cancelled",
+      }),
+    );
     // The public code of the newest session opens no private one.
     await owner.mutation(lifecycle.updateTournamentVisibility, {
       ...event,
@@ -637,6 +657,35 @@ describe("a series that keeps running", () => {
       name: "Evening pod",
       newest: { _id: next.tournamentId, visibility: "private" },
     });
+  });
+
+  test("a session ending before the others leaves the series one with room", async () => {
+    const { t, owner, event, tournamentId, as, join, sessions, settle } =
+      await setup();
+    await owner.mutation(registrations.setCheckInEnabled, {
+      ...event,
+      enabled: true,
+    });
+    await join(tournamentId, 1, 2);
+    await as(1).mutation(registrations.cancelMyRegistration, event);
+    const closesAt = Date.now() + 3_600_000;
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      onDemand: { opensAt: today.opensAt, closesAt },
+    });
+    // The seat left in the first is why none follows the second yet.
+    await join((await sessions())[1]._id, 3, 4);
+    expect(await sessions()).toHaveLength(2);
+    vi.advanceTimersByTime(closesAt + 1 - Date.now());
+    await t.finishInProgressScheduledFunctions();
+    await settle();
+    expect(
+      (await sessions()).map((row) => [row.name, row.lifecycle]),
+    ).toMatchObject([
+      ["Pod", "cancelled"],
+      ["Pod #2", expect.any(String)],
+      ["Pod #3", "registration"],
+    ]);
   });
 
   test("a later last start reopens a series that check-in was holding", async () => {

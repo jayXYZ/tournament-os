@@ -444,6 +444,22 @@ test('an on-demand event trades its start for a day and the players it needs', a
   expect(create.mock.lastCall![0]).not.toHaveProperty('startDate')
 })
 
+test('opening with the convention keeps its exact start', async () => {
+  await open(convention)
+  act(() => input('on-demand').click())
+  change('lastStart', '20:00')
+  await submit()
+  // 1:30 AM happens twice that day, so only the convention can say which.
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      onDemand: {
+        opensAt: convention.startDate,
+        closesAt: Date.parse('2027-11-08T01:00Z'),
+      },
+    }),
+  )
+})
+
 test('a last start before the opening time is the next day, and says so', async () => {
   await open(convention)
   act(() => input('on-demand').click())

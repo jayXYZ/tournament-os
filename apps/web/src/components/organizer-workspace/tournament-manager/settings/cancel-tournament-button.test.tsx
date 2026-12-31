@@ -8,7 +8,8 @@ import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { Root } from 'react-dom/client'
 import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
-const today = { opensAt: 1000, closesAt: 2000 }
+const hour = 3_600_000
+const today = { opensAt: Date.now() - hour, closesAt: Date.now() + hour }
 vi.mock('convex/react', () => ({
   useQuery: () => ({ repeats: true, repeatHours: today }),
   useMutation: () => vi.fn(),
@@ -33,7 +34,12 @@ test.each<[string, Partial<Doc<'tournaments'>>, boolean]>([
   ['with room', {}, true],
   ['not yet published', { lifecycle: 'setup' }, true],
   ['that is full', { confirmedRegistrationCount: 2 }, false],
-  ['on another day', { onDemand: { opensAt: 5000, closesAt: 6000 } }, false],
+  [
+    'that opens later',
+    { onDemand: { opensAt: today.closesAt - 1, closesAt: today.closesAt } },
+    false,
+  ],
+  ['for invited players', { inviteOnly: true }, false],
   ['under way', { lifecycle: 'in_progress' }, false],
 ])('cancelling a session %s', (_, change, warns) => {
   act(() =>

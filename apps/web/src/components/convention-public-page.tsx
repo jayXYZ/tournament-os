@@ -168,8 +168,8 @@ function ConventionDetails({
     { initialNumItems: EVENTS_PAGE_SIZE },
   )
   const now = useClientClock()
-  // An event leaves this list after its last start or once it starts, so the time only
-  // keeps out days already over.
+  // An event leaves this list after its last start or once it starts, so the
+  // time only keeps out those already over.
   const [openedAt] = useState(now)
   const onDemand = useQuery(api.conventions.events.listPublicOnDemandEvents, {
     conventionId: convention._id,

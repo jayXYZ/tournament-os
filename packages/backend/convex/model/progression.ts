@@ -1114,6 +1114,8 @@ export async function closeOnDemand(
     onDemandFieldComplete(tournament)
   )
     return;
+  // Its series can have later hours, and counted on the room left here.
+  await requestNextSession(ctx, tournament);
   const phase = await swissPhaseByOrder(ctx, tournamentId, 1);
   if (phase?.playerMeetingStatus === "in_progress") return;
   await cancelTournament(ctx, { tournament, user: null });
@@ -1123,7 +1125,7 @@ export async function closeOnDemand(
 // no clock. A full event can still start after its last start, and so can one
 // whose Player Meeting began in time. Any other is about to end
 // (closeOnDemand).
-function requireDayAllowsStart(
+function requireHoursAllowStart(
   tournament: Doc<"tournaments">,
   // Unknown when the start is refused for another reason too.
   phase: Doc<"tournamentPhases"> | undefined,
@@ -1150,7 +1152,7 @@ async function executeStartTournament(
   }: { tournament: Doc<"tournaments">; user: Doc<"users"> | null },
   step: ProgressionActions["startTournament"],
 ) {
-  requireDayAllowsStart(tournament, step.allowed ? step.phase : undefined);
+  requireHoursAllowStart(tournament, step.allowed ? step.phase : undefined);
   requireAllowed(step);
   const { phase, registrations, startingTable } = step;
 
@@ -2129,7 +2131,7 @@ async function openingField(
     if (tournament.lifecycle !== "registration") {
       throw userError("Tournament must be published before play starts");
     }
-    requireDayAllowsStart(tournament, phase);
+    requireHoursAllowStart(tournament, phase);
     registrations = await activeRegistrations(ctx, tournament._id);
   } else {
     if (tournament.lifecycle !== "in_progress") {

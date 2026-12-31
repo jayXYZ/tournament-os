@@ -762,6 +762,10 @@ describe("the hours an on-demand event runs", () => {
     await expect(
       at({ opensAt: "2027-03-13T23:00Z", closesAt: "2027-03-14T22:01Z" }),
     ).rejects.toThrow("within a day");
+    // 2:30 AM is skipped the next day, which doesn't stretch the limit to 3:30.
+    await expect(
+      at({ opensAt: "2027-03-13T07:30Z", closesAt: "2027-03-14T07:15Z" }),
+    ).rejects.toThrow("within a day");
     await expect(
       at({ opensAt: "2027-03-13T23:00Z", closesAt: "2027-03-13T23:00Z" }),
     ).rejects.toThrow("has to be after the event opens");
@@ -806,6 +810,23 @@ describe("the hours an on-demand event runs", () => {
       onDemand: today,
       startDate: today.closesAt,
     });
+  });
+
+  test("a new time zone can't stretch the hours past a day", async () => {
+    // 11 AM to 11 AM as clocks go back: 25 hours, but a day on the wall.
+    const { owner, event } = await setup({
+      timeZone: "America/New_York",
+      hours: {
+        opensAt: startOf("2027-11-06T15:00Z"),
+        closesAt: startOf("2027-11-07T16:00Z"),
+      },
+    });
+    await expect(
+      owner.mutation(lifecycle.updateTournamentSetup, {
+        ...event,
+        timeZone: "UTC",
+      }),
+    ).rejects.toThrow("within a day");
   });
 
   test("an unfilled event is cancelled after its last start, and one under way isn't", async () => {

@@ -610,6 +610,49 @@ test('choosing a saved venue locks the zone and saves its local start', async ()
   })
 })
 
+test('a venue in the same zone leaves on-demand hours alone', async () => {
+  paginate.mockReturnValue({
+    results: [
+      {
+        _id: 'hall',
+        timeZone: 'America/New_York',
+        address: {
+          name: 'East Hall',
+          street: '4 Elm',
+          city: 'Rye',
+          region: 'NY',
+          postalCode: '',
+          country: 'US',
+        },
+      },
+    ],
+  })
+  // From 1:45 to the second 1:15 as clocks go back, which wall times can't say.
+  const fold = {
+    opensAt: Date.parse('2027-11-07T05:45Z'),
+    closesAt: Date.parse('2027-11-07T06:15Z'),
+  }
+  act(() =>
+    root.render(
+      <TournamentSettingsCard
+        tournament={{ ...tournament, startDate: fold.closesAt, onDemand: fold }}
+      />,
+    ),
+  )
+  const venue = container.querySelector<HTMLSelectElement>('#settings-venue')!
+  act(() => {
+    venue.value = 'hall'
+    venue.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await act(() => {
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  expect(mutate.mock.calls[0][0]).toMatchObject({ venue: 'hall' })
+  expect(mutate.mock.calls[0][0]).not.toHaveProperty('onDemand')
+})
+
 test('a same-zone venue draft saves the start shown after another organizer moves the event across zones', async () => {
   const venue = {
     name: 'East Hall',

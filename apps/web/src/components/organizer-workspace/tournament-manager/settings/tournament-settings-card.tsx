@@ -180,7 +180,9 @@ function SettingsForm({
         ...(draft.timeZone !== undefined &&
           !startIsFact &&
           (waiting
-            ? {
+            ? // A venue in the same zone leaves the hours out.
+              (draft.day !== undefined ||
+                basics.timeZone !== tournament.timeZone) && {
                 onDemand: editedHours(
                   basics,
                   basics.timeZone,

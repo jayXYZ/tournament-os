@@ -365,7 +365,6 @@ export async function reinstatePlayer(
       player: auditPlayerRef(registration),
     },
   });
-  // The seat was never given up, so no count changes to announce a full field.
 }
 
 // Cancels an entry before play. For a confirmed seat the entry is cancelled

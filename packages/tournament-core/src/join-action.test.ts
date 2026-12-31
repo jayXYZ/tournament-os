@@ -93,7 +93,7 @@ describe("viewer-specific admission", () => {
     both({ ...base, joinAccess: { invited: true, canClaim: false } }, "pay");
     both({ ...base, registration: row("cancelled") }, "pay");
   });
-  it("takes on-demand entries only on the event's day", () => {
+  it("takes on-demand entries only within the event's hours", () => {
     const onDemand = { opensAt: 1000, closesAt: 1999 };
     const event = {
       ...base,
@@ -113,7 +113,7 @@ describe("viewer-specific admission", () => {
     both({ ...owing, now: 1000 }, "completePayment");
     expect(deriveJoinAction({ ...owing, now: 999, signedIn: true })).toEqual({
       kind: "opensLater",
-      day: onDemand,
+      hours: onDemand,
       canWithdraw: true,
     });
     expect(deriveJoinAction({ ...owing, now: 2000, signedIn: true }).kind).toBe(

@@ -1,4 +1,5 @@
 import { onDemandStartLabel } from '@paper-pairings/shared/event-start'
+import type { onDemandRegistration } from '@paper-pairings/shared/event-start'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 
 import type { StatusTone } from '@/components/shared/status-dot'
@@ -119,11 +120,14 @@ export function isTournamentEnded(lifecycle: TournamentLifecycle) {
 export function TournamentLifecycleBadge({
   lifecycle,
   draftStarted = false,
+  registration = 'open',
   suspended = false,
 }: {
   lifecycle: TournamentLifecycle
   // A first draft closes registration before the event is in progress.
   draftStarted?: boolean
+  // Where the time stands in an on-demand event's hours.
+  registration?: ReturnType<typeof onDemandRegistration>
   // The organizer is suspended. A finished event keeps its outcome.
   suspended?: boolean
 }) {
@@ -132,7 +136,15 @@ export function TournamentLifecycleBadge({
       ? ({ label: 'Suspended', tone: 'danger' } as const)
       : draftStarted && lifecycle === 'registration'
         ? ({ label: 'Draft underway', tone: 'live' } as const)
-        : tournamentLifecycles[lifecycle]
+        : lifecycle === 'registration' && registration !== 'open'
+          ? ({
+              label:
+                registration === 'early'
+                  ? 'Registration not open yet'
+                  : 'Registration closed',
+              tone: 'muted',
+            } as const)
+          : tournamentLifecycles[lifecycle]
   return <StatusDot tone={status.tone}>{status.label}</StatusDot>
 }
 

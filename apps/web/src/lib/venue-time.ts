@@ -47,11 +47,13 @@ export function venueHours(hours: OnDemandHours, timeZone: string): VenueHours {
 }
 
 // A last start no later than the opening time falls on the next day. Null until
-// all three are filled in.
+// all three are filled in, with a year a date field can hold (a browser lets
+// someone type a longer one).
 export function hoursWallTimes({ day, opens, lastStart }: VenueHours) {
-  if (!day || !opens || !lastStart) return null
+  if (!/^\d{4}-/.test(day) || !opens || !lastStart) return null
   const overnight = lastStart <= opens
   const lastDay = Temporal.PlainDate.from(day).add({ days: overnight ? 1 : 0 })
+  if (lastDay.year > 9999) return null
   return {
     opensAt: `${day}T${opens}`,
     closesAt: `${lastDay.toString()}T${lastStart}`,
@@ -62,11 +64,12 @@ export function hoursWallTimes({ day, opens, lastStart }: VenueHours) {
 export function editedHours(
   value: VenueHours,
   zone: string,
-  saved?: OnDemandHours,
+  saved?: Partial<OnDemandHours>,
   savedZone = zone,
 ): OnDemandHours {
   const wall = hoursWallTimes(value)
-  if (!wall) throw new Error('Choose a day, an opening time and a last start.')
+  if (!wall)
+    throw new Error('Choose a valid day, an opening time and a last start.')
   return {
     opensAt: editedTimestamp(wall.opensAt, zone, saved?.opensAt, savedZone),
     closesAt: editedTimestamp(wall.closesAt, zone, saved?.closesAt, savedZone),

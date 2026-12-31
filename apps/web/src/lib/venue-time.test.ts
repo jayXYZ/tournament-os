@@ -1,5 +1,10 @@
 import { expect, test } from 'vitest'
-import { editedTimestamp, venueInput, venueTimestamp } from './venue-time'
+import {
+  editedTimestamp,
+  hoursWallTimes,
+  venueInput,
+  venueTimestamp,
+} from './venue-time'
 import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
 
 const zone = 'America/New_York'
@@ -40,4 +45,17 @@ test('a ticket edit preserves an untouched repeated time including seconds but r
   expect(() => editedTimestamp('2027-03-14T02:10', zone, second)).toThrow(
     'skipped',
   )
+})
+
+test('hours need a day a date field can hold', () => {
+  const at = (day: string) =>
+    hoursWallTimes({ day, opens: '18:00', lastStart: '02:00' })
+  expect(at('2027-12-31')).toEqual({
+    opensAt: '2027-12-31T18:00',
+    closesAt: '2028-01-01T02:00',
+    overnight: true,
+  })
+  expect(at('')).toBeNull()
+  expect(at('20271-03-06')).toBeNull()
+  expect(at('9999-12-31')).toBeNull()
 })

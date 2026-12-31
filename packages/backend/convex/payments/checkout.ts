@@ -108,8 +108,8 @@ type EntryCheckoutBegin =
   | ({ kind: "checkout"; tournamentPublicCode: string } & CheckoutBegin)
   | { kind: "registered"; registrationId: Id<"tournamentRegistrations"> };
 
-// The payment terms the player saw: the day their card hold is for (its
-// closesAt), or null for a charge at checkout.
+// The payment terms the player saw: the opening time their card hold is
+// for (opensAt), or null for a charge at checkout.
 const expectedHoldDay = v.optional(v.union(v.number(), v.null()));
 
 export const beginEntryCheckout = internalMutation({

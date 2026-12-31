@@ -402,8 +402,8 @@ async function openedByInvite(
   return organization?.suspensionReason === undefined ? code : null;
 }
 
-// Soonest first, then those already over, latest first. Sessions waiting on the
-// same day tie, which leaves the newest first.
+// Soonest first, then those already over, latest first. Waiting sessions
+// with the same last start tie, which leaves the newest first.
 function bySchedule(a: Doc<"tournaments">, b: Doc<"tournaments">) {
   if (isOver(a) !== isOver(b)) return isOver(a) ? 1 : -1;
   return isOver(a) ? b.startDate - a.startDate : a.startDate - b.startDate;

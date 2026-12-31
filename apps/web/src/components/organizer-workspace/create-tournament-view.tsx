@@ -266,7 +266,13 @@ function CreateTournamentForm({
       const shared = {
         name: basics.name,
         ...(basics.onDemand
-          ? { onDemand: editedHours(basics, basics.timeZone), repeats }
+          ? {
+              // Opening with the convention keeps its exact instant.
+              onDemand: editedHours(basics, basics.timeZone, {
+                opensAt: convention?.startDate,
+              }),
+              repeats,
+            }
           : {
               startDate: editedTimestamp(
                 basics.startDateTime,

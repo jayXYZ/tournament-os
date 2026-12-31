@@ -188,7 +188,7 @@ export function TournamentTable({
   // loading windows, including while a debounced search has focus.
   paging?: EventPaging
   publicView?: 'upcoming' | 'open'
-  // The public list's clock: on-demand events whose day has begun go first,
+  // The public list's clock: on-demand events that are open go first,
   // and a series is shown by its next session.
   now?: number
   // Set while `items` is the loaded prefix of a paginated list with pages

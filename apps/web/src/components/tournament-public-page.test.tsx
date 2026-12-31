@@ -1401,6 +1401,9 @@ describe('RegistrationPanel actions', () => {
     const day = 24 * 60 * 60_000
     render({ paid: true, onDemand: { opensAt: 0, closesAt: 1 } })
     expect(panel()).toEqual(['note: Registration is closed for this event.'])
+    expect(document.querySelector('header')?.textContent).toContain(
+      'Registration closed',
+    )
     render({
       paid: true,
       onDemand: {
@@ -1408,6 +1411,9 @@ describe('RegistrationPanel actions', () => {
         closesAt: Date.parse('2099-03-07T04:59Z'),
       },
     })
+    expect(document.querySelector('header')?.textContent).toContain(
+      'Registration not open yet',
+    )
     expect(panel()).toEqual([
       'note: Registration opens on Friday, March 6, 2099 at 12:00 AM EST.',
     ])

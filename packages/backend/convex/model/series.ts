@@ -3,6 +3,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
   hasOpenSeat,
   type OnDemandHours,
+  unstartedOnDemandHours,
 } from "@paper-pairings/shared/event-start";
 import { internal } from "../_generated/api";
 import { userError } from "./errors";
@@ -187,8 +188,8 @@ export async function openSession(
 }
 
 // The session a printed code describes: the soonest it could bring players to,
-// with room if any has. Those with the same last start tie, and the newest leads. While
-// the newest is public the code is the Public Code, which opens no private
+// with room if any has. Those that open together tie, and the newest leads.
+// While the newest is public the code is the Public Code, which opens no private
 // session.
 export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
   const { seriesId } = newest;
@@ -199,7 +200,9 @@ export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
       !event.draftStarted &&
       (newest.visibility === "private" || event.visibility !== "private"),
   );
-  opened.sort((a, b) => a.startDate - b.startDate);
+  const from = (event: Tournament) =>
+    unstartedOnDemandHours(event)?.opensAt ?? event.startDate;
+  opened.sort((a, b) => from(a) - from(b));
   return (
     opened.find(
       (event) => event.confirmedRegistrationCount < event.playerCapacity,
