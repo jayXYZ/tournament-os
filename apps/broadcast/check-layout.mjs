@@ -212,6 +212,13 @@ const matchTemplate = [
     fill: "#dcdcdc80",
     border: { color: "#000000", width: 2 },
   },
+  // Its border is wider than the box itself.
+  {
+    type: "box",
+    box: { x: 1580, y: 640, w: 10, h: 416 },
+    fill: null,
+    border: { color: "#f2b33d", width: 20 },
+  },
   text("event", [1606, 700, 280, 120], 32, { lines: 3, color: "#000000" }),
   text("commentators", [1606, 860, 280, 180], 32, {
     lines: 4,
@@ -667,6 +674,13 @@ try {
           .evaluate((node) => node.style.fontSize);
       assert.equal(await size("Ada Lovelace"), "56px");
       assert.equal(await size("25:27"), "64px");
+      const thin = await page.evaluate(
+        () =>
+          [...document.querySelectorAll("div")].find(
+            ({ style }) => style.left === "1580px" && style.top === "640px",
+          ).offsetWidth,
+      );
+      assert.equal(thin, 10, "A thick border does not widen its box");
     }
     if (name === "template-match-long") {
       const size = await page

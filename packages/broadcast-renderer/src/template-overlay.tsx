@@ -71,9 +71,10 @@ export function TemplateOverlay({
             style={{
               ...place(box),
               background: layer.fill ?? undefined,
-              border:
+              // A CSS border wider than the box would make the box larger.
+              boxShadow:
                 layer.border !== null
-                  ? `${layer.border.width}px solid ${layer.border.color}`
+                  ? `inset 0 0 0 ${layer.border.width}px ${layer.border.color}`
                   : undefined,
             }}
           />
