@@ -207,8 +207,9 @@ export function flowResults(junit, flows, texts = flowTexts()) {
   for (const [, attributes, body = ""] of junit.matchAll(
     /<testcase\s([^>]*[^>/])(?:\/>|>([\s\S]*?)<\/testcase>)/g,
   )) {
-    // Drop the tags first, while any "<" in the message is still escaped.
-    const message = unescapeXml(body.replace(/<[^>]*>/g, ""));
+    // Any "<" inside the message is still escaped here.
+    const failure = /<failure[^>]*>([^<]*)/.exec(body)?.[1] ?? "";
+    const message = unescapeXml(failure);
     const lookedFor = LOOKED_FOR.exec(message)?.slice(1).find(Boolean);
     const attribute = (name) =>
       new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(attributes)?.[1] ?? "";
