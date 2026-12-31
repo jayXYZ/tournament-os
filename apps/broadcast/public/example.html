@@ -1,0 +1,138 @@
+<!doctype html>
+<!--
+  An example of an organization's own match overlay. See
+  docs/broadcast-own-page.md in the Paper Pairings repository.
+
+  1. Copy this file to your own website and change what you like.
+  2. In the import below, write the whole address of the script.
+  3. In OBS, add a 1920 × 1080 Browser source with your page's address, a # and
+     a match link from Broadcasts:
+     https://your-site.example/overlay.html#https://…/o/match/…
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Match overlay</title>
+    <style>
+      body {
+        margin: 0;
+        overflow: hidden;
+        color: #f4f1ea;
+        font:
+          600 40px/1.2 "Helvetica Neue",
+          Arial,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      /* The rest of the page stays see-through, for the cameras below it. */
+      #bar {
+        display: grid;
+        grid-template-columns: 1fr 320px 1fr;
+        align-items: center;
+        box-sizing: border-box;
+        width: 1920px;
+        height: 120px;
+        padding: 0 32px;
+        background: #14213d;
+      }
+      .player {
+        display: flex;
+        align-items: center;
+        gap: 24px;
+        min-width: 0;
+      }
+      .player:last-child {
+        flex-direction: row-reverse;
+        text-align: right;
+      }
+      .life {
+        flex: none;
+        color: #fca311;
+        font-size: 80px;
+      }
+      .who {
+        min-width: 0;
+      }
+      /* Names have no limit you can rely on. */
+      .name,
+      .deck {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .deck,
+      #round {
+        font-size: 24px;
+        font-weight: 400;
+      }
+      #middle {
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="bar" hidden>
+      <div class="player">
+        <div class="life"></div>
+        <div class="who">
+          <div class="name"></div>
+          <div class="deck"></div>
+        </div>
+      </div>
+      <div id="middle">
+        <div id="round"></div>
+        <div id="clock"></div>
+      </div>
+      <div class="player">
+        <div class="life"></div>
+        <div class="who">
+          <div class="name"></div>
+          <div class="deck"></div>
+        </div>
+      </div>
+    </div>
+    <script type="module">
+      // On your own site: "https://<the site your links start with>/overlay.js"
+      import { clockText, followOutput } from "/overlay.js";
+
+      const find = (selector) => document.querySelector(selector);
+      const players = document.querySelectorAll(".player");
+      let match = null;
+
+      function draw() {
+        find("#bar").hidden = !match;
+        if (!match) return;
+        find("#round").textContent = match.round;
+        match.players.forEach((player, side) => {
+          const write = (name, text) =>
+            (players[side].querySelector(name).textContent = text);
+          write(".life", player.life);
+          // Any of these can be null, and then it is left out.
+          write(".name", player.name);
+          write(
+            ".deck",
+            [player.deck, player.record, `${player.gamesWon} won`]
+              .filter(Boolean)
+              .join(" · "),
+          );
+        });
+        drawClock();
+      }
+      // A clock is an end time, so the page works out what it reads.
+      const drawClock = () =>
+        (find("#clock").textContent = match ? clockText(match.clock) : "");
+      setInterval(drawClock, 250);
+
+      // What follows the # never reaches the server this page is on, so the link
+      // stays between you and OBS.
+      followOutput(location.hash.slice(1), (data) => {
+        // Null when the link was replaced. The match is null between matches.
+        match = data && data.match;
+        draw();
+      });
+    </script>
+  </body>
+</html>

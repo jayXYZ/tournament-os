@@ -203,7 +203,11 @@ test("the overlay build has a limit on what each OBS source downloads", (t) => {
   writeFileSync(join(dir, "assets/font.woff2"), "font");
   assert.throws(() => checkBroadcast(dir), /Missing assets for Overlay JS/);
   writeFileSync(join(dir, "assets/index.js"), "x");
+  writeFileSync(join(dir, "overlay.js"), "x");
   checkBroadcast(dir);
   writeFileSync(join(dir, "assets/index.js"), "x".repeat(320001));
   assert.throws(() => checkBroadcast(dir), /Overlay JS bytes 320001 > 320000/);
+  writeFileSync(join(dir, "assets/index.js"), "x");
+  writeFileSync(join(dir, "overlay.js"), "x".repeat(72001));
+  assert.throws(() => checkBroadcast(dir), /Own page script bytes 72001/);
 });

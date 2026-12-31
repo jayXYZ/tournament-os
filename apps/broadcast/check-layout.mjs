@@ -534,8 +534,81 @@ async function checkPicturesOffline() {
   }
 }
 
+// The example page and the script it loads, against a stand-in for the backend.
+async function checkOwnPage() {
+  const context = await browser.newContext({
+    viewport: { width: 1920, height: 1080 },
+  });
+  let send;
+  await context.routeWebSocket(/.*/, (socket) => {
+    const start = { querySet: 0, identity: 0, ts: "AAAAAAAAAAA=" };
+    socket.onMessage((message) => {
+      const { modifications, newVersion, type } = JSON.parse(message);
+      if (type !== "ModifyQuerySet") return;
+      const [{ queryId }] = modifications;
+      let version = start;
+      let turn = 0;
+      send = (value) => {
+        const ts = Buffer.from([++turn, 0, 0, 0, 0, 0, 0, 0]);
+        const next = {
+          querySet: newVersion,
+          identity: 0,
+          ts: ts.toString("base64"),
+        };
+        const update = { type: "QueryUpdated", queryId, value, logLines: [] };
+        socket.send(
+          JSON.stringify({
+            type: "Transition",
+            startVersion: version,
+            endVersion: next,
+            modifications: [{ ...update, journal: null }],
+          }),
+        );
+        version = next;
+      };
+      send(cases.long.data);
+    });
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(`${origin}/example.html#${origin}/o/match/TEST`);
+  const bar = page.locator("#bar");
+  await bar.waitFor();
+  const { height, width } = await bar.boundingBox();
+  assert.deepEqual([width, height], [1920, 120], "example: its bar grew");
+  assert.deepEqual(await page.locator(".life").allTextContents(), [
+    "999",
+    "-99",
+  ]);
+  const lives = await page.locator(".life").evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const { left, right } = node.getBoundingClientRect();
+      return left >= 0 && right <= 1920;
+    }),
+  );
+  assert.deepEqual(lives, [true, true], "example: a long name moves the life");
+  const image = PNG.sync.read(await page.screenshot({ omitBackground: true }));
+  assert.equal(
+    image.data[(600 * image.width + 960) * 4 + 3],
+    0,
+    "example: it covers the cameras",
+  );
+  // Between matches, and once the link is replaced.
+  send(cases.empty.data);
+  await bar.waitFor({ state: "hidden" });
+  send(cases.dark.data);
+  await bar.waitFor();
+  send(null);
+  await bar.waitFor({ state: "hidden" });
+  assert.deepEqual(errors, [], "example: page errors");
+  await context.close();
+  console.log("example page: ok");
+}
+
 try {
   await checkPicturesOffline();
+  await checkOwnPage();
   for (const [name, { data, kind, look }] of Object.entries(cases)) {
     const isTemplate = look?.kind === "template";
     const isMatch = kind === "match" && !isTemplate;

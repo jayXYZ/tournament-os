@@ -1,5 +1,6 @@
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import { BUILT_IN, LONGEST_WAIT_MS } from "@paper-pairings/broadcast-renderer";
+import { followData } from "./follow";
 import { reportError } from "./report-error";
 import type { ConvexClient } from "convex/browser";
 import type { Look, OutputData } from "@paper-pairings/broadcast-renderer";
@@ -13,7 +14,6 @@ export type Opened = { data: OutputData; look: Look };
 // opened later never starts on an earlier match.
 export const SAVED_DATA_LIMIT_MS = 10 * 60_000;
 const RENEW_INTERVAL_MS = 15_000;
-const REPORT_INTERVAL_MS = 60_000;
 
 const storageKey = ({ code, kind }: OutputRoute) => `output:1:${kind}:${code}`;
 
@@ -87,18 +87,12 @@ export function openOutput(
     changed();
   };
   const { code, kind } = route;
-  // The picture stays, but a source that no longer follows the desk must stop
-  // renewing its saved copy and reporting that it is connected.
-  const fail = (error: Error) => {
-    live = undefined;
-    reportError(error);
-  };
-  const stop = client.onUpdate(
-    api.broadcasts.outputs[kind],
-    { code },
-    update,
-    fail,
-  );
+  const stop = followData(client, route, {
+    data: update,
+    // Nor may it renew its saved copy.
+    end: () => (live = undefined),
+    error: reportError,
+  });
   // On its own, so a life total does not send a whole design again.
   const stopLook = client.onUpdate(
     api.broadcasts.outputs.look,
@@ -123,16 +117,6 @@ export function openOutput(
     save();
   }, RENEW_INTERVAL_MS);
 
-  // Only OBS counts as connected, not a producer looking in a browser tab.
-  const report = () => {
-    if (live && "obsstudio" in window && connected())
-      client
-        .mutation(api.broadcasts.outputs.reportConnected, { code, kind })
-        .catch(reportError);
-  };
-  const first = setTimeout(report, 5000);
-  const reports = setInterval(report, REPORT_INTERVAL_MS);
-
   return {
     keepLook: (shown: Look) => {
       drawn = shown;
@@ -143,8 +127,6 @@ export function openOutput(
       stopLook();
       clearInterval(renew);
       clearTimeout(lookLimit);
-      clearTimeout(first);
-      clearInterval(reports);
     },
   };
 }

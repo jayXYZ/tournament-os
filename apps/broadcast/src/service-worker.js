@@ -42,9 +42,10 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
+  // The example page is not an overlay.
   const file =
     request.mode === "navigate"
-      ? PAGE
+      ? url.pathname !== "/example.html" && PAGE
       : FILES.includes(url.pathname) && url.pathname;
   if (file)
     event.respondWith(
