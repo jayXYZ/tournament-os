@@ -612,10 +612,10 @@ test('a dropped player who missed the draft is listed with the reason and does n
   await selectAction('Reinstate player')
   expect(dialog()).not.toBeNull()
   // Seating the draft without them closes a confirmation already open.
+  const { reinstateVersion: _, ...refused } = dropped
   await render({
-    ...dropped,
+    ...refused,
     canReinstate: false,
-    reinstateVersion: undefined,
     reinstateRefusal: 'This player has no draft seat.',
   })
   expect(dialog()).toBeNull()

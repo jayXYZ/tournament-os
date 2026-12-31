@@ -996,11 +996,12 @@ function ManagePlayerMenu({
             )}
             {actions.map((action) =>
               action.refusal ? (
-                // Still reachable by keyboard, so the reason can be read.
+                // Still reachable by keyboard, so the reason can be read, but
+                // never highlighted like an action that would do something.
                 <DropdownMenuItem
                   key={action.key}
                   aria-disabled
-                  className="items-start text-muted-foreground"
+                  className="items-start text-muted-foreground focus:bg-muted focus:text-foreground not-data-[variant=destructive]:focus:**:text-foreground"
                   onSelect={(event) => event.preventDefault()}
                 >
                   <action.icon className="mt-0.5" />

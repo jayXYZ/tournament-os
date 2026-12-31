@@ -282,10 +282,11 @@ async function registrationRows(
     ...(canRestoreEntry(tournament, registration, busy)
       ? { canRestore: true }
       : {}),
-    ...reinstatementReview(rosterLifecycle(tournament), registration),
-    ...(refusals[index]
-      ? { canReinstate: false, reinstateRefusal: refusals[index] }
-      : {}),
+    ...reinstatementReview(
+      rosterLifecycle(tournament),
+      registration,
+      refusals[index],
+    ),
     // The entry-review actions available on this row (null when
     // unavailable), from the same projections and capacity rule the verbs
     // enforce, so the approve/reject/waitlist menu items and their wording

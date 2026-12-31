@@ -237,9 +237,12 @@ function PlayerDetailBody({ detail }: { detail: PlayerDetail }) {
   const hasDecklist = registration.decklistId !== undefined
   const isPaidEvent = (tournament.entryFeeCents ?? 0) > 0
   const available = actions.filter((action) => action.available)
-  // The pressed button also loses focus when the live row takes it away after
-  // its dialog has closed, or while an action that needs no dialog disables it.
-  const offered = available.map((action) => action.key).join()
+  // The pressed button also loses focus when the live row takes it away or
+  // refuses it after its dialog has closed, or while an action that needs no
+  // dialog disables it.
+  const offered = available
+    .map((action) => `${action.key}:${action.disabled}`)
+    .join()
   useEffect(() => {
     if (
       !busy &&

@@ -475,7 +475,7 @@ describe("what a seated draft closes", () => {
     const row = await reviewRosterRow(owner, ids[0]);
     expect(row).toMatchObject({
       canReinstate: false,
-      reinstateRefusal: expect.stringContaining("undo the draft"),
+      reinstateRefusal: expect.stringContaining("Undo the draft"),
     });
     // A review from before the seating is refused for the same reason.
     await expect(

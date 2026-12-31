@@ -199,7 +199,7 @@ export async function draftToReturnTo(
     // Only a draft whose phase has no round yet can be undone.
     refusal:
       draft._id === next._id && next.phaseStatus === "upcoming"
-        ? "This player has no draft seat. They can return if you undo the draft and seat it again."
+        ? "This player has no draft seat. Undo the draft, reinstate them, then seat it again."
         : "This player has no draft seat, so they cannot join this phase.",
   };
 }
