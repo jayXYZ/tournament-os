@@ -89,7 +89,7 @@ export function FeatureTable({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold">{label}</h2>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm wrap-anywhere text-muted-foreground">
             {match
               ? [
                   match.roundName,

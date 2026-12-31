@@ -702,7 +702,7 @@ const answers: Record<string, unknown> = {
     manualEvent: params.has('noevent')
       ? {
           name: 'Friday Night Championship at Another Store',
-          round: 'Quarterfinals',
+          round: 'Q'.repeat(80),
           bestOf: 3,
           timer: {
             kind: 'paused',
@@ -719,8 +719,8 @@ const answers: Record<string, unknown> = {
       assignmentRevision: 1,
       state: 'assigned',
       match: {
-        roundName: round.roundName,
-        isCurrentRound: false,
+        roundName: params.has('noevent') ? 'Q'.repeat(80) : round.roundName,
+        isCurrentRound: params.has('noevent'),
         held: true,
         recordsHeld: true,
         tableNumber: 12,
