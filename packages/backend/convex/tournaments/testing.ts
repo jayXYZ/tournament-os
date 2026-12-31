@@ -100,6 +100,7 @@ async function resetTestTournamentBatch(
     closedThrough: undefined,
     openOffers: undefined,
     offerGeneration: undefined,
+    standingsRewindRevision: (tournament?.standingsRewindRevision ?? 0) + 1,
     participationCounts: ZERO_PARTICIPATION_COUNTS,
     updatedAt: Date.now(),
   });

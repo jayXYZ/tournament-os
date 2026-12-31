@@ -87,6 +87,7 @@ import { tiebreakRandom } from "./random";
 import {
   claimEmail,
   ensureCurrentUser,
+  usableProviderName,
   userByTokenIdentifier,
   usersHoldingEmail,
 } from "./users";
@@ -816,7 +817,7 @@ export async function guestJoinAccess(
   if (
     account
       ? await registrationForUser(ctx, tournament._id, account._id)
-      : !presentText(identity.name)
+      : !usableProviderName(identity.name)
   )
     return none;
   // A cancelled Guest can move to the viewer during registration or checkout. A

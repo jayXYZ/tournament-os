@@ -1336,6 +1336,9 @@ test("no visiting staff assignment or competition access, even with a stale staf
   await expect(playerStandings(player, event)).rejects.toThrow(
     "registration only",
   );
+  await expect(
+    player.query(api.tournaments.player.getMyStanding, event),
+  ).rejects.toThrow("registration only");
   await expect(owner.query(rounds.getCurrentRound, event)).rejects.toThrow(
     "registration only",
   );

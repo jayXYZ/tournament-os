@@ -1,6 +1,6 @@
 import { markOwnRow } from "@paper-pairings/shared/standings";
 import type { FunctionReturnType } from "convex/server";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { QueryCtx } from "./_generated/server";
 import { adjudicate } from "./adjudicationFixtures.runtime";
@@ -18,6 +18,10 @@ import { createConvexTest } from "./specHelpers.runtime";
 
 const { invites, lifecycle, player, publicResults, registrations, rounds } =
   api.tournaments;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 async function field(options: {
   playerNames?: string[];
@@ -209,9 +213,16 @@ type Table = FunctionReturnType<typeof player.getLatestStandings>;
 type Own = FunctionReturnType<typeof player.getMyStanding>;
 
 // Two players share a name here, so a marker placed by name would be wrong.
-test.each([false, true])(
-  "the marker follows every entrant and never lands on another row (staff review %s)",
-  async (reviewStandings) => {
+// A stopped clock stands in for writes that share a millisecond.
+test.each([
+  [false, false],
+  [true, false],
+  [false, true],
+  [true, true],
+])(
+  "the marker follows every entrant and never lands on another row (staff review %s, stopped clock %s)",
+  async (reviewStandings, stopped) => {
+    if (stopped) vi.useFakeTimers({ toFake: ["Date"] });
     const names = ["Alex Kim", "Alex Kim", "Cleo", "Dana", "Eli", "Fay"];
     const { t, staff, args, page, registrationIds } = await field({
       playerNames: names,

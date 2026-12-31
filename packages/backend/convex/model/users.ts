@@ -53,6 +53,13 @@ export function claimEmail(
   return email === undefined ? undefined : normalizeEmail(email);
 }
 
+// The provider's name, if it can list a player. One shaped like an email
+// address counts as none, because other players would see it.
+export function usableProviderName(name: string | undefined) {
+  const present = presentText(name);
+  return present === undefined || isEmailShaped(present) ? undefined : present;
+}
+
 // How many accounts an email lookup reads: two, so a duplicate is seen
 // rather than silently resolved.
 const ACCOUNTS_PER_EMAIL_BOUND = 2;
@@ -149,15 +156,11 @@ export async function upsertUser(
   // one stores it; a sign-in without one keeps the stored name, so a
   // provider that stops supplying the claim never strips a player's name
   // off their rosters and standings; and a first sign-in without one is
-  // refused rather than filed nameless. A provider name shaped like an email
-  // address counts as none: other players would see it.
-  const providerName = presentText(identity.name);
+  // refused rather than filed nameless.
   const playerNames = identity.playerNames ?? existing?.playerNames;
   const name = playerNames
     ? listedName(playerNames)
-    : providerName !== undefined && !isEmailShaped(providerName)
-      ? providerName
-      : existing?.name;
+    : (usableProviderName(identity.name) ?? existing?.name);
   if (name === undefined) {
     throw userError(ACCOUNT_NAME_REQUIRED);
   }

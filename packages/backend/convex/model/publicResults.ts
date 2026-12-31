@@ -199,12 +199,7 @@ export async function releaseStandings(
   );
   await ctx.db.patch("tournamentRounds", roundId, {
     standingsRelease: {
-      // A rewind clears the release. Counting from the clock keeps a later
-      // approval of the same round from repeating an earlier revision.
-      revision: Math.max(
-        (round.standingsRelease?.revision ?? 0) + 1,
-        Date.now(),
-      ),
+      revision: (round.standingsRelease?.revision ?? 0) + 1,
       final,
     },
   });
@@ -242,9 +237,11 @@ function approvedValues({ released }: Doc<"roundStandings">) {
 // Names the order of one released table. Two reads with the same version put
 // the same player at every place, whatever else about the rows has changed
 // since. Places move only when a round completes, a late entry reranks it or
-// a disqualification closes a gap, and each of those advances the round's
-// updatedAt. With staff review they move only on a release. A round and its
-// predecessor can share a timestamp, so the number is part of the version.
+// a disqualification closes a gap, and the last two always advance the
+// round's updatedAt. With staff review they move only on a release. A rewind
+// can start either count over, so the version also carries how many rewinds
+// came before this completion, and two rounds can share a timestamp, so it
+// carries the round number.
 function placesVersion(
   tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,
@@ -252,7 +249,7 @@ function placesVersion(
   const at = tournament.reviewStandings
     ? round.standingsRelease?.revision
     : round.updatedAt;
-  return `${round.roundNumber}.${at}`;
+  return `${round.completedAfterRewinds ?? 0}.${round.roundNumber}.${at}`;
 }
 
 export async function releasedStandings(
