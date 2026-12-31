@@ -106,7 +106,8 @@ const junit = `<?xml version='1.0' encoding='UTF-8'?>
   <testsuite name="Test Suite" tests="2" failures="1" time="6.44">
     <testcase id="Free &gt; one" name="Free" classname="Free" file="/x/flows/01-free.yaml" time="4.441" status="SUCCESS"/>
     <testcase id="Paid" name="Paid" classname="Paid" file="/x/flows/03-paid.yaml" time="1.976" status="ERROR">
-      <failure>Assertion is false: &quot;Your tournaments&quot; is visible INVITECODE</failure>
+      <failure>Assertion is false: &quot;Your tournaments&quot; is visible
+INVITECODE</failure>
     </testcase>
   </testsuite>
 </testsuites>`;
@@ -123,11 +124,31 @@ test("reports only file names, outcomes, times and the flows' own text", () => {
     },
     { flow: "22-deck.yaml", outcome: "not reported", seconds: 0 },
   ]);
-  // A failure that matches none of that text says nothing more.
-  const secret = junit.replace("Your tournaments", "INVITECODE");
-  assert.deepEqual(flowResults(secret, ["03-paid.yaml"]), [
-    { flow: "03-paid.yaml", outcome: "failed", seconds: 2 },
-  ]);
+  const at = (message) =>
+    flowResults(
+      junit.replace(
+        /<failure>[\s\S]*<\/failure>/,
+        `<failure>${message}</failure>`,
+      ),
+      ["03-paid.yaml"],
+    )[0].at;
+  assert.equal(
+    at("Element not found: Text matching regex: Scan a QR code"),
+    "Scan a QR code",
+  );
+  assert.equal(
+    at("Assertion is false: &quot;8 spots left&quot; is not visible"),
+    "8 spots left",
+  );
+  // Text built from a value, or merely contained in the message, says nothing.
+  for (const message of [
+    "Assertion is false: &quot;INVITECODE&quot; is visible",
+    "Assertion is false: &quot;E2E Paid Event|Turn on flashlight&quot; is not visible",
+    "ensureOpen() failed: HomeScreen Connection Closed",
+    "Unable to open link paperpairings://join/INVITECODE",
+  ]) {
+    assert.equal(at(message), undefined, message);
+  }
 });
 
 test("needs every selected flow to pass, whatever the exit code", () => {
@@ -296,7 +317,7 @@ const value = (name) => args.find((arg) => arg.startsWith(name + "=")).slice(nam
   writeFileSync(args[args.indexOf("--output") + 1], files.map((file) => {
     const failed = mode === "flow" && basename(file) === "03-paid.yaml";
     return '<testcase id="x" file="' + file + '" time="1.2" status="' + (failed ? "ERROR" : "SUCCESS") + '">'
-      + (failed ? "<failure>INVITECODE " + ticket + "</failure>" : "") + "</testcase>";
+      + (failed ? "<failure>Assertion is false: &quot;8 spots left&quot; is visible\\nINVITECODE " + ticket + "</failure>" : "") + "</testcase>";
   }).join("\\n"));
   process.exit(mode === "flow" ? 1 : 0);
 })();
@@ -503,14 +524,18 @@ describe("fixture runs", { concurrency: 4 }, () => {
     [
       "seed",
       /Seeding the test users and events failed/,
-      { push: true, seed: true },
+      { push: true, refresh: true, seed: true },
     ],
     [
       "flow",
-      /failed .*03-paid\.yaml[\s\S]*did not pass/,
-      { push: true, seed: true },
+      /failed .*03-paid\.yaml {2}at "8 spots left"\n[\s\S]*did not pass/,
+      { push: true, refresh: true, seed: true },
     ],
-    ["verify", /backend check after them failed/, { push: true, seed: true }],
+    [
+      "verify",
+      /backend check after them failed/,
+      { push: true, refresh: true, seed: true },
+    ],
   ]) {
     test(`fails and says where: ${mode}`, async () => {
       const result = await runFixture(mode);

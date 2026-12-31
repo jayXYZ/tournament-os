@@ -27,8 +27,8 @@ artifacts, and [`ci.mjs`](../apps/native/e2e/ci.mjs) keeps the output of Maestro
 the Convex CLI and the runner out of the log. Maestro also saves screenshots
 under `~/.maestro` on the hosted machine, which GitHub discards after the job.
 The log and the run summary show flow file names, results and durations. For a
-failed flow the log adds the text it stopped at, if that text is in the flow
-files.
+failed flow the log adds the text it was looking for, if the flow files contain
+exactly that text.
 
 ## Set up once
 
@@ -53,11 +53,13 @@ the `dev/native-e2e` deployment. Repeat them only to replace something.
    pnpm --filter @paper-pairings/backend exec convex env set CLERK_JWT_ISSUER_DOMAIN https://<slug>.clerk.accounts.dev --deployment dev/native-e2e
    ```
 
-   Then push the functions once, because a run starts by calling one of them
-   to clear the data. Use the deployment's name from its URL.
+   Then push the functions once, because a run calls one of them to clear the
+   data. Do not use `convex dev` for this. It would also select the CI
+   deployment in `packages/backend/.env.local`, and the next run would delete
+   your local work.
 
    ```sh
-   CONVEX_DEPLOYMENT=dev:<name> pnpm --filter @paper-pairings/backend exec convex dev --once
+   pnpm --filter @paper-pairings/backend exec convex run cardCatalog:latest --push --codegen disable --deployment dev/native-e2e
    ```
 
 3. In the repository settings, create an environment named `native-e2e`. Under
@@ -112,7 +114,8 @@ The job checks the settings before installing anything. It then builds the
 client, boots an iPhone 17 Pro on iOS 26.5 and starts the suite. The suite
 checks that the deployment and the app use the same Clerk development instance
 before it builds the bundle, pushes functions or adds data. When `22-deck` is
-selected it also downloads the card catalog again.
+selected it also downloads the card catalog, which was cleared too, so that run
+needs Scryfall to be up.
 
 ## When it fails
 
@@ -126,7 +129,7 @@ backend check afterward fails. The last lines of the log name the stage.
 | Check the deployment's Clerk instance: failed                     | The deploy key may be revoked or lack permission to read environment variables. Convex may also be unreachable.                                    |
 | `CLERK_JWT_ISSUER_DOMAIN` is not the https:// URL…                | It may be unset. Set it on the CI deployment to the publishable key's instance, with `https://` and no trailing slash.                             |
 | Clear the CI deployment: failed                                   | The deployment may have no functions yet. Push them once, as in [step 2](#set-up-once).                                                            |
-| Push this revision's Convex functions: failed                     | Push the same revision to the CI deployment from your machine to see the error.                                                                    |
+| Push this revision's Convex functions: failed                     | Push the same revision from your machine to see the error, with the command in [step 2](#set-up-once).                                             |
 | The card catalog could not be refreshed, or is missing or delayed | Scryfall may be down or have no recent export. Check the CI deployment's logs. To test the rest meanwhile, list the other flows in `flows`.        |
 | The runner refused its configuration, Metro or the simulator      | Metro or the simulator stopped after setup. Run it again.                                                                                          |
 | Seeding the test users and events failed                          | Check the deployment's logs, the deploy key's permissions and that the Clerk key belongs to the same instance.                                     |
@@ -190,7 +193,8 @@ and the simulator setup worked in every run that got a Mac:
   centers the controls it scrolls to before tapping them.
 - `21-scan-typed` and `23-held-drop` passed locally and in the next complete run.
   `01-free` and `18-scan-from-header` passed when rerun. The cause of these four
-  failures is unknown, because the log did not say where they stopped. It now does.
+  failures is unknown, because the log did not say what they were
+  looking for. It now does when it can.
 - The deployment was wiped by hand after the refused push. Each run now clears it
   first, which has not run on GitHub.
 

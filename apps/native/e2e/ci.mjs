@@ -3,14 +3,15 @@
 // Setup, credentials and troubleshooting: docs/native-e2e-ci.md.
 //
 //   node ci.mjs configure   checks the settings and writes the .env.local files
-//   node ci.mjs suite       Metro, backend push, then run.mjs on $E2E_DEVICE
+//   node ci.mjs suite       Metro, clears the CI deployment, pushes the
+//                           backend, then runs run.mjs on $E2E_DEVICE
 //
 // The repository is public, and so are its Actions logs. Maestro, the Convex
 // CLI and run.mjs can print sign-in links, invite codes and user records,
 // so their output goes to a private directory that is deleted before this
-// process exits. Only text written in this file, flow file names, results
-// and durations reach the log. The one exception is Metro's own log when it
-// fails before any link is opened.
+// process exits. Only text written in this file or in the flow files, flow file
+// names, results and durations reach the log. The one exception is Metro's own
+// log when it fails before any link is opened.
 import { execFile, spawn } from "node:child_process";
 import {
   appendFileSync,
@@ -168,8 +169,8 @@ function configure() {
 
 // --- Results ---------------------------------------------------------------
 
-// The fixed text the flows look for, longest first. Text built from a code or
-// a link is left out.
+// The fixed text the flows look for. Text built from a code or a link is left
+// out.
 function flowTexts() {
   const dir = path.join(e2eDir, "flows");
   const texts = readdirSync(dir, { recursive: true })
@@ -179,11 +180,15 @@ function flowTexts() {
         .replace(/^\s*#.*$/gm, "")
         .match(/"(?:[^"\\\n]|\\.)+"/g),
     )
-    // Text of a few letters would match by chance.
-    .filter((text) => text?.length > 5 && !text.includes("${"))
+    .filter((text) => text && !text.includes("${"))
     .map((text) => JSON.parse(text));
-  return [...new Set(texts)].sort((a, b) => b.length - a.length);
+  return new Set(texts);
 }
+
+// Where Maestro 2.12.1 names what it looked for. Any other failure, such as a
+// crashed driver, names nothing.
+const LOOKED_FOR =
+  /Assertion is false: "(.+)" is (?:not )?visible|(?:Element not found|No visible element found): (?:(?:Text|Id) matching regex: )?(.+)/;
 
 const unescapeXml = (text) =>
   text
@@ -195,20 +200,23 @@ const unescapeXml = (text) =>
 
 // Reads only file names, statuses and times from Maestro's JUnit report.
 // Failure messages stay out: they quote what a flow looked for, which can
-// include a code or a link. `at` is instead the matching text from the flow
-// files, which are public.
+// include a code or a link. `at` is what the flow looked for, and only when
+// the public flow files contain exactly that text.
 export function flowResults(junit, flows, texts = flowTexts()) {
   const found = new Map();
   for (const [, attributes, body = ""] of junit.matchAll(
     /<testcase\s([^>]*[^>/])(?:\/>|>([\s\S]*?)<\/testcase>)/g,
   )) {
-    const message = unescapeXml(body);
+    // Drop the tags first, while any "<" in the message is still escaped.
+    const message = unescapeXml(body.replace(/<[^>]*>/g, ""));
+    const [, asserted, element] = LOOKED_FOR.exec(message) ?? [];
+    const lookedFor = asserted ?? element?.trim();
     const attribute = (name) =>
       new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(attributes)?.[1] ?? "";
     found.set(path.basename(attribute("file")), {
       passed: attribute("status") === "SUCCESS",
       seconds: Math.round(Number(attribute("time")) || 0),
-      at: texts.find((text) => message.includes(text)),
+      at: texts.has(lookedFor) ? lookedFor : undefined,
     });
   }
   return flows.map((flow) => {
@@ -494,16 +502,7 @@ async function suite() {
 
     // Its deck must pass automatic checks, which need current card data.
     if (settings.flows.includes("22-deck.yaml")) {
-      await stage("Check the card catalog for 22-deck", async () => {
-        const current = async () => {
-          const release = await convexRun(convexEnv, "cardCatalog:latest");
-          const age = Date.now() - release?.updatedAt;
-          return !release?.delayed && age >= 0 && age < CATALOG_MAX_AGE_MS;
-        };
-        // Only when needed: a failed refresh marks a good catalog delayed.
-        if (await current()) {
-          return;
-        }
+      await stage("Download the card catalog for 22-deck", async () => {
         await convexRun(
           convexEnv,
           "catalogRefresh:refresh",
@@ -511,7 +510,9 @@ async function suite() {
         ).catch(() => {
           throw new PublicError("The card catalog could not be refreshed.");
         });
-        if (!(await current())) {
+        const release = await convexRun(convexEnv, "cardCatalog:latest");
+        const age = Date.now() - release?.updatedAt;
+        if (release?.delayed || !(age >= 0 && age < CATALOG_MAX_AGE_MS)) {
           throw new PublicError("The card catalog is missing or delayed.");
         }
       });
