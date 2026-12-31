@@ -26,6 +26,15 @@ export function newGame(
   return { opening, startedAt: Date.now(), changes: [] };
 }
 
+// A canceled change leaves both players where they started.
+export function inProgress({ opening, changes }: LifeGame) {
+  return (
+    opening.top !== startingLife ||
+    opening.bottom !== startingLife ||
+    changes.some((change) => change.delta !== 0)
+  );
+}
+
 export function remainingWindow(change: LifeChange, now = Date.now()) {
   const elapsed = now - change.taps.at(-1)!;
   if (change.undo || elapsed < 0) return 0;

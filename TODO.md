@@ -1465,6 +1465,9 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
       clock with pauses, overtime and the player's time extension.
   - [x] Give each player a gear menu to confirm a reset or return to the
         app. Tapping the clock leaves both totals unchanged (#85).
+  - [x] Open with a [choice](apps/native/README.md#life-tracker) to
+        continue or start a game over the dimmed counters before the tab bar
+        hides.
   - [x] Let either player review [life history](apps/native/README.md#life-history)
         while the other keeps counting (#87). Group each player's taps
         until two seconds of inactivity, omit changes that cancel out and

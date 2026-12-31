@@ -3,7 +3,11 @@ import { ConvexReactClient } from "convex/react";
 import { ConvexClerkAuthProvider } from "@paper-pairings/core";
 import { useEffect, useState } from "react";
 import { Button, Text, View } from "react-native";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { EventScreen } from "../../src/app/(tabs)/(home)/tournaments/[code]";
 import LifeTracker from "../../src/app/(tabs)/life-tracker";
 import Settings from "../../src/app/(tabs)/(settings)/settings";
@@ -25,6 +29,13 @@ function Screens({ first, second }: { first: string; second: string }) {
   const [code, select] = useState(first);
   const [tab, show] = useState<"match" | "life" | "settings">("match");
   const [side, menu] = useState<TrackerMenuSide>(null);
+  const [playing, setPlaying] = useState(false);
+  const { bottom } = useSafeAreaInsets();
+  // Match the tab layout, which resets the tracker when the player leaves it.
+  if (tab !== "life" && (playing || side)) {
+    setPlaying(false);
+    menu(null);
+  }
   const [editor, open] = useState<Params>();
   const router = {
     navigate: ({ params }: { params: Params }) => open(params),
@@ -49,7 +60,15 @@ function Screens({ first, second }: { first: string; second: string }) {
       <Route value={{ router, params: {} }}>
         {tab === "match" && <EventScreen key={code} code={code} />}
         {tab === "life" && (
-          <TrackerMenuContext value={{ side, select: menu }}>
+          <TrackerMenuContext
+            value={{
+              side,
+              select: menu,
+              playing,
+              play: () => setPlaying(true),
+              bottomInset: bottom,
+            }}
+          >
             <LifeTracker />
           </TrackerMenuContext>
         )}

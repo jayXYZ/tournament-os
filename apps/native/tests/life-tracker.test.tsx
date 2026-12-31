@@ -1,4 +1,4 @@
-import { act, type ReactNode } from "react";
+import { act, useContext, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Animated, Easing, Platform } from "react-native";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -9,6 +9,7 @@ import {
   TabTournamentProvider,
   usePublishTabTournament,
 } from "@/lib/tab-tournament";
+import { TrackerMenuContext } from "@/lib/tracker-menu";
 import Notice from "@/app/(tabs)/(home)/notice";
 import HomeScreen from "@/app/(tabs)/(home)/index";
 import LifeTrackerScreen from "@/app/(tabs)/life-tracker";
@@ -22,13 +23,23 @@ const mocks = vi.hoisted(() => ({
   pointerInside: vi.fn(() => true),
   network: vi.fn(),
   archives: new Map<string, string>(),
-  backup: { exists: false, create: vi.fn(), textSync: vi.fn(), write: vi.fn() },
-  file: { exists: false, create: vi.fn(), textSync: vi.fn(), write: vi.fn() },
+  backup: {
+    exists: false,
+    create: vi.fn(),
+    textSync: vi.fn(),
+    writeSync: vi.fn(),
+  },
+  file: {
+    exists: false,
+    create: vi.fn(),
+    textSync: vi.fn(),
+    writeSync: vi.fn(),
+  },
   params: vi.fn(),
   path: vi.fn(),
   focused: vi.fn(),
   ready: vi.fn(),
-  trackerBlur: vi.fn(),
+  play: () => {},
   back: vi.fn(),
   canGoBack: vi.fn(),
   reset: vi.fn(),
@@ -59,7 +70,7 @@ vi.mock("expo-file-system", () => ({
           exists: mocks.archives.has(name),
           create: () => {},
           textSync: () => mocks.archives.get(name),
-          write: (data: string) => mocks.archives.set(name, data),
+          writeSync: (data: string) => mocks.archives.set(name, data),
         };
       return mocks.file;
     }
@@ -99,22 +110,18 @@ vi.mock("expo-router/native-tabs", () => {
       name: string;
       accessibilityLabel: string;
       children: ReactNode;
-      listeners?: { tabPress: () => void; blur: () => void };
+      listeners?: { tabPress: () => void };
       disablePopToTop?: boolean;
-    }) => {
-      if (name === "life-tracker" && listeners)
-        mocks.trackerBlur.mockImplementation(listeners.blur);
-      return (
-        <button
-          data-route={name}
-          aria-label={accessibilityLabel}
-          data-disable-pop-to-top={disablePopToTop}
-          onClick={listeners?.tabPress}
-        >
-          {children}
-        </button>
-      );
-    },
+    }) => (
+      <button
+        data-route={name}
+        aria-label={accessibilityLabel}
+        data-disable-pop-to-top={disablePopToTop}
+        onClick={listeners?.tabPress}
+      >
+        {children}
+      </button>
+    ),
     {
       Icon: () => null,
       Label: ({ hidden, children }: { hidden?: boolean; children?: string }) =>
@@ -123,12 +130,25 @@ vi.mock("expo-router/native-tabs", () => {
   );
   return {
     NativeTabs: Object.assign(
-      ({ hidden, children }: { hidden: boolean; children: ReactNode }) => (
-        <>
-          {mocks.path() === "/life-tracker" && <LifeTrackerScreen />}
-          {!hidden && <nav>{children}</nav>}
-        </>
-      ),
+      function Tabs({
+        hidden,
+        children,
+      }: {
+        hidden: boolean;
+        children: ReactNode;
+      }) {
+        mocks.play = useContext(TrackerMenuContext).play;
+        // Tab screens stay mounted once the player has opened them.
+        const onTracker = mocks.path() === "/life-tracker";
+        const [opened, setOpened] = useState(onTracker);
+        if (onTracker && !opened) setOpened(true);
+        return (
+          <>
+            {opened && <LifeTrackerScreen />}
+            {!hidden && <nav>{children}</nav>}
+          </>
+        );
+      },
       { Trigger },
     ),
   };
@@ -196,9 +216,30 @@ function savedTotals() {
 }
 
 let root: Root;
-function render() {
-  mocks.path.mockReturnValue("/life-tracker");
+function visit(path: string) {
+  mocks.path.mockReturnValue(path);
+  mocks.focused.mockReturnValue(path === "/life-tracker");
   act(() => root.render(<PlayerTabs />));
+}
+// Most tests begin at the counters, before anything has been saved.
+function render() {
+  visit("/life-tracker");
+  act(() => mocks.play());
+}
+function PlayingTracker({ bottomInset = 32 }: { bottomInset?: number }) {
+  return (
+    <TrackerMenuContext
+      value={{
+        side: null,
+        select: () => {},
+        playing: true,
+        play: () => {},
+        bottomInset,
+      }}
+    >
+      <LifeTrackerScreen />
+    </TrackerMenuContext>
+  );
 }
 // The top "+" control sits next to the bottom total in the DOM. Match
 // individual readouts so those two nodes can't look like a "+2" delta.
@@ -215,6 +256,11 @@ function button(label: string) {
   );
   if (!el) throw new Error("Missing " + label);
   return el;
+}
+function blocked(label: string) {
+  for (let el: HTMLElement | null = button(label); el; el = el.parentElement)
+    if (getComputedStyle(el).pointerEvents === "none") return true;
+  return false;
 }
 function openHistory(player: 1 | 2) {
   act(() => button(`Player ${player} settings`).click());
@@ -238,7 +284,7 @@ beforeEach(() => {
     file.create.mockImplementation(() => {
       file.exists = true;
     });
-    file.write.mockImplementation((data) =>
+    file.writeSync.mockImplementation((data) =>
       file.textSync.mockReturnValue(data),
     );
   }
@@ -286,7 +332,7 @@ test("reselecting the native Tournament tab keeps the open event on its stack", 
   ).toBe("true");
 });
 
-test.each(["/life-tracker", "/scan", "/join/ABC123"])(
+test.each(["/scan", "/join/ABC123"])(
   "native tabs stay out of the full-screen flow on %s",
   (path) => {
     mocks.path.mockReturnValue(path);
@@ -510,12 +556,12 @@ test.each([1, 2])(
     act(() => button("Close settings").click());
     expect(document.querySelector("nav")).toBeNull();
     expect(document.body.textContent).not.toContain("Reset");
-    expect(mocks.file.write).not.toHaveBeenCalled();
+    expect(mocks.file.writeSync).not.toHaveBeenCalled();
     expect(mocks.back).not.toHaveBeenCalled();
   },
 );
 
-test.each(["backdrop", "reselect", "blur"])(
+test.each(["backdrop", "reselect"])(
   "tracker %s dismisses the menu and tabs without changing life",
   (action) => {
     render();
@@ -524,8 +570,7 @@ test.each(["backdrop", "reselect", "blur"])(
     act(() => button("Reset").click());
     expect(document.body.textContent).toContain("Reset both players");
     act(() => {
-      if (action === "blur") mocks.trackerBlur();
-      else if (action === "reselect")
+      if (action === "reselect")
         document
           .querySelector<HTMLElement>('[data-route="life-tracker"]')!
           .click();
@@ -537,10 +582,120 @@ test.each(["backdrop", "reselect", "blur"])(
     expect(document.querySelector("nav")).toBeNull();
     expect(document.body.textContent).not.toContain("Reset both players");
     expect(savedTotals()).toEqual({ top: 19, bottom: 20 });
-    expect(mocks.file.write).toHaveBeenCalledOnce();
+    expect(mocks.file.writeSync).toHaveBeenCalledOnce();
     expect(mocks.back).not.toHaveBeenCalled();
   },
 );
+
+test("the tabs stay beside the dimmed counters until a new game begins", () => {
+  visit("/life-tracker");
+  expect(document.querySelectorAll("nav [aria-label]")).toHaveLength(3);
+  expect(document.body.textContent).not.toContain("Continue");
+  expect(blocked("Player 1 settings")).toBe(true);
+  act(() => button("New game").click());
+  expect(document.querySelector("nav")).toBeNull();
+  expect(document.body.textContent).not.toContain("New game");
+  expect(blocked("Player 1 settings")).toBe(false);
+  expect(mocks.archives.size).toBe(0);
+  expect(savedTotals()).toEqual({ top: 20, bottom: 20 });
+});
+
+test("leaving mid-game dims the counters until the player continues", () => {
+  render();
+  act(() => button("Decrease top life").click());
+  openHistory(2);
+  act(() => button("Player 1 settings").click());
+  visit("/settings");
+  visit("/life-tracker");
+  expect(document.body.textContent).not.toContain("Life history");
+  expect(document.querySelector("nav")).toBeTruthy();
+  expect(document.body.textContent).not.toContain("Return to app");
+  // The dimmed counters still show the score being continued.
+  expect(document.body.textContent).toContain("19");
+  act(() => button("Continue").click());
+  expect(document.querySelector("nav")).toBeNull();
+  expect(savedTotals()).toEqual({ top: 19, bottom: 20 });
+  expect(mocks.archives.size).toBe(0);
+});
+
+test("a new game over the dimmed counters archives the one in progress", () => {
+  render();
+  act(() => button("Decrease top life").click());
+  visit("/");
+  visit("/life-tracker");
+  act(() => button("New game").click());
+  expect(savedTotals()).toEqual({ top: 20, bottom: 20 });
+  expect(mocks.archives.size).toBe(1);
+  openHistory(2);
+  act(() => button("Previous game").click());
+  expect(
+    document.querySelector('[aria-label*="Player 2 at 19, Player 1 at 20"]'),
+  ).toBeTruthy();
+});
+
+test("the fading choice absorbs taps and follows the new game if the player leaves early", () => {
+  render();
+  act(() => button("Decrease top life").click());
+  visit("/");
+  visit("/life-tracker");
+  const stop = vi.fn();
+  let finish: ((result: { finished: boolean }) => void) | undefined;
+  const timing = vi.spyOn(Animated, "timing").mockReturnValue({
+    start: (done) => (finish = done),
+    stop,
+    reset: () => {},
+  } as Animated.CompositeAnimation);
+  // A second finger on New game doesn't discard the game being continued.
+  act(() => button("Continue").click());
+  act(() => button("New game").click());
+  expect(savedTotals()).toEqual({ top: 19, bottom: 20 });
+  visit("/");
+  visit("/life-tracker");
+  const scrim = button("New game").parentElement!;
+  act(() => button("New game").click());
+  expect(timing).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ toValue: 0, duration: 240 }),
+  );
+  // Both buttons stay in place for the fade, but only the scrim takes taps.
+  expect(blocked("Continue")).toBe(true);
+  expect(blocked("New game")).toBe(true);
+  expect(getComputedStyle(scrim).pointerEvents).toBe("auto");
+
+  visit("/");
+  expect(stop).toHaveBeenCalled();
+  visit("/life-tracker");
+  expect(document.body.textContent).not.toContain("Continue");
+  expect(blocked("New game")).toBe(false);
+  // The interrupted fade may have left the first scrim partly transparent.
+  expect(scrim.isConnected).toBe(false);
+  act(() => button("New game").click());
+  act(() => finish!({ finished: true }));
+  expect(document.body.textContent).not.toContain("New game");
+  timing.mockRestore();
+});
+
+test("Player 1's total ignores the tab bar's inset", () => {
+  act(() => root.render(<PlayingTracker bottomInset={10} />));
+  const readouts = Array.from(
+    document.querySelectorAll<HTMLElement>("*"),
+  ).filter((el) => !el.children.length && el.textContent === "20");
+  expect(
+    readouts.map((el) => getComputedStyle(el.parentElement!).marginBottom),
+  ).toEqual(["44px", "10px"]);
+});
+
+test("a linked event is remembered even if the player leaves without starting", () => {
+  mocks.params.mockReturnValue({ code: "ABC123" });
+  mocks.access.mockReturnValue({ state: "loading" });
+  visit("/life-tracker");
+  expect(mocks.setParams).toHaveBeenCalledWith({ code: undefined });
+  expect(mocks.access).not.toHaveBeenCalled();
+  mocks.params.mockReturnValue({});
+  visit("/settings");
+  render();
+  expect(mocks.access).toHaveBeenCalledWith("ABC123", {});
+});
 
 test("Return to app follows tab history and falls back to Home on a direct link", () => {
   mocks.canGoBack.mockReturnValue(true);
@@ -548,8 +703,12 @@ test("Return to app follows tab history and falls back to Home on a direct link"
   act(() => button("Player 2 settings").click());
   act(() => button("Return to app").click());
   expect(mocks.back).toHaveBeenCalledOnce();
+  // The bar must not start hiding before the route changes.
+  expect(document.querySelector("nav")).toBeTruthy();
+  visit("/");
   expect(document.body.textContent).not.toContain("Return to app");
   mocks.canGoBack.mockReturnValue(false);
+  render();
   act(() => button("Player 1 settings").click());
   act(() => button("Return to app").click());
   expect(mocks.reset).toHaveBeenCalledWith({
@@ -566,7 +725,7 @@ test("cold links show the requested event before navigation is ready to consume 
     act(() =>
       root.render(
         <TabTournamentProvider>
-          <LifeTrackerScreen />
+          <PlayingTracker />
         </TabTournamentProvider>,
       ),
     );
@@ -594,7 +753,7 @@ test("a focused cold tracker link waits for identity before consuming its tourna
     act(() =>
       root.render(
         <TabTournamentProvider>
-          <LifeTrackerScreen />
+          <PlayingTracker />
         </TabTournamentProvider>,
       ),
     );
@@ -629,25 +788,25 @@ test("the tracker uses the open tournament until the list regains focus", () => 
   mocks.access.mockReturnValue({ state: "loading" });
   show(<Event />);
   show(<NotificationsScreen />);
-  show(<LifeTrackerScreen />);
+  show(<PlayingTracker />);
   expect(mocks.access).toHaveBeenCalledWith("ABC123", {});
   mocks.params.mockReturnValue({ code: "DEF456" });
   show(<NotificationsScreen />);
   expect(mocks.setParams).toHaveBeenCalledWith({ scope: "event" });
   mocks.params.mockReturnValue({});
-  show(<LifeTrackerScreen />);
+  show(<PlayingTracker />);
   expect(mocks.access).toHaveBeenLastCalledWith("DEF456", {});
   mocks.viewer.mockReturnValue("ready");
   show(<Notice />);
   expect(document.body.textContent).toContain("no longer available");
   mocks.access.mockClear();
-  show(<LifeTrackerScreen />);
+  show(<PlayingTracker />);
   expect(mocks.access).not.toHaveBeenCalled();
   show(<Event />);
   mocks.viewer.mockReturnValue("signedOut");
   show(<HomeScreen />);
   mocks.access.mockClear();
-  show(<LifeTrackerScreen />);
+  show(<PlayingTracker />);
   expect(mocks.access).not.toHaveBeenCalled();
   expect(mocks.tournaments).toHaveBeenCalledWith({
     lifecycles: ["in_progress"],
@@ -659,8 +818,8 @@ test("releasing outside a life button leaves both totals and history untouched",
   mocks.pointerInside.mockReturnValueOnce(false).mockReturnValueOnce(false);
   act(() => button("Decrease top life").click());
   act(() => button("Increase bottom life").click());
-  expect(mocks.file.write).not.toHaveBeenCalled();
-  expect(mocks.backup.write).not.toHaveBeenCalled();
+  expect(mocks.file.writeSync).not.toHaveBeenCalled();
+  expect(mocks.backup.writeSync).not.toHaveBeenCalled();
 
   act(() => button("Increase bottom life").click());
   expect(savedTotals()).toEqual({ top: 20, bottom: 21 });
@@ -671,7 +830,7 @@ test("without an event, both sides count rapid taps, save locally and resume", (
   render();
   expect(mocks.access).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain("20");
-  expect(mocks.file.write).not.toHaveBeenCalled();
+  expect(mocks.file.writeSync).not.toHaveBeenCalled();
   act(() => {
     button("Decrease top life").click();
     button("Decrease top life").click();
@@ -703,7 +862,7 @@ test("returning to a tracker under another screen keeps both players' latest tap
   act(() => button("Decrease top life").click());
   const container = document.body.appendChild(document.createElement("div"));
   const second = createRoot(container);
-  act(() => second.render(<LifeTrackerScreen />));
+  act(() => second.render(<PlayingTracker />));
   const increase = container.querySelector<HTMLElement>(
     '[aria-label="Increase bottom life"]',
   );
@@ -718,7 +877,7 @@ test("returning to a tracker under another screen keeps both players' latest tap
 test("a corrupt save or failed write leaves counting usable", () => {
   mocks.file.exists = true;
   mocks.file.textSync.mockReturnValue('{"top":"bad","bottom":17}');
-  mocks.file.write.mockImplementationOnce(() => {
+  mocks.file.writeSync.mockImplementationOnce(() => {
     throw new Error();
   });
   render();
@@ -977,7 +1136,7 @@ test.each([
     expect(button("Close life history")).toBeTruthy();
     act(() => button("Close life history").click());
     expect(button("Player 1 settings")).toBeTruthy();
-    expect(mocks.file.write).toHaveBeenCalledOnce();
+    expect(mocks.file.writeSync).toHaveBeenCalledOnce();
   },
 );
 
@@ -1141,18 +1300,18 @@ test("a truncated write preserves the last good score and archive index across r
   tap("Reset");
   tap("Reset both players");
   tap("Increase top life");
-  mocks.backup.write.mockImplementationOnce(() => {
+  mocks.backup.writeSync.mockImplementationOnce(() => {
     mocks.backup.textSync.mockReturnValue('{"current":');
     throw new Error("interrupted");
   });
   tap("Increase top life");
   expect(document.body.textContent).toContain("Couldn’t save");
   // A second attempt must retry the damaged slot, never the good one.
-  mocks.backup.write.mockImplementationOnce(() => {
+  mocks.backup.writeSync.mockImplementationOnce(() => {
     throw new Error("interrupted");
   });
   tap("Increase top life");
-  expect(mocks.file.write).toHaveBeenCalledTimes(2);
+  expect(mocks.file.writeSync).toHaveBeenCalledTimes(2);
   // Simulate process termination by remounting with the same files after a
   // write that's reported as successful but truncated on disk.
   tap("Increase top life");
@@ -1201,7 +1360,7 @@ test("a silently truncated archive stays pending until the file is verified", ()
   tap("Reset both players");
   write.mockRestore();
   expect(document.body.textContent).toContain("Couldn’t save");
-  expect(mocks.backup.write).not.toHaveBeenCalled();
+  expect(mocks.backup.writeSync).not.toHaveBeenCalled();
   openHistory(1);
   tap("Previous game");
   expect(

@@ -2,11 +2,11 @@ import { File, Paths } from "expo-file-system";
 import { useSyncExternalStore } from "react";
 
 import {
+  inProgress,
   isGame,
   isTotals,
   newGame,
   recordTap,
-  startingLife,
   type LifeGame,
   type Side,
 } from "./life-history";
@@ -94,7 +94,7 @@ export function readArchive(id: number): LifeGame | null {
 function write(file: File, data: Save | LifeGame) {
   if (!file.exists) file.create();
   const encoded = JSON.stringify(data);
-  file.write(encoded);
+  file.writeSync(encoded);
   return encoded;
 }
 
@@ -133,11 +133,7 @@ export function changeLife(side: Side, amount: 1 | -1) {
 
 export function resetLife() {
   const { current, archives, resetCount } = snapshot();
-  if (
-    current.opening.top === startingLife &&
-    current.opening.bottom === startingLife &&
-    !current.changes.some((change) => change.delta !== 0)
-  ) {
+  if (!inProgress(current)) {
     update(newGame(), archives, resetCount + 1);
     return;
   }

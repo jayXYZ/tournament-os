@@ -19,6 +19,7 @@ import {
 } from "react-native";
 import Animated, {
   FadeInDown,
+  FadeOutDown,
   useAnimatedStyle,
   withSpring,
 } from "react-native-reanimated";
@@ -118,13 +119,12 @@ function GlassBar({
   }));
 
   if (typing) return null;
+  // iOS 18 and later animate the native bar.
+  const onTracker = state.routes[index].name === "life-tracker";
   return (
     <Animated.View
-      entering={
-        state.routes[index].name === "life-tracker"
-          ? FadeInDown.duration(180)
-          : undefined
-      }
+      entering={onTracker ? FadeInDown.duration(180) : undefined}
+      exiting={onTracker ? FadeOutDown.duration(240) : undefined}
       style={[
         styles.overlay,
         {
