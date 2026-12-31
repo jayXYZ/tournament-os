@@ -10,7 +10,7 @@ const day = 86_400_000
 
 export async function createDraft(
   sandbox: Sandbox,
-  kind: 'direct' | 'approval' | 'badge',
+  kind: 'direct' | 'approval' | 'badge' | 'onDemand',
 ) {
   const { organizationId, organize } = sandbox
   const startDate = Math.ceil((Date.now() + 14 * day) / 3600000) * 3600000
@@ -31,6 +31,12 @@ export async function createDraft(
   }
   const tournamentId = await organize(tournament.createTournamentWithPhases, {
     ...base,
+    // Open today, so a card is held at signup and charged when play starts.
+    ...(kind === 'onDemand' && {
+      startDate: Date.now(),
+      onDemand: true,
+      timeZone: 'UTC',
+    }),
     format: 'modern',
     phases: [{ phaseOrder: 1, phaseRoundMode: 'fixed', phaseTotalRounds: 1 }],
   })

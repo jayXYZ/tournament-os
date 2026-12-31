@@ -58,7 +58,11 @@ async function prepareStaff(owner: Page, staff: Page) {
     lastName: 'Scorekeeper',
   })
   await expectMembership(staffEmail, 'staff')
-  const userId = (page: Page) => page.evaluate(() => window.Clerk!.user?.id)
+  // Signing in ends on a fresh page, where Clerk may still be loading.
+  const userId = async (page: Page) => {
+    await page.waitForFunction(() => window.Clerk?.user != null)
+    return page.evaluate(() => window.Clerk!.user?.id)
+  }
   const identities = await Promise.all([userId(owner), userId(staff)])
   expect(identities).toEqual([expect.any(String), expect.any(String)])
   expect(identities[0]).not.toBe(identities[1])
