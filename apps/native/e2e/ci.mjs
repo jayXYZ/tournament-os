@@ -209,7 +209,7 @@ export function flowResults(junit, flows, texts = flowTexts()) {
   )) {
     // Drop the tags first, while any "<" in the message is still escaped.
     const message = unescapeXml(body.replace(/<[^>]*>/g, ""));
-    const lookedFor = LOOKED_FOR.exec(message)?.slice(1).find(Boolean)?.trim();
+    const lookedFor = LOOKED_FOR.exec(message)?.slice(1).find(Boolean);
     const attribute = (name) =>
       new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(attributes)?.[1] ?? "";
     found.set(path.basename(attribute("file")), {

@@ -28,7 +28,8 @@ the Convex CLI and the runner out of the log. Maestro also saves screenshots
 under `~/.maestro` on the hosted machine, which GitHub discards after the job.
 The log and the run summary show flow file names, results and durations. For a
 failed flow the log adds the text it was looking for, if the flow files contain
-exactly that text.
+exactly that text. If the flow was checking that something is absent, the text
+was on screen.
 
 ## Set up once
 
@@ -113,7 +114,7 @@ before making the repository private.
 The job checks the settings before installing anything. It then builds the
 client, boots an iPhone 17 Pro on iOS 26.5 and starts the suite. The suite
 checks that the deployment and the app use the same Clerk development instance
-before it builds the bundle, pushes functions or adds data. When `22-deck` is
+before it builds the bundle, clears the deployment, pushes functions or adds data. When `22-deck` is
 selected it also downloads the card catalog, which was cleared too, so that run
 needs Scryfall to be up.
 
@@ -134,7 +135,7 @@ backend check afterward fails. The last lines of the log name the stage.
 | The runner refused its configuration, Metro or the simulator      | Metro or the simulator stopped after setup. Run it again.                                                                                                                                        |
 | Seeding the test users and events failed                          | Check the deployment's logs, the deploy key's permissions and that the Clerk key belongs to the same instance.                                                                                   |
 | Maestro did not report every selected flow                        | Maestro may have stopped early. Run it again. If it repeats, run the same flows locally on the pinned Maestro version.                                                                           |
-| One or more flows did not pass                                    | Run the listed flows [locally](../apps/native/README.md#device-e2e-maestro), where Maestro's output and screenshots stay private.                                                                |
+| One or more flows did not pass                                    | Read the text after `at`, if any, then run the listed flows [locally](../apps/native/README.md#device-e2e-maestro), where Maestro's output and screenshots stay private.                         |
 | Every flow passed, but a backend check after them failed          | Run the flows locally. The runner prints which registration, payment or deck check failed.                                                                                                       |
 | The suite ran out of time                                         | Seeding and the flows took over an hour. If no flow is reported, check the deployment's logs for a stalled seed. Otherwise run fewer with `flows`.                                               |
 
