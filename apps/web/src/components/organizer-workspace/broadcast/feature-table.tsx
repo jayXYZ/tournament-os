@@ -81,7 +81,7 @@ export function FeatureTable({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold">{label}</h3>
+          <h2 className="text-sm font-semibold">{label}</h2>
           <p className="text-sm text-muted-foreground">
             {match
               ? [

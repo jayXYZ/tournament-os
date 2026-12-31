@@ -119,6 +119,7 @@ function Events({
                         event.startDate,
                         event.timeZone,
                       )}
+                      {event.isTestEvent && ' · Test event'}
                     </span>
                   </span>
                   <TournamentLifecycleBadge

@@ -50,7 +50,7 @@ vi.mock('convex/react', () => ({
     if (args === 'skip') return undefined
     const name = getFunctionName(ref)
     if (name === 'broadcasts/cards:list') return db.answers.cards
-    if (name === 'broadcasts/looks:list') return undefined
+    if (name === 'broadcasts/looks:list') return db.answers.looks
     return db.answers[name.split(':')[1]]
   },
   useConvexConnectionState: () => db.connection,
@@ -558,6 +558,37 @@ test('the desk says when a deck overlay is missing cards', async () => {
   expect(text()).toContain('in place of a picture for Homemade Card.')
 })
 
+test('a broadcast is deleted only from the event the producer saw', async () => {
+  const setup = (tournament: object | null) =>
+    act(() =>
+      root.render(
+        <ManagedBroadcastProvider value={broadcast({ tournament })}>
+          <BroadcastSetup />
+        </ManagedBroadcastProvider>,
+      ),
+    )
+  await setup(null)
+  await click('Delete')
+  expect(button('Delete broadcast')).toBeDefined()
+  // Another producer puts it on an event meanwhile.
+  await setup(regional)
+  expect(button('Delete broadcast')).toBeUndefined()
+  await click('Delete')
+  expect(text()).toContain('It is showing Regional.')
+  db.connection = { ...online, isWebSocketConnected: false }
+  await setup(regional)
+  expect(button('Delete broadcast')).toBeUndefined()
+  expect(button('Delete').disabled).toBe(true)
+  db.connection = online
+  await setup(regional)
+  await click('Delete')
+  await click('Delete broadcast')
+  expect(db.calls).toEqual([
+    ['remove', { broadcastId: 'cast', expectedTournamentId: 'event' }],
+    ['navigate', { to: '/admin/broadcasts' }],
+  ])
+})
+
 test('replacing a link names the link it replaces', async () => {
   const showLink = async (code: string) => {
     const outputs = [
@@ -872,6 +903,17 @@ test('an organization makes up to three broadcasts', async () => {
   await act(() => root.render(<BroadcastsView key="full" />))
   expect(button('Create broadcast')).toBeUndefined()
   expect(text()).toContain('can have 3 broadcasts')
+
+  // Saved designs outlive the last broadcast.
+  db.answers.list = []
+  const looks = { files: [], templates: [], themes: [] }
+  db.answers.looks = looks
+  await act(() => root.render(<BroadcastsView key="new" />))
+  expect(text()).not.toContain('Gold')
+  const theme = { themeId: 'gold', name: 'Gold', colors: {} }
+  db.answers.looks = { ...looks, themes: [theme] }
+  await act(() => root.render(<BroadcastsView key="kept" />))
+  expect(text()).toContain('Gold')
 })
 
 test('a desk that lost its connection says so and takes no presses', async () => {

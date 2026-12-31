@@ -761,7 +761,11 @@ test("every member role runs a broadcast and nobody else can", async () => {
         outputId: a.outputId,
         code: a.code,
       }),
-    () => client.mutation(setup.remove, { broadcastId }),
+    () =>
+      client.mutation(setup.remove, {
+        broadcastId,
+        expectedTournamentId: null,
+      }),
     () => client.mutation(tracker.disconnect, { trackerId }),
     () =>
       client.mutation(tracker.connect, {
@@ -966,7 +970,14 @@ test("deleting a broadcast removes everything it owned", async () => {
     featureTableId: (await table()).featureTableId,
     replacing: null,
   });
-  await owner.mutation(setup.remove, { broadcastId });
+  // Someone who opened the dialog before the event was chosen.
+  await expect(
+    owner.mutation(setup.remove, { broadcastId, expectedTournamentId: null }),
+  ).rejects.toThrow("event just changed");
+  await owner.mutation(setup.remove, {
+    broadcastId,
+    expectedTournamentId: event.tournamentId,
+  });
   const left = await t.run(async (ctx) => {
     const counts: Record<string, number> = {};
     for (const table of [

@@ -370,7 +370,10 @@ test("nothing on air can be deleted from under it", async () => {
     [],
   );
   // A deleted broadcast uses nothing.
-  await owner.mutation(setup.remove, { broadcastId });
+  await owner.mutation(setup.remove, {
+    broadcastId,
+    expectedTournamentId: null,
+  });
   await owner.mutation(looks.removeTemplate, { templateId });
   expect(await owner.query(looks.list, org)).toEqual({
     files: [],

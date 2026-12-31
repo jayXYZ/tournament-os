@@ -155,10 +155,14 @@ export const follow = mutation({
 });
 
 export const remove = mutation({
-  args: { broadcastId: v.id("broadcasts") },
+  args: {
+    broadcastId: v.id("broadcasts"),
+    expectedTournamentId: v.union(v.id("tournaments"), v.null()),
+  },
   returns: v.null(),
-  handler: async (ctx, { broadcastId }) => {
+  handler: async (ctx, { broadcastId, expectedTournamentId }) => {
     const broadcast = await broadcasts.requireBroadcast(ctx, broadcastId);
+    broadcasts.requireSameEvent(broadcast, expectedTournamentId);
     await broadcasts.deleteBroadcast(ctx, broadcast);
     return null;
   },

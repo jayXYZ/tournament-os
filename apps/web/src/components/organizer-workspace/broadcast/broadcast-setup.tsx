@@ -9,6 +9,7 @@ import { outputUrl } from '../tournament-manager/join-link'
 import { LookSelect } from './looks/look-select'
 import { useManagedBroadcast } from './managed-broadcast'
 import { OutputStatus, useConnections } from './output-status'
+import { useOffline } from './use-offline'
 import type { ManagedBroadcast } from './managed-broadcast'
 import type { Looks } from './looks/files'
 import type { ChosenLook } from './looks/look-select'
@@ -56,10 +57,11 @@ export function BroadcastSetup() {
 }
 
 function SetupHeader({
-  broadcast: { broadcastId, name },
+  broadcast: { broadcastId, name, tournament },
 }: {
   broadcast: ManagedBroadcast
 }) {
+  const offline = useOffline()
   const navigate = useNavigate()
   const saveName = useMutation(api.broadcasts.setup.rename)
   const remove = useMutation(api.broadcasts.setup.remove)
@@ -81,6 +83,7 @@ function SetupHeader({
         <Input
           aria-label="Broadcast name"
           autoFocus
+          disabled={busy}
           value={draftName}
           onChange={(event) => setDraftName(event.target.value)}
           maxLength={60}
@@ -112,17 +115,22 @@ function SetupHeader({
             Rename
           </Button>
           <ConfirmActionDialog
+            // Closes if someone puts the broadcast on another event, or offline.
+            key={`${tournament?.tournamentId}-${offline}`}
             trigger={
-              <Button type="button" variant="destructive">
+              <Button type="button" variant="destructive" disabled={offline}>
                 Delete
               </Button>
             }
             title={`Delete ${name}?`}
-            description="Every link below stops working, and OBS shows nothing where they were."
+            description={`${tournament ? `It is showing ${tournament.name}. ` : ''}Every link below stops working, and OBS shows nothing where they were.`}
             actionLabel="Delete broadcast"
             destructive
             onConfirm={async () => {
-              await remove({ broadcastId })
+              await remove({
+                broadcastId,
+                expectedTournamentId: tournament?.tournamentId ?? null,
+              })
               await navigate({ to: '/admin/broadcasts' })
             }}
             failureMessage="Could not delete the broadcast."

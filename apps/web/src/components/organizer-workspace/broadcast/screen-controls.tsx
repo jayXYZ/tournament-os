@@ -55,7 +55,7 @@ export function ScreenControls({
       className="flex min-w-0 flex-col gap-4 rounded-lg border border-border p-4"
     >
       <div>
-        <h3 className="text-sm font-semibold">{label}</h3>
+        <h2 className="text-sm font-semibold">{label}</h2>
         <p className="text-sm text-muted-foreground">
           {showing
             ? [

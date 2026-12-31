@@ -56,7 +56,7 @@ export function Commentators({
   return (
     <form onSubmit={submit} className="flex max-w-xl flex-col gap-3">
       <div>
-        <h3 className="text-sm font-semibold">Commentators</h3>
+        <h2 className="text-sm font-semibold">Commentators</h2>
         <p className="text-sm text-muted-foreground">
           The second line shows under the name on commentary overlays.
         </p>
