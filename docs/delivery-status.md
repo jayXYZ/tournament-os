@@ -43,7 +43,7 @@ built overlay site.
 - Moving layers by keyboard kept the focus, in Chromium and WebKit.
 
 The first run was at `9d55a8ea`. All but the rebuild and the theme setup ran again
-at `c2a9921d`. Not run: OBS, a deployed backend or a real tablet.
+at `412907a6`. Not run: OBS, a deployed backend or a real tablet.
 
 ## F31 cards and decks, 2026-12-30
 
