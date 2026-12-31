@@ -1,59 +1,41 @@
 import { Link } from '@tanstack/react-router'
 import { useConvexConnectionState, useMutation, useQuery } from 'convex/react'
+import { Trophy } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { useOrganization } from '../organization-context'
-import { useManagedTournament } from '../tournament-manager/tournament-manager-context'
-import { CreateBroadcast } from './broadcasts-view'
 import { CardControls } from './card-controls'
 import { Commentators } from './commentators'
+import { EventPicker } from './event-picker'
 import { FeatureTable, Notice } from './feature-table'
+import { useManagedBroadcast } from './managed-broadcast'
 import { OutputStatus, useConnections } from './output-status'
 import { ScreenControls } from './screen-controls'
-import { useBroadcastAccess } from './use-broadcast-access'
-import type { FunctionReturnType } from 'convex/server'
+import type { ManagedBroadcast } from './managed-broadcast'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
-import { SectionHeader } from '@/components/shared/section-header'
-import { SectionStack } from '@/components/shared/section-stack'
+import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
 import { Button } from '@/components/ui/button'
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useBusyAction } from '@/hooks/use-busy-action'
 import { useClientClock } from '@/hooks/use-client-clock'
-
-type Desk = FunctionReturnType<typeof api.broadcasts.desk.get>[number]
-type Setup = FunctionReturnType<typeof api.broadcasts.setup.list>[number]
 
 // Longer than any action the desk calls may take. The card printings lookup
 // gives up after three seconds (PRINTINGS_TIMEOUT_MS in model/scryfall.ts).
 const UNANSWERED_MS = 5000
 
-// Runs the broadcasts that show this event. Built for a tablet beside the
-// feature table as much as for a desk.
+// Runs one broadcast. Built for a tablet beside the feature table as much as
+// for a desk.
 export function BroadcastDesk() {
-  const { tournament } = useManagedTournament()
-  const { organizations } = useOrganization()
-  const mayBroadcast = useBroadcastAccess(tournament.organizationId)
-  if (organizations === undefined) return <Skeleton className="h-72" />
-  if (!mayBroadcast)
-    return (
-      <p className="text-sm text-muted-foreground">
-        Only members of the organization can run its broadcast.
-      </p>
-    )
-  return <Desks />
-}
-
-function Desks() {
-  const { tournament, tournamentId } = useManagedTournament()
-  const { organizationId } = tournament
-  const desks = useQuery(api.broadcasts.desk.get, { tournamentId })
-  const setups = useQuery(api.broadcasts.setup.list, { organizationId })
-  const follow = useMutation(api.broadcasts.setup.follow)
+  const broadcast = useManagedBroadcast()
+  const { broadcastId, commentators, tournament } = broadcast
   const offline = useOffline()
-  if (!desks || !setups) return <Skeleton className="h-72" />
-  const others = setups.filter(
-    (setup) => setup.tournament?.tournamentId !== tournamentId,
-  )
+  const cards = useQuery(api.broadcasts.cards.list, { broadcastId })
+  const tournamentId = tournament?.tournamentId ?? null
   return (
     <div className="flex flex-col gap-6">
       {offline && (
@@ -62,92 +44,173 @@ function Desks() {
           controls come back with the connection.
         </Notice>
       )}
-      <fieldset disabled={offline} className="min-w-0">
-        <SectionStack>
-          {desks.map((desk) => (
-            <BroadcastControls
-              key={desk.broadcastId}
-              desk={desk}
+      <fieldset disabled={offline} className="flex min-w-0 flex-col gap-6">
+        <DeskHeader broadcast={broadcast} offline={offline} />
+        {tournamentId ? (
+          <EventControls
+            // Nothing half done for one event carries over to the next.
+            key={tournamentId}
+            broadcastId={broadcastId}
+            offline={offline}
+            tournamentId={tournamentId}
+          />
+        ) : (
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Trophy />
+              </EmptyMedia>
+              <EmptyTitle>No event chosen</EmptyTitle>
+              <EmptyDescription>
+                Matches, the clock, standings, the bracket and decks come from
+                an event. The card and commentators work without one.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )}
+        <div className="grid gap-4 xl:grid-cols-2">
+          {cards?.map((output) => (
+            <CardControls
+              key={output.outputId}
+              broadcastId={broadcastId}
               offline={offline}
-              setup={setups.find((row) => row.broadcastId === desk.broadcastId)}
+              output={output}
+              tournamentId={tournamentId}
             />
           ))}
-          {others.map((setup) => (
-            <section key={setup.broadcastId}>
-              <SectionHeader
-                title={setup.name}
-                description={
-                  setup.tournament
-                    ? `Showing ${setup.tournament.name}`
-                    : 'Not showing an event'
-                }
-                actions={
-                  setup.tournament ? (
-                    <ConfirmActionDialog
-                      // Closes if another producer moves the broadcast.
-                      key={`${setup.tournament.tournamentId}-${offline}`}
-                      trigger={
-                        <Button type="button" variant="outline">
-                          Use for this event
-                        </Button>
-                      }
-                      title={`Move ${setup.name} to this event?`}
-                      description={`${setup.tournament.name} disappears from its overlays. The links in OBS stay the same.`}
-                      actionLabel="Use for this event"
-                      onConfirm={async () => {
-                        await follow({
-                          broadcastId: setup.broadcastId,
-                          tournamentId,
-                          expectedTournamentId:
-                            setup.tournament?.tournamentId ?? null,
-                        })
-                      }}
-                      failureMessage="Could not move the broadcast."
-                    />
-                  ) : (
-                    <FollowButton
-                      onFollow={() =>
-                        follow({
-                          broadcastId: setup.broadcastId,
-                          tournamentId,
-                          expectedTournamentId: null,
-                        })
-                      }
-                    />
-                  )
-                }
-              />
-            </section>
-          ))}
-          {setups.length === 0 && (
-            <CreateBroadcast
-              organizationId={organizationId}
-              onCreated={(broadcastId) =>
-                follow({
-                  broadcastId,
-                  tournamentId,
-                  expectedTournamentId: null,
-                })
-              }
-            />
-          )}
-        </SectionStack>
+        </div>
+        <Commentators
+          // Names typed for one event are not saved to the next.
+          key={JSON.stringify([tournamentId, commentators])}
+          broadcastId={broadcastId}
+          saved={commentators}
+          tournamentId={tournamentId}
+        />
       </fieldset>
     </div>
   )
 }
 
-function FollowButton({ onFollow }: { onFollow: () => Promise<unknown> }) {
-  const { busy, run } = useBusyAction()
+function DeskHeader({
+  broadcast: { broadcastId, name, organizationId, outputs, tournament },
+  offline,
+}: {
+  broadcast: ManagedBroadcast
+  offline: boolean
+}) {
+  const follow = useMutation(api.broadcasts.setup.follow)
+  const connections = useConnections(broadcastId)
+  // Dialogs close if another producer moves the broadcast, or offline, when
+  // they sit outside the disabled fieldset.
+  const key = `${tournament?.tournamentId}-${offline}`
   return (
-    <Button
-      type="button"
-      variant="outline"
-      disabled={busy}
-      onClick={() => void run(onFollow, 'Could not use this broadcast.')}
-    >
-      Use for this event
-    </Button>
+    <header className="flex flex-col gap-3">
+      <WorkspacePageHeader
+        title={name}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <EventPicker
+              key={`pick-${key}`}
+              broadcastId={broadcastId}
+              current={tournament}
+              organizationId={organizationId}
+            />
+            {tournament && (
+              <ConfirmActionDialog
+                key={`stop-${key}`}
+                trigger={
+                  <Button type="button" variant="outline">
+                    Stop showing event
+                  </Button>
+                }
+                title={`Stop showing ${tournament.name}?`}
+                description="Its matches, clock, standings, bracket, decks and card disappear from the stream. The links stay the same."
+                actionLabel="Stop showing event"
+                onConfirm={async () => {
+                  await follow({
+                    broadcastId,
+                    tournamentId: null,
+                    expectedTournamentId: tournament.tournamentId,
+                  })
+                }}
+                failureMessage="Could not remove the event."
+              />
+            )}
+          </div>
+        }
+      />
+      {tournament && (
+        <p className="text-sm text-muted-foreground">
+          Showing{' '}
+          <Link
+            to="/admin/tournaments/$tournamentId"
+            params={{ tournamentId: tournament.publicCode }}
+            className="font-medium text-foreground underline underline-offset-4"
+          >
+            {tournament.name}
+          </Link>
+        </p>
+      )}
+      <ul
+        aria-label="OBS sources"
+        className="flex flex-wrap gap-x-5 gap-y-1 text-sm/5 text-muted-foreground"
+      >
+        {outputs.map(({ label, outputId }) => (
+          <li key={outputId} className="inline-flex items-center gap-2">
+            {label}
+            <OutputStatus connections={connections} outputId={outputId} />
+          </li>
+        ))}
+      </ul>
+    </header>
+  )
+}
+
+function EventControls({
+  broadcastId,
+  offline,
+  tournamentId,
+}: {
+  broadcastId: ManagedBroadcast['broadcastId']
+  offline: boolean
+  tournamentId: NonNullable<ManagedBroadcast['tournament']>['tournamentId']
+}) {
+  const desk = useQuery(api.broadcasts.desk.get, { broadcastId })
+  const trackers = useQuery(api.broadcasts.desk.trackers, { broadcastId })
+  const screens = useQuery(api.broadcasts.desk.listScreens, { broadcastId })
+  const decks = useQuery(api.broadcasts.cards.decks, { broadcastId })
+  if (!desk) return <Skeleton className="h-72" />
+  return (
+    <>
+      <div className="grid gap-4 xl:grid-cols-2">
+        {desk.tables.map((table) => (
+          <FeatureTable
+            key={table.featureTableId}
+            decklistRequired={desk.decklistRequired}
+            decks={decks?.filter(
+              (row) => row.featureTableId === table.featureTableId,
+            )}
+            offline={offline}
+            table={table}
+            tournamentId={tournamentId}
+            trackerSeenAt={
+              trackers?.find(
+                (row) => row.featureTableId === table.featureTableId,
+              )?.seenAt
+            }
+          />
+        ))}
+      </div>
+      <div className="grid gap-4 xl:grid-cols-2">
+        {screens?.map((screen) => (
+          <ScreenControls
+            key={screen.outputId}
+            screen={screen}
+            tournamentId={tournamentId}
+          />
+        ))}
+      </div>
+    </>
   )
 }
 
@@ -161,100 +224,5 @@ function useOffline() {
   return (
     !isWebSocketConnected ||
     (!!waitingSince && now - waitingSince.getTime() > UNANSWERED_MS)
-  )
-}
-
-function BroadcastControls({
-  desk,
-  offline,
-  setup,
-}: {
-  desk: Desk
-  offline: boolean
-  setup?: Setup
-}) {
-  const { selectOrganization } = useOrganization()
-  const { tournament } = useManagedTournament()
-  const connections = useConnections(desk.broadcastId)
-  const trackers = useQuery(api.broadcasts.desk.trackers, {
-    broadcastId: desk.broadcastId,
-  })
-  const screens = useQuery(api.broadcasts.desk.listScreens, {
-    broadcastId: desk.broadcastId,
-  })
-  const cards = useQuery(api.broadcasts.cards.list, {
-    broadcastId: desk.broadcastId,
-  })
-  const decks = useQuery(api.broadcasts.cards.decks, {
-    broadcastId: desk.broadcastId,
-  })
-  return (
-    <section className="flex flex-col gap-6">
-      <SectionHeader
-        title={desk.name}
-        description={
-          <span className="flex flex-wrap gap-x-5 gap-y-1">
-            {setup?.outputs.map((output) => (
-              <span
-                key={output.outputId}
-                className="inline-flex items-center gap-2"
-              >
-                {output.label}
-                <OutputStatus
-                  connections={connections}
-                  outputId={output.outputId}
-                />
-              </span>
-            ))}
-          </span>
-        }
-        actions={
-          <Button asChild variant="outline">
-            <Link
-              to="/admin/broadcasts"
-              // The event may belong to another organization than the sidebar's.
-              onClick={() => selectOrganization(tournament.organizationId)}
-            >
-              OBS links
-            </Link>
-          </Button>
-        }
-      />
-      <div className="grid gap-4 xl:grid-cols-2">
-        {desk.tables.map((table) => (
-          <FeatureTable
-            key={table.featureTableId}
-            decks={decks?.filter(
-              (row) => row.featureTableId === table.featureTableId,
-            )}
-            offline={offline}
-            table={table}
-            trackerSeenAt={
-              trackers?.find(
-                (row) => row.featureTableId === table.featureTableId,
-              )?.seenAt
-            }
-          />
-        ))}
-      </div>
-      <div className="grid gap-4 xl:grid-cols-2">
-        {screens?.map((screen) => (
-          <ScreenControls key={screen.outputId} screen={screen} />
-        ))}
-        {cards?.map((output) => (
-          <CardControls
-            key={output.outputId}
-            broadcastId={desk.broadcastId}
-            offline={offline}
-            output={output}
-          />
-        ))}
-      </div>
-      <Commentators
-        key={JSON.stringify(desk.commentators)}
-        broadcastId={desk.broadcastId}
-        saved={desk.commentators}
-      />
-    </section>
   )
 }

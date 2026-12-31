@@ -1,6 +1,9 @@
 import type { Infer } from "convex/values";
 
-import { canRunBroadcast } from "@paper-pairings/shared/organizer-utils";
+import {
+  canRunBroadcast,
+  MAX_BROADCASTS_PER_ORGANIZATION,
+} from "@paper-pairings/shared/organizer-utils";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -11,15 +14,14 @@ import { userError } from "./errors";
 import { requireOrganizerAccess } from "./tournaments";
 
 // Broadcasts (CONTEXT.md "Broadcast", ADR 0005): an organization's outputs and
-// feature tables, and the one tournament they currently show.
+// feature tables, and the one tournament they currently show, if any.
 // model/featureTables.ts owns what happens on a table,
 // model/tableTrackers.ts the device beside it, model/broadcastScreens.ts the
 // standings and bracket, model/broadcastCards.ts cards and decks,
 // model/broadcastLooks.ts themes and templates, and model/broadcastOutputs.ts
 // what OBS receives.
 
-export const MAX_BROADCASTS_PER_ORGANIZATION = 10;
-export const MOVED =
+const MOVED =
   "This broadcast was just moved to another event. Check it and try again.";
 export const MAX_COMMENTATORS = 4;
 const FEATURE_TABLE_LABELS = ["Table A", "Table B"];
@@ -92,7 +94,7 @@ export async function organizationBroadcasts(
     .take(MAX_BROADCASTS_PER_ORGANIZATION);
 }
 
-export async function broadcastsForTournament(
+async function broadcastsForTournament(
   ctx: QueryCtx,
   tournamentId: Id<"tournaments">,
 ) {
@@ -198,15 +200,23 @@ export async function renameBroadcast(
   });
 }
 
-// Names the event the producer was on, so a late save never lands on the
-// broadcast's next event.
+// A change names the event the producer was on, or null for none, so a late
+// one never lands on the broadcast's next event.
+export function requireSameEvent(
+  broadcast: Doc<"broadcasts"> | null,
+  tournamentId: Id<"tournaments"> | null,
+) {
+  if ((broadcast?.tournamentId ?? null) !== tournamentId)
+    throw userError(MOVED);
+}
+
 export async function setCommentators(
   ctx: MutationCtx,
   broadcast: Doc<"broadcasts">,
-  tournamentId: Id<"tournaments">,
+  tournamentId: Id<"tournaments"> | null,
   entered: Infer<typeof broadcastCommentatorValidator>[],
 ) {
-  if (broadcast.tournamentId !== tournamentId) throw userError(MOVED);
+  requireSameEvent(broadcast, tournamentId);
   const commentators = entered.flatMap(({ detail, name }) => {
     if (!name.trim() && !detail?.trim()) return [];
     return [
@@ -303,7 +313,7 @@ async function resetOutputs(ctx: MutationCtx, broadcastId: Id<"broadcasts">) {
   return writes;
 }
 
-// Points a broadcast at another tournament, or at none. This clears both
+// Points a broadcast at another tournament, or at none. Leaving one clears both
 // tables, so it names the tournament the producer saw. A press made before
 // someone else moved the broadcast is refused.
 export async function followTournament(
@@ -314,7 +324,7 @@ export async function followTournament(
 ) {
   const current = broadcast.tournamentId ?? null;
   if (current === tournamentId) return;
-  if (current !== expectedTournamentId) throw userError(MOVED);
+  requireSameEvent(broadcast, expectedTournamentId);
   if (tournamentId) {
     const { tournament } = await requireOrganizerAccess(ctx, tournamentId);
     if (tournament.organizationId !== broadcast.organizationId)
@@ -322,8 +332,11 @@ export async function followTournament(
     if (tournament.format === "registration only")
       throw userError("A registration-only event has no matches to show");
   }
-  await clearTables(ctx, broadcast._id);
-  await resetOutputs(ctx, broadcast._id);
+  // Without an event only a card can be up, and it was not chosen for one.
+  if (current) {
+    await clearTables(ctx, broadcast._id);
+    await resetOutputs(ctx, broadcast._id);
+  }
   await ctx.db.patch("broadcasts", broadcast._id, {
     tournamentId: tournamentId ?? undefined,
     updatedAt: Date.now(),

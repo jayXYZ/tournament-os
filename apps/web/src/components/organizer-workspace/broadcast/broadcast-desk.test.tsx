@@ -5,14 +5,18 @@ import { getFunctionName } from 'convex/server'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { ManagedTournamentProvider } from '../tournament-manager/tournament-manager-context'
+import { TournamentBroadcast } from '../tournament-manager/tournament-broadcast'
 import { BroadcastDesk } from './broadcast-desk'
+import { BroadcastSetup } from './broadcast-setup'
 import { BroadcastsView } from './broadcasts-view'
 import { cardsFor } from './card-controls'
 import { withLifeChange } from './desk'
+import { ManagedBroadcastProvider } from './managed-broadcast'
 import { matchesFor } from './match-picker'
 import type { ComponentProps } from 'react'
 import type { Root } from 'react-dom/client'
 import type { Desk, Match, Player, Table } from './desk'
+import type { ManagedBroadcast } from './managed-broadcast'
 import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 type Db = {
@@ -40,7 +44,8 @@ const db = vi.hoisted(
   }),
 )
 vi.mock('convex/react', () => ({
-  useQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
+  useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
+    if (args === 'skip') return undefined
     const name = getFunctionName(ref)
     if (name === 'broadcasts/cards:list') return db.answers.cards
     if (name === 'broadcasts/looks:list') return undefined
@@ -65,10 +70,28 @@ vi.mock('@paper-pairings/core', async (original) => ({
   ...(await original<object>()),
   useCardCatalog: (enabled: boolean) =>
     enabled ? { cards: db.answers.catalog } : null,
+  useEventPages: (_: unknown, args: { lifecycle: string; q?: string }) => {
+    const events = (db.answers.events ?? []) as Array<{
+      lifecycle: string
+      name: string
+    }>
+    return {
+      status: 'Exhausted',
+      loadMore: () => {},
+      results: events.filter(
+        ({ lifecycle, name }) =>
+          lifecycle === args.lifecycle && name.includes(args.q ?? ''),
+      ),
+    }
+  },
 }))
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<object>()),
   Link: 'a',
+  useNavigate: () => (to: unknown) => {
+    db.calls.push(['navigate', to])
+    return Promise.resolve()
+  },
 }))
 vi.mock('../organization-context', () => ({
   useOrganization: () => ({
@@ -111,10 +134,25 @@ const table = (rest: object = {}) =>
     match: match(),
     ...rest,
   }) as Table
-const desk = (...tables: Array<Table>) =>
-  [
-    { broadcastId: 'cast', name: 'Main stream', commentators: [], tables },
-  ] as unknown as Desk
+const desk = (...tables: Array<Table>): Desk => ({
+  decklistRequired: true,
+  tables,
+})
+const regional = {
+  tournamentId: 'event',
+  publicCode: 'ABC123',
+  name: 'Regional',
+}
+const broadcast = (rest: object = {}) =>
+  ({
+    broadcastId: 'cast',
+    organizationId: 'org',
+    name: 'Main stream',
+    commentators: [],
+    outputs: [],
+    tournament: regional,
+    ...rest,
+  }) as unknown as ManagedBroadcast
 
 let root: Root
 const text = () => document.body.textContent
@@ -126,24 +164,32 @@ const button = (label: string) =>
     )
     .at(-1)!
 const click = (label: string) => act(() => button(label).click())
-const show = (tables: Table) => {
+const show = (tables: Table, rest: object = {}) => {
   db.answers.get = desk(tables)
   return act(() =>
+    root.render(
+      <ManagedBroadcastProvider value={broadcast(rest)}>
+        <BroadcastDesk />
+      </ManagedBroadcastProvider>,
+    ),
+  )
+}
+const showEvent = (lifecycle = 'in_progress') =>
+  act(() =>
     root.render(
       <ManagedTournamentProvider
         value={
           {
             publicCode: 'ABC123',
             tournamentId: 'event',
-            tournament: { organizationId: 'org', decklistRequired: true },
+            tournament: { organizationId: 'org', lifecycle },
           } as ComponentProps<typeof ManagedTournamentProvider>['value']
         }
       >
-        <BroadcastDesk />
+        <TournamentBroadcast />
       </ManagedTournamentProvider>,
     ),
   )
-}
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -473,23 +519,22 @@ test('the desk says when a deck overlay is missing cards', async () => {
 
 test('replacing a link names the link it replaces', async () => {
   const showLink = async (code: string) => {
-    db.answers.list = [
+    const outputs = [
       {
-        broadcastId: 'cast',
-        name: 'Main stream',
-        tournament: null,
-        outputs: [
-          {
-            outputId: 'out',
-            label: 'Clock',
-            kind: 'timer',
-            code,
-            palette: 'dark',
-          },
-        ],
+        outputId: 'out',
+        label: 'Clock',
+        kind: 'timer',
+        code,
+        palette: 'dark',
       },
     ]
-    await act(() => root.render(<BroadcastsView />))
+    await act(() =>
+      root.render(
+        <ManagedBroadcastProvider value={broadcast({ outputs })}>
+          <BroadcastSetup />
+        </ManagedBroadcastProvider>,
+      ),
+    )
   }
   await showLink('OLD')
   await click('Replace link')
@@ -631,34 +676,141 @@ test('an open dialog never touches a match another producer just chose', async (
   expect(db.calls).toEqual([])
 })
 
-test('a broadcast moved meanwhile is not taken from its new event', async () => {
-  const showing = (tournamentId: string) => [
-    {
-      broadcastId: 'other',
-      name: 'Side stream',
-      outputs: [],
-      tournament: { tournamentId, name: `Event ${tournamentId}` },
-    },
-  ]
-  db.answers.list = showing('one')
+const events = [
+  { _id: 'done', name: 'Last week', lifecycle: 'completed' },
+  { _id: 'event', name: 'Regional', lifecycle: 'in_progress' },
+  { _id: 'side', name: 'Side event', lifecycle: 'in_progress' },
+].map((row) => ({ ...row, startDate: 0, timeZone: 'UTC' }))
+
+test('a broadcast changes event only from the one the producer saw', async () => {
+  db.answers.events = events
   await show(table())
-  await click('Use for this event')
-  expect(text()).toContain('Event one disappears')
-  db.answers.list = showing('two')
+  await click('Change event')
+  expect(text()).toContain('Regional disappears')
+  // The current event is not a choice, and those being played come first.
+  const choices = () =>
+    Array.from(
+      document.querySelectorAll('[role=dialog] li'),
+      (row) => row.textContent,
+    )
+  expect(choices()).toHaveLength(2)
+  expect(choices()[0]).toContain('Side event')
+  await type('Find an event', 'Last')
+  expect(choices()).toHaveLength(1)
+
+  // Another producer moved it meanwhile.
+  const moved = { tournamentId: 'two', publicCode: 'TWO', name: 'Event two' }
+  await show(table(), { tournament: moved })
+  expect(text()).not.toContain('disappear')
+  await click('Change event')
+  await act(() =>
+    document.querySelector<HTMLElement>('[role=dialog] li button')!.click(),
+  )
+  await click('Stop showing event')
+  await click('Stop showing event')
+  const from = { broadcastId: 'cast', expectedTournamentId: 'two' }
+  expect(db.calls).toEqual([
+    ['follow', { ...from, tournamentId: 'event' }],
+    ['follow', { ...from, tournamentId: null }],
+  ])
+})
+
+test('without an event the card and commentators still work', async () => {
+  const image = 'front.webp'
+  const card = { name: 'Island', printingId: 'old', face: 'front', image }
+  db.answers.cards = [{ outputId: 'card', label: 'Card', card }]
+  await show(table(), { tournament: null })
+  expect(text()).toContain('No event chosen')
+  expect(text()).not.toContain('Table A')
+  expect(button('Stop showing event')).toBeUndefined()
+  expect(button('Choose event')).toBeDefined()
+  await click('Clear card')
+  await type('Commentator 1', 'Ada')
+  await click('Save commentators')
+  expect(db.calls).toEqual([
+    [
+      'set',
+      { outputId: 'card', tournamentId: null, card: null, replaces: 'old' },
+    ],
+    [
+      'setCommentators',
+      {
+        broadcastId: 'cast',
+        tournamentId: null,
+        commentators: [{ name: 'Ada' }],
+      },
+    ],
+  ])
+  // Names typed before the event was chosen elsewhere are not saved to it.
+  await type('Commentator 2', 'Grace')
   await show(table())
-  expect(text()).not.toContain('disappears')
-  await click('Use for this event')
-  await click('Use for this event')
+  expect(button('Save commentators').disabled).toBe(true)
+})
+
+test('an event leads to its broadcasts, or offers one', async () => {
+  const side = (tournament: object | null) => ({
+    broadcastId: 'side',
+    name: 'Side stream',
+    tournament,
+  })
+  await showEvent()
+  expect(text()).toBe('')
+
+  const other = { ...regional, tournamentId: 'one', name: 'Other event' }
+  db.answers.list = [side(other)]
+  await showEvent('cancelled')
+  expect(text()).toBe('')
+  await showEvent()
+  await click('Broadcast')
+  expect(text()).toContain('Showing Other event')
+  // Another producer moved it meanwhile.
+  db.answers.list = [side({ ...other, tournamentId: 'two' })]
+  await showEvent()
+  expect(text()).not.toContain('Broadcast this event')
+  await click('Broadcast')
+  await click('Use Side stream for this event')
   expect(db.calls).toEqual([
     [
       'follow',
       {
-        broadcastId: 'other',
+        broadcastId: 'side',
         tournamentId: 'event',
         expectedTournamentId: 'two',
       },
     ],
+    [
+      'navigate',
+      { to: '/admin/broadcasts/$broadcastId', params: { broadcastId: 'side' } },
+    ],
   ])
+
+  db.answers.list = [side(regional), { ...side(regional), broadcastId: 'cast' }]
+  await showEvent('completed')
+  expect(document.querySelectorAll('a')).toHaveLength(2)
+  expect(button('Broadcast')).toBeUndefined()
+
+  // Visiting staff can open the event but not its broadcast.
+  db.role = null
+  await showEvent()
+  expect(text()).toBe('')
+})
+
+test('an organization makes up to three broadcasts', async () => {
+  const rows = ['a', 'b', 'c'].map((id) => ({
+    broadcastId: id,
+    name: `Stream ${id}`,
+    tournament: null,
+  }))
+  db.answers.list = rows.slice(0, 2)
+  await act(() => root.render(<BroadcastsView />))
+  expect(text()).toContain('Not showing an event')
+  await type('Broadcast name', 'Stream c')
+  await click('Create broadcast')
+  expect(db.calls.map(([name]) => name)).toEqual(['create', 'navigate'])
+  db.answers.list = rows
+  await act(() => root.render(<BroadcastsView key="full" />))
+  expect(button('Create broadcast')).toBeUndefined()
+  expect(text()).toContain('can have 3 broadcasts')
 })
 
 test('a desk that lost its connection says so and takes no presses', async () => {
@@ -688,19 +840,12 @@ test('a desk that lost its connection says so and takes no presses', async () =>
 
   // Dialogs sit outside the desk in the page, so each closes itself.
   db.answers.matchChoices = { roundName: 'Round 3', held: false, matches: [] }
-  db.answers.list = [
-    {
-      broadcastId: 'other',
-      name: 'Side stream',
-      outputs: [],
-      tournament: { tournamentId: 'one', name: 'Other event' },
-    },
-  ]
   for (const open of [
     'Clear',
     'Change match',
     'Edit Player ada',
-    'Use for this event',
+    'Change event',
+    'Stop showing event',
   ]) {
     db.connection = online
     await show(table())
@@ -710,7 +855,7 @@ test('a desk that lost its connection says so and takes no presses', async () =>
     db.connection = { ...online, isWebSocketConnected: false }
     await show(table())
     expect(document.querySelector(dialog)).toBeNull()
-    expect(button('Use for this event').matches(':disabled')).toBe(true)
+    expect(button('Change event').matches(':disabled')).toBe(true)
     if (open === 'Change match' || open === 'Edit Player ada') {
       // It comes back where it was, so close it for the next one.
       db.connection = online
@@ -718,13 +863,6 @@ test('a desk that lost its connection says so and takes no presses', async () =>
       await click('Close')
     }
   }
-})
-
-test('visiting staff cannot open the desk', async () => {
-  db.role = null
-  await show(table())
-  expect(text()).toContain('Only members of the organization')
-  expect(text()).not.toContain('Table A')
 })
 
 test('a quick tap shows only on the game it was made for', () => {
@@ -736,7 +874,7 @@ test('a quick tap shows only on the game it was made for', () => {
     change: -3,
   }
   const life = (args: typeof change) =>
-    withLifeChange(desk(table()), args)[0].tables[0].match!.players.map(
+    withLifeChange(desk(table()), args).tables[0].match!.players.map(
       (row) => row.life,
     )
   expect(life(change)).toEqual([17, 20])

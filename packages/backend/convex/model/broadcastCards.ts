@@ -12,8 +12,8 @@ import {
 import {
   broadcastOutputs,
   broadcastTables,
-  MOVED,
   requireOutput,
+  requireSameEvent,
 } from "./broadcasts";
 import { type CardFace, cardImages, cardImageUrl } from "./cardImages";
 import { decklistForRegistration } from "./decklists";
@@ -241,8 +241,8 @@ export async function setCard(
   ctx: MutationCtx,
   args: {
     outputId: Id<"broadcastOutputs">;
-    // The event the producer was on, so a late press never reaches the next.
-    tournamentId: Id<"tournaments">;
+    // The event the producer was on, or null for none.
+    tournamentId: Id<"tournaments"> | null;
     card: { name: string; printingId: string | null; face: CardFace } | null;
     // The printing on the overlay that this turns over, changes or clears, so
     // a late press never undoes another producer's choice. Null to put up a
@@ -251,8 +251,10 @@ export async function setCard(
   },
 ) {
   const output = await requireOutput(ctx, args.outputId);
-  const broadcast = await ctx.db.get("broadcasts", output.broadcastId);
-  if (broadcast?.tournamentId !== args.tournamentId) throw userError(MOVED);
+  requireSameEvent(
+    await ctx.db.get("broadcasts", output.broadcastId),
+    args.tournamentId,
+  );
   if (output.content.kind !== "card")
     throw new Error("This output does not show a card");
   const current = output.content.card;

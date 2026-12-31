@@ -3,9 +3,9 @@ import { useMutation } from 'convex/react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { useManagedTournament } from '../tournament-manager/tournament-manager-context'
 import type { FormEvent } from 'react'
-import type { Desk } from './desk'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedBroadcast } from './managed-broadcast'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useBusyAction } from '@/hooks/use-busy-action'
@@ -13,7 +13,7 @@ import { useBusyAction } from '@/hooks/use-busy-action'
 const MAX_COMMENTATORS = 4
 
 // The rows that will be saved, as the server stores them.
-const filledRows = (rows: Desk[number]['commentators']) =>
+const filledRows = (rows: ManagedBroadcast['commentators']) =>
   rows
     .map(({ detail, name }) => ({
       name: name.trim(),
@@ -25,11 +25,12 @@ const filledRows = (rows: Desk[number]['commentators']) =>
 export function Commentators({
   broadcastId,
   saved,
+  tournamentId,
 }: {
-  broadcastId: Desk[number]['broadcastId']
-  saved: Desk[number]['commentators']
+  broadcastId: ManagedBroadcast['broadcastId']
+  saved: ManagedBroadcast['commentators']
+  tournamentId: Id<'tournaments'> | null
 }) {
-  const { tournamentId } = useManagedTournament()
   const save = useMutation(api.broadcasts.desk.setCommentators)
   // A row being retyped stays in place while it is empty.
   const [entered, setEntered] = useState(saved)

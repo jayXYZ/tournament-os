@@ -8,7 +8,11 @@ import { type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
-import { broadcastOutputs, MOVED, requireOutput } from "./broadcasts";
+import {
+  broadcastOutputs,
+  requireOutput,
+  requireSameEvent,
+} from "./broadcasts";
 import { listsOutdated } from "./draft";
 import { userError } from "./errors";
 import { recordText } from "./featureTables";
@@ -485,8 +489,10 @@ type ScreenArgs = {
 
 async function requireScreen(ctx: MutationCtx, args: ScreenArgs) {
   const output = await requireOutput(ctx, args.outputId);
-  const broadcast = await ctx.db.get("broadcasts", output.broadcastId);
-  if (broadcast?.tournamentId !== args.tournamentId) throw userError(MOVED);
+  requireSameEvent(
+    await ctx.db.get("broadcasts", output.broadcastId),
+    args.tournamentId,
+  );
   const { content } = output;
   if (content.kind !== "standings" && content.kind !== "bracket")
     throw new Error("This output has no pages");

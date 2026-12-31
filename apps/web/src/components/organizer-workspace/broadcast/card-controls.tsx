@@ -5,7 +5,6 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { useCardCatalog } from '@paper-pairings/core'
 import { cardNameKey } from '@paper-pairings/shared/decklist'
 import { MAX_CARD_NAME_LENGTH } from '@paper-pairings/shared/decklist-limits'
-import { useManagedTournament } from '../tournament-manager/tournament-manager-context'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { Catalog } from '@paper-pairings/shared/decklist-coverage'
 import type { FunctionReturnType } from 'convex/server'
@@ -55,12 +54,13 @@ export function CardControls({
   broadcastId,
   offline,
   output: { card, label, outputId },
+  tournamentId,
 }: {
   broadcastId: Id<'broadcasts'>
   offline: boolean
   output: Output
+  tournamentId: Id<'tournaments'> | null
 }) {
-  const { tournamentId } = useManagedTournament()
   const setCard = useMutation(api.broadcasts.cards.set)
   const { busy, run } = useBusyAction()
   const [search, setSearch] = useState('')

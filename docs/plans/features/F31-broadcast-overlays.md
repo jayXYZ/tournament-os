@@ -481,7 +481,9 @@ deployed backend and a real tablet are still to do.
    follows. `/admin/tournaments/$tournamentId/broadcast` runs the Broadcasts
    following that event, with match assignment, side swap, life, games and
    display names. Support two Feature Tables from the start, because larger shows
-   film two matches at once.
+   film two matches at once. (Changed on 2026-12-31: the desk moved to
+   `/admin/broadcasts/$broadcastId`, with links and looks on its Setup tab. The
+   tournament links to it.)
 4. Add the Vercel project, subdomain, CI job and size budget.
 
 **Done when** a producer can run three rounds of a test event from the desk,

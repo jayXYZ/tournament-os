@@ -1777,7 +1777,8 @@ export default defineSchema({
     .index("by_playerId", ["playerId"]),
 
   // An organization's stream setup (CONTEXT.md "Broadcast", ADR 0005). It
-  // belongs to the organization so OBS keeps its scenes between events.
+  // belongs to the organization so OBS keeps its scenes between events, and
+  // works without a tournament for cards and commentary.
   broadcasts: defineTable({
     organizationId: v.id("organizations"),
     name: v.string(),

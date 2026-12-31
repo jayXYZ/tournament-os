@@ -8,9 +8,9 @@ the [F31 plan](plans/features/F31-broadcast-overlays.md).
 ## Set up once
 
 1. In Admin, open **Broadcasts** and create one for each stream you run at the
-   same time. It comes with links for two feature tables, the round clock,
-   commentary, standings, the bracket, the deck on each side of both tables, and
-   a card.
+   same time, up to three. Each has its own links for two feature tables, the
+   round clock, commentary, standings, the bracket, the deck on each side of both
+   tables, and a card. They are on its **Setup** tab.
 2. In OBS, add a Browser source for each link you will use. The clock is
    640 × 240, the card is 757 × 1052 and the rest are 1920 × 1080.
 3. Put match and commentary overlays above your cameras. Standings, brackets and
@@ -29,11 +29,13 @@ once before adding sources.
 
 ## Run an event
 
-Open the event and choose **Broadcast**. The tab appears once the organization
-has a broadcast. Only members of the organization can run one. Visiting staff
-cannot.
+Open the broadcast. Its **Live** tab has every control used during a show. Only
+members of the organization can run one. Visiting staff cannot.
 
-1. Choose **Use for this event**. A broadcast shows one event at a time.
+1. Choose **Choose event**. A broadcast shows one event at a time, and two can
+   show the same event. **Change event** moves it to the next one. You can also
+   start from the event: **Broadcast** on its overview puts it on a broadcast, and
+   later becomes a link to it.
 2. **Choose match** lists the current round, including pairings players cannot
    see yet. The overlay shows the match at once.
 3. Check who sits on the left on camera and use **Swap sides** if needed.
@@ -43,6 +45,10 @@ cannot.
    pronouns, shows on commentary overlays only. The names stay when a broadcast
    moves to another event.
 6. When the next round is paired, the old match stays until you change it.
+
+**Card** and **Commentators** work without an event, for a stream that has none
+yet. A card shown that way stays up when you choose an event. Changing or
+stopping an event takes its card down.
 
 The pencil beside a player changes their name, deck or record on the overlay for
 this match only. An empty box hides that field.
@@ -102,9 +108,9 @@ answer, and it remembers each card for a week.
 
 ### Your own design
 
-Each link on the Broadcasts page has a **look**. **Dark** and **Maroon** are
-built in. Below the links you can make your own, and every broadcast in the
-organization can use them. **Look for every link** changes them all at once.
+Each link on the **Setup** tab has a **look**. **Dark** and **Maroon** are
+built in. You can make your own on the Broadcasts page, and every broadcast in
+the organization can use them. **Look for every link** changes them all at once.
 
 A **theme** keeps the built-in layouts and changes their colors, font and
 images. The logo goes under the left player's camera, in the middle of the

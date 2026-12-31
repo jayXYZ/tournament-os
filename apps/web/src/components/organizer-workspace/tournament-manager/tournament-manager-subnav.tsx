@@ -34,14 +34,11 @@ function usePendingReviewNotification(
 
 export function TournamentManagerSubnav({
   actions,
-  broadcast,
   registrationOnly,
   publicCode,
   tournamentId,
 }: {
   actions: ReactNode
-  /** Whether to show the Broadcast tab. */
-  broadcast: boolean
   registrationOnly: boolean
   publicCode: string
   tournamentId: Id<'tournaments'>
@@ -84,9 +81,6 @@ export function TournamentManagerSubnav({
             href: standingsPath,
             search: pathname === standingsPath ? {} : selectedRoundSearch,
           },
-          ...(broadcast
-            ? [{ label: 'Broadcast', href: `${base}/broadcast` }]
-            : []),
         ]),
     { label: 'Activity', href: `${base}/log` },
     { label: 'Settings', href: `${base}/settings` },

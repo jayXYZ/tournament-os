@@ -71,9 +71,9 @@ async function stream(options: SeedOptions = {}) {
     ...event,
     expectedTournamentId: null,
   });
-  const [{ outputs: sources }] = await owner.query(setup.list, {
-    organizationId,
-  });
+  const { outputs: sources } = (await owner.query(setup.get, {
+    broadcastId,
+  }))!;
   const source = (label: string) => sources.find((row) => row.label === label)!;
   const card = { ...event, outputId: source("Card").outputId };
   return {
@@ -127,7 +127,7 @@ async function stream(options: SeedOptions = {}) {
     assign: async () => {
       await owner.mutation(rounds.startTournament, event);
       const [match] = (await owner.query(desk.matchChoices, event))!.matches;
-      const [{ tables }] = await owner.query(desk.get, event);
+      const { tables } = await owner.query(desk.get, { broadcastId });
       const { featureTableId, assignmentRevision } = tables[0];
       await owner.mutation(desk.assign, {
         featureTableId,
@@ -467,6 +467,32 @@ test("deleting the event takes its card off the overlay", async () => {
   await owner.mutation(lifecycle.deleteTournament, { tournamentId });
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await cardOnAir()).toBeNull();
+});
+
+test("a card needs no event and stays up when one is chosen", async () => {
+  const { broadcastId, cardOnAir, event, onDesk, owner } = await stream();
+  const follow = (from: typeof event | null, to: typeof event | null) =>
+    owner.mutation(setup.follow, {
+      broadcastId,
+      tournamentId: to?.tournamentId ?? null,
+      expectedTournamentId: from?.tournamentId ?? null,
+    });
+  const show = async (on: typeof event | null, name: string) =>
+    owner.mutation(cards.set, {
+      outputId: (await onDesk())[0].outputId,
+      tournamentId: on?.tournamentId ?? null,
+      card: { name, printingId: null, face: "front" },
+      replaces: null,
+    });
+  await show(event, "Island");
+  await expect(show(null, "Ornithopter")).rejects.toThrow("just moved");
+  // A card chosen for an event leaves with it.
+  await follow(event, null);
+  expect(await cardOnAir()).toBeNull();
+  await expect(show(event, "Island")).rejects.toThrow("just moved");
+  await show(null, "Ornithopter");
+  await follow(null, event);
+  expect(await cardOnAir()).toMatchObject({ name: "Ornithopter" });
 });
 
 test("printings are looked up once a week and survive Scryfall being away", async () => {

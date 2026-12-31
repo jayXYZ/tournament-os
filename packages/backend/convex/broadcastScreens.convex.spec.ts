@@ -57,9 +57,9 @@ async function stream(options: Partial<SeedOptions> = {}) {
     ...event,
     expectedTournamentId: null,
   });
-  const [{ outputs: sources }] = await owner.query(setup.list, {
-    organizationId,
-  });
+  const { outputs: sources } = (await owner.query(setup.get, {
+    broadcastId,
+  }))!;
   const source = (label: string) => {
     const { code, outputId } = sources.find((row) => row.label === label)!;
     return { code, args: { outputId, ...event } };

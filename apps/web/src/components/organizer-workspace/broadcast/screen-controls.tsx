@@ -8,8 +8,8 @@ import {
   MIN_PAGE_SECONDS,
   timedPage,
 } from '@paper-pairings/shared/broadcast-pages'
-import { useManagedTournament } from '../tournament-manager/tournament-manager-context'
 import { Notice } from './feature-table'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { FunctionReturnType } from 'convex/server'
 import type { FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
@@ -22,9 +22,14 @@ import { useClientClock } from '@/hooks/use-client-clock'
 type Screen = FunctionReturnType<typeof api.broadcasts.desk.listScreens>[number]
 
 // What the standings or bracket overlay shows, and which page of it.
-export function ScreenControls({ screen }: { screen: Screen }) {
+export function ScreenControls({
+  screen,
+  tournamentId,
+}: {
+  screen: Screen
+  tournamentId: Id<'tournaments'>
+}) {
   const { kind, label, outputId, showDecks, showing, timed } = screen
-  const { tournamentId } = useManagedTournament()
   const target = { outputId, tournamentId }
   const setPage = useMutation(api.broadcasts.desk.setPage)
   const setShowDecks = useMutation(api.broadcasts.desk.setShowDecks)
@@ -144,7 +149,7 @@ function TimedPages({
 }: {
   pageCount: number
   target: Pick<Screen, 'outputId'> & {
-    tournamentId: ReturnType<typeof useManagedTournament>['tournamentId']
+    tournamentId: Id<'tournaments'>
   }
 }) {
   const start = useMutation(api.broadcasts.desk.setTimedPages)

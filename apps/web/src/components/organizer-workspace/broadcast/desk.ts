@@ -2,7 +2,7 @@ import type { FunctionReturnType } from 'convex/server'
 import type { api } from '@paper-pairings/backend/convex/_generated/api'
 
 export type Desk = FunctionReturnType<typeof api.broadcasts.desk.get>
-export type Table = Desk[number]['tables'][number]
+export type Table = Desk['tables'][number]
 export type Match = NonNullable<Table['match']>
 export type Player = Match['players'][number]
 
@@ -16,7 +16,7 @@ export function playerLabel(player: Player) {
 }
 
 export function withLifeChange(
-  desks: Desk,
+  desk: Desk,
   args: {
     featureTableId: Table['featureTableId']
     assignmentRevision: number
@@ -25,7 +25,7 @@ export function withLifeChange(
     change: number
   },
 ): Desk {
-  return desks.map((desk) => ({
+  return {
     ...desk,
     tables: desk.tables.map((table) =>
       table.match &&
@@ -45,5 +45,5 @@ export function withLifeChange(
           }
         : table,
     ),
-  }))
+  }
 }

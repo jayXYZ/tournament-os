@@ -820,8 +820,9 @@ templates. A developer's own page can
 [read the same data](docs/broadcast-own-page.md).
 
 **Broadcast**:
-An organization's stream setup. It holds Outputs, Feature Tables and
-commentators, and points at one tournament at a time. Only organization
+An organization's stream setup, up to three per organization. It holds Outputs,
+Feature Tables and commentators, and points at one tournament at a time or at
+none. Without one, only a card and the commentators can show. Only organization
 members can operate it. It ignores the tournament's publication settings, so
 a producer can show private decklists, held pairings and unreleased standings.
 _Avoid_: stream, channel
