@@ -11,11 +11,11 @@ import {
   UserRound,
 } from 'lucide-react'
 import {
-  onDemandDay,
+  onDemandHours,
   onDemandRegistration,
   onDemandStartLabel,
   startsWithin,
-  unstartedOnDemandDay,
+  unstartedOnDemandHours,
 } from '@paper-pairings/shared/event-start'
 import { tournamentFormats } from '@paper-pairings/shared/tournament-creation-utils'
 import {
@@ -141,7 +141,7 @@ export type TournamentTableConvention = {
 }
 
 type EventFields = TournamentTableItem & {
-  // On demand, and its day has begun.
+  // On demand, and open.
   startsAnyTime?: boolean
 }
 type TournamentRow = { kind: 'tournament' } & EventFields
@@ -485,7 +485,7 @@ function groupSessions(
     const row: TournamentRow = {
       kind: 'tournament',
       startsAnyTime:
-        onDemandDay(item.tournament) !== null &&
+        onDemandHours(item.tournament) !== null &&
         onDemandRegistration(item.tournament, now) === 'open',
       ...item,
     }
@@ -532,8 +532,8 @@ function nextSession(sessions: Array<TournamentRow>, now: number) {
   })
 }
 
-// An on-demand event can start at any point in its day, so it leads that day,
-// and on the day itself it leads a public list.
+// An on-demand event can start from the moment it opens, so it is listed at that
+// time, and once open it leads a public list.
 function compareStarts(left: TournamentTableRow, right: TournamentTableRow) {
   return (
     Number(startsAnyTime(right)) - Number(startsAnyTime(left)) ||
@@ -569,7 +569,7 @@ function storedStart(row: TournamentTableRow) {
 function rowStartDate(row: TournamentTableRow) {
   return row.kind === 'convention'
     ? row.convention.startDate
-    : (unstartedOnDemandDay(row.tournament)?.opensAt ?? storedStart(row))
+    : (unstartedOnDemandHours(row.tournament)?.opensAt ?? storedStart(row))
 }
 
 // Each variant's default heading. The public and manage tables usually sit
@@ -909,18 +909,26 @@ function TournamentStartCell({
   tournament: TournamentTableTournament
 }) {
   const { startDate, timeZone } = tournament
-  const onDemand = onDemandStartLabel(tournament, 'short')
-  if (onDemand) return onDemand
-  const venue = formatTournamentDateShort(startDate, timeZone)
-  const local = formatTournamentDateShort(startDate)
-  if (venue === local) return venue
+  const venue =
+    onDemandStartLabel(tournament, 'short') ??
+    formatTournamentDateShort(startDate, timeZone)
+  const local =
+    onDemandStartLabel({ ...tournament, timeZone: undefined }, 'short') ??
+    formatTournamentDateShort(startDate)
+  // Hours that cross midnight name two days, so they wrap.
   return (
-    <>
-      <span>Venue · {venue}</span>
-      <span className="block text-xs text-muted-foreground">
-        Your time · {local}
-      </span>
-    </>
+    <div className={cn(tournament.onDemand && 'max-w-64 whitespace-normal')}>
+      {venue === local ? (
+        venue
+      ) : (
+        <>
+          <span>Venue · {venue}</span>
+          <span className="block text-xs text-muted-foreground">
+            Your time · {local}
+          </span>
+        </>
+      )}
+    </div>
   )
 }
 

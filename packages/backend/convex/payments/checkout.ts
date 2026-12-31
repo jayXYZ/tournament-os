@@ -25,7 +25,7 @@ import {
   upsertBadgeRow,
 } from "../model/conventions";
 import { userError } from "../model/errors";
-import { onDemandDay } from "@paper-pairings/shared/event-start";
+import { onDemandHours } from "@paper-pairings/shared/event-start";
 import { requireOnDemandOpen } from "../model/onDemand";
 import { ownerOrdersQuery } from "../model/paidEventOwner";
 import { inviteCodeGrantsAccess } from "../model/invites";
@@ -160,8 +160,9 @@ export const beginEntryCheckout = internalMutation({
       throw userError("Tournament is not open for registration");
     }
     requireOnDemandOpen(tournament);
-    // The day a card hold is for, or none when the card is charged at once.
-    const holdDay = onDemandDay(tournament)?.closesAt;
+    // The opening time a card hold runs from, or none when the card is charged
+    // at once. The last start can move without changing what a player agreed to.
+    const holdDay = onDemandHours(tournament)?.opensAt;
     if (
       args.expectedHoldDay !== undefined &&
       args.expectedHoldDay !== (holdDay ?? null)
@@ -322,8 +323,8 @@ export const beginEntryCheckout = internalMutation({
       purpose: "registration",
     });
 
-    // Set at each attempt: an order can wait unpaid while the event switches
-    // to or from on demand.
+    // Set at each attempt: an order can wait unpaid while the event moves or
+    // starts and is undone, which leaves it scheduled.
     const { checkoutAttempt, existingSessionId } = await bumpCheckoutAttempt(
       ctx,
       order,
@@ -535,9 +536,8 @@ export const attachCheckoutSession = internalMutation({
       order.conventionId &&
       (await ctx.db.get("conventions", order.conventionId));
     if (t?.suspended || convention?.suspended) return false;
-    // The event changed day, or switched to or from on demand, since this
-    // attempt began.
-    if (t && order.holdDay !== onDemandDay(t)?.closesAt) return false;
+    // The event moved, or started and was undone, since this attempt began.
+    if (t && order.holdDay !== onDemandHours(t)?.opensAt) return false;
     if (order.offerExpiresAt && order.tournamentId) {
       if (
         !t ||
@@ -578,15 +578,14 @@ export const expireAbandonedSession = internalAction({
   },
 });
 
-// Closes the checkouts open when an event moved to another day, or to or from
-// on demand. Expiring the session settles the order (payments/webhooks.ts), and
+// Closes the checkouts open when an on-demand event changed its opening time. Expiring the session settles the order (payments/webhooks.ts), and
 // the player starts again on the new terms. A held card that completes first
-// takes no seat. Checkouts opened since the change already carry its day.
+// takes no seat. Checkouts opened since the change already carry the new one.
 export const expireStaleCheckouts = internalMutation({
   args: {
     tournamentId: v.id("tournaments"),
     // A retry that failed leaves its last session open on an unpaid order. The
-    // order's day may be the retry's by now, so all of these close.
+    // order's hold may be the retry's by now, so all of these close.
     parked: v.optional(v.boolean()),
     cursor: v.optional(v.union(v.string(), v.null())),
   },
@@ -594,7 +593,7 @@ export const expireStaleCheckouts = internalMutation({
   handler: async (ctx, { tournamentId, parked = false, cursor }) => {
     const tournament = await ctx.db.get("tournaments", tournamentId);
     if (!tournament) return null;
-    const day = onDemandDay(tournament)?.closesAt;
+    const holdDay = onDemandHours(tournament)?.opensAt;
     const { page, isDone, continueCursor } = await ownerOrdersQuery(
       ctx,
       { kind: "tournament", tournamentId },
@@ -603,7 +602,7 @@ export const expireStaleCheckouts = internalMutation({
     for (const order of page) {
       const sessionId = parked
         ? order.supersededSessionId
-        : order.holdDay !== day && order.stripeCheckoutSessionId;
+        : order.holdDay !== holdDay && order.stripeCheckoutSessionId;
       if (sessionId)
         await ctx.scheduler.runAfter(
           0,
@@ -629,7 +628,7 @@ type CheckoutBegin = {
   transferGroup: string;
   totalCents: number;
   productName: string;
-  // Hold the card and charge it when the event starts, on this day.
+  // Hold the card and charge it when the event starts. Its opening time.
   holdDay?: number;
   existingSessionId: string | null;
 };

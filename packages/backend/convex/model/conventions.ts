@@ -1,6 +1,6 @@
 import {
   awaitsOnDemandStart,
-  onDemandDay,
+  onDemandHours,
 } from "@paper-pairings/shared/event-start";
 import { venuePatch, type VenueSelection } from "./venues";
 import { recordFact } from "./outbox";
@@ -725,15 +725,15 @@ function ticketTypeAdmitsChildEventDate(
   ticketType: Doc<"conventionTicketTypes">,
 ) {
   const { admissionStartDate, admissionEndDate } = ticketType;
-  // An on-demand event can start at any time on its day, so a pass admitting
-  // during any part of that day will do. A pass ending exactly as the day
-  // opens covers none of it.
-  const day = onDemandDay(tournament);
-  if (day)
+  // An on-demand event can start at any time within its hours, so a pass
+  // admitting during any part of them will do. A pass ending exactly as the
+  // event opens covers none of them.
+  const hours = onDemandHours(tournament);
+  if (hours)
     return (
       (admissionStartDate === undefined ||
-        admissionStartDate <= day.closesAt) &&
-      (admissionEndDate === undefined || admissionEndDate > day.opensAt)
+        admissionStartDate <= hours.closesAt) &&
+      (admissionEndDate === undefined || admissionEndDate > hours.opensAt)
     );
   return (
     (admissionStartDate === undefined ||

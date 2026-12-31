@@ -62,7 +62,7 @@ import {
   tournamentRoundTimerValidator,
   tournamentMatchStatusValidator,
   matchTimeExtensionValidator,
-  onDemandDayValidator,
+  onDemandHoursValidator,
   userProfileVisibilityValidator,
   playerNamesValidator,
 } from "./validators";
@@ -523,7 +523,7 @@ export default defineSchema({
     hold: v.optional(
       v.union(v.literal("requested"), v.literal("held"), v.literal("settled")),
     ),
-    // The end of the on-demand day its latest checkout was for, unset when that
+    // The opening time its latest checkout holds the card from, unset when that
     // checkout charges at once. Each Checkout Session also carries its own.
     holdDay: v.optional(v.number()),
     // source_transaction for the payout transfer (phase E).
@@ -1023,15 +1023,16 @@ export default defineSchema({
     // Set while the organization is suspended (model/suspension.ts). Kept here
     // so every visibility and entry check sees it without another read.
     suspended: v.optional(v.literal(true)),
-    // While an on-demand event waits for players this is the end of its day
+    // While an on-demand event waits for players this is its last start
     // (shared/event-start), and the actual start once play begins.
     startDate: v.number(),
     // Play begins once confirmed entries fill playerCapacity (CONTEXT.md
     // "On-demand Event"). Kept after the start so a copy waits for players
     // too. Rewinding round one clears it: the organizer then runs the start.
-    // Holds the one day it takes players and can start, in its time zone.
-    onDemand: v.optional(onDemandDayValidator),
-    // Set once the event goes on demand or gets more start times, then kept.
+    // Holds the hours it takes players and can start in, chosen at creation.
+    onDemand: v.optional(onDemandHoursValidator),
+    // Set when an on-demand event is created or a scheduled one gets more start
+    // times, then kept.
     seriesId: v.optional(v.id("eventSeries")),
     ...eventVenue,
     playerCapacity: v.number(),

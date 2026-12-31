@@ -1,4 +1,5 @@
 import { Temporal } from '@js-temporal/polyfill'
+import type { OnDemandHours } from '@paper-pairings/shared/event-start'
 
 export function venueInput(timestamp: number, timeZone: string) {
   // Match Date's truncation of fractional API milliseconds for display.
@@ -21,16 +22,6 @@ export function venueTimestamp(value: string, timeZone: string) {
   }
 }
 
-// An instant on a calendar day at the venue. The server takes the whole day
-// around it, and no zone skips or repeats noon.
-export function venueDayTimestamp(day: string, timeZone: string) {
-  return venueTimestamp(`${day}T12:00`, timeZone)
-}
-
-export function venueDay(timestamp: number, timeZone: string) {
-  return venueInput(timestamp, timeZone).slice(0, 10)
-}
-
 // Keep the stored instant (including seconds and the side of a DST fold)
 // when an edit hasn't changed the displayed wall time or zone.
 export function editedTimestamp(
@@ -44,4 +35,40 @@ export function editedTimestamp(
     value === venueInput(saved, zone)
     ? saved
     : venueTimestamp(value, zone)
+}
+
+// An on-demand event's hours as a form holds them, in wall times at the venue.
+export type VenueHours = { day: string; opens: string; lastStart: string }
+
+export function venueHours(hours: OnDemandHours, timeZone: string): VenueHours {
+  const [day, opens] = venueInput(hours.opensAt, timeZone).split('T')
+  const [, lastStart] = venueInput(hours.closesAt, timeZone).split('T')
+  return { day, opens, lastStart }
+}
+
+// A last start no later than the opening time falls on the next day. Null until
+// all three are filled in.
+export function hoursWallTimes({ day, opens, lastStart }: VenueHours) {
+  if (!day || !opens || !lastStart) return null
+  const overnight = lastStart <= opens
+  const lastDay = Temporal.PlainDate.from(day).add({ days: overnight ? 1 : 0 })
+  return {
+    opensAt: `${day}T${opens}`,
+    closesAt: `${lastDay.toString()}T${lastStart}`,
+    overnight,
+  }
+}
+
+export function editedHours(
+  value: VenueHours,
+  zone: string,
+  saved?: OnDemandHours,
+  savedZone = zone,
+): OnDemandHours {
+  const wall = hoursWallTimes(value)
+  if (!wall) throw new Error('Choose a day, an opening time and a last start.')
+  return {
+    opensAt: editedTimestamp(wall.opensAt, zone, saved?.opensAt, savedZone),
+    closesAt: editedTimestamp(wall.closesAt, zone, saved?.closesAt, savedZone),
+  }
 }

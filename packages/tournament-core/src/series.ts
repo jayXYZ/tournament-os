@@ -71,8 +71,8 @@ export function describeSession(
       : { group: "open", note: null };
   if (lifecycle !== "registration" || session.draftStarted)
     return { group: "other", note: null };
-  const day = onDemandRegistration(session, now);
-  if (day === "open" && session.automaticWaitlist && !session.inviteOnly)
+  const window = onDemandRegistration(session, now);
+  if (window === "open" && session.automaticWaitlist && !session.inviteOnly)
     return {
       group: "open",
       note: session.registrationRequiresApproval
@@ -82,9 +82,9 @@ export function describeSession(
   return {
     group: "other",
     note:
-      day === "early"
+      window === "early"
         ? "Not open yet"
-        : day === "over"
+        : window === "over"
           ? "Registration closed"
           : "Full",
   };

@@ -5,8 +5,8 @@ import { RegistrationInputs, RegistrationPrivacy } from "./registration-fields";
 import type { Doc } from "@paper-pairings/backend/convex/_generated/dataModel";
 import {
   awaitsOnDemandStart,
-  formatOnDemandDay,
-  onDemandDay,
+  formatOnDemandOpening,
+  onDemandHours,
   formatVenue,
 } from "@paper-pairings/shared";
 import {
@@ -154,7 +154,7 @@ function ConnectedJoin(props: DraftProps) {
   const wantsOrder = isPaid && signedIn;
   const now = useClientClock({ round: "up", enabled: wantsOrder });
   const order = useMyEntryOrder(wantsOrder ? tournament._id : null, now);
-  // Registration for an on-demand event opens and closes with its day.
+  // Registration for an on-demand event opens and closes with its hours.
   const today = useClientClock({ enabled: awaitsOnDemandStart(tournament) });
   const action = deriveJoinAction({
     tournament,
@@ -576,7 +576,7 @@ function LiveJoin({
                         inviteCode,
                         expectedRevision: registration?.admissionRevision,
                         expectedHoldDay:
-                          onDemandDay(tournament)?.closesAt ?? null,
+                          onDemandHours(tournament)?.opensAt ?? null,
                         ...filing,
                         previousOrderId:
                           action.kind === "pay" ? order?.orderId : undefined,
@@ -774,7 +774,7 @@ function ActionSection({
             When full, eligible entries wait in order. Check back here for
             promotion. No email is sent.
             {action.payable
-              ? ` Pay ${total ?? "the entry fee"} ${onDemand ? "before the day ends" : "within 24 hours of an offer"}.`
+              ? ` Pay ${total ?? "the entry fee"} ${onDemand ? "before the last start" : "within 24 hours of an offer"}.`
               : ""}
           </Text>
         </View>
@@ -902,7 +902,7 @@ function ActionSection({
         <View style={styles.section}>
           <Text style={styles.muted}>
             Registration opens on{" "}
-            {formatOnDemandDay(action.day, timeZone, "long")}.
+            {formatOnDemandOpening(action.hours, timeZone)}.
           </Text>
           {action.canWithdraw ? withdrawButton : null}
         </View>

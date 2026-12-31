@@ -36,8 +36,7 @@ export function EntryFeeCard({
 
   return (
     <PaidEventFeeCard
-      // Switching the event to on demand removes the deadline, typed or saved.
-      key={`${tournament.timeZone}-${tournament.refundDeadline}-${!!tournament.onDemand}`}
+      key={`${tournament.timeZone}-${tournament.refundDeadline}`}
       paidEvent={tournament}
       locked={isPreStartLocked(tournament)}
       idPrefix="settings"

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { describeNextStep, untilOnDemandDay } from './next-step'
+import { describeNextStep, withinOnDemandHours } from './next-step'
 import { fieldIsSet } from './pairings-board'
 import type { PairingsBoard } from './pairings-board'
 
@@ -135,7 +135,7 @@ test('the action and confirmation say when ending a round posts standings', () =
   })
 })
 
-test('the start waits for an on-demand event’s day', () => {
+test('the start waits for an on-demand event’s hours', () => {
   const opensAt = Date.parse('2027-03-06T05:00Z')
   const base = board({ kind: 'startTournament', ready: true, reason: null })
   const waiting = {
@@ -148,9 +148,10 @@ test('the start waits for an on-demand event’s day', () => {
       onDemand: { opensAt, closesAt: opensAt + 86_400_000 - 1 },
     },
   }
-  expect(untilOnDemandDay(waiting, opensAt - 1).nextStep).toMatchObject({
+  expect(withinOnDemandHours(waiting, opensAt - 1).nextStep).toMatchObject({
     ready: false,
-    reason: 'Can’t start before Sat, Mar 6',
+    reason:
+      'Can’t start before it opens on Saturday, March 6, 2027 at 12:00 AM EST',
   })
   const phaseId = 'phase-a' as PairingsBoard['phases'][number]['phase']['_id']
   const pods = {
@@ -162,22 +163,24 @@ test('the start waits for an on-demand event’s day', () => {
       phaseId,
     },
   }
-  expect(untilOnDemandDay(pods, opensAt - 1).nextStep.kind).toBe('startDraft')
-  expect(untilOnDemandDay(pods, opensAt - 1).nextStep).toMatchObject({
+  expect(withinOnDemandHours(pods, opensAt - 1).nextStep.kind).toBe(
+    'startDraft',
+  )
+  expect(withinOnDemandHours(pods, opensAt - 1).nextStep).toMatchObject({
     ready: false,
   })
-  expect(untilOnDemandDay(waiting, opensAt)).toBe(waiting)
-  expect(untilOnDemandDay(base, 0)).toBe(base)
+  expect(withinOnDemandHours(waiting, opensAt)).toBe(waiting)
+  expect(withinOnDemandHours(base, 0)).toBe(base)
   const after = opensAt + 86_400_000
-  expect(untilOnDemandDay(waiting, after).nextStep).toMatchObject({
+  expect(withinOnDemandHours(waiting, after).nextStep).toMatchObject({
     ready: false,
-    reason: 'The day ended before this event filled',
+    reason: 'The last start passed before this event filled',
   })
   const full = {
     ...waiting,
     tournament: { ...waiting.tournament, confirmedRegistrationCount: 8 },
   }
-  expect(untilOnDemandDay(full, after)).toBe(full)
+  expect(withinOnDemandHours(full, after)).toBe(full)
   const meeting = {
     ...waiting,
     phases: base.phases.map((entry) => ({
@@ -185,7 +188,7 @@ test('the start waits for an on-demand event’s day', () => {
       phase: { ...entry.phase, playerMeetingStatus: 'in_progress' as const },
     })),
   }
-  expect(untilOnDemandDay(meeting, after)).toBe(meeting)
+  expect(withinOnDemandHours(meeting, after)).toBe(meeting)
 })
 
 test('a draft event walks through seating, drafting and deck building', () => {

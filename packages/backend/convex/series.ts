@@ -2,7 +2,7 @@ import { v } from "convex/values";
 
 import { internalMutation, mutation, query } from "./_generated/server";
 import { userError } from "./model/errors";
-import { requireDayAhead } from "./model/onDemand";
+import { requireHoursAhead } from "./model/onDemand";
 import { requirePublishable } from "./model/organizationReview";
 import { requireTournamentFee } from "./model/payments";
 import {
@@ -24,7 +24,7 @@ import {
 } from "./model/seriesSessions";
 import { requireOrganizerAccess } from "./model/tournaments";
 import { managedTournament, project, storedDoc } from "./model/views";
-import { onDemandDayValidator } from "./validators";
+import { onDemandHoursValidator } from "./validators";
 
 const upcomingSession = storedDoc("tournaments").pick(
   "_id",
@@ -60,10 +60,10 @@ export const forTournament = query({
       name: v.string(),
       publicCode: v.string(),
       repeats: v.boolean(),
-      // The day of the session the next one copies, if any was on demand.
-      repeatDay: v.union(v.null(), onDemandDayValidator),
+      // The hours of the session the next one copies, if any was on demand.
+      repeatHours: v.union(v.null(), onDemandHoursValidator),
       newest: managedTournament,
-      // The one whose day and price a printed code shows, if any can be joined.
+      // The one whose start and price a printed code shows, if any can be joined.
       registering: v.union(v.null(), managedTournament),
       // Those that have not started, soonest first.
       upcoming: v.array(upcomingSession),
@@ -81,7 +81,7 @@ export const forTournament = query({
       name: splitSessionName(newest.name).base,
       publicCode: series.publicCode,
       repeats: series.repeats,
-      repeatDay: (await repeatSource(ctx, series._id))?.onDemand ?? null,
+      repeatHours: (await repeatSource(ctx, series._id))?.onDemand ?? null,
       newest: project(managedTournament, newest),
       registering: registering ? project(managedTournament, registering) : null,
       upcoming: (await upcomingSessions(ctx, series._id)).map((event) =>
@@ -122,7 +122,7 @@ export const setRepeats = mutation({
         throw userError(
           `${tournament.name} isn't on demand, so there is nothing to keep running.`,
         );
-      requireDayAhead(source.onDemand);
+      requireHoursAhead(source.onDemand);
       if (source.lifecycle !== "setup") await requirePublishable(ctx, source);
       if (
         (await upcomingSessions(ctx, seriesId)).some((event) => !event.onDemand)

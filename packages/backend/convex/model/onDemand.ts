@@ -1,7 +1,7 @@
 import {
-  onDemandDay,
+  onDemandHours,
   onDemandRegistration,
-  type OnDemandDay,
+  type OnDemandHours,
 } from "@paper-pairings/shared/event-start";
 import moment from "moment-timezone";
 import { internal } from "../_generated/api";
@@ -9,6 +9,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { userError } from "./errors";
 import { requestNextSession } from "./series";
+import { validStartDate } from "./tournaments";
 
 type OnDemandState = Pick<
   Doc<"tournaments">,
@@ -21,81 +22,64 @@ type OnDemandState = Pick<
   | "seriesId"
 >;
 
-function dayOn(date: string, timeZone: string): OnDemandDay {
-  const day = moment.tz(date, "YYYY-MM-DD", timeZone).startOf("day");
-  return {
-    opensAt: day.valueOf(),
-    // Measured from the next midnight: where clocks go back at midnight, the
-    // day's last hour happens twice.
-    closesAt: day.clone().add(1, "day").startOf("day").valueOf() - 1,
-  };
-}
-
-function dateOf(instant: number, timeZone: string) {
-  return moment.tz(instant, timeZone).format("YYYY-MM-DD");
-}
-
-// The start fields of an event waiting on the day that contains `instant`.
-export function onDemandStart(instant: number, timeZone: string) {
-  const onDemand = dayOn(dateOf(instant, timeZone), timeZone);
-  requireDayAhead(onDemand);
-  return { onDemand, startDate: onDemand.closesAt };
-}
-
-// The same calendar day in another time zone.
-export function dayInZone(day: OnDemandDay, from: string, to: string) {
-  return dayOn(dateOf(day.opensAt, from), to);
-}
-
-// The start fields after a waiting event moves to another time zone.
-export function onDemandStartInZone(
-  day: OnDemandDay,
-  from: string,
-  to: string,
-) {
-  const onDemand = dayInZone(day, from, to);
-  requireDayAhead(onDemand);
-  return { onDemand, startDate: onDemand.closesAt };
-}
-
-export function requireDayAhead(day: OnDemandDay) {
-  if (day.closesAt < Date.now())
+// The start fields of an event waiting on these hours. Its opening time can be
+// past, which opens it at once. Its last start can't.
+export function onDemandStart(hours: OnDemandHours, timeZone: string) {
+  const { opensAt, closesAt } = hours;
+  validStartDate(opensAt);
+  validStartDate(closesAt);
+  if (closesAt <= opensAt)
+    throw userError("The last start has to be after the event opens.");
+  // The same time the next day, however long a clock change makes that. A card
+  // hold then stays well within its bank's limit, and nights are covered.
+  if (closesAt > moment.tz(opensAt, timeZone).add(1, "day").valueOf())
     throw userError(
-      "This event's day has passed. Choose today or a later day.",
+      "The last start has to be within a day of the event opening. Make a copy for each further day.",
+    );
+  requireHoursAhead(hours);
+  return { onDemand: { opensAt, closesAt }, startDate: closesAt };
+}
+
+export function requireHoursAhead({ closesAt }: OnDemandHours) {
+  if (closesAt < Date.now())
+    throw userError(
+      "This event's last start has passed. Choose one that is still to come.",
     );
 }
 
-// Every seat in a waiting event is taken on its day, whoever takes it, so the
-// event can never fill and start before then.
+// Every seat in a waiting event is taken within its hours, whoever takes it, so
+// the event can never fill and start before it opens.
 export function requireOnDemandOpen(tournament: Doc<"tournaments">) {
   const state = onDemandRegistration(tournament, Date.now());
   if (state === "early")
     throw userError(
       `Registration opens on ${moment
         .tz(tournament.onDemand!.opensAt, tournament.timeZone)
-        .format("dddd, MMMM D")}.`,
+        .format("dddd, MMMM D [at] h:mm A z")}.`,
     );
   if (state === "over")
-    throw userError("This event's day is over, so registration is closed.");
+    throw userError(
+      "This event's last start has passed, so registration is closed.",
+    );
 }
 
-// Scheduled once an event on this day can take players. As the day opens (now,
-// if it already has), a field filled by test players or before the event was on
-// demand starts, and a waitlist moves. An unfilled event ends with the day.
-// Each job checks the event's current day, so moving it only adds jobs.
-export async function scheduleOnDemandDay(
+// Scheduled once an event with these hours can take players. As it opens (now,
+// if it already has), a field filled by test players starts and a waitlist
+// moves. An unfilled event ends after its last start. Each job checks the
+// event's current hours, so changing them only adds jobs.
+export async function scheduleOnDemandHours(
   ctx: MutationCtx,
   tournamentId: Id<"tournaments">,
-  day: OnDemandDay,
+  hours: OnDemandHours,
 ) {
   const { lifecycle, registrations } = internal.tournaments;
   for (const job of [lifecycle.startOnDemand, registrations.advanceWaitlist])
-    await ctx.scheduler.runAt(Math.max(day.opensAt, Date.now()), job, {
+    await ctx.scheduler.runAt(Math.max(hours.opensAt, Date.now()), job, {
       tournamentId,
     });
   await ctx.scheduler.runAt(
-    day.closesAt + 1,
-    internal.tournaments.lifecycle.closeOnDemandDay,
+    hours.closesAt + 1,
+    internal.tournaments.lifecycle.closeOnDemand,
     { tournamentId },
   );
 }
@@ -106,7 +90,7 @@ export async function scheduleOnDemandDay(
 export function onDemandFieldComplete(tournament: OnDemandState) {
   return (
     tournament.lifecycle === "registration" &&
-    onDemandDay(tournament) !== null &&
+    onDemandHours(tournament) !== null &&
     tournament.pendingCleanup === undefined &&
     tournament.confirmedRegistrationCount >= tournament.playerCapacity
   );
@@ -131,7 +115,7 @@ export async function requestOnDemandStart(
   );
 }
 
-// A full event outlives its day for the organizer to start. Once it loses a
+// A full event outlives its last start for the organizer to start. Once it loses a
 // seat it can no longer fill, so it ends like any other that didn't.
 export async function requestOnDemandClose(
   ctx: MutationCtx,
@@ -140,7 +124,7 @@ export async function requestOnDemandClose(
   if (onDemandRegistration(tournament, Date.now()) === "over")
     await ctx.scheduler.runAfter(
       0,
-      internal.tournaments.lifecycle.closeOnDemandDay,
+      internal.tournaments.lifecycle.closeOnDemand,
       { tournamentId: tournament._id },
     );
 }

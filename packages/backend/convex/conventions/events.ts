@@ -109,7 +109,7 @@ export const listPublicChildEvents = query({
 });
 
 // The same page's on-demand events still to come, which belong at the top of
-// the list however far down it their day ends.
+// the list however late their last start is.
 export const listPublicOnDemandEvents = query({
   args: {
     conventionId: v.id("conventions"),
@@ -242,7 +242,6 @@ export const createTournamentForConvention = mutation({
   args: {
     conventionId: v.id("conventions"),
     ...tournamentCreationArgs,
-    startDate: v.optional(v.number()),
   },
   returns: v.id("tournaments"),
   handler: async (ctx, args): Promise<Id<"tournaments">> => {
@@ -260,7 +259,8 @@ export const createTournamentForConvention = mutation({
     const { tournamentId } = await createTournamentModel(ctx, {
       organizationId: convention.organizationId,
       name: args.name,
-      startDate: args.startDate ?? convention.startDate,
+      startDate:
+        args.startDate ?? (args.onDemand ? undefined : convention.startDate),
       onDemand: args.onDemand,
       repeats: args.repeats,
       // A saved venue brings its own zone, which attaching checks.

@@ -6,6 +6,7 @@ import {
   playerIdentity,
   rawSeed,
   seedOrganizer,
+  wholeDay,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -24,6 +25,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+// As if ten o'clock's session had been on demand in a series another of whose
+// sessions was undone, which is what puts start times beside it.
+const hours = wholeDay(ten);
+
 // A scheduled event at ten o'clock, unpublished unless told otherwise.
 async function setup(options: { publish?: boolean; onDemand?: boolean } = {}) {
   const t = createConvexTest();
@@ -34,8 +39,7 @@ async function setup(options: { publish?: boolean; onDemand?: boolean } = {}) {
     {
       organizationId,
       name: "Learn to Play",
-      startDate: ten,
-      onDemand: options.onDemand,
+      ...(options.onDemand ? { onDemand: wholeDay(ten) } : { startDate: ten }),
       playerCapacity: 8,
       format: "modern",
       decklistRequired: true,
@@ -298,20 +302,7 @@ describe("a scheduled series", () => {
     await expect(waiting.addTimes(noon)).rejects.toThrow("on-demand");
   });
 
-  test("a series is on demand or scheduled, never both at once", async () => {
-    const { owner, event, addTimes, sessions } = await setup();
-    await addTimes(noon);
-    const goOnDemand = () =>
-      owner.mutation(lifecycle.updateTournamentSetup, {
-        ...event,
-        onDemand: true,
-      });
-    await expect(goOnDemand()).rejects.toThrow("other start times");
-    const [, second] = await sessions();
-    await owner.mutation(lifecycle.deleteTournament, {
-      tournamentId: second._id,
-    });
-    await goOnDemand();
+  test("a series takes no start times while a session waits on demand", async () => {
     // Undoing an on-demand start leaves a dated session beside a waiting one.
     const waiting = await setup();
     await waiting.addTimes(noon);
@@ -321,17 +312,6 @@ describe("a scheduled series", () => {
       other._id,
     );
     await expect(waiting.addTimes(two)).rejects.toThrow("on-demand session");
-    // Nor can one of two on-demand sessions take a set start.
-    await waiting.patch({
-      onDemand: { opensAt: noon - HOUR, closesAt: noon },
-    });
-    await expect(
-      waiting.owner.mutation(lifecycle.updateTournamentSetup, {
-        ...waiting.event,
-        onDemand: false,
-        startDate: two,
-      }),
-    ).rejects.toThrow("waiting on demand");
   });
 
   test("sharing follows a live session once the newest is over", async () => {
@@ -417,16 +397,13 @@ describe("a scheduled series", () => {
   // Its only other session is cancelled, so the first can keep running.
   async function keepsRunning() {
     const helper = await setup({ publish: true });
-    const { t, owner, event, addTimes, read, sessions } = helper;
+    const { t, owner, event, addTimes, read, sessions, patch } = helper;
     await addTimes(noon);
     const [, second] = await sessions();
     await owner.mutation(lifecycle.cancelTournament, {
       tournamentId: second._id,
     });
-    await owner.mutation(lifecycle.updateTournamentSetup, {
-      ...event,
-      onDemand: true,
-    });
+    await patch({ onDemand: hours, startDate: hours.closesAt });
     await owner.mutation(api.series.setRepeats, { ...event, repeats: true });
     const seriesId = (await read()).seriesId!;
     const series = () => t.run((ctx) => ctx.db.get("eventSeries", seriesId));
@@ -480,7 +457,7 @@ describe("a scheduled series", () => {
       "Invite only and Automatic waitlist for Learn to Play #3",
     );
     const series = await owner.query(api.series.forTournament, event);
-    expect(series?.repeatDay).toEqual(third.onDemand);
+    expect(series?.repeatHours).toEqual(third.onDemand);
   });
 
   test("an on-demand session keeps running beside a scheduled one under way", async () => {
@@ -489,10 +466,7 @@ describe("a scheduled series", () => {
     });
     await addTimes(noon);
     await patch({ lifecycle: "in_progress" }, (await sessions())[1]._id);
-    await owner.mutation(lifecycle.updateTournamentSetup, {
-      ...event,
-      onDemand: true,
-    });
+    await patch({ onDemand: hours, startDate: hours.closesAt });
     await owner.mutation(api.series.setRepeats, { ...event, repeats: true });
     expect(await owner.query(api.series.forTournament, event)).toMatchObject({
       repeats: true,

@@ -136,6 +136,22 @@ test('the start filter uses the labeled viewer date when the venue is across mid
   expect(container.textContent).toContain(`Your time · Jan ${day}, 2027`)
 })
 
+test('on-demand hours show in the viewer’s time too when the venue’s differ', () => {
+  const opensAt = Date.parse('2027-01-01T15:30Z')
+  const event = item('Remote Pod', 'draft', opensAt + 14_400_000)
+  event.tournament.lifecycle = 'registration'
+  event.tournament.onDemand = {
+    opensAt,
+    closesAt: event.tournament.startDate,
+  }
+  event.tournament.timeZone =
+    new Date(opensAt).getDate() === 1 ? 'Asia/Tokyo' : 'America/Los_Angeles'
+  render({ items: [event] })
+  expect(container.textContent).toMatch(
+    /Venue · On demand · .+Your time · On demand · /,
+  )
+})
+
 test('withholds the toolbar, and the filters it holds, while pages are still to come', () => {
   render({ hasUnloadedItems: true })
   expect(toolbar()).toBeNull()

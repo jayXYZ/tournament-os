@@ -112,8 +112,7 @@ async function sourceSettings(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
     tournament.venue,
     tournament.conventionId,
     // Starting an on-demand source changes nothing the copy would use.
-    tournament.onDemand !== undefined,
-    tournament.onDemand?.opensAt ?? tournament.startDate,
+    tournament.onDemand ?? tournament.startDate,
     tournament.decklistDeadline,
     tournament.refundDeadline,
     repeats,
@@ -175,7 +174,6 @@ const preview = storedDoc("tournaments").pick(
 export const clonePreview = preview.extend({
   revision: v.string(),
   repeats: v.boolean(),
-  // For an on-demand event, only the date matters: the copy waits too.
   start: v.string(),
   decklistDeadline: v.union(v.string(), v.null()),
   refundDeadline: v.union(v.string(), v.null()),
@@ -195,10 +193,7 @@ export async function previewClone(
     ...project(preview, tournament),
     revision,
     repeats,
-    start: wallTime(
-      tournament.onDemand?.opensAt ?? tournament.startDate,
-      tournament.timeZone,
-    ),
+    start: wallTime(tournament.startDate, tournament.timeZone),
     // Deadlines shift with the start time. Without one the copy has none.
     decklistDeadline: tournament.onDemand
       ? null
@@ -210,7 +205,10 @@ export async function previewClone(
 export const cloneArgs = v.object({
   tournamentId: v.id("tournaments"),
   revision: v.string(),
-  date: v.string(),
+  // For a scheduled event, which keeps its time of day.
+  date: v.optional(v.string()),
+  // For an on-demand event, wall times like the rest.
+  hours: v.optional(v.object({ opensAt: v.string(), closesAt: v.string() })),
   decklistDeadline: v.union(v.string(), v.null()),
   refundDeadline: v.union(v.string(), v.null()),
 });
@@ -226,7 +224,7 @@ export async function cloneTournament(
       "The source settings changed. Reopen the copy dialog to review them.",
     );
   const zone = settings.timeZone;
-  const startDate = copyStart(tournament, args.date);
+  const start = copyStart(tournament, args);
   // Copy only the scheduling and admission settings of a standalone event.
   // Never apply competition, payment, convention or free-text data to this draft.
   if (settings.format === "registration only") {
@@ -241,7 +239,7 @@ export async function cloneTournament(
       venue: tournament.venueId,
       playerCapacity: settings.playerCapacity,
       visibility: settings.visibility,
-      startDate,
+      ...start,
       format: "registration only",
       isTestEvent: false,
       decklistRequired: false,
@@ -270,16 +268,12 @@ export async function cloneTournament(
   if (refundDeadline !== undefined) {
     if (!options.entryFeeCents)
       throw userError("Set an entry fee before setting a refund deadline");
-    requireRefundDeadline(refundDeadline, {
-      startDate,
-      onDemand: tournament.onDemand,
-    });
+    requireRefundDeadline(refundDeadline, start);
   }
 
   const { tournamentId, phaseIds } = await createTournament(ctx, {
     ...settings,
-    startDate,
-    onDemand: tournament.onDemand !== undefined,
+    ...start,
     repeats,
     venue: tournament.venueId,
     phases,
@@ -309,16 +303,28 @@ export async function cloneTournament(
   return { tournamentId, publicCode: draft.publicCode };
 }
 
-// The copy's start. An on-demand source makes an on-demand copy, which can
-// run on the same day.
-function copyStart(tournament: Doc<"tournaments">, date: string) {
+// The copy's start, or its hours. An on-demand source makes an on-demand copy,
+// which can run on the same day.
+function copyStart(
+  tournament: Doc<"tournaments">,
+  { date, hours }: Pick<Infer<typeof cloneArgs>, "date" | "hours">,
+): Pick<Doc<"tournaments">, "onDemand"> & { startDate?: number } {
   const zone = tournament.timeZone;
-  if (tournament.onDemand)
-    return resolveWallTime(`${date}T12:00:00.000`, zone, "day");
+  if (tournament.onDemand) {
+    if (!hours) throw userError("Choose when the copy opens and last starts.");
+    return {
+      onDemand: {
+        opensAt: resolveWallTime(hours.opensAt, zone, "opening time"),
+        closesAt: resolveWallTime(hours.closesAt, zone, "last start"),
+      },
+    };
+  }
   const original = wallTime(tournament.startDate, zone);
-  if (date === original.slice(0, 10))
+  if (!date || date === original.slice(0, 10))
     throw userError("Choose a different date for the copy.");
-  return resolveWallTime(date + original.slice(10), zone, "start time");
+  return {
+    startDate: resolveWallTime(date + original.slice(10), zone, "start time"),
+  };
 }
 
 async function checkVenue(

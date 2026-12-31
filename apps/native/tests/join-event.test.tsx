@@ -111,7 +111,7 @@ test("staff viewing a private event need a live invite to register", () => {
   ).toBe("Register for this event");
 });
 
-test("an on-demand event waits for its day, then takes entries", () => {
+test("an on-demand event waits until it opens, then takes entries", () => {
   const opened = {
     ...event,
     joinAccess: { invited: true, canClaim: false },
@@ -123,7 +123,7 @@ test("an on-demand event waits for its day, then takes entries", () => {
     });
   expect(on(Date.UTC(2099, 2, 6), Date.UTC(2099, 2, 7) - 1)).toBeNull();
   expect(document.body.textContent).toContain(
-    "Registration opens on Friday, March 6, 2099.",
+    "Registration opens on Friday, March 6, 2099 at 12:00 AM UTC.",
   );
   expect(on(0, Date.UTC(2099, 0, 1))?.textContent).toBe(
     "Register for this event",

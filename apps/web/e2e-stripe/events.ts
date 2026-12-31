@@ -17,7 +17,6 @@ export async function createDraft(
   const base = {
     organizationId,
     name: `Stripe E2E ${kind} ${Date.now()}`,
-    startDate,
     playerCapacity: 2,
   }
   const tournament = api.tournaments.lifecycle
@@ -25,19 +24,17 @@ export async function createDraft(
   if (kind === 'badge') {
     const conventionId = await organize(convention.createConvention, {
       ...base,
+      startDate,
       endDate: startDate + day,
     })
     return { kind, id: conventionId }
   }
   const tournamentId = await organize(tournament.createTournamentWithPhases, {
     ...base,
-    // Open today, so a card is held at signup and charged when play starts.
-    // The app closes the event at midnight, so pick a zone hours away from it.
-    ...(kind === 'onDemand' && {
-      startDate: Date.now(),
-      onDemand: true,
-      timeZone: new Date().getUTCHours() < 12 ? 'UTC' : 'Pacific/Honolulu',
-    }),
+    // Open now, so a card is held at signup and charged when play starts.
+    ...(kind === 'onDemand'
+      ? { onDemand: { opensAt: Date.now(), closesAt: Date.now() + day / 2 } }
+      : { startDate }),
     format: 'modern',
     phases: [{ phaseOrder: 1, phaseRoundMode: 'fixed', phaseTotalRounds: 1 }],
   })

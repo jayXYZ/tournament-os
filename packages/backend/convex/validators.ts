@@ -359,16 +359,23 @@ export const scheduleWarningValidator = v.optional(
   ),
 );
 
+// The hours an on-demand event takes players and can start in, both inclusive:
+// when it opens, and its last start (shared/event-start).
+export const onDemandHoursValidator = v.object({
+  opensAt: v.number(),
+  closesAt: v.number(),
+});
+
 // The creation-shape args shared by the standalone create mutation
 // (tournaments/lifecycle.ts createTournamentWithPhases) and the
 // convention-child one (conventions/events.ts createTournamentForConvention)
 // — one list, so a new creation option reaches both paths.
 export const tournamentCreationArgs = {
   name: v.string(),
-  startDate: v.number(),
-  // Starts when it fills instead of at a set time. startDate is then any
-  // instant within the day it runs.
-  onDemand: v.optional(v.boolean()),
+  // A set start, or the hours of an event that starts when it fills. Which one
+  // is chosen here for good.
+  startDate: v.optional(v.number()),
+  onDemand: v.optional(onDemandHoursValidator),
   // On demand only: keep opening sessions (CONTEXT.md "Series").
   repeats: v.optional(v.boolean()),
   timeZone: v.optional(v.string()),
@@ -497,11 +504,6 @@ export const auditActorRoleValidator = v.union(
   v.literal("player"),
   v.literal("system"),
 );
-
-export const onDemandDayValidator = v.object({
-  opensAt: v.number(),
-  closesAt: v.number(),
-});
 
 // Payment order lifecycle. "requires_payment" is an order with no open
 // Checkout Session (a post-approval order before the player clicks pay, or

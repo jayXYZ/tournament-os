@@ -1,8 +1,8 @@
 import {
   awaitsOnDemandStart,
-  formatOnDemandDay,
+  formatOnDemandOpening,
   formatVenue,
-  onDemandDay,
+  onDemandHours,
 } from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
 import { Suspense, lazy, useDeferredValue, useState } from 'react'
@@ -605,7 +605,7 @@ function RegistrationPanel({
   const [checkoutPending, setCheckoutPending] = useState(false)
   const pending = busy || checkoutPending
 
-  // Registration for an on-demand event opens and closes with its day.
+  // Registration for an on-demand event opens and closes with its hours.
   const waiting = awaitsOnDemandStart(tournament)
   const now = useClientClock({ enabled: waiting })
 
@@ -712,7 +712,7 @@ function RegistrationPanel({
       const outcome = await createEntryCheckout({
         expectedCancelledFiling,
         expectedRevision: registration?.admissionRevision,
-        expectedHoldDay: onDemandDay(tournament)?.closesAt ?? null,
+        expectedHoldDay: onDemandHours(tournament)?.opensAt ?? null,
         tournamentId: tournament._id,
         inviteCode,
         personalInvitation,
@@ -975,7 +975,7 @@ function RegistrationPanel({
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm text-muted-foreground">
             Registration opens on{' '}
-            {formatOnDemandDay(action.day, tournament.timeZone, 'long')}.
+            {formatOnDemandOpening(action.hours, tournament.timeZone)}.
           </p>
           {action.canWithdraw ? withdrawButton : null}
         </div>
@@ -1095,7 +1095,7 @@ function RegistrationPanel({
               promotion
               {isPaid
                 ? waiting
-                  ? ' and pay before the day ends'
+                  ? ' and pay before the last start'
                   : ' and pay within 24 hours of an offer'
                 : ''}
               . No email is sent.

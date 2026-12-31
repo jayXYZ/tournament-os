@@ -2,6 +2,7 @@ import { competitiveFormats } from '@paper-pairings/shared/tournament-creation-u
 import { EventTimeZone, VenueFields } from './venue-fields'
 import type { CompetitiveFormat } from '@paper-pairings/shared/tournament-creation-utils'
 import type { VenueValue } from './venue-fields'
+import type { VenueHours } from '@/lib/venue-time'
 import type {
   Doc,
   Id,
@@ -25,31 +26,97 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
+import { hoursWallTimes } from '@/lib/venue-time'
 
-export type TournamentBasicsValue = VenueValue & {
-  name: string
-  playerCapacity: string
-  startDateTime: string
-  // No start time: play begins when confirmed players fill the capacity.
-  onDemand: boolean
-  // On demand only: the date players register and play, YYYY-MM-DD.
-  day: string
-}
+export type TournamentBasicsValue = VenueValue &
+  VenueHours & {
+    name: string
+    playerCapacity: string
+    startDateTime: string
+    // No start time: play begins when confirmed players fill the capacity. Its
+    // hours apply instead of the start.
+    onDemand: boolean
+  }
 
 export function KeepRunningDescription() {
   return (
     <FieldDescription>
       When a session fills or starts, open another with the same settings, so
       the next player is first in line. Every session keeps the same starting
-      table setting. It stops when the day ends, when you turn this off, when
-      you cancel or delete the only open session, or when the newest one gets a
-      set start.
+      table setting. It stops after the last start, when you turn this off, when
+      you cancel or delete the only open session, or when you undo the newest
+      one’s start.
     </FieldDescription>
   )
 }
 
+// When an on-demand event takes players and can start. The form shows its time
+// zone in an element with the id `${idPrefix}-zone-note`.
+export function OnDemandHoursFields({
+  disabled,
+  idPrefix,
+  onChange,
+  value,
+}: {
+  disabled: boolean
+  idPrefix: string
+  onChange: (value: VenueHours) => void
+  value: VenueHours
+}) {
+  const note = `${idPrefix}-hours-note`
+  const wall = hoursWallTimes(value)
+  const input = (key: keyof VenueHours, label: string) => (
+    <Field data-disabled={disabled || undefined}>
+      <FieldLabel htmlFor={`${idPrefix}-${key}`}>{label}</FieldLabel>
+      <Input
+        id={`${idPrefix}-${key}`}
+        value={value[key]}
+        onChange={(event) =>
+          onChange({
+            day: value.day,
+            opens: value.opens,
+            lastStart: value.lastStart,
+            [key]: event.target.value,
+          })
+        }
+        {...(key === 'day'
+          ? { type: 'date', max: '9999-12-31' }
+          : { type: 'time' })}
+        aria-describedby={`${note} ${idPrefix}-zone-note`}
+        disabled={disabled}
+        required
+      />
+    </Field>
+  )
+  return (
+    <div className="flex flex-col gap-3">
+      {input('day', 'Day')}
+      <div className="grid grid-cols-2 gap-3">
+        {input('opens', 'Opens')}
+        {input('lastStart', 'Last start')}
+      </div>
+      <FieldDescription id={note}>
+        <span role="status">
+          {wall?.overnight &&
+            `The last start is the next day, ${formatWallDay(wall.closesAt.slice(0, 10))}. `}
+        </span>
+        Games under way at the last start play on, so leave time for them before
+        the venue closes.
+      </FieldDescription>
+    </div>
+  )
+}
+
+function formatWallDay(day: string) {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'UTC',
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+  }).format(new Date(day))
+}
+
 type BasicsProps = {
-  allowOnDemand: boolean
   disabled: boolean
   idPrefix: string
   onChange: (value: TournamentBasicsValue) => void
@@ -71,6 +138,8 @@ type ScheduleProps = BasicsProps & {
   zoneLock?: string
   // The start already happened, so only it is fixed.
   startDisabled?: boolean
+  // An event is on demand or scheduled from its creation.
+  creating?: boolean
 }
 
 export function TournamentBasicsFields(props: DetailsProps & ScheduleProps) {
@@ -84,7 +153,6 @@ export function TournamentBasicsFields(props: DetailsProps & ScheduleProps) {
 
 // These render bare fields so the page's own grid can place them.
 export function TournamentDetailsFields({
-  allowOnDemand,
   capacityDisabled,
   competition,
   disabled,
@@ -107,9 +175,7 @@ export function TournamentDetailsFields({
       </Field>
       <Field data-disabled={disabled || capacityDisabled || undefined}>
         <FieldLabel htmlFor={`${idPrefix}-capacity`}>
-          {allowOnDemand && value.onDemand
-            ? 'Players needed to start'
-            : 'Capacity'}
+          {value.onDemand ? 'Players needed to start' : 'Capacity'}
         </FieldLabel>
         <Input
           id={`${idPrefix}-capacity`}
@@ -164,7 +230,7 @@ export function TournamentDetailsFields({
 
 export function TournamentScheduleFields({
   organizationId,
-  allowOnDemand,
+  creating = false,
   current,
   defaultTimeZone,
   zoneLock,
@@ -174,32 +240,24 @@ export function TournamentScheduleFields({
   onChange,
   value,
 }: ScheduleProps) {
-  const onDemand = allowOnDemand && value.onDemand
-  const dateDisabled = disabled || (!onDemand && startDisabled)
+  const { onDemand } = value
+  const startLocked = disabled || startDisabled
   return (
     <>
       <div className="flex flex-col gap-2">
-        <Field data-disabled={dateDisabled || undefined}>
-          <FieldLabel htmlFor={`${idPrefix}-${onDemand ? 'day' : 'start'}`}>
-            {onDemand ? 'Day' : 'Start date and time'}
-          </FieldLabel>
-          {onDemand ? (
+        {onDemand ? (
+          <OnDemandHoursFields
+            disabled={disabled}
+            idPrefix={idPrefix}
+            value={value}
+            onChange={(hours) => onChange({ ...value, ...hours })}
+          />
+        ) : (
+          <Field data-disabled={startLocked || undefined}>
+            <FieldLabel htmlFor={`${idPrefix}-start`}>
+              Start date and time
+            </FieldLabel>
             <Input
-              key="day"
-              id={`${idPrefix}-day`}
-              value={value.day}
-              onChange={(event) =>
-                onChange({ ...value, day: event.target.value })
-              }
-              type="date"
-              max="9999-12-31"
-              aria-describedby={`${idPrefix}-zone-note`}
-              disabled={dateDisabled}
-              required
-            />
-          ) : (
-            <Input
-              key="start"
               id={`${idPrefix}-start`}
               value={value.startDateTime}
               onChange={(event) =>
@@ -207,11 +265,11 @@ export function TournamentScheduleFields({
               }
               type="datetime-local"
               aria-describedby={`${idPrefix}-zone-note`}
-              disabled={dateDisabled}
+              disabled={startLocked}
               required
             />
-          )}
-        </Field>
+          </Field>
+        )}
         {/* Outside the field, so a fixed start doesn't dim the zone. */}
         <EventTimeZone
           value={value}
@@ -231,7 +289,7 @@ export function TournamentScheduleFields({
         idPrefix={idPrefix}
         onChange={(next) => onChange({ ...value, ...next })}
       />
-      {allowOnDemand && (
+      {creating && (
         <Field
           orientation="horizontal"
           data-disabled={disabled || undefined}
@@ -241,22 +299,19 @@ export function TournamentScheduleFields({
             id={`${idPrefix}-on-demand`}
             checked={value.onDemand}
             onCheckedChange={(checked) =>
-              onChange({
-                ...value,
-                onDemand: checked === true,
-                day: value.day || value.startDateTime.slice(0, 10),
-              })
+              onChange({ ...value, onDemand: checked === true })
             }
             disabled={disabled}
           />
           <FieldContent>
             <FieldLabel htmlFor={`${idPrefix}-on-demand`}>On demand</FieldLabel>
             <FieldDescription>
-              No start time. Players register on the day only. Once enough are
-              confirmed, registration closes and round one is paired
+              No start time. Players register within the hours you set. Once
+              enough are confirmed, registration closes and round one is paired
               automatically, or the pods are seated in a draft event. A player
               meeting or unfinished check-in holds the start for you. An event
-              that hasn’t filled by the end of the day is cancelled.
+              that hasn’t filled by its last start is cancelled. You can’t
+              change this after you create the event.
             </FieldDescription>
           </FieldContent>
         </Field>

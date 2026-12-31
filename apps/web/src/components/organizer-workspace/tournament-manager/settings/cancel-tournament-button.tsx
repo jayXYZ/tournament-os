@@ -9,18 +9,21 @@ import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { Button } from '@/components/ui/button'
 
-// Cancelling a session with room stops a series that has no other that day
-// (the backend's sessionTakenAway).
+// Cancelling a session with room stops a series that has no other (the
+// backend's sessionTakenAway). One whose hours never meet the series' has none
+// to offer it.
 function couldBeLastWithRoom(
   tournament: Doc<'tournaments'>,
-  repeatDay: EventSeries['repeatDay'],
+  repeatHours: EventSeries['repeatHours'],
 ) {
   return (
     tournament.lifecycle === 'setup' ||
     (tournament.lifecycle === 'registration' &&
       !tournament.draftStarted &&
       tournament.onDemand !== undefined &&
-      tournament.onDemand.opensAt === repeatDay?.opensAt &&
+      !!repeatHours &&
+      tournament.onDemand.opensAt <= repeatHours.closesAt &&
+      tournament.onDemand.closesAt >= repeatHours.opensAt &&
       tournament.confirmedRegistrationCount < tournament.playerCapacity)
   )
 }
@@ -52,8 +55,8 @@ export function CancelTournamentButton({
           ? 'Registration ends and downloads stop. The roster remains in your workspace. This cannot be undone.'
           : `The event ends immediately and no further rounds can be played. Registered players will see the event as cancelled. This cannot be undone.${
               series?.repeats &&
-              couldBeLastWithRoom(tournament, series.repeatDay)
-                ? ' If no other session has room that day, Keep running turns off too.'
+              couldBeLastWithRoom(tournament, series.repeatHours)
+                ? ' If no other session has room, Keep running turns off too.'
                 : ''
             }`
       }

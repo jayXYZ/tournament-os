@@ -1397,7 +1397,7 @@ describe('RegistrationPanel actions', () => {
     },
   )
 
-  test('an on-demand event takes players on its day and says when the card is charged', async () => {
+  test('an on-demand event takes players within its hours and says when the card is charged', async () => {
     const day = 24 * 60 * 60_000
     render({ paid: true, onDemand: { opensAt: 0, closesAt: 1 } })
     expect(panel()).toEqual(['note: Registration is closed for this event.'])
@@ -1409,7 +1409,7 @@ describe('RegistrationPanel actions', () => {
       },
     })
     expect(panel()).toEqual([
-      'note: Registration opens on Friday, March 6, 2099.',
+      'note: Registration opens on Friday, March 6, 2099 at 12:00 AM EST.',
     ])
     const today = { opensAt: Date.now() - day, closesAt: Date.now() + day }
     render({ paid: true, onDemand: today })
@@ -1420,7 +1420,7 @@ describe('RegistrationPanel actions', () => {
     state.createEntryCheckout.mockResolvedValue({ kind: 'registered' })
     await click('Register — $16.52')
     expect(state.createEntryCheckout).toHaveBeenCalledWith({
-      expectedHoldDay: today.closesAt,
+      expectedHoldDay: today.opensAt,
       tournamentId,
       inviteCode,
     })
@@ -1506,7 +1506,7 @@ describe('RegistrationPanel actions', () => {
       spotsLeft: 0,
       onDemand: { opensAt: 0, closesAt: Number.MAX_SAFE_INTEGER },
     })
-    expect(container.textContent).toContain('pay before the day ends')
+    expect(container.textContent).toContain('pay before the last start')
   })
 
   test('a free registration calls registerSelf with the invite code', async () => {

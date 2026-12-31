@@ -18,7 +18,7 @@ import { mutationErrorMessage } from '@paper-pairings/core'
 import { awaitsOnDemandStart } from '@paper-pairings/shared/event-start'
 import { useFixedTableNotices } from './fixed-table-notices'
 import { AwaitingLink } from './attendance'
-import { describeNextStep, untilOnDemandDay } from './next-step'
+import { describeNextStep, withinOnDemandHours } from './next-step'
 import { LiveStatusBand } from './live-status-band'
 import { phaseLabel } from './phase-label'
 import {
@@ -72,7 +72,7 @@ export function TournamentProgressBar({
   const now = useClientClock({
     enabled: !!live && awaitsOnDemandStart(live.tournament),
   })
-  const board = live && untilOnDemandDay(live, now)
+  const board = live && withinOnDemandHours(live, now)
   // Registrations has a local count button that also clears search and payment.
   const onRoster = useLocation({
     select: (location) => /\/registrations\/?$/.test(location.pathname),

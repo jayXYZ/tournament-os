@@ -352,7 +352,7 @@ export function usePreviousDecklists(
       row.deckName,
       row.tournamentName,
       row.format.charAt(0).toUpperCase() + row.format.slice(1),
-      onDemandStartLabel({ ...row, onDemand: row.onDemandDay }, "short") ??
+      onDemandStartLabel({ ...row, onDemand: row.onDemandHours }, "short") ??
         new Date(row.startDate).toLocaleString(undefined, {
           timeZone: row.timeZone,
           year: "numeric",

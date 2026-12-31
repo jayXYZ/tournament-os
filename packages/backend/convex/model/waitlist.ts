@@ -147,7 +147,7 @@ export async function advanceWaitlist(
   } else {
     if (
       !admissionOpen(t) ||
-      // An on-demand event's seats are taken on its day.
+      // An on-demand event's seats are taken within its hours.
       onDemandRegistration(t, Date.now()) !== "open" ||
       !roomForOffer(t) ||
       !(await mayActAlone(ctx, t))

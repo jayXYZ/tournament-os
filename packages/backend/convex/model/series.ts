@@ -1,9 +1,11 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { hasOpenSeat } from "@paper-pairings/shared/event-start";
+import {
+  hasOpenSeat,
+  type OnDemandHours,
+} from "@paper-pairings/shared/event-start";
 import { internal } from "../_generated/api";
 import { userError } from "./errors";
-import { moveInviteToSeries } from "./invites";
 import { mintUniquePublicCode, parsePublicCode } from "./publicCodes";
 
 // A Series (CONTEXT.md "Series") is the parent of an event that runs more than
@@ -142,17 +144,17 @@ export function splitSessionName(name: string) {
     : { base: name, number: 1 };
 }
 
-// Whether anyone could take a seat in this session on the day that opens at
-// `day`: right now, or once it begins.
-function takesPlayers(event: Tournament, day: number) {
+// Whether anyone could take a seat in this on-demand session while a series
+// with these hours runs: right now, or once it opens.
+function takesPlayers(event: Tournament, { opensAt }: OnDemandHours) {
   return (
     event.pendingCleanup === undefined &&
-    event.onDemand?.opensAt === day &&
+    event.onDemand !== undefined &&
     !event.inviteOnly &&
     hasOpenSeat(
       event,
       event.confirmedRegistrationCount,
-      Math.max(Date.now(), day),
+      Math.max(Date.now(), opensAt),
     )
   );
 }
@@ -172,20 +174,20 @@ async function listRegistering(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
     .take(MAX_REGISTERING);
 }
 
-// Another day's session never stands in for one on the day the series runs.
+// A session with other hours counts only while it is open itself.
 export async function openSession(
   ctx: QueryCtx,
   seriesId: Id<"eventSeries">,
-  day: number,
+  hours: OnDemandHours,
   except?: Id<"tournaments">,
 ) {
   return (await listRegistering(ctx, seriesId)).find(
-    (event) => event._id !== except && takesPlayers(event, day),
+    (event) => event._id !== except && takesPlayers(event, hours),
   );
 }
 
 // The session a printed code describes: the soonest it could bring players to,
-// with room if any has. Those waiting on one day tie, and the newest leads. While
+// with room if any has. Those with the same last start tie, and the newest leads. While
 // the newest is public the code is the Public Code, which opens no private
 // session.
 export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
@@ -228,7 +230,7 @@ export async function requestNextSession(
 }
 
 // The organizer cancelled or deleted a session. If it was the last one
-// with room on the day the series runs, opening another would undo that, so
+// with room while the series runs, opening another would undo that, so
 // the series stops until they turn it on again. A full one was not: the next
 // was asked for as it filled.
 export async function sessionTakenAway(
@@ -238,11 +240,12 @@ export async function sessionTakenAway(
   const { seriesId } = tournament;
   if (!seriesId) return;
   if (!(await ctx.db.get("eventSeries", seriesId))?.repeats) return;
-  const day = (await repeatSource(ctx, seriesId))?.onDemand?.opensAt ?? 0;
+  const hours = (await repeatSource(ctx, seriesId))?.onDemand;
   const tookLastRoom =
     tournament.lifecycle === "setup" ||
-    (takesPlayers(tournament, day) &&
-      !(await openSession(ctx, seriesId, day, tournament._id)));
+    (hours !== undefined &&
+      takesPlayers(tournament, hours) &&
+      !(await openSession(ctx, seriesId, hours, tournament._id)));
   if (tookLastRoom) await stopRepeating(ctx, seriesId);
 }
 
@@ -266,55 +269,24 @@ async function stopRepeating(ctx: MutationCtx, seriesId: Id<"eventSeries">) {
     });
 }
 
-// The series an edited event belongs to. Going on demand gives an event one,
-// and it keeps it if it later takes a set start.
-export async function editedSeries(
+// What an edit to an on-demand session means for its series.
+export async function checkSeriesEdit(
   ctx: MutationCtx,
   before: Tournament,
   after: Tournament,
-): Promise<Id<"eventSeries"> | undefined> {
-  const { seriesId: current } = before;
-  if (!after.onDemand) {
-    if (!before.onDemand || !current) return current;
-    if (
-      (await upcomingSessions(ctx, current)).some(
-        (event) => event._id !== before._id && event.onDemand,
-      )
-    )
-      throw userError(
-        "Another session of this event is waiting on demand, so this one can't take a set start.",
-      );
-    await stopRepeating(ctx, current);
-    return current;
-  }
-  if (current) {
-    // A series waits on demand or runs to a timetable, never both.
-    if (
-      !before.onDemand &&
-      (await upcomingSessions(ctx, current)).some(
-        (event) => event._id !== before._id && !event.onDemand,
-      )
-    )
-      throw userError(
-        "This event has other start times, so this session can't go on demand.",
-      );
-    const series = await ctx.db.get("eventSeries", current);
-    if (series?.repeats && limitsAdmission(after) && !limitsAdmission(before))
-      throw userError(
-        "An event that keeps running can't use Invite only or Automatic waitlist. Turn off Keep running first.",
-      );
-    // Moving a session to another day can leave this one with none open.
-    if (before.onDemand?.opensAt !== after.onDemand.opensAt)
-      await requestNextSession(ctx, before);
-    return current;
-  }
-  const seriesId = await createSeries(ctx, {
-    organizationId: before.organizationId,
-    createdBy: before.createdBy,
-    repeats: false,
-  });
-  await moveInviteToSeries(ctx, before._id, seriesId);
-  return seriesId;
+) {
+  if (!before.seriesId || !before.onDemand) return;
+  const series = await ctx.db.get("eventSeries", before.seriesId);
+  if (series?.repeats && limitsAdmission(after) && !limitsAdmission(before))
+    throw userError(
+      "An event that keeps running can't use Invite only or Automatic waitlist. Turn off Keep running first.",
+    );
+  // New hours can leave the series with no session open.
+  if (
+    before.onDemand.opensAt !== after.onDemand?.opensAt ||
+    before.onDemand.closesAt !== after.onDemand?.closesAt
+  )
+    await requestNextSession(ctx, before);
 }
 
 // Called once a session is deleted or leaves the series.

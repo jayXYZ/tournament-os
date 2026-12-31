@@ -1,6 +1,7 @@
 import { venuePatch, type VenueSelection } from "./venues";
 
 import { recordFact } from "./outbox";
+import type { OnDemandHours } from "@paper-pairings/shared/event-start";
 import type { TournamentFormat } from "@paper-pairings/shared/tournament-creation-utils";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -467,9 +468,10 @@ export async function createTournament(
   args: VenueSelection & {
     organizationId: Id<"organizations">;
     name: string;
-    // On demand, any instant within the event's day.
-    startDate: number;
-    onDemand?: boolean;
+    // One or the other: a set start, or the hours an on-demand event takes
+    // players and can start in.
+    startDate?: number;
+    onDemand?: OnDemandHours;
     // On demand, open another session whenever this one fills or starts.
     repeats?: boolean;
     playerCapacity: number;
@@ -494,7 +496,8 @@ export async function createTournament(
     : undefined;
   const publicCode = await mintUniquePublicCode(ctx, "tournaments");
   const venue = await venuePatch(ctx, args.organizationId, args);
-  const startDate = validStartDate(args.startDate);
+  if ((args.startDate === undefined) === (args.onDemand === undefined))
+    throw userError("Choose either a start time or on-demand hours.");
   const tournamentId = await ctx.db.insert("tournaments", {
     name: cleanListingName(args.name, "Tournament name"),
     publicCode,
@@ -504,14 +507,14 @@ export async function createTournament(
     visibility: args.visibility ?? "public",
     lifecycle: "setup",
     ...(args.onDemand
-      ? { ...onDemandStart(startDate, venue.timeZone), seriesId }
-      : { startDate }),
+      ? { ...onDemandStart(args.onDemand, venue.timeZone), seriesId }
+      : { startDate: validStartDate(args.startDate!) }),
     playerCapacity: validCapacity(args.playerCapacity),
     format: args.format,
     isTestEvent: args.isTestEvent,
     // Nobody may be at the desk when an on-demand field fills, so its
     // pairings go straight to players unless the organizer turns this off.
-    autoPublishPairings: args.onDemand ?? false,
+    autoPublishPairings: args.onDemand !== undefined,
     decklistRequired: args.decklistRequired,
     enforceDecklistLegality: args.enforceDecklistLegality ?? true,
     registrationRequiresApproval: false,

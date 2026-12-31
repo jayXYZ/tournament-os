@@ -1,7 +1,4 @@
-import {
-  awaitsOnDemandStart,
-  onDemandDay,
-} from "@paper-pairings/shared/event-start";
+import { onDemandHours } from "@paper-pairings/shared/event-start";
 import { internal } from "../_generated/api";
 import { ConvexError, v, type Infer } from "convex/values";
 import { recordFact } from "./outbox";
@@ -104,9 +101,12 @@ export async function requireTournamentFee(
 
 export function requireRefundDeadline(
   deadline: number,
-  { startDate, onDemand }: Pick<Doc<"tournaments">, "startDate" | "onDemand">,
+  {
+    startDate,
+    onDemand,
+  }: Partial<Pick<Doc<"tournaments">, "startDate" | "onDemand">>,
 ) {
-  if (onDemand) {
+  if (onDemand || startDate === undefined) {
     throw userError(
       "On-demand events charge nobody until play starts. Remove the refund deadline.",
     );
@@ -536,11 +536,6 @@ export async function paidEntryCancelOutcome(
   if (order.status !== "paid") {
     return null;
   }
-  // Paid before the event was on demand. Leaving one costs nothing until it
-  // starts, however often.
-  if (owner.kind === "tournament" && awaitsOnDemandStart(owner.event)) {
-    return "full_refund";
-  }
   if (!paidEntryRefundWindowOpen(owner, now)) {
     return "no_refund";
   }
@@ -596,15 +591,15 @@ export async function hasOpenCardHold(ctx: QueryCtx, owner: MoneyRowOwner) {
   );
 }
 
-// Moving an on-demand event off its day would keep cards held for longer than
-// players agreed to, or past what their banks allow.
+// Moving an on-demand event would keep cards held for longer than players
+// agreed to, or past what their banks allow.
 export async function requireNoCardHolds(
   ctx: QueryCtx,
   tournamentId: Id<"tournaments">,
 ) {
   if (await hasOpenCardHold(ctx, { kind: "tournament", tournamentId }))
     throw userError(
-      "Players' cards are on hold for this event's day. Cancel the event to release them, then make a copy for the new date.",
+      "Players' cards are on hold from this event's opening time, so it can't change. Cancel the event to release them, then make a copy with the new hours.",
     );
 }
 
@@ -901,9 +896,9 @@ export async function createEntryOrder(
     args.owner.kind === "tournament" && args.owner.event.automaticWaitlist
       ? args.owner.event
       : null;
-  // An on-demand event takes payment only until its day ends.
+  // An on-demand event takes payment only until its last start.
   const offerExpiresAt = waitlist
-    ? (onDemandDay(waitlist)?.closesAt ?? now + 24 * 60 * 60 * 1000)
+    ? (onDemandHours(waitlist)?.closesAt ?? now + 24 * 60 * 60 * 1000)
     : undefined;
   const orderId = await ctx.db.insert("paymentOrders", {
     offerExpiresAt,

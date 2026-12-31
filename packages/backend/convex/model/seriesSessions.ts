@@ -19,7 +19,7 @@ import {
   normalizeInviteCode,
 } from "./invites";
 import { requireAllowedName } from "./nameChecks";
-import { scheduleOnDemandDay } from "./onDemand";
+import { scheduleOnDemandHours } from "./onDemand";
 import {
   playerFacingOrganizer,
   publishRefusalFor,
@@ -88,7 +88,7 @@ export async function openNextSession(
   const now = Date.now();
   if (!source?.onDemand || source.lifecycle === "setup") return;
   if (!(await mayActAlone(ctx, source))) return;
-  // Asked for ahead of its day, so look again when it begins.
+  // Asked for before it opens, so look again then.
   if (now < source.onDemand.opensAt) {
     await ctx.scheduler.runAt(
       source.onDemand.opensAt,
@@ -100,7 +100,7 @@ export async function openNextSession(
   if (
     now > source.onDemand.closesAt ||
     limitsAdmission(source) ||
-    (await openSession(ctx, seriesId, source.onDemand.opensAt))
+    (await openSession(ctx, seriesId, source.onDemand))
   )
     return;
   // As when a fee is set: money must have somewhere to go.
@@ -175,7 +175,8 @@ async function copySession(
     seed: Math.floor(Math.random() * 0x7fffffff),
     updatedAt: now,
   });
-  if (run.onDemand) await scheduleOnDemandDay(ctx, tournamentId, run.onDemand);
+  if (run.onDemand)
+    await scheduleOnDemandHours(ctx, tournamentId, run.onDemand);
   const phases = await copiedPhases(ctx, source._id);
   await restorePhaseOverrides(
     ctx,

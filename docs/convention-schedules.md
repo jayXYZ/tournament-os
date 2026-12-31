@@ -25,16 +25,24 @@ have started can't be detached, so the zone is then permanent.
   keeps yours even if the convention's changes. An API `timeZone` for a child
   must match the convention's. Send it with a start so the request is refused
   if the convention has moved. Saved children keep their schedules.
-- Choose **On demand** for an event that starts when it fills. Pick its day,
-  which defaults to the date of a start you've typed, or else the
-  convention's first. Players register on that day only.
-  A badge admits when its admission window overlaps the day, and the event
-  never causes a same-start warning. Through the API, send `onDemand: true`
-  and any `startDate` on that day. See
+- Choose **On demand** when you create an event that starts when it fills. A
+  saved event can't switch. Pick its day, when it opens and its last start. The
+  day and opening time default to a start you've typed, or else the
+  convention's. Players register within those hours only, and an event
+  that hasn't filled by the last start is cancelled. Set the last start early
+  enough for a session to finish before the hall closes. A last start at or before
+  the opening time falls on the next day, which allows play through the night.
+  A badge admits when its admission window overlaps the hours, and the event
+  never causes a same-start warning. Through the API, send
+  `onDemand: { opensAt, closesAt }` in epoch milliseconds and no `startDate`.
+  `closesAt` is the last start. See
   [On-demand Event](../CONTEXT.md#containers).
+- To run the same on-demand event on each convention day, copy it once per day.
+  The copy proposes the next day with the same hours. Each day is a series of its
+  own, with its own join QR.
 - **Keep running** opens another session each time an on-demand event fills
   or starts. Each one is attached to the convention. Print the join QR once:
-  it lists every session. Turn it off under **Sessions** in any session's
+  it lists every session that day. Turn it off under **Sessions** in any session's
   settings. Through the API, send `repeats: true`. See
   [Series](../CONTEXT.md#containers).
 - To repeat an event at set times, open its **Settings** and choose **Add start

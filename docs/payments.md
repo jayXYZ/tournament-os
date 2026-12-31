@@ -326,13 +326,12 @@ life of a hold. Conventions and events with a start time charge at Checkout.
 
 - **Taking one.** Each checkout attempt reads whether the event is waiting. If
   so, the order stores `hold: "requested"` and its Checkout Session uses manual
-  capture. Changing the event's day, or switching it to or from on demand,
-  expires the sessions already open, and each session's `holdDay` metadata ties it
-  to its day. The
+  capture. Changing the event's opening time expires the sessions already
+  open, and each session's `holdDay` metadata ties it to that opening time. The
   completion webhook reads the PaymentIntent. If the card is authorized, the
   order becomes `authorized` and `hold: "held"`, and the player takes the
   seat. A hold that can't take a seat, or that completes once the event no
-  longer waits on that day, is released, never refunded. The order closes as
+  longer waits on that opening time, is released, never refunded. The order closes as
   `failed`, or goes back to `requires_payment` for an approved player. A cancelled
   PaymentIntent is remembered, so a completion delivered after it takes no seat.
 - **Settling one.** Each hold is settled from current state: captured when
@@ -345,14 +344,15 @@ life of a hold. Conventions and events with a start time charge at Checkout.
   the seat lost while the capture was on its way, the charge is refunded in
   full with no fee deducted from the organizer.
 - **A hold that lapses.** Banks usually keep a hold for seven days, and
-  registration opens only on the event's day, so this should be rare. Before
+  an on-demand event's hours never exceed a day, so this should be rare. Before
   play the order reads `expired` and the seat is freed. After the start the
   order reads `failed` and the player keeps the seat, even if the start has
   since been undone. The roster shows
   **Failed**, and the organizer collects the entry or removes the player.
 - **A dispute that beats the capture's answer** is matched by PaymentIntent. It
   settles the hold, and the order reads `disputed`.
-- **Other rules.** The event's day can't change while a card is on hold.
+- **Other rules.** The event's opening time can't change while a card is on hold.
+  Its last start can.
   Payout and deletion wait until every hold settles.
 
 `paymentsHolds.convex.spec.ts` uses a mocked Stripe gateway. The
@@ -411,7 +411,7 @@ ones the suite lists for its runner.
   is gone. Approval-mode paid events charge **after** approval.
   With an [automatic waitlist](invitation-email.md#automatic-waitlist),
   each open order counts against further offers for up to 24 hours, or
-  until an on-demand event's day ends.
+  until an on-demand event's last start.
   It remains outside the confirmed-seat count. Unpaid session expiry
   or failure closes even a post-approval offer on these events. Retries
   do not extend the deadline. The webhook checks both the deadline and

@@ -91,7 +91,7 @@ type TournamentStart = Pick<
   'startDate' | 'timeZone' | 'onDemand'
 >
 
-// When a tournament starts: its time, or the day of one waiting to fill.
+// When a tournament starts: its time, or the hours of one waiting to fill.
 export function formatTournamentStartShort(tournament: TournamentStart) {
   return (
     onDemandStartLabel(tournament, 'short') ??

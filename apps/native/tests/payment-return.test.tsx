@@ -1426,7 +1426,7 @@ test("offers no retry outside an on-demand event's day", () => {
       tournamentId: "event",
       name: "Cup",
       confirmed: false,
-      onDemandDay: { opensAt, closesAt },
+      onDemandHours: { opensAt, closesAt },
       order: {
         status: "requires_payment",
         orderId: "order",
@@ -1441,7 +1441,7 @@ test("offers no retry outside an on-demand event's day", () => {
 
 test("a retry says when the card is charged, as the event stands now", async () => {
   const today = { opensAt: 0, closesAt: Number.MAX_SAFE_INTEGER };
-  for (const [onDemandDay, terms] of [
+  for (const [onDemandHours, terms] of [
     [today, "held now and charged when play starts"],
     [undefined, "Your card is charged when you pay."],
     [today, "held now and charged when play starts"],
@@ -1450,7 +1450,7 @@ test("a retry says when the card is charged, as the event stands now", async () 
       tournamentId: "event",
       name: "Cup",
       confirmed: false,
-      onDemandDay,
+      onDemandHours,
       order: {
         status: "requires_payment",
         orderId: "order",
@@ -1462,7 +1462,7 @@ test("a retry says when the card is charged, as the event stands now", async () 
     mock.start.mockResolvedValueOnce({ kind: "registered" });
     await act(async () => click("Retry payment"));
     expect(mock.start.mock.lastCall![0].expectedHoldDay).toBe(
-      onDemandDay?.closesAt ?? null,
+      onDemandHours?.opensAt ?? null,
     );
   }
 });

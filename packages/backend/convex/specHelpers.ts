@@ -2,6 +2,7 @@
 // schema are imported as types only, so this module stays inert if the Convex
 // CLI ever bundles it alongside the deployed functions.
 import type { TestConvex } from "convex-test";
+import moment from "moment-timezone";
 import type { FunctionArgs } from "convex/server";
 
 import { orderAt } from "@paper-pairings/shared/cancel-outcome";
@@ -736,4 +737,13 @@ export async function refundFeesFirst(
   await t.action(internal.payments.refunds.executeRefund, {
     refundId: fees._id,
   });
+}
+
+// On-demand hours that cover the calendar day an instant falls on.
+export function wholeDay(instant: number, timeZone = "UTC") {
+  const day = moment.tz(instant, timeZone).startOf("day");
+  return {
+    opensAt: day.valueOf(),
+    closesAt: day.clone().add(1, "day").startOf("day").valueOf() - 1,
+  };
 }
