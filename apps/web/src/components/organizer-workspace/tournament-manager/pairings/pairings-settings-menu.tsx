@@ -102,10 +102,16 @@ export function PairingsSettingsMenu({
         description={
           <>
             {board?.rewind.reopenedRoundNumber === null
-              ? 'These pairings will be permanently removed and registration will reopen.'
+              ? board.tournament.draftStarted
+                ? 'These pairings will be permanently removed. Draft seats stay as they are.'
+                : 'These pairings will be permanently removed and registration will reopen.'
               : `These pairings will be permanently removed so you can correct round ${board?.rewind.reopenedRoundNumber} and recalculate its standings.`}{' '}
+            {board?.rewind.reopenedRoundNumber === null &&
+              board.tournament.onDemand &&
+              'The event no longer starts by itself when it fills, or ends with its day. '}
             The round timer will stop. Tell players that updated pairings are
-            coming before generating them again.
+            coming before generating them again. Replace printed copies for any
+            affected rounds.
           </>
         }
         cancelLabel="Keep pairings"
@@ -125,7 +131,9 @@ export function PairingsSettingsMenu({
           onRewound()
           toast.success(
             board.rewind.reopenedRoundNumber === null
-              ? 'Pairings unpublished. Registration is open again.'
+              ? board.tournament.draftStarted
+                ? 'Pairings unpublished. Draft seats were kept.'
+                : 'Pairings unpublished. Registration is open again.'
               : `Pairings unpublished. Round ${board.rewind.reopenedRoundNumber} reopened.`,
           )
         }}

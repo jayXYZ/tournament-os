@@ -1,19 +1,36 @@
 export {
-  useCancelMyRegistration,
+  useNotificationSettings,
+  type NotificationOwner,
+} from "./notifications";
+export { usePairingAlert, useMatchDuringReconnect } from "./pairing-alert";
+export { createPreviewCache } from "./card-preview";
+export {
+  useLiveEntryCheckout,
+  useLivePlayerWrite,
   useDropSelf,
+  useReportResult,
+  useSubmitMyDecklist,
+} from "./player-writes";
+export {
+  useCancelMyRegistration,
   useFeePreview,
   useLatestStandings,
   useMyBadge,
   useMyBadgeRefundFlag,
   useMyCurrentMatch,
   useMyDecklist,
+  usePreviousDecklists,
+  useCardCatalog,
+  useCatalogClock,
+  useDeckClock,
+  useStaffDecklist,
   useMyEntryOrder,
   useMyMatchHistory,
   useMyRefundFlag,
   useMyRegistration,
   useMyTournaments,
+  useEventPages,
   useRegisterSelf,
-  useReportResult,
 } from "./hooks";
 export {
   TOKEN_VALIDATION_GRACE_MS,
@@ -43,6 +60,8 @@ export {
 } from "./client-clock";
 export type { ClientClockOptions, SubscribeToWake } from "./client-clock";
 export {
+  decklistSharingLabel,
+  scheduleWarningText,
   displayPlayerName,
   formatGameScoreline,
   formatPercent,
@@ -62,6 +81,8 @@ export type {
 } from "./join-action";
 export { useJoinCode } from "./join-code";
 export type { JoinCodeResolution } from "./join-code";
+export { describeSession, suspendedSessions, useSeriesPage } from "./series";
+export type { SeriesPage, SeriesSession } from "./series";
 export { mutationErrorMessage, userErrorMessage } from "./mutation-error";
 export { usePlayerTournamentAccess } from "./player-access";
 export type {
@@ -74,14 +95,21 @@ export {
   describeDropConfirmation,
   describeHeaderBadge,
   describeResultPreview,
+  myMatchTimeExtension,
   reportAction,
 } from "./player-view";
 export type {
   BadgeTone,
   CurrentMatchAction,
   CurrentMatchDescription,
+  DraftTable,
   PlayerBadge,
 } from "./player-view";
+export {
+  useNeedsPlayerNames,
+  usePlayerNamesForm,
+  type PlayerNamesForm,
+} from "./player-names";
 export { useRoundTimer } from "./use-round-timer";
 export { useStableQuery } from "./use-stable-query";
 export type {
@@ -93,3 +121,34 @@ export type {
   RoundTimer,
   StandingRow,
 } from "./types";
+export {
+  savePlayerDecklist,
+  type DecklistSubmission,
+} from "./decklist-submission";
+export {
+  useScoreEntry,
+  useControlledScoreEntry,
+  type ScoreDraft,
+  type GameScore,
+} from "./score-entry";
+export {
+  beginDeckEntry,
+  deckRows,
+  addCard,
+  editCard,
+  reviewBoard,
+} from "./deck-entry";
+export type { DeckEntry, Board, CardInput, PlayerDeck } from "./deck-entry";
+export {
+  usePublicDecklists,
+  useOpponentDecklist,
+  opponentDecklistLink,
+  type OpponentDecklistLink,
+  type DecklistReaderProps,
+} from "./public-decklists";
+export {
+  paymentReturnState,
+  unconfirmedEntryPayment,
+  unpaidEntry,
+  paymentAppLink,
+} from "./payment-return";

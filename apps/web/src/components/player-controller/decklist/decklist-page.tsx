@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Link } from '@tanstack/react-router'
-import { useMyDecklist } from '@paper-pairings/core'
+import { Link, Navigate } from '@tanstack/react-router'
+import { decklistSharingLabel, useMyDecklist } from '@paper-pairings/core'
 import { ChevronLeft, ScrollText } from 'lucide-react'
 
 import {
@@ -9,8 +9,14 @@ import {
   PlayerPageSkeleton,
 } from '../player-access-shell'
 import { usePlayerTournamentAccess } from '../use-player-tournament-access'
+import { LocalDeckPreview } from './paste-list'
 import { DecklistEditor } from './decklist-editor'
-import type { PlayerTournamentEvent } from '../use-player-tournament-access'
+import type {
+  PlayerRegistration,
+  PlayerTournamentEvent,
+} from '../use-player-tournament-access'
+import { PublicDecklists } from '@/components/public-decklists'
+import { useDeckClock } from '@/hooks/use-client-clock'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
 import { Button } from '@/components/ui/button'
@@ -22,6 +28,17 @@ import { Skeleton } from '@/components/ui/skeleton'
 // editable and read-only from the server's submissionOpen verdict.
 export function DecklistPage({ publicCode }: { publicCode: string }) {
   const access = usePlayerTournamentAccess(publicCode)
+  if (
+    access.state !== 'notFound' &&
+    access.event?.tournament.format === 'registration only'
+  )
+    return (
+      <Navigate
+        to="/tournaments/$tournamentId"
+        params={{ tournamentId: publicCode }}
+        replace
+      />
+    )
 
   if (access.state !== 'ready') {
     return (
@@ -45,35 +62,46 @@ export function DecklistPage({ publicCode }: { publicCode: string }) {
               'Only players with a confirmed registration can submit a decklist for this event.',
           }}
         />
+        {access.state !== 'loading' ? <LocalDeckPreview /> : null}
       </DecklistFrame>
     )
   }
 
-  return <DecklistReady publicCode={publicCode} event={access.event} />
+  return (
+    <DecklistReady
+      key={access.registration._id}
+      registrationId={access.registration._id}
+      publicCode={publicCode}
+      event={access.event}
+    />
+  )
 }
 
 // Mounted only in the `ready` access state, so getMyDecklist is subscribed
 // only while the viewer holds a confirmed registration.
 function DecklistReady({
+  registrationId,
   publicCode,
   event,
 }: {
   publicCode: string
   event: PlayerTournamentEvent
+  registrationId: PlayerRegistration['_id']
 }) {
   const typedTournamentId = event.tournament._id
   // Fetched even when the tournament no longer collects decklists: the
   // organizer settings copy promises "Turning this off keeps any submitted
   // lists", and getMyDecklist has no decklistRequired gate — it returns the
   // stored list with submissionOpen: false, so the player can still view it.
-  const decklistData = useMyDecklist(typedTournamentId)
+  // Retained lists still need refreshed checks after collection closes.
+  const decklistData = useMyDecklist(typedTournamentId, useDeckClock())
   // Whether the mounted editor holds unsaved changes, reported live via
   // onDirtyChange. The no-decklist-needed gate below checks it so flipping
   // decklistRequired off mid-edit never unmounts a dirty editor and silently
   // destroys the draft.
   const [editorDirty, setEditorDirty] = useState(false)
 
-  if (decklistData === undefined || decklistData === null) {
+  if (decklistData?.registrationId !== registrationId) {
     return (
       <DecklistFrame publicCode={publicCode} eventName={event.tournament.name}>
         <PlayerPageSkeleton />
@@ -112,6 +140,7 @@ function DecklistReady({
 
   return (
     <DecklistEditor
+      key={decklistData.registrationId}
       tournamentId={typedTournamentId}
       data={decklistData}
       onDirtyChange={setEditorDirty}
@@ -122,6 +151,17 @@ function DecklistReady({
           eventName={event.tournament.name}
           bottomBar={submitBar}
         >
+          {event.publication.decklists && (
+            <p className="text-sm text-muted-foreground" role="status">
+              {decklistSharingLabel(
+                event.publication.decklists,
+                event.tournament.lifecycle,
+              )}
+            </p>
+          )}
+          {event.publication.decklists?.canView && (
+            <PublicDecklists publicCode={publicCode} />
+          )}
           {editor}
         </DecklistFrame>
       )}
@@ -215,6 +255,21 @@ function DecklistFrame({
           </div>
         ) : null}
         {children}
+        <p className="my-6 text-xs text-muted-foreground">
+          Card data from{' '}
+          <a className="underline" href="https://scryfall.com/">
+            Scryfall
+          </a>
+          . Paper Pairings is unofficial fan content under the{' '}
+          <a
+            className="underline"
+            href="https://company.wizards.com/en/legal/fancontentpolicy"
+          >
+            Fan Content Policy
+          </a>
+          . Wizards of the Coast does not endorse it. Some materials © Wizards
+          of the Coast LLC.
+        </p>
       </div>
     </SiteShell>
   )

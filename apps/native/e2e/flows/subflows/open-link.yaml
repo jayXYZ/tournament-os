@@ -4,6 +4,10 @@
 appId: com.paperpairings.app
 ---
 - openLink: ${LINK}
-- tapOn:
-    text: "Open"
-    optional: true
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: "Open"
+          optional: true

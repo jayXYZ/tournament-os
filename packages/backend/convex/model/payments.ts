@@ -1,4 +1,11 @@
 import {
+  awaitsOnDemandStart,
+  onDemandDay,
+} from "@paper-pairings/shared/event-start";
+import { internal } from "../_generated/api";
+import { ConvexError, v, type Infer } from "convex/values";
+import { recordFact } from "./outbox";
+import {
   computeOrderBreakdown,
   validateEntryFeeCents,
 } from "@paper-pairings/shared/payment-fees";
@@ -8,17 +15,23 @@ import type { PaginationOptions, WithoutSystemFields } from "convex/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { feeConfigFromEnv } from "../stripe/config";
+import type { AuditActorRole } from "./auditLog";
+import { organizerPlayerName } from "./nameStamps";
 import { userError } from "./errors";
 import type { MoneyRowOwner } from "./paidEventOwner";
 import {
   moneyRowOwnerColumns,
   parseMoneyRowEntry,
+  parseMoneyRowOwner,
   ownerOrdersQuery,
   ownerPayoutsQuery,
   ownerRefundsForParticipantQuery,
   ownerRefundsQuery,
   ownerRefundsWithStripeIdQuery,
 } from "./paidEventOwner";
+import type { eventConventionDetails } from "./conventions";
+import { intakeComplete } from "./registrationFields";
+import { hasCapacityAvailable, admissionOpen } from "./registrations";
 import { stripeAccountForOrganization } from "./stripeAccounts";
 
 // Paid-event domain rules. Everything money-shaped hangs off order records
@@ -43,12 +56,10 @@ export type PaidEventRef =
 
 // Either kind of entry row an order can pay for.
 export type AnyEntryRegistration =
-  | Doc<"tournamentRegistrations">
-  | Doc<"conventionRegistrations">;
+  Doc<"tournamentRegistrations"> | Doc<"conventionRegistrations">;
 
 export type AnyEntryRegistrationId =
-  | Id<"tournamentRegistrations">
-  | Id<"conventionRegistrations">;
+  Id<"tournamentRegistrations"> | Id<"conventionRegistrations">;
 
 // The PaidEventRef collapsed to its id-only owner shape, for the money-row
 // stamps and the owner-indexed query adapters (model/paidEventOwner.ts).
@@ -77,6 +88,37 @@ export function requireValidEntryFee(entryFeeCents: number) {
     throw userError(message);
   }
   return entryFeeCents;
+}
+
+export async function requireTournamentFee(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  entryFeeCents: number,
+) {
+  if (tournament.isTestEvent) {
+    throw userError("Test events cannot charge an entry fee");
+  }
+  requireValidEntryFee(entryFeeCents);
+  await requirePayoutsReadyOrganization(ctx, tournament.organizationId);
+}
+
+export function requireRefundDeadline(
+  deadline: number,
+  { startDate, onDemand }: Pick<Doc<"tournaments">, "startDate" | "onDemand">,
+) {
+  if (onDemand) {
+    throw userError(
+      "On-demand events charge nobody until play starts. Remove the refund deadline.",
+    );
+  }
+  if (!Number.isFinite(new Date(deadline).getTime())) {
+    throw userError("Enter a valid refund deadline");
+  }
+  if (deadline > startDate) {
+    throw userError(
+      "Refund deadline must be at or before the tournament start date",
+    );
+  }
 }
 
 // Charging players is only allowed once the organization can actually be
@@ -117,6 +159,37 @@ export const OPEN_ORDER_STATUSES = [
 
 export function isOpenOrderStatus(status: Doc<"paymentOrders">["status"]) {
   return (OPEN_ORDER_STATUSES as readonly string[]).includes(status);
+}
+
+export const retryBlock = v.optional(
+  v.union(
+    v.literal("full"),
+    v.literal("closed"),
+    v.literal("badge"),
+    v.literal("review"),
+  ),
+);
+
+// An open order can outlive the conditions that allowed it. These are
+// display hints only. Checkout checks the current admission transactionally.
+export function paymentRetryBlock(
+  event: Doc<"tournaments">,
+  registration: Doc<"tournamentRegistrations">,
+  order: Doc<"paymentOrders">,
+  details: Awaited<ReturnType<typeof eventConventionDetails>> | null,
+): Infer<typeof retryBlock> {
+  if (!admissionOpen(event)) return "closed";
+  if (!hasCapacityAvailable(event)) return "full";
+  if (details?.badgeGate) return "badge";
+  if (
+    registration.entryStatus !== "pending" ||
+    !intakeComplete(event, registration) ||
+    (event.automaticWaitlist &&
+      (!order.offerExpiresAt ||
+        order.offerGeneration !== (event.offerGeneration ?? 0)))
+  )
+    return "review";
+  return undefined;
 }
 
 export async function ordersForRegistration(
@@ -164,8 +237,32 @@ export async function patchOrder(
   order: Doc<"paymentOrders">,
   patch: Partial<WithoutSystemFields<Doc<"paymentOrders">>>,
 ) {
-  await ctx.db.patch(order._id, patch);
+  await ctx.db.patch("paymentOrders", order._id, patch);
   await syncRegistrationPaymentStatus(ctx, order);
+  if (patch.status !== undefined || patch.hold !== undefined) {
+    await syncOrganizationPaymentHold(ctx, parseMoneyRowOwner(order));
+  }
+  if (patch.status !== undefined) {
+    if (
+      order.tournamentId &&
+      order.offerExpiresAt &&
+      isOpenOrderStatus(order.status) &&
+      !isOpenOrderStatus(patch.status)
+    ) {
+      const t = await ctx.db.get("tournaments", order.tournamentId);
+      if (t?.automaticWaitlist) {
+        await ctx.db.patch("tournaments", t._id, {
+          openOffers: Math.max(0, (t.openOffers ?? 0) - 1),
+        });
+        if (t.lifecycle === "registration")
+          await ctx.scheduler.runAfter(
+            0,
+            internal.tournaments.registrations.advanceWaitlist,
+            { tournamentId: t._id },
+          );
+      }
+    }
+  }
 }
 
 // Re-derives a tournament registration's mirrored payment status from its
@@ -192,26 +289,34 @@ export async function syncRegistrationPaymentStatus(
 // (model/participation.ts setRegistrationState), because what the mirror
 // says depends on the entry's status too: a confirmed seat whose newest
 // order closed unpaid owes nothing for it — the seat was taken another way
-// (a badge that started comping the event closing the order its pending
-// entry held, an organizer enrolling or restoring a cancelled entry whose
-// checkout lapsed) — so the roster reads the row like any entry with no
-// order rather than "Unpaid", and the Payment filter agrees.
+// (an organizer enrolling or restoring a cancelled entry whose checkout
+// lapsed) — so the roster reads the row like any entry with no order rather
+// than "Unpaid", and the Payment filter agrees. A failed order says the same
+// unless it bought the seat: a card that couldn't be charged as an on-demand
+// event started leaves the entry owing (payments/holds.ts).
 export async function syncRegistrationPaymentStatusFor(
   ctx: MutationCtx,
   registrationId: Id<"tournamentRegistrations">,
 ) {
-  const registration = await ctx.db.get(registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    registrationId,
+  );
   if (!registration) {
     return;
   }
   const latest = await latestOrderForRegistration(ctx, registrationId);
   const mirrored =
     registration.entryStatus === "confirmed" &&
-    (latest?.status === "canceled" || latest?.status === "expired")
+    (latest?.status === "canceled" ||
+      latest?.status === "expired" ||
+      (latest?.status === "failed" && registration.seatOrderId !== latest._id))
       ? undefined
       : latest?.status;
   if (registration.paymentStatus !== mirrored) {
-    await ctx.db.patch(registrationId, { paymentStatus: mirrored });
+    await ctx.db.patch("tournamentRegistrations", registrationId, {
+      paymentStatus: mirrored,
+    });
   }
 }
 
@@ -249,11 +354,41 @@ export async function refundsReturningForOrder(
   );
 }
 
-// Whether the registration's entry is still paid for: an order in "paid"
+// Reviews and settlement must agree even when a prior purchase remains
+// paid on a reused registration and the newest order has expired.
+export async function refundableOrdersOnExit(
+  ctx: QueryCtx,
+  registration: AnyEntryRegistration,
+  actorRole: AuditActorRole,
+) {
+  // Callers pass the registration as it stood before releasing the seat.
+  // A player only confirmed the current seat purchase. Organizer removal
+  // still covers all outstanding payments on the registration.
+  const orders =
+    actorRole === "player"
+      ? [await seatOrder(ctx, registration)]
+      : await ordersForRegistration(ctx, registration._id);
+  const refundable: Doc<"paymentOrders">[] = [];
+  for (const order of orders) {
+    if (order?.status !== "paid") {
+      continue;
+    }
+    // An order stays "paid" until its refund settles, so a second exit on
+    // the same registration (a player cancel followed by an organizer bar)
+    // must not queue another refund against money already coming back.
+    if ((await refundsReturningForOrder(ctx, order._id)).length > 0) {
+      continue;
+    }
+    refundable.push(order);
+  }
+  return refundable;
+}
+
+// The purchase that can restore a registration: an order in "paid"
 // status with no refund queued or settled against its charge. restoreEntry
 // routes on this — a cancelled row whose money left (or is leaving) must go
 // back through payment rather than retake a seat.
-export async function registrationHoldsPaidOrder(
+export async function restorablePaidOrder(
   ctx: QueryCtx,
   registrationId: AnyEntryRegistrationId,
 ) {
@@ -263,10 +398,10 @@ export async function registrationHoldsPaidOrder(
       continue;
     }
     if ((await refundsReturningForOrder(ctx, order._id)).length === 0) {
-      return true;
+      return order;
     }
   }
-  return false;
+  return null;
 }
 
 // Whether a player cancellation still earns the automatic refund
@@ -314,6 +449,79 @@ export async function hasPriorPlayerCancelFullRefund(
   );
 }
 
+export const cancellationOutcome = v.union(
+  // The card was only held, so nothing was charged and nothing is kept.
+  v.literal("hold_released"),
+  v.literal("full_refund"),
+  v.literal("entry_only_refund"),
+  v.literal("no_refund"),
+);
+export const expectedCancellation = v.optional(
+  v.object({
+    orderId: v.id("paymentOrders"),
+    outcome: cancellationOutcome,
+  }),
+);
+
+// Paid and free admissions reuse the same registration. A prior charge
+// may still be paid, even when the current admission cost nothing.
+export async function seatOrder(
+  ctx: QueryCtx,
+  registration: AnyEntryRegistration,
+) {
+  if (!registration.seatOrderId) return null;
+  const order = await ctx.db.get("paymentOrders", registration.seatOrderId);
+  if (!order || order.registrationId !== registration._id)
+    throw new Error("Seat order and registration disagree");
+  return order;
+}
+
+// A confirmed seat belongs to its recorded purchase. Otherwise the latest
+// order is the player's checkout history, including a withdrawn admission.
+export function playerEntryOrder(
+  ctx: QueryCtx,
+  registration: AnyEntryRegistration,
+) {
+  return registration.entryStatus === "confirmed"
+    ? seatOrder(ctx, registration)
+    : latestOrderForRegistration(ctx, registration._id);
+}
+
+// The query's clock is advisory. Re-evaluate against the transaction clock
+// used for settlement, before changing the seat, counts or audit trail.
+// Omitting a quote asserts that there is no paid order (including when
+// checkout finishes while a player is withdrawing a pending application).
+export async function requireCancellationQuote(
+  ctx: MutationCtx,
+  owner: PaidEventRef,
+  registration: AnyEntryRegistration,
+  expected: Infer<typeof expectedCancellation>,
+) {
+  const order = await seatOrder(ctx, registration);
+  const outcome =
+    order &&
+    (await paidEntryCancelOutcome(
+      ctx,
+      owner,
+      order,
+      registration.participantId,
+      Date.now(),
+    ));
+  // Return the authoritative terms only for the exact purchase the
+  // player reviewed. A skewed clock could otherwise repeat the stale
+  // quote on every retry. A changed purchase needs a fresh subscription.
+  if (order && outcome && expected?.orderId === order._id) {
+    if (expected.outcome !== outcome)
+      throw new ConvexError({ kind: "CancellationChanged", outcome });
+    return;
+  }
+  if (outcome || expected) {
+    throw userError(
+      "Payment or refund terms changed. Please review the updated cancellation before trying again.",
+    );
+  }
+}
+
 // What cancelling the entry right now would do to its paid order — the same
 // rules settleOrdersOnEntryExit applies (payments/refunds.ts), computed
 // server-side so a cancel button's warning can never drift from what
@@ -327,9 +535,17 @@ export async function paidEntryCancelOutcome(
   order: Doc<"paymentOrders">,
   participantId: Id<"participants">,
   now: number,
-): Promise<"full_refund" | "entry_only_refund" | "no_refund" | null> {
+): Promise<Infer<typeof cancellationOutcome> | null> {
+  if (order.status === "authorized") {
+    return "hold_released";
+  }
   if (order.status !== "paid") {
     return null;
+  }
+  // Paid before the event was on demand. Leaving one costs nothing until it
+  // starts, however often.
+  if (owner.kind === "tournament" && awaitsOnDemandStart(owner.event)) {
+    return "full_refund";
   }
   if (!paidEntryRefundWindowOpen(owner, now)) {
     return "no_refund";
@@ -337,6 +553,41 @@ export async function paidEntryCancelOutcome(
   return (await hasPriorPlayerCancelFullRefund(ctx, owner, participantId))
     ? "entry_only_refund"
     : "full_refund";
+}
+
+// The registration's order holding a card for its seat, if any.
+export async function heldOrderForRegistration(
+  ctx: QueryCtx,
+  registrationId: AnyEntryRegistrationId,
+) {
+  const orders = await ordersForRegistration(ctx, registrationId);
+  return orders.find((order) => order.status === "authorized") ?? null;
+}
+
+// Whether Stripe still holds any of the event's cards, including ones whose
+// release is on the way.
+export async function hasOpenCardHold(ctx: QueryCtx, owner: MoneyRowOwner) {
+  return (
+    owner.kind === "tournament" &&
+    (await ctx.db
+      .query("paymentOrders")
+      .withIndex("by_tournamentId_and_hold", (q) =>
+        q.eq("tournamentId", owner.tournamentId).eq("hold", "held"),
+      )
+      .first()) !== null
+  );
+}
+
+// Moving an on-demand event off its day would keep cards held for longer than
+// players agreed to, or past what their banks allow.
+export async function requireNoCardHolds(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  if (await hasOpenCardHold(ctx, { kind: "tournament", tournamentId }))
+    throw userError(
+      "Players' cards are on hold for this event's day. Cancel the event to release them, then make a copy for the new date.",
+    );
 }
 
 // The refund statuses that are "not settled yet": the money's whereabouts
@@ -356,6 +607,107 @@ export async function firstUnsettledRefundStatus(
     }
   }
   return null;
+}
+
+// Closed paid events are the only ones that can outlive the lifecycle
+// guard. Recompute from indexed source rows in the transition transaction,
+// including the gap before a scheduled sweep creates its first row. A
+// completed event pays out, while a cancellation owes even the remainder
+// of a partial refund. A dispute or an unrelated stray-charge refund can
+// arrive after either path has settled.
+async function hasUnsettledPayments(
+  ctx: QueryCtx,
+  owner: MoneyRowOwner,
+  lifecycle: "completed" | "cancelled",
+) {
+  // A configured price alone does not mean there is anything to pay out.
+  const payout = await ownerPayoutsQuery(ctx, owner).unique();
+  if (payout?.status !== "completed") {
+    if (
+      (payout?.totalEntryCents ?? 0) > 0 ||
+      (await ownerOrdersQuery(ctx, owner, "paid").first())
+    ) {
+      return true;
+    }
+    if (
+      lifecycle === "cancelled" &&
+      (await ownerOrdersQuery(ctx, owner, "partially_refunded").first())
+    ) {
+      return true;
+    }
+  }
+  for (const status of [...OPEN_ORDER_STATUSES, "disputed"] as const) {
+    if (await ownerOrdersQuery(ctx, owner, status).first()) {
+      return true;
+    }
+  }
+  if (
+    (await hasOpenCardHold(ctx, owner)) ||
+    (await firstUnsettledRefundStatus(ctx, owner))
+  ) {
+    return true;
+  }
+  const eventId =
+    owner.kind === "tournament" ? owner.tournamentId : owner.conventionId;
+  return (
+    (await ctx.db
+      .query("paymentRefunds")
+      .withIndex("by_outstandingSeatRefundFor", (q) =>
+        q.eq("outstandingSeatRefundFor", eventId),
+      )
+      .first()) !== null
+  );
+}
+
+export async function eventPaymentHold(
+  ctx: QueryCtx,
+  eventId: Id<"tournaments"> | Id<"conventions">,
+) {
+  return await ctx.db
+    .query("organizationPaymentHolds")
+    .withIndex("by_eventId", (q) => q.eq("eventId", eventId))
+    .unique();
+}
+
+export async function syncOrganizationPaymentHold(
+  ctx: MutationCtx,
+  owner: MoneyRowOwner,
+) {
+  const eventId =
+    owner.kind === "tournament" ? owner.tournamentId : owner.conventionId;
+  const event =
+    owner.kind === "tournament"
+      ? await ctx.db.get("tournaments", owner.tournamentId)
+      : await ctx.db.get("conventions", owner.conventionId);
+  if (
+    !event ||
+    (event.lifecycle !== "completed" && event.lifecycle !== "cancelled")
+  ) {
+    return;
+  }
+  const hold = await eventPaymentHold(ctx, eventId);
+  if (!(await hasUnsettledPayments(ctx, owner, event.lifecycle))) {
+    if (hold) {
+      await ctx.db.delete("organizationPaymentHolds", hold._id);
+    }
+    return;
+  }
+  if (!hold) {
+    const { organizationId } = event;
+    await ctx.db.insert("organizationPaymentHolds", {
+      organizationId,
+      eventId,
+    });
+    // A late webhook must restore the normal owner recovery path, including
+    // the active-organization check on refund checks and payout retries.
+    const organization = await ctx.db.get("organizations", organizationId);
+    if (organization?.status === "archived") {
+      await ctx.db.patch("organizations", organizationId, {
+        status: "active",
+        updatedAt: Date.now(),
+      });
+    }
+  }
 }
 
 // The most unsettled refunds one page of the organizer's payout card
@@ -389,11 +741,15 @@ export async function refundsNeedingAttentionPage(
   const { page, ...cursors } = await rows.paginate(paginationOpts);
   const refunds = [];
   for (const refund of page) {
-    const registration = await ctx.db.get(refund.registrationId);
+    const entry = parseMoneyRowEntry(refund);
+    const registration =
+      entry.kind === "tournament"
+        ? await ctx.db.get("tournamentRegistrations", entry.registrationId)
+        : await ctx.db.get("conventionRegistrations", entry.registrationId);
     refunds.push({
       refundId: refund._id,
       status,
-      playerName: registration?.playerName ?? null,
+      playerName: organizerPlayerName(registration) ?? null,
       amountCents: refund.amountCents,
       attemptCount: refund.attemptCount,
       lastError: refund.lastError ?? null,
@@ -403,62 +759,41 @@ export async function refundsNeedingAttentionPage(
   return { ...cursors, page: refunds };
 }
 
-// The event's first order in one status, read through the owner's index.
-async function firstOrderWithStatus(
-  ctx: QueryCtx,
-  ref: PaidEventRef,
-  status: Doc<"paymentOrders">["status"],
-) {
-  return await ownerOrdersQuery(
-    ctx,
-    paidEventMoneyRowOwner(ref),
-    status,
-  ).first();
-}
-
-// The hard-delete guard: an event that still holds player money cannot be
-// deleted. Open or disputed orders and unsettled refunds always block; paid
-// orders block unless the payout completed (the money reached the
-// organization). Resolution: cancel the event (refunds everyone) or
-// complete it (pays out), then delete — except a refund whose outcome is
-// unknown, which neither action settles: it names the status check
-// instead.
+// Use the same settlement rules as archive. A live convention can be
+// deleted directly, before a hold exists. Treat that as cancellation:
+// retained fees must be returned and stray charges must be settled.
 export async function requireEventPaymentsSettled(
   ctx: QueryCtx,
   ref: PaidEventRef,
 ) {
-  const blockedMessage =
-    `This ${ref.kind} still holds player payments — cancel it (refunding ` +
-    "players) or complete it (paying out) and let payments settle before " +
-    "deleting";
-  for (const status of [...OPEN_ORDER_STATUSES, "disputed"] as const) {
-    if (await firstOrderWithStatus(ctx, ref, status)) {
-      throw userError(blockedMessage);
-    }
-  }
   const owner = paidEventMoneyRowOwner(ref);
-  // A needs_attention refund is unsettled too: deleting the event would
-  // destroy the only record of money that may already have left Stripe.
-  // Nothing settles it on its own (the event may already be cancelled),
-  // so the message points at the status check on the settings page.
-  const unsettledRefund = await firstUnsettledRefundStatus(ctx, owner);
-  if (unsettledRefund === "needs_attention") {
+  const lifecycle =
+    ref.event.lifecycle === "completed" ? "completed" : "cancelled";
+  if (
+    !(await eventPaymentHold(ctx, ref.event._id)) &&
+    !(await hasUnsettledPayments(ctx, owner, lifecycle))
+  ) {
+    return;
+  }
+
+  if ((await firstUnsettledRefundStatus(ctx, owner)) === "needs_attention") {
     throw userError(
-      `This ${ref.kind} has a refund that needs attention — check its ` +
-        "status from the payout section of the settings page (or resolve " +
-        "it with the platform operator) before deleting",
+      `This ${ref.kind} has a refund that needs attention. An owner or admin can check its status in payout settings or contact the platform operator before deleting.`,
     );
   }
-  if (unsettledRefund === "pending") {
-    throw userError(blockedMessage);
+  if (
+    ref.event.lifecycle === "completed" ||
+    ref.event.lifecycle === "cancelled"
+  ) {
+    throw userError(
+      `Please let payments settle before deleting this ${ref.kind}. An owner or admin can review refunds and payouts in event settings.`,
+    );
   }
-  const paidOrder = await firstOrderWithStatus(ctx, ref, "paid");
-  if (paidOrder) {
-    const payout = await ownerPayoutsQuery(ctx, owner).unique();
-    if (payout?.status !== "completed") {
-      throw userError(blockedMessage);
-    }
-  }
+  throw userError(
+    `This ${ref.kind} still holds player payments — cancel it (refunding ` +
+      "players) or complete it (paying out) and let payments settle before " +
+      "deleting",
+  );
 }
 
 // The fee freeze (tournaments): once ANY order exists — terminal ones
@@ -473,7 +808,7 @@ export async function requireEntryFeeEditable(
 ) {
   const order = await ctx.db
     .query("paymentOrders")
-    .withIndex("by_tournamentId_and_status", (q) =>
+    .withIndex("by_tournamentId_and_status_and_offerGeneration", (q) =>
       q.eq("tournamentId", tournament._id),
     )
     .first();
@@ -536,12 +871,25 @@ export async function createEntryOrder(
   if (entryFeeCents <= 0) {
     throw userError("This event has no entry fee");
   }
-  const participant = await ctx.db.get(args.registration.participantId);
+  const participant = await ctx.db.get(
+    "participants",
+    args.registration.participantId,
+  );
   if (!participant?.userId) {
     throw new Error("Guest entries cannot pay an entry fee");
   }
   const now = Date.now();
+  const waitlist =
+    args.owner.kind === "tournament" && args.owner.event.automaticWaitlist
+      ? args.owner.event
+      : null;
+  // An on-demand event takes payment only until its day ends.
+  const offerExpiresAt = waitlist
+    ? (onDemandDay(waitlist)?.closesAt ?? now + 24 * 60 * 60 * 1000)
+    : undefined;
   const orderId = await ctx.db.insert("paymentOrders", {
+    offerExpiresAt,
+    offerGeneration: waitlist ? (waitlist.offerGeneration ?? 0) : undefined,
     ...paidEventOwnerColumns(args.owner),
     organizationId: args.owner.event.organizationId,
     registrationId: args.registration._id,
@@ -553,7 +901,22 @@ export async function createEntryOrder(
     status: "requires_payment",
     updatedAt: now,
   });
-  const order = (await ctx.db.get(orderId))!;
+  if (waitlist && offerExpiresAt) {
+    await ctx.db.patch("tournaments", waitlist._id, {
+      openOffers: (waitlist.openOffers ?? 0) + 1,
+    });
+    await ctx.scheduler.runAt(
+      offerExpiresAt,
+      internal.tournaments.registrations.expireOffer,
+      { orderId },
+    );
+  }
+  await recordFact(ctx, registrationEventId, {
+    kind: "payment_requested",
+    registrationId: args.registration._id,
+    orderId,
+  });
+  const order = (await ctx.db.get("paymentOrders", orderId))!;
   await syncRegistrationPaymentStatus(ctx, order);
   return order;
 }

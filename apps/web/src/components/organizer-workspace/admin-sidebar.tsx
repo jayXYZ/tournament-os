@@ -8,7 +8,9 @@ import {
   UserRound,
   Users,
 } from 'lucide-react'
+import { canInviteMembers } from '@paper-pairings/shared/organizer-utils'
 import { AdminBreadcrumb, viewFromPathname } from './admin-breadcrumb'
+import { useOrganization } from './organization-context'
 import { OrganizationSwitcher } from './organization-switcher'
 import { useAppAuth } from '@/lib/use-app-auth'
 
@@ -63,6 +65,10 @@ const views = [
  */
 export function AdminSidebar() {
   const view = viewFromPathname(useLocation().pathname)
+  const { selectedOrganization } = useOrganization()
+  const mayInvite =
+    selectedOrganization &&
+    canInviteMembers(selectedOrganization.membership.role)
 
   return (
     <Sidebar collapsible="icon">
@@ -76,32 +82,36 @@ export function AdminSidebar() {
         */}
         <Link
           to="/admin"
-          className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap rounded-(--radius-2) outline-none transition-[opacity,visibility] duration-200 ease-out delay-75 focus-visible:focus-ring-outset group-data-[collapsible=icon]:invisible group-data-[collapsible=icon]:w-0 group-data-[collapsible=icon]:opacity-0 group-data-[collapsible=icon]:delay-0 group-data-[collapsible=icon]:duration-100"
+          className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap rounded-(--radius-2) outline-none transition-[opacity,visibility] duration-(--motion-panel) ease-out motion-safe:delay-75 focus-visible:focus-ring-outset group-data-[collapsible=icon]:invisible group-data-[collapsible=icon]:w-0 group-data-[collapsible=icon]:opacity-0 group-data-[collapsible=icon]:delay-0 group-data-[collapsible=icon]:duration-(--motion-fast)"
         >
-          <BrandMark className="size-6 shrink-0" />
-          <span className="text-sm font-semibold">Paper Pairings</span>
+          <BrandMark className="size-7 shrink-0 text-iris-11" />
+          <span className="text-base font-semibold tracking-tight">
+            Paper Pairings
+          </span>
         </Link>
         <SidebarTrigger className="ml-auto shrink-0 group-data-[collapsible=icon]:ml-0" />
       </SidebarHeader>
 
       <SidebarContent>
-        <SidebarGroup>
+        <SidebarGroup className="pt-4">
           <SidebarGroupContent>
             <SidebarMenu>
-              {views.map((item) => (
-                <SidebarMenuItem key={item.view}>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={view === item.view}
-                    tooltip={item.label}
-                  >
-                    <Link to={item.to}>
-                      <item.icon />
-                      <span>{item.label}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
+              {views
+                .filter((item) => item.view !== 'staff' || mayInvite)
+                .map((item) => (
+                  <SidebarMenuItem key={item.view}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={view === item.view}
+                      tooltip={item.label}
+                    >
+                      <Link to={item.to}>
+                        <item.icon />
+                        <span>{item.label}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
@@ -117,10 +127,11 @@ export function AdminSidebar() {
 
 export function AdminHeader() {
   const { user, signOut } = useAppAuth()
+  const { mayLeaveDraft } = useOrganization()
 
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background px-4 sm:px-6">
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-2">
         {/* Below md the sidebar is a sheet with no header of its own, so the
             toggle lives here. */}
         <SidebarTrigger className="-ml-2 md:hidden" />
@@ -131,7 +142,9 @@ export function AdminHeader() {
         <UserMenu
           email={user?.email ?? undefined}
           name={user?.firstName ?? undefined}
-          onSignOut={() => void signOut()}
+          onSignOut={() => {
+            if (mayLeaveDraft('account')) void signOut()
+          }}
         />
       </div>
     </header>

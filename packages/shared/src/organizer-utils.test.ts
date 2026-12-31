@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
+  canArchiveOrganization,
   canInviteMembers,
+  canManageOrganizationPayments,
   canManageOrganizationProfile,
   normalizeInviteEmail,
   slugifyOrganizationName,
@@ -26,6 +28,13 @@ test("canManageOrganizationProfile allows only owner and admin roles", () => {
   assert.equal(canManageOrganizationProfile("owner"), true);
   assert.equal(canManageOrganizationProfile("admin"), true);
   assert.equal(canManageOrganizationProfile("staff"), false);
+});
+
+test("only owners archive, while owners and admins manage payments", () => {
+  for (const role of ["owner", "admin", "staff"] as const) {
+    assert.equal(canArchiveOrganization(role), role === "owner");
+    assert.equal(canManageOrganizationPayments(role), role !== "staff");
+  }
 });
 
 test("normalizeInviteEmail trims and lowercases emails", () => {

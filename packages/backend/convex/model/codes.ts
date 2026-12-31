@@ -1,8 +1,8 @@
 // The random codes people read, type, and scan: an event's Public Code (see
-// model/publicCodes.ts) and a tournament's Invite Link code (model/invites.ts).
-// Both share one alphabet and one normalizer and differ only in length, which
-// is how /join/<code> tells them apart (tournaments/invites.ts
-// resolveJoinCode).
+// model/publicCodes.ts) and a tournament's or convention's Invite Link code
+// (model/invites.ts). Both share one alphabet and one normalizer and differ
+// only in length, which is how /join/<code> tells a tournament's apart
+// (tournaments/invites.ts resolveJoinCode).
 
 // Crockford base32: no I, L, O, or U, so a code read aloud or off a phone
 // screen has no lookalike ambiguity — normalizeCode maps the excluded letters

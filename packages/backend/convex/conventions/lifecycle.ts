@@ -1,3 +1,5 @@
+import { venueChoice } from "../validators";
+import { venuePatch } from "../model/venues";
 import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
@@ -8,11 +10,19 @@ import {
   query,
   type QueryCtx,
 } from "../_generated/server";
-import { requireActiveMembership } from "../model/access";
+import { canOpenWorkspace, requireActiveMembership } from "../model/access";
 import { logConventionAuditEvent } from "../model/auditLog";
-import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "../model/batching";
+import {
+  conventionSearch,
+  publicWindow,
+  publicConventionPage,
+  conventionPage,
+  publicConventions,
+  organizationConventions,
+} from "../model/discovery";
 import {
   canViewConvention,
+  retainConventionHistory,
   createConvention as createConventionModel,
   requireConventionEditable,
   requireConventionOrganizerAccess,
@@ -22,16 +32,39 @@ import {
 } from "../model/conventions";
 import { deleteConventionOperationalDataBatch } from "../model/deletion";
 import { userError } from "../model/errors";
-import { requireEventPaymentsSettled } from "../model/payments";
+import {
+  conventionInviteGrantsAccess,
+  deleteConventionInvite,
+} from "../model/invites";
+import {
+  playerFacingOrganizer,
+  requirePublishable,
+  requireVisibilityChange,
+  visibilityOnCancel,
+} from "../model/organizationReview";
+import {
+  eventPaymentHold,
+  requireEventPaymentsSettled,
+  syncOrganizationPaymentHold,
+} from "../model/payments";
 import { parsePublicCode } from "../model/publicCodes";
 import {
   conventionHasPaidTicketType,
   listTicketTypes,
   validTicketTypeInputs,
 } from "../model/ticketTypes";
-import { cleanName, validDetailsMarkdown } from "../model/tournaments";
+import { cleanListingName, validDetailsMarkdown } from "../model/tournaments";
 import { enforceRateLimit } from "../rateLimits";
-import { tournamentVisibilityValidator } from "../validators";
+import {
+  conventionLifecycleValidator,
+  tournamentVisibilityValidator,
+} from "../validators";
+import {
+  managedConvention,
+  publicConvention,
+  project,
+  eventSummaryFields,
+} from "../model/views";
 
 // The convention lifecycle surface, mirroring tournaments/lifecycle.ts:
 // thin adapters over model/conventions.ts. A convention has no rounds and
@@ -46,10 +79,13 @@ export const createConvention = mutation({
     organizationId: v.id("organizations"),
     name: v.string(),
     startDate: v.number(),
+    timeZone: v.optional(v.string()),
+    venue: v.optional(venueChoice),
     endDate: v.number(),
     playerCapacity: v.number(),
     isTestEvent: v.optional(v.boolean()),
   },
+  returns: v.id("conventions"),
   handler: async (ctx, args): Promise<Id<"conventions">> => {
     await enforceRateLimit(ctx, "createConvention");
     return await createConventionModel(ctx, {
@@ -57,62 +93,30 @@ export const createConvention = mutation({
       name: args.name,
       startDate: args.startDate,
       endDate: args.endDate,
+      timeZone: args.timeZone,
+      venue: args.venue,
       playerCapacity: args.playerCapacity,
       isTestEvent: args.isTestEvent ?? false,
     });
   },
 });
 
-export const listForOrganization = query({
-  args: { organizationId: v.id("organizations") },
-  handler: async (ctx, args) => {
-    await requireActiveMembership(ctx, args.organizationId);
-
-    // Every state, newest start first.
-    const rows = await ctx.db
-      .query("conventions")
-      .withIndex("by_organizationId_and_startDate", (q) =>
-        q.eq("organizationId", args.organizationId),
-      )
-      .order("desc")
-      .take(100);
-    return rows.map((convention) => ({
-      ...convention,
-      registeredCount: convention.confirmedRegistrationCount,
-    }));
-  },
+export const listPublic = query({
+  args: { ...conventionSearch.fields, ...publicWindow },
+  returns: publicConventionPage,
+  handler: publicConventions,
 });
 
-// `now` is the client's clock (see the web app's useClientClock): a query
-// is not rerun merely because time advances, so reading Date.now() here
-// would leave a started event in the list until an unrelated write
-// re-executed it. Clients round it coarsely so they share a cache entry.
-export const listUpcomingPublic = query({
-  args: { now: v.number() },
+export const listForOrganization = query({
+  args: {
+    ...conventionSearch.fields,
+    organizationId: v.id("organizations"),
+    lifecycle: v.optional(conventionLifecycleValidator),
+  },
+  returns: conventionPage,
   handler: async (ctx, args) => {
-    const conventions = await ctx.db
-      .query("conventions")
-      .withIndex("by_visibility_and_lifecycle_and_startDate", (q) =>
-        q
-          .eq("visibility", "public")
-          .eq("lifecycle", "registration")
-          .gte("startDate", args.now),
-      )
-      .order("asc")
-      .take(100);
-
-    return await mapAsyncInBatches(
-      conventions,
-      DATABASE_IO_BATCH_SIZE,
-      async (convention) => {
-        const organization = await ctx.db.get(convention.organizationId);
-        return {
-          ...convention,
-          organizationName: organization?.name ?? null,
-          registeredCount: convention.confirmedRegistrationCount,
-        };
-      },
-    );
+    await requireActiveMembership(ctx, args.organizationId);
+    return await organizationConventions(ctx, args);
   },
 });
 
@@ -130,40 +134,63 @@ async function conventionByPublicCode(ctx: QueryCtx, rawPublicCode: string) {
 }
 
 // The public convention page's read, mirroring getPublicTournament's access
-// rules minus invite codes (conventions have none in v1): a private
-// convention resolves only for the organizing team and badge holders
-// (canViewConvention — the rule every public convention read shares).
+// rules: a private convention resolves only for the organizing team, badge
+// holders, and visitors carrying its live invite code (canViewConvention —
+// the rule every public convention read shares). `invited` says whether a
+// private convention's code was live, so the page can tell a viewer who can
+// only look (staff without a badge) from one who can also register.
 export const getPublicConvention = query({
-  args: { publicCode: v.string() },
+  args: { publicCode: v.string(), inviteCode: v.optional(v.string()) },
+  returns: v.union(
+    v.null(),
+    v.object({
+      convention: publicConvention,
+      invited: v.boolean(),
+      ...eventSummaryFields,
+    }),
+  ),
   handler: async (ctx, args) => {
     const convention = await conventionByPublicCode(ctx, args.publicCode);
-    if (!convention || !(await canViewConvention(ctx, convention))) {
+    if (
+      !convention ||
+      !(await canViewConvention(ctx, convention, args.inviteCode))
+    ) {
       return null;
     }
 
-    const organization = await ctx.db.get(convention.organizationId);
+    const organization = await ctx.db.get(
+      "organizations",
+      convention.organizationId,
+    );
+    // Ticket availability is returned by listPublicTicketTypes. Keep the
+    // discovery projection out of the public convention document.
     return {
-      convention,
-      organizationName: organization?.name ?? null,
+      convention: project(publicConvention, convention),
+      invited:
+        convention.visibility === "private" &&
+        (await conventionInviteGrantsAccess(ctx, convention, args.inviteCode)),
+      ...playerFacingOrganizer(organization),
       registeredCount: convention.confirmedRegistrationCount,
     };
   },
 });
 
-// Resolves a public code to the convention an organizer manages; null for
-// malformed or unknown codes, throws without organizer access.
+// Unknown and inaccessible codes both close the managed route.
 export const getManagedConvention = query({
   args: { publicCode: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({ convention: managedConvention, retainHistory: v.boolean() }),
+  ),
   handler: async (ctx, args) => {
     const found = await conventionByPublicCode(ctx, args.publicCode);
-    if (!found) {
+    if (!found || !(await canOpenWorkspace(ctx, found.organizationId))) {
       return null;
     }
-    const { convention } = await requireConventionOrganizerAccess(
-      ctx,
-      found._id,
-    );
-    return { convention };
+    return {
+      convention: project(managedConvention, found),
+      retainHistory: await retainConventionHistory(ctx, found),
+    };
   },
 });
 
@@ -172,15 +199,19 @@ export const updateConventionSetup = mutation({
     conventionId: v.id("conventions"),
     name: v.optional(v.string()),
     startDate: v.optional(v.number()),
+    timeZone: v.optional(v.string()),
+    venue: v.optional(venueChoice),
     endDate: v.optional(v.number()),
     playerCapacity: v.optional(v.number()),
     badgeRequiredForChildEvents: v.optional(v.boolean()),
+    registrationRequiresApproval: v.optional(v.boolean()),
     // Refund cutoff for player cancellations: null clears it (the default
     // then anchors to the start date — paidEntryRefundWindowOpen), a
     // timestamp at or before startDate sets it. Pricing is not here: it
     // lives on ticket types (conventions/ticketTypes.ts, ADR 0004).
     refundDeadline: v.optional(v.union(v.number(), v.null())),
   },
+  returns: v.id("conventions"),
   handler: async (ctx, args) => {
     const { convention } = await requireConventionOrganizerAccess(
       ctx,
@@ -190,8 +221,24 @@ export const updateConventionSetup = mutation({
 
     const now = Date.now();
     const patch: Partial<Doc<"conventions">> = { updatedAt: now };
+    if (args.venue !== undefined || args.timeZone !== undefined)
+      Object.assign(
+        patch,
+        await venuePatch(ctx, convention.organizationId, args, convention),
+      );
+    if (
+      patch.timeZone !== undefined &&
+      patch.timeZone !== convention.timeZone &&
+      (await ctx.db
+        .query("tournaments")
+        .withIndex("by_conventionId_and_startDate", (q) =>
+          q.eq("conventionId", convention._id),
+        )
+        .first())
+    )
+      throw userError("A convention's time zone is fixed while it has events.");
     if (args.name !== undefined) {
-      patch.name = cleanName(args.name, "Convention name");
+      patch.name = cleanListingName(args.name, "Convention name");
     }
     if (args.startDate !== undefined || args.endDate !== undefined) {
       // The pair validates together so a one-ended edit cannot invert the
@@ -235,6 +282,11 @@ export const updateConventionSetup = mutation({
       // standing entitlement).
       patch.badgeRequiredForChildEvents = args.badgeRequiredForChildEvents;
     }
+    if (args.registrationRequiresApproval !== undefined) {
+      // Turning review off never admits the applications already filed. Each
+      // still waits for its own decision, as on a tournament.
+      patch.registrationRequiresApproval = args.registrationRequiresApproval;
+    }
     if (args.refundDeadline !== undefined) {
       // A policy input, not a price snapshot: editable while the convention
       // runs (no freeze), since refund decisions read it live.
@@ -246,7 +298,7 @@ export const updateConventionSetup = mutation({
         : convention.refundDeadline;
     if (effectiveRefundDeadline !== undefined) {
       const effectiveStartDate = patch.startDate ?? convention.startDate;
-      if (!Number.isFinite(effectiveRefundDeadline)) {
+      if (!Number.isFinite(new Date(effectiveRefundDeadline).getTime())) {
         throw userError("Enter a valid refund deadline");
       }
       if (effectiveRefundDeadline > effectiveStartDate) {
@@ -256,7 +308,7 @@ export const updateConventionSetup = mutation({
       }
     }
 
-    await ctx.db.patch(args.conventionId, patch);
+    await ctx.db.patch("conventions", args.conventionId, patch);
     return args.conventionId;
   },
 });
@@ -268,6 +320,7 @@ export const updateConventionDetails = mutation({
     conventionId: v.id("conventions"),
     detailsMarkdown: v.string(),
   },
+  returns: v.id("conventions"),
   handler: async (ctx, args) => {
     const { convention } = await requireConventionOrganizerAccess(
       ctx,
@@ -276,7 +329,7 @@ export const updateConventionDetails = mutation({
     if (convention.lifecycle === "cancelled") {
       throw userError("Convention has been cancelled");
     }
-    await ctx.db.patch(args.conventionId, {
+    await ctx.db.patch("conventions", args.conventionId, {
       detailsMarkdown: validDetailsMarkdown(args.detailsMarkdown),
       updatedAt: Date.now(),
     });
@@ -289,9 +342,14 @@ export const updateConventionVisibility = mutation({
     conventionId: v.id("conventions"),
     visibility: tournamentVisibilityValidator,
   },
+  returns: v.id("conventions"),
   handler: async (ctx, args) => {
-    await requireConventionOrganizerAccess(ctx, args.conventionId);
-    await ctx.db.patch(args.conventionId, {
+    const { convention } = await requireConventionOrganizerAccess(
+      ctx,
+      args.conventionId,
+    );
+    await requireVisibilityChange(ctx, convention, args.visibility);
+    await ctx.db.patch("conventions", args.conventionId, {
       visibility: args.visibility,
       updatedAt: Date.now(),
     });
@@ -301,13 +359,15 @@ export const updateConventionVisibility = mutation({
 
 export const publishConvention = mutation({
   args: { conventionId: v.id("conventions") },
+  returns: v.id("conventions"),
   handler: async (ctx, args) => {
     const { convention, user } = await requireConventionOrganizerAccess(
       ctx,
       args.conventionId,
     );
     requireConventionSetupEditable(convention);
-    await ctx.db.patch(args.conventionId, {
+    await requirePublishable(ctx, convention);
+    await ctx.db.patch("conventions", args.conventionId, {
       lifecycle: "registration",
       updatedAt: Date.now(),
     });
@@ -328,6 +388,7 @@ export const publishConvention = mutation({
 // tournament is (model/progression.ts).
 export const completeConvention = mutation({
   args: { conventionId: v.id("conventions") },
+  returns: v.id("conventions"),
   handler: async (ctx, args) => {
     const { convention, user } = await requireConventionOrganizerAccess(
       ctx,
@@ -336,7 +397,7 @@ export const completeConvention = mutation({
     if (convention.lifecycle !== "registration") {
       throw userError("Convention cannot be completed in its current state");
     }
-    await ctx.db.patch(args.conventionId, {
+    await ctx.db.patch("conventions", args.conventionId, {
       lifecycle: "completed",
       updatedAt: Date.now(),
     });
@@ -347,6 +408,10 @@ export const completeConvention = mutation({
       event: { type: "convention_completed" },
     });
     if (await conventionHasPaidTicketType(ctx, args.conventionId)) {
+      await syncOrganizationPaymentHold(ctx, {
+        kind: "convention",
+        conventionId: args.conventionId,
+      });
       // Sales ran until this very moment, so live checkouts may still be
       // open. Close them before the payout sweep runs: an unswept session
       // could charge after completion, and an orphaned open order would
@@ -373,6 +438,7 @@ export const completeConvention = mutation({
 // comes back through the same sweeps a cancelled tournament runs.
 export const cancelConvention = mutation({
   args: { conventionId: v.id("conventions") },
+  returns: v.id("conventions"),
   handler: async (ctx, args) => {
     const { convention, user } = await requireConventionOrganizerAccess(
       ctx,
@@ -384,8 +450,14 @@ export const cancelConvention = mutation({
     if (convention.lifecycle === "cancelled") {
       throw userError("Convention is already cancelled");
     }
-    await ctx.db.patch(args.conventionId, {
+    // Leaving setup is what makes a link work, and a draft cancelled before
+    // publication was never meant to be seen: a link prepared for it goes too.
+    if (convention.lifecycle === "setup") {
+      await deleteConventionInvite(ctx, args.conventionId);
+    }
+    await ctx.db.patch("conventions", args.conventionId, {
       lifecycle: "cancelled",
+      visibility: await visibilityOnCancel(ctx, convention),
       updatedAt: Date.now(),
     });
     await logConventionAuditEvent(ctx, {
@@ -395,6 +467,10 @@ export const cancelConvention = mutation({
       event: { type: "convention_cancelled" },
     });
     if (await conventionHasPaidTicketType(ctx, args.conventionId)) {
+      await syncOrganizationPaymentHold(ctx, {
+        kind: "convention",
+        conventionId: args.conventionId,
+      });
       await ctx.scheduler.runAfter(
         0,
         internal.payments.refunds.closeOpenOrdersSweep,
@@ -410,29 +486,35 @@ export const cancelConvention = mutation({
   },
 });
 
-// Permanently deletes a convention. Children are force-detached (never
-// deleted — the events themselves are preserved, TODO.md §4); badges,
-// payment history, and the audit trail drain in scheduled batches. Refused
-// while any badge money is unsettled, like tournament deletion.
+// Only test conventions and those without admission history can be
+// deleted. Children survive as standalone tournaments.
 export const deleteConvention = mutation({
   args: { conventionId: v.id("conventions") },
+  returns: v.id("conventions"),
   handler: async (ctx, args) => {
     const { convention } = await requireConventionOrganizerAccess(
       ctx,
       args.conventionId,
     );
+    if (await retainConventionHistory(ctx, convention))
+      throw userError(
+        "Conventions with badge history cannot be deleted. The roster and journal are retained.",
+      );
     await requireEventPaymentsSettled(ctx, {
       kind: "convention",
       event: convention,
     });
-    await ctx.db.patch(args.conventionId, {
-      lifecycle: "cancelled",
+    await ctx.db.patch("conventions", args.conventionId, {
+      // A completed event is already closed. Keep that fact through every
+      // batch so late refunds cannot turn retained fees into cancellation debt.
+      lifecycle:
+        convention.lifecycle === "completed" ? "completed" : "cancelled",
       visibility: "private",
       updatedAt: Date.now(),
     });
 
     if (await deleteConventionOperationalDataBatch(ctx, args.conventionId)) {
-      await ctx.db.delete(args.conventionId);
+      await ctx.db.delete("conventions", args.conventionId);
     } else {
       await ctx.scheduler.runAfter(
         0,
@@ -447,7 +529,12 @@ export const deleteConvention = mutation({
 export const continueDeleteConvention = internalMutation({
   args: { conventionId: v.id("conventions") },
   handler: async (ctx, args) => {
-    if (!(await ctx.db.get(args.conventionId))) {
+    const convention = await ctx.db.get("conventions", args.conventionId);
+    if (!convention || (await retainConventionHistory(ctx, convention))) {
+      return null;
+    }
+    // Leave the remaining records for recovery if a webhook adds a hold.
+    if (await eventPaymentHold(ctx, args.conventionId)) {
       return null;
     }
     if (!(await deleteConventionOperationalDataBatch(ctx, args.conventionId))) {
@@ -458,7 +545,7 @@ export const continueDeleteConvention = internalMutation({
       );
       return null;
     }
-    await ctx.db.delete(args.conventionId);
+    await ctx.db.delete("conventions", args.conventionId);
     return null;
   },
 });

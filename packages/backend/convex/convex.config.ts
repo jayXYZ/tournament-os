@@ -4,12 +4,23 @@ import rateLimiter from "@convex-dev/rate-limiter/convex.config";
 
 const app = defineApp({
   env: {
+    EXPO_ACCESS_TOKEN: v.optional(v.string()),
+    PUSH_ENVIRONMENT: v.optional(v.string()),
     // Clerk JWT issuer URL; auth.config.ts refuses to deploy without it.
     CLERK_JWT_ISSUER_DOMAIN: v.string(),
     // Encrypts profile-results pagination cursors. Optional because dev/test
     // deployments fall back to a source-baked constant (see
     // model/playerResults.ts); production must set a real secret.
     PROFILE_RESULTS_CURSOR_KEY: v.optional(v.string()),
+    INVITATION_MAIL_MODE: v.optional(v.string()),
+    INVITATION_MAIL_FROM: v.optional(v.string()),
+    // Where to announce organization names awaiting operator review. Unset,
+    // requests only appear in organizationReviews:listPending.
+    ORGANIZATION_REVIEW_EMAIL: v.optional(v.string()),
+    RESEND_API_KEY: v.optional(v.string()),
+    RESEND_WEBHOOK_SECRET: v.optional(v.string()),
+    // Opt in only on a Stripe sandbox deployment.
+    NATIVE_ENTRY_CHECKOUT: v.optional(v.string()),
     // Stripe payments: the platform's restricted secret key and the webhook
     // endpoint's signing secret. Optional so deployments without payments
     // still deploy; payment functions refuse with an actionable error when

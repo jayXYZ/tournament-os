@@ -73,7 +73,9 @@ test("a convention is created in setup with its own public code and publishes in
     publish: false,
   });
 
-  const convention = await t.run(async (ctx) => ctx.db.get(conventionId));
+  const convention = await t.run(async (ctx) =>
+    ctx.db.get("conventions", conventionId),
+  );
   expect(convention).toMatchObject({
     lifecycle: "setup",
     visibility: "public",
@@ -138,7 +140,8 @@ test("attach and detach link a same-org tournament and audit both directions", a
     tournamentId,
   });
   expect(
-    (await t.run(async (ctx) => ctx.db.get(tournamentId)))?.conventionId,
+    (await t.run(async (ctx) => ctx.db.get("tournaments", tournamentId)))
+      ?.conventionId,
   ).toBe(conventionId);
 
   const children = await organizer.query(
@@ -159,7 +162,8 @@ test("attach and detach link a same-org tournament and audit both directions", a
     tournamentId,
   });
   expect(
-    (await t.run(async (ctx) => ctx.db.get(tournamentId)))?.conventionId,
+    (await t.run(async (ctx) => ctx.db.get("tournaments", tournamentId)))
+      ?.conventionId,
   ).toBeUndefined();
 
   const log = await organizer.query(api.conventions.auditLog.listAuditEvents, {
@@ -194,7 +198,7 @@ test("attach refuses another convention's child and started events; detach refus
 
   // A started child keeps its association: no detach, no move.
   await t.run(async (ctx) => {
-    await ctx.db.patch(tournamentId, {
+    await ctx.db.patch("tournaments", tournamentId, {
       lifecycle: "in_progress",
       updatedAt: Date.now(),
     });
@@ -212,7 +216,7 @@ test("attach refuses another convention's child and started events; detach refus
     "Started Standalone",
   );
   await t.run(async (ctx) => {
-    await ctx.db.patch(standalone, {
+    await ctx.db.patch("tournaments", standalone, {
       lifecycle: "in_progress",
       updatedAt: Date.now(),
     });
@@ -244,7 +248,9 @@ test("createTournamentForConvention creates an attached child in the convention'
       phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
     },
   );
-  const tournament = await t.run(async (ctx) => ctx.db.get(tournamentId));
+  const tournament = await t.run(async (ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  );
   expect(tournament).toMatchObject({
     conventionId,
     organizationId,
@@ -272,11 +278,77 @@ test("cancelling a convention leaves its children attached and untouched", async
   });
 
   expect(
-    (await t.run(async (ctx) => ctx.db.get(conventionId)))?.lifecycle,
+    (await t.run(async (ctx) => ctx.db.get("conventions", conventionId)))
+      ?.lifecycle,
   ).toBe("cancelled");
-  const child = await t.run(async (ctx) => ctx.db.get(tournamentId));
+  const child = await t.run(async (ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  );
   expect(child?.lifecycle).toBe("registration");
   expect(child?.conventionId).toBe(conventionId);
+});
+
+test("a completed convention retains free badges and its journal after a child detaches", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const conventionId = await seedConvention(t, organizationId);
+  const tournamentId = await seedStandaloneTournament(t, organizationId);
+  const organizer = t.withIdentity(organizerIdentity);
+  await organizer.mutation(api.conventions.events.attachTournament, {
+    conventionId,
+    tournamentId,
+  });
+  await organizer.mutation(api.conventions.events.detachTournament, {
+    conventionId,
+    tournamentId,
+  });
+  const [ticket] = await organizer.query(
+    api.conventions.ticketTypes.listTicketTypesForOrganizer,
+    { conventionId, now: Date.now() },
+  );
+  const badge = await t
+    .withIdentity(playerIdentity(1))
+    .mutation(api.conventions.registrations.registerSelfForConvention, {
+      conventionId,
+      ticketTypeId: ticket._id,
+    });
+  await organizer.mutation(api.conventions.lifecycle.completeConvention, {
+    conventionId,
+  });
+  await expect(
+    organizer.mutation(api.conventions.lifecycle.deleteConvention, {
+      conventionId,
+    }),
+  ).rejects.toThrow("badge history");
+  const { publicCode } = (await t.run((ctx) =>
+    ctx.db.get("conventions", conventionId),
+  ))!;
+  expect(
+    await organizer.query(api.conventions.lifecycle.getManagedConvention, {
+      publicCode,
+    }),
+  ).toMatchObject({ retainHistory: true });
+  const roster = await organizer.query(
+    api.conventions.registrations.listBadgePage,
+    {
+      conventionId,
+      paginationOpts: { cursor: null, numItems: 10 },
+    },
+  );
+  expect(roster.page).toMatchObject([
+    { registration: { _id: badge, entryStatus: "confirmed" } },
+  ]);
+  expect(
+    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))!
+      .conventionId,
+  ).toBeUndefined();
+  const journal = await organizer.query(
+    api.conventions.auditLog.listAuditEvents,
+    { conventionId, paginationOpts: { cursor: null, numItems: 20 } },
+  );
+  expect(journal.page.map((row) => row.event.type)).toEqual(
+    expect.arrayContaining(["tournament_detached", "convention_completed"]),
+  );
 });
 
 test("deleting a convention detaches children, preserves them, and removes the convention's own rows", async () => {
@@ -297,8 +369,12 @@ test("deleting a convention detaches children, preserves them, and removes the c
     conventionId,
   });
 
-  expect(await t.run(async (ctx) => ctx.db.get(conventionId))).toBeNull();
-  const survivor = await t.run(async (ctx) => ctx.db.get(tournamentId));
+  expect(
+    await t.run(async (ctx) => ctx.db.get("conventions", conventionId)),
+  ).toBeNull();
+  const survivor = await t.run(async (ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  );
   expect(survivor).not.toBeNull();
   expect(survivor?.conventionId).toBeUndefined();
   const auditRows = await t.run(async (ctx) =>
@@ -319,14 +395,16 @@ test("completing a convention is an explicit organizer transition", async () => 
   // No in_progress phase (ADR 0004): "registration" runs straight to the
   // explicit completion.
   expect(
-    (await t.run(async (ctx) => ctx.db.get(conventionId)))?.lifecycle,
+    (await t.run(async (ctx) => ctx.db.get("conventions", conventionId)))
+      ?.lifecycle,
   ).toBe("registration");
 
   await organizer.mutation(api.conventions.lifecycle.completeConvention, {
     conventionId,
   });
   expect(
-    (await t.run(async (ctx) => ctx.db.get(conventionId)))?.lifecycle,
+    (await t.run(async (ctx) => ctx.db.get("conventions", conventionId)))
+      ?.lifecycle,
   ).toBe("completed");
 
   // Completed is terminal for these transitions.
@@ -365,7 +443,8 @@ test("date edits cannot invalidate existing ticket-type windows", async () => {
     startDate: START + 60 * 60 * 1000,
   });
   expect(
-    (await t.run(async (ctx) => ctx.db.get(conventionId)))?.startDate,
+    (await t.run(async (ctx) => ctx.db.get("conventions", conventionId)))
+      ?.startDate,
   ).toBe(START + 60 * 60 * 1000);
 });
 
@@ -450,14 +529,22 @@ test("a private parent convention never leaks through its public child's page", 
   await organizer.mutation(api.tournaments.lifecycle.publishTournament, {
     tournamentId,
   });
-  const publicCode = (await t.run(async (ctx) => ctx.db.get(tournamentId)))!
-    .publicCode;
+  const publicCode = (await t.run(async (ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  ))!.publicCode;
 
   // Public parent: the child page names it.
   const before = await t.query(api.tournaments.lifecycle.getPublicTournament, {
     publicCode,
   });
   expect(before?.convention?.name).toBe("Winter Gathering");
+  const schedule = () =>
+    t.query(api.tournaments.lifecycle.listPublic, {
+      now: START,
+      view: "upcoming",
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+  expect((await schedule()).page[0].conventionId).toBe(conventionId);
 
   // Private parent: the child page stays up but the parent summary — its
   // name, code, and badge gate — must not leak to anonymous viewers.
@@ -474,6 +561,8 @@ test("a private parent convention never leaks through its public child's page", 
   );
   expect(anonymous?.tournament._id).toBe(tournamentId);
   expect(anonymous?.convention).toBeNull();
+  expect(anonymous?.tournament).not.toHaveProperty("conventionId");
+  expect((await schedule()).page[0]).not.toHaveProperty("conventionId");
 
   // The organizing team still sees it.
   const asOrganizer = await organizer.query(
@@ -484,7 +573,7 @@ test("a private parent convention never leaks through its public child's page", 
 });
 
 // The page's badge gate (getPublicTournament badgeGate), as
-// resolveChildEventAdmission would refuse.
+// requireChildEventBadge would refuse.
 test.each([
   ["a convention that doesn't require badges", false, null, true, null],
   ["no badge", true, null, false, "missing"],
@@ -538,8 +627,9 @@ test.each([
     await organizer.mutation(api.tournaments.lifecycle.publishTournament, {
       tournamentId,
     });
-    const publicCode = (await t.run(async (ctx) => ctx.db.get(tournamentId)))!
-      .publicCode;
+    const publicCode = (await t.run(async (ctx) =>
+      ctx.db.get("tournaments", tournamentId),
+    ))!.publicCode;
     await t.run(async (ctx) => {
       await ctx.db.insert("users", {
         tokenIdentifier: playerIdentity(1).tokenIdentifier,

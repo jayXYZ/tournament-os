@@ -10,7 +10,11 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { organizerIdentity, seedTournamentWithPlayers } from "./specHelpers";
+import {
+  organizerDrop,
+  organizerIdentity,
+  seedTournamentWithPlayers,
+} from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
 type Test = ReturnType<typeof createConvexTest>;
@@ -48,6 +52,10 @@ test("breaking a pairing frees its players and blocks publish until re-paired", 
   const t = createConvexTest();
   const { organizer, tournamentId, roundId } = await seedUnpublishedRoundOne(t);
 
+  const reviewed = await organizer.query(
+    api.tournaments.rounds.getPairingsBoard,
+    { tournamentId },
+  );
   const before = await pairings(organizer, roundId);
   expect(before).toHaveLength(2);
   const broken = before[0];
@@ -104,8 +112,16 @@ test("breaking a pairing frees its players and blocks publish until re-paired", 
     reason: null,
     roundId,
   });
-  await organizer.mutation(api.tournaments.rounds.publishPairings, {
-    roundId,
+  // Both snapshots offer publication, but the reviewed tables changed.
+  await expect(
+    organizer.mutation(api.tournaments.rounds.advance, {
+      tournamentId,
+      expectedTarget: reviewed.advanceTarget,
+    }),
+  ).rejects.toThrow("tournament changed");
+  await organizer.mutation(api.tournaments.rounds.advance, {
+    tournamentId,
+    expectedTarget: readyBoard.advanceTarget,
   });
 
   // Both edits are on the audit trail.
@@ -175,7 +191,9 @@ test("breaking a bye deletes its awarded result with the match", async () => {
   });
 
   await t.run(async (ctx) => {
-    expect(await ctx.db.get(byePairing!.match._id)).toBeNull();
+    expect(
+      await ctx.db.get("tournamentMatches", byePairing!.match._id),
+    ).toBeNull();
     const revisions = await ctx.db
       .query("matchResultRevisions")
       .withIndex("by_tournamentMatchId", (q) =>
@@ -249,9 +267,7 @@ test("a conceded pairing can be broken, and a dropped player never blocks publis
   // Rewind: nothing anyone entered is destroyed).
   const [pairing] = await pairings(organizer, roundId);
   const dropped = pairing.players[0];
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: dropped.playerId,
-  });
+  await organizerDrop(organizer, dropped.playerId);
   await organizer.mutation(api.tournaments.rounds.breakPairing, {
     matchId: pairing.match._id,
   });
@@ -286,9 +302,7 @@ test("manual pairing rejects inactive, already-paired, and self pairings", async
     matchId: broken.match._id,
   });
   const [freedOne, freedTwo] = broken.players;
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: freedTwo.playerId,
-  });
+  await organizerDrop(organizer, freedTwo.playerId);
 
   await expect(
     organizer.mutation(api.tournaments.rounds.pairPlayers, {

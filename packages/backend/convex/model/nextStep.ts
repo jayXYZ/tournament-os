@@ -1,36 +1,50 @@
-import type { Id } from "../_generated/dataModel";
+import { v, type Infer } from "convex/values";
+
+import type { Doc, Id } from "../_generated/dataModel";
+import { attendanceRefusal } from "./attendance";
+import { phaseDrafts } from "@paper-pairings/shared/draft";
 import { playerMeetingPending } from "./phases";
 import { playersAwaitingDetailsReason } from "./registrations";
 import { allSeatWinnersDeparted } from "./singleElimination";
+import { NO_AUTOMATIC_TABLE } from "./startingTable";
 import { isPairingsVisibleToPlayers } from "./tournaments";
 import type { ProgressionActions, ProgressionFacts } from "./progression";
 
-export type PairingsNextStep =
-  | { kind: "publishTournament"; ready: boolean; reason: string | null }
-  | {
-      kind: "startPlayerMeeting";
-      ready: boolean;
-      reason: string | null;
-      phaseId: Id<"tournamentPhases">;
-    }
-  | { kind: "startTournament"; ready: boolean; reason: string | null }
-  | {
-      kind: "publishPairings";
-      ready: boolean;
-      reason: string | null;
-      roundId: Id<"tournamentRounds">;
-    }
-  | { kind: "startTimer"; ready: boolean; reason: string | null }
-  | {
-      kind: "completeRound";
-      ready: boolean;
-      reason: string | null;
-      roundId: Id<"tournamentRounds">;
-    }
-  | { kind: "generateNextRound"; ready: boolean; reason: string | null }
-  | { kind: "completeTournament"; ready: boolean; reason: string | null }
-  | { kind: "tournamentCompleted" }
-  | { kind: "tournamentCancelled" };
+const step = v.object({
+  ready: v.boolean(),
+  reason: v.union(v.string(), v.null()),
+});
+
+export const pairingsNextStepValidator = v.union(
+  step.extend({ kind: v.literal("publishTournament") }),
+  step.extend({
+    kind: v.literal("startPlayerMeeting"),
+    phaseId: v.id("tournamentPhases"),
+  }),
+  step.extend({
+    kind: v.literal("startDraft"),
+    phaseId: v.id("tournamentPhases"),
+  }),
+  step.extend({
+    kind: v.literal("startDeckBuilding"),
+    phaseId: v.id("tournamentPhases"),
+  }),
+  step.extend({ kind: v.literal("startTournament") }),
+  step.extend({
+    kind: v.literal("publishPairings"),
+    roundId: v.id("tournamentRounds"),
+  }),
+  step.extend({ kind: v.literal("startTimer") }),
+  step.extend({
+    kind: v.literal("completeRound"),
+    roundId: v.id("tournamentRounds"),
+  }),
+  step.extend({ kind: v.literal("generateNextRound") }),
+  step.extend({ kind: v.literal("completeTournament") }),
+  v.object({ kind: v.literal("tournamentCompleted") }),
+  v.object({ kind: v.literal("tournamentCancelled") }),
+);
+export type PairingsNextStep = Infer<typeof pairingsNextStepValidator>;
 
 // The organizer board's single recommended step, projected from the
 // progression rulebook (model/progression.ts). This function performs no
@@ -53,12 +67,11 @@ export function pairingsNextStep(
   }
 
   if (tournament.lifecycle === "setup") {
-    const hasPhase = facts.phases.length > 0;
-    return {
-      kind: "publishTournament",
-      ready: hasPhase,
-      reason: hasPhase ? null : "Tournament phase is not configured",
-    };
+    const reason =
+      facts.phases.length > 0
+        ? facts.publishRefusal
+        : "Tournament phase is not configured";
+    return { kind: "publishTournament", ready: reason === null, reason };
   }
 
   if (tournament.lifecycle !== "in_progress") {
@@ -73,11 +86,20 @@ export function pairingsNextStep(
     // The meeting is offered exactly once: after it starts (or completes) the
     // flag no longer matters and play falls through to startTournament, which
     // closes an in-progress meeting itself.
-    if (playerMeetingPending(phase)) {
-      return startPlayerMeetingStep(
+    const opening = openingStepKind(tournament, phase);
+    if (opening) {
+      const reason = attendanceRefusal(
+        tournament,
+        facts.activeRegistrations ?? [],
+      );
+      if (reason)
+        return { kind: opening, ready: false, reason, phaseId: phase._id };
+      return openingStep(
+        opening,
         phase._id,
         registrationCount,
         facts.playersAwaitingDetails?.length ?? 0,
+        facts.nextStartingTable,
       );
     }
     return {
@@ -167,14 +189,17 @@ export function pairingsNextStep(
     if (facts.nextPhaseEntryShortfall) {
       return { kind: "completeTournament", ready: true, reason: null };
     }
-    // A later phase can hold its own meeting (e.g. a day-2 seating) before its
-    // first round is paired. Same player-count gate as the pre-start branch:
-    // startPlayerMeeting rejects a pool of fewer than two players.
-    if (playerMeetingPending(nextPhase)) {
-      return startPlayerMeetingStep(
+    // A later phase can hold its own meeting (e.g. a day-2 seating) or draft
+    // before its first round is paired. Same player-count gate as the
+    // pre-start branch: seating rejects a pool of fewer than two players.
+    const opening = openingStepKind(tournament, nextPhase);
+    if (opening) {
+      return openingStep(
+        opening,
         nextPhase._id,
         facts.activeRegistrations?.length ?? 0,
         facts.playersAwaitingDetails?.length ?? 0,
+        facts.nextStartingTable,
       );
     }
     return {
@@ -186,16 +211,33 @@ export function pairingsNextStep(
   return { kind: "completeTournament", ready: true, reason: null };
 }
 
-// Same gates startPlayerMeeting (model/progression.ts) enforces: a pool of
-// at least two, none of them still awaiting player details.
-function startPlayerMeetingStep(
+type OpeningStepKind =
+  "startPlayerMeeting" | "startDraft" | "startDeckBuilding";
+
+// What a phase still has to hold before its first round can be paired.
+function openingStepKind(
+  tournament: Doc<"tournaments">,
+  phase: Doc<"tournamentPhases">,
+): OpeningStepKind | null {
+  if (playerMeetingPending(tournament, phase)) return "startPlayerMeeting";
+  if (!phaseDrafts(tournament, phase)) return null;
+  if (phase.draftStatus === undefined) return "startDraft";
+  return phase.draftStatus === "drafting" ? "startDeckBuilding" : null;
+}
+
+// Same gates openingField (model/progression.ts) enforces: a pool of at
+// least two, none of them still awaiting player details. A meeting also needs
+// tables free to seat it. Draft seats are numbered within a pod, so they don't.
+function openingStep(
+  kind: OpeningStepKind,
   phaseId: Id<"tournamentPhases">,
   registrationCount: number,
   awaitingDetailsCount: number,
+  startingTable: number | null,
 ): PairingsNextStep {
   if (registrationCount < 2) {
     return {
-      kind: "startPlayerMeeting",
+      kind,
       ready: false,
       reason: "At least two active players are required",
       phaseId,
@@ -203,11 +245,14 @@ function startPlayerMeetingStep(
   }
   if (awaitingDetailsCount > 0) {
     return {
-      kind: "startPlayerMeeting",
+      kind,
       ready: false,
       reason: playersAwaitingDetailsReason(awaitingDetailsCount),
       phaseId,
     };
   }
-  return { kind: "startPlayerMeeting", ready: true, reason: null, phaseId };
+  if (kind === "startPlayerMeeting" && startingTable === null) {
+    return { kind, ready: false, reason: NO_AUTOMATIC_TABLE, phaseId };
+  }
+  return { kind, ready: true, reason: null, phaseId };
 }

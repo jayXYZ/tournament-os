@@ -17,7 +17,14 @@ import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
-export function ProfilePrivacyCard({ me }: { me: Doc<'users'> }) {
+export function ProfilePrivacyCard({
+  me,
+}: {
+  me: Pick<
+    Doc<'users'>,
+    'profileVisibility' | 'historyVisibility' | 'publicCode'
+  >
+}) {
   const updateSettings = useMutation(api.users.updateMyProfileSettings)
   const { busy, run } = useBusyAction()
 

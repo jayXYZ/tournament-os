@@ -9,7 +9,8 @@ import type { AppAuthSnapshot } from "@paper-pairings/core";
 // out so AuthView, which completes those tasks, is offered — not the gate's
 // unverified recovery, whose handshake restart cannot.
 export function useAppAuth(): AppAuthSnapshot {
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn, userId } = useAuth();
   const { user } = useUser();
-  return { user: isSignedIn && user ? user : null, loading: !isLoaded };
+  const active = isSignedIn && user?.id === userId ? user : null;
+  return { user: active, loading: !isLoaded || (!!isSignedIn && !active) };
 }

@@ -1,22 +1,30 @@
+import { venuePatch, type VenueSelection } from "./venues";
+
+import { recordFact } from "./outbox";
 import type { TournamentFormat } from "@paper-pairings/shared/tournament-creation-utils";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { tournamentLifecycles } from "../validators";
 import {
   currentUserOrNull,
   getActiveMembership,
   requireActiveMembership,
   requireCurrentUser,
 } from "./access";
-import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
+import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
+import { requireAllowedName } from "./nameChecks";
 import {
   MAX_MATCHES_PER_PLAYER,
+  MAX_ROUNDS,
+  phasesInOrder,
+  requireCurrentPhase,
   type TournamentPhaseInput,
   writePhases,
 } from "./phases";
 import { inviteCodeGrantsAccess } from "./invites";
+import { onDemandStart } from "./onDemand";
 import { mintUniquePublicCode, parsePublicCode } from "./publicCodes";
+import { createSeries } from "./series";
 import { MAX_TOURNAMENT_PLAYERS, registrationForUser } from "./registrations";
 
 export type TournamentAccess = {
@@ -26,14 +34,26 @@ export type TournamentAccess = {
 };
 
 export async function requireOrganizerAccess(
-  ctx: QueryCtx,
+  ctx: QueryCtx | MutationCtx,
   tournamentId: Id<"tournaments">,
+  cleanup?: "reset" | "delete",
 ): Promise<TournamentAccess> {
   const tournament = await requireTournament(ctx, tournamentId);
   const { user, membership } = await requireActiveMembership(
     ctx,
     tournament.organizationId,
   );
+  // Queries can still observe progress. Mutations have a scheduler and must
+  // not accept changes that the next cleanup pass would silently erase.
+  // Deletion can take over a reset or retry. Repeated resets join the same job.
+  if ("scheduler" in ctx && tournament.pendingCleanup && cleanup !== "delete") {
+    if (tournament.pendingCleanup === "delete") {
+      throw userError("Tournament deletion is in progress");
+    }
+    if (cleanup !== "reset") {
+      throw userError("Wait for the tournament reset to finish");
+    }
+  }
   return { tournament, user, membership };
 }
 
@@ -41,7 +61,7 @@ export async function requireTournament(
   ctx: QueryCtx,
   tournamentId: Id<"tournaments">,
 ) {
-  const tournament = await ctx.db.get(tournamentId);
+  const tournament = await ctx.db.get("tournaments", tournamentId);
   if (!tournament) {
     throw new Error("Tournament not found");
   }
@@ -52,7 +72,7 @@ export async function requireRound(
   ctx: QueryCtx,
   roundId: Id<"tournamentRounds">,
 ) {
-  const round = await ctx.db.get(roundId);
+  const round = await ctx.db.get("tournamentRounds", roundId);
   if (!round) {
     throw new Error("Round not found");
   }
@@ -80,11 +100,121 @@ export function isPairingsVisibleToPlayers(
   return round.pairingsPublishedAt !== undefined;
 }
 
+export async function requirePublishedCurrentRound(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+) {
+  if (tournament.lifecycle !== "in_progress") {
+    throw userError("Tournament is not in progress");
+  }
+  const phase = await requireCurrentPhase(ctx, tournament._id);
+  if (!phase.phaseCurrentRound) {
+    throw userError("No round is in progress");
+  }
+  const round = await requireRoundForTournament(
+    ctx,
+    tournament,
+    phase.phaseCurrentRound,
+  );
+  if (
+    round.roundStatus !== "in_progress" ||
+    round.tournamentPhaseId !== phase._id
+  ) {
+    throw userError("No round is in progress");
+  }
+  if (!isPairingsVisibleToPlayers(round)) {
+    throw userError("Pairings have not been published");
+  }
+  return round;
+}
+
+// A Ghost Match is a staff observation about this pairing. The only
+// eligible result state is unreported, including when reopening the table.
+export async function setTableEmpty(
+  ctx: MutationCtx,
+  { tournament, user }: TournamentAccess,
+  match: Doc<"tournamentMatches">,
+  args: {
+    roundId: Id<"tournamentRounds">;
+    expectedRevision: number;
+    empty: boolean;
+    note?: string;
+  },
+) {
+  const round = await requirePublishedCurrentRound(ctx, tournament);
+  if (
+    round._id !== args.roundId ||
+    match.tournamentRoundId !== round._id ||
+    match.tournamentPhaseId !== round.tournamentPhaseId ||
+    match.tournamentId !== tournament._id
+  ) {
+    throw userError("Select a table in the current round.");
+  }
+  if (
+    match.matchStatus !== "upcoming" ||
+    match.currentResultRevisionId !== undefined ||
+    match.currentResultKind !== undefined ||
+    match.tableNumber === undefined
+  ) {
+    throw userError(
+      "Only a table awaiting a result can be marked empty or reopened.",
+    );
+  }
+  const players = await matchPlayers(ctx, match._id);
+  if (players.length !== 2 || players.some((player) => player.isBye)) {
+    throw userError("A table must have two players.");
+  }
+  await tableRegistrations(ctx, match, players);
+  const revision = match.tableStatusRevision ?? 0;
+  if (revision !== args.expectedRevision || !!match.tableEmpty === args.empty) {
+    throw userError(
+      "The table status changed. Review the pairing and try again.",
+    );
+  }
+  await ctx.db.patch("tournamentMatches", match._id, {
+    tableEmpty: args.empty ? true : undefined,
+    tableStatusRevision: revision + 1,
+    updatedAt: Date.now(),
+  });
+  await recordFact(ctx, tournament._id, {
+    kind: args.empty ? "table_empty" : "table_reopened",
+    matchId: match._id,
+    roundId: round._id,
+  });
+  await logAuditEvent(ctx, {
+    tournamentId: tournament._id,
+    actor: user,
+    actorRole: "organizer",
+    event: {
+      type: "table_status_changed",
+      matchId: match._id,
+      roundId: round._id,
+      roundNumber: round.roundNumber,
+      tableNumber: match.tableNumber,
+      empty: args.empty,
+      note: args.note,
+    },
+  });
+  return match._id;
+}
+
+// Only byes can outlive their round. Rewind deletes every other match
+// in the same transaction. Extend this guard if more deletes are deferred.
+async function liveMatch(ctx: QueryCtx, matchId: Id<"tournamentMatches">) {
+  const match = await ctx.db.get("tournamentMatches", matchId);
+  if (
+    match?.currentResultKind === "bye" &&
+    !(await ctx.db.get("tournamentRounds", match.tournamentRoundId))
+  )
+    return null;
+  return match;
+}
+
 export async function requireMatch(
   ctx: QueryCtx,
   matchId: Id<"tournamentMatches">,
 ) {
-  const match = await ctx.db.get(matchId);
+  const match = await liveMatch(ctx, matchId);
   if (!match) {
     throw new Error("Match not found");
   }
@@ -103,6 +233,7 @@ export async function requireRegisteredPlayer(
   if (!registration || registration.entryStatus !== "confirmed") {
     throw userError("Not registered for this tournament");
   }
+  requireCompetition(tournament);
   return { tournament, user, registration };
 }
 
@@ -127,7 +258,51 @@ export async function matchPlayers(
     .withIndex("by_tournamentMatchId_and_playerId", (q) =>
       q.eq("tournamentMatchId", matchId),
     )
-    .take(2);
+    // Read one extra seat to detect malformed pairings.
+    .take(3);
+}
+
+export function isTwoPlayerTable(
+  match: Doc<"tournamentMatches">,
+  players: Doc<"tournamentMatchPlayers">[],
+) {
+  return (
+    players.length === 2 &&
+    players[0].playerId !== players[1].playerId &&
+    match.tableNumber !== undefined &&
+    players.every(
+      (p, i) => !p.isBye && p.opponentPlayerId === players[1 - i].playerId,
+    )
+  );
+}
+
+// Shared by result awards and empty-table observations. Late-entry losses
+// never occupy a table, even if a stale or malformed seat points at one.
+export async function tableRegistrations(
+  ctx: QueryCtx,
+  match: Doc<"tournamentMatches">,
+  players: Doc<"tournamentMatchPlayers">[],
+) {
+  if (!isTwoPlayerTable(match, players)) {
+    throw userError("Select a table with two distinct players.");
+  }
+  return Promise.all(
+    players.map(async (p) => {
+      const registration = await ctx.db.get(
+        "tournamentRegistrations",
+        p.playerId,
+      );
+      if (
+        !registration ||
+        registration.tournamentId !== match.tournamentId ||
+        registration.entryStatus !== "confirmed" ||
+        registration.lateEntry?.roundIds.includes(match.tournamentRoundId)
+      ) {
+        throw userError("The players do not belong to this pairing.");
+      }
+      return registration;
+    }),
+  );
 }
 
 // The player's pairing in the given round, if any — a registration plays at
@@ -138,139 +313,170 @@ export async function playerMatchInRound(
   registrationId: Id<"tournamentRegistrations">,
   roundId: Id<"tournamentRounds">,
 ) {
-  const playerRows = await ctx.db
+  const myRow = await seatInRound(ctx, registrationId, roundId);
+  if (!myRow) return null;
+  const match = await liveMatch(ctx, myRow.tournamentMatchId);
+  return match?.tournamentRoundId === roundId ? { match, myRow } : null;
+}
+
+function seatInRound(
+  ctx: QueryCtx,
+  playerId: Id<"tournamentRegistrations">,
+  roundId: Id<"tournamentRounds">,
+) {
+  return ctx.db
     .query("tournamentMatchPlayers")
-    .withIndex("by_playerId", (q) => q.eq("playerId", registrationId))
-    .take(MAX_MATCHES_PER_PLAYER);
-  for (const myRow of playerRows) {
-    const match = await ctx.db.get(myRow.tournamentMatchId);
-    if (match && match.tournamentRoundId === roundId) {
-      return { match, myRow };
+    .withIndex("by_playerId_and_tournamentRoundId", (q) =>
+      q.eq("playerId", playerId).eq("tournamentRoundId", roundId),
+    )
+    .unique();
+}
+
+// Seats waiting for cleanup can fill the history range. On overflow
+// seek only surviving rounds.
+async function candidateSeats(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+  playerId: Id<"tournamentRegistrations">,
+) {
+  const rows = await ctx.db
+    .query("tournamentMatchPlayers")
+    .withIndex("by_playerId_and_tournamentRoundId", (q) =>
+      q.eq("playerId", playerId),
+    )
+    .take(MAX_MATCHES_PER_PLAYER + 1);
+  if (rows.length <= MAX_MATCHES_PER_PLAYER) return rows;
+  const live: typeof rows = [];
+  for (const phase of await phasesInOrder(ctx, tournamentId)) {
+    const rounds = await ctx.db
+      .query("tournamentRounds")
+      .withIndex("by_tournamentPhaseId_and_roundNumber", (q) =>
+        q.eq("tournamentPhaseId", phase._id),
+      )
+      .take(MAX_ROUNDS);
+    for (const round of rounds) {
+      const seat = await seatInRound(ctx, playerId, round._id);
+      if (seat) live.push(seat);
     }
   }
-  return null;
+  return live;
+}
+
+// Resolve seats against their parent here so every history consumer sees
+// the removal immediately, even when all cleanup jobs are still pending.
+export async function playerSeatHistory(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+  playerId: Id<"tournamentRegistrations">,
+) {
+  const seats = await candidateSeats(ctx, tournamentId, playerId);
+  const rows = await Promise.all(
+    seats.map(async (playerRow) => {
+      const match = await liveMatch(ctx, playerRow.tournamentMatchId);
+      if (
+        match?.tournamentId !== tournamentId ||
+        match.tournamentRoundId !== playerRow.tournamentRoundId
+      )
+        return null;
+      return { playerRow, match };
+    }),
+  );
+  return rows.filter((row) => row !== null);
 }
 
 export async function roundMatchesWithPlayers(
   ctx: QueryCtx,
   roundId: Id<"tournamentRounds">,
 ) {
+  // One range for the whole round. Keep the same player-id order within
+  // each table as matchPlayers. Never silently truncate a malformed field.
   const matches = await roundMatches(ctx, roundId);
-  return await mapAsyncInBatches(
-    matches,
-    DATABASE_IO_BATCH_SIZE,
-    async (match) => ({
-      match,
-      players: await matchPlayers(ctx, match._id),
-    }),
-  );
+  const rows = await ctx.db
+    .query("tournamentMatchPlayers")
+    .withIndex("by_tournamentRoundId_and_tournamentMatchId_and_playerId", (q) =>
+      q.eq("tournamentRoundId", roundId),
+    )
+    .take(MAX_TOURNAMENT_PLAYERS + 1);
+  if (rows.length > MAX_TOURNAMENT_PLAYERS)
+    throw new Error("Too many players in round");
+  const byMatch = new Map<Id<"tournamentMatches">, typeof rows>();
+  for (const row of rows) {
+    const group = byMatch.get(row.tournamentMatchId);
+    if (group) group.push(row);
+    else byMatch.set(row.tournamentMatchId, [row]);
+  }
+  return matches.map((match) => ({
+    match,
+    players: byMatch.get(match._id) ?? [],
+  }));
 }
 
 export const PAIRINGS_REWIND_RECORDED_RESULT_REASON =
   "Pairings cannot be unpublished after a match result has been recorded";
 
-// Whether any result in the round makes it "touched" for the rewind guard
-// (see CONTEXT.md "Rewind"). Automatic results — a bye written at pairing
-// time, a concession written by a drop — don't count: the fact behind them
-// (the pairing, the drop) survives the rewind, so deleting them
-// destroys nothing that anyone entered. A played result does count, as will
-// the organizer-entered adjudications (forfeit, no-show, DQ) when they land.
+// Whether a match carries a result somebody entered, as opposed to an
+// automatic one (see CONTEXT.md "Rewind"). Automatic results — a bye written
+// at pairing time, a concession written by a drop, the loss a
+// disqualification records — don't count: the fact behind them (the pairing,
+// the drop, the DQ) survives a rewind or a pairing break, so deleting them
+// destroys nothing that anyone entered. A played result does count, and so
+// do the organizer-entered adjudications (forfeit, no-show). The one
+// statement of the rule: the rewind guard and the pairing-break gate
+// (model/manualPairing.ts) both read it.
+export function matchHasEnteredResult(
+  match: Pick<Doc<"tournamentMatches">, "matchStatus" | "currentResultKind">,
+) {
+  return (
+    match.matchStatus !== "upcoming" &&
+    match.currentResultKind !== "bye" &&
+    match.currentResultKind !== "concession" &&
+    match.currentResultKind !== "dq"
+  );
+}
+
+// Whether any result in the round makes it "touched" for the rewind guard.
 export function roundHasRecordedResult(
   matchesWithPlayers: readonly {
     match: Pick<Doc<"tournamentMatches">, "matchStatus" | "currentResultKind">;
   }[],
 ) {
-  return matchesWithPlayers.some(
-    ({ match }) =>
-      match.matchStatus !== "upcoming" &&
-      match.currentResultKind !== "bye" &&
-      match.currentResultKind !== "concession",
-  );
+  return matchesWithPlayers.some(({ match }) => matchHasEnteredResult(match));
 }
 
-// Newest events the organizer's table receives per lifecycle. Live and
-// upcoming lifecycles never approach this; it bounds the completed and
-// cancelled history the "all statuses" view can scroll back through.
-export const ORGANIZATION_LIST_LIMIT_PER_LIFECYCLE = 200;
-
-// The organizer table's rows for one organization: the requested lifecycles
-// merged newest start first, each bounded on its own, plus whether the
-// lifecycles left out hold any events. Only the requested index ranges are
-// read — the caller is a reactive query, and the table asks for the ended
-// lifecycles only when its Status chip reaches them (see
-// tournaments/lifecycle.ts listForOrganization).
-export async function listTournamentsForOrganization(
-  ctx: QueryCtx,
-  organizationId: Id<"organizations">,
-  lifecycles: readonly Doc<"tournaments">["lifecycle"][],
-) {
-  const inLifecycle = (lifecycle: Doc<"tournaments">["lifecycle"]) =>
-    ctx.db
-      .query("tournaments")
-      .withIndex("by_organizationId_and_lifecycle_and_startDate", (q) =>
-        q.eq("organizationId", organizationId).eq("lifecycle", lifecycle),
-      );
-
-  // The requested lifecycles, newest start first. The table filters by
-  // status on the client within what it asked for, so an event that has
-  // already started never drops out of the list the moment its start time
-  // passes. Each lifecycle is bounded on its own: one shared cap would let
-  // a long completed history push a live or upcoming event out of the
-  // table entirely.
-  const requested = new Set(lifecycles);
-  const perLifecycle = await Promise.all(
-    [...requested].map((lifecycle) =>
-      inLifecycle(lifecycle)
-        .order("desc")
-        .take(ORGANIZATION_LIST_LIMIT_PER_LIFECYCLE),
-    ),
-  );
-  const rows = perLifecycle
-    .flat()
-    .sort((left, right) => right.startDate - left.startDate);
-
-  // Whether the lifecycles left out hold any events, one document at most
-  // per lifecycle. An organization whose only events are completed must
-  // still get its table and Status chip, not the "no tournaments yet"
-  // state, when the chip is narrowed to the active lifecycles.
-  const probes: Array<Promise<Doc<"tournaments"> | null>> = [];
-  for (const lifecycle of tournamentLifecycles) {
-    if (!requested.has(lifecycle)) {
-      probes.push(inLifecycle(lifecycle).first());
-    }
-  }
-  const elsewhere = await Promise.all(probes);
-  const hasEventsInOtherLifecycles = elsewhere.some((row) => row !== null);
-
-  // Only the columns the table renders, so a write to one of the listed
-  // events re-sends a few fields per row rather than whole documents.
+// Common display fields only. Never spread a tournament document into a
+// player response: its seed drives ranking and its counters include held cuts.
+export function tournamentSummary(tournament: Doc<"tournaments">) {
   return {
-    tournaments: rows.map((tournament) => ({
-      _id: tournament._id,
-      name: tournament.name,
-      publicCode: tournament.publicCode,
-      format: tournament.format,
-      lifecycle: tournament.lifecycle,
-      startDate: tournament.startDate,
-      playerCapacity: tournament.playerCapacity,
-      isTestEvent: tournament.isTestEvent,
-      conventionId: tournament.conventionId,
-      registeredCount: tournament.confirmedRegistrationCount,
-    })),
-    hasEventsInOtherLifecycles,
+    _id: tournament._id,
+    name: tournament.name,
+    publicCode: tournament.publicCode,
+    format: tournament.format,
+    lifecycle: tournament.lifecycle,
+    draftStarted: tournament.draftStarted,
+    startDate: tournament.startDate,
+    onDemand: tournament.onDemand,
+    timeZone: tournament.timeZone,
+    venue: tournament.venue,
+    playerCapacity: tournament.playerCapacity,
+    isTestEvent: tournament.isTestEvent,
   };
 }
 
 export async function createTournament(
   ctx: MutationCtx,
-  args: {
+  args: VenueSelection & {
     organizationId: Id<"organizations">;
     name: string;
+    // On demand, any instant within the event's day.
     startDate: number;
+    onDemand?: boolean;
+    // On demand, open another session whenever this one fills or starts.
+    repeats?: boolean;
     playerCapacity: number;
     format: TournamentFormat;
     isTestEvent: boolean;
     decklistRequired: boolean;
+    enforceDecklistLegality?: boolean;
     phases: TournamentPhaseInput[];
     visibility?: Doc<"tournaments">["visibility"];
     seed?: number;
@@ -278,28 +484,63 @@ export async function createTournament(
 ) {
   const { user } = await requireActiveMembership(ctx, args.organizationId);
   const now = Date.now();
+  // First, so the event's code is checked against its series' code too.
+  const seriesId = args.onDemand
+    ? await createSeries(ctx, {
+        organizationId: args.organizationId,
+        createdBy: user._id,
+        repeats: args.repeats ?? false,
+      })
+    : undefined;
   const publicCode = await mintUniquePublicCode(ctx, "tournaments");
+  const venue = await venuePatch(ctx, args.organizationId, args);
+  const startDate = validStartDate(args.startDate);
   const tournamentId = await ctx.db.insert("tournaments", {
-    name: cleanName(args.name, "Tournament name"),
+    name: cleanListingName(args.name, "Tournament name"),
     publicCode,
+    ...venue,
     organizationId: args.organizationId,
     createdBy: user._id,
     visibility: args.visibility ?? "public",
     lifecycle: "setup",
-    startDate: validStartDate(args.startDate),
+    ...(args.onDemand
+      ? { ...onDemandStart(startDate, venue.timeZone), seriesId }
+      : { startDate }),
     playerCapacity: validCapacity(args.playerCapacity),
     format: args.format,
     isTestEvent: args.isTestEvent,
-    autoPublishPairings: false,
+    // Nobody may be at the desk when an on-demand field fills, so its
+    // pairings go straight to players unless the organizer turns this off.
+    autoPublishPairings: args.onDemand ?? false,
     decklistRequired: args.decklistRequired,
+    enforceDecklistLegality: args.enforceDecklistLegality ?? true,
     registrationRequiresApproval: false,
     confirmedRegistrationCount: 0,
     seed: args.seed ?? Math.floor(Math.random() * 0x7fffffff),
     updatedAt: now,
   });
 
+  if (args.enforceDecklistLegality === false) {
+    await logAuditEvent(ctx, {
+      tournamentId,
+      actor: user,
+      actorRole: "organizer",
+      event: {
+        type: "decklist_policy_changed",
+        enforced: false,
+        format: args.format,
+      },
+    });
+  }
+  if (args.format === "registration only")
+    return { tournamentId, phaseIds: [] };
   const phaseIds = await writePhases(ctx, tournamentId, args.phases, now);
   return { tournamentId, phaseIds };
+}
+
+export function requireCompetition(tournament: Doc<"tournaments">) {
+  if (tournament.format === "registration only")
+    throw userError("This event is for registration only.");
 }
 
 export function requireSetupEditable(tournament: Doc<"tournaments">) {
@@ -325,8 +566,13 @@ export function requirePreStartEditable(tournament: Doc<"tournaments">) {
 export function isPubliclyViewable(event: {
   visibility: Doc<"tournaments">["visibility"];
   lifecycle: Doc<"tournaments">["lifecycle"] | Doc<"conventions">["lifecycle"];
+  suspended?: true;
 }) {
-  return event.visibility !== "private" && event.lifecycle !== "setup";
+  return (
+    !event.suspended &&
+    event.visibility !== "private" &&
+    event.lifecycle !== "setup"
+  );
 }
 
 // The hard-delete gate. A deleted event takes its history with it — every
@@ -404,18 +650,32 @@ export async function tournamentViewAccess(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   inviteCode: string | undefined,
-): Promise<{ allowed: boolean; viewer: Doc<"users"> | null }> {
-  if (
-    isPubliclyViewable(tournament) ||
-    (await inviteCodeGrantsAccess(ctx, tournament, inviteCode))
-  ) {
+): Promise<{
+  allowed: boolean;
+  viewer: Doc<"users"> | null;
+  confirmed?: boolean;
+  invited?: boolean;
+}> {
+  // Private events normally admit invite holders and registered players.
+  // A deletion hides the event even while those rows await their batch.
+  if (tournament.pendingCleanup === "delete") {
+    return { allowed: false, viewer: null };
+  }
+  if (isPubliclyViewable(tournament)) {
     return { allowed: true, viewer: null };
+  }
+  if (await inviteCodeGrantsAccess(ctx, tournament, inviteCode)) {
+    return { allowed: true, viewer: null, invited: true };
   }
   const viewer = await currentUserOrNull(ctx);
   if (!viewer) {
     return { allowed: false, viewer: null };
   }
-  if (await getActiveMembership(ctx, tournament.organizationId, viewer._id)) {
+  // A suspended organization's members see only what they entered.
+  if (
+    !tournament.suspended &&
+    (await getActiveMembership(ctx, tournament.organizationId, viewer._id))
+  ) {
     return { allowed: true, viewer };
   }
   if (tournament.lifecycle === "setup") {
@@ -427,9 +687,15 @@ export async function tournamentViewAccess(
   // "Tournament not found" the moment they cancel — and registerSelf accepts
   // that same row as the invitation back in, which they could never act on
   // from a page they can no longer open.
+  // Reuse this lookup for any registered-only publication checks.
+  const registration = await registrationForUser(
+    ctx,
+    tournament._id,
+    viewer._id,
+  );
   return {
-    allowed:
-      (await registrationForUser(ctx, tournament._id, viewer._id)) !== null,
+    allowed: registration !== null,
+    confirmed: registration?.entryStatus === "confirmed",
     viewer,
   };
 }
@@ -466,11 +732,26 @@ export function validDetailsMarkdown(value: string) {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+// The event and organization documents joined after pagination are
+// outside the index read budget. Keep their names (and derived slugs)
+// small alongside the existing 20,000-character details limit.
+export const MAX_LISTING_NAME_LENGTH = 200;
+export function cleanListingName(value: string, label: string) {
+  const name = cleanName(value, label);
+  if (name.length > MAX_LISTING_NAME_LENGTH) {
+    throw userError(
+      `${label} must be at most ${MAX_LISTING_NAME_LENGTH} characters`,
+    );
+  }
+  return name;
+}
+
 export function cleanName(value: string, label: string) {
   const trimmed = value.trim();
   if (trimmed.length < 2) {
     throw userError(`${label} must be at least 2 characters`);
   }
+  requireAllowedName(trimmed, label);
   return trimmed;
 }
 
@@ -481,7 +762,7 @@ export function cleanName(value: string, label: string) {
 // tournamentStartDate), so a non-finite value must never reach the tournament
 // document or the fan-out that copies it there.
 export function validStartDate(value: number) {
-  if (!Number.isFinite(value)) {
+  if (!Number.isFinite(new Date(value).getTime())) {
     throw userError("Tournament start date must be a valid date");
   }
   return value;

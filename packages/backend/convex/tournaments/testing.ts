@@ -1,11 +1,15 @@
 import { v } from "convex/values";
 
+import { podSizes } from "@paper-pairings/shared/draft";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { internalMutation, mutation } from "../_generated/server";
+import { requireActiveMembership } from "../model/access";
 import { deleteTournamentOperationalDataBatch } from "../model/deletion";
+import { writeDraftSeats } from "../model/draft";
 import { userError } from "../model/errors";
+import { requirePublishable } from "../model/organizationReview";
 import {
   SWISS_FORMAT,
   type TournamentPhaseInput,
@@ -14,12 +18,13 @@ import {
   requirePhase,
   requireResolvedPhaseTotalRounds,
   requireSwissPhase,
+  setDraftStatus,
   validRoundCount,
   writePhases,
 } from "../model/phases";
 import { advance, pairFirstRoundOfTournament } from "../model/progression";
 import { ZERO_PARTICIPATION_COUNTS } from "../model/participation";
-import { activeRegistrations } from "../model/registrations";
+import { activeRegistrations, requireNoDraft } from "../model/registrations";
 import {
   createTournament as createTournamentModel,
   requireOrganizerAccess,
@@ -35,7 +40,7 @@ import {
   seedTestPlayers as seedTestPlayersModel,
 } from "../model/testing";
 import { enforceRateLimit } from "../rateLimits";
-import { tournamentFormatValidator } from "../validators";
+import { competitiveFormatValidator } from "../validators";
 
 type TestTournamentSeedArgs = {
   tournamentId: Id<"tournaments">;
@@ -67,17 +72,40 @@ async function seedTestConfigAndPlayers(
   await seedTestPlayersModel(ctx, args.tournamentId, args.dummyPlayerCount);
 }
 
-// Recreates the phase, config, and seeded players on the reset path, where
-// the config values travel through the args because the config row itself is
-// deleted along with the rest of the operational data. Creation gets its
-// phase from createTournament instead.
-async function seedTestTournamentData(
+async function resetTestTournamentBatch(
   ctx: MutationCtx,
-  args: TestTournamentSeedArgs,
+  args: TestTournamentSeedArgs & { configId: Id<"tournamentTestConfigs"> },
 ) {
+  const { tournamentId } = args;
+  if (!(await deleteTournamentOperationalDataBatch(ctx, tournamentId))) {
+    await ctx.scheduler.runAfter(
+      0,
+      internal.tournaments.testing.continueResetTestTournament,
+      args,
+    );
+    return;
+  }
+
+  // Rebuild the counters and roster together, after the last deletion pass.
+  const tournament = await ctx.db.get("tournaments", tournamentId);
+  await ctx.db.patch("tournaments", tournamentId, {
+    pendingCleanup: undefined,
+    // The purged run gave an on-demand event a real start. Wait again.
+    ...(tournament?.onDemand && { startDate: tournament.onDemand.closesAt }),
+    checkInLocked: undefined,
+    attendanceAtStart: undefined,
+    draftStarted: undefined,
+    confirmedRegistrationCount: 0,
+    lastTicket: undefined,
+    closedThrough: undefined,
+    openOffers: undefined,
+    offerGeneration: undefined,
+    participationCounts: ZERO_PARTICIPATION_COUNTS,
+    updatedAt: Date.now(),
+  });
   await writePhases(
     ctx,
-    args.tournamentId,
+    tournamentId,
     [testPhaseInput(args.roundsToGenerate)],
     Date.now(),
   );
@@ -90,12 +118,13 @@ export const createTestTournament = mutation({
     name: v.optional(v.string()),
     startDate: v.optional(v.number()),
     playerCapacity: v.optional(v.number()),
-    format: v.optional(tournamentFormatValidator),
+    format: v.optional(competitiveFormatValidator),
     dummyPlayerCount: v.optional(v.number()),
     roundsToGenerate: v.optional(v.number()),
     seed: v.optional(v.number()),
     autoStart: v.optional(v.boolean()),
   },
+  returns: v.id("tournaments"),
   handler: async (ctx, args): Promise<Id<"tournaments">> => {
     await enforceRateLimit(ctx, "createTournament");
     const dummyPlayerCount = validCapacity(args.dummyPlayerCount ?? 8);
@@ -106,9 +135,18 @@ export const createTestTournament = mutation({
       throw userError("Dummy player count cannot exceed capacity");
     }
 
+    const { organization } = await requireActiveMembership(
+      ctx,
+      args.organizationId,
+    );
     const now = Date.now();
     const roundsToGenerate = validRoundCount(
-      args.roundsToGenerate ?? defaultSwissRoundCount(dummyPlayerCount),
+      args.roundsToGenerate ??
+        defaultSwissRoundCount(
+          args.format === "draft"
+            ? Math.max(...podSizes(dummyPlayerCount))
+            : dummyPlayerCount,
+        ),
     );
     const seed = Math.trunc(args.seed ?? now);
     const {
@@ -125,7 +163,10 @@ export const createTestTournament = mutation({
       decklistRequired: false,
       // Unlisted so a running test event is reachable by its public code (the
       // player controller uses it) without ever appearing in public listings.
-      visibility: "unlisted",
+      // autoStart never publishes, so an unreviewed organization's event must
+      // start private here. Its organizers can still open it.
+      visibility:
+        organization.reviewStatus === "approved" ? "unlisted" : "private",
       // Mirror the test-config seed so pairings are reproducible across runs.
       seed,
       phases: [testPhaseInput(roundsToGenerate)],
@@ -143,11 +184,25 @@ export const createTestTournament = mutation({
       // published), so it skips startTournament's gate and audit trail but
       // shares the one first-round pairing sequence with it.
       const tournament = await requireTournament(ctx, tournamentId);
-      const phase = await requirePhase(ctx, phaseId);
+      // A running event can be rewound into open registration, so starting
+      // one needs what publishing it would.
+      await requirePublishable(ctx, tournament);
+      const registrations = await activeRegistrations(ctx, tournamentId);
+      if (tournament.format === "draft") {
+        await writeDraftSeats(
+          ctx,
+          tournament,
+          await requirePhase(ctx, phaseId),
+          registrations,
+        );
+        await setDraftStatus(ctx, phaseId, "building");
+        await ctx.db.patch("tournaments", tournamentId, { draftStarted: true });
+      }
       await pairFirstRoundOfTournament(ctx, {
         tournament,
-        phase,
-        registrations: await activeRegistrations(ctx, tournamentId),
+        phase: await requirePhase(ctx, phaseId),
+        registrations,
+        startingTable: 1,
       });
     }
 
@@ -160,10 +215,21 @@ export const seedTestPlayers = mutation({
     tournamentId: v.id("tournaments"),
     count: v.number(),
   },
+  returns: v.object({
+    tournamentId: v.id("tournaments"),
+    addedCount: v.number(),
+  }),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "seedTestPlayers");
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     requireTestTournament(tournament);
+    if (
+      tournament.lifecycle !== "registration" &&
+      tournament.lifecycle !== "setup"
+    ) {
+      throw userError("Test players can only be added before play.");
+    }
+    requireNoDraft(tournament, "adding test players");
     const addedCount = await seedTestPlayersModel(
       ctx,
       args.tournamentId,
@@ -178,6 +244,7 @@ export const generateTestRoundResults = mutation({
     tournamentId: v.id("tournaments"),
     roundId: v.optional(v.id("tournamentRounds")),
   },
+  returns: v.id("tournamentRounds"),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     requireTestTournament(tournament);
@@ -198,6 +265,10 @@ export const generateTestRoundResults = mutation({
 
 export const advanceTestRound = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.object({
+    tournamentId: v.id("tournaments"),
+    roundId: v.id("tournamentRounds"),
+  }),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     const { tournament } = access;
@@ -235,57 +306,59 @@ export const advanceTestRound = mutation({
 
 export const resetTestTournament = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.id("tournaments"),
   handler: async (ctx, args): Promise<Id<"tournaments">> => {
-    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    const { tournament } = await requireOrganizerAccess(
+      ctx,
+      args.tournamentId,
+      "reset",
+    );
     requireTestTournament(tournament);
+    // A repeated request joins the reset already in progress.
+    if (tournament.pendingCleanup) {
+      return args.tournamentId;
+    }
     const config = await requireTestConfig(ctx, args.tournamentId);
-    const resetArgs: TestTournamentSeedArgs = {
+    await ctx.db.patch("tournaments", args.tournamentId, {
+      lifecycle: "setup",
+      // This clock belongs to the run whose rounds and facts are being
+      // purged. It must not generate timer events against a deleted round.
+      roundTimer: undefined,
+      progressionRevision: (tournament.progressionRevision ?? 0) + 1,
+      pendingCleanup: { resetConfigId: config._id },
+      updatedAt: Date.now(),
+    });
+    await resetTestTournamentBatch(ctx, {
+      configId: config._id,
       tournamentId: args.tournamentId,
       dummyPlayerCount: config.dummyPlayerCount,
       roundsToGenerate: config.roundsToGenerate,
       seed: config.seed,
-    };
-    // Every registration is deleted below and the player set is rebuilt by
-    // seedTestPlayers, so the denormalized count resets to zero here.
-    await ctx.db.patch(args.tournamentId, {
-      lifecycle: "setup",
-      confirmedRegistrationCount: 0,
-      participationCounts: ZERO_PARTICIPATION_COUNTS,
-      updatedAt: Date.now(),
     });
-
-    // Small tournaments clear within one transaction; larger ones continue in
-    // self-rescheduled batches to stay within transaction limits.
-    if (await deleteTournamentOperationalDataBatch(ctx, args.tournamentId)) {
-      await seedTestTournamentData(ctx, resetArgs);
-    } else {
-      await ctx.scheduler.runAfter(
-        0,
-        internal.tournaments.testing.continueResetTestTournament,
-        resetArgs,
-      );
-    }
     return args.tournamentId;
   },
 });
 
 export const continueResetTestTournament = internalMutation({
   args: {
+    configId: v.id("tournamentTestConfigs"),
     tournamentId: v.id("tournaments"),
     dummyPlayerCount: v.number(),
     roundsToGenerate: v.number(),
     seed: v.number(),
   },
+  returns: v.null(),
   handler: async (ctx, args) => {
-    if (!(await deleteTournamentOperationalDataBatch(ctx, args.tournamentId))) {
-      await ctx.scheduler.runAfter(
-        0,
-        internal.tournaments.testing.continueResetTestTournament,
-        args,
-      );
+    const tournament = await ctx.db.get("tournaments", args.tournamentId);
+    const pending = tournament?.pendingCleanup;
+    if (
+      !pending ||
+      pending === "delete" ||
+      pending.resetConfigId !== args.configId
+    ) {
       return null;
     }
-    await seedTestTournamentData(ctx, args);
+    await resetTestTournamentBatch(ctx, args);
     return null;
   },
 });

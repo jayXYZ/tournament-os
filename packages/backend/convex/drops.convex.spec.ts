@@ -7,18 +7,24 @@
 // and the automatic concession never blocks a rewind. See CONTEXT.md "Drop",
 // "Concession", and "Rewind".
 import type { TestConvex } from "convex-test";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { setRegistrationState } from "./model/participation";
 import schema from "./schema";
 import {
+  organizerReinstate,
+  organizerDrop,
   matchForPlayer,
   opponentNumber,
   organizerIdentity,
   playerIdentity,
+  playOutCurrentRound,
   seedTournamentWithPlayers,
+  reviewAndDrop,
+  reviewOrganizerDrop,
+  reviewReinstatement,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -33,9 +39,7 @@ test("a mid-round self-drop concedes the unfinished match to the opponent", asyn
     registrationIds,
   );
 
-  await t
-    .withIdentity(playerIdentity(1))
-    .mutation(api.tournaments.player.dropSelf, { tournamentId });
+  await reviewAndDrop(t.withIdentity(playerIdentity(1)), tournamentId);
 
   const stored = await matchState(t, match._id);
   expect(stored.match?.matchStatus).toBe("completed");
@@ -156,11 +160,7 @@ test("an organizer mid-round drop concedes with the organizer as actor", async (
   const { tournamentId, registrationIds } = await seedStartedTournament(t, 4);
   const match = await matchForPlayer(t, tournamentId, 1, registrationIds[1]);
 
-  await t
-    .withIdentity(organizerIdentity)
-    .mutation(api.tournaments.registrations.dropRegistration, {
-      registrationId: registrationIds[1],
-    });
+  await organizerDrop(t.withIdentity(organizerIdentity), registrationIds[1]);
 
   const stored = await matchState(t, match._id);
   expect(stored.match?.currentResultKind).toBe("concession");
@@ -188,9 +188,7 @@ test("a drop leaves a finished match's result alone", async () => {
       myGameWins: 2,
       opponentGameWins: 1,
     });
-  await t
-    .withIdentity(playerIdentity(1))
-    .mutation(api.tournaments.player.dropSelf, { tournamentId });
+  await reviewAndDrop(t.withIdentity(playerIdentity(1)), tournamentId);
 
   const stored = await matchState(t, match._id);
   expect(stored.revisions).toHaveLength(1);
@@ -208,9 +206,7 @@ test("bye-round and between-round drops concede nothing", async () => {
 
   // The bye is already an awarded result; dropping its holder changes nothing.
   const byeMatch = await matchForPlayer(t, tournamentId, 1, registrationIds[4]);
-  await t
-    .withIdentity(playerIdentity(5))
-    .mutation(api.tournaments.player.dropSelf, { tournamentId });
+  await reviewAndDrop(t.withIdentity(playerIdentity(5)), tournamentId);
   const byeState = await matchState(t, byeMatch._id);
   expect(byeState.revisions).toHaveLength(1);
   expect(byeState.revisions[0].kind).toBe("bye");
@@ -240,9 +236,7 @@ test("bye-round and between-round drops concede nothing", async () => {
   await t
     .withIdentity(organizerIdentity)
     .mutation(api.tournaments.rounds.completeRound, { roundId: round!._id });
-  await t
-    .withIdentity(playerIdentity(1))
-    .mutation(api.tournaments.player.dropSelf, { tournamentId });
+  await reviewAndDrop(t.withIdentity(playerIdentity(1)), tournamentId);
 
   expect(await auditEventsOfType(t, tournamentId, "match_conceded")).toEqual(
     [],
@@ -254,9 +248,7 @@ test("a drop concession does not block rewinding the round", async () => {
   const { tournamentId, registrationIds } = await seedStartedTournament(t, 4);
   const match = await matchForPlayer(t, tournamentId, 1, registrationIds[0]);
 
-  await t
-    .withIdentity(playerIdentity(1))
-    .mutation(api.tournaments.player.dropSelf, { tournamentId });
+  await reviewAndDrop(t.withIdentity(playerIdentity(1)), tournamentId);
   expect((await matchState(t, match._id)).revisions).toHaveLength(1);
 
   // The concession is automatic — the drop behind it survives the rewind, so
@@ -266,15 +258,18 @@ test("a drop concession does not block rewinding the round", async () => {
     .mutation(api.tournaments.rounds.rewindLatestRound, { tournamentId });
 
   const after = await t.run(async (ctx) => ({
-    tournament: await ctx.db.get(tournamentId),
-    match: await ctx.db.get(match._id),
+    tournament: await ctx.db.get("tournaments", tournamentId),
+    match: await ctx.db.get("tournamentMatches", match._id),
     revisions: await ctx.db
       .query("matchResultRevisions")
       .withIndex("by_tournamentMatchId", (q) =>
         q.eq("tournamentMatchId", match._id),
       )
       .collect(),
-    registration: await ctx.db.get(registrationIds[0]),
+    registration: await ctx.db.get(
+      "tournamentRegistrations",
+      registrationIds[0],
+    ),
   }));
   // Round one rewinds back to registration; the un-paired match and its
   // concession revision are gone, but the drop itself stands.
@@ -297,13 +292,9 @@ test("best-of-1 concessions award one game and a second drop concedes nothing", 
     registrationIds,
   );
 
-  await t
-    .withIdentity(playerIdentity(1))
-    .mutation(api.tournaments.player.dropSelf, { tournamentId });
+  await reviewAndDrop(t.withIdentity(playerIdentity(1)), tournamentId);
   // The opponent's own later drop finds the match already resolved.
-  await t
-    .withIdentity(playerIdentity(opponent))
-    .mutation(api.tournaments.player.dropSelf, { tournamentId });
+  await reviewAndDrop(t.withIdentity(playerIdentity(opponent)), tournamentId);
 
   const stored = await matchState(t, match._id);
   expect(stored.revisions).toHaveLength(1);
@@ -401,9 +392,7 @@ test("a drop concedes the unpublished pairing, and the view warns first", async 
 
   // The warning is honest: the drop does concede the unseen match.
   const match = await matchForPlayer(t, tournamentId, 1, registrationIds[0]);
-  await t
-    .withIdentity(playerIdentity(1))
-    .mutation(api.tournaments.player.dropSelf, { tournamentId });
+  await reviewAndDrop(t.withIdentity(playerIdentity(1)), tournamentId);
   const stored = await matchState(t, match._id);
   expect(stored.match?.matchStatus).toBe("completed");
   expect(stored.match?.currentResultKind).toBe("concession");
@@ -428,6 +417,11 @@ test("a drop concedes the unpublished pairing, and the view warns first", async 
 test("an eliminated player cannot self-drop, but the organizer can drop them", async () => {
   const t = createConvexTest();
   const { tournamentId, registrationIds } = await seedStartedTournament(t, 4);
+  const organizer = t.withIdentity(organizerIdentity);
+  const beforeElimination = await reviewOrganizerDrop(
+    organizer,
+    registrationIds[0],
+  );
   // Stamp the elimination directly; producing one through a cut or bracket
   // loss is covered in tournaments.convex.spec.ts, and this test is about
   // who may drop the player afterwards.
@@ -445,30 +439,35 @@ test("an eliminated player cannot self-drop, but the organizer can drop them", a
   await expect(
     t
       .withIdentity(playerIdentity(1))
-      .mutation(api.tournaments.player.dropSelf, { tournamentId }),
+      .mutation(api.tournaments.player.dropSelf, {
+        tournamentId,
+        expectedDropToken: "invalid",
+      }),
   ).rejects.toThrow("Active registration not found");
 
   // The organizer can still record the departure, and the elimination stamp
   // survives the drop, so reinstating returns the player to eliminated —
   // never to active play.
-  const organizer = t.withIdentity(organizerIdentity);
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: registrationIds[0],
-  });
+  await expect(
+    organizer.mutation(
+      api.tournaments.registrations.dropRegistration,
+      beforeElimination,
+    ),
+  ).rejects.toThrow("changed");
+  await organizerDrop(organizer, registrationIds[0]);
   expect(
-    await t.run(async (ctx) => ctx.db.get(registrationIds[0])),
+    await t.run(async (ctx) =>
+      ctx.db.get("tournamentRegistrations", registrationIds[0]),
+    ),
   ).toMatchObject({
     participationStatus: "dropped",
     eliminatedByRoundId: match.tournamentRoundId,
   });
-  await organizer.mutation(
-    api.tournaments.registrations.reinstateRegistration,
-    {
-      registrationId: registrationIds[0],
-    },
-  );
+  await organizerReinstate(organizer, registrationIds[0]);
   expect(
-    await t.run(async (ctx) => ctx.db.get(registrationIds[0])),
+    await t.run(async (ctx) =>
+      ctx.db.get("tournamentRegistrations", registrationIds[0]),
+    ),
   ).toMatchObject({
     participationStatus: "eliminated",
     eliminatedByRoundId: match.tournamentRoundId,
@@ -509,7 +508,7 @@ async function matchState(
   matchId: Id<"tournamentMatches">,
 ) {
   return await t.run(async (ctx) => ({
-    match: await ctx.db.get(matchId),
+    match: await ctx.db.get("tournamentMatches", matchId),
     players: await ctx.db
       .query("tournamentMatchPlayers")
       .withIndex("by_tournamentMatchId_and_playerId", (q) =>
@@ -538,3 +537,308 @@ async function auditEventsOfType(
     });
   return page.page.filter((row) => row.event.type === type);
 }
+
+test("organizer confirmation cannot change players or cross start and rewind", async () => {
+  const t = createConvexTest();
+  const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
+    name: "Organizer review",
+    playerCount: 4,
+    autoPublishPairings: false,
+  });
+  const staff = t.withIdentity(organizerIdentity);
+  const drop = api.tournaments.registrations.dropRegistration;
+  const cancel = await reviewOrganizerDrop(staff, registrationIds[0]);
+  await expect(
+    staff.mutation(drop, { ...cancel, registrationId: registrationIds[1] }),
+  ).rejects.toThrow("changed");
+
+  await staff.mutation(api.tournaments.rounds.startTournament, {
+    tournamentId,
+  });
+  await expect(staff.mutation(drop, cancel)).rejects.toThrow("changed");
+  const match = await matchForPlayer(t, tournamentId, 1, registrationIds[0]);
+  expect((await matchState(t, match._id)).revisions).toHaveLength(0);
+
+  const competitive = await reviewOrganizerDrop(staff, registrationIds[0]);
+  await staff.mutation(api.tournaments.rounds.rewindLatestRound, {
+    tournamentId,
+  });
+  await expect(staff.mutation(drop, competitive)).rejects.toThrow("changed");
+  expect(
+    await auditEventsOfType(t, tournamentId, "registration_cancelled"),
+  ).toHaveLength(0);
+  expect(
+    await auditEventsOfType(t, tournamentId, "player_dropped"),
+  ).toHaveLength(0);
+  await organizerDrop(staff, registrationIds[0]);
+  await expect(staff.mutation(drop, cancel)).rejects.toThrow(
+    "cannot be dropped",
+  );
+  expect(
+    await auditEventsOfType(t, tournamentId, "registration_cancelled"),
+  ).toHaveLength(1);
+});
+
+test("a held pairing replacement invalidates a review even with the same warning", async () => {
+  const t = createConvexTest();
+  const { tournamentId, registrationIds } = await seedStartedTournament(
+    t,
+    4,
+    undefined,
+    { autoPublishPairings: false },
+  );
+  const organizer = t.withIdentity(organizerIdentity);
+  const me = t.withIdentity(playerIdentity(1));
+  const match = await matchForPlayer(t, tournamentId, 1, registrationIds[0]);
+  const pairedReview = await reviewOrganizerDrop(organizer, registrationIds[0]);
+  const old = await me.query(api.tournaments.player.getMyCurrentMatch, {
+    tournamentId,
+  });
+  expect(old).toMatchObject({
+    kind: "pairings_pending",
+    dropWouldConcede: true,
+  });
+  expect(old).not.toHaveProperty("match");
+  expect(old).not.toHaveProperty("opponent");
+  expect(JSON.stringify(old)).not.toContain(match._id);
+  const before = { tournamentId, expectedDropToken: old.dropToken! };
+  await expect(
+    t
+      .withIdentity(playerIdentity(2))
+      .mutation(api.tournaments.player.dropSelf, before),
+  ).rejects.toThrow("event changed");
+  await expect(
+    t
+      .withIdentity(playerIdentity(9))
+      .mutation(api.tournaments.player.dropSelf, before),
+  ).rejects.toThrow("Active registration not found");
+  const other = await opponentNumber(
+    t,
+    match._id,
+    registrationIds[0],
+    registrationIds,
+  );
+  const roundId = await organizer.mutation(
+    api.tournaments.rounds.breakPairing,
+    { matchId: match._id },
+  );
+  const unpairedReview = await reviewOrganizerDrop(
+    organizer,
+    registrationIds[0],
+  );
+  const newMatch = await organizer.mutation(
+    api.tournaments.rounds.pairPlayers,
+    {
+      roundId,
+      playerOneRegistrationId: registrationIds[0],
+      playerTwoRegistrationId: registrationIds[other - 1],
+    },
+  );
+  // Neither a different concession nor a newly added one was authorized.
+  for (const review of [pairedReview, unpairedReview]) {
+    await expect(
+      organizer.mutation(
+        api.tournaments.registrations.dropRegistration,
+        review,
+      ),
+    ).rejects.toThrow("changed");
+  }
+  const next = await me.query(api.tournaments.player.getMyCurrentMatch, {
+    tournamentId,
+  });
+  expect(next).toMatchObject({
+    kind: "pairings_pending",
+    dropWouldConcede: true,
+  });
+  await expect(
+    me.mutation(api.tournaments.player.dropSelf, before),
+  ).rejects.toThrow("event changed");
+  await organizer.mutation(api.tournaments.rounds.publishPairings, { roundId });
+  await expect(
+    me.mutation(api.tournaments.player.dropSelf, {
+      tournamentId,
+      expectedDropToken: next.dropToken!,
+    }),
+  ).rejects.toThrow("event changed");
+  expect((await matchState(t, newMatch)).revisions).toHaveLength(0);
+  expect(
+    await auditEventsOfType(t, tournamentId, "player_dropped"),
+  ).toHaveLength(0);
+});
+
+test("a report invalidates a concession warning and the same review cannot drop twice", async () => {
+  const t = createConvexTest();
+  const { tournamentId, registrationIds } = await seedStartedTournament(t, 4);
+  const me = t.withIdentity(playerIdentity(1));
+  const read = () =>
+    me.query(api.tournaments.player.getMyCurrentMatch, { tournamentId });
+  const view = await read();
+  if (view.kind !== "match") throw new Error("Expected a match");
+  const staff = t.withIdentity(organizerIdentity);
+  const opponent = await opponentNumber(
+    t,
+    view.match._id,
+    registrationIds[0],
+    registrationIds,
+  );
+  const beforeReport = await reviewOrganizerDrop(
+    staff,
+    registrationIds[opponent - 1],
+  );
+  await me.mutation(api.tournaments.player.reportMyMatchResult, {
+    matchId: view.match._id,
+    myGameWins: 2,
+    opponentGameWins: 1,
+    gameDraws: 1,
+  });
+  await expect(
+    staff.mutation(
+      api.tournaments.registrations.dropRegistration,
+      beforeReport,
+    ),
+  ).rejects.toThrow("changed");
+  await expect(
+    me.mutation(api.tournaments.player.dropSelf, {
+      tournamentId,
+      expectedDropToken: view.dropToken!,
+    }),
+  ).rejects.toThrow("event changed");
+  const reviewed = {
+    tournamentId,
+    expectedDropToken: (await read()).dropToken!,
+  };
+  const drop = () => me.mutation(api.tournaments.player.dropSelf, reviewed);
+  const attempts = await Promise.allSettled([drop(), drop()]);
+  expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
+  expect(
+    await auditEventsOfType(t, tournamentId, "player_dropped"),
+  ).toHaveLength(1);
+  expect((await read()).dropToken).toBeUndefined();
+  expect(
+    await me.query(api.tournaments.player.getMyMatchHistory, { tournamentId }),
+  ).toMatchObject([{ myGameDraws: 1, result: "win", resultKind: "played" }]);
+});
+
+test.each([false, true])(
+  "a stale reinstatement cannot undo a second drop on the same seat (same clock %s)",
+  async (sameClock) => {
+    const t = createConvexTest();
+    const { tournamentId, registrationIds } = await seedStartedTournament(t, 4);
+    const registrationId = registrationIds[0];
+    const owner = t.withIdentity(organizerIdentity);
+    const other = playerIdentity(10);
+    const staff = t.withIdentity(other);
+    const player = t.withIdentity(playerIdentity(1));
+    const { registrations, rounds } = api.tournaments;
+    const [{ organization }] = await owner.query(
+      api.organizations.listMine,
+      {},
+    );
+    await owner.mutation(api.organizations.inviteMember, {
+      organizationId: organization._id,
+      email: other.email,
+      role: "staff",
+    });
+    await staff.mutation(api.users.upsertMe, {});
+    await playOutCurrentRound(t, tournamentId);
+    const clock = sameClock
+      ? vi.spyOn(Date, "now").mockReturnValue(Date.now())
+      : undefined;
+    try {
+      // Two commits on a stopped clock put every later one in the same
+      // millisecond, so both drops below carry the same updatedAt.
+      if (sameClock) for (let i = 0; i < 2; i++) await t.run(async () => {});
+      await reviewAndDrop(player, tournamentId);
+      const stale = await reviewReinstatement(owner, registrationId);
+      const firstDrop = await t.run((ctx) =>
+        ctx.db.get("tournamentRegistrations", registrationId),
+      );
+      await organizerReinstate(staff, registrationId);
+      const oldStaffDrop = await reviewOrganizerDrop(owner, registrationId);
+      const { dropToken } = await player.query(
+        api.tournaments.player.getMyCurrentMatch,
+        { tournamentId },
+      );
+      await reviewAndDrop(player, tournamentId);
+      const fresh = await reviewReinstatement(owner, registrationId);
+      expect(fresh.expectedRevision).toBe(stale.expectedRevision);
+      expect(fresh.expectedReinstateVersion).toBeGreaterThan(
+        stale.expectedReinstateVersion,
+      );
+      const before = await t.run((ctx) =>
+        ctx.db.get("tournamentRegistrations", registrationId),
+      );
+      if (sameClock) expect(before?.updatedAt).toBe(firstDrop?.updatedAt);
+      expect(before).toMatchObject({
+        entryStatus: "confirmed",
+        participationStatus: "dropped",
+      });
+      await expect(
+        owner.mutation(registrations.reinstateRegistration, stale),
+      ).rejects.toThrow("changed");
+      await expect(
+        owner.mutation(registrations.reinstateRegistration, { registrationId }),
+      ).rejects.toThrow("changed");
+      expect(
+        await t.run((ctx) =>
+          ctx.db.get("tournamentRegistrations", registrationId),
+        ),
+      ).toEqual(before);
+      expect(
+        await t.run((ctx) => ctx.db.get("tournaments", tournamentId)),
+      ).toMatchObject({
+        confirmedRegistrationCount: 4,
+        participationCounts: { dropped: 1 },
+      });
+      expect(
+        await auditEventsOfType(t, tournamentId, "player_reinstated"),
+      ).toHaveLength(1);
+      const pair = async () => {
+        const roundId = await owner.mutation(rounds.generateNextRound, {
+          tournamentId,
+        });
+        const rows = await owner.query(rounds.listRoundPairings, { roundId });
+        return rows.flatMap((row) => row.players.map((p) => p.playerId));
+      };
+      if (!sameClock) {
+        expect(await pair()).not.toContain(registrationId);
+        await playOutCurrentRound(t, tournamentId);
+      }
+      await owner.mutation(registrations.reinstateRegistration, fresh);
+      // Even when the pairing and timestamp are identical, old drop
+      // confirmations must not reverse this new decision either.
+      await expect(
+        owner.mutation(registrations.dropRegistration, oldStaffDrop),
+      ).rejects.toThrow("changed");
+      await expect(
+        player.mutation(api.tournaments.player.dropSelf, {
+          tournamentId,
+          expectedDropToken: dropToken!,
+        }),
+      ).rejects.toThrow("changed");
+      expect(
+        await t.run((ctx) =>
+          ctx.db.get("tournamentRegistrations", registrationId),
+        ),
+      ).toMatchObject({
+        entryStatus: "confirmed",
+        participationStatus: "active",
+      });
+      expect(
+        await t.run((ctx) => ctx.db.get("tournaments", tournamentId)),
+      ).toMatchObject({
+        confirmedRegistrationCount: 4,
+        participationCounts: { dropped: 0 },
+      });
+      expect(
+        await auditEventsOfType(t, tournamentId, "player_reinstated"),
+      ).toHaveLength(2);
+      expect(
+        await auditEventsOfType(t, tournamentId, "player_dropped"),
+      ).toHaveLength(2);
+      expect(await pair()).toContain(registrationId);
+    } finally {
+      clock?.mockRestore();
+    }
+  },
+);

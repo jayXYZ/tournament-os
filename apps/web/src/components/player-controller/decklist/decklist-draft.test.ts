@@ -7,7 +7,6 @@ import {
   draftsEqual,
   findEntry,
   moveBetweenBoards,
-  otherBoard,
   parseCardInput,
   removeFromBoard,
   setBoardQuantity,
@@ -89,7 +88,11 @@ test('addToBoard clamps quantities at MAX_QUANTITY', () => {
     entries(['Relentless Rats', MAX_QUANTITY]),
   )
   expect(
-    addToBoard(entries(['Relentless Rats', 98]), 'Relentless Rats', 10),
+    addToBoard(
+      entries(['Relentless Rats', MAX_QUANTITY - 1]),
+      'Relentless Rats',
+      10,
+    ),
   ).toEqual(entries(['Relentless Rats', MAX_QUANTITY]))
 })
 
@@ -102,7 +105,7 @@ test('setBoardQuantity clamps to 1..MAX_QUANTITY and matches case-insensitively'
   expect(setBoardQuantity(board, 'Lightning Bolt', 0)).toEqual(
     entries(['Lightning Bolt', 1], ['Sol Ring', 1]),
   )
-  expect(setBoardQuantity(board, 'Lightning Bolt', 500)).toEqual(
+  expect(setBoardQuantity(board, 'Lightning Bolt', MAX_QUANTITY + 1)).toEqual(
     entries(['Lightning Bolt', MAX_QUANTITY], ['Sol Ring', 1]),
   )
 })
@@ -144,11 +147,6 @@ test('moveBetweenBoards merges with a same-named entry on the far side', () => {
 test('moveBetweenBoards leaves the draft untouched for unknown names', () => {
   const original = draft(entries(['Lightning Bolt', 4]))
   expect(moveBetweenBoards(original, 'maindeck', 'Sol Ring')).toBe(original)
-})
-
-test('otherBoard flips between the two boards', () => {
-  expect(otherBoard('maindeck')).toBe('sideboard')
-  expect(otherBoard('sideboard')).toBe('maindeck')
 })
 
 test('boardCount totals copies, not entries', () => {
@@ -211,4 +209,14 @@ test('draftsEqual detects board differences', () => {
   expect(
     draftsEqual(base, draft(entries(['Lightning Bolt', 4], ['Sol Ring', 1]))),
   ).toBe(false)
+})
+
+test('changing a declaration is an edit and moving its row to the main clears it', () => {
+  const name = 'Keruga, the Macrosage'
+  const original = draft(entries(['Island', 60]), entries([name, 2]))
+  const declared = { ...original, companion: name }
+  expect(draftsEqual(original, declared)).toBe(false)
+  const moved = moveBetweenBoards(declared, 'sideboard', name)
+  expect(moved.companion).toBeUndefined()
+  expect(boardCount(moved.maindeck)).toBe(62)
 })

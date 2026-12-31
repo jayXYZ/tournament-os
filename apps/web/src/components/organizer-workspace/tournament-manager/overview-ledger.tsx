@@ -6,7 +6,9 @@ import { ClipboardCheck } from 'lucide-react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
 import { EnterResultDialog } from './pairings/enter-result-dialog'
+import { TableDetails } from './pairings/table-details'
 import { pairingPlayerName, toScoreSlip } from './pairings/pairing-row'
+import type { ReactNode } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
 import type { PairingRow } from './pairings/pairing-row'
@@ -14,6 +16,7 @@ import {
   ScoreSlipPlayers,
   ScoreSlipResult,
   ScoreSlipTable,
+  TimeExtensionBadge,
 } from '@/components/shared/score-slip'
 import { SectionHeader } from '@/components/shared/section-header'
 import { Button } from '@/components/ui/button'
@@ -26,26 +29,69 @@ import {
 } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
 
-// The overview's main body during a round: the tables still playing, as a
-// ledger of score slips, with the bye accounted for so the table count and
-// the player count never leave the organizer doing arithmetic.
-export function OutstandingTablesCard({
+type EditResult = (id: Id<'tournamentMatches'>) => void
+
+// A report moves the match between lists. Keep the editor and its draft
+// mounted against the full pairing while the round remains open.
+export function OverviewLedger({
   roundId,
   roundLabel,
   bestOf,
   allowDraws,
   publicCode,
+  children,
 }: {
   roundId: Id<'tournamentRounds'>
   roundLabel: string
   bestOf: BestOf
   allowDraws: boolean
   publicCode: string
+  children: ReactNode
 }) {
   const pairings = useQuery(api.tournaments.rounds.listRoundPairings, {
     roundId,
   })
+  const [editing, setEditing] = useState<Id<'tournamentMatches'> | null>(null)
+  const active = pairings?.find((row) => row.match._id === editing)
 
+  return (
+    <>
+      <OutstandingTablesCard
+        pairings={pairings}
+        roundLabel={roundLabel}
+        publicCode={publicCode}
+        edit={setEditing}
+      />
+      <div className="flex flex-col gap-8">
+        <PlayerReportedResultsCard pairings={pairings} edit={setEditing} />
+        {children}
+      </div>
+      {active && (
+        <EnterResultDialog
+          row={active}
+          bestOf={bestOf}
+          allowDraws={allowDraws}
+          open
+          onOpenChange={(open) => {
+            if (!open) setEditing(null)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function OutstandingTablesCard({
+  pairings,
+  roundLabel,
+  publicCode,
+  edit,
+}: {
+  pairings: Array<PairingRow> | undefined
+  roundLabel: string
+  publicCode: string
+  edit: EditResult
+}) {
   if (pairings === undefined) {
     return <Skeleton className="h-64" />
   }
@@ -95,19 +141,14 @@ export function OutstandingTablesCard({
               </EmptyMedia>
               <EmptyTitle>Every result is in</EmptyTitle>
               <EmptyDescription>
-                Complete the round to post standings and pair the next one.
+                Complete the round to calculate standings.
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : (
           <ul className="divide-y divide-border">
             {outstanding.map((row) => (
-              <LedgerRow
-                key={row.match._id}
-                row={row}
-                bestOf={bestOf}
-                allowDraws={allowDraws}
-              />
+              <LedgerRow key={row.match._id} row={row} edit={edit} />
             ))}
           </ul>
         )}
@@ -129,90 +170,65 @@ export function OutstandingTablesCard({
   )
 }
 
-function LedgerRow({
-  row,
-  bestOf,
-  allowDraws,
-}: {
-  row: PairingRow
-  bestOf: BestOf
-  allowDraws: boolean
-}) {
-  const [entering, setEntering] = useState(false)
+function LedgerRow({ row, edit }: { row: PairingRow; edit: EditResult }) {
   const slip = toScoreSlip(row)
   return (
     <li className="flex items-center gap-4 py-2.5">
       <span className="w-8 shrink-0 text-right">
         <ScoreSlipTable row={slip} />
       </span>
-      <span className="min-w-0 flex-1 truncate text-sm">
+      <div className="min-w-0 flex-1 text-sm wrap-anywhere">
         <ScoreSlipPlayers
           row={slip}
           layout="inline"
           renderName={pairingPlayerName(row)}
         />
-      </span>
-      <ScoreSlipResult row={slip} className="hidden sm:inline-flex" />
+        <TableDetails match={row.match} />
+      </div>
+      <ScoreSlipResult
+        row={slip}
+        className="hidden sm:inline-flex"
+        pendingLabel="Unreported"
+      />
       <Button
         type="button"
         variant="outline"
         size="sm"
-        onClick={() => setEntering(true)}
+        aria-label={`Enter result for table ${row.match.tableNumber}`}
+        onClick={() => edit(row.match._id)}
       >
         Enter result
       </Button>
-      {entering ? (
-        <EnterResultDialog
-          row={row}
-          bestOf={bestOf}
-          allowDraws={allowDraws}
-          open={entering}
-          onOpenChange={setEntering}
-        />
-      ) : null}
     </li>
   )
 }
 
-// Player-reported results nobody has confirmed. They already count toward
-// completing the round (CONTEXT.md "Reported Result"), so this is a review
-// list rather than a blocker; an organizer entry replaces the report.
-export function UnconfirmedResultsCard({
-  roundId,
-  bestOf,
-  allowDraws,
+function PlayerReportedResultsCard({
+  pairings,
+  edit,
 }: {
-  roundId: Id<'tournamentRounds'>
-  bestOf: BestOf
-  allowDraws: boolean
+  pairings: Array<PairingRow> | undefined
+  edit: EditResult
 }) {
-  const pairings = useQuery(api.tournaments.rounds.listRoundPairings, {
-    roundId,
-  })
-  const unconfirmed = (pairings ?? []).filter(
+  const reports = (pairings ?? []).filter(
     (row) =>
       row.match.matchStatus === 'completed' &&
       row.match.reportedByRegistrationId !== undefined,
   )
-  if (unconfirmed.length === 0) {
+  if (reports.length === 0) {
     return null
   }
 
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader
-        title="Needs a look"
-        description="Reported by one player and not yet confirmed. Each counts toward completing the round unless you change it."
+        title="Player-reported results"
+        description="Reports count immediately. You can correct a result while the round is open."
       />
       <div>
         <ul className="divide-y divide-border">
-          {unconfirmed.map((row) => (
-            <UnconfirmedRow
-              key={row.match._id}
-              row={row}
-              bestOf={bestOf}
-              allowDraws={allowDraws}
-            />
+          {reports.map((row) => (
+            <PlayerReportedRow key={row.match._id} row={row} edit={edit} />
           ))}
         </ul>
       </div>
@@ -220,16 +236,13 @@ export function UnconfirmedResultsCard({
   )
 }
 
-function UnconfirmedRow({
+function PlayerReportedRow({
   row,
-  bestOf,
-  allowDraws,
+  edit,
 }: {
   row: PairingRow
-  bestOf: BestOf
-  allowDraws: boolean
+  edit: EditResult
 }) {
-  const [editing, setEditing] = useState(false)
   const reporter = row.players.find(
     (player) => player.playerId === row.match.reportedByRegistrationId,
   )
@@ -244,12 +257,18 @@ function UnconfirmedRow({
           <span className="text-muted-foreground">Table</span>
           <ScoreSlipTable row={toScoreSlip(row)} />
         </span>
+        {row.match.timeExtension ? (
+          <TimeExtensionBadge
+            extensionMs={row.match.timeExtension.extensionMs}
+          />
+        ) : null}
         <span className="ml-auto">
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setEditing(true)}
+            aria-label={`Edit result for table ${row.match.tableNumber}`}
+            onClick={() => edit(row.match._id)}
           >
             Edit result
           </Button>
@@ -259,15 +278,6 @@ function UnconfirmedRow({
       <p className="text-xs text-muted-foreground">
         Reported by {displayPlayerName(reporter?.playerName)}.
       </p>
-      {editing ? (
-        <EnterResultDialog
-          row={row}
-          bestOf={bestOf}
-          allowDraws={allowDraws}
-          open={editing}
-          onOpenChange={setEditing}
-        />
-      ) : null}
     </li>
   )
 }

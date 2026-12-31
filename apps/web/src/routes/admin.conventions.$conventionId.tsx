@@ -20,9 +20,16 @@ function ConventionManagerLayout() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <ConventionManagerSubnav publicCode={publicCode} />
+      {managed && (
+        <ConventionManagerSubnav
+          publicCode={publicCode}
+          conventionId={managed.convention._id}
+        />
+      )}
 
-      <AdminViewsLayout>
+      <AdminViewsLayout
+        organizationId={managed?.convention.organizationId ?? null}
+      >
         {managed === undefined ? (
           <Skeleton className="h-72" />
         ) : managed === null ? (

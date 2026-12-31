@@ -18,13 +18,18 @@ the verification steps below establish whether capture works.
 
 ## Web (`apps/web`) — `@sentry/tanstackstart-react`
 
-Enabled by `VITE_SENTRY_DSN` (build-time, same handling as
-`VITE_CONVEX_URL`). Without it every piece below is a no-op.
+Configured by `VITE_SENTRY_DSN` (build-time, same handling as
+`VITE_CONVEX_URL`). Without it every piece below is a no-op. Production builds
+do not start reporting yet, even with it set, as explained below.
 
 - `src/instrument.client.ts` / `src/instrument.server.ts` — `Sentry.init`
   for the browser and the SSR server. Loaded first by the custom entries
   `src/client.tsx` and `src/server.ts`; the server entry also wraps the
-  request handler with `wrapFetchWithSentry`.
+  request handler with `wrapFetchWithSentry`. Both mask `?invite=` codes in
+  every error, breadcrumb and trace (`src/lib/redact-invite-codes.ts`),
+  because the code admits its holder to a private event.
+- `src/lib/sentry-data-collection.ts` — what both runtimes may collect. See
+  [what web reports contain](#what-web-reports-contain).
 - `src/start.ts` — `sentryGlobalRequestMiddleware` (before Clerk, so auth
   failures are captured too) and `sentryGlobalFunctionMiddleware` for server
   functions.
@@ -37,7 +42,53 @@ Enabled by `VITE_SENTRY_DSN` (build-time, same handling as
   token set, the config refuses to load unless org/project look like Sentry
   URL slugs (or a numeric project ID), and an upload failure fails the build
   instead of being logged and ignored. Pasting the DSN or the token into
-  `SENTRY_PROJECT` / `SENTRY_ORG` is the usual mistake.
+  `SENTRY_PROJECT` / `SENTRY_ORG` is the usual mistake. The plugin removes the
+  source maps it generated from the build output after uploading them.
+
+**Production builds do not start web reporting yet.** `apps/web/package.json`
+sets `"sideEffects": false`, so Vite drops the bare imports of both
+`instrument` files even when `VITE_SENTRY_DSN` is set. Builds with
+`@sentry/tanstackstart-react` 10.69.0 and 11.29.0 both do this. Keeping them
+adds about 64 kB to entry JS, which puts both it and all client code slightly
+over [their limits](performance.md#sentry-11-merged-with-main-at-30579f87-on-2026-12-30). Once
+`instrument.server.ts` is kept, Sentry 11's plugin also loads it at startup in
+Vercel builds that upload source maps. Fix this before running the checks under
+[deployment verification](#deployment-verification-still-to-record).
+
+### What web reports contain
+
+Sentry 11 collects client IP addresses, cookies, request and response bodies,
+database values and AI prompts by default. The shared settings turn those off,
+along with URL queries and fragments. Queries can carry emails, and an
+invitation link carries its reference in the fragment. Sentry replaces header
+values with `[Filtered]` when the name matches the settings' deny list or its
+own list of credentials. The deny list covers the usual client address
+headers, names containing `-user`, and `referer`. Any other header is sent, so
+add new private ones to the list.
+
+Reports still contain error text, console output, other headers and URL paths.
+Join codes and staff invitation links are part of the path. Mark private
+controls with `data-sentry-block` for breadcrumbs and `data-sentry-element`
+for performance traces. Sentry reports the slowest interaction separately,
+with the control's `aria-label` or `title`, and `data-sentry-block` does not
+hide those. The shared `beforeSendSpan` in `src/lib/redact-invite-codes.ts`
+masks invite codes in them. Without it these reports would also carry the page
+URL.
+
+Both runtimes set `traceLifecycle: 'static'` to keep Sentry 10's tracing. Each
+page load, navigation or server request sends one transaction. Redirects and
+401 to 404 responses send none from the server. Browser requests and layout
+shifts after a page's transaction ends are not traced. Sentry 11's default,
+streaming, would report all of these. Sentry plans to remove the static mode in
+a later major version, so review what streaming sends before that upgrade. With
+static mode, a `beforeSendSpan` callback must be wrapped in
+`Sentry.withStaticSpan`, or Sentry ignores it and invite codes are no longer
+masked in interaction reports.
+
+As in Sentry 10, Sentry adds no stack to messages or captured strings. The
+server now drops an error that repeats the one before it, even from another
+request, so event counts understate an outage. When an upgrade adds a
+collection category, typecheck fails until the shared settings decide it.
 
 ## Native (`apps/native`) — `@sentry/react-native`
 
@@ -49,9 +100,16 @@ Enabled by `EXPO_PUBLIC_SENTRY_DSN`.
   default config) so bundles carry the debug IDs symbolication needs.
 - `app.config.ts` — the `@sentry/react-native` config plugin handles native-build
   source-map/dSYM upload, reading `SENTRY_ORG` / `SENTRY_PROJECT` /
-  `SENTRY_AUTH_TOKEN` from the build environment. Verify JS and native-crash
-  capture in a development or EAS build. This app requires Clerk's native
-  modules as well and cannot run in Expo Go; see the
+  `SENTRY_AUTH_TOKEN` from the build environment. Prebuild disables automatic
+  uploads when `SENTRY_PROJECT` is absent. Set the org and project as plain
+  text in EAS. With `SENTRY_PROJECT` set, a missing token fails release
+  builds. Regenerate local native projects after changing whether
+  `SENTRY_PROJECT` is set. [EAS updates](testflight.md#update-an-installed-beta)
+  don't upload source maps. After publishing one, run
+  `pnpm exec sentry-expo-upload-sourcemaps dist` from `apps/native` with all
+  three variables in `.env.local`. Verify JS and native-crash capture in a
+  development or EAS build. This app requires Clerk's native modules as well
+  and cannot run in Expo Go; see the
   [native README](../apps/native/README.md).
 
 ## Convex (`packages/backend`) — dashboard integration

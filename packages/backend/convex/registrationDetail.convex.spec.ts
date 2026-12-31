@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import {
+  organizerDrop,
   organizerIdentity,
   playOutCurrentRound,
   playerIdentity,
@@ -15,9 +16,8 @@ import { createConvexTest } from "./specHelpers.runtime";
 // The organizer's player dialog reads one registration through
 // getRegistrationDetail: the roster row (with every status action's
 // server-computed effect), the profile the name may link to, and the player's
-// latest standing. These pin what it discloses, to whom, and that the
-// reinstate effect it and the roster menu render from matches what
-// reinstateRegistration will do.
+// latest standing. These pin what it discloses, to whom, and that the ways
+// back it and the roster menu offer match what reinstateRegistration will do.
 
 test("the player detail carries the roster row, a linkable profile, and no standing before play", async () => {
   const t = createConvexTest();
@@ -48,10 +48,11 @@ test("the player detail carries the roster row, a linkable profile, and no stand
     // nothing to undo.
     dropEffect: "cancel",
     rejectEffect: "remove",
-    reinstateEffect: null,
+    canReinstate: false,
     profile: { publicCode, avatarUrl: null },
     standing: null,
   });
+  expect(detail).not.toHaveProperty("canRestore");
   expect(detail?.registration._id).toBe(registrationIds[0]);
 });
 
@@ -79,7 +80,7 @@ test("only the event's organizers can read a player's detail", async () => {
   ).rejects.toThrow();
 });
 
-test("a private profile, a guest, and an organizer-named entry offer no profile link", async () => {
+test("a private profile and a guest offer no profile link, and an enrolled email reveals none until it is claimed", async () => {
   const t = createConvexTest();
   const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
     name: "Detail Event",
@@ -110,9 +111,9 @@ test("a private profile, a guest, and an organizer-named entry offer no profile 
   );
   expect(await profileOf(guestId)).toBeNull();
 
-  // An entry enrolled by email and named by the organizer stays unlinked
-  // after the address's holder signs in and the Claim hands them the entry:
-  // enrolling an email must not reveal whose profile it is.
+  // Enrolling an email must not reveal whose profile it is, so the entry
+  // stays unlinked, even once named, until the address's holder signs in and
+  // the Claim hands it to them. From then on it follows their account.
   const enrolledId = await organizer.mutation(
     api.tournaments.registrations.enrollPlayer,
     { tournamentId, email: playerIdentity(2).email },
@@ -121,16 +122,24 @@ test("a private profile, a guest, and an organizer-named entry offer no profile 
     registrationId: enrolledId,
     displayName: "Table Two",
   });
-  await t.withIdentity(playerIdentity(2)).mutation(api.users.upsertMe, {});
-  const claimed = await t.run(async (ctx) => {
-    const registration = await ctx.db.get(enrolledId);
-    return await ctx.db.get(registration!.participantId);
-  });
-  expect(claimed?.userId).toBeDefined();
   expect(await profileOf(enrolledId)).toBeNull();
+  await t.withIdentity(playerIdentity(2)).mutation(api.users.upsertMe, {});
+  const claimer = await t.run(
+    async (ctx) =>
+      await ctx.db
+        .query("users")
+        .withIndex("by_tokenIdentifier", (q) =>
+          q.eq("tokenIdentifier", playerIdentity(2).tokenIdentifier),
+        )
+        .unique(),
+  );
+  expect(await profileOf(enrolledId)).toEqual({
+    publicCode: claimer!.publicCode,
+    avatarUrl: null,
+  });
 });
 
-test("the reinstate effect offers the way back from a cancellation and a drop, and the verb takes it", async () => {
+test("the row offers the way back from a cancellation and a drop, and the verb takes it", async () => {
   const t = createConvexTest();
   const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
     name: "Detail Event",
@@ -142,14 +151,16 @@ test("the reinstate effect offers the way back from a cancellation and a drop, a
       registrationId,
     });
 
+  const revisionOf = async (registrationId: (typeof registrationIds)[number]) =>
+    (await detailOf(registrationId))?.registration.admissionRevision;
+
   // Before play the drop cancels the entry, and the way back restores it.
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: registrationIds[0],
-  });
+  await organizerDrop(organizer, registrationIds[0]);
   expect(await detailOf(registrationIds[0])).toMatchObject({
     dropEffect: null,
     rejectEffect: "bar",
-    reinstateEffect: "restore",
+    canReinstate: false,
+    canRestore: true,
   });
 
   // Restoring retakes a seat, so a full event offers no restore — the same
@@ -158,39 +169,43 @@ test("the reinstate effect offers the way back from a cancellation and a drop, a
     t,
     "capacity cannot be lowered below the confirmed count through the settings mutation; the scenario needs a full event with a cancelled row",
     async (ctx) => {
-      await ctx.db.patch(tournamentId, { playerCapacity: 3 });
+      await ctx.db.patch("tournaments", tournamentId, { playerCapacity: 3 });
     },
   );
-  expect((await detailOf(registrationIds[0]))?.reinstateEffect).toBeNull();
+  expect(await detailOf(registrationIds[0])).not.toHaveProperty("canRestore");
   await expect(
     organizer.mutation(api.tournaments.registrations.reinstateRegistration, {
       registrationId: registrationIds[0],
+      expectedRevision: await revisionOf(registrationIds[0]),
     }),
-  ).rejects.toThrow();
+  ).rejects.toThrow("Tournament is at capacity");
   await rawSeed(t, "undo the capacity squeeze above", async (ctx) => {
-    await ctx.db.patch(tournamentId, { playerCapacity: 16 });
+    await ctx.db.patch("tournaments", tournamentId, { playerCapacity: 16 });
   });
 
   await organizer.mutation(
     api.tournaments.registrations.reinstateRegistration,
-    { registrationId: registrationIds[0] },
+    {
+      registrationId: registrationIds[0],
+      expectedRevision: await revisionOf(registrationIds[0]),
+    },
   );
-  expect(await detailOf(registrationIds[0])).toMatchObject({
+  const restored = await detailOf(registrationIds[0]);
+  expect(restored).toMatchObject({
     registration: { entryStatus: "confirmed", participationStatus: "active" },
-    reinstateEffect: null,
+    canReinstate: false,
   });
+  expect(restored).not.toHaveProperty("canRestore");
 
   // In play the drop is competitive, and the way back reinstates the player.
   await organizer.mutation(api.tournaments.rounds.startTournament, {
     tournamentId,
   });
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: registrationIds[1],
-  });
+  await organizerDrop(organizer, registrationIds[1]);
   expect(await detailOf(registrationIds[1])).toMatchObject({
     registration: { participationStatus: "dropped" },
     dropEffect: null,
-    reinstateEffect: "reinstate",
+    canReinstate: true,
   });
 });
 
@@ -230,6 +245,23 @@ test("the standing is the player's row in the latest completed round", async () 
     // Every round-one match was a sweep, so each player is 1–0 or 0–1.
     expect(detail!.standing!.matchWins + detail!.standing!.matchLosses).toBe(1);
   }
+
+  // Rewinding round two reopens round one and withdraws its standings, so
+  // none is current.
+  await organizer.mutation(api.tournaments.rounds.generateNextRound, {
+    tournamentId,
+  });
+  await organizer.mutation(api.tournaments.rounds.rewindLatestRound, {
+    tournamentId,
+  });
+  expect(
+    (
+      await organizer.query(
+        api.tournaments.registrations.getRegistrationDetail,
+        { registrationId: registrationIds[0] },
+      )
+    )?.standing,
+  ).toBeNull();
 });
 
 test("a registration that no longer exists reads as null", async () => {
@@ -242,7 +274,7 @@ test("a registration that no longer exists reads as null", async () => {
     t,
     "no public mutation deletes a single registration; the dialog must survive one vanishing with its tournament",
     async (ctx) => {
-      await ctx.db.delete(registrationIds[0]);
+      await ctx.db.delete("tournamentRegistrations", registrationIds[0]);
     },
   );
 

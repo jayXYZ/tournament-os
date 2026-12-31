@@ -16,20 +16,40 @@ npm/npx/yarn/bun are denied in this repo; always use pnpm.
 
 <!-- convex-ai-end -->
 
-## Orientation
+## Which documentation to use
 
-- `CONTEXT.md` — the competitive-engine domain glossary. Code comments cite it
-  by entry name; it is the source of truth for pairing/scoring/standings
-  vocabulary.
-- `TODO.md` — the audited roadmap: what is done, open, and blocked.
-- `docs/` — environment contract, payments architecture, the refund
-  recovery runbook, rate limiting, user-facing errors, error monitoring,
-  ADRs (`docs/adr/`), and the refactor backlog (`docs/refactors/`).
-- Verification gate: `pnpm check` (format + typecheck + lint + test — what CI
-  runs). Backend tests alone: `pnpm --filter @paper-pairings/backend test`.
-- Conventions: backend domain logic lives in `packages/backend/convex/model/`
-  with thin public function adapters beside it; backend specs are
-  `*.convex.spec.ts` seeded through `specHelpers.ts`.
+- Check the relevant implementation and tests for current behavior. Use
+  [CONTEXT.md](CONTEXT.md) for competitive rules and vocabulary. If they
+  disagree, flag the discrepancy before changing behavior.
+- Use [TODO.md](TODO.md) for priorities and merge status. Check
+  [delivery records](docs/delivery-status.md) for verification on a specific
+  build and environment. A merge alone says nothing about deployment.
+- The [README](README.md#reference) links to operating guides and runbooks. ADRs explain
+  decisions. The [refactor records](docs/refactors/README.md) describe
+  implemented conventions.
+- Plans are proposals. Archived checks and dated audits describe earlier
+  revisions. Verify any assumptions against the checkout before using them.
+- Update affected rules and operating instructions with the change. Keep
+  historical results tied to the revision that was tested.
+
+## Development
+
+- Run `pnpm check` for dependency, format, type, lint and test checks.
+  Run `pnpm --filter @paper-pairings/backend test` for backend tests alone.
+- Put backend domain logic in `packages/backend/convex/model/` with thin
+  public function adapters beside it. Seed backend `*.convex.spec.ts` tests
+  through `specHelpers.ts`.
+
+## Before opening a pull request
+
+Orchestrators must complete a review with the `council` skill before opening
+any PR, even when the user doesn't explicitly request a review. Unless the
+user specifies otherwise, use **Opus, Astra, and Neon**, each with **high**
+reasoning effort. This lineup overrides the skill's three-provider rule.
+
+If a reviewer is unavailable, report the blocker and keep the PR unopened.
+After applying fixes, request a fresh review as the skill directs. Include
+each round's scores in the PR description.
 
 ## Project status: pre-production
 

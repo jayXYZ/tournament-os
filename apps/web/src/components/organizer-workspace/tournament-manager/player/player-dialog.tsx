@@ -13,6 +13,7 @@ import { registrationStatusTone } from './registration-status'
 import type { FunctionReturnType } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { paymentStatusPresentation } from '@/components/organizer-workspace/paid-event/roster-badges'
+import { decklistExceptionText } from '@/components/shared/decklist-window'
 import { StatusDot } from '@/components/shared/status-dot'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -98,7 +99,8 @@ export function PlayerNameButton({
       type="button"
       aria-haspopup="dialog"
       className={cn(
-        'cursor-pointer rounded-(--radius-1) text-left font-medium text-inherit underline-offset-4 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid',
+        // The padding makes a 24px target where names stack in a table.
+        'cursor-pointer rounded-(--radius-1) py-0.5 text-left font-medium text-inherit underline-offset-4 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid',
         className,
       )}
       onClick={() => openPlayer(registrationId)}
@@ -161,12 +163,18 @@ function PlayerDialog({
 
 function PlayerDetailBody({ detail }: { detail: PlayerDetail }) {
   const { tournament } = useManagedTournament()
-  const { actions, dialogs, busy } = useRegistrationActions(detail)
+  const registrationOnly = tournament.format === 'registration only'
+  const { actions, dialogs, busy } = useRegistrationActions(detail, {
+    registrationOnly,
+    fields: tournament.registrationFields,
+  })
   const [showDecklist, setShowDecklist] = useState(false)
 
   const { registration, profile, standing } = detail
   const name = displayPlayerName(detail.playerName)
-  const status = effectiveRegistrationStatus(registration)
+  const status = registrationOnly
+    ? registration.entryStatus
+    : effectiveRegistrationStatus(registration)
   const hasDecklist = registration.decklistId !== undefined
   const isPaidEvent = (tournament.entryFeeCents ?? 0) > 0
   const available = actions.filter((action) => action.available)
@@ -279,10 +287,13 @@ function PlayerDetailBody({ detail }: { detail: PlayerDetail }) {
             </DataListValue>
           </DataListItem>
         ) : null}
-        {/* Shown whenever there is a list to open, and — as "Not submitted"
-            — whenever the event collects them, so a missing list is visible
-            before a deck check rather than discovered at one. */}
-        {hasDecklist || tournament.decklistRequired ? (
+        {/* Shown whenever there is a list to open or a staff exception on
+            file, and — as "Not submitted" — whenever the event collects
+            them, so a missing list is visible before a deck check rather
+            than discovered at one. */}
+        {hasDecklist ||
+        registration.decklistException ||
+        (!registrationOnly && tournament.decklistRequired) ? (
           <DataListItem>
             <DataListLabel>Decklist</DataListLabel>
             <DataListValue>
@@ -314,7 +325,9 @@ function PlayerDetailBody({ detail }: { detail: PlayerDetail }) {
                 </span>
               ) : (
                 <span className="font-normal text-muted-foreground">
-                  Not submitted
+                  {registration.decklistException
+                    ? decklistExceptionText(registration.decklistException)
+                    : 'Not submitted'}
                 </span>
               )}
             </DataListValue>

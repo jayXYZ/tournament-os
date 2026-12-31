@@ -1,0 +1,76 @@
+name: dependency-advisories
+
+# Registry state changes independently of PRs. See docs/dependency-advisories.md.
+#
+# A failed run on the default branch opens one issue, or comments on the open
+# one, and the next passing run closes it. A manual run from another branch
+# leaves the issue alone.
+on:
+  schedule:
+    - cron: "23 10 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: node --test scripts/advisories/check.test.mjs
+      - name: Audit the lockfile
+        run: |
+          set -o pipefail
+          node scripts/advisories/check.mjs 2>&1 | tee audit.log
+      - name: Open or update the advisory issue
+        if: failure() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create dependency-advisories --force \
+            --description "The weekly dependency audit is failing" \
+            --color "B60205"
+          {
+            echo "The [weekly dependency audit]($RUN_URL) failed on \`$GITHUB_REF_NAME\`."
+            echo
+            if [ -s audit.log ]; then
+              echo '```'
+              cat audit.log
+              echo '```'
+            else
+              echo "It stopped before the audit ran. The run log has the reason."
+            fi
+            echo
+            echo "[How to read and fix this]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/dependency-advisories.md)"
+          } > issue.md
+          existing="$(gh issue list --label dependency-advisories --state open --json number --jq '.[0].number')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file issue.md
+          else
+            gh issue create --title "Weekly dependency audit is failing" \
+              --label dependency-advisories --body-file issue.md
+          fi
+      - name: Close the advisory issue when the audit passes
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A failed lookup inside `for` would pass and leave the issue open.
+          numbers="$(gh issue list --label dependency-advisories --state open --json number --jq '.[].number')"
+          for number in $numbers; do
+            gh issue close "$number" --comment "[The audit]($RUN_URL) passes on \`$GITHUB_REF_NAME\`."
+          done

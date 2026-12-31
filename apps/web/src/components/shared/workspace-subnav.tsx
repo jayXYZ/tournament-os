@@ -1,8 +1,9 @@
 import { Link, useLocation } from '@tanstack/react-router'
 
 import type { LucideIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { pageColumnClasses } from '@/components/shared/page-column'
-import { cn } from '@/lib/utils'
+import { cn, revealFocused } from '@/lib/utils'
 
 export type WorkspaceSubnavItem = {
   label: string
@@ -15,17 +16,25 @@ export type WorkspaceSubnavItem = {
   notification?: { count: string; label: string }
 }
 
-// A context-aware section bar that replaces a nested sidebar: a horizontal row
-// of underline tabs sitting just beneath the workspace header. The active tab's
-// 2px underline overlaps the bar's bottom border for a crisp seam.
+// The 2px rail sits below the active underline, overlapping the bottom
+// border by 1px. Reserve its space even while the timer is idle.
 export function WorkspaceSubnav({
   items,
+  actions,
+  rail,
   'aria-label': ariaLabel = 'Section',
 }: {
   items: Array<WorkspaceSubnavItem>
+  actions?: ReactNode
+  rail?: ReactNode
   'aria-label'?: string
 }) {
   const pathname = useLocation().pathname
+  // A page below a section keeps its tab active. The overview is the parent
+  // of every section and comes first, so the last match is the closest.
+  const activeHref = items
+    .filter((item) => `${pathname}/`.startsWith(`${item.href}/`))
+    .at(-1)?.href
 
   return (
     // The wrapper clips the bar so it appears to lower out from beneath the
@@ -34,45 +43,87 @@ export function WorkspaceSubnav({
     <div className="shrink-0 overflow-hidden">
       <nav
         aria-label={ariaLabel}
-        className="border-b border-border bg-background duration-300 ease-out animate-in slide-in-from-top motion-reduce:animate-none"
+        className="border-b border-border bg-background duration-(--motion-slow) ease-out animate-in slide-in-from-top motion-reduce:animate-none"
       >
         <div
           className={cn(
             pageColumnClasses,
-            'flex items-center gap-1 overflow-x-auto',
+            'flex flex-wrap items-center gap-x-4',
           )}
         >
-          {items.map((item) => {
-            const Icon = item.icon
-            const isActive = pathname === item.href
-            return (
-              <Link
-                key={item.href}
-                to={item.href}
-                search={item.search}
-                data-active={isActive}
-                className={cn(
-                  'relative flex items-center gap-2 whitespace-nowrap rounded-sm border-b-2 border-transparent px-2 py-3 text-sm font-medium text-muted-foreground transition-colors -mb-px',
-                  'hover:text-foreground',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  'data-[active=true]:border-foreground data-[active=true]:text-foreground',
-                )}
-              >
-                {Icon ? <Icon className="size-4 shrink-0" /> : null}
-                <span>{item.label}</span>
-                {item.notification ? (
-                  <span
-                    aria-label={item.notification.label}
-                    className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[0.625rem] font-semibold tabular-nums text-primary-foreground"
-                  >
-                    {item.notification.count}
-                  </span>
-                ) : null}
-              </Link>
-            )
-          })}
+          {/* Wrap the controls as one unit when their natural width no longer
+              fits. Only the tab list scrolls on narrower screens. */}
+          <div
+            onFocus={revealFocused}
+            className="flex min-w-0 max-w-full flex-auto items-center gap-0.5 overflow-x-auto"
+          >
+            {items.map((item) => {
+              const Icon = item.icon
+              const isActive = item.href === activeHref
+              return (
+                <Link
+                  key={item.href}
+                  to={item.href}
+                  search={item.search}
+                  data-active={isActive}
+                  // The router marks every matching prefix as the current
+                  // page. Only the closest section should be announced.
+                  activeOptions={{ exact: true, includeSearch: false }}
+                  aria-current={isActive || undefined}
+                  ref={isActive ? revealSection : undefined}
+                  className={cn(
+                    'relative flex items-center gap-2 whitespace-nowrap rounded-sm border-b-2 border-transparent px-2 py-3 text-sm font-medium text-muted-foreground transition-colors',
+                    'hover:text-foreground',
+                    // The scrolling tab list clips anything outside the link.
+                    'focus-visible:focus-ring-inset',
+                    'data-[active=true]:border-accent-brand data-[active=true]:text-iris-11',
+                  )}
+                >
+                  {Icon ? <Icon className="size-4 shrink-0" /> : null}
+                  <span>{item.label}</span>
+                  {item.notification ? (
+                    <span
+                      aria-label={item.notification.label}
+                      className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[0.625rem] font-semibold tabular-nums text-primary-foreground"
+                    >
+                      {item.notification.count}
+                    </span>
+                  ) : null}
+                </Link>
+              )
+            })}
+          </div>
+          {actions && (
+            <div className="min-w-0 max-w-full flex-auto py-1.5">{actions}</div>
+          )}
         </div>
+        {rail && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none relative -mb-px h-[2px]"
+          >
+            {rail}
+          </div>
+        )}
       </nav>
     </div>
   )
+}
+
+// Keep the selected section in view on deep links without moving the page.
+function revealSection(link: HTMLAnchorElement | null) {
+  if (!link) return
+  const rail = link.parentElement
+  if (!rail) return
+  const reveal = () => {
+    const left =
+      link.getBoundingClientRect().left - rail.getBoundingClientRect().left
+    if (left < 0 || left + link.offsetWidth > rail.clientWidth)
+      rail.scrollLeft += left - (rail.clientWidth - link.offsetWidth) / 2
+  }
+  reveal()
+  // Keep the tab visible when resizing the workspace or toggling the sidebar.
+  const observer = new ResizeObserver(reveal)
+  observer.observe(rail)
+  return () => observer.disconnect()
 }

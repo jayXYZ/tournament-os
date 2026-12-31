@@ -1,6 +1,13 @@
+import {
+  awaitsOnDemandStart,
+  formatOnDemandDay,
+  formatVenue,
+  onDemandDay,
+} from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import {
+  decklistSharingLabel,
   deriveRegistrationAction,
   mutationErrorMessage,
   useCancelMyRegistration,
@@ -11,26 +18,50 @@ import {
   useViewerAuthGate,
 } from '@paper-pairings/core'
 import { useAction, useQuery } from 'convex/react'
-import { Building2, CalendarDays, LogIn, Swords, Users } from 'lucide-react'
+import {
+  Building2,
+  CalendarDays,
+  ClipboardList,
+  LogIn,
+  Swords,
+  Users,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import type { BadgeGate, ViewerAuthGate } from '@paper-pairings/core'
-import type { FunctionReturnType } from 'convex/server'
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import {
+  MyRegistrationDetails,
+  useRegistrationInputs,
+} from './registration-fields'
+import type { DecklistSelection } from '@/components/public-decklists'
+import type {
+  BadgeGate,
+  PlayerTournamentEvent,
+  ViewerAuthGate,
+} from '@paper-pairings/core'
+import { SuspendedEventNotice } from '@/components/suspended-event-notice'
 import { DetailLine } from '@/components/shared/detail-line'
 import { LoadingCard } from '@/components/shared/loading-card'
 import { MarkdownContent } from '@/components/shared/markdown-content'
+import { OpenInApp } from '@/components/shared/open-in-app'
 import { PageNotFound } from '@/components/shared/page-not-found'
 import { SignInToViewEvent } from '@/components/shared/sign-in-to-view'
-import { cancelOutcomeNote } from '@/components/shared/payment-return'
+import {
+  CancelRegistrationButton,
+  RepeatCancellationNote,
+} from '@/components/shared/payment-return'
 import { RoundTimerIndicator } from '@/components/shared/round-timer-indicator'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
+import { PublicDecklists } from '@/components/public-decklists'
 import { TournamentPublicResults } from '@/components/tournament-public-results'
 import {
   TournamentLifecycleBadge,
   formatTournamentDateLong,
+  formatTournamentStartLong,
 } from '@/components/tournaments'
+import { ScheduleWarning } from '@/components/tournaments/schedule-warning'
 import { useBusyAction } from '@/hooks/use-busy-action'
+import { useClientClock } from '@/hooks/use-client-clock'
+import { useLiveConvention } from '@/hooks/use-live-convention'
 import { useMyEntryOrder } from '@/hooks/use-my-order'
 import { useAppAuth } from '@/lib/use-app-auth'
 import {
@@ -42,16 +73,21 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { formatCents } from '@/lib/money'
 
-type Tournament = Doc<'tournaments'>
+type Tournament = PlayerTournamentEvent['tournament']
 
 export function TournamentPublicPage({
   publicCode,
+  joinCode,
   inviteCode,
+  decklist,
 }: {
+  decklist?: DecklistSelection
   publicCode: string
+  joinCode?: string
   inviteCode?: string
 }) {
   return (
@@ -63,7 +99,9 @@ export function TournamentPublicPage({
     >
       <TournamentPublicPageContent
         publicCode={publicCode}
+        joinCode={joinCode}
         inviteCode={inviteCode}
+        decklist={decklist}
       />
     </SiteShell>
   )
@@ -72,29 +110,37 @@ export function TournamentPublicPage({
 // The public event card without the page chrome, so the admin Overview can
 // embed the same view as an organizer preview of what players see. The
 // optional invite code (from a /join link's ?invite param) opens a private
-// event's page and rides along on the register call; it is meaningless on an
-// event the viewer can already see, so nothing here branches on it.
+// event's page and rides along on the register call. Only the server can
+// decide whether it grants admission.
 // The owning convention's summary shipped alongside the tournament (see
 // getPublicTournament): enough for the "part of" link and the badge-gate
 // notice without another query. Derived from the server's return type so
 // the two can never drift.
-type ConventionSummary = NonNullable<
-  NonNullable<
-    FunctionReturnType<typeof api.tournaments.lifecycle.getPublicTournament>
-  >['convention']
->
+type ConventionSummary = NonNullable<PlayerTournamentEvent['convention']>
 
 export function TournamentPublicPageContent({
   publicCode,
+  joinCode,
   inviteCode,
+  invitation,
+  decklist,
 }: {
+  decklist?: DecklistSelection
   publicCode: string
+  joinCode?: string
   inviteCode?: string
+  invitation?: { reference: string; event: PlayerTournamentEvent }
 }) {
-  const event = useQuery(api.tournaments.lifecycle.getPublicTournament, {
-    publicCode,
-    inviteCode,
-  })
+  const standardEvent = useQuery(
+    api.tournaments.lifecycle.getPublicTournament,
+    invitation
+      ? 'skip'
+      : {
+          publicCode,
+          inviteCode,
+        },
+  )
+  const event = invitation?.event ?? standardEvent
   // A private event answers null to a viewer it doesn't admit, and to its
   // own players until Convex has verified them, so a null waits on the auth
   // gate (as the player access ladder does): a signed-out viewer is offered
@@ -103,7 +149,7 @@ export function TournamentPublicPageContent({
   // handshake may still turn the null into the event (useJoinCode reads the
   // same null the same way). The native app's "Complete payment" hand-off
   // lands here without a session.
-  const { user, loading } = useAppAuth()
+  const { user, userId, loading } = useAppAuth()
   const viewer = useViewerAuthGate({ user, loading })
 
   return event === undefined || (event === null && viewer === 'pending') ? (
@@ -122,42 +168,74 @@ export function TournamentPublicPageContent({
     />
   ) : (
     <TournamentDetails
+      key={
+        event.tournament.registrationFields
+          ? JSON.stringify([event.tournament._id, viewer, userId])
+          : undefined
+      }
       tournament={event.tournament}
+      joinCode={joinCode}
+      publication={event.publication}
       organizationName={event.organizationName}
+      organizerReviewed={event.organizerReviewed}
+      suspended={event.suspended}
       registeredCount={event.registeredCount}
       convention={event.convention}
+      series={event.series}
       badgeGate={event.badgeGate}
+      joinAccess={event.joinAccess}
       inviteCode={inviteCode}
+      personalInvitation={invitation?.reference}
+      decklist={decklist}
       viewer={viewer}
     />
   )
 }
 
 function TournamentDetails({
+  joinCode,
+  publication,
   tournament,
   organizationName,
+  organizerReviewed,
+  suspended,
   registeredCount,
-  convention,
+  convention: summary,
+  series,
   badgeGate,
+  joinAccess,
   inviteCode,
+  personalInvitation,
+  decklist,
   viewer,
 }: {
+  decklist?: DecklistSelection
+  publication: PlayerTournamentEvent['publication']
   tournament: Tournament
+  joinCode?: string
   organizationName: string | null
+  organizerReviewed: boolean
+  suspended: boolean
   registeredCount: number
   // Null for a standalone event, and for a convention the viewer may not
   // open (getPublicTournament): its name and code must not leak here.
   convention: ConventionSummary | null
+  // Set when the event has other sessions to choose from.
+  series: PlayerTournamentEvent['series']
   // The server's badge-gate verdict, independent of whether the convention
   // summary is shown. The notice and the registration panel both read it,
-  // so they can never disagree: registerSelf and beginEntryCheckout both
-  // reject a gated viewer, so the panel must not offer a button that
-  // reaches them.
+  // except when the viewer can claim an already admitted seat.
   badgeGate: BadgeGate
+  joinAccess: PlayerTournamentEvent['joinAccess']
   inviteCode?: string
+  personalInvitation?: string
   // The viewer auth gate the notice waits on (below) and the panel reads.
   viewer: ViewerAuthGate
 }) {
+  const convention = useLiveConvention(
+    tournament.format === 'registration only' ? null : summary,
+    viewer,
+  )
   const spotsLeft = Math.max(tournament.playerCapacity - registeredCount, 0)
 
   return (
@@ -167,8 +245,14 @@ function TournamentDetails({
           <h1 className="text-2xl font-semibold tracking-tight">
             {tournament.name}
           </h1>
-          <TournamentLifecycleBadge lifecycle={tournament.lifecycle} />
-          <RoundTimerIndicator timer={tournament.roundTimer} />
+          <TournamentLifecycleBadge
+            lifecycle={tournament.lifecycle}
+            draftStarted={tournament.draftStarted}
+            suspended={suspended}
+          />
+          {viewer !== 'pending' && (
+            <RoundTimerIndicator timer={tournament.roundTimer} />
+          )}
         </div>
         <p className="text-xs/relaxed text-muted-foreground">
           {tournament.isTestEvent
@@ -177,6 +261,7 @@ function TournamentDetails({
               ? 'Private event'
               : 'Public event'}
           {organizationName ? ` hosted by ${organizationName}` : ''}
+          {organizerReviewed ? '' : ' · Unreviewed organizer'}
           {convention ? (
             <>
               {' · part of '}
@@ -190,6 +275,28 @@ function TournamentDetails({
             </>
           ) : null}
         </p>
+        <SuspendedEventNotice
+          suspended={suspended}
+          lifecycle={tournament.lifecycle}
+          draftStarted={tournament.draftStarted}
+        />
+        {series && (
+          <Link
+            to="/series/$code"
+            params={{ code: series.publicCode }}
+            search={{ invite: series.inviteCode }}
+            className="text-sm underline underline-offset-4"
+          >
+            See all sessions of this event
+          </Link>
+        )}
+        {joinCode && (
+          <OpenInApp
+            code={joinCode}
+            publicCode={tournament.publicCode}
+            inviteCode={inviteCode}
+          />
+        )}
       </header>
       <Separator />
       <div className="grid gap-4">
@@ -197,17 +304,51 @@ function TournamentDetails({
           <DetailLine
             icon={CalendarDays}
             label="Starts"
-            value={formatTournamentDateLong(tournament.startDate)}
+            value={formatTournamentStartLong(tournament)}
           />
+          {tournament.venue && (
+            <DetailLine
+              label="Venue"
+              icon={Building2}
+              value={formatVenue(tournament.venue)}
+            />
+          )}
+          {tournament.refundDeadline !== undefined && (
+            <DetailLine
+              label="Full-refund deadline"
+              icon={CalendarDays}
+              value={formatTournamentDateLong(
+                tournament.refundDeadline,
+                tournament.timeZone,
+              )}
+            />
+          )}
+          {tournament.decklistRequired &&
+            tournament.decklistDeadline !== undefined && (
+              <DetailLine
+                label="Decklist deadline"
+                icon={CalendarDays}
+                value={formatTournamentDateLong(
+                  tournament.decklistDeadline,
+                  tournament.timeZone,
+                )}
+              />
+            )}
           <DetailLine
-            icon={Swords}
+            icon={
+              tournament.format === 'registration only' ? ClipboardList : Swords
+            }
             label="Format"
             value={tournament.format}
             capitalize
           />
           <DetailLine
             icon={Users}
-            label="Players"
+            label={
+              tournament.format === 'registration only'
+                ? 'Participants'
+                : 'Players'
+            }
             value={`${registeredCount} of ${tournament.playerCapacity} registered`}
           />
           {organizationName ? (
@@ -225,7 +366,9 @@ function TournamentDetails({
             gate could not verify would see it above the recovery. The
             notice waits for a settled gate, as the panel does. */}
         {badgeGate !== null &&
+        !joinAccess.canClaim &&
         tournament.lifecycle === 'registration' &&
+        !tournament.draftStarted &&
         (viewer === 'ready' || viewer === 'signedOut') ? (
           <p className="rounded-md border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
             {convention === null ? (
@@ -234,7 +377,7 @@ function TournamentDetails({
               badgeGate === 'missing' ? (
                 'This event requires a confirmed convention badge.'
               ) : (
-                "Your convention badge does not cover this event's date."
+                "Your convention badge does not cover this event's date. Contact the organizer for help."
               )
             ) : badgeGate === 'missing' ? (
               <>
@@ -251,25 +394,44 @@ function TournamentDetails({
             ) : (
               <>
                 Your {convention.name} badge does not cover this event&apos;s
-                date —{' '}
+                date.{' '}
                 <Link
                   to="/conventions/$conventionId"
                   params={{ conventionId: convention.publicCode }}
                   className="underline underline-offset-4"
                 >
-                  upgrade your badge
+                  Review the convention
                 </Link>{' '}
-                first.
+                or contact the organizer.
               </>
             )}
           </p>
         ) : null}
+        {publication.decklists && (
+          <p className="text-sm text-muted-foreground">
+            {decklistSharingLabel(publication.decklists, tournament.lifecycle)}
+          </p>
+        )}
+        {publication.decklists && viewer !== 'pending' && (
+          <EventDecklists
+            key={JSON.stringify([tournament.publicCode, inviteCode, viewer])}
+            publicCode={tournament.publicCode}
+            inviteCode={inviteCode}
+            selection={decklist}
+            policy={publication.decklists}
+            lifecycle={tournament.lifecycle}
+            viewer={viewer}
+          />
+        )}
+        {viewer === 'ready' && <ScheduleWarning convention={convention} />}
         <RegistrationPanel
           tournament={tournament}
           spotsLeft={spotsLeft}
           inviteCode={inviteCode}
-          badgeCompsThisEvent={convention?.myBadgeCompsThisEvent ?? false}
+          personalInvitation={personalInvitation}
+          suspended={suspended}
           badgeGate={badgeGate}
+          joinAccess={joinAccess}
           viewer={viewer}
         />
         {tournament.detailsMarkdown ? (
@@ -279,20 +441,99 @@ function TournamentDetails({
           </>
         ) : null}
       </div>
-      <Separator />
-      {tournament.lifecycle === 'cancelled' ? (
-        <p className="text-xs text-muted-foreground">
-          This event was cancelled. Pairings and standings stop where play
-          stopped.
+      {tournament.format === 'registration only' ? (
+        <p className="text-sm text-muted-foreground">
+          {tournament.lifecycle === 'cancelled'
+            ? 'This event was cancelled.'
+            : tournament.lifecycle === 'completed'
+              ? 'Registration is closed. The confirmed roster is final.'
+              : 'Registration only. Organizers can download confirmed display names.'}
         </p>
-      ) : null}
-      <TournamentPublicResults
-        key={tournament.publicCode}
-        publicCode={tournament.publicCode}
-        inviteCode={inviteCode}
-        lifecycle={tournament.lifecycle}
-      />
+      ) : (
+        <>
+          <Separator />
+          {tournament.lifecycle === 'cancelled' ? (
+            <p className="text-xs text-muted-foreground">
+              This event was cancelled. Pairings and standings stop where play
+              stopped.
+            </p>
+          ) : null}
+          {viewer === 'pending' ? (
+            <Skeleton className="h-56" aria-label="Checking results access" />
+          ) : (
+            <TournamentPublicResults
+              key={JSON.stringify([
+                tournament.publicCode,
+                inviteCode,
+                viewer,
+                publication.pairings,
+                publication.standings,
+              ])}
+              publication={publication}
+              publicCode={tournament.publicCode}
+              inviteCode={inviteCode}
+              lifecycle={tournament.lifecycle}
+            />
+          )}
+        </>
+      )}
     </article>
+  )
+}
+
+function EventDecklists({
+  publicCode,
+  inviteCode,
+  selection,
+  policy,
+  lifecycle,
+  viewer,
+}: {
+  publicCode: string
+  inviteCode?: string
+  selection?: DecklistSelection
+  policy: NonNullable<PlayerTournamentEvent['publication']['decklists']>
+  lifecycle: Tournament['lifecycle']
+  viewer: Exclude<ViewerAuthGate, 'pending'>
+}) {
+  const { refreshAuth } = useAppAuth()
+  if (viewer !== 'unverified' && policy.canView) {
+    return (
+      <PublicDecklists
+        publicCode={publicCode}
+        inviteCode={inviteCode}
+        selection={selection}
+      />
+    )
+  }
+  if (!selection?.code) return null
+  // RegistrationPanel already provides sign-in during registration and
+  // handshake recovery whenever the signed-in session is unverified.
+  if (
+    viewer === 'signedOut' &&
+    policy.audience === 'registered' &&
+    policy.timing !== 'private' &&
+    (lifecycle === 'completed' ||
+      (policy.timing === 'start' &&
+        (lifecycle === 'in_progress' || lifecycle === 'cancelled')))
+  ) {
+    return (
+      <Button
+        type="button"
+        className="w-fit"
+        onClick={() => void refreshAuth({ ensureSignedIn: true })}
+      >
+        <LogIn data-icon="inline-start" />
+        Sign in to check this decklist
+      </Button>
+    )
+  }
+  return (
+    <p role="status" className="text-sm text-muted-foreground">
+      {viewer === 'unverified'
+        ? 'Verify your account below to check this decklist.'
+        : 'This decklist is unavailable to you.'}
+    </p>
   )
 }
 
@@ -300,22 +541,20 @@ function RegistrationPanel({
   tournament,
   spotsLeft,
   inviteCode,
-  badgeCompsThisEvent,
+  personalInvitation,
   badgeGate,
+  joinAccess,
+  suspended,
   viewer,
 }: {
   tournament: Tournament
   spotsLeft: number
+  suspended: boolean
   inviteCode?: string
-  // The viewer's convention pass comps this paid event (ADR 0004): the
-  // server-computed flag from getPublicTournament, which routes them to free
-  // direct registration instead of Checkout.
-  badgeCompsThisEvent: boolean
-  // Why the badge gate refuses this viewer (see TournamentDetails), or null
-  // when it doesn't. The derivation withholds every button that reaches
-  // registerSelf or the checkout while it is set; the notice above the panel
-  // says what to do about it.
+  personalInvitation?: string
+  // Applies to new admissions. A Claim only links an existing seat.
   badgeGate: BadgeGate
+  joinAccess: PlayerTournamentEvent['joinAccess']
   // The one viewer auth gate the page resolves (TournamentDetails), shared
   // with the badge-gate notice so the two can never disagree for a frame.
   viewer: ViewerAuthGate
@@ -341,20 +580,56 @@ function RegistrationPanel({
   const [checkoutPending, setCheckoutPending] = useState(false)
   const pending = busy || checkoutPending
 
+  // Registration for an on-demand event opens and closes with its day.
+  const waiting = awaitsOnDemandStart(tournament)
+  const now = useClientClock({ enabled: waiting })
+
   // The one decision of what to offer, shared with the native join screen
   // (@paper-pairings/core deriveRegistrationAction). This component only
   // renders it.
   const action = deriveRegistrationAction({
+    personalInvitation,
     tournament,
+    now,
     viewer,
     registration,
     order: myOrder,
     refundFlag,
     badgeGate,
-    badgeCompsThisEvent,
+    joinAccess,
     spotsLeft,
+    suspended,
   })
 
+  const fresh = !registration || registration.entryStatus === 'cancelled'
+  // Guest enrollment can replace an open form with Claim while the player
+  // is typing. Discard the draft when the form stops accepting a new entry.
+  const entering =
+    fresh &&
+    (action.kind === 'register' ||
+      action.kind === 'joinQueue' ||
+      action.kind === 'requestToRegister' ||
+      action.kind === 'pay')
+  const expectedCancelledFiling =
+    registration === null && tournament.registrationFields
+      ? joinAccess.cancelledGuestFiling
+      : undefined
+  const { inputs, answers } = useRegistrationInputs(
+    entering ? tournament.registrationFields : undefined,
+    pending,
+    false,
+    registration?.admissionRevision ?? expectedCancelledFiling,
+  )
+  const details =
+    tournament.registrationFields &&
+    registration &&
+    viewer === 'ready' &&
+    !fresh ? (
+      <MyRegistrationDetails
+        key={registration._id}
+        registrationId={registration._id}
+      />
+    ) : null
   const runAction = (work: () => Promise<unknown>, successMessage: string) =>
     run(async () => {
       await work()
@@ -375,7 +650,9 @@ function RegistrationPanel({
   )
   const fullButton = (
     <Button type="button" variant="outline" disabled className="w-fit">
-      Tournament is full
+      {tournament.format === 'registration only'
+        ? 'Event is full'
+        : 'Tournament is full'}
     </Button>
   )
   const spotsLeftText =
@@ -383,37 +660,42 @@ function RegistrationPanel({
   const spotsLeftNote = (
     <p className="text-sm text-muted-foreground">{spotsLeftText}</p>
   )
-  const cancelButton = (label: string, successMessage: string) => (
+  const withdrawButton = (
     <Button
       type="button"
       variant="outline"
       disabled={pending}
       onClick={() =>
         void runAction(
-          () => cancelRegistration({ tournamentId: tournament._id }),
-          successMessage,
+          () =>
+            cancelRegistration({
+              tournamentId: tournament._id,
+              expectedRevision: registration?.admissionRevision,
+            }),
+          'Your registration has been withdrawn.',
         )
       }
     >
       {pending ? <Spinner /> : null}
-      {label}
+      Withdraw registration
     </Button>
-  )
-  const withdrawButton = cancelButton(
-    'Withdraw registration',
-    'Your registration has been withdrawn.',
   )
 
   const startCheckout = async () => {
     setCheckoutPending(true)
     try {
       const outcome = await createEntryCheckout({
+        expectedCancelledFiling,
+        expectedRevision: registration?.admissionRevision,
+        expectedHoldDay: onDemandDay(tournament)?.closesAt ?? null,
         tournamentId: tournament._id,
         inviteCode,
+        personalInvitation,
+        answers,
       })
       if (outcome.kind === 'registered') {
         // The organizer had enrolled this player, and the Claim handed them
-        // the seat in that very call: nothing to pay, and the panel above
+        // the seat. There is nothing to pay, and the panel above
         // re-renders registered from the live registration query.
         toast.success(
           "You're already registered for this event — there's nothing to pay.",
@@ -427,6 +709,13 @@ function RegistrationPanel({
       setCheckoutPending(false)
     }
   }
+
+  const cardHoldNote = waiting ? (
+    <p className="w-full text-sm text-muted-foreground">
+      Your card is held now and charged when play starts. Cancel before then and
+      you won’t be charged.
+    </p>
+  ) : null
 
   const totalPrice = feePreview ? formatCents(feePreview.totalCents) : null
 
@@ -452,6 +741,7 @@ function RegistrationPanel({
         </div>
       )
 
+    case 'signInToCheck':
     case 'signIn':
       return (
         <div className="flex flex-wrap items-center gap-3">
@@ -460,9 +750,11 @@ function RegistrationPanel({
             onClick={() => void refreshAuth({ ensureSignedIn: true })}
           >
             <LogIn data-icon="inline-start" />
-            Sign in to register
+            {action.kind === 'signInToCheck'
+              ? 'Sign in to check your registration'
+              : 'Sign in to register'}
           </Button>
-          {spotsLeftNote}
+          {action.kind === 'signIn' ? spotsLeftNote : null}
         </div>
       )
 
@@ -473,6 +765,7 @@ function RegistrationPanel({
       const { participation, next } = action
       return (
         <div className="flex flex-wrap items-center gap-3">
+          {details}
           {participation === 'active' ? (
             <Badge>You&apos;re registered</Badge>
           ) : (
@@ -485,23 +778,19 @@ function RegistrationPanel({
             </Badge>
           )}
           {next.kind === 'cancel' ? (
-            <>
-              {cancelButton(
-                'Cancel registration',
-                'Your registration has been cancelled.',
-              )}
-              {/* On a paid event, what happens to the player's money when
-                  they release the seat (refund issued, or fees kept under
-                  the repeat-drop rule). */}
-              {next.cancelOutcome ? (
-                <p className="w-full text-sm text-muted-foreground">
-                  {cancelOutcomeNote(
-                    next.cancelOutcome,
-                    'Cancelling refunds the entry cost only — fees are not refunded on a repeat drop.',
-                  )}
-                </p>
-              ) : null}
-            </>
+            <CancelRegistrationButton
+              order={isPaid ? myOrder : null}
+              pending={pending}
+              entryOnlyNote="Cancelling refunds the entry cost only — fees are not refunded on a repeat drop."
+              successMessage="Your registration has been cancelled."
+              onCancel={(expectedCancellation) =>
+                cancelRegistration({
+                  expectedRevision: registration?.admissionRevision,
+                  tournamentId: tournament._id,
+                  expectedCancellation,
+                })
+              }
+            />
           ) : next.kind === 'openPlayerView' ? (
             <>
               <Button asChild type="button">
@@ -526,7 +815,9 @@ function RegistrationPanel({
             // organizer can change it.
             <p className="text-sm text-muted-foreground">
               {tournament.lifecycle === 'completed'
-                ? 'The event has finished, so registration is closed.'
+                ? tournament.format === 'registration only'
+                  ? 'Your place is confirmed.'
+                  : 'The event has finished, so registration is closed.'
                 : tournament.lifecycle === 'cancelled'
                   ? 'The event was cancelled, so registration is closed.'
                   : 'Changes to this seat are up to the organizer.'}
@@ -544,6 +835,13 @@ function RegistrationPanel({
     case 'completePayment':
       return (
         <div className="flex flex-wrap items-center gap-3">
+          {myOrder?.offerExpiresAt ? (
+            <p>
+              Pay by {new Date(myOrder.offerExpiresAt).toLocaleString()}. A seat
+              is confirmed only after payment.
+            </p>
+          ) : null}
+          {details}
           <Badge variant="outline">
             {action.purpose === 'post_approval'
               ? 'Application approved — payment required'
@@ -566,6 +864,24 @@ function RegistrationPanel({
             badgeGateButton(action.blocked)
           )}
           {action.blocked === 'closed' ? closedNote : withdrawButton}
+          {action.blocked === null
+            ? (cardHoldNote ?? (
+                <p className="w-full text-sm text-muted-foreground">
+                  Your card is charged when you pay.
+                </p>
+              ))
+            : null}
+          {action.blocked === null && refundFlag?.repeatDropFeesKept ? (
+            <RepeatCancellationNote cost="entry" />
+          ) : null}
+        </div>
+      )
+
+    case 'suspended':
+      return (
+        <div className="flex flex-wrap items-center gap-3">
+          {details}
+          {action.canWithdraw ? withdrawButton : closedNote}
         </div>
       )
 
@@ -575,11 +891,18 @@ function RegistrationPanel({
     case 'waitlisted':
       return (
         <div className="flex flex-wrap items-center gap-3">
+          {details}
           <Badge variant="outline">
             {action.kind === 'waitlisted'
               ? "You're on the waitlist"
               : 'Registration pending organizer approval'}
           </Badge>
+          {action.kind === 'waitlisted' && registration?.waitlistTicket ? (
+            <p className="text-sm text-muted-foreground">
+              Ticket {registration.waitlistTicket}. Check back here for
+              promotion. No email is sent.
+            </p>
+          ) : null}
           {action.canWithdraw ? withdrawButton : closedNote}
         </div>
       )
@@ -589,8 +912,57 @@ function RegistrationPanel({
     case 'rejected':
       return <Badge variant="destructive">Your registration was declined</Badge>
 
+    case 'inviteRequired':
+      return (
+        <p className="text-sm text-muted-foreground">
+          Invite required to register for this private event.
+        </p>
+      )
+
+    case 'claim':
+      return (
+        <Button
+          type="button"
+          className="w-fit"
+          disabled={pending}
+          onClick={() =>
+            void runAction(
+              () =>
+                registerSelf({
+                  tournamentId: tournament._id,
+                  inviteCode,
+                  personalInvitation,
+                  claimOnly: true,
+                }),
+              "You're registered. Your seat is linked to your account.",
+            )
+          }
+        >
+          {pending ? <Spinner /> : null}
+          Claim your seat
+        </Button>
+      )
     case 'closed':
       return closedNote
+
+    case 'opensLater':
+      return (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-muted-foreground">
+            Registration opens on{' '}
+            {formatOnDemandDay(action.day, tournament.timeZone, 'long')}.
+          </p>
+          {action.canWithdraw ? withdrawButton : null}
+        </div>
+      )
+
+    case 'personalInvitationRequired':
+      return (
+        <p>
+          Invite only. Open your personal invitation email and sign in with the
+          verified address it was sent to.
+        </p>
+      )
 
     case 'full':
       return fullButton
@@ -610,15 +982,20 @@ function RegistrationPanel({
     case 'pay':
       return (
         <div className="flex flex-wrap items-center gap-3">
+          {inputs}
+          {details}
           <Button
+            className="h-auto min-h-8 max-w-full whitespace-normal"
             type="button"
             disabled={pending}
             onClick={() => void startCheckout()}
           >
             {pending ? <Spinner /> : null}
-            {totalPrice
-              ? `Register — ${totalPrice}`
-              : 'Register for this event'}
+            {personalInvitation
+              ? `Accept invitation and pay${totalPrice ? ` — ${totalPrice}` : ''}`
+              : totalPrice
+                ? `Register — ${totalPrice}`
+                : 'Register for this event'}
           </Button>
           <p className="text-sm text-muted-foreground">
             {spotsLeftText}
@@ -628,53 +1005,80 @@ function RegistrationPanel({
                 )} fees`
               : null}
           </p>
+          {cardHoldNote}
           {action.repeatDropFeesKept ? (
-            <p className="w-full text-sm text-muted-foreground">
-              You previously received a refund for this event — if you cancel
-              again after paying, only the entry cost is refunded.
-            </p>
+            <RepeatCancellationNote cost="entry" />
           ) : null}
         </div>
       )
 
     // registerSelf takes the seat, or files the application in approval
-    // mode; a paid application is asked for payment once approved. A comped
-    // viewer registers here too, never through Checkout.
+    // mode; a paid application is asked for payment once approved.
     case 'register':
+    case 'joinQueue':
     case 'requestToRegister': {
       const application = action.kind === 'requestToRegister'
+      const queue = action.kind === 'joinQueue'
+      const label = application
+        ? 'Request to register'
+        : queue && action.waiting
+          ? 'Join waitlist'
+          : queue && action.payable
+            ? 'Request payment offer'
+            : 'Register for this event'
+
       return (
         <div className="flex flex-wrap items-center gap-3">
+          {inputs}
+          {details}
           <Button
+            className="h-auto min-h-8 max-w-full whitespace-normal"
             type="button"
             disabled={pending}
             onClick={() =>
               void runAction(
                 () =>
-                  registerSelf({ tournamentId: tournament._id, inviteCode }),
+                  registerSelf({
+                    expectedCancelledFiling,
+                    expectedRevision: registration?.admissionRevision,
+                    tournamentId: tournament._id,
+                    inviteCode,
+                    personalInvitation,
+                    answers,
+                  }),
                 application
                   ? 'Registration submitted for organizer approval.'
-                  : "You're registered. See you at the event!",
+                  : queue
+                    ? 'Entry submitted. Check your status here.'
+                    : "You're registered. See you at the event!",
               )
             }
           >
             {pending ? <Spinner /> : null}
-            {application ? 'Request to register' : 'Register for this event'}
+            {personalInvitation ? 'Accept invitation · ' : null}
+            {label}
           </Button>
           <p className="text-sm text-muted-foreground">
-            {spotsLeftText}
-            {action.comped
-              ? ' · included with your convention badge'
-              : isPaid && feePreview
-                ? ` · ${formatCents(feePreview.totalCents)} due after approval`
-                : null}
+            {queue && action.waiting ? 'Waitlist open' : spotsLeftText}
+            {isPaid && feePreview
+              ? ` · ${formatCents(feePreview.totalCents)} due ${queue ? 'when offered' : 'after approval'}`
+              : null}
           </p>
-          {/* The viewer already holds the pending entry this seats (its
-              badge now comps the payment it owed); releasing it is the
-              other way out. */}
-          {action.kind === 'register' && action.canWithdraw
-            ? withdrawButton
-            : null}
+          {tournament.automaticWaitlist ? (
+            <p className="text-sm text-muted-foreground">
+              When full, eligible entries wait in order. Check back here for
+              promotion
+              {isPaid
+                ? waiting
+                  ? ' and pay before the day ends'
+                  : ' and pay within 24 hours of an offer'
+                : ''}
+              . No email is sent.
+            </p>
+          ) : null}
+          {queue && action.payable && refundFlag?.repeatDropFeesKept ? (
+            <RepeatCancellationNote cost="entry" />
+          ) : null}
         </div>
       )
     }

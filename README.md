@@ -5,7 +5,7 @@ Monorepo for Paper Pairings — organizer workspaces and event operations for Ma
 ## Workspaces
 
 - `apps/web` — TanStack Start web app (Clerk auth, Convex data). The primary app.
-- `apps/native` — Expo (React Native) mobile app for players. Requires a dev build; see its README.
+- `apps/native` — Expo player app for iOS and Android only. See the [development build guide](apps/native/README.md).
 - `packages/backend` — Convex backend (schema, functions, generated API) shared by web and mobile.
 - `packages/tournament-core` — framework-agnostic tournament/organizer domain logic shared across apps.
 - `packages/shared` — pure utilities shared by the backend and clients (match structure, fees, formatting).
@@ -42,24 +42,53 @@ pnpm dev:native     # apps/native (Metro dev server; needs a dev build first)
 - `pnpm test` — run every workspace's unit/integration tests
 - `pnpm test:e2e` — Playwright browser tests (see `apps/web/e2e/README.md`)
 - `pnpm build` — build the web app and export the native bundles
+- `pnpm check:performance` — rebuild and check [bundle budgets and signed-out routes](docs/performance.md)
 - `pnpm start` — serve the built web app (`apps/web/dist` via srvx on :3000)
-- `pnpm lint` — eslint over web, native, and backend
+- `pnpm lint` — eslint over every workspace
 - `pnpm typecheck` — run workspace typecheck scripts; web/native TypeScript
   checks also run through their lint scripts
 - `pnpm format` / `pnpm format:check` — prettier over the whole repo
 - `pnpm db:wipe` — reset the dev Convex deployment (pre-production; safe)
 
-## Roadmap
+## Roadmap and verification
 
 See [TODO.md](./TODO.md) for priorities and open work, and
 [delivery status](./docs/delivery-status.md) for the distinction between
 branch implementation, merge to main, and deployment verification.
+Use the [pilot checklist](docs/pilot-device-checks.md) for hardware checks
+and [event rehearsals](docs/rehearsals.md) for competitive operations and
+communications.
 
-CI adds a production web build and an iOS/Android bundle export to the checks
-in `pnpm check`. Browser E2E runs separately against the configured development
-backend. Neither builds nor unit tests establish deployment readiness.
+[CI](docs/ci.md) runs `pnpm check`, both performance checks, the offline
+browser suites and two local event rehearsals on every pull request, and
+`main` only accepts pull requests that pass. Playwright E2E against the
+development backend runs separately. None of these establish deployment
+readiness.
 
-The main documentation entry points are the [environment contract](./docs/environment.md),
-[payments](./docs/payments.md), [refund recovery](./docs/refund-recovery.md),
-[monitoring](./docs/error-monitoring.md), and [web design conventions](./docs/design/README.md).
-The competitive vocabulary lives in [CONTEXT.md](./CONTEXT.md).
+## Reference
+
+- [Build, distribute and update the iOS beta with TestFlight](docs/testflight.md)
+- [Native player connectivity and offline limits](docs/native-reconnect.md)
+- [Schedule convention events](docs/convention-schedules.md) and
+  [invite people to a private convention](docs/convention-invites.md)
+- [Approve and waitlist convention badges](docs/convention-badge-approval.md)
+- [Add guests to a convention](docs/convention-guests.md)
+- [Private organizer favorites](docs/organizer-favorites.md)
+- [Import entrants from CSV](docs/entrant-import.md)
+- [Export standings for prizes](docs/rehearsals.md#standings-csv)
+- [Competitive rules and vocabulary](CONTEXT.md), [decklist checks](docs/decklist-legality.md)
+  and [audit policy](docs/audit-policy.md)
+- [What CI checks and how `main` is protected](docs/ci.md)
+- [Dependency advisories and exceptions](docs/dependency-advisories.md)
+- [Native Maestro suite in CI](docs/native-e2e-ci.md)
+- [Environment](docs/environment.md), [monitoring](docs/error-monitoring.md),
+  [rate limits](docs/rate-limiting.md) and [user-facing errors](docs/user-facing-errors.md)
+- [Registration-only events and roster downloads](docs/registration-only.md)
+- [Payments](docs/payments.md), [refund recovery](docs/refund-recovery.md)
+  and [organization archival](docs/organization-archive.md)
+- [Review organization names](docs/organization-review.md)
+- [Qualifier registration fields and deletion](docs/registration-fields.md)
+- [Visiting tournament staff](docs/event-staff.md)
+- [Pairing alerts and delivery capture](docs/outbox.md) and [invitation email](docs/invitation-email.md)
+- [Web design conventions](docs/design/README.md), [architecture decisions](docs/adr/)
+  and [refactor records](docs/refactors/README.md)

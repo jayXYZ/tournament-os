@@ -84,8 +84,26 @@ export function gameWinsEntryError(
       }`;
     }
   }
+  if (playerOneGameWins === 0 && playerTwoGameWins === 0 && gameDraws === 0) {
+    return "Record at least one win or drawn game";
+  }
   if (playerOneGameWins + playerTwoGameWins > bestOf) {
     return `Game wins can total at most ${bestOf} in a best-of-${bestOf} match`;
   }
   return null;
+}
+
+// Keep entry refusals identical on the server and in both clients. For an
+// empty elimination score, explain that a winner is required.
+export function scoreEntryError(
+  bestOf: BestOf,
+  allowDraws: boolean,
+  first: number,
+  second: number,
+  gameDraws = 0,
+): string | null {
+  return (
+    matchDrawError(allowDraws, first, second) ??
+    gameWinsEntryError(bestOf, first, second, gameDraws)
+  );
 }

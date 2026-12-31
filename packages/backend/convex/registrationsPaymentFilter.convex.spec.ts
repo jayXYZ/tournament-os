@@ -9,6 +9,9 @@ import {
   registrationNameStamp,
 } from "./model/registrations";
 import {
+  organizerDrop,
+  reviewOrganizerDrop,
+  cancelRegistrationAsPlayer,
   organizerIdentity,
   playerIdentity,
   seedOrganizer,
@@ -283,11 +286,10 @@ test("every order write keeps the registration's payment mirror equal to its new
     2: "expired",
     3: "paid",
   });
-  await t
-    .withIdentity(playerIdentity(3))
-    .mutation(api.tournaments.registrations.cancelMyRegistration, {
-      tournamentId,
-    });
+  await cancelRegistrationAsPlayer(
+    t.withIdentity(playerIdentity(3)),
+    tournamentId,
+  );
   const [refund] = await t.run(
     async (ctx) =>
       await ctx.db
@@ -445,7 +447,7 @@ async function seedMirroredRegistrations(
   }>,
 ) {
   await t.run(async (ctx) => {
-    const tournament = await ctx.db.get(tournamentId);
+    const tournament = await ctx.db.get("tournaments", tournamentId);
     if (!tournament) {
       throw new Error("Tournament not found in test setup");
     }
@@ -536,4 +538,156 @@ test("a payment-filtered page reads a bounded window; the search filters inside 
   );
   expect(both).toHaveLength(ORGANIZER_LIST_PAGE_SIZE);
   expect(names(both)).toContain("Player 0");
+});
+
+test("an older failed refund changes the organizer review on a reused seat", async ({
+  onTestFinished,
+}) => {
+  // Keep the mock executor from settling the refund before our failure.
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const t = createConvexTest();
+  const tournamentId = await seedPaidTournament(t);
+  const staff = t.withIdentity(organizerIdentity);
+  const player = t.withIdentity(playerIdentity(1));
+  const roster = api.tournaments.registrations;
+  const order = await beginCheckout(t, tournamentId, 1);
+  await completePayment(t, order, "original");
+  await cancelRegistrationAsPlayer(player, tournamentId);
+  const refunds = () =>
+    t.run((ctx) =>
+      ctx.db
+        .query("paymentRefunds")
+        .withIndex("by_orderId", (q) => q.eq("orderId", order._id))
+        .take(3),
+    );
+  const [pending] = await refunds();
+  expect(pending.status).toBe("pending");
+
+  await player.action(api.payments.checkout.createEntryCheckout, {
+    tournamentId,
+  });
+  const next = await latestOrderFor(t, tournamentId, 1);
+  await t.mutation(internal.payments.webhooks.handleCheckoutExpired, {
+    stripeEventId: "evt_later_expired",
+    orderId: next._id,
+    sessionId: next.stripeCheckoutSessionId!,
+  });
+  const registrationId = await staff.mutation(roster.enrollPlayer, {
+    tournamentId,
+    email: playerIdentity(1).email,
+  });
+  expect(registrationId).toBe(order.registrationId);
+  const [row] = await staff.query(roster.searchRegistrations, {
+    tournamentId,
+    search: "Player",
+  });
+  expect(row.paymentStatus).toBeNull();
+  const selection = { registrationId, expectedDropToken: row.dropToken! };
+  const review = () => staff.query(roster.getDropCancellationReview, selection);
+  await expect(
+    player.query(roster.getDropCancellationReview, selection),
+  ).rejects.toThrow("Unauthorized");
+  await expect(
+    staff.mutation(roster.dropRegistration, selection),
+  ).rejects.toThrow("changed");
+  const before = await review();
+  expect(before?.refundCount).toBe(0);
+  await t.mutation(internal.payments.refunds.markRefundResult, {
+    refundId: pending._id,
+    outcome: "failed",
+  });
+  expect((await review())?.refundCount).toBe(1);
+  await expect(
+    staff.mutation(roster.dropRegistration, {
+      registrationId,
+      expectedDropToken: before!.dropToken,
+    }),
+  ).rejects.toThrow("changed");
+  expect(await refunds()).toHaveLength(1);
+  expect(
+    await t.run((ctx) => ctx.db.get("tournamentRegistrations", registrationId)),
+  ).toMatchObject({
+    entryStatus: "confirmed",
+  });
+  await organizerDrop(staff, registrationId);
+  expect(await refunds()).toHaveLength(2);
+});
+
+test("a payment dispute invalidates the organizer's refund confirmation", async () => {
+  const t = createConvexTest();
+  const tournamentId = await seedPaidTournament(t);
+  const staff = t.withIdentity(organizerIdentity);
+  const order = await beginCheckout(t, tournamentId, 1);
+  await completePayment(t, order, "review");
+  const registrationId = order.registrationId as Id<"tournamentRegistrations">;
+  const paid = await reviewOrganizerDrop(staff, registrationId);
+  await t.mutation(internal.payments.webhooks.handleDisputeCreated, {
+    stripeEventId: "evt_review_dispute",
+    stripeChargeId: "ch_review",
+  });
+  await expect(
+    staff.mutation(api.tournaments.registrations.dropRegistration, paid),
+  ).rejects.toThrow("changed");
+  expect(
+    await t.run((ctx) => ctx.db.get("tournamentRegistrations", registrationId)),
+  ).toMatchObject({
+    entryStatus: "confirmed",
+    paymentStatus: "disputed",
+  });
+  expect(
+    await t.run((ctx) =>
+      ctx.db
+        .query("paymentRefunds")
+        .withIndex("by_orderId", (q) => q.eq("orderId", order._id))
+        .first(),
+    ),
+  ).toBeNull();
+});
+
+test("attendance cannot buy a seat, change a paid order or refund it", async () => {
+  const t = createConvexTest();
+  const tournamentId = await seedPaidTournament(t);
+  const owner = t.withIdentity(organizerIdentity);
+  const roster = api.tournaments.registrations;
+  await owner.mutation(roster.setCheckInEnabled, {
+    tournamentId,
+    enabled: true,
+  });
+  const order = await beginCheckout(t, tournamentId, 1);
+  const registrationId = order.registrationId as Id<"tournamentRegistrations">;
+  const write = {
+    tournamentId,
+    registrationId,
+    decision: { kind: "checked_in" as const },
+    expectedRevision: 0,
+  };
+  await expect(owner.mutation(roster.setAttendance, write)).rejects.toThrow(
+    "active player",
+  );
+  await completePayment(t, order, "checkin");
+  const paid = await latestOrderFor(t, tournamentId, 1);
+  const awaiting = () =>
+    owner.query(roster.searchRegistrations, {
+      tournamentId,
+      filter: "awaiting_check_in",
+      payment: ["paid"],
+      search: "Player",
+    });
+  expect(await awaiting()).toHaveLength(1);
+  await owner.mutation(roster.setAttendance, write);
+  expect(await awaiting()).toHaveLength(0);
+  expect(await latestOrderFor(t, tournamentId, 1)).toEqual(paid);
+  const refunds = () =>
+    t.run((ctx) =>
+      ctx.db
+        .query("paymentRefunds")
+        .withIndex("by_orderId", (q) => q.eq("orderId", order._id))
+        .take(2),
+    );
+  expect(await refunds()).toHaveLength(0);
+  await organizerDrop(owner, registrationId);
+  expect(await refunds()).toHaveLength(1);
 });

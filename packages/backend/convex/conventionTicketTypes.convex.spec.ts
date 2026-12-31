@@ -14,8 +14,7 @@ import type schema from "./schema";
 
 // The composable-ticketing rules (ADR 0004): sale windows with the
 // admission-end default, per-type capacity, the ticket-type switch during a
-// live checkout, comped child events, the day-scoped badge gate, and the
-// delete guard.
+// live checkout, the day-scoped badge gate, and the delete guard.
 
 const gatewayState = vi.hoisted(() => ({
   expired: [] as Array<string>,
@@ -105,13 +104,8 @@ async function makePayoutsReady(
   });
 }
 
-// Creates a ticket type as the organizer did before the convention started —
-// new types are only mintable pre-start (ADR 0004), so the fixture winds the
-// fake clock back to just before the start and returns it to the live "now"
-// afterwards.
-async function createTicketTypePreStart(
+async function createTicketType(
   t: TestConvex<typeof schema>,
-  startDate: number,
   args: {
     conventionId: Id<"conventions">;
     name: string;
@@ -121,31 +115,25 @@ async function createTicketTypePreStart(
     admissionEndDate?: number;
     saleStartDate?: number;
     saleEndDate?: number;
-    includedTournamentIds?: Array<Id<"tournaments">>;
   },
 ): Promise<Id<"conventionTicketTypes">> {
-  const organizer = t.withIdentity(organizerIdentity);
-  const liveNow = Date.now();
-  vi.setSystemTime(startDate - 60 * 60 * 1000);
-  try {
-    return await organizer.mutation(
-      api.conventions.ticketTypes.createTicketType,
-      args,
-    );
-  } finally {
-    vi.setSystemTime(liveNow);
-  }
+  return await t
+    .withIdentity(organizerIdentity)
+    .mutation(api.conventions.ticketTypes.createTicketType, args);
 }
 
-// A convention already underway: started yesterday, ends the day after
-// tomorrow — the door-sales shape the removed in_progress phase now allows.
-async function seedLiveConvention(
+// A convention an hour from its start. New ticket types are only mintable
+// pre-start (ADR 0004), so a test creates them here and then moves the clock
+// forward to liveAt, when the convention started yesterday and ends the day
+// after tomorrow.
+async function seedUpcomingConvention(
   t: TestConvex<typeof schema>,
   organizationId: Id<"organizations">,
 ) {
   const organizer = t.withIdentity(organizerIdentity);
-  const startDate = Date.now() - DAY;
-  const endDate = Date.now() + 2 * DAY;
+  const startDate = Date.now() + 60 * 60 * 1000;
+  const liveAt = startDate + DAY;
+  const endDate = liveAt + 2 * DAY;
   const conventionId: Id<"conventions"> = await organizer.mutation(
     api.conventions.lifecycle.createConvention,
     {
@@ -166,6 +154,7 @@ async function seedLiveConvention(
   return {
     conventionId,
     startDate,
+    liveAt,
     endDate,
     defaultTicketTypeId: ticketTypes[0]!._id,
   };
@@ -174,37 +163,39 @@ async function seedLiveConvention(
 test("sale windows: door sales stay open, a pass for a finished day is not purchasable, and the sale-end bound holds", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
-  const { conventionId, startDate, endDate, defaultTicketTypeId } =
-    await seedLiveConvention(t, organizationId);
+  const { conventionId, startDate, liveAt, endDate, defaultTicketTypeId } =
+    await seedUpcomingConvention(t, organizationId);
   const organizer = t.withIdentity(organizerIdentity);
 
   // A day pass whose admitted day already ended: never buyable now — its
   // effective sale end defaulted to the admission end.
-  const yesterdayPassId = await createTicketTypePreStart(t, startDate, {
+  const yesterdayPassId = await createTicketType(t, {
     conventionId,
     name: "Yesterday pass",
     priceCents: 0,
     admissionStartDate: startDate,
-    admissionEndDate: Date.now() - 60_000,
+    admissionEndDate: liveAt - 60_000,
   });
   // A pass whose sale has not started yet.
-  const laterPassId = await createTicketTypePreStart(t, startDate, {
+  const laterPassId = await createTicketType(t, {
     conventionId,
     name: "Late-drop pass",
     priceCents: 0,
-    saleStartDate: Date.now() + DAY,
+    saleStartDate: liveAt + DAY,
   });
   // An explicit sale end past the admission end is refused outright.
   await expect(
-    createTicketTypePreStart(t, startDate, {
+    createTicketType(t, {
       conventionId,
       name: "Overlong sale",
       priceCents: 0,
       admissionStartDate: startDate,
-      admissionEndDate: Date.now() + 60_000,
-      saleEndDate: Date.now() + DAY,
+      admissionEndDate: liveAt + 60_000,
+      saleEndDate: liveAt + DAY,
     }),
   ).rejects.toThrow(/sales must end/i);
+
+  vi.setSystemTime(liveAt);
 
   // Minting a NEW type once the convention is underway is refused (ADR
   // 0004); editing existing ones stays open for the whole run.
@@ -273,16 +264,17 @@ test("sale windows: door sales stay open, a pass for a finished day is not purch
 test("per-type capacity: a full pass refuses registration and releases its seat on cancel", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
-  const { conventionId, startDate } = await seedLiveConvention(
+  const { conventionId, liveAt } = await seedUpcomingConvention(
     t,
     organizationId,
   );
-  const vipId = await createTicketTypePreStart(t, startDate, {
+  const vipId = await createTicketType(t, {
     conventionId,
     name: "VIP",
     priceCents: 0,
     capacity: 1,
   });
+  vi.setSystemTime(liveAt);
   await insertPlayerUser(t, 1);
   await insertPlayerUser(t, 2);
 
@@ -305,9 +297,10 @@ test("per-type capacity: a full pass refuses registration and releases its seat 
   await t
     .withIdentity(playerIdentity(1))
     .mutation(api.conventions.registrations.cancelMyBadge, { conventionId });
-  expect((await t.run(async (ctx) => ctx.db.get(vipId)))?.confirmedCount).toBe(
-    0,
-  );
+  expect(
+    (await t.run(async (ctx) => ctx.db.get("conventionTicketTypes", vipId)))
+      ?.confirmedCount,
+  ).toBe(0);
   await t
     .withIdentity(playerIdentity(2))
     .mutation(api.conventions.registrations.registerSelfForConvention, {
@@ -320,20 +313,21 @@ test("switching ticket types mid-checkout closes the old order and mints one for
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   await makePayoutsReady(t, organizationId);
-  const { conventionId, startDate } = await seedLiveConvention(
+  const { conventionId, liveAt } = await seedUpcomingConvention(
     t,
     organizationId,
   );
-  const dayPassId = await createTicketTypePreStart(t, startDate, {
+  const dayPassId = await createTicketType(t, {
     conventionId,
     name: "Day pass",
     priceCents: 1500,
   });
-  const weekendPassId = await createTicketTypePreStart(t, startDate, {
+  const weekendPassId = await createTicketType(t, {
     conventionId,
     name: "Weekend pass",
     priceCents: 4000,
   });
+  vi.setSystemTime(liveAt);
   await insertPlayerUser(t, 1);
   const player = t.withIdentity(playerIdentity(1));
 
@@ -375,19 +369,23 @@ test("switching ticket types mid-checkout closes the old order and mints one for
   ).toBe(weekendPassId);
 });
 
-test("a pass that comps a child event registers its holder free; other badges still pay", async () => {
+test("a badge admits its holder to a paid child event but never covers the fee", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   await makePayoutsReady(t, organizationId);
-  const { conventionId, startDate, defaultTicketTypeId } =
-    await seedLiveConvention(t, organizationId);
+  const { conventionId, liveAt, defaultTicketTypeId } =
+    await seedUpcomingConvention(t, organizationId);
   const organizer = t.withIdentity(organizerIdentity);
+  await organizer.mutation(api.conventions.lifecycle.updateConventionSetup, {
+    conventionId,
+    badgeRequiredForChildEvents: true,
+  });
   const tournamentId: Id<"tournaments"> = await organizer.mutation(
     api.conventions.events.createTournamentForConvention,
     {
       conventionId,
       name: "Paid Main Event",
-      startDate: Date.now() + DAY,
+      startDate: liveAt + DAY,
       playerCapacity: 8,
       format: "modern",
       phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
@@ -400,415 +398,42 @@ test("a pass that comps a child event registers its holder free; other badges st
   await organizer.mutation(api.tournaments.lifecycle.publishTournament, {
     tournamentId,
   });
-  const vipId = await createTicketTypePreStart(t, startDate, {
-    conventionId,
-    name: "VIP",
-    priceCents: 0,
-    includedTournamentIds: [tournamentId],
-  });
-
-  // The VIP holder registers for the paid child event with no order.
   await insertPlayerUser(t, 1);
-  const vip = t.withIdentity(playerIdentity(1));
-  await vip.mutation(api.conventions.registrations.registerSelfForConvention, {
-    conventionId,
-    ticketTypeId: vipId,
-  });
-  const registrationId: Id<"tournamentRegistrations"> = await vip.mutation(
-    api.tournaments.registrations.registerSelf,
-    { tournamentId },
-  );
-  const registration = await t.run(async (ctx) => ctx.db.get(registrationId));
-  expect(registration?.entryStatus).toBe("confirmed");
-  expect(
-    await t.run(async (ctx) =>
-      ctx.db
-        .query("paymentOrders")
-        .withIndex("by_registrationId", (q) =>
-          q.eq("registrationId", registrationId),
-        )
-        .first(),
-    ),
-  ).toBeNull();
-
-  // The free admission is audited as a comped entry (ADR 0004).
-  const auditEvents = await t.run(async (ctx) =>
-    ctx.db
-      .query("tournamentAuditEvents")
-      .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
-      .take(16),
-  );
-  expect(auditEvents.map((row) => row.event)).toContainEqual(
-    expect.objectContaining({ type: "player_registered", compedByBadge: true }),
-  );
-
-  // The public page's flag routes the holder to free direct registration
-  // instead of Checkout.
-  const publicCode = (await t.run(async (ctx) => ctx.db.get(tournamentId)))!
-    .publicCode;
-  expect(
-    (await vip.query(api.tournaments.lifecycle.getPublicTournament, {
-      publicCode,
-    }))!.convention!.myBadgeCompsThisEvent,
-  ).toBe(true);
-
-  // A general-admission badge holder is not comped.
-  await insertPlayerUser(t, 2);
-  const general = t.withIdentity(playerIdentity(2));
-  await general.mutation(
+  const player = t.withIdentity(playerIdentity(1));
+  await player.mutation(
     api.conventions.registrations.registerSelfForConvention,
     { conventionId, ticketTypeId: defaultTicketTypeId },
   );
   await expect(
-    general.mutation(api.tournaments.registrations.registerSelf, {
+    player.mutation(api.tournaments.registrations.registerSelf, {
       tournamentId,
     }),
   ).rejects.toThrow(/entry fee/);
+  await player.action(api.payments.checkout.createEntryCheckout, {
+    tournamentId,
+  });
   expect(
-    (await general.query(api.tournaments.lifecycle.getPublicTournament, {
-      publicCode,
-    }))!.convention!.myBadgeCompsThisEvent,
-  ).toBe(false);
-});
-
-test("approval and restore seat a comped participant free and audit the comp", async () => {
-  const t = createConvexTest();
-  const { organizationId } = await seedOrganizer(t);
-  await makePayoutsReady(t, organizationId);
-  const { conventionId, startDate } = await seedLiveConvention(
-    t,
-    organizationId,
-  );
-  const organizer = t.withIdentity(organizerIdentity);
-  const tournamentId: Id<"tournaments"> = await organizer.mutation(
-    api.conventions.events.createTournamentForConvention,
-    {
-      conventionId,
-      name: "Paid Invitational",
-      startDate: Date.now() + DAY,
-      playerCapacity: 8,
-      format: "modern",
-      phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
-    },
-  );
-  await organizer.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
-    tournamentId,
-    entryFeeCents: 2500,
-    registrationRequiresApproval: true,
-  });
-  await organizer.mutation(api.tournaments.lifecycle.publishTournament, {
-    tournamentId,
-  });
-  const vipId = await createTicketTypePreStart(t, startDate, {
-    conventionId,
-    name: "VIP",
-    priceCents: 0,
-    includedTournamentIds: [tournamentId],
-  });
-
-  await insertPlayerUser(t, 1);
-  const vip = t.withIdentity(playerIdentity(1));
-  await vip.mutation(api.conventions.registrations.registerSelfForConvention, {
-    conventionId,
-    ticketTypeId: vipId,
-  });
-  const registrationId: Id<"tournamentRegistrations"> = await vip.mutation(
-    api.tournaments.registrations.registerSelf,
-    { tournamentId },
-  );
-
-  const noOrders = async () =>
-    await t.run(async (ctx) =>
-      ctx.db
-        .query("paymentOrders")
-        .withIndex("by_registrationId", (q) =>
-          q.eq("registrationId", registrationId),
-        )
-        .first(),
-    );
-  const entryStatus = async () =>
-    (await t.run(async (ctx) => ctx.db.get(registrationId)))?.entryStatus;
-
-  // Approval seats the comped applicant directly — no payment request.
-  await organizer.mutation(api.tournaments.registrations.approveRegistration, {
-    registrationId,
-  });
-  expect(await entryStatus()).toBe("confirmed");
-  expect(await noOrders()).toBeNull();
-
-  // A cancel-then-reinstate reseats the comped entry free the same way.
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId,
-  });
-  await organizer.mutation(
-    api.tournaments.registrations.reinstateRegistration,
-    {
-      registrationId,
-    },
-  );
-  expect(await entryStatus()).toBe("confirmed");
-  expect(await noOrders()).toBeNull();
-
-  const auditEvents = await t.run(async (ctx) =>
-    ctx.db
-      .query("tournamentAuditEvents")
-      .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
-      .take(32),
-  );
-  expect(auditEvents.map((row) => row.event)).toContainEqual(
-    expect.objectContaining({
-      type: "registration_approved",
-      compedByBadge: true,
+    await player.query(api.payments.queries.getMyEntryOrder, {
+      tournamentId,
+      now: Date.now(),
     }),
-  );
-  expect(auditEvents.map((row) => row.event)).toContainEqual(
-    expect.objectContaining({
-      type: "player_reinstated",
-      compedByBadge: true,
-    }),
-  );
-});
-
-// A pass can start comping an event after the player already owes for it:
-// the organizer adds the event to the player's ticket type between the
-// approval (or the player's own checkout) and the payment. Checkout refuses
-// a comped viewer, so registerSelf is the way in: it seats the entry free
-// and closes the order nobody will pay.
-test.each([
-  ["an approved application", true],
-  ["an unfinished direct checkout", false],
-] as const)(
-  "a pass that starts comping %s seats it free through registerSelf",
-  async (_name, approval) => {
-    const t = createConvexTest();
-    const { organizationId } = await seedOrganizer(t);
-    await makePayoutsReady(t, organizationId);
-    const { conventionId, defaultTicketTypeId } = await seedLiveConvention(
-      t,
-      organizationId,
-    );
-    const organizer = t.withIdentity(organizerIdentity);
-    const tournamentId: Id<"tournaments"> = await organizer.mutation(
-      api.conventions.events.createTournamentForConvention,
-      {
-        conventionId,
-        name: "Paid Side Event",
-        startDate: Date.now() + DAY,
-        playerCapacity: 8,
-        format: "modern",
-        phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
-      },
-    );
-    await organizer.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
-      tournamentId,
-      entryFeeCents: 2500,
-      registrationRequiresApproval: approval,
-    });
-    await organizer.mutation(api.tournaments.lifecycle.publishTournament, {
-      tournamentId,
-    });
-
-    await insertPlayerUser(t, 1);
-    const player = t.withIdentity(playerIdentity(1));
-    await player.mutation(
-      api.conventions.registrations.registerSelfForConvention,
-      { conventionId, ticketTypeId: defaultTicketTypeId },
-    );
-    if (approval) {
-      const applicationId: Id<"tournamentRegistrations"> =
-        await player.mutation(api.tournaments.registrations.registerSelf, {
-          tournamentId,
-        });
-      await organizer.mutation(
-        api.tournaments.registrations.approveRegistration,
-        { registrationId: applicationId },
-      );
-    }
-    // The player opens Checkout and leaves it unpaid.
-    await player.action(api.payments.checkout.createEntryCheckout, {
-      tournamentId,
-    });
-    const registrationId = (await player.query(
-      api.tournaments.registrations.getMyRegistration,
-      { tournamentId },
-    ))!._id;
-    const orderBefore = (await t.run(async (ctx) =>
-      ctx.db
-        .query("paymentOrders")
-        .withIndex("by_registrationId", (q) =>
-          q.eq("registrationId", registrationId),
-        )
-        .first(),
-    ))!;
-    expect(orderBefore.status).toBe("awaiting_payment");
-    expect(orderBefore.purpose).toBe(
-      approval ? "post_approval" : "registration",
-    );
-
-    // The organizer adds the event to the general-admission pass.
-    await organizer.mutation(api.conventions.ticketTypes.updateTicketType, {
-      ticketTypeId: defaultTicketTypeId,
-      name: "General admission",
-      priceCents: 0,
-      includedTournamentIds: [tournamentId],
-    });
-
-    await expect(
-      player.action(api.payments.checkout.createEntryCheckout, {
-        tournamentId,
-      }),
-    ).rejects.toThrow(/register directly instead of paying/);
-    await player.mutation(api.tournaments.registrations.registerSelf, {
-      tournamentId,
-    });
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-
-    const registration = await t.run(async (ctx) => ctx.db.get(registrationId));
-    expect(registration).toMatchObject({
-      entryStatus: "confirmed",
-      participationStatus: "active",
-    });
-    expect(
-      (await t.run(async (ctx) => ctx.db.get(tournamentId)))
-        ?.confirmedRegistrationCount,
-    ).toBe(1);
-    const orderAfter = await t.run(async (ctx) => ctx.db.get(orderBefore._id));
-    expect(orderAfter?.status).toBe("canceled");
-    expect(gatewayState.expired).toContain(
-      orderBefore.stripeCheckoutSessionId!,
-    );
-    // The roster reads the comped seat like any entry with no order — not
-    // "Unpaid" for the order it never owed (model/payments.ts
-    // syncRegistrationPaymentStatus).
-    const roster = await organizer.query(
-      api.tournaments.registrations.listRegistrationPage,
-      { tournamentId, paginationOpts: { numItems: 100, cursor: null } },
-    );
-    expect(
-      roster.page.map((row) => ({
-        entryStatus: row.registration.entryStatus,
-        paymentStatus: row.paymentStatus,
-      })),
-    ).toEqual([{ entryStatus: "confirmed", paymentStatus: null }]);
-    const auditEvents = await t.run(async (ctx) =>
-      ctx.db
-        .query("tournamentAuditEvents")
-        .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
-        .take(32),
-    );
-    expect(auditEvents.map((row) => row.event)).toContainEqual(
-      expect.objectContaining({
-        type: "player_registered",
-        compedByBadge: true,
-      }),
-    );
-  },
-);
-
-// The comp arm takes a seat like any other, so it checks capacity first: a
-// pending entry owing payment whose badge now comps the event stays pending,
-// with its order still payable, when the event filled meanwhile.
-test("a pass that starts comping a pending entry does not seat it past capacity", async () => {
-  const t = createConvexTest();
-  const { organizationId } = await seedOrganizer(t);
-  await makePayoutsReady(t, organizationId);
-  const { conventionId, defaultTicketTypeId } = await seedLiveConvention(
-    t,
-    organizationId,
-  );
-  const organizer = t.withIdentity(organizerIdentity);
-  const tournamentId: Id<"tournaments"> = await organizer.mutation(
-    api.conventions.events.createTournamentForConvention,
-    {
-      conventionId,
-      name: "Two Seat Side Event",
-      startDate: Date.now() + DAY,
-      playerCapacity: 2,
-      format: "modern",
-      phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
-    },
-  );
-  await organizer.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
-    tournamentId,
-    entryFeeCents: 2500,
-  });
-  await organizer.mutation(api.tournaments.lifecycle.publishTournament, {
-    tournamentId,
-  });
-
-  // Player 1 holds a badge and an unfinished checkout for a seat.
-  await insertPlayerUser(t, 1);
-  const player1 = t.withIdentity(playerIdentity(1));
-  await player1.mutation(
-    api.conventions.registrations.registerSelfForConvention,
-    { conventionId, ticketTypeId: defaultTicketTypeId },
-  );
-  await player1.action(api.payments.checkout.createEntryCheckout, {
-    tournamentId,
-  });
-  const registrationId = (await player1.query(
-    api.tournaments.registrations.getMyRegistration,
-    { tournamentId },
-  ))!._id;
-
-  // The pass starts comping the event; two other badges take both seats.
-  await organizer.mutation(api.conventions.ticketTypes.updateTicketType, {
-    ticketTypeId: defaultTicketTypeId,
-    name: "General admission",
-    priceCents: 0,
-    includedTournamentIds: [tournamentId],
-  });
-  for (const n of [2, 3]) {
-    await insertPlayerUser(t, n);
-    const player = t.withIdentity(playerIdentity(n));
-    await player.mutation(
-      api.conventions.registrations.registerSelfForConvention,
-      { conventionId, ticketTypeId: defaultTicketTypeId },
-    );
-    await player.mutation(api.tournaments.registrations.registerSelf, {
-      tournamentId,
-    });
-  }
-  expect(
-    (await t.run(async (ctx) => ctx.db.get(tournamentId)))
-      ?.confirmedRegistrationCount,
-  ).toBe(2);
-
-  await expect(
-    player1.mutation(api.tournaments.registrations.registerSelf, {
-      tournamentId,
-    }),
-  ).rejects.toThrow("Tournament is at capacity");
-  const registration = await t.run(async (ctx) => ctx.db.get(registrationId));
-  expect(registration).toMatchObject({ entryStatus: "pending" });
-  const order = await t.run(async (ctx) =>
-    ctx.db
-      .query("paymentOrders")
-      .withIndex("by_registrationId", (q) =>
-        q.eq("registrationId", registrationId),
-      )
-      .first(),
-  );
-  expect(order?.status).toBe("awaiting_payment");
-  expect(
-    (await t.run(async (ctx) => ctx.db.get(tournamentId)))
-      ?.confirmedRegistrationCount,
-  ).toBe(2);
+  ).toMatchObject({ status: "awaiting_payment" });
 });
 
 test("a paid type stays editable when Stripe readiness regresses; a price change re-checks", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   await makePayoutsReady(t, organizationId);
-  const { conventionId, startDate } = await seedLiveConvention(
+  const { conventionId, liveAt } = await seedUpcomingConvention(
     t,
     organizationId,
   );
-  const paidId = await createTicketTypePreStart(t, startDate, {
+  const paidId = await createTicketType(t, {
     conventionId,
     name: "Weekend pass",
     priceCents: 4000,
   });
+  vi.setSystemTime(liveAt);
 
   // Readiness regresses after the type went on sale.
   await t.run(async (ctx) => {
@@ -818,7 +443,9 @@ test("a paid type stays editable when Stripe readiness regresses; a price change
         q.eq("organizationId", organizationId),
       )
       .first();
-    await ctx.db.patch(account!._id, { payoutsReady: false });
+    await ctx.db.patch("organizationStripeAccounts", account!._id, {
+      payoutsReady: false,
+    });
   });
 
   const organizer = t.withIdentity(organizerIdentity);
@@ -843,8 +470,8 @@ test("a paid type stays editable when Stripe readiness regresses; a price change
 test("the badge gate requires the pass's admission window to cover the child event's date", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
-  const { conventionId, startDate, endDate, defaultTicketTypeId } =
-    await seedLiveConvention(t, organizationId);
+  const { conventionId, startDate, liveAt, endDate, defaultTicketTypeId } =
+    await seedUpcomingConvention(t, organizationId);
   const organizer = t.withIdentity(organizerIdentity);
   await organizer.mutation(api.conventions.lifecycle.updateConventionSetup, {
     conventionId,
@@ -865,13 +492,14 @@ test("the badge gate requires the pass's admission window to cover the child eve
   await organizer.mutation(api.tournaments.lifecycle.publishTournament, {
     tournamentId,
   });
-  const todayPassId = await createTicketTypePreStart(t, startDate, {
+  const todayPassId = await createTicketType(t, {
     conventionId,
     name: "Today pass",
     priceCents: 0,
     admissionStartDate: startDate,
-    admissionEndDate: Date.now() + DAY / 2,
+    admissionEndDate: liveAt + DAY / 2,
   });
+  vi.setSystemTime(liveAt);
 
   await insertPlayerUser(t, 1);
   const player = t.withIdentity(playerIdentity(1));
@@ -883,13 +511,16 @@ test("the badge gate requires the pass's admission window to cover the child eve
     player.mutation(api.tournaments.registrations.registerSelf, {
       tournamentId,
     }),
-  ).rejects.toThrow(/does not cover/);
+  ).rejects.toThrow(
+    "Your Live Gathering badge (Today pass) does not cover this event's date. Review the convention or contact the organizer.",
+  );
 
   // The public page's flag warns the wrong-day pass holder before they
   // click Register; an unrestricted pass covers the event, and no badge at
   // all reads as missing.
-  const publicCode = (await t.run(async (ctx) => ctx.db.get(tournamentId)))!
-    .publicCode;
+  const publicCode = (await t.run(async (ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  ))!.publicCode;
   expect(
     (await player.query(api.tournaments.lifecycle.getPublicTournament, {
       publicCode,
@@ -912,14 +543,121 @@ test("the badge gate requires the pass's admission window to cover the child eve
       publicCode,
     }))!.badgeGate,
   ).toBeNull();
+
+  // Once the player may not open the convention, the refusal keeps the
+  // pass name out too: it can identify the convention.
+  await t.run(async (ctx) => {
+    await ctx.db.patch("conventions", conventionId, { lifecycle: "setup" });
+  });
+  const hidden = await player.query(
+    api.tournaments.lifecycle.getPublicTournament,
+    { publicCode },
+  );
+  expect(hidden).toMatchObject({ convention: null, badgeGate: "wrong_day" });
+  const refusal = await player
+    .mutation(api.tournaments.registrations.registerSelf, { tournamentId })
+    .then(
+      () => null,
+      (error: Error) => error.message,
+    );
+  expect(refusal).toContain(
+    "Your convention badge does not cover this event's date. Contact the organizer for help.",
+  );
+  expect(refusal).not.toMatch(/Live Gathering|Today pass/);
+});
+
+test("the badge gate stops a paid checkout before it creates an entry or an order", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  await makePayoutsReady(t, organizationId);
+  const { conventionId, startDate, liveAt, endDate, defaultTicketTypeId } =
+    await seedUpcomingConvention(t, organizationId);
+  const organizer = t.withIdentity(organizerIdentity);
+  await organizer.mutation(api.conventions.lifecycle.updateConventionSetup, {
+    conventionId,
+    badgeRequiredForChildEvents: true,
+  });
+  const tournamentId: Id<"tournaments"> = await organizer.mutation(
+    api.conventions.events.createTournamentForConvention,
+    {
+      conventionId,
+      name: "Paid Tomorrow Event",
+      startDate: endDate - 60_000,
+      playerCapacity: 8,
+      format: "modern",
+      phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
+    },
+  );
+  await organizer.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+    tournamentId,
+    entryFeeCents: 2500,
+  });
+  await organizer.mutation(api.tournaments.lifecycle.publishTournament, {
+    tournamentId,
+  });
+  const todayPassId = await createTicketType(t, {
+    conventionId,
+    name: "Today pass",
+    priceCents: 0,
+    admissionStartDate: startDate,
+    admissionEndDate: liveAt + DAY / 2,
+  });
+  vi.setSystemTime(liveAt);
+
+  const asPlayer = async (playerNumber: number) => {
+    await insertPlayerUser(t, playerNumber);
+    const player = t.withIdentity(playerIdentity(playerNumber));
+    return {
+      takeBadge: (ticketTypeId: Id<"conventionTicketTypes">) =>
+        player.mutation(
+          api.conventions.registrations.registerSelfForConvention,
+          { conventionId, ticketTypeId },
+        ),
+      checkout: () =>
+        player.action(api.payments.checkout.createEntryCheckout, {
+          tournamentId,
+        }),
+    };
+  };
+  const filed = () =>
+    t.run(async (ctx) => ({
+      entries: await ctx.db.query("tournamentRegistrations").take(8),
+      orders: await ctx.db.query("paymentOrders").take(8),
+    }));
+
+  const player = await asPlayer(1);
+  await expect(player.checkout()).rejects.toThrow(
+    "This event requires a Live Gathering badge — register for the convention first",
+  );
+  await player.takeBadge(todayPassId);
+  await expect(player.checkout()).rejects.toThrow(
+    "Your Live Gathering badge (Today pass) does not cover this event's date.",
+  );
+  expect(await filed()).toEqual({ entries: [], orders: [] });
+  expect(gatewayState.nextSessionNumber).toBe(1);
+
+  // A pass that covers the event's date reaches Stripe.
+  const weekender = await asPlayer(2);
+  await weekender.takeBadge(defaultTicketTypeId);
+  await weekender.checkout();
+  const { entries, orders } = await filed();
+  expect(entries).toHaveLength(1);
+  expect(orders).toMatchObject([{ status: "awaiting_payment" }]);
+  expect(gatewayState.nextSessionNumber).toBe(2);
 });
 
 test("a ticket type with registrations cannot be deleted; an unused one can", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
-  const { conventionId, startDate, defaultTicketTypeId } =
-    await seedLiveConvention(t, organizationId);
+  const { conventionId, liveAt, defaultTicketTypeId } =
+    await seedUpcomingConvention(t, organizationId);
   const organizer = t.withIdentity(organizerIdentity);
+  const unusedId = await createTicketType(t, {
+    conventionId,
+    name: "Unused",
+    priceCents: 0,
+  });
+  vi.setSystemTime(liveAt);
   await insertPlayerUser(t, 1);
   await t
     .withIdentity(playerIdentity(1))
@@ -934,13 +672,55 @@ test("a ticket type with registrations cannot be deleted; an unused one can", as
     }),
   ).rejects.toThrow(/end its sale/);
 
-  const unusedId = await createTicketTypePreStart(t, startDate, {
-    conventionId,
-    name: "Unused",
-    priceCents: 0,
-  });
   await organizer.mutation(api.conventions.ticketTypes.deleteTicketType, {
     ticketTypeId: unusedId,
   });
-  expect(await t.run(async (ctx) => ctx.db.get(unusedId))).toBeNull();
+  expect(
+    await t.run(async (ctx) => ctx.db.get("conventionTicketTypes", unusedId)),
+  ).toBeNull();
+});
+
+test("a pass without an admission end still covers a child beyond a shortened convention", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const { conventionId, startDate, liveAt, endDate } =
+    await seedUpcomingConvention(t, organizationId);
+  const organizer = t.withIdentity(organizerIdentity);
+  const ticketTypeId = await createTicketType(t, {
+    conventionId,
+    name: "Open end",
+    priceCents: 0,
+    admissionStartDate: startDate,
+  });
+  vi.setSystemTime(liveAt);
+  const tournamentId = await organizer.mutation(
+    api.conventions.events.createTournamentForConvention,
+    {
+      conventionId,
+      startDate: endDate,
+      name: "Late event",
+      format: "modern",
+      playerCapacity: 8,
+      phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
+    },
+  );
+  await organizer.mutation(api.tournaments.lifecycle.publishTournament, {
+    tournamentId,
+  });
+  await organizer.mutation(api.conventions.lifecycle.updateConventionSetup, {
+    conventionId,
+    endDate: endDate - 60_000,
+    badgeRequiredForChildEvents: true,
+  });
+  await insertPlayerUser(t, 1);
+  const player = t.withIdentity(playerIdentity(1));
+  await player.mutation(
+    api.conventions.registrations.registerSelfForConvention,
+    { conventionId, ticketTypeId },
+  );
+  await expect(
+    player.mutation(api.tournaments.registrations.registerSelf, {
+      tournamentId,
+    }),
+  ).resolves.toBeDefined();
 });

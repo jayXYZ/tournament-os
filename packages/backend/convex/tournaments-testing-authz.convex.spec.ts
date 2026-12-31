@@ -40,6 +40,7 @@ async function seedRivalOrganizer(t: TestConvex<typeof schema>) {
       slug: "rival-org",
       createdBy: userId,
       status: "active",
+      reviewStatus: "approved",
       updatedAt: now,
     });
     await ctx.db.insert("organizationMemberships", {
@@ -123,7 +124,9 @@ test.each([
     );
     if (!isTestEvent) {
       await t.run(async (ctx) => {
-        await ctx.db.patch(victimTournamentId, { isTestEvent: false });
+        await ctx.db.patch("tournaments", victimTournamentId, {
+          isTestEvent: false,
+        });
       });
     }
     const victimRound = await currentRound(t, victimTournamentId);

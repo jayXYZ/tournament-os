@@ -1,3 +1,4 @@
+import { userError } from "./errors";
 import {
   requiredGameWins,
   type BestOf,
@@ -113,6 +114,10 @@ export async function seedTestPlayers(
     return 0;
   }
 
+  if (tournament.registrationFields)
+    throw userError(
+      "Add synthetic guests individually for events with registration fields.",
+    );
   // One range read covers every taken player number (test players are
   // capacity-bounded), instead of a point query per candidate number.
   const existingTestPlayers = await ctx.db

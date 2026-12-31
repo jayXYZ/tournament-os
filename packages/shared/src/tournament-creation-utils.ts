@@ -1,6 +1,7 @@
+import { phaseDrafts } from "./draft";
 import { DEFAULT_BEST_OF, isBestOf, type BestOf } from "./match-structure";
 
-export const tournamentFormats = [
+export const competitiveFormats = [
   "standard",
   "modern",
   "pioneer",
@@ -11,14 +12,18 @@ export const tournamentFormats = [
   "draft",
 ] as const;
 
+export type CompetitiveFormat = (typeof competitiveFormats)[number];
+export const tournamentFormats = [
+  ...competitiveFormats,
+  "registration only",
+] as const;
+
 export type TournamentFormat = (typeof tournamentFormats)[number];
 
 export type TournamentCreationPhaseRoundMode = "dynamic" | "fixed";
 export type TournamentCreationPhaseType = "swiss" | "single_elimination";
 export type TournamentCreationPhaseCutoffKind =
-  | "none"
-  | "top_X_players"
-  | "X_points_or_more";
+  "none" | "top_X_players" | "X_points_or_more";
 
 export type TournamentCreationPhaseForm = {
   id: string;
@@ -30,7 +35,11 @@ export type TournamentCreationPhaseForm = {
   bestOf: string;
   phaseCutoffKind: TournamentCreationPhaseCutoffKind;
   phaseCutoffValue: string;
+  // Swiss phases only, and never in a draft event (CONTEXT.md "Power Pairing").
+  powerPairFinalRound: boolean;
   playerMeeting: boolean;
+  // Draft events only: play this phase with the decks from the last draft.
+  keepDecks: boolean;
 };
 
 export type TournamentCreationPhaseCutoffPayload =
@@ -46,7 +55,9 @@ export type TournamentCreationPhasePayload = {
   // Null is an explicit "no cut". Into a playoff the backend defaults an
   // omitted cut to top-8, so the two are not interchangeable there.
   phaseCutoff?: TournamentCreationPhaseCutoffPayload | null;
+  powerPairFinalRound?: boolean;
   playerMeeting?: boolean;
+  keepDecks?: boolean;
 };
 
 // The largest real events need 5–6 phases (e.g. draft, constructed, draft,
@@ -71,7 +82,9 @@ export function createDefaultTournamentCreationPhase(
     bestOf: String(DEFAULT_BEST_OF),
     phaseCutoffKind: "none",
     phaseCutoffValue: String(DEFAULT_PLAYOFF_CUT_PLAYER_COUNT),
+    powerPairFinalRound: true,
     playerMeeting: false,
+    keepDecks: false,
   };
 }
 
@@ -249,15 +262,38 @@ export function removeTournamentCreationPhase(
   );
 }
 
+// Whether a phase power-pairs its final round. Draft events never do. The
+// format decides it, so changing the format never has to rewrite its phases.
+export function powerPairsFinalRound(
+  tournament: { format: TournamentFormat },
+  phase: { powerPairFinalRound?: boolean },
+): boolean {
+  return tournament.format !== "draft" && phase.powerPairFinalRound !== false;
+}
+
+// The form keeps every value while the format hides its field, so switching
+// back restores it. Only what applies to the format is sent.
 export function toTournamentCreationPhasePayload(
   phases: TournamentCreationPhaseForm[],
+  format: TournamentFormat,
 ): TournamentCreationPhasePayload[] {
   return phases.map((phase, index) => {
     const phaseOrder = index + 1;
     // Emitted only when true, matching the backend's absent-default field.
-    const playerMeeting = phase.playerMeeting
-      ? { playerMeeting: true as const }
-      : {};
+    const playerMeeting =
+      phase.playerMeeting &&
+      !phaseDrafts({ format }, { phaseOrder, keepDecks: phase.keepDecks })
+        ? { playerMeeting: true as const }
+        : {};
+    // On unless stated otherwise, so only turning it off is sent.
+    const powerPairing =
+      format !== "draft" && !phase.powerPairFinalRound
+        ? { powerPairFinalRound: false as const }
+        : {};
+    const keepDecks =
+      format === "draft" && phase.keepDecks && phaseOrder > 1
+        ? { keepDecks: true as const }
+        : {};
     // Sent only when it parses to a supported structure; the backend defaults
     // a missing value to best-of-3.
     const parsedBestOf = Number(phase.bestOf);
@@ -290,6 +326,7 @@ export function toTournamentCreationPhasePayload(
         phaseType: "single_elimination" as const,
         phaseRoundMode: "dynamic" as const,
         ...bestOf,
+        ...keepDecks,
       };
     }
     if (phase.phaseRoundMode === "dynamic") {
@@ -299,7 +336,9 @@ export function toTournamentCreationPhasePayload(
         phaseRoundMode: "dynamic" as const,
         ...bestOf,
         ...phaseCutoff,
+        ...powerPairing,
         ...playerMeeting,
+        ...keepDecks,
       };
     }
 
@@ -310,7 +349,9 @@ export function toTournamentCreationPhasePayload(
       phaseTotalRounds: Number(phase.phaseTotalRounds),
       ...bestOf,
       ...phaseCutoff,
+      ...powerPairing,
       ...playerMeeting,
+      ...keepDecks,
     };
   });
 }

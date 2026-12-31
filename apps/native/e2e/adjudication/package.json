@@ -1,0 +1,5 @@
+{
+  "name": "player-adjudication",
+  "private": true,
+  "main": "index.tsx"
+}

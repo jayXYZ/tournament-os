@@ -24,6 +24,8 @@ import type { Browser, Locator, Page } from '@playwright/test'
 const PLAYER_COUNT = 4
 const INVITEE_EMAIL = 'e2e-invitee@example.com'
 const BASE_URL = 'http://localhost:3000'
+const JOIN_ORIGIN = new URL(process.env.VITE_WEB_APP_ORIGIN?.trim() || BASE_URL)
+  .origin
 const CODE_CHARACTER = '[0-9A-HJKMNP-TV-Z]'
 
 test('a player joins a private event through its invite link', async ({
@@ -41,7 +43,7 @@ test('a player joins a private event through its invite link', async ({
   const publicCode = managerUrl.split('/').at(-1)!
   const eventPath = `/tournaments/${publicCode}`
 
-  await advanceStep(page, 'Hold to publish and open registration')
+  await advanceStep(page, 'Publish & open registration')
   await expect(page.getByText('Open for registration').first()).toBeVisible()
 
   // -- Make it private and mint the invite link ----------------------------
@@ -53,6 +55,7 @@ test('a player joins a private event through its invite link', async ({
   await page.getByRole('button', { name: 'Create invite link' }).click()
   await expect(page.getByText('Invite link created.')).toBeVisible()
   const inviteUrl = await page.getByLabel('Invite link').inputValue()
+  expect(new URL(inviteUrl).origin).toBe(JOIN_ORIGIN)
   const joinPath = new URL(inviteUrl).pathname
   expect(joinPath).toMatch(new RegExp(`^/join/${CODE_CHARACTER}{10}$`))
 
@@ -69,12 +72,15 @@ test('a player joins a private event through its invite link', async ({
 
   // -- Signed out: the link is the only way in -----------------------------
   const anonPage = await signedOutPage(browser)
+  const appLink = anonPage.getByRole('link', { name: 'Open in the app' })
 
+  await anonPage.setViewportSize({ width: 390, height: 844 })
   await anonPage.goto(eventPath)
   await expect(anonPage.getByText('Sign in to view this event')).toBeVisible()
 
   await anonPage.goto('/join/0000000000')
   await expect(anonPage.getByText('Sign in to view this event')).toBeVisible()
+  await expect(appLink).toHaveCount(0)
 
   await anonPage.goto(joinPath)
   await expect(anonPage).toHaveURL(new RegExp(`${eventPath}\\?invite=`))
@@ -82,6 +88,21 @@ test('a player joins a private event through its invite link', async ({
   await expect(
     anonPage.getByRole('button', { name: 'Sign in to register' }),
   ).toBeVisible()
+
+  await expect(appLink).toHaveAttribute(
+    'href',
+    `paperpairings://join/${inviteCode}`,
+  )
+
+  // Copying the exact destination gives web access without a join handoff.
+  const direct = await anonPage.context().newPage()
+  await direct.setViewportSize({ width: 390, height: 844 })
+  await direct.goto(anonPage.url())
+  await expect(direct.getByText('E2E Invite Links')).toBeVisible()
+  await expect(
+    direct.getByRole('link', { name: 'Open in the app' }),
+  ).toHaveCount(0)
+  await direct.close()
 
   // -- Signed in: the invited player registers through the link ------------
   const inviteePage = await signedOutPage(browser)
@@ -120,7 +141,7 @@ test('a player joins a private event through its invite link', async ({
   let confirm = page.getByRole('alertdialog', {
     name: 'Regenerate the invite link?',
   })
-  await expect(confirm.getByText(/every printed QR code/)).toBeVisible()
+  await expect(confirm.getByText(/every QR code printed/)).toBeVisible()
   await confirm.getByRole('button', { name: 'Cancel' }).click()
   await expect(confirm).toBeHidden()
   await expect(page.getByLabel('Invite link')).toHaveValue(inviteUrl)
@@ -140,7 +161,7 @@ test('a player joins a private event through its invite link', async ({
   // -- Disabling asks first, then leaves nothing to share ------------------
   await page.getByRole('button', { name: 'Disable' }).click()
   confirm = page.getByRole('alertdialog', { name: 'Disable the invite link?' })
-  await expect(confirm.getByText(/every printed QR code/)).toBeVisible()
+  await expect(confirm.getByText(/every QR code printed/)).toBeVisible()
   await confirm.getByRole('button', { name: 'Disable link' }).click()
   await expect(confirm).toBeHidden()
   await expect(
@@ -149,6 +170,7 @@ test('a player joins a private event through its invite link', async ({
 
   await anonPage.goto(rotatedPath)
   await expect(anonPage.getByText('Sign in to view this event')).toBeVisible()
+  await expect(appLink).toHaveCount(0)
   await anonPage.context().close()
 })
 
@@ -167,7 +189,7 @@ test('a public event shares its join link and QR code until it goes private', as
   })
   const publicCode = managerUrl.split('/').at(-1)!
   expect(publicCode).toMatch(new RegExp(`^${CODE_CHARACTER}{6}$`))
-  const joinUrl = `${BASE_URL}/join/${publicCode}`
+  const joinUrl = `${JOIN_ORIGIN}/join/${publicCode}`
 
   // -- Setup: nothing to print yet -----------------------------------------
   let qr = await openJoinQr(page, 'QR code')
@@ -177,7 +199,7 @@ test('a public event shares its join link and QR code until it goes private', as
   await expect(qr.locator('svg > title')).toHaveCount(0)
   await closeDialog(page, qr)
 
-  await advanceStep(page, 'Hold to publish and open registration')
+  await advanceStep(page, 'Publish & open registration')
   await expect(page.getByText('Open for registration').first()).toBeVisible()
 
   // -- Published: the share card and the QR code carry the public code -----
@@ -191,9 +213,17 @@ test('a public event shares its join link and QR code until it goes private', as
   await closeDialog(page, qr)
 
   const anonPage = await signedOutPage(browser)
+  const appLink = anonPage.getByRole('link', { name: 'Open in the app' })
   await anonPage.goto(`/join/${publicCode}`)
   await expect(anonPage).toHaveURL(new RegExp(`/tournaments/${publicCode}$`))
   await expect(anonPage.getByText(name)).toBeVisible()
+
+  await expect(appLink).toHaveCount(0)
+  await anonPage.setViewportSize({ width: 390, height: 844 })
+  await expect(appLink).toHaveAttribute(
+    'href',
+    `paperpairings://join/${publicCode}`,
+  )
 
   // -- Private: the same link now admits nobody ----------------------------
   await page.getByLabel('Tournament visibility').click()

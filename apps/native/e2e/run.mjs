@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Runs the native join and scanner E2E (Maestro flows in ./flows) on a
-// booted iOS simulator: seeds one fresh set of events on the personal dev
+// Runs the native Maestro flows on an iOS simulator or Android emulator.
+// Seeds one fresh set of events on the personal dev
 // Convex deployment, serves sign-in tickets for the test player and the
 // newcomer, and hands both to `maestro test`. Prerequisites and usage:
 // apps/native/README.md, "Device E2E (Maestro)".
@@ -15,14 +15,24 @@
 // codes are passed to Maestro as flow variables. This script never prints
 // them, but Maestro's own output and saved logs may show the links the
 // flows open.
+import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, readdirSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+
+import {
+  convexCliEnv,
+  CREDENTIAL_NAME,
+  isClerkDevelopmentIssuer,
+  publicEnv,
+  readEnvFile,
+  scrubbedEnv,
+} from "./deployment.mjs";
 
 const run = promisify(execFile);
 
@@ -41,40 +51,6 @@ const PLAYER_EMAIL = "e2e-native-player@example.com";
 // every run registers them for events that stay upcoming.
 const NEWCOMER_EMAIL = "e2e-native-newcomer@example.com";
 const DAY = 24 * 60 * 60 * 1000;
-
-function readEnvFile(file) {
-  if (!existsSync(file)) {
-    return {};
-  }
-  const values = {};
-  for (const line of readFileSync(file, "utf8").split("\n")) {
-    const match = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
-    if (match) {
-      values[match[1]] = match[2].replace(/^(['"])(.*)\1$/, "$2");
-    }
-  }
-  return values;
-}
-
-// A variable name that reads as a credential: SECRET, TOKEN, PASSWORD or
-// CREDENTIAL anywhere in it; KEY as its last segment or a segment of its own
-// (DEPLOY_KEY, APIKEY, AWS_ACCESS_KEY_ID — not KEYBOARD); PAT or AUTH as
-// its last segment (GH_PAT, NPM_CONFIG__AUTH). Maestro and xcrun get the
-// parent's environment without these, and the Convex CLI without all but its
-// own CONVEX_* ones (convexEnv below), so a CLERK_SECRET_KEY or deploy key
-// exported in the shell stays in this process (scrubbedEnv). A credential
-// whose variable name says nothing of it — a connection URL with the
-// password inside — is not caught: keep such variables out of the shell
-// that runs this.
-const CREDENTIAL_NAME =
-  /SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|KEY$|(^|_)KEY_|(^|_)(PAT|AUTH)$/i;
-
-// This process's environment minus every variable `drop` names.
-function scrubbedEnv(drop) {
-  return Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !drop(name)),
-  );
-}
 
 function fail(message) {
   console.error(`\n✖ ${message}`);
@@ -95,15 +71,10 @@ if (!clerkSecretKey?.startsWith("sk_test_")) {
 }
 
 // The deployment comes from packages/backend/.env.local. Every Convex CLI
-// call below runs with CONVEX_DEPLOYMENT set to it, and with each variable
-// the CLI reads as a deployment selector ahead of CONVEX_DEPLOYMENT (a
-// deploy key under either name, or a self-hosted URL and admin key) set to
-// empty. Empty, not unset: the CLI loads packages/backend/.env.local and
-// .env with dotenv, which fills in a variable that is unset but leaves one
-// that is present, and it reads an empty value as no selector (convex
-// 1.42.0, cli/lib/deploymentSelection.js). seed() also refuses, before its
-// first write, a deployment whose Clerk issuer is not a development
-// instance's. Nothing here reads back which deployment the CLI resolved.
+// call below runs pinned to it (convexCliEnv in deployment.mjs). seed() also
+// refuses, before its first write, a deployment whose Clerk issuer is not a
+// development instance's. Nothing here reads back which deployment the CLI
+// resolved.
 const deployment = backendEnv.CONVEX_DEPLOYMENT?.split("#")[0].trim();
 if (!deployment?.startsWith("dev:")) {
   fail(
@@ -135,35 +106,28 @@ if (hostOf(appConvexUrl) !== deploymentHost) {
     `EXPO_PUBLIC_CONVEX_URL (apps/native/.env.local) must point at https://${deploymentHost}, the deployment this run seeds; it is ${appConvexUrl || "unset"}.`,
   );
 }
-// The CLI keeps its own CONVEX_* variables (an access-token override, say),
-// minus the selectors; nothing else that reads as a credential.
-const convexEnv = {
-  ...scrubbedEnv(
-    (name) => CREDENTIAL_NAME.test(name) && !name.startsWith("CONVEX_"),
-  ),
-  CONVEX_DEPLOYMENT: deployment,
-  CONVEX_DEPLOY_KEY: "",
-  CONVEX_DEPLOYMENT_TOKEN: "",
-  CONVEX_SELF_HOSTED_URL: "",
-  CONVEX_SELF_HOSTED_ADMIN_KEY: "",
-};
-
-// A Clerk development instance issues from *.clerk.accounts.dev; a
-// production one from the app's own domain.
-function isClerkDevelopmentIssuer(issuer) {
-  try {
-    const url = new URL(issuer.includes("://") ? issuer : `https://${issuer}`);
-    return url.hostname.endsWith(".clerk.accounts.dev");
-  } catch {
-    return false;
-  }
+// CI has no Convex login and passes the dev deployment's own deploy key.
+// CONVEX_DEPLOY_KEY itself is ignored, so one left in a shell has no effect.
+let convexEnv;
+try {
+  convexEnv = convexCliEnv(
+    deployment,
+    process.env.E2E_CONVEX_DEPLOY_KEY || undefined,
+  );
+} catch (error) {
+  fail(error.message);
 }
 
-// Metro inlines EXPO_PUBLIC_WEB_ORIGIN from the same sources, so the paid
-// flows know which hand-off the join screen shows.
+// Match Metro's web origin and native checkout switch for the paid flows.
 const webOrigin =
   process.env.EXPO_PUBLIC_WEB_ORIGIN ?? nativeEnv.EXPO_PUBLIC_WEB_ORIGIN ?? "";
-const metroUrl = process.env.E2E_METRO_URL ?? "http://127.0.0.1:8081";
+const nativeCheckout =
+  process.env.EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT ??
+  nativeEnv.EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT;
+const metroUrl = (process.env.E2E_METRO_URL ?? "http://127.0.0.1:8081").replace(
+  /\/+$/,
+  "",
+);
 
 function maestroCommand() {
   if (process.env.MAESTRO_BIN) {
@@ -343,8 +307,8 @@ async function inParallel(tasks, limit = 6) {
 
 // Seeds one run's events under a fresh organizer and organization, through
 // the public mutations, except the payouts-ready Stripe stand-in paid
-// events need (devSeed.ts). Returns the Maestro environment.
-async function seed(player) {
+// events need (devSeed.ts). Keep the IDs for post-flow checks.
+async function seed(player, newcomer) {
   const issuer = (
     await run(convexBin, ["env", "get", "CLERK_JWT_ISSUER_DOMAIN"], {
       cwd: backendDir,
@@ -368,21 +332,45 @@ async function seed(player) {
     name: "E2E Native Organizer",
   };
   // The identity the app's Clerk session carries into Convex.
-  const playerIdentity = {
-    subject: player.id,
+  const clerkIdentity = (user, email, name) => ({
+    subject: user.id,
     issuer,
-    tokenIdentifier: `${issuer}|${player.id}`,
-    email: PLAYER_EMAIL,
+    tokenIdentifier: `${issuer}|${user.id}`,
+    email,
     emailVerified: true,
-    name: "E2E Native Player",
-  };
+    name,
+  });
+  const playerIdentity = clerkIdentity(
+    player,
+    PLAYER_EMAIL,
+    "E2E Native Player",
+  );
   const asOrganizer = (fn, args) => convex(fn, args, organizer);
   const asPlayer = (fn, args) => convex(fn, args, playerIdentity);
+
+  // Finish account setup so it does not cover the screens the flows drive.
+  for (const [user, email, lastName] of [
+    [player, PLAYER_EMAIL, "Native Player"],
+    [newcomer, NEWCOMER_EMAIL, "Native Newcomer"],
+  ]) {
+    const suffix = createHash("sha256").update(user.id).digest("hex");
+    await convex(
+      "users:savePlayerNames",
+      {
+        username: `e2e-${suffix.slice(0, 12)}`,
+        firstName: "E2E",
+        lastName,
+        listedAs: "realName",
+      },
+      clerkIdentity(user, email, `E2E ${lastName}`),
+    );
+  }
 
   const { organizationId } = await asOrganizer(
     "organizations:createOrganizerOrganization",
     { name: `E2E Native Join ${runId}` },
   );
+  await convex("devSeed:approveOrganization", { organizationId });
   await convex("devSeed:markOrganizationPayoutsReady", { organizationId });
 
   const startDate =
@@ -393,6 +381,7 @@ async function seed(player) {
   // Applies setup, visibility, and publication to a created tournament.
   async function configure(tournamentId, options) {
     const setup = {};
+    if (options.decks) setup.decklistRequired = true;
     if (options.approval) setup.registrationRequiresApproval = true;
     if (options.feeCents) setup.entryFeeCents = options.feeCents;
     if (Object.keys(setup).length > 0) {
@@ -424,7 +413,7 @@ async function seed(player) {
         name,
         startDate,
         playerCapacity: options.capacity ?? 8,
-        format: "modern",
+        format: options.format ?? "modern",
         phases,
       },
     );
@@ -443,6 +432,24 @@ async function seed(player) {
   const ids = {};
   const invites = {};
   await inParallel([
+    async () =>
+      (ids.deck = await event("E2E Deck Event", {
+        decks: true,
+        format: "standard",
+      })),
+    async () => {
+      const tournamentId = await event("E2E Held Round");
+      ids.held = tournamentId;
+      await asOrganizer("tournaments/lifecycle:updatePairingsAutoPublish", {
+        tournamentId,
+        autoPublishPairings: false,
+      });
+      await asPlayer("tournaments/registrations:registerSelf", {
+        tournamentId,
+      });
+      await fill(tournamentId, 3);
+      await asOrganizer("tournaments/rounds:startTournament", { tournamentId });
+    },
     async () => (ids.free = await event("E2E Free Event")),
     async () =>
       (ids.approval = await event("E2E Approval Event", { approval: true })),
@@ -463,15 +470,16 @@ async function seed(player) {
         visibility: "private",
       });
     },
-    async () => {
-      ids.private = await event("E2E Private Event", {
-        visibility: "private",
+    // Both flows register the same player. Each needs a fresh private seat.
+    ...[
+      ["private", "E2E Private Event"],
+      ["scanPrivate", "E2E Scan Private Event"],
+    ].map(([key, name]) => async () => {
+      ids[key] = await event(name, { visibility: "private" });
+      invites[key] = await asOrganizer("tournaments/invites:createInviteLink", {
+        tournamentId: ids[key],
       });
-      invites.private = await asOrganizer(
-        "tournaments/invites:createInviteLink",
-        { tournamentId: ids.private },
-      );
-    },
+    }),
     async () => {
       const tournamentId = await event("E2E Rotated Invite Event", {
         visibility: "private",
@@ -521,49 +529,6 @@ async function seed(player) {
         tournamentId: ids.registered,
       });
     },
-    // A paid child event the convention's free pass includes, and a player
-    // holding that pass: the badge comps the entry fee.
-    async () => {
-      const conventionId = await asOrganizer(
-        "conventions/lifecycle:createConvention",
-        {
-          organizationId,
-          name: "E2E Comp Convention",
-          startDate: conventionStart,
-          endDate: conventionStart + 2 * DAY,
-          playerCapacity: 50,
-        },
-      );
-      ids.comped = await asOrganizer(
-        "conventions/events:createTournamentForConvention",
-        {
-          conventionId,
-          name: "E2E Comped Event",
-          startDate: conventionStart + 2 * 60 * 60 * 1000,
-          playerCapacity: 8,
-          format: "modern",
-          phases,
-        },
-      );
-      await configure(ids.comped, { feeCents: 1500 });
-      const [pass] = await asOrganizer(
-        "conventions/ticketTypes:listTicketTypesForOrganizer",
-        { conventionId, now: Date.now() },
-      );
-      await asOrganizer("conventions/ticketTypes:updateTicketType", {
-        ticketTypeId: pass._id,
-        name: pass.name,
-        priceCents: 0,
-        includedTournamentIds: [ids.comped],
-      });
-      await asOrganizer("conventions/lifecycle:publishConvention", {
-        conventionId,
-      });
-      await asPlayer("conventions/registrations:registerSelfForConvention", {
-        conventionId,
-        ticketTypeId: pass._id,
-      });
-    },
     // A child event of a convention that requires a badge, which the player
     // does not hold.
     async () => {
@@ -608,23 +573,23 @@ async function seed(player) {
      return codes;`,
   );
 
-  console.log(`Seeded run ${runId} (organization "E2E Native Join ${runId}"):`);
-  for (const [key, code] of Object.entries(codes)) {
-    console.log(`  ${key.padEnd(14)} ${code}`);
-  }
+  console.log(`Seeded run ${runId} (organization "E2E Native Join ${runId}").`);
 
-  return {
+  const env = {
+    CODE_DECK: codes.deck,
+    CODE_HELD: codes.held,
     CODE_FREE: codes.free,
     CODE_FREE_TYPED: codes.free.toLowerCase(),
     CODE_APPROVAL: codes.approval,
     CODE_PAID: codes.paid,
     CODE_PAID_APPROVAL: codes.paidApproval,
-    CODE_COMPED: codes.comped,
     CODE_GATED: codes.gated,
     CODE_UNLISTED: codes.unlisted,
     CODE_WENT_PRIVATE: codes.wentPrivate,
     CODE_PRIVATE: codes.private,
     INVITE_PRIVATE: invites.private,
+    CODE_SCAN_PRIVATE: codes.scanPrivate,
+    INVITE_SCAN_PRIVATE: invites.scanPrivate,
     INVITE_ROTATED_OLD: invites.rotatedOld,
     INVITE_ROTATED_NEW: invites.rotatedNew,
     INVITE_DISABLED: invites.disabled,
@@ -634,6 +599,83 @@ async function seed(player) {
     CODE_APPROVAL_FULL: codes.approvalFull,
     CODE_REGISTERED: codes.registered,
   };
+  // Check the exact run and player, even when old events have the same title.
+  async function verifyPrivateSeat(key) {
+    const seat = await asPlayer("tournaments/registrations:getMyRegistration", {
+      tournamentId: ids[key],
+    });
+    assert.equal(seat?.entryStatus, "confirmed");
+    assert.equal(seat?.participationStatus, "active");
+    const code = codes[key];
+    const resolve = "tournaments/invites:resolveJoinCode";
+    assert.ok(
+      (await asPlayer(resolve, { code }))?.publicCode === code,
+      `${key}: expected Public Code access after registration`,
+    );
+    assert.ok(
+      (await convex(resolve, { code })) === null,
+      `${key}: expected anonymous lookup to stay hidden`,
+    );
+    console.log(
+      `${key}: active confirmed seat, player admitted, anonymous access denied.`,
+    );
+  }
+  // A synthetic return must leave the fresh paid event untouched. Require
+  // a successful read for this player and event before testing for absence.
+  async function verifyNoPayment() {
+    const payment = await asPlayer("payments/queries:getMyEntryPayment", {
+      publicCode: codes.paid,
+      expectedSubject: player.id,
+    });
+    assert.ok(payment, "Could not read the paid event for the test player");
+    assert.ok(payment.tournamentId === ids.paid, "Unexpected paid event");
+    assert.ok(payment.confirmed === false, "Expected no confirmed seat");
+    assert.ok(payment.order === null, "Expected no payment order");
+    const registration = await asPlayer(
+      "tournaments/registrations:getMyRegistration",
+      {
+        tournamentId: ids.paid,
+      },
+    );
+    assert.ok(registration === null, "Expected no paid event registration");
+    console.log("Paid event has no registration or order for the test player.");
+  }
+  return { env, deckId: ids.deck, verifyPrivateSeat, verifyNoPayment };
+}
+
+// A save can succeed with an unverified list. Check both acceptance
+// verdicts in the audit log because resubmission replaces the first list.
+async function verifyDeckSubmissions(deckId) {
+  const submissions = await convexInlineQuery(`
+    const rows = await ctx.db.query("tournamentAuditEvents")
+      .withIndex("by_tournamentId", q => q.eq("tournamentId", ${JSON.stringify(deckId)}))
+      .filter(q => q.eq(q.field("event.type"), "decklist_submitted"))
+      .take(3);
+    return rows.map(({ actorRole, event }) => ({
+      actorRole, ...event.verdict, isUpdate: event.isUpdate,
+      main: event.maindeckCardCount, side: event.sideboardCardCount,
+    }));`);
+  assert.equal(
+    submissions.length,
+    2,
+    "22-deck expected exactly two submissions",
+  );
+  for (const [index, { dataVersion, ...submission }] of submissions.entries()) {
+    assert.deepEqual(submission, {
+      actorRole: "player",
+      revision: index + 1,
+      format: "standard",
+      enforceDecklistLegality: true,
+      status: "legal",
+      isUpdate: index === 1,
+      main: 60,
+      side: index === 0 ? 1 : 0,
+    });
+    assert.match(dataVersion, /^scryfall-/);
+  }
+  console.log(
+    "22-deck: both Standard revisions passed automatic legality checks with enforcement on.",
+  );
 }
 
 // --- Main ------------------------------------------------------------------
@@ -663,7 +705,10 @@ async function main() {
   console.log(`Seeding Convex deployment ${deployment}…`);
   const player = await findOrCreateUser(PLAYER_EMAIL, "Native Player");
   const newcomer = await findOrCreateUser(NEWCOMER_EMAIL, "Native Newcomer");
-  const env = await seed(player);
+  const { env, deckId, verifyPrivateSeat, verifyNoPayment } = await seed(
+    player,
+    newcomer,
+  );
   const { server: ticketServer, secret: ticketSecret } =
     await startTicketServer({
       player: player.id,
@@ -678,12 +723,14 @@ async function main() {
     // The camera permission every launch sets (flows/subflows/launch.yaml);
     // the scanner's permission flow overrides it.
     CAMERA_PERMISSION: "allow",
-    WEB_ORIGIN: webOrigin,
+    WEB_ORIGIN: webOrigin.replace(/\/+$/, ""),
+    NATIVE_CHECKOUT: nativeCheckout === "sandbox" ? "sandbox" : "off",
+    METRO_URL: metroUrl,
     DEV_CLIENT_URL: `${DEV_CLIENT_SCHEME}://expo-development-client/?url=${encodeURIComponent(metroUrl)}`,
   };
 
   console.log(
-    `Running Maestro on ${device} (web origin ${webOrigin || "unset"})…`,
+    `Running Maestro on ${device} (web origin ${maestroEnv.WEB_ORIGIN ? "set" : "unset"}, native checkout ${maestroEnv.NATIVE_CHECKOUT})…`,
   );
   const java = javaHome();
   // A signal to this process alone (a wrapper or CI step killing the
@@ -708,6 +755,11 @@ async function main() {
         "--device",
         device,
         "test",
+        // Failure messages in this report can quote flow variables, so it
+        // is as private as the rest of Maestro's output.
+        ...(process.env.E2E_JUNIT_REPORT
+          ? ["--format", "junit", "--output", process.env.E2E_JUNIT_REPORT]
+          : []),
         ...Object.entries(maestroEnv).flatMap(([key, value]) => [
           "-e",
           `${key}=${value}`,
@@ -719,9 +771,7 @@ async function main() {
         // Maestro needs none of the shell's credentials or Convex settings:
         // its flows get only the -e values above.
         env: {
-          ...scrubbedEnv(
-            (name) => CREDENTIAL_NAME.test(name) || name.startsWith("CONVEX_"),
-          ),
+          ...publicEnv(),
           ...(java ? { JAVA_HOME: java } : {}),
           MAESTRO_CLI_NO_ANALYTICS: "1",
           MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true",
@@ -735,6 +785,17 @@ async function main() {
     });
   });
   ticketServer.close();
+  if (exitCode === 0) {
+    const ran = (file) =>
+      flows.includes(flowsDir) || flows.includes(path.join(flowsDir, file));
+    if (
+      ["03-paid.yaml", "24-scan-paid.yaml", "25-payment-return.yaml"].some(ran)
+    )
+      await verifyNoPayment();
+    if (ran("10-private-invite.yaml")) await verifyPrivateSeat("private");
+    if (ran("21-scan-typed.yaml")) await verifyPrivateSeat("scanPrivate");
+    if (ran("22-deck.yaml")) await verifyDeckSubmissions(deckId);
+  }
   process.exit(exitCode);
 }
 

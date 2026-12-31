@@ -15,9 +15,11 @@ export function SectionHeader({
 }) {
   const heading = (
     <div>
-      {title ? <h2 className="text-sm font-medium">{title}</h2> : null}
+      {title ? (
+        <h2 className="text-base font-semibold tracking-tight">{title}</h2>
+      ) : null}
       {description ? (
-        <p className="text-xs/relaxed text-muted-foreground">{description}</p>
+        <p className="mt-1 text-sm/5 text-muted-foreground">{description}</p>
       ) : null}
     </div>
   )

@@ -1,43 +1,94 @@
-import { paginationOptsValidator } from "convex/server";
+import { registrationAnswers } from "../registrationValues";
+import {
+  advanceWaitlist as advance,
+  expireOffer as expire,
+  queueBusy,
+  requireRevision,
+} from "../model/waitlist";
+import {
+  canSetFixedTable,
+  setFixedTable as reserveTable,
+} from "../model/fixedTables";
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
 import { v } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import {
   mutation,
+  internalMutation,
   query,
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
+import {
+  attendanceTotals,
+  canConfigureCheckIn,
+  configureCheckIn,
+  recordAttendance,
+} from "../model/attendance";
+import {
+  favoriteIds,
+  favoritePage,
+  fieldFavorites,
+  setFavorite,
+} from "../model/favorites";
 import { currentUserOrNull } from "../model/access";
 import { userError } from "../model/errors";
-import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "../model/batching";
+import {
+  playerPage,
+  playerSearch,
+  playerTournaments,
+} from "../model/discovery";
+import {
+  admitLatePlayer as admitLatePlayerEntry,
+  lateEntryWindow,
+  latePlayer,
+  latePreview,
+  reviewLateEntry,
+} from "../model/lateEntry";
+import { latestStandingsRowFor } from "../model/latestStanding";
 import { registrationsConcededByDrop } from "../model/matchResults";
 import { ORGANIZER_LIST_PAGE_SIZE, requirePageSize } from "../model/pagination";
+import { linkableProfileForRegistration } from "../model/participants";
 import {
-  linkableProfileForRegistration,
-  participantForUser,
-} from "../model/participants";
-import { isPaidEvent } from "../model/payments";
+  expectedCancellation,
+  requireCancellationQuote,
+  isPaidEvent,
+} from "../model/payments";
 import {
+  activeRegistrations,
+  cancelledFiling,
   entryReviewActions,
-  hasCapacityAvailable,
   paginateRegistrationHistory,
   pendingReviewCount,
   registrationDropEffect,
+  organizerDropToken,
+  registrationDisqualifyEffect,
   registrationForUser,
   registrationHasUsableName,
   registrationNameEffect,
   registrationOrganizerLabel,
   registrationReinstateEffect,
+  rosterLifecycle,
+  reinstatementReview,
   requireRegistration,
   searchRegistrationHistory,
 } from "../model/registrations";
 import {
+  exportRoster as exportRosterCsv,
   addGuest as addGuestEntry,
+  admissionContext,
   approveEntry,
+  canReenrollByEmail,
+  canRestoreEntry,
+  requiresEmailReview,
   cancelEntry,
   continueAsGuest as continueAsGuestEntry,
-  dropPlayer,
+  dropReviewedRegistration,
+  organizerCancellationReview,
   enrollPlayerByEmail,
   registerEntry,
   reinstatePlayer,
@@ -46,30 +97,147 @@ import {
   waitlistEntry,
   type RosterTransitionArgs,
 } from "../model/roster";
-import { ensureCurrentUser, signInCurrentUser } from "../model/users";
+import { ensureCurrentUser } from "../model/users";
 import {
+  requireCompetition,
   requireOrganizerAccess,
   requireTournament,
+  requireRound,
+  type TournamentAccess,
 } from "../model/tournaments";
 import { enforceRateLimit } from "../rateLimits";
 import {
   paymentOrderStatusValidator,
+  attendanceDecisionValidator,
+  attendanceTotalsValidator,
   registrationFilterValidator,
 } from "../validators";
+import { myRegistration, project, storedDoc } from "../model/views";
+
+const registrationRow = v.object({
+  favorite: v.boolean(),
+  favoriteMembershipId: v.id("organizationMemberships"),
+  registration: storedDoc("tournamentRegistrations").pick(
+    "_id",
+    "_creationTime",
+    "waitlistTicket",
+    "admissionRevision",
+    "tournamentId",
+    "participantId",
+    "tournamentStartDate",
+    "entryStatus",
+    "participationStatus",
+    "attendance",
+    "attendanceRevision",
+    "fixedTable",
+    "lateEntry",
+    "awaitingReview",
+    "eliminatedByRoundId",
+    "playerName",
+    "organizerLabel",
+    "decklistId",
+    "deckName",
+    "decklistException",
+    "decklistRevision",
+    "tournamentEnded",
+    "paymentStatus",
+    "entryFeeExempt",
+    "createdAt",
+    "tiebreakRandom",
+    "updatedAt",
+  ),
+  playerName: v.optional(v.string()),
+  canSetFixedTable: v.boolean(),
+  awaitingPlayerDetails: v.boolean(),
+  nameEffect: v.union(v.literal("name"), v.null()),
+  disqualifyEffect: v.union(v.literal("disqualify"), v.null()),
+  dropEffect: v.union(v.literal("cancel"), v.literal("drop"), v.null()),
+  dropWouldConcede: v.boolean(),
+  dropToken: v.union(v.string(), v.null()),
+  canReinstate: v.boolean(),
+  reinstateVersion: v.optional(v.number()),
+  canReenrollByEmail: v.optional(v.boolean()),
+  canRestore: v.optional(v.boolean()),
+  filingVersion: v.optional(v.number()),
+  approveEffect: v.union(
+    v.literal("pending"),
+    v.literal("rejected"),
+    v.literal("waitlisted"),
+    v.null(),
+  ),
+  rejectEffect: v.union(
+    v.literal("decline"),
+    v.literal("remove"),
+    v.literal("bar"),
+    v.null(),
+  ),
+  waitlistEffect: v.union(v.literal("waitlist"), v.null()),
+  paymentStatus: v.union(paymentOrderStatusValidator, v.null()),
+});
+
+// The organizer's player dialog: one roster row, plus the profile its name
+// may link to and the player's current standing.
+const registrationDetail = registrationRow.extend({
+  profile: v.union(
+    v.object({
+      publicCode: v.number(),
+      avatarUrl: v.union(v.string(), v.null()),
+    }),
+    v.null(),
+  ),
+  standing: v.union(
+    storedDoc("roundStandings").pick(
+      "rank",
+      "matchPoints",
+      "matchWins",
+      "matchLosses",
+      "matchDraws",
+    ),
+    v.null(),
+  ),
+});
 
 async function registrationRows(
   ctx: QueryCtx,
-  tournament: Doc<"tournaments">,
+  access: TournamentAccess,
   registrations: Array<Doc<"tournamentRegistrations">>,
+  favoritesOnly = false,
 ) {
+  // Sparse favorite and payment filters can advance through many empty
+  // pages. None need queue state or a subscription to the live round.
+  if (!registrations.length) return [];
+  const { tournament } = access;
+  const starred = favoritesOnly
+    ? null
+    : new Set(await favoriteIds(ctx, access, registrations));
+  const busy = await queueBusy(ctx, tournament);
   // One open-round scan serves every row's concession fact below.
   const concededByDrop = await registrationsConcededByDrop(ctx, tournament);
-  // Names come straight off the registration's stamps — no per-row read at
-  // all. Organizer-only surface: an entry without a usable name is labelled
+  const dropTokens = await Promise.all(
+    registrations.map((registration) =>
+      organizerDropToken(
+        tournament,
+        registration,
+        concededByDrop.get(registration._id),
+      ),
+    ),
+  );
+  const reenrollment = requiresEmailReview(tournament)
+    ? await Promise.all(
+        registrations.map((row) =>
+          canReenrollByEmail(ctx, tournament, row, busy),
+        ),
+      )
+    : null;
+  // Names come straight off the registration's stamps.
+  // Organizer-only surface: an entry without a usable name is labelled
   // by its email (registrationOrganizerLabel) — the enrollment email of an
   // entry awaiting player details, or a nameless account's.
-  return registrations.map((registration) => ({
-    registration,
+  return registrations.map((registration, index) => ({
+    favorite: starred?.has(registration._id) ?? true,
+    favoriteMembershipId: access.membership._id,
+    canSetFixedTable: canSetFixedTable(tournament, registration),
+    registration: project(registrationRow.fields.registration, registration),
     playerName: registrationOrganizerLabel(registration),
     // Whether the entry still awaits a usable name (CONTEXT.md "Awaiting
     // Player Details") on an entrant the start gate counts, so the roster's
@@ -85,21 +253,36 @@ async function registrationRows(
     // What dropRegistration would do to this row right now (null when it
     // is unavailable), so the client renders the drop action from server
     // truth instead of mirroring the lifecycle rules.
-    dropEffect: registrationDropEffect(tournament.lifecycle, registration),
+    disqualifyEffect: registrationDisqualifyEffect(
+      tournament.lifecycle,
+      registration,
+    ),
+    dropEffect: registrationDropEffect(
+      rosterLifecycle(tournament),
+      registration,
+    ),
     // Whether that drop would also concede the row's unfinished match in
     // the open round — same predicate the drop applies, so the dialog's
     // wording always matches what confirming it will do.
+    dropToken: dropTokens[index],
+    // Rejected and cancelled rows can accept a fresh staff filing. Bind
+    // it to this occurrence of the status, even across a rapid reversal.
+    ...(tournament.registrationFields &&
+    (registration.entryStatus === "rejected" ||
+      registration.entryStatus === "cancelled")
+      ? { filingVersion: registration.factVersion ?? 0 }
+      : {}),
     dropWouldConcede: concededByDrop.has(registration._id),
-    // What reinstateRegistration would do to this row right now (null when
-    // it is unavailable): restore a cancelled entry, or undo a drop. Restoring
-    // retakes a seat, so — like the approve action below — a full event
-    // offers none, matching the capacity rule restoreEntry applies.
-    reinstateEffect: reinstateEffectForRow(tournament, registration),
+    ...(reenrollment?.[index] ? { canReenrollByEmail: true } : {}),
+    ...(canRestoreEntry(tournament, registration, busy)
+      ? { canRestore: true }
+      : {}),
+    ...reinstatementReview(rosterLifecycle(tournament), registration),
     // The entry-review actions available on this row (null when
     // unavailable), from the same projections and capacity rule the verbs
     // enforce, so the approve/reject/waitlist menu items and their wording
     // always match what confirming them will do.
-    ...entryReviewActions(tournament, registration),
+    ...entryReviewActions(tournament, registration, busy),
     // The row's payment state on paid events: the newest order's status,
     // read from the mirror every order write maintains (schema.ts
     // tournamentRegistrations.paymentStatus) rather than a per-row order
@@ -110,37 +293,72 @@ async function registrationRows(
   }));
 }
 
-function reinstateEffectForRow(
-  tournament: Doc<"tournaments">,
-  registration: Doc<"tournamentRegistrations">,
-) {
-  const effect = registrationReinstateEffect(
-    tournament.lifecycle,
-    registration,
-  );
-  return effect === "restore" && !hasCapacityAvailable(tournament)
-    ? null
-    : effect;
-}
-
-// A thin adapter: the rate limit and the caller's account, then the roster
-// verb (model/roster.ts registerEntry) owns the entry gates, the write, the
-// seat counter, and the audit event.
+// registerEntry captures the account's admission before sign-in can claim a guest.
 export const registerSelf = mutation({
   args: {
+    answers: v.optional(registrationAnswers),
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
+    personalInvitation: v.optional(v.string()),
+    expectedRevision: v.optional(v.string()),
+    expectedCancelledFiling: v.optional(v.string()),
+    claimOnly: v.optional(v.boolean()),
   },
+  returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args): Promise<Id<"tournamentRegistrations">> => {
     await enforceRateLimit(ctx, "registerSelf");
-    const { user, claimedRegistrationIds } = await signInCurrentUser(ctx);
-    const tournament = await requireTournament(ctx, args.tournamentId);
     return await registerEntry(ctx, {
-      tournament,
-      user,
+      ...(await admissionContext(ctx, args.tournamentId)),
+      answers: args.answers,
       inviteCode: args.inviteCode,
-      claimedBySignIn: claimedRegistrationIds,
+      personalInvitation: args.personalInvitation,
+      expectedRevision: args.expectedRevision,
+      expectedCancelledFiling: args.expectedCancelledFiling,
+      claimOnly: args.claimOnly,
     });
+  },
+});
+
+export const getLateEntrySeats = query({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.union(v.null(), v.number()),
+  handler: async (ctx, args) => {
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    return (await lateEntryWindow(ctx, tournament))?.seatsRemaining ?? null;
+  },
+});
+
+export const previewLateEntry = query({
+  args: { tournamentId: v.id("tournaments"), player: latePlayer },
+  returns: latePreview,
+  handler: async (ctx, args) => {
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    return (await reviewLateEntry(ctx, tournament, args.player)).preview;
+  },
+});
+
+export const admitLatePlayer = mutation({
+  args: {
+    tournamentId: v.id("tournaments"),
+    player: latePlayer,
+    reason: v.string(),
+    expected: latePreview,
+  },
+  returns: v.union(
+    v.object({ kind: v.literal("changed"), preview: latePreview }),
+    v.object({
+      kind: v.literal("admitted"),
+      registrationId: v.id("tournamentRegistrations"),
+      firstEligibleRound: v.number(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    await enforceRateLimit(ctx, "enrollPlayer");
+    return await admitLatePlayerEntry(
+      ctx,
+      await requireOrganizerAccess(ctx, args.tournamentId),
+      args,
+    );
   },
 });
 
@@ -153,9 +371,12 @@ export const registerSelf = mutation({
 // player details until the player signs in or the organizer names them.
 export const enrollPlayer = mutation({
   args: {
+    expectedRevision: v.optional(v.string()),
+    answers: v.optional(registrationAnswers),
     tournamentId: v.id("tournaments"),
     email: v.string(),
   },
+  returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args): Promise<Id<"tournamentRegistrations">> => {
     await enforceRateLimit(ctx, "enrollPlayer");
     const { tournament, user } = await requireOrganizerAccess(
@@ -163,6 +384,8 @@ export const enrollPlayer = mutation({
       args.tournamentId,
     );
     return await enrollPlayerByEmail(ctx, {
+      expectedRevision: args.expectedRevision,
+      answers: args.answers,
       tournament,
       actor: user,
       email: args.email,
@@ -175,9 +398,11 @@ export const enrollPlayer = mutation({
 // addGuest. The guest is confirmed, seated, and ready to play.
 export const addGuest = mutation({
   args: {
+    answers: v.optional(registrationAnswers),
     tournamentId: v.id("tournaments"),
     displayName: v.string(),
   },
+  returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args): Promise<Id<"tournamentRegistrations">> => {
     await enforceRateLimit(ctx, "enrollPlayer");
     const { tournament, user } = await requireOrganizerAccess(
@@ -185,6 +410,7 @@ export const addGuest = mutation({
       args.tournamentId,
     );
     return await addGuestEntry(ctx, {
+      answers: args.answers,
       tournament,
       actor: user,
       displayName: args.displayName,
@@ -200,6 +426,7 @@ export const continueAsGuest = mutation({
     registrationId: v.id("tournamentRegistrations"),
     displayName: v.string(),
   },
+  returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args): Promise<Id<"tournamentRegistrations">> => {
     const registration = await requireRegistration(ctx, args.registrationId);
     const { tournament, user } = await requireOrganizerAccess(
@@ -217,7 +444,12 @@ export const continueAsGuest = mutation({
 });
 
 export const cancelMyRegistration = mutation({
-  args: { tournamentId: v.id("tournaments") },
+  args: {
+    tournamentId: v.id("tournaments"),
+    expectedCancellation,
+    expectedRevision: v.optional(v.string()),
+  },
+  returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "cancelRegistration");
     const user = await ensureCurrentUser(ctx);
@@ -230,6 +462,13 @@ export const cancelMyRegistration = mutation({
     if (!registration) {
       throw userError("Active registration not found");
     }
+    requireRevision(registration, args.expectedRevision);
+    await requireCancellationQuote(
+      ctx,
+      { kind: "tournament", event: tournament },
+      registration,
+      args.expectedCancellation,
+    );
     await cancelEntry(ctx, {
       tournament,
       registration,
@@ -240,99 +479,65 @@ export const cancelMyRegistration = mutation({
   },
 });
 
+// The holder sees their own live status, including whether they can still
+// play. Neither their random tiebreaker nor the cut's source round is public.
 export const getMyRegistration = query({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.union(
+    myRegistration.extend({ cancelledFiling: v.optional(v.string()) }),
+    v.null(),
+  ),
   handler: async (ctx, args) => {
     const user = await currentUserOrNull(ctx);
     if (!user) {
       return null;
     }
 
-    return await registrationForUser(ctx, args.tournamentId, user._id);
+    const registration = await registrationForUser(
+      ctx,
+      args.tournamentId,
+      user._id,
+    );
+    if (!registration) return null;
+    const filing = await cancelledFiling(registration);
+    return {
+      ...project(myRegistration, registration),
+      ...(filing === undefined ? {} : { cancelledFiling: filing }),
+    };
   },
 });
 
 export const listMyTournaments = query({
-  args: {},
-  handler: async (ctx) => {
-    const user = await currentUserOrNull(ctx);
-    if (!user) {
-      return [];
-    }
+  args: playerSearch.fields,
+  returns: playerPage,
+  handler: playerTournaments,
+});
 
-    // Every confirmed seat, whatever its participation status: a player who
-    // was dropped, eliminated, or disqualified mid-event still holds their
-    // seat and the player controller still admits them (its gate is
-    // entryStatus === "confirmed"), so this listing must keep the event
-    // discoverable while it runs. Filtering to active here would leave a cut
-    // player with no route back to their standings and match history.
-    //
-    // Pending and waitlisted applications are included too: an open
-    // application is the only pointer the player holds to an event that has
-    // not admitted them yet, so it must stay findable while it awaits
-    // review. Rejected and cancelled rows stay out — neither is a live
-    // entry.
-    //
-    // Ordered by start date descending rather than by participation status:
-    // the status index groups every "active" row (which completed events keep
-    // forever) ahead of the "eliminated"/"dropped" ones, so a player with a
-    // long history would spend the whole take on finished events and never
-    // reach the running one they were cut from. Live and upcoming events have
-    // the newest start dates, so they lead here.
-    const participant = await participantForUser(ctx, user._id);
-    if (!participant) {
-      return [];
-    }
-    const registrations = (
-      await Promise.all(
-        (["confirmed", "pending", "waitlisted"] as const).map((entryStatus) =>
-          ctx.db
-            .query("tournamentRegistrations")
-            .withIndex(
-              "by_participantId_and_entryStatus_and_tournamentStartDate",
-              (q) =>
-                q
-                  .eq("participantId", participant._id)
-                  .eq("entryStatus", entryStatus),
-            )
-            .order("desc")
-            .take(100),
-        ),
-      )
-    ).flat();
+export const setPlayerFavorite = mutation({
+  args: {
+    tournamentId: v.id("tournaments"),
+    registrationId: v.id("tournamentRegistrations"),
+    expectedParticipantId: v.id("participants"),
+    expectedMembershipId: v.id("organizationMemberships"),
+    favorite: v.boolean(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const access = await requireOrganizerAccess(ctx, args.tournamentId);
+    await setFavorite(ctx, access, args);
+    return null;
+  },
+});
 
-    const joined = await mapAsyncInBatches(
-      registrations,
-      DATABASE_IO_BATCH_SIZE,
-      async (registration) => {
-        const tournament = await ctx.db.get(registration.tournamentId);
-        if (
-          !tournament ||
-          (tournament.lifecycle !== "registration" &&
-            tournament.lifecycle !== "in_progress")
-        ) {
-          return null;
-        }
-        const organization = await ctx.db.get(tournament.organizationId);
-        return {
-          registration,
-          tournament,
-          organizationName: organization?.name ?? null,
-          registeredCount: tournament.confirmedRegistrationCount,
-        };
-      },
+export const roundFavorites = query({
+  args: { roundId: v.id("tournamentRounds") },
+  returns: v.array(v.id("tournamentRegistrations")),
+  handler: async (ctx, args) => {
+    const round = await requireRound(ctx, args.roundId);
+    return fieldFavorites(
+      ctx,
+      await requireOrganizerAccess(ctx, round.tournamentId),
     );
-    const rows = [];
-    for (const row of joined) {
-      if (row !== null) {
-        rows.push(row);
-      }
-    }
-
-    rows.sort(
-      (left, right) => left.tournament.startDate - right.tournament.startDate,
-    );
-    return rows;
   },
 });
 
@@ -352,21 +557,29 @@ export const listRegistrationPage = query({
     tournamentId: v.id("tournaments"),
     filter: v.optional(registrationFilterValidator),
     payment: v.optional(v.array(paymentOrderStatusValidator)),
+    favorites: v.optional(v.object({ search: v.optional(v.string()) })),
     paginationOpts: paginationOptsValidator,
   },
+  returns: paginationResultValidator(registrationRow),
   handler: async (ctx, args) => {
-    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    const access = await requireOrganizerAccess(ctx, args.tournamentId);
     requirePageSize(args.paginationOpts.numItems, ORGANIZER_LIST_PAGE_SIZE);
-    const page = await paginateRegistrationHistory(
-      ctx,
-      args.tournamentId,
-      args.filter,
-      args.paginationOpts,
-      args.payment,
-    );
+    const page = args.favorites
+      ? await favoritePage(ctx, access, {
+          ...args,
+          search: args.favorites.search,
+        })
+      : await paginateRegistrationHistory(
+          ctx,
+          args.tournamentId,
+          args.filter,
+          args.paginationOpts,
+          args.payment,
+          access.tournament.automaticWaitlist,
+        );
     return {
       ...page,
-      page: await registrationRows(ctx, tournament, page.page),
+      page: await registrationRows(ctx, access, page.page, !!args.favorites),
     };
   },
 });
@@ -377,6 +590,7 @@ export const listRegistrationPage = query({
 // the lifecycle rule).
 export const getPendingReviewCount = query({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.object({ count: v.number(), capped: v.boolean() }),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     return await pendingReviewCount(ctx, tournament);
@@ -393,8 +607,9 @@ export const searchRegistrations = query({
     filter: v.optional(registrationFilterValidator),
     payment: v.optional(v.array(paymentOrderStatusValidator)),
   },
+  returns: v.array(registrationRow),
   handler: async (ctx, args) => {
-    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    const access = await requireOrganizerAccess(ctx, args.tournamentId);
     const matches = await searchRegistrationHistory(
       ctx,
       args.tournamentId,
@@ -403,7 +618,41 @@ export const searchRegistrations = query({
       args.payment,
     );
 
-    return await registrationRows(ctx, tournament, matches);
+    return await registrationRows(ctx, access, matches);
+  },
+});
+
+// The roster (or unnamed-entry shortcut) identifies the selected seat.
+// Keep the live refund review scoped to that selection.
+export const getDropCancellationReview = query({
+  args: {
+    registrationId: v.id("tournamentRegistrations"),
+    expectedDropToken: v.string(),
+  },
+  returns: v.union(
+    v.null(),
+    v.object({
+      dropToken: v.string(),
+      refundCount: v.number(),
+      cardHeld: v.optional(v.literal(true)),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const registration = await ctx.db.get(
+      "tournamentRegistrations",
+      args.registrationId,
+    );
+    if (!registration) return null;
+    const { tournament } = await requireOrganizerAccess(
+      ctx,
+      registration.tournamentId,
+    );
+    if (
+      args.expectedDropToken !==
+      (await organizerDropToken(tournament, registration))
+    )
+      return null;
+    return organizerCancellationReview(ctx, tournament, registration);
   },
 });
 
@@ -418,23 +667,18 @@ export const searchRegistrations = query({
 // entry says so instead of throwing.
 export const getRegistrationDetail = query({
   args: { registrationId: v.id("tournamentRegistrations") },
+  returns: v.union(registrationDetail, v.null()),
   handler: async (ctx, args) => {
-    const registration = await ctx.db.get(args.registrationId);
+    const registration = await ctx.db.get(
+      "tournamentRegistrations",
+      args.registrationId,
+    );
     if (!registration) {
       return null;
     }
-    const { tournament } = await requireOrganizerAccess(
-      ctx,
-      registration.tournamentId,
-    );
-    const [row] = await registrationRows(ctx, tournament, [registration]);
-    // A player's newest standings row is their row in the latest completed
-    // round (see the by_playerId index); none before round one completes.
-    const [standing] = await ctx.db
-      .query("roundStandings")
-      .withIndex("by_playerId", (q) => q.eq("playerId", registration._id))
-      .order("desc")
-      .take(1);
+    const access = await requireOrganizerAccess(ctx, registration.tournamentId);
+    const [row] = await registrationRows(ctx, access, [registration]);
+    const standing = await latestStandingsRowFor(ctx, registration._id);
     return {
       ...row,
       profile: await linkableProfileForRegistration(ctx, registration),
@@ -452,43 +696,24 @@ export const getRegistrationDetail = query({
 });
 
 export const dropRegistration = mutation({
-  args: { registrationId: v.id("tournamentRegistrations") },
+  args: {
+    registrationId: v.id("tournamentRegistrations"),
+    expectedDropToken: v.string(),
+  },
+  returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
     const registration = await requireRegistration(ctx, args.registrationId);
     const { tournament, user } = await requireOrganizerAccess(
       ctx,
       registration.tournamentId,
     );
-    if (
-      tournament.lifecycle !== "registration" &&
-      tournament.lifecycle !== "in_progress"
-    ) {
-      throw userError("Tournament is no longer accepting roster changes");
-    }
-    const dropEffect = registrationDropEffect(
-      tournament.lifecycle,
+    await dropReviewedRegistration(ctx, {
+      tournament,
       registration,
-    );
-    if (dropEffect === null) {
-      throw userError("Registration cannot be dropped in its current state");
-    }
-    // Before play the roster's drop action releases the seat; in play it
-    // drops the player (see registrationDropEffect) — one button, two verbs.
-    if (dropEffect === "cancel") {
-      await cancelEntry(ctx, {
-        tournament,
-        registration,
-        actor: user,
-        actorRole: "organizer",
-      });
-    } else {
-      await dropPlayer(ctx, {
-        tournament,
-        registration,
-        actor: user,
-        actorRole: "organizer",
-      });
-    }
+      actor: user,
+      actorRole: "organizer",
+      expectedDropToken: args.expectedDropToken,
+    });
     return args.registrationId;
   },
 });
@@ -504,14 +729,28 @@ const entryReviewMutation = (
   verb: (ctx: MutationCtx, args: RosterTransitionArgs) => Promise<void>,
 ) =>
   mutation({
-    args: { registrationId: v.id("tournamentRegistrations") },
+    args: {
+      registrationId: v.id("tournamentRegistrations"),
+      expectedRevision: v.optional(v.string()),
+      answers: v.optional(registrationAnswers),
+      filingVersion: v.optional(v.number()),
+    },
+    returns: v.id("tournamentRegistrations"),
     handler: async (ctx, args) => {
       const registration = await requireRegistration(ctx, args.registrationId);
       const { tournament, user } = await requireOrganizerAccess(
         ctx,
         registration.tournamentId,
       );
+      requireRevision(registration, args.expectedRevision);
+      if (
+        (args.answers || args.filingVersion !== undefined) &&
+        verb !== approveEntry
+      )
+        throw userError("This action does not collect registration fields.");
       await verb(ctx, {
+        answers: args.answers,
+        filingVersion: args.filingVersion,
         tournament,
         registration,
         actor: user,
@@ -526,28 +765,59 @@ export const rejectRegistration = entryReviewMutation(rejectEntry);
 export const waitlistRegistration = entryReviewMutation(waitlistEntry);
 
 export const reinstateRegistration = mutation({
-  args: { registrationId: v.id("tournamentRegistrations") },
+  args: {
+    expectedRevision: v.optional(v.string()),
+    answers: v.optional(registrationAnswers),
+    registrationId: v.id("tournamentRegistrations"),
+    filingVersion: v.optional(v.number()),
+    // A stale drop action must never retake a cancelled seat or open an order.
+    expectedEffect: v.optional(v.literal("reinstate")),
+    expectedReinstateVersion: v.optional(v.number()),
+  },
+  returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
     const registration = await requireRegistration(ctx, args.registrationId);
     const { tournament, user } = await requireOrganizerAccess(
       ctx,
       registration.tournamentId,
     );
+    // A withdrawn standalone seat needs a fresh admission. Never let an
+    // old restore request undo a later withdrawal on the same row.
+    requireCompetition(tournament);
     const reinstateEffect = registrationReinstateEffect(
-      tournament.lifecycle,
+      rosterLifecycle(tournament),
       registration,
     );
-    if (reinstateEffect === null) {
+    if (
+      reinstateEffect === null ||
+      (args.expectedEffect && args.expectedEffect !== reinstateEffect)
+    ) {
       throw userError("Registration cannot be reinstated in its current state");
+    }
+    // A cancelled entry may have re-entered and dropped since review.
+    // Check before dispatch so a stale restore cannot undo that drop.
+    requireRevision(registration, args.expectedRevision);
+    if (
+      args.expectedReinstateVersion !==
+      reinstatementReview(rosterLifecycle(tournament), registration)
+        .reinstateVersion
+    ) {
+      throw userError(
+        "Registration changed. Review the current drop before reinstating.",
+      );
     }
     if (reinstateEffect === "restore") {
       await restoreEntry(ctx, {
+        answers: args.answers,
+        filingVersion: args.filingVersion,
         tournament,
         registration,
         actor: user,
         actorRole: "organizer",
       });
     } else {
+      if (args.answers || args.filingVersion !== undefined)
+        throw userError("This action does not collect registration fields.");
       await reinstatePlayer(ctx, {
         tournament,
         registration,
@@ -557,4 +827,101 @@ export const reinstateRegistration = mutation({
     }
     return args.registrationId;
   },
+});
+
+export const getAttendance = query({
+  args: { tournamentId: v.id("tournaments") },
+  returns: attendanceTotalsValidator.extend({
+    checkInEnabled: v.boolean(),
+    canConfigure: v.boolean(),
+    canRecord: v.boolean(),
+    frozenAtStart: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    requireCompetition(tournament);
+    const checkInEnabled = tournament.checkInEnabled ?? false;
+    return {
+      checkInEnabled,
+      canConfigure: canConfigureCheckIn(tournament),
+      canRecord: checkInEnabled && tournament.lifecycle === "registration",
+      frozenAtStart: !!tournament.attendanceAtStart,
+      ...(tournament.attendanceAtStart ??
+        attendanceTotals(await activeRegistrations(ctx, tournament._id))),
+    };
+  },
+});
+
+export const setCheckInEnabled = mutation({
+  args: {
+    tournamentId: v.id("tournaments"),
+    enabled: v.boolean(),
+    confirmDisable: v.optional(v.boolean()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const access = await requireOrganizerAccess(ctx, args.tournamentId);
+    await configureCheckIn(
+      ctx,
+      access,
+      args.enabled,
+      args.confirmDisable ?? false,
+    );
+    return null;
+  },
+});
+
+export const setAttendance = mutation({
+  args: {
+    tournamentId: v.id("tournaments"),
+    registrationId: v.id("tournamentRegistrations"),
+    expectedRevision: v.number(),
+    decision: v.union(attendanceDecisionValidator, v.null()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const access = await requireOrganizerAccess(ctx, args.tournamentId);
+    await recordAttendance(ctx, access, args);
+    return null;
+  },
+});
+
+export const setFixedTable = mutation({
+  args: {
+    registrationId: v.id("tournamentRegistrations"),
+    table: v.union(v.number(), v.null()),
+    expectedTable: v.union(v.number(), v.null()),
+  },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const registration = await requireRegistration(ctx, args.registrationId);
+    const { tournament } = await requireOrganizerAccess(
+      ctx,
+      registration.tournamentId,
+    );
+    return await reserveTable(ctx, tournament, registration, args);
+  },
+});
+
+export const exportRoster = mutation({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.string(),
+  handler: async (ctx, { tournamentId }) => {
+    await enforceRateLimit(ctx, "exportRoster");
+    return exportRosterCsv(
+      ctx,
+      await requireOrganizerAccess(ctx, tournamentId),
+    );
+  },
+});
+
+export const advanceWaitlist = internalMutation({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.null(),
+  handler: (ctx, args) => advance(ctx, args.tournamentId),
+});
+export const expireOffer = internalMutation({
+  args: { orderId: v.id("paymentOrders") },
+  returns: v.null(),
+  handler: (ctx, args) => expire(ctx, args.orderId),
 });

@@ -4,16 +4,16 @@ import type { TestConvex } from "convex-test";
 import { ConvexError } from "convex/values";
 import { expect, test } from "vitest";
 
+import { adjudicate } from "./adjudicationFixtures.runtime";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
-import {
-  eliminateNonQualifiers,
-  setRegistrationState,
-} from "./model/participation";
+import { eliminateNonQualifiers } from "./model/participation";
 import { compareStandingRows } from "./model/standings";
 import schema from "./schema";
 import {
+  organizerReinstate,
+  organizerDrop,
   currentRound,
   matchForPlayer,
   opponentNumber,
@@ -23,6 +23,7 @@ import {
   playerIdentity,
   rejection,
   seedTournamentWithPlayers,
+  reviewAndDrop,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -40,7 +41,7 @@ test("reportMyMatchResult records the result for both players", async () => {
     });
 
   const stored = await t.run(async (ctx) => {
-    const storedMatch = await ctx.db.get(match._id);
+    const storedMatch = await ctx.db.get("tournamentMatches", match._id);
     const players = await ctx.db
       .query("tournamentMatchPlayers")
       .withIndex("by_tournamentMatchId_and_playerId", (q) =>
@@ -179,7 +180,9 @@ test("a report counts immediately and an organizer override supersedes it", asyn
       myGameWins: 2,
       opponentGameWins: 1,
     });
-  let stored = await t.run(async (ctx) => await ctx.db.get(match._id));
+  let stored = await t.run(
+    async (ctx) => await ctx.db.get("tournamentMatches", match._id),
+  );
   expect(stored?.matchStatus).toBe("completed");
   expect(stored?.reportedByRegistrationId).toBe(registrationIds[0]);
 
@@ -195,7 +198,9 @@ test("a report counts immediately and an organizer override supersedes it", asyn
       playerOneGameWins: 0,
       playerTwoGameWins: 2,
     });
-  stored = await t.run(async (ctx) => await ctx.db.get(match._id));
+  stored = await t.run(
+    async (ctx) => await ctx.db.get("tournamentMatches", match._id),
+  );
   expect(stored?.matchStatus).toBe("completed");
   expect(stored?.reportedByRegistrationId).toBeUndefined();
 });
@@ -622,7 +627,9 @@ test("pairings stay private until published and auto-publish applies to future r
     api.tournaments.rounds.generateNextRound,
     { tournamentId },
   );
-  const roundTwo = await t.run(async (ctx) => await ctx.db.get(roundTwoId));
+  const roundTwo = await t.run(
+    async (ctx) => await ctx.db.get("tournamentRounds", roundTwoId),
+  );
   expect(roundTwo?.pairingsPublishedAt).toEqual(expect.any(Number));
   expect(
     await playerOne.query(api.tournaments.player.getMyCurrentMatch, {
@@ -640,9 +647,7 @@ test("unpublished rounds do not promise pairings to excluded players", async () 
     false,
   );
   const organizer = t.withIdentity(organizerIdentity);
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: registrationIds[3],
-  });
+  await organizerDrop(organizer, registrationIds[3]);
   await organizer.mutation(api.tournaments.rounds.startTournament, {
     tournamentId,
   });
@@ -684,7 +689,7 @@ test("completing unpublished pairings preserves the round in match history", asy
   });
 
   const completedRound = await t.run(
-    async (ctx) => await ctx.db.get(roundOne._id),
+    async (ctx) => await ctx.db.get("tournamentRounds", roundOne._id),
   );
   expect(completedRound?.pairingsPublishedAt).toEqual(expect.any(Number));
   expect(
@@ -714,7 +719,7 @@ test("isFinalRound is only true in the tournament's last phase", async () => {
       tournamentId,
     },
   );
-  if (current.kind === "not_started" || current.kind === "player_meeting") {
+  if (!("round" in current)) {
     throw new Error("Expected the tournament to have started");
   }
   expect(current.kind).toBe("match");
@@ -725,7 +730,7 @@ test("isFinalRound is only true in the tournament's last phase", async () => {
   current = await playerOne.query(api.tournaments.player.getMyCurrentMatch, {
     tournamentId,
   });
-  if (current.kind === "not_started" || current.kind === "player_meeting") {
+  if (!("round" in current)) {
     throw new Error("Expected the tournament to have started");
   }
   expect(current.kind).toBe("between_rounds");
@@ -738,7 +743,7 @@ test("isFinalRound is only true in the tournament's last phase", async () => {
   current = await playerOne.query(api.tournaments.player.getMyCurrentMatch, {
     tournamentId,
   });
-  if (current.kind === "not_started" || current.kind === "player_meeting") {
+  if (!("round" in current)) {
     throw new Error("Expected the tournament to have started");
   }
   expect(current.kind).toBe("match");
@@ -785,7 +790,10 @@ test("dropSelf removes the player from future rounds but keeps read access", asy
   const playerFour = t.withIdentity(playerIdentity(4));
 
   await expect(
-    playerFour.mutation(api.tournaments.player.dropSelf, { tournamentId }),
+    playerFour.mutation(api.tournaments.player.dropSelf, {
+      tournamentId,
+      expectedDropToken: "invalid",
+    }),
   ).rejects.toThrow("Tournament is not in progress");
 
   await t
@@ -813,9 +821,12 @@ test("dropSelf removes the player from future rounds but keeps read access", asy
       myGameWins: 2,
       opponentGameWins: 0,
     });
-  await playerFour.mutation(api.tournaments.player.dropSelf, { tournamentId });
+  await reviewAndDrop(playerFour, tournamentId);
   await expect(
-    playerFour.mutation(api.tournaments.player.dropSelf, { tournamentId }),
+    playerFour.mutation(api.tournaments.player.dropSelf, {
+      tournamentId,
+      expectedDropToken: "invalid",
+    }),
   ).rejects.toThrow("Active registration not found");
 
   // Report the other table so the round can complete.
@@ -898,25 +909,17 @@ test("dropSelf removes the player from future rounds but keeps read access", asy
     matchLosses: 1,
   });
 
-  // A disqualification is reported as-is on every surface — player-facing
-  // queries and the organizer standings query all return the real status.
-  // Disqualification has no mutation of its own yet, so this stands in for
-  // the planned one by going through the single transition funnel a writer
-  // would use — which is also what keeps the standings row's denormalized
-  // copy current.
-  await t.run(async (ctx) => {
-    await setRegistrationState(ctx, registrationIds[3], {
-      entryStatus: "confirmed",
-      participationStatus: "disqualified",
-    });
+  // A DQ retains history and personal status but has no ranked row.
+  await adjudicate(organizer, {
+    kind: "dq",
+    registrationId: registrationIds[3],
+    reason: "Test decision",
   });
   const standingsAfterDq = await playerFour.query(
     api.tournaments.player.getLatestStandings,
     { tournamentId },
   );
-  expect(
-    standingsAfterDq?.rows.find((row) => row.isMe)?.registrationStatus,
-  ).toBe("disqualified");
+  expect(standingsAfterDq?.rows.find((row) => row.isMe)).toBeUndefined();
   const currentAfterDq = await playerFour.query(
     api.tournaments.player.getMyCurrentMatch,
     { tournamentId },
@@ -929,8 +932,8 @@ test("dropSelf removes the player from future rounds but keeps read access", asy
   expect(
     organizerStandings.find(
       (row) => row.standing.playerId === registrationIds[3],
-    )?.registrationStatus,
-  ).toBe("disqualified");
+    ),
+  ).toBeUndefined();
 });
 
 // getLatestStandings reads participation status from the copy denormalized onto
@@ -958,9 +961,7 @@ test("standings track a drop and a reinstate made between rounds", async () => {
 
   // Between rounds: round one's standings are already written and are what
   // every player is looking at when the drop lands.
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: droppedId,
-  });
+  await organizerDrop(organizer, droppedId);
   let standings = await viewer.query(
     api.tournaments.player.getLatestStandings,
     { tournamentId },
@@ -974,10 +975,7 @@ test("standings track a drop and a reinstate made between rounds", async () => {
   );
 
   // ...and the reinstate has to travel the same way back.
-  await organizer.mutation(
-    api.tournaments.registrations.reinstateRegistration,
-    { registrationId: droppedId },
-  );
+  await organizerReinstate(organizer, droppedId);
   standings = await viewer.query(api.tournaments.player.getLatestStandings, {
     tournamentId,
   });
@@ -992,9 +990,7 @@ test("standings track a drop and a reinstate made between rounds", async () => {
   await organizer.mutation(api.tournaments.rounds.generateNextRound, {
     tournamentId,
   });
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: registrationIds[2],
-  });
+  await organizerDrop(organizer, registrationIds[2]);
   standings = await viewer.query(api.tournaments.player.getLatestStandings, {
     tournamentId,
   });
@@ -1129,13 +1125,16 @@ test("a cut's elimination batch reaches standings through one index range", asyn
   expect(eliminatedIds).toHaveLength(6);
 
   const tally = await t.run(async (ctx) => {
-    const tournament = await ctx.db.get(tournamentId);
+    const tournament = await ctx.db.get("tournaments", tournamentId);
     if (!tournament) {
       throw new Error("Tournament missing in test setup");
     }
     const qualifiers = [];
     for (const qualifierId of qualifierIds) {
-      const registration = await ctx.db.get(qualifierId);
+      const registration = await ctx.db.get(
+        "tournamentRegistrations",
+        qualifierId,
+      );
       if (!registration) {
         throw new Error("Qualifier missing in test setup");
       }
@@ -1165,7 +1164,7 @@ test("a cut's elimination batch reaches standings through one index range", asyn
           if (property === "query" && args[0] === "roundStandings") {
             counts.standingsRanges += 1;
           }
-          if (property === "patch" && standingIds.has(args[0] as string)) {
+          if (property === "patch" && standingIds.has(args[1] as string)) {
             counts.standingsPatches += 1;
           }
           return (value as (...inner: unknown[]) => unknown).apply(
@@ -1230,9 +1229,7 @@ test("a rewind past a drop does not resurrect the dropped player", async () => {
 
   // The drop lands while round two's standings are the ones on screen, so only
   // they record it — round one's were frozen before it happened.
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: droppedId,
-  });
+  await organizerDrop(organizer, droppedId);
   expect(await storedStandingStatus(t, roundOne._id, droppedId)).toBe("active");
 
   // Rewinding round three reopens round two and deletes its standings, handing
@@ -1270,9 +1267,7 @@ test("getLatestStandings reports the status stored on the row, not the registrat
 
   await playOutCurrentRound(t, tournamentId);
   const roundOne = await currentRound(t, tournamentId);
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: droppedId,
-  });
+  await organizerDrop(organizer, droppedId);
   expect(await storedStandingStatus(t, roundOne._id, droppedId)).toBe(
     "dropped",
   );
@@ -1287,7 +1282,9 @@ test("getLatestStandings reports the status stored on the row, not the registrat
     if (!standing) {
       throw new Error("Standings row not found in test setup");
     }
-    await ctx.db.patch(standing._id, { participationStatus: "active" });
+    await ctx.db.patch("roundStandings", standing._id, {
+      participationStatus: "active",
+    });
   });
 
   const standings = await viewer.query(
@@ -1381,3 +1378,191 @@ async function seedStartedTournament(
     });
   return seeded;
 }
+
+test("neither reporting path accepts an empty result, even with omitted draws", async () => {
+  const t = createConvexTest();
+  const { tournamentId, registrationIds } = await seedStartedTournament(t, 2);
+  const match = await matchForPlayer(t, tournamentId, 1, registrationIds[0]);
+  const player = t.withIdentity(playerIdentity(1));
+  const organizer = t.withIdentity(organizerIdentity);
+  for (const draws of [{}, { gameDraws: 0 }]) {
+    await expect(
+      player.mutation(api.tournaments.player.reportMyMatchResult, {
+        matchId: match._id,
+        myGameWins: 0,
+        opponentGameWins: 0,
+        ...draws,
+      }),
+    ).rejects.toThrow("Record at least one");
+    await expect(
+      organizer.mutation(api.tournaments.rounds.recordMatchResult, {
+        matchId: match._id,
+        playerOneRegistrationId: registrationIds[0],
+        playerTwoRegistrationId: registrationIds[1],
+        playerOneGameWins: 0,
+        playerTwoGameWins: 0,
+        ...draws,
+      }),
+    ).rejects.toThrow("Record at least one");
+  }
+  expect(
+    await player.query(api.tournaments.player.getMyMatchHistory, {
+      tournamentId,
+    }),
+  ).toMatchObject([{ result: "pending", myGameDraws: null }]);
+});
+
+test.each([
+  [3, 9 / 15],
+  [1, 7 / 9],
+])(
+  "after a 2–0 win, 0–0–%i contributes one match point and the actual drawn games",
+  async (gameDraws, percentage) => {
+    const t = createConvexTest();
+    const { tournamentId, registrationIds } = await seedStartedTournament(t, 4);
+    const player = t.withIdentity(playerIdentity(1));
+    const organizer = t.withIdentity(organizerIdentity);
+    const first = await matchForPlayer(t, tournamentId, 1, registrationIds[0]);
+    await player.mutation(api.tournaments.player.reportMyMatchResult, {
+      matchId: first._id,
+      myGameWins: 2,
+      opponentGameWins: 0,
+    });
+    await playOutCurrentRound(t, tournamentId);
+    await organizer.mutation(api.tournaments.rounds.generateNextRound, {
+      tournamentId,
+    });
+    const second = await matchForPlayer(t, tournamentId, 2, registrationIds[0]);
+    await player.mutation(api.tournaments.player.reportMyMatchResult, {
+      matchId: second._id,
+      myGameWins: 0,
+      opponentGameWins: 0,
+      gameDraws,
+    });
+    await playOutCurrentRound(t, tournamentId);
+    const standings = await player.query(
+      api.tournaments.player.getLatestStandings,
+      { tournamentId },
+    );
+    expect(standings?.rows.find((row) => row.isMe)).toMatchObject({
+      matchPoints: 4,
+      matchDraws: 1,
+      gameWinPct: expect.closeTo(percentage, 8),
+    });
+    const history = await player.query(
+      api.tournaments.player.getMyMatchHistory,
+      { tournamentId },
+    );
+    expect(history[1]).toMatchObject({
+      result: "draw",
+      myGameDraws: gameDraws,
+    });
+  },
+);
+
+test("simultaneous reports commit once and a stale editor cannot override the winner", async () => {
+  const t = createConvexTest();
+  const { tournamentId, registrationIds } = await seedStartedTournament(t, 2);
+  const match = await matchForPlayer(t, tournamentId, 1, registrationIds[0]);
+  const organizer = t.withIdentity(organizerIdentity);
+  const report = (number: number) =>
+    t
+      .withIdentity(playerIdentity(number))
+      .mutation(api.tournaments.player.reportMyMatchResult, {
+        matchId: match._id,
+        myGameWins: 1,
+        opponentGameWins: 1,
+        gameDraws: 0,
+      });
+  const reports = await Promise.allSettled([report(1), report(2)]);
+  expect(
+    reports.filter((result) => result.status === "fulfilled"),
+  ).toHaveLength(1);
+  await expect(report(1)).rejects.toThrow("Match already has a result");
+  const current = await t.run((ctx) =>
+    ctx.db.get("tournamentMatches", match._id),
+  );
+  expect(current?.currentResultRevisionId).toBeDefined();
+  const correction = {
+    matchId: match._id,
+    playerOneRegistrationId: registrationIds[0],
+    playerTwoRegistrationId: registrationIds[1],
+    playerOneGameWins: 1,
+    playerTwoGameWins: 1,
+    gameDraws: 1,
+  };
+  await expect(
+    organizer.mutation(api.tournaments.rounds.recordMatchResult, {
+      ...correction,
+      expectedResultRevisionId: null,
+    }),
+  ).rejects.toThrow("The result changed");
+  await organizer.mutation(api.tournaments.rounds.recordMatchResult, {
+    ...correction,
+    expectedResultRevisionId: current?.currentResultRevisionId,
+  });
+  const log = await organizer.query(api.tournaments.auditLog.listAuditEvents, {
+    tournamentId,
+    paginationOpts: { numItems: 20, cursor: null },
+  });
+  expect(
+    log.page.filter(({ event }) => event.type === "match_result_reported"),
+  ).toHaveLength(1);
+  expect(log.page[0].event).toMatchObject({
+    type: "match_result_recorded",
+    previousResult: [{ gameDraws: 0 }, { gameDraws: 0 }],
+    result: [{ gameDraws: 1 }, { gameDraws: 1 }],
+  });
+});
+
+test("only organization members can enter or correct another table's result", async () => {
+  const t = createConvexTest();
+  const { tournamentId, registrationIds } = await seedStartedTournament(t, 2);
+  const { organizationId } = await t.run(async (ctx) => {
+    const event = await ctx.db.get("tournaments", tournamentId);
+    if (!event) throw new Error("Missing tournament");
+    return event;
+  });
+  const match = await matchForPlayer(t, tournamentId, 1, registrationIds[0]);
+  const owner = t.withIdentity(organizerIdentity);
+  const args = {
+    matchId: match._id,
+    playerOneRegistrationId: registrationIds[0],
+    playerTwoRegistrationId: registrationIds[1],
+    playerOneGameWins: 0,
+    playerTwoGameWins: 0,
+    gameDraws: 2,
+  };
+  await expect(
+    t
+      .withIdentity(playerIdentity(1))
+      .mutation(api.tournaments.rounds.recordMatchResult, args),
+  ).rejects.toThrow();
+  for (const [role, number] of [
+    ["staff", 3],
+    ["admin", 4],
+  ] as const) {
+    const identity = playerIdentity(number);
+    const member = t.withIdentity(identity);
+    await owner.mutation(api.organizations.inviteMember, {
+      organizationId,
+      role,
+      email: identity.email,
+    });
+    await member.mutation(api.users.upsertMe, {});
+    const saved = await t.run((ctx) =>
+      ctx.db.get("tournamentMatches", match._id),
+    );
+    expect(
+      await member.mutation(api.tournaments.rounds.recordMatchResult, {
+        ...args,
+        gameDraws: role === "staff" ? 2 : 3,
+        expectedResultRevisionId: saved?.currentResultRevisionId ?? null,
+      }),
+    ).toBe(match._id);
+  }
+  await playOutCurrentRound(t, tournamentId);
+  await expect(
+    owner.mutation(api.tournaments.rounds.recordMatchResult, args),
+  ).rejects.toThrow("active round");
+});

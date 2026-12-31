@@ -9,6 +9,7 @@ import { UserError } from "./model/errors";
 import { ACCOUNT_NAME_REQUIRED } from "./model/users";
 import schema from "./schema";
 import {
+  organizerDrop,
   organizerIdentity,
   playOutCurrentRound,
   playerIdentity,
@@ -77,7 +78,9 @@ test("a sign-in without a name keeps the account's name everywhere it is stamped
   await organizer.mutation(api.tournaments.rounds.startTournament, {
     tournamentId,
   });
-  const stamped = await t.run(async (ctx) => await ctx.db.get(registrationId));
+  const stamped = await t.run(
+    async (ctx) => await ctx.db.get("tournamentRegistrations", registrationId),
+  );
 
   // The provider stops supplying the claim once play is under way — the
   // one way a name could have left an entry in play. The sign-in keeps the
@@ -86,7 +89,8 @@ test("a sign-in without a name keeps the account's name everywhere it is stamped
     await t.withIdentity(signIn).mutation(api.users.upsertMe, {});
     expect((await userRowFor(t, signIn))?.name).toBe("Nancy");
     const registration = await t.run(
-      async (ctx) => await ctx.db.get(registrationId),
+      async (ctx) =>
+        await ctx.db.get("tournamentRegistrations", registrationId),
     );
     expect(registration).toMatchObject({
       playerName: "Nancy",
@@ -185,9 +189,7 @@ test("the organizer audit log labels an entry enrolled by email by that email", 
     api.tournaments.registrations.enrollPlayer,
     { tournamentId, email: ENROLLED_EMAIL },
   );
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: enrolledRegistrationId,
-  });
+  await organizerDrop(organizer, enrolledRegistrationId);
 
   // The stored rows carry the organizer label — the email — resolved once at
   // append time (the log is organizer-only), so the list query never reads
@@ -255,7 +257,8 @@ test("the organizer roster search finds an entry enrolled by email by that email
   // The stored row carries the email only in the organizer label; the
   // player-safe stamp (the one copied onto standings and seats) is absent.
   const stored = await t.run(
-    async (ctx) => await ctx.db.get(enrolledRegistrationId),
+    async (ctx) =>
+      await ctx.db.get("tournamentRegistrations", enrolledRegistrationId),
   );
   expect(stored?.playerName).toBeUndefined();
   expect(stored?.organizerLabel).toBe(ENROLLED_EMAIL);
@@ -321,7 +324,7 @@ test("a name changed at sign-in reaches the standings and roster, and an unchang
   expect(await standingsNameFor(renamed)).toBe("Nancy Renamed");
   expect(await rosterNameFor()).toBe("Nancy Renamed");
   const restamped = await t.run(
-    async (ctx) => await ctx.db.get(registrationId),
+    async (ctx) => await ctx.db.get("tournamentRegistrations", registrationId),
   );
   expect(restamped?.playerName).toBe("Nancy Renamed");
   expect(restamped?.organizerLabel).toBe("Nancy Renamed");
@@ -331,7 +334,12 @@ test("a name changed at sign-in reaches the standings and roster, and an unchang
   for (const signIn of [renamed, nancyWithoutName]) {
     await t.withIdentity(signIn).mutation(api.users.upsertMe, {});
     expect(
-      (await t.run(async (ctx) => await ctx.db.get(registrationId)))?.updatedAt,
+      (
+        await t.run(
+          async (ctx) =>
+            await ctx.db.get("tournamentRegistrations", registrationId),
+        )
+      )?.updatedAt,
     ).toBe(restamped?.updatedAt);
   }
   expect(await standingsNameFor(playerIdentity(1))).toBe("Nancy Renamed");

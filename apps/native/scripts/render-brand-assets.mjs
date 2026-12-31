@@ -36,7 +36,24 @@ const ADAPTIVE_SCALE = 0.5;
 const ICON_SCALE = 2 / 3;
 const fullBleed = roundedSquare(VIEWBOX, 0);
 
+// Template icon for the iOS Tournament tab. Leave a gap where the two
+// silhouettes cross so the blades stay distinct at tab size.
+const swords = parsePath(`
+  M 26 26 L 90 40 L 340 290 L 290 340 L 40 90 Z
+  M 454 26 L 440 90 L 310 220 L 260 170 L 390 40 Z
+  M 170 260 L 220 310 L 190 340 L 140 290 Z
+  M 252 378 L 378 252 L 406 280 L 280 406 Z
+  M 74 280 L 102 252 L 228 378 L 200 406 Z
+  M 321 353 L 353 321 L 446 414 L 414 446 Z
+  M 34 414 L 127 321 L 159 353 L 66 446 Z
+`);
+
 const assets = [
+  ...[1, 2, 3].map((scale) => ({
+    file: `tabIcons/swords${scale === 1 ? "" : `@${scale}x`}.png`,
+    size: 26 * scale,
+    layers: [[swords, "#FFFFFF", 1]],
+  })),
   // In-app mark and splash image: the full viewBox in paper white on
   // transparent, so they sit on the app's own dark background.
   { file: "brand-mark.png", size: 512, layers: [[mark, markFill, 1]] },

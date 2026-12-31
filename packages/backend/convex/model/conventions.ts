@@ -1,3 +1,9 @@
+import {
+  awaitsOnDemandStart,
+  onDemandDay,
+} from "@paper-pairings/shared/event-start";
+import { venuePatch, type VenueSelection } from "./venues";
+import { recordFact } from "./outbox";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { settleOrdersOnEntryExit } from "../payments/refunds";
@@ -9,12 +15,24 @@ import {
 import type { AuditActorRole } from "./auditLog";
 import { conventionAuditPlayerRef, logConventionAuditEvent } from "./auditLog";
 import { userError } from "./errors";
-import { ensureParticipantForUser, participantForUser } from "./participants";
+import { conventionInviteGrantsAccess } from "./invites";
+import {
+  type RegistrationNameStamp,
+  requireEnrollmentName,
+} from "./nameStamps";
+import {
+  createGuestParticipant,
+  ensureParticipantForUser,
+  participantForUser,
+} from "./participants";
+import { latestOrderForRegistration } from "./payments";
 import { mintUniquePublicCode } from "./publicCodes";
 import {
   adjustConfirmedRegistrationCount,
   hasCapacityAvailable,
   registrationNameStamp,
+  registrationForParticipant,
+  rosterLifecycle,
 } from "./registrations";
 import {
   adjustTicketTypeConfirmedCount,
@@ -23,7 +41,11 @@ import {
   requireTicketTypeCapacityAvailable,
   requireTicketTypeOnSale,
 } from "./ticketTypes";
-import { cleanName, isPubliclyViewable, validStartDate } from "./tournaments";
+import {
+  cleanListingName,
+  isPubliclyViewable,
+  validStartDate,
+} from "./tournaments";
 
 // The convention entity module (CONTEXT.md "Convention"): a first-class
 // umbrella event that holds child tournaments and sells its own
@@ -31,6 +53,28 @@ import { cleanName, isPubliclyViewable, validStartDate } from "./tournaments";
 // itself and owns everything badge- and hierarchy-shaped: the badge verbs
 // (a badge has no competitive state, so the roster machinery does not
 // apply), the child-event gate, and the attach/detach rules.
+
+// Cancelled and pending badges count too. The confirmed counter alone
+// cannot tell us whether this convention has an admission history.
+export async function retainConventionHistory(
+  ctx: QueryCtx,
+  convention: Doc<"conventions">,
+) {
+  if (convention.isTestEvent) return false;
+  const badge = await ctx.db
+    .query("conventionRegistrations")
+    .withIndex("by_conventionId_and_participantId", (q) =>
+      q.eq("conventionId", convention._id),
+    )
+    .first();
+  if (badge) return true;
+  return !!(await ctx.db
+    .query("paymentOrders")
+    .withIndex("by_conventionId_and_status", (q) =>
+      q.eq("conventionId", convention._id),
+    )
+    .first());
+}
 
 // Badge capacity ceiling. Deliberately independent of
 // MAX_TOURNAMENT_PLAYERS: that constant bounds per-tournament `.take()`s on
@@ -48,7 +92,7 @@ export async function requireConvention(
   ctx: QueryCtx,
   conventionId: Id<"conventions">,
 ) {
-  const convention = await ctx.db.get(conventionId);
+  const convention = await ctx.db.get("conventions", conventionId);
   if (!convention) {
     throw new Error("Convention not found");
   }
@@ -79,13 +123,19 @@ export function isConventionRegistrationOpen(convention: Doc<"conventions">) {
 // access rule, shared by every public read hanging off it (ticket types
 // included, ADR 0004: a hidden convention exposes no types, prices, or
 // availability). A non-public convention resolves only for the organizing
-// team and badge holders — any badge row, so cancelling never swaps the
-// page for "not found".
+// team, badge holders — any badge row, so cancelling never swaps the page
+// for "not found" — and, once published, anyone presenting its live invite
+// code (CONTEXT.md "Invite Link"). `inviteCode` is required so each caller
+// says whether its viewer could be carrying one.
 export async function canViewConvention(
   ctx: QueryCtx,
   convention: Doc<"conventions">,
+  inviteCode: string | undefined,
 ) {
   if (isPubliclyViewable(convention)) {
+    return true;
+  }
+  if (await conventionInviteGrantsAccess(ctx, convention, inviteCode)) {
     return true;
   }
   const user = await currentUserOrNull(ctx);
@@ -100,7 +150,7 @@ export async function canViewConvention(
 // canViewConvention's rule for a viewer already in hand, for the reads that
 // resolve the viewer's badge anyway: a public child event's page
 // (getPublicTournament) and the child-event gate's refusal
-// (resolveChildEventAdmission), neither of which may name a convention the
+// (requireChildEventBadge), neither of which may name a convention the
 // viewer could not open. `badge` is the viewer's badge row or a lookup for
 // it, read only when the rule gets that far.
 export async function conventionVisibleTo(
@@ -118,7 +168,9 @@ export async function conventionVisibleTo(
   if (userId === null) {
     return false;
   }
+  // A suspended organization's members see only what they entered.
   if (
+    !convention.suspended &&
     (await getActiveMembership(ctx, convention.organizationId, userId)) !== null
   ) {
     return true;
@@ -127,6 +179,27 @@ export async function conventionVisibleTo(
     return false;
   }
   return (typeof badge === "function" ? await badge() : badge) !== null;
+}
+
+// The self-serve door both badge flows share (registerSelfForConvention and
+// beginBadgeCheckout): an open convention, and on a private one either its
+// live invite code or an existing badge row, the standing re-admission for
+// someone already let in. Ticket sale, capacity, and payment checks follow.
+export async function requireBadgeSelfEntry(
+  ctx: QueryCtx,
+  convention: Doc<"conventions">,
+  existing: Doc<"conventionRegistrations"> | null,
+  inviteCode: string | undefined,
+) {
+  if (
+    !isConventionRegistrationOpen(convention) ||
+    convention.suspended ||
+    (convention.visibility === "private" &&
+      existing === null &&
+      !(await conventionInviteGrantsAccess(ctx, convention, inviteCode)))
+  ) {
+    throw userError("Convention registration is not open");
+  }
 }
 
 export function requireConventionSetupEditable(convention: Doc<"conventions">) {
@@ -176,7 +249,7 @@ export function validDateRange(startDate: number, endDate: number) {
 
 export async function createConvention(
   ctx: MutationCtx,
-  args: {
+  args: VenueSelection & {
     organizationId: Id<"organizations">;
     name: string;
     startDate: number;
@@ -191,8 +264,9 @@ export async function createConvention(
   const publicCode = await mintUniquePublicCode(ctx, "conventions");
   const { startDate, endDate } = validDateRange(args.startDate, args.endDate);
   const conventionId = await ctx.db.insert("conventions", {
-    name: cleanName(args.name, "Convention name"),
+    name: cleanListingName(args.name, "Convention name"),
     publicCode,
+    ...(await venuePatch(ctx, args.organizationId, args)),
     organizationId: args.organizationId,
     createdBy: user._id,
     visibility: args.visibility ?? "public",
@@ -202,6 +276,7 @@ export async function createConvention(
     playerCapacity: validConventionCapacity(args.playerCapacity),
     isTestEvent: args.isTestEvent,
     badgeRequiredForChildEvents: false,
+    availableTicketWindows: [],
     confirmedRegistrationCount: 0,
     updatedAt: now,
   });
@@ -248,7 +323,7 @@ export async function requireBadge(
   ctx: QueryCtx,
   badgeId: Id<"conventionRegistrations">,
 ) {
-  const badge = await ctx.db.get(badgeId);
+  const badge = await ctx.db.get("conventionRegistrations", badgeId);
   if (!badge) {
     throw new Error("Badge registration not found");
   }
@@ -263,28 +338,64 @@ export async function setBadgeEntryStatus(
   badgeId: Id<"conventionRegistrations">,
   patch: {
     entryStatus: Doc<"conventionRegistrations">["entryStatus"];
+    // Only a pending application still waiting for a decision.
+    awaitingReview?: true;
+    seatOrderId?: Id<"paymentOrders">;
     // A revived row may switch passes (upsertBadgeRow re-stamps it).
     ticketTypeId?: Id<"conventionTicketTypes">;
     playerName?: string;
     organizerLabel?: string;
+    accountRealName?: string;
     updatedAt: number;
   },
+  cancellationFact: "removed" | "withdrawn" | "checkout_closed" = "withdrawn",
 ) {
-  await ctx.db.patch(badgeId, patch);
+  const badge = await ctx.db.get("conventionRegistrations", badgeId);
+  if (!badge) throw new Error("Badge registration not found");
+  // A direct sale begun before review was turned on has no revision yet. Its
+  // next change starts one, so a decision made on the checkout cannot land
+  // on the badge its payment just confirmed. That holds once review has ever
+  // been on: it may be off for the change and on again for the decision.
+  const revised =
+    badge.admissionRevision !== undefined ||
+    (await ctx.db.get("conventions", badge.conventionId))
+      ?.registrationRequiresApproval !== undefined;
+  await ctx.db.patch("conventionRegistrations", badgeId, {
+    ...patch,
+    awaitingReview: patch.awaitingReview,
+    seatOrderId: patch.seatOrderId,
+    ...(revised ? { admissionRevision: crypto.randomUUID() } : {}),
+  });
+  if (patch.entryStatus === "pending") {
+    if (patch.awaitingReview)
+      await recordFact(ctx, badge.conventionId, {
+        kind: "applied",
+        registrationId: badgeId,
+      });
+  } else if (badge.entryStatus !== patch.entryStatus) {
+    await recordFact(ctx, badge.conventionId, {
+      kind:
+        patch.entryStatus === "cancelled"
+          ? cancellationFact
+          : patch.entryStatus,
+      registrationId: badgeId,
+    });
+  }
 }
 
 // Why an existing badge row blocks a fresh registration or checkout, or null
 // when it doesn't (a cancelled row is the reusable state, mirroring
-// tournament registrations). v1 badge flows never write waitlisted/rejected,
-// but the shared validator admits them, so both refuse honestly.
+// tournament registrations).
 export function badgeBlocksRegistration(
-  entryStatus: Doc<"conventionRegistrations">["entryStatus"],
+  badge: Pick<Doc<"conventionRegistrations">, "entryStatus" | "awaitingReview">,
 ): string | null {
-  switch (entryStatus) {
+  switch (badge.entryStatus) {
     case "confirmed":
       return "Already registered for this convention";
     case "pending":
-      return "Your badge checkout is already in progress";
+      return badge.awaitingReview
+        ? "Your badge request is waiting for the organizer"
+        : "Your badge checkout is already in progress";
     case "waitlisted":
       return "You are on the waitlist for this convention";
     case "rejected":
@@ -293,15 +404,16 @@ export function badgeBlocksRegistration(
       return null;
     default:
       throw new Error(
-        `Unhandled badge entry status: ${entryStatus satisfies never}`,
+        `Unhandled badge entry status: ${badge.entryStatus satisfies never}`,
       );
   }
 }
 
 // Files (or revives) the participant's badge row in the given status and
 // ticket type, enforcing the one-badge-per-participant invariant through
-// the uniqueness index. Shared by the free registration verb and the paid
-// checkout begin; a revived row re-stamps the (possibly different) type.
+// the uniqueness index. Shared by the free registration verb, the paid
+// checkout begin and an application for review (`awaitingReview`); a revived
+// row re-stamps the (possibly different) type.
 export async function upsertBadgeRow(
   ctx: MutationCtx,
   args: {
@@ -309,6 +421,7 @@ export async function upsertBadgeRow(
     ticketType: Doc<"conventionTicketTypes">;
     user: Doc<"users">;
     entryStatus: "pending" | "confirmed";
+    awaitingReview?: true;
   },
 ) {
   const now = Date.now();
@@ -319,33 +432,70 @@ export async function upsertBadgeRow(
     participant._id,
   );
   if (existing) {
-    const blockedBecause = badgeBlocksRegistration(existing.entryStatus);
+    const blockedBecause = badgeBlocksRegistration(existing);
     if (blockedBecause !== null) {
       throw userError(blockedBecause);
     }
     await setBadgeEntryStatus(ctx, existing._id, {
       ticketTypeId: args.ticketType._id,
       entryStatus: args.entryStatus,
+      awaitingReview: args.awaitingReview,
       ...registrationNameStamp(args.user),
       updatedAt: now,
     });
-    return (await ctx.db.get(existing._id))!;
+    return (await ctx.db.get("conventionRegistrations", existing._id))!;
   }
-  const badgeId = await ctx.db.insert("conventionRegistrations", {
-    conventionId: args.convention._id,
+  return await insertBadgeRow(ctx, {
+    convention: args.convention,
+    ticketType: args.ticketType,
     participantId: participant._id,
-    ticketTypeId: args.ticketType._id,
     entryStatus: args.entryStatus,
-    ...registrationNameStamp(args.user),
-    createdAt: now,
-    updatedAt: now,
+    awaitingReview: args.awaitingReview,
+    nameStamp: registrationNameStamp(args.user),
+    now,
   });
-  return (await ctx.db.get(badgeId))!;
 }
 
-// The free-registration verb: takes the badge directly (no approval flow
-// for badges in v1) for a free ticket type on sale. Paid types route
-// through the checkout instead — the adapter refuses before calling this.
+// A participant's first badge row. The caller has established that the
+// participant holds none here.
+async function insertBadgeRow(
+  ctx: MutationCtx,
+  args: {
+    convention: Doc<"conventions">;
+    ticketType: Doc<"conventionTicketTypes">;
+    participantId: Id<"participants">;
+    entryStatus: "pending" | "confirmed";
+    awaitingReview?: true;
+    nameStamp: RegistrationNameStamp;
+    organizerSettledFeeCents?: number;
+    now: number;
+  },
+) {
+  const badgeId = await ctx.db.insert("conventionRegistrations", {
+    conventionId: args.convention._id,
+    participantId: args.participantId,
+    ticketTypeId: args.ticketType._id,
+    entryStatus: args.entryStatus,
+    ...(args.awaitingReview
+      ? { awaitingReview: true, admissionRevision: crypto.randomUUID() }
+      : {}),
+    organizerSettledFeeCents: args.organizerSettledFeeCents,
+    ...args.nameStamp,
+    createdAt: args.now,
+    updatedAt: args.now,
+  });
+  if (args.entryStatus === "confirmed" || args.awaitingReview)
+    await recordFact(ctx, args.convention._id, {
+      kind: args.awaitingReview ? "applied" : "confirmed",
+      registrationId: badgeId,
+    });
+  return (await ctx.db.get("conventionRegistrations", badgeId))!;
+}
+
+// The free-registration verb: takes the badge directly for a free ticket
+// type on sale. Paid types route through the checkout instead, and a
+// convention that reviews applications through applyForBadge
+// (model/badgeReview.ts) — the adapter decides before calling this.
 export async function registerBadge(
   ctx: MutationCtx,
   args: {
@@ -380,6 +530,85 @@ export async function registerBadge(
   return badge;
 }
 
+// "Add guest" for a badge (CONTEXT.md "Enrollment"): the organizer admits a
+// person by name alone. A fresh Guest every time, as for a tournament entry:
+// a name identifies nobody, so there is nothing to deduplicate on or claim.
+// The convention's visibility does not apply to an organizer verb, but the
+// ticket's sale window and both capacities do. A Guest has no account to
+// bill, so a paid ticket creates no order; its price is recorded as the
+// organizer's to settle. Adding someone is the organizer's own decision, so a
+// convention that approves badges confirms it too. `expectedFeeCents` is the
+// price the organizer was shown, so a concurrent price edit cannot change the
+// fee they agreed to.
+export async function addGuestBadge(
+  ctx: MutationCtx,
+  args: {
+    convention: Doc<"conventions">;
+    ticketType: Doc<"conventionTicketTypes">;
+    actor: Doc<"users">;
+    displayName: string;
+    expectedFeeCents: number;
+  },
+) {
+  const { convention, ticketType, actor } = args;
+  const displayName = requireEnrollmentName(args.displayName);
+  const now = Date.now();
+  if (!isConventionRegistrationOpen(convention)) {
+    throw userError("Convention registration is not open");
+  }
+  requireTicketTypeOnSale(convention, ticketType, now);
+  requireBadgeCapacityAvailable(convention);
+  requireTicketTypeCapacityAvailable(ticketType);
+  if (args.expectedFeeCents !== ticketType.priceCents) {
+    throw userError(
+      `The price of ${ticketType.name} changed. Review the fee and try again.`,
+    );
+  }
+  const organizerSettledFeeCents = isPaidTicketType(ticketType)
+    ? ticketType.priceCents
+    : undefined;
+  const badge = await insertBadgeRow(ctx, {
+    convention,
+    ticketType,
+    participantId: await createGuestParticipant(ctx, { displayName }),
+    entryStatus: "confirmed",
+    nameStamp: registrationNameStamp({ name: displayName }),
+    organizerSettledFeeCents,
+    now,
+  });
+  await adjustConfirmedRegistrationCount(ctx, convention, 1, now);
+  await adjustTicketTypeConfirmedCount(ctx, ticketType, 1, now);
+  await logConventionAuditEvent(ctx, {
+    conventionId: convention._id,
+    actor,
+    actorRole: "organizer",
+    event: {
+      type: "badge_enrolled",
+      player: conventionAuditPlayerRef(badge),
+      ticketTypeName: ticketType.name,
+      organizerSettledFeeCents,
+    },
+  });
+  return badge;
+}
+
+// Returns a confirmed badge's seat to both capacities it counted against.
+export async function releaseBadgeSeat(
+  ctx: MutationCtx,
+  convention: Doc<"conventions">,
+  badge: Doc<"conventionRegistrations">,
+  now: number,
+) {
+  await adjustConfirmedRegistrationCount(ctx, convention, -1, now);
+  const ticketType = await ctx.db.get(
+    "conventionTicketTypes",
+    badge.ticketTypeId,
+  );
+  if (ticketType) {
+    await adjustTicketTypeConfirmedCount(ctx, ticketType, -1, now);
+  }
+}
+
 // A badge exit shared by the player's own cancellation and the organizer's
 // removal: the entry lands in "cancelled" (the reusable state), a confirmed
 // badge releases its capacity, and money follows the entry out — open orders
@@ -397,17 +626,17 @@ async function exitBadge(
 ) {
   const now = Date.now();
   const heldSeat = args.badge.entryStatus === "confirmed";
-  await setBadgeEntryStatus(ctx, args.badge._id, {
-    entryStatus: "cancelled",
-    updatedAt: now,
-  });
+  await setBadgeEntryStatus(
+    ctx,
+    args.badge._id,
+    {
+      entryStatus: "cancelled",
+      updatedAt: now,
+    },
+    args.auditType === "badge_removed" ? "removed" : "withdrawn",
+  );
   if (heldSeat) {
-    await adjustConfirmedRegistrationCount(ctx, args.convention, -1, now);
-    // A confirmed badge held a seat in its type's capacity too.
-    const ticketType = await ctx.db.get(args.badge.ticketTypeId);
-    if (ticketType) {
-      await adjustTicketTypeConfirmedCount(ctx, ticketType, -1, now);
-    }
+    await releaseBadgeSeat(ctx, args.convention, args.badge, now);
   }
   await logConventionAuditEvent(ctx, {
     conventionId: args.convention._id,
@@ -429,8 +658,8 @@ async function exitBadge(
 // The player withdraws their own badge. Allowed for the convention's whole
 // live run ("registration", ADR 0004) — the automatic refund is what the
 // window governs (refundDeadline ?? startDate, paidEntryRefundWindowOpen),
-// so a mid-con cancellation frees the seat but returns nothing — and only a
-// pending (checkout in flight) or confirmed badge has anything to cancel.
+// so a mid-con cancellation frees the seat but returns nothing. A pending or
+// waitlisted badge withdraws the same way without ever having held a seat.
 export async function cancelBadge(
   ctx: MutationCtx,
   args: {
@@ -444,7 +673,8 @@ export async function cancelBadge(
   }
   if (
     args.badge.entryStatus !== "confirmed" &&
-    args.badge.entryStatus !== "pending"
+    args.badge.entryStatus !== "pending" &&
+    args.badge.entryStatus !== "waitlisted"
   ) {
     throw userError("No active convention registration found");
   }
@@ -472,6 +702,9 @@ export async function removeBadge(
   ) {
     throw userError("Convention is already over");
   }
+  if (args.badge.awaitingReview) {
+    throw userError("Approve, waitlist or reject this request instead");
+  }
   if (
     args.badge.entryStatus !== "confirmed" &&
     args.badge.entryStatus !== "pending"
@@ -485,59 +718,45 @@ export async function removeBadge(
   });
 }
 
-// Whether a pass comps the child event (ADR 0004): its
-// includedTournamentIds names the event, and the event still belongs to
-// the pass's convention (a detach leaves stale ids behind; re-checking
-// membership keeps them inert). Comped players enter a paid event free —
-// no order is ever created for them.
-function ticketTypeCompsChildEvent(
-  tournament: Doc<"tournaments">,
-  ticketType: Doc<"conventionTicketTypes"> | null,
-) {
-  return (
-    ticketType !== null &&
-    ticketType.conventionId === tournament.conventionId &&
-    ticketType.includedTournamentIds.includes(tournament._id)
-  );
-}
-
 // Whether a pass's admission window admits the event's day — an unset bound
 // is open-ended on that side.
 function ticketTypeAdmitsChildEventDate(
   tournament: Doc<"tournaments">,
   ticketType: Doc<"conventionTicketTypes">,
 ) {
+  const { admissionStartDate, admissionEndDate } = ticketType;
+  // An on-demand event can start at any time on its day, so a pass admitting
+  // during any part of that day will do. A pass ending exactly as the day
+  // opens covers none of it.
+  const day = onDemandDay(tournament);
+  if (day)
+    return (
+      (admissionStartDate === undefined ||
+        admissionStartDate <= day.closesAt) &&
+      (admissionEndDate === undefined || admissionEndDate > day.opensAt)
+    );
   return (
-    (ticketType.admissionStartDate === undefined ||
-      tournament.startDate >= ticketType.admissionStartDate) &&
-    (ticketType.admissionEndDate === undefined ||
-      tournament.startDate <= ticketType.admissionEndDate)
+    (admissionStartDate === undefined ||
+      tournament.startDate >= admissionStartDate) &&
+    (admissionEndDate === undefined || tournament.startDate <= admissionEndDate)
   );
 }
 
-// The badge gate and the pass comp for a child event, resolved together
-// (CONTEXT.md "Badge", ADR 0004). When the owning convention requires
-// badges, self-serve entry needs a confirmed badge whose pass admits the
-// event's day (a day pass does not gate into an event outside its
-// admission window) — an admission gate only: cancelling a badge never
-// revokes child registrations already made, and organizer verbs (approve,
-// guest enroll) bypass it by simply not calling this. The comp verdict
-// rides along because both answers come from the same convention → badge →
-// ticket type chain — resolving them together keeps the two self-serve
-// entry points (registerSelf, beginEntryCheckout) from re-fetching the
-// chain per question, or checking gate and comp against different rows.
-export async function resolveChildEventAdmission(
+// The badge gate for a child event (CONTEXT.md "Badge", ADR 0004). When the
+// owning convention requires badges, self-serve entry needs a confirmed badge
+// whose pass admits the event's day (a day pass does not gate into an event
+// outside its admission window). An admission gate only: cancelling a badge
+// never revokes child registrations already made, a badge never covers an
+// entry fee, and organizer verbs (approve, guest enroll) bypass the gate by
+// simply not calling this.
+export async function requireChildEventBadge(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   userId: Id<"users">,
-): Promise<{ compedByBadge: boolean }> {
-  if (tournament.conventionId === undefined) {
-    return { compedByBadge: false };
-  }
-  const convention = await ctx.db.get(tournament.conventionId);
-  if (!convention) {
-    return { compedByBadge: false };
-  }
+): Promise<void> {
+  if (tournament.conventionId === undefined) return;
+  const convention = await ctx.db.get("conventions", tournament.conventionId);
+  if (!convention) return;
   const badge = await badgeForUser(ctx, convention._id, userId);
   const admission = await badgeChildEventAdmission(ctx, tournament, badge);
   const gate = childEventBadgeGate(
@@ -559,18 +778,21 @@ export async function resolveChildEventAdmission(
           : `This event requires a ${name} badge — register for the convention first`,
       );
     }
-    // "wrong_day" is only ever reported against a pass in hand.
+    // "wrong_day" is only ever reported against a pass in hand. A pass name
+    // can identify its convention, so a hidden parent's stays out too. There
+    // is no badge upgrade to point at (ADR 0004).
     throw userError(
-      `Your ${admission.ticketType!.name} does not cover this event's date — upgrade your ${name ?? "convention"} badge first`,
+      name === null
+        ? "Your convention badge does not cover this event's date. Contact the organizer for help."
+        : `Your ${name} badge (${admission.ticketType!.name}) does not cover this event's date. Review the convention or contact the organizer.`,
     );
   }
-  return { compedByBadge: admission.compsThisEvent };
 }
 
 // The one gate rule: why a badge-gated child event refuses the viewer's
 // self-serve entry — no confirmed badge, or a pass that does not admit the
 // event's day — or null when the convention requires no badge or the
-// viewer's admits the event. resolveChildEventAdmission throws on it, and
+// viewer's admits the event. requireChildEventBadge throws on it, and
 // getPublicTournament ships it as the page's warning, so the two can never
 // disagree. Independent of whether the viewer may see the convention, so a
 // hidden parent still gates its public child on the page without being
@@ -590,26 +812,26 @@ export function childEventBadgeGate(
   return coversThisEvent ? null : "wrong_day";
 }
 
-// The comp and date-cover verdicts from a badge row already in hand, with
-// the pass they were read from (the gate's refusal names it). Both answers
-// come from the same ticket-type row, and getPublicTournament resolves the
-// viewer's badge for display anyway, so it must not re-walk user →
-// participant → badge to get them.
+// The date-cover verdict from a badge row already in hand, with the pass it
+// was read from (the gate's refusal names it). getPublicTournament resolves
+// the viewer's badge for display anyway, so it must not re-walk user →
+// participant → badge to get it.
 export async function badgeChildEventAdmission(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   badge: Doc<"conventionRegistrations"> | null,
 ): Promise<{
-  compsThisEvent: boolean;
   coversThisEvent: boolean;
   ticketType: Doc<"conventionTicketTypes"> | null;
 }> {
   if (badge?.entryStatus !== "confirmed") {
-    return { compsThisEvent: false, coversThisEvent: false, ticketType: null };
+    return { coversThisEvent: false, ticketType: null };
   }
-  const ticketType = await ctx.db.get(badge.ticketTypeId);
+  const ticketType = await ctx.db.get(
+    "conventionTicketTypes",
+    badge.ticketTypeId,
+  );
   return {
-    compsThisEvent: ticketTypeCompsChildEvent(tournament, ticketType),
     // A confirmed badge whose ticket-type row is gone is not refused for its
     // day: there is no admission window left to fall outside of.
     coversThisEvent:
@@ -619,23 +841,160 @@ export async function badgeChildEventAdmission(
   };
 }
 
-// The participant shape of the comp check, for the approval verbs
-// (model/roster.ts) that decide entries by participant rather than user.
-export async function participantBadgeCompsChildEvent(
+async function activeEntry(
+  ctx: QueryCtx,
+  entry: Doc<"tournamentRegistrations">,
+  tournament: Doc<"tournaments">,
+) {
+  if (
+    entry.waitlistTicket !== undefined &&
+    entry.waitlistTicket <= (tournament.closedThrough ?? 0)
+  )
+    return false;
+  if (entry.entryStatus === "confirmed")
+    return entry.participationStatus === "active";
+  if (rosterLifecycle(tournament) !== "registration") return false;
+  if (entry.entryStatus !== "pending")
+    return entry.entryStatus === "waitlisted";
+  // Starting retires automatic offers immediately. After a rewind the
+  // pending row can outlive its offer until the close-order sweep runs.
+  // No earlier generation exists before the first queue closure.
+  if (
+    tournament.automaticWaitlist &&
+    tournament.offerGeneration &&
+    !entry.awaitingReview
+  ) {
+    const order = await latestOrderForRegistration(ctx, entry._id);
+    return order?.offerGeneration === tournament.offerGeneration;
+  }
+  return true;
+}
+
+// Called only inside an authorized event view with a visible parent. Never
+// expose a sibling, its visibility, or even the size of the convention.
+async function scheduleWarning(
+  ctx: QueryCtx,
+  target: Doc<"tournaments">,
+  participantId: Id<"participants">,
+): Promise<"same_start" | "both_live" | "incomplete" | undefined> {
+  if (
+    target.pendingCleanup ||
+    (target.lifecycle !== "registration" && target.lifecycle !== "in_progress")
+  )
+    return;
+
+  const mine = await registrationForParticipant(ctx, target._id, participantId);
+  // An open event can be joined for the first time or rejoined after
+  // cancellation. Once play starts only an active seat can conflict.
+  if (!mine || mine.entryStatus === "cancelled") {
+    if (rosterLifecycle(target) !== "registration") return;
+  } else if (!(await activeEntry(ctx, mine, target))) return;
+
+  // Start near the target for large accounts. Read BOTH sides: batch
+  // rescheduling can leave the indexed start on either side of the truth.
+  const limit = 64;
+  const upcoming = await ctx.db
+    .query("tournamentRegistrations")
+    .withIndex(
+      "by_participantId_and_tournamentEnded_and_tournamentStartDate",
+      (q) =>
+        q
+          .eq("participantId", participantId)
+          .eq("tournamentEnded", undefined)
+          .gte("tournamentStartDate", target.startDate),
+    )
+    .take(limit + 1);
+  const earlier =
+    upcoming.length > limit
+      ? []
+      : await ctx.db
+          .query("tournamentRegistrations")
+          .withIndex(
+            "by_participantId_and_tournamentEnded_and_tournamentStartDate",
+            (q) =>
+              q
+                .eq("participantId", participantId)
+                .eq("tournamentEnded", undefined)
+                .lt("tournamentStartDate", target.startDate),
+          )
+          .order("desc")
+          .take(limit + 1 - upcoming.length);
+  const entries = [...upcoming, ...earlier];
+  const matches = await Promise.all(
+    entries.slice(0, limit).map(async (entry) => {
+      if (
+        entry.tournamentId === target._id ||
+        entry.entryStatus === "cancelled" ||
+        entry.entryStatus === "rejected"
+      )
+        return;
+      const other = await ctx.db.get("tournaments", entry.tournamentId);
+      if (
+        !other ||
+        other.format === "registration only" ||
+        other.pendingCleanup ||
+        other.conventionId !== target.conventionId ||
+        (other.lifecycle !== "registration" &&
+          other.lifecycle !== "in_progress") ||
+        !(await activeEntry(ctx, entry, other))
+      )
+        return;
+      if (
+        rosterLifecycle(target) === "in_progress" &&
+        rosterLifecycle(other) === "in_progress"
+      )
+        return "both_live";
+      if (
+        other.startDate === target.startDate &&
+        !awaitsOnDemandStart(target) &&
+        !awaitsOnDemandStart(other)
+      )
+        return "same_start";
+    }),
+  );
+  if (matches.includes("both_live")) return "both_live";
+  if (matches.includes("same_start")) return "same_start";
+  return entries.length > limit ? "incomplete" : undefined;
+}
+
+// Shared by the event page and personal invitation preview invalidation.
+// The badge warning applies even if a private convention must stay unnamed.
+// Registration and checkout enforce eligibility again at submission.
+export async function eventConventionDetails(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
-  participantId: Id<"participants">,
+  viewer: Doc<"users"> | null,
+  purpose: "viewer" | "admission",
 ) {
-  if (tournament.conventionId === undefined) {
-    return false;
-  }
-  const badge = await badgeForParticipant(
-    ctx,
-    tournament.conventionId,
-    participantId,
-  );
-  return (await badgeChildEventAdmission(ctx, tournament, badge))
-    .compsThisEvent;
+  if (tournament.format === "registration only")
+    return { convention: null, badgeGate: null };
+  const parent =
+    tournament.conventionId &&
+    (await ctx.db.get("conventions", tournament.conventionId));
+  if (!parent) return { convention: null, badgeGate: null };
+  const user = viewer ?? (await currentUserOrNull(ctx));
+  const participant = user && (await participantForUser(ctx, user._id));
+  const badge = participant
+    ? await badgeForParticipant(ctx, parent._id, participant._id)
+    : null;
+  const admission = await badgeChildEventAdmission(ctx, tournament, badge);
+  // Waitlist promotion checks only the ticket gate. Never read or return
+  // the candidate's personal schedule during a background admission.
+  const visible =
+    purpose === "viewer" &&
+    (await conventionVisibleTo(ctx, parent, user?._id ?? null, badge));
+  return {
+    convention: visible
+      ? {
+          name: parent.name,
+          publicCode: parent.publicCode,
+          scheduleWarning: participant
+            ? await scheduleWarning(ctx, tournament, participant._id)
+            : undefined,
+        }
+      : null,
+    badgeGate: childEventBadgeGate(parent, badge, admission.coversThisEvent),
+  };
 }
 
 // Attach/detach rules. Both directions require organizer access to the
@@ -655,6 +1014,8 @@ export async function attachTournamentToConvention(
   if (args.tournament.organizationId !== args.convention.organizationId) {
     throw new Error("Tournament belongs to a different organization");
   }
+  if (args.tournament.format === "registration only")
+    throw userError("Registration-only events must stay standalone.");
   if (
     args.convention.lifecycle === "completed" ||
     args.convention.lifecycle === "cancelled"
@@ -673,7 +1034,14 @@ export async function attachTournamentToConvention(
   ) {
     throw userError("Only events that have not started can join a convention");
   }
-  await ctx.db.patch(args.tournament._id, {
+  // One convention, one clock. updateTournamentSetup and
+  // updateConventionSetup keep the pair equal from here on.
+  if (args.tournament.timeZone !== args.convention.timeZone) {
+    throw userError(
+      `Convention events use the convention's time zone, ${args.convention.timeZone}.`,
+    );
+  }
+  await ctx.db.patch("tournaments", args.tournament._id, {
     conventionId: args.convention._id,
     updatedAt: Date.now(),
   });
@@ -706,7 +1074,7 @@ export async function detachTournamentFromConvention(
   ) {
     throw userError("Events that have started keep their convention history");
   }
-  await ctx.db.patch(args.tournament._id, {
+  await ctx.db.patch("tournaments", args.tournament._id, {
     conventionId: undefined,
     updatedAt: Date.now(),
   });

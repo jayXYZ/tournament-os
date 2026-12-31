@@ -1,101 +1,157 @@
+import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import {
   describeResultPreview,
   mutationErrorMessage,
   useReportResult,
+  useControlledScoreEntry,
+  type ScoreDraft,
+  type CurrentMatchAction,
 } from "@paper-pairings/core";
-import type { CurrentMatchAction } from "@paper-pairings/core";
 import {
   MAX_GAME_DRAWS,
-  matchDrawError,
   maxGameWinsGiven,
 } from "@paper-pairings/shared/match-structure";
-import { useState } from "react";
+import type { ComponentRef, Ref, ReactNode } from "react";
+import { Fragment, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   Animated,
   Easing,
+  Modal,
+  Platform,
+  ScrollView,
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 
+import { Button } from "@/components/button";
 import { HoldButton } from "@/components/hold-button";
 import { useNumeralFont } from "@/lib/typography";
 import { palette } from "@/lib/palette";
 
-// The player's report surface while their match is live, from the Figma
-// "Match result explorations" page: the two game-win counts are the page,
-// stepped by tapping the upper (+) or lower (−) half of each numeral, drawn
-// games hide behind a one-line prompt, and submitting is a hold, not a tap —
-// a reported result counts the moment it lands (there is no opponent
-// confirmation), so the deliberate gesture stands in for a confirm step.
-//
-// The header is the presenter's card copy verbatim (label, title, subtitle,
-// body), so the live-match card reads the same here as on the web even
-// though the scoreboard replaces the card's report button.
+// The route owns this state above the match subscription's retry boundary.
+// Only an authoritative change of match or structure invalidates an entry.
+export function scoreKey(action: CurrentMatchAction) {
+  return `${action.matchId}:${action.bestOf}:${action.allowDraws}`;
+}
+
+function emptyScore(key: string) {
+  return {
+    key,
+    draft: { first: 0, second: 0, draws: null, played: false } as ScoreDraft,
+    busy: false,
+    errorMessage: "",
+  };
+}
+
+export function useScoreEntry() {
+  return useState<ReturnType<typeof emptyScore> | null>(null);
+}
+
 export function ReportResultScoreboard({
   action,
+  entry: routeEntry,
+  visible,
+  tournamentId,
+  registrationId,
   label,
   title,
   subtitle,
+  opponentAction,
   body,
   onReported,
-  onError,
 }: {
+  tournamentId: Id<"tournaments">;
+  registrationId: Id<"tournamentRegistrations">;
+  visible: boolean;
   action: CurrentMatchAction;
+  entry: ReturnType<typeof useScoreEntry>;
   /** The presenter's card eyebrow, e.g. "Round 2" or "Round 2 · Final round". */
   label: string;
   /** The presenter's card title, e.g. "Table 4". */
   title: string;
   /** The presenter's card subtitle, e.g. "vs Alice". */
   subtitle: string | null;
+  opponentAction?: ReactNode;
   /** The presenter's card body: what to do before reporting. */
   body: string | null;
-  onReported: () => void;
-  onError: (message: string) => void;
+  onReported?: () => void;
 }) {
+  const { fontScale } = useWindowDimensions();
   const { matchId, bestOf, allowDraws, opponentName } = action;
-  const reportResult = useReportResult();
-  const [myGameWins, setMyGameWins] = useState(0);
-  const [opponentGameWins, setOpponentGameWins] = useState(0);
+  const reportResult = useReportResult({ tournamentId, registrationId });
+  const [saved, setScore] = routeEntry;
+  const key = scoreKey(action);
+  const score = saved?.key === key ? saved : emptyScore(key);
+  const { busy, errorMessage } = score;
+  const entry = useControlledScoreEntry(
+    bestOf,
+    allowDraws,
+    score.draft,
+    (change) => {
+      setScore((active) => {
+        const latest = active?.key === key ? active : score;
+        if (latest.busy) return latest;
+        const draft = { ...latest.draft, ...change };
+        if (draft.first > maxGameWinsGiven(bestOf, draft.second)) return latest;
+        return { ...latest, draft, errorMessage: "" };
+      });
+    },
+  );
+  const {
+    first: myGameWins,
+    second: opponentGameWins,
+    gameDraws,
+  } = entry.score;
   const numeralFont = useNumeralFont();
-  // Each side's ceiling depends on the other's count, so the steppers can
-  // never build a scoreline the backend's gameWinsEntryError would reject
-  // (2–2 in a best-of-3): once one side reaches a total the structure
-  // allows, the other side's "+" goes dark instead of the hold failing.
   const myMaxGameWins = maxGameWinsGiven(bestOf, opponentGameWins);
   const opponentMaxGameWins = maxGameWinsGiven(bestOf, myGameWins);
-  // Equal counts can't be made unreachable by the caps (0–0 is where entry
-  // starts), so where the phase forbids draws the hold stays disabled until
-  // the scoreline is decisive and the preview line says why.
-  const drawError = matchDrawError(allowDraws, myGameWins, opponentGameWins);
-  const [gameDraws, setGameDraws] = useState(0);
-  const [drawsRevealed, setDrawsRevealed] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const drawSubmit = useRef<ComponentRef<typeof View>>(null);
+  const drawCount = useRef<ComponentRef<typeof View>>(null);
+  const awaitingIOSDismissal = useRef(false);
+  const focusAfterClose = useRef<"draws" | "submit" | null>(null);
 
-  // Rejections rethrow so the hold button rewinds for another try; the
-  // message goes to the screen's toast first (rate-limited rejections get
-  // the retry-later treatment from mutationErrorMessage).
-  //
-  // TODO: holding at 0–0 is how a player reports an intentional draw, but
-  // it is also one hold away from an accidental report. When the entry is a
-  // 0–0 draw, prompt before submitting: "Was this an intentional draw?" and
-  // record the draw count that matches the answer. Confirm the MTR's
-  // encodings first: it is unclear which of 0–0–3 and 0–0–1 is the
-  // intentional draw. Older judge guidance gives intentional draws as
-  // 0–0–3 (WER's draw button entered 0–0–1), and an unintentional draw at
-  // time as the games actually played. Mirror the prompt in the web
-  // report dialog.
+  function restoreFocus() {
+    const target = focusAfterClose.current;
+    focusAfterClose.current = null;
+    if (!target) return;
+    requestAnimationFrame(() => {
+      const control =
+        target === "draws" ? drawCount.current : drawSubmit.current;
+      if (control) AccessibilityInfo.sendAccessibilityEvent(control, "focus");
+    });
+  }
+
+  function dismiss() {
+    focusAfterClose.current = "submit";
+    entry.dismiss();
+    // iOS keeps the modal mounted until its native dismissal finishes.
+    if (!awaitingIOSDismissal.current) restoreFocus();
+  }
+
   async function submit() {
-    setBusy(true);
+    if (!visible || busy || entry.error) return;
+    const attempt = { ...score, busy: true, errorMessage: "" };
+    setScore((active) => (active?.busy ? active : attempt));
     try {
       await reportResult({ matchId, myGameWins, opponentGameWins, gameDraws });
-      onReported();
+      onReported?.();
     } catch (error) {
-      onError(mutationErrorMessage(error, "Could not report the result."));
-      throw error;
-    } finally {
-      setBusy(false);
+      if (myGameWins === opponentGameWins) {
+        focusAfterClose.current = "submit";
+        if (!awaitingIOSDismissal.current) restoreFocus();
+      }
+      const message = mutationErrorMessage(
+        error,
+        "Could not report the result.",
+      );
+      setScore((active) =>
+        active === attempt ? { ...score, errorMessage: message } : active,
+      );
+      if (myGameWins !== opponentGameWins) throw error;
     }
   }
 
@@ -106,7 +162,7 @@ export function ReportResultScoreboard({
   const opponentTone: NumeralTone =
     opponentGameWins < myGameWins ? "trailing" : "leading";
   const preview =
-    drawError ??
+    entry.error ??
     describeResultPreview(
       myGameWins,
       opponentGameWins,
@@ -115,81 +171,180 @@ export function ReportResultScoreboard({
     );
 
   return (
+    // Dynamic Type can redraw into stale line boxes. On either platform,
+    // refresh the controls and disarm any hold. Keep the opponent reader and
+    // draw dialog mounted.
     <View style={styles.root}>
       {/* Round over table, stacked and centred: the step header from the
           design with the round taking the place of the best-of line. */}
       <View style={styles.stepHeader}>
-        <Text style={styles.label}>{label}</Text>
-        <Text style={styles.title}>{title}</Text>
-        {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
-        {body ? <Text style={styles.body}>{body}</Text> : null}
+        <Fragment key={fontScale}>
+          <Text style={styles.label}>{label}</Text>
+          <Text style={styles.title}>{title}</Text>
+          {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+        </Fragment>
+        {opponentAction}
+        {body ? (
+          <Text key={`body-${fontScale}`} style={styles.body}>
+            {body}
+          </Text>
+        ) : null}
       </View>
 
-      <View style={styles.scoreboard}>
-        <View style={styles.columns}>
-          <ScoreColumn
-            label="You"
-            value={myGameWins}
-            max={myMaxGameWins}
-            tone={myTone}
-            disabled={busy}
-            onChange={setMyGameWins}
-          />
-          <View style={styles.divider}>
-            <Text style={[styles.dash, numeralFont]}>–</Text>
+      <View key={`scores-${fontScale}`} style={styles.scoreboard}>
+        <View style={styles.scores}>
+          {/* Each adjustable control already announces the full name. */}
+          <View {...hiddenFromReader} style={styles.labels}>
+            <Text style={styles.columnLabel} numberOfLines={1}>
+              You
+            </Text>
+            <Text style={styles.columnLabel} numberOfLines={1}>
+              {opponentName}
+            </Text>
           </View>
-          <ScoreColumn
-            label={opponentName}
-            value={opponentGameWins}
-            max={opponentMaxGameWins}
-            tone={opponentTone}
-            disabled={busy}
-            onChange={setOpponentGameWins}
-          />
+          <View style={styles.columns}>
+            <ScoreColumn
+              label="You"
+              value={myGameWins}
+              max={myMaxGameWins}
+              tone={myTone}
+              disabled={!visible || busy}
+              onChange={entry.setFirst}
+            />
+            <View style={styles.divider}>
+              <Text allowFontScaling={false} style={[styles.dash, numeralFont]}>
+                –
+              </Text>
+            </View>
+            <ScoreColumn
+              label={opponentName}
+              value={opponentGameWins}
+              max={opponentMaxGameWins}
+              tone={opponentTone}
+              disabled={!visible || busy}
+              onChange={entry.setSecond}
+            />
+          </View>
         </View>
-
-        {drawsRevealed ? (
+        {!entry.intentional && (
           <DrawsStepper
+            ref={drawCount}
             value={gameDraws}
-            disabled={busy}
-            onChange={setGameDraws}
+            disabled={!visible || busy}
+            onChange={entry.setDraws}
           />
-        ) : (
+        )}
+        {entry.suggestion && (
+          <Text accessibilityLiveRegion="polite" style={styles.body}>
+            {entry.suggestion}
+          </Text>
+        )}
+        {entry.canChooseIntentional && (
           <Pressable
             accessibilityRole="button"
-            accessibilityHint="Shows a counter for drawn games"
-            onPress={() => setDrawsRevealed(true)}
+            disabled={!visible || busy}
+            accessibilityState={{ disabled: !visible || busy }}
+            onPress={() => {
+              entry.chooseIntentional();
+              focusAfterClose.current = "submit";
+              restoreFocus();
+            }}
             style={({ pressed }) => [
               styles.drawsPrompt,
               pressed && styles.pressedTint,
             ]}
           >
-            <Text style={styles.drawsPromptText}>
-              Did any games end in a draw?
-            </Text>
+            <Text style={styles.drawsPromptText}>Use intentional draw</Text>
           </Pressable>
         )}
       </View>
 
-      <View style={styles.footer}>
+      <View key={`footer-${fontScale}`} style={styles.footer}>
         <Text
           accessibilityLiveRegion="polite"
-          style={[styles.preview, drawError !== null && styles.previewMuted]}
+          style={[styles.preview, entry.error !== null && styles.previewMuted]}
         >
           {preview}
         </Text>
-        {/* No successLabel: the mutation resolves only once the current-match
-            query reflects the report, so this card has already unmounted by
-            then and the screen's toast is the confirmation. The preview is
-            also what a screen reader hears when its first activation arms
-            the button, so the readback matches what a sighted player sees. */}
-        <HoldButton
-          label="Hold to submit result"
-          accessibilityDescription={preview}
-          disabled={busy || drawError !== null}
-          onConfirm={submit}
-        />
+        {busy && (
+          <Text accessibilityLiveRegion="polite" style={styles.body}>
+            Waiting for the latest result…
+          </Text>
+        )}
+        {!!errorMessage && (
+          <Text
+            accessibilityRole="alert"
+            style={{ color: palette.destructive }}
+          >
+            {errorMessage}
+          </Text>
+        )}
+        {myGameWins === opponentGameWins ? (
+          <Button
+            ref={drawSubmit}
+            label={entry.submitLabel ?? "Submit result"}
+            busy={busy}
+            disabled={!visible || entry.error !== null}
+            onPress={() => entry.request(submit)}
+            onLongPress={() => entry.request(submit)}
+          />
+        ) : (
+          <HoldButton
+            key={entry.scoreline}
+            label="Hold to submit result"
+            accessibilityDescription={preview}
+            disabled={!visible || busy || entry.error !== null}
+            onConfirm={submit}
+          />
+        )}
       </View>
+      <Modal
+        transparent
+        visible={visible && entry.confirmation !== null}
+        onRequestClose={dismiss}
+        onShow={() => {
+          awaitingIOSDismissal.current = Platform.OS === "ios";
+        }}
+        onDismiss={() => {
+          awaitingIOSDismissal.current = false;
+          restoreFocus();
+        }}
+      >
+        {entry.confirmation && (
+          <ScrollView contentContainerStyle={styles.backdrop}>
+            <View
+              style={styles.dialog}
+              accessibilityViewIsModal
+              onAccessibilityEscape={dismiss}
+            >
+              <Text accessibilityRole="header" style={styles.title}>
+                {entry.confirmation.title}
+              </Text>
+              <Text style={styles.body}>{entry.confirmation.description}</Text>
+              <Button
+                label={`Confirm ${entry.scoreline}`}
+                onPress={() => entry.confirm(submit)}
+              />
+              {entry.intentional && (
+                <Button
+                  variant="outline"
+                  label="No, we played"
+                  onPress={() => {
+                    focusAfterClose.current = "draws";
+                    entry.declineIntentional();
+                    if (!awaitingIOSDismissal.current) restoreFocus();
+                  }}
+                />
+              )}
+              <Button
+                variant="outline"
+                label="Back to editing"
+                onPress={dismiss}
+              />
+            </View>
+          </ScrollView>
+        )}
+      </Modal>
     </View>
   );
 }
@@ -237,85 +392,83 @@ function ScoreColumn({
     if (canDecrement) onChange(value - 1);
   };
   return (
-    <View style={styles.column}>
-      <Text style={styles.columnLabel} numberOfLines={1}>
-        {label}
-      </Text>
-      <View
-        accessible
-        accessibilityRole="adjustable"
-        accessibilityLabel={`Game wins for ${label}`}
-        accessibilityValue={{ min: 0, max, now: value, text: String(value) }}
-        accessibilityState={{ disabled }}
-        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
-        onAccessibilityAction={(event) => {
-          const { actionName } = event.nativeEvent;
-          if (actionName === "increment") increment();
-          else if (actionName === "decrement") decrement();
-        }}
-        // `accessible` folds the glyphs, numeral and hit areas into this one
-        // element, so there is a single focus stop per player and nothing
-        // stray to swipe to; the children opt out explicitly as well below.
-        style={styles.stepper}
-      >
-        {/* Painted first so they sit behind the glyphs and the numeral;
+    <View
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel={`Game wins for ${label}`}
+      accessibilityValue={{ min: 0, max, now: value, text: String(value) }}
+      accessibilityState={{ disabled }}
+      accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+      onAccessibilityAction={(event) => {
+        const { actionName } = event.nativeEvent;
+        if (actionName === "increment") increment();
+        else if (actionName === "decrement") decrement();
+      }}
+      // `accessible` folds the glyphs, numeral and hit areas into this one
+      // element, so there is a single focus stop per player and nothing
+      // stray to swipe to; the children opt out explicitly as well below.
+      style={styles.stepper}
+    >
+      {/* Painted first so they sit behind the glyphs and the numeral;
             absolute children stack in source order. The hit areas below
             stay transparent and only route touches. */}
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.tint, styles.upperHalf, { opacity: upperTint }]}
-        />
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.tint, styles.lowerHalf, { opacity: lowerTint }]}
-        />
-        <Text
-          {...hiddenFromReader}
-          style={[
-            styles.glyph,
-            numeralFont,
-            !canIncrement && styles.glyphDisabled,
-            held === "upper" && styles.glyphHeld,
-          ]}
-        >
-          +
-        </Text>
-        <Text
-          {...hiddenFromReader}
-          style={[
-            styles.numeral,
-            numeralFont,
-            tone === "trailing" && styles.numeralTrailing,
-          ]}
-        >
-          {value}
-        </Text>
-        <Text
-          {...hiddenFromReader}
-          style={[
-            styles.glyph,
-            numeralFont,
-            !canDecrement && styles.glyphDisabled,
-            held === "lower" && styles.glyphHeld,
-          ]}
-        >
-          −
-        </Text>
-        <HitArea
-          half="upper"
-          tint={upperTint}
-          disabled={!canIncrement}
-          onPress={increment}
-          onHeldChange={(isHeld) => setHeld(isHeld ? "upper" : null)}
-        />
-        <HitArea
-          half="lower"
-          tint={lowerTint}
-          disabled={!canDecrement}
-          onPress={decrement}
-          onHeldChange={(isHeld) => setHeld(isHeld ? "lower" : null)}
-        />
-      </View>
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.tint, styles.upperHalf, { opacity: upperTint }]}
+      />
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.tint, styles.lowerHalf, { opacity: lowerTint }]}
+      />
+      <Text
+        {...hiddenFromReader}
+        allowFontScaling={false}
+        style={[
+          styles.glyph,
+          numeralFont,
+          !canIncrement && styles.glyphDisabled,
+          held === "upper" && styles.glyphHeld,
+        ]}
+      >
+        +
+      </Text>
+      <Text
+        {...hiddenFromReader}
+        allowFontScaling={false}
+        style={[
+          styles.numeral,
+          numeralFont,
+          tone === "trailing" && styles.numeralTrailing,
+        ]}
+      >
+        {value}
+      </Text>
+      <Text
+        {...hiddenFromReader}
+        allowFontScaling={false}
+        style={[
+          styles.glyph,
+          numeralFont,
+          !canDecrement && styles.glyphDisabled,
+          held === "lower" && styles.glyphHeld,
+        ]}
+      >
+        −
+      </Text>
+      <HitArea
+        half="upper"
+        tint={upperTint}
+        disabled={!canIncrement}
+        onPress={increment}
+        onHeldChange={(isHeld) => setHeld(isHeld ? "upper" : null)}
+      />
+      <HitArea
+        half="lower"
+        tint={lowerTint}
+        disabled={!canDecrement}
+        onPress={decrement}
+        onHeldChange={(isHeld) => setHeld(isHeld ? "lower" : null)}
+      />
     </View>
   );
 }
@@ -377,13 +530,13 @@ function HitArea({
   );
 }
 
-// Drawn games are the uncommon case, so once revealed they get the compact
-// row the web dialog uses rather than a third scoreboard column.
 function DrawsStepper({
+  ref,
   value,
   disabled,
   onChange,
 }: {
+  ref?: Ref<ComponentRef<typeof View>>;
   value: number;
   disabled: boolean;
   onChange: (value: number) => void;
@@ -399,9 +552,10 @@ function DrawsStepper({
   // One adjustable control to a screen reader, like the score columns.
   return (
     <View
+      ref={ref}
       accessible
       accessibilityRole="adjustable"
-      accessibilityLabel="Drawn games"
+      accessibilityLabel="Games drawn"
       accessibilityValue={{
         min: 0,
         max: MAX_GAME_DRAWS,
@@ -418,7 +572,7 @@ function DrawsStepper({
       style={styles.drawsRow}
     >
       <Text {...hiddenFromReader} style={styles.drawsLabel}>
-        Drawn games
+        Games drawn
       </Text>
       <View style={styles.drawsControls}>
         <StepButton glyph="−" disabled={!canDecrement} onPress={decrement} />
@@ -445,18 +599,21 @@ function StepButton({
       {...hiddenFromReader}
       disabled={disabled}
       onPress={onPress}
-      hitSlop={6}
       style={({ pressed }) => [
         styles.stepButton,
         disabled && styles.stepButtonDisabled,
         pressed && styles.pressedTint,
       ]}
     >
-      <Text style={styles.stepButtonGlyph}>{glyph}</Text>
+      <Text allowFontScaling={false} style={styles.stepButtonGlyph}>
+        {glyph}
+      </Text>
     </Pressable>
   );
 }
 
+// Like Life Tracker, keep the oversized digits and signs at display size.
+// The names, adjustable values and result preview remain available at full scale.
 // Fixed line boxes so the layout is predictable without measuring. Every
 // Geist line height here is above the font's natural height: below it, iOS
 // clamps the line and crops the ascent upward (the digit rides into the "+"
@@ -464,8 +621,7 @@ function StepButton({
 // both platforms centre the glyph in the box. The stack is kept symmetric —
 // glyph, numeral, glyph, with the numeral overlapping both rows equally — so
 // the block's midpoint, where the two touch halves meet, is the digit's.
-const LABEL_HEIGHT = 20;
-const COLUMN_GAP = 8;
+const DIVIDER_WIDTH = 48;
 const GLYPH_SIZE = 36;
 const GLYPH_HEIGHT = 40;
 const NUMERAL_SIZE = 128;
@@ -478,18 +634,20 @@ const DASH_HEIGHT = 96;
 // An en dash sits at x-height, a little under the centre of its line box,
 // where the digits' cap height lands; nudge it up to meet them.
 const DASH_OPTICAL_NUDGE = 6;
-// Dash top = label + gap + glyph row − overlap + half the numeral box, minus
-// half the dash box.
-const DASH_OFFSET =
-  LABEL_HEIGHT +
-  COLUMN_GAP +
-  GLYPH_HEIGHT -
-  NUMERAL_OVERLAP +
-  (NUMERAL_HEIGHT - DASH_HEIGHT) / 2 -
-  DASH_OPTICAL_NUDGE;
-
 const styles = StyleSheet.create({
-  root: { gap: 40 },
+  root: { gap: 24 },
+  backdrop: {
+    flexGrow: 1,
+    justifyContent: "center",
+    padding: 20,
+    backgroundColor: "rgba(0,0,0,0.65)",
+  },
+  dialog: {
+    gap: 16,
+    padding: 20,
+    backgroundColor: palette.card,
+    borderRadius: 14,
+  },
   stepHeader: { alignItems: "center", gap: 2 },
   label: {
     color: palette.mutedForeground,
@@ -519,15 +677,18 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   scoreboard: { gap: 12 },
-  columns: { flexDirection: "row", alignItems: "flex-start" },
-  column: { flex: 1, alignItems: "center", gap: COLUMN_GAP },
+  scores: { gap: 8 },
+  labels: { flexDirection: "row", gap: DIVIDER_WIDTH },
+  columns: { flexDirection: "row", alignItems: "center" },
   columnLabel: {
     color: palette.foreground,
     fontSize: 14,
     fontWeight: "500",
-    lineHeight: LABEL_HEIGHT,
+    flex: 1,
+    textAlign: "center",
+    lineHeight: 20,
   },
-  stepper: { alignSelf: "stretch", alignItems: "center" },
+  stepper: { flex: 1, alignItems: "center" },
   glyph: {
     fontSize: GLYPH_SIZE,
     lineHeight: GLYPH_HEIGHT,
@@ -569,7 +730,11 @@ const styles = StyleSheet.create({
   },
   // Press feedback for the ordinary controls (draw prompt, draw steppers).
   pressedTint: { backgroundColor: palette.secondary },
-  divider: { width: 48, paddingTop: DASH_OFFSET, alignItems: "center" },
+  divider: {
+    width: DIVIDER_WIDTH,
+    transform: [{ translateY: -DASH_OPTICAL_NUDGE }],
+    alignItems: "center",
+  },
   dash: {
     fontSize: DASH_SIZE,
     lineHeight: DASH_HEIGHT,
@@ -578,18 +743,20 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   drawsPrompt: {
-    height: 44,
+    minHeight: 48,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 8,
   },
   drawsPromptText: {
+    textAlign: "center",
     color: palette.mutedForeground,
     fontSize: 14,
     lineHeight: 20,
     textDecorationLine: "underline",
   },
   drawsRow: {
+    flexWrap: "wrap",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -611,13 +778,13 @@ const styles = StyleSheet.create({
     color: palette.foreground,
     fontSize: 18,
     fontWeight: "600",
-    width: 28,
+    minWidth: 28,
     textAlign: "center",
     fontVariant: ["tabular-nums"],
   },
   stepButton: {
-    width: 36,
-    height: 36,
+    width: 48,
+    height: 48,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: palette.border,
@@ -625,7 +792,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   stepButtonDisabled: { opacity: 0.4 },
-  stepButtonGlyph: { color: palette.foreground, fontSize: 18, lineHeight: 22 },
+  stepButtonGlyph: { color: palette.foreground, fontSize: 24, lineHeight: 30 },
   footer: { gap: 16 },
   preview: {
     color: palette.foreground,

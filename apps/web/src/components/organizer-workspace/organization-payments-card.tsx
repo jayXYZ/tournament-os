@@ -5,6 +5,9 @@ import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
 import { SUPPORTED_STRIPE_COUNTRIES } from '@paper-pairings/shared/payment-fees'
+import { stripeOnboardingWorkspace } from './workspace-storage'
+import { ChargeFees } from './charge-fees'
+import { PaymentExceptions } from './payment-exceptions'
 import { useOrganization } from './organization-context'
 import { SectionHeader } from '@/components/shared/section-header'
 import { Badge } from '@/components/ui/badge'
@@ -48,7 +51,7 @@ export function OrganizationPaymentsCard() {
 
   const [busy, setBusy] = useState<PaymentsBusy>(null)
   // Stripe fixes a connected account's country at creation and the platform
-  // pays out in USD only, so the first connect asks the owner to confirm the
+  // pays out in USD only, so the first connect asks the organizer to confirm the
   // organization is US-based instead of silently creating a US account that
   // a non-US organizer could never finish onboarding.
   const [confirmedUsBased, setConfirmedUsBased] = useState(false)
@@ -87,6 +90,7 @@ export function OrganizationPaymentsCard() {
         organizationId: selectedOrganizationId,
         country: SUPPORTED_STRIPE_COUNTRIES[0],
       })
+      stripeOnboardingWorkspace.write(selectedOrganizationId)
       window.location.assign(url)
     } catch (error) {
       toast.error(
@@ -120,6 +124,8 @@ export function OrganizationPaymentsCard() {
     }
   }
 
+  if (settings && !settings.canManage) return null
+
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader
@@ -141,17 +147,14 @@ export function OrganizationPaymentsCard() {
               US tax details, and the account&apos;s country cannot be changed
               later. Support for other countries is planned.
             </p>
-            <Field
-              orientation="horizontal"
-              data-disabled={!settings.canManage || busy !== null}
-            >
+            <Field orientation="horizontal" data-disabled={busy !== null}>
               <Checkbox
                 id="stripe-us-based"
                 checked={confirmedUsBased}
                 onCheckedChange={(checked) =>
                   setConfirmedUsBased(checked === true)
                 }
-                disabled={!settings.canManage || busy !== null}
+                disabled={busy !== null}
               />
               <FieldContent>
                 <FieldLabel htmlFor="stripe-us-based">
@@ -161,18 +164,11 @@ export function OrganizationPaymentsCard() {
             </Field>
             <Button
               onClick={() => void handleConnect()}
-              disabled={
-                !settings.canManage || busy !== null || !confirmedUsBased
-              }
+              disabled={busy !== null || !confirmedUsBased}
             >
               {busy === 'connect' ? <Spinner data-icon="inline-start" /> : null}
               Connect Stripe
             </Button>
-            {!settings.canManage && (
-              <p className="text-sm text-muted-foreground">
-                Only the organization owner can manage payments.
-              </p>
-            )}
           </>
         ) : (
           <>
@@ -195,7 +191,7 @@ export function OrganizationPaymentsCard() {
               {!settings.connection.payoutsReady && (
                 <Button
                   onClick={() => void handleConnect()}
-                  disabled={!settings.canManage || busy !== null}
+                  disabled={busy !== null}
                 >
                   {busy === 'connect' ? (
                     <Spinner data-icon="inline-start" />
@@ -208,7 +204,7 @@ export function OrganizationPaymentsCard() {
                   settings.connection.payoutsReady ? 'default' : 'outline'
                 }
                 onClick={() => void handleOpenDashboard()}
-                disabled={!settings.canManage || busy !== null}
+                disabled={busy !== null}
               >
                 {busy === 'dashboard' ? (
                   <Spinner data-icon="inline-start" />
@@ -220,7 +216,7 @@ export function OrganizationPaymentsCard() {
               <Button
                 variant="outline"
                 onClick={() => void handleRefresh()}
-                disabled={!settings.canManage || busy !== null}
+                disabled={busy !== null}
               >
                 {busy === 'refresh' ? (
                   <Spinner data-icon="inline-start" />
@@ -230,14 +226,22 @@ export function OrganizationPaymentsCard() {
                 Refresh status
               </Button>
             </div>
-            {!settings.canManage && (
-              <p className="text-sm text-muted-foreground">
-                Only the organization owner can manage payments.
-              </p>
-            )}
           </>
         )}
       </div>
+      {settings?.canManage && selectedOrganizationId && (
+        <PaymentExceptions
+          organizationId={selectedOrganizationId}
+          configured={settings.stripeConfigured}
+        />
+      )}
+      {settings?.canManage && selectedOrganizationId && (
+        <ChargeFees
+          key={selectedOrganizationId}
+          organizationId={selectedOrganizationId}
+          configured={settings.stripeConfigured}
+        />
+      )}
     </section>
   )
 }

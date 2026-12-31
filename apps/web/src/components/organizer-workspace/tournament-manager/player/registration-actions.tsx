@@ -1,17 +1,36 @@
 import { useState } from 'react'
 import { useMutation } from 'convex/react'
-import { Hourglass, Undo2, UserCheck, UserMinus, UserX } from 'lucide-react'
+import {
+  Ban,
+  Hourglass,
+  Undo2,
+  UserCheck,
+  UserMinus,
+  UserX,
+} from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
+import { AdjudicationDialog } from '../adjudication-dialog'
 import {
   ContinueAsGuestDialog,
   ContinueAsGuestIcon,
+  EnrollPlayerDialog,
 } from '../enrollment-dialogs'
+import { OrganizerDropDialog } from '../organizer-drop-dialog'
 import type { FunctionReturnType } from 'convex/server'
 import type { LucideIcon } from 'lucide-react'
+import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { useRegistrationInputs } from '@/components/registration-fields'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 // One organizer roster row, as listRegistrationPage, searchRegistrations, and
@@ -24,7 +43,16 @@ export type RegistrationRow = FunctionReturnType<
 >[number]
 
 export type RegistrationAction = {
-  key: 'name' | 'approve' | 'waitlist' | 'reinstate' | 'drop' | 'reject'
+  key:
+    | 'name'
+    | 'approve'
+    | 'waitlist'
+    | 'reenroll'
+    | 'reinstate'
+    | 'restore'
+    | 'drop'
+    | 'disqualify'
+    | 'reject'
   label: string
   icon: LucideIcon
   destructive: boolean
@@ -58,16 +86,24 @@ const rejectDescription: Record<'decline' | 'remove' | 'bar', string> = {
 export function useRegistrationActions(
   row: RegistrationRow,
   {
+    registrationOnly,
+    fields,
     disabled = false,
+    restoreFocus,
   }: {
+    registrationOnly: boolean
+    fields: Doc<'tournaments'>['registrationFields']
     // True while `row` may not be the registration the organizer believes
     // they are acting on (a stale search result kept on screen), so every
     // action is held off.
     disabled?: boolean
-  } = {},
+    // Where focus goes after the disqualification dialog, for a menu whose
+    // selected item is gone by then.
+    restoreFocus?: () => void
+  },
 ) {
-  const dropRegistration = useMutation(
-    api.tournaments.registrations.dropRegistration,
+  const reinstateRegistration = useMutation(
+    api.tournaments.registrations.reinstateRegistration,
   )
   const approveRegistration = useMutation(
     api.tournaments.registrations.approveRegistration,
@@ -78,16 +114,68 @@ export function useRegistrationActions(
   const waitlistRegistration = useMutation(
     api.tournaments.registrations.waitlistRegistration,
   )
-  const reinstateRegistration = useMutation(
-    api.tournaments.registrations.reinstateRegistration,
-  )
   const { busy, run } = useBusyAction()
 
-  const [confirmingDrop, setConfirmingDrop] = useState(false)
-  const [confirmingReject, setConfirmingReject] = useState(false)
   const [naming, setNaming] = useState(false)
+  const [disqualifying, setDisqualifying] = useState(false)
+  const [reviewedDrop, setReviewedDrop] = useState<string | null>(null)
+  const [reviewedReinstate, setReviewedReinstate] = useState<RegistrationRow>()
+  const [reviewedReject, setReviewedReject] = useState<RegistrationRow>()
+  const [reenrolling, setReenrolling] = useState<RegistrationRow>()
+  const [reversing, setReversing] = useState<RegistrationRow>()
+
+  // A live promotion can turn a decline into removal and a refund. Pin
+  // the reviewed admission even when the new state also says "decline".
+  const admissionChanged = (reviewed: RegistrationRow) =>
+    disabled ||
+    reviewed.registration._id !== row.registration._id ||
+    reviewed.registration.admissionRevision !==
+      row.registration.admissionRevision ||
+    reviewed.paymentStatus !== row.paymentStatus ||
+    reviewed.playerName !== row.playerName
+  const canReenroll =
+    row.canReenrollByEmail && !!row.registration.admissionRevision
+  if (reenrolling && (!canReenroll || admissionChanged(reenrolling)))
+    setReenrolling(undefined)
+  if (
+    reviewedReject &&
+    (admissionChanged(reviewedReject) ||
+      reviewedReject.rejectEffect !== row.rejectEffect)
+  )
+    setReviewedReject(undefined)
+  const canReverse =
+    !!fields &&
+    row.approveEffect === 'rejected' &&
+    row.filingVersion !== undefined &&
+    !disabled
+  // Fresh answers belong only to the rejection the organizer reviewed.
+  if (
+    reversing &&
+    (!canReverse ||
+      admissionChanged(reversing) ||
+      reversing.filingVersion !== row.filingVersion)
+  )
+    setReversing(undefined)
+  const { inputs, answers } = useRegistrationInputs(
+    reversing ? fields : undefined,
+    busy,
+    true,
+  )
+  // Invalidate the old confirmation when eligibility changes, without
+  // remounting a private draft open on this same registration.
+  if (
+    reviewedReinstate &&
+    (registrationOnly ||
+      !row.canReinstate ||
+      reviewedReinstate.reinstateVersion !== row.reinstateVersion ||
+      admissionChanged(reviewedReinstate))
+  )
+    setReviewedReinstate(undefined)
+  const dropToken = disabled || row.dropEffect === null ? null : row.dropToken
+  if (reviewedDrop && reviewedDrop !== dropToken) setReviewedDrop(null)
 
   const registrationId = row.registration._id
+  const expectedRevision = row.registration.admissionRevision
   const name = displayPlayerName(row.playerName)
   const blocked = disabled || busy
   // Whether the row can be dropped — and whether that cancels the entry
@@ -95,8 +183,17 @@ export function useRegistrationActions(
   // the row, so the wording always matches what the server would do.
   const cancelsEntry = row.dropEffect === 'cancel'
 
-  // Approve, waitlist, and reinstate share their run-then-toast shape; drop
-  // and reject differ, routing through a confirm dialog instead.
+  // What approving this row means, for the toast — read straight off the
+  // effect the action renders from.
+  const approvedMessage =
+    row.approveEffect === 'waitlisted'
+      ? `${name} has been promoted from the waitlist.`
+      : row.approveEffect === 'rejected'
+        ? `${name}'s rejection has been reversed.`
+        : `${name}'s registration has been approved.`
+
+  // Approve, waitlist, and restore share their run-then-toast shape; the
+  // rest route through a confirm dialog instead.
   const runNow = (
     mutate: () => Promise<unknown>,
     successMessage: string,
@@ -108,108 +205,184 @@ export function useRegistrationActions(
     }, failureMessage)
 
   const actions: Array<RegistrationAction> = []
-  // Naming appears only while the server offers it: an entry still awaiting
-  // player details, in an event still running.
-  if (row.nameEffect !== null) {
+  const offer = (
+    action: Pick<RegistrationAction, 'key' | 'label' | 'icon' | 'onSelect'> &
+      Partial<RegistrationAction>,
+  ) =>
     actions.push({
-      key: 'name',
-      label: 'Continue as guest',
-      icon: ContinueAsGuestIcon,
       destructive: false,
       available: true,
       disabled: blocked,
+      ...action,
+    })
+
+  // Naming appears only while the server offers it: an entry still awaiting
+  // player details, in an event still running.
+  if (row.nameEffect !== null) {
+    offer({
+      key: 'name',
+      label: 'Continue as guest',
+      icon: ContinueAsGuestIcon,
       onSelect: () => setNaming(true),
     })
   }
   if (row.approveEffect !== null) {
-    // What approving this row means, read straight off the effect.
-    const approvedMessage =
-      row.approveEffect === 'waitlisted'
-        ? `${name} has been promoted from the waitlist.`
-        : row.approveEffect === 'rejected'
-          ? `${name}'s rejection has been reversed.`
-          : `${name}'s registration has been approved.`
-    actions.push({
+    offer({
       key: 'approve',
       label: 'Approve registration',
       icon: UserCheck,
-      destructive: false,
-      available: true,
-      disabled: blocked,
       onSelect: () =>
-        runNow(
-          () => approveRegistration({ registrationId }),
-          approvedMessage,
-          'Could not approve registration.',
-        ),
+        canReverse
+          ? setReversing(row)
+          : runNow(
+              () => approveRegistration({ expectedRevision, registrationId }),
+              approvedMessage,
+              'Could not approve registration.',
+            ),
     })
   }
   if (row.waitlistEffect !== null) {
-    actions.push({
+    offer({
       key: 'waitlist',
       label: 'Move to waitlist',
       icon: Hourglass,
-      destructive: false,
-      available: true,
-      disabled: blocked,
       onSelect: () =>
         runNow(
-          () => waitlistRegistration({ registrationId }),
+          () => waitlistRegistration({ expectedRevision, registrationId }),
           `${name} has been moved to the waitlist.`,
           'Could not move registration to the waitlist.',
         ),
     })
   }
-  // The way back from a drop or a cancellation. Restoring a cancelled entry
-  // on a paid event may leave it pending on a new payment rather than seated
-  // (model/roster.ts restoreEntry), so the toast names the action, not a
-  // seat.
-  if (row.reinstateEffect !== null) {
-    const restores = row.reinstateEffect === 'restore'
-    actions.push({
+  if (canReenroll) {
+    offer({
+      key: 'reenroll',
+      label: 'Re-enroll by email',
+      icon: UserCheck,
+      onSelect: () => setReenrolling(row),
+    })
+  }
+  if (!registrationOnly && row.canReinstate) {
+    offer({
       key: 'reinstate',
-      label: restores ? 'Restore registration' : 'Reinstate player',
+      label: 'Reinstate player',
+      icon: UserCheck,
+      onSelect: () => setReviewedReinstate(row),
+    })
+  }
+  // The way back from a cancellation. On a paid event it may leave the entry
+  // pending on a new payment rather than seated (model/roster.ts
+  // restoreEntry), so the toast names the action, not a seat.
+  if (row.canRestore) {
+    offer({
+      key: 'restore',
+      label: 'Restore registration',
       icon: Undo2,
-      destructive: false,
-      available: true,
-      disabled: blocked,
       onSelect: () =>
         runNow(
-          () => reinstateRegistration({ registrationId }),
-          restores
-            ? `${name}'s registration has been restored.`
-            : `${name} has been reinstated.`,
-          restores
-            ? 'Could not restore registration.'
-            : 'Could not reinstate player.',
+          () => reinstateRegistration({ expectedRevision, registrationId }),
+          `${name}'s registration has been restored.`,
+          'Could not restore registration.',
         ),
     })
   }
-  actions.push({
+  offer({
     key: 'drop',
-    label: 'Drop player',
+    label: registrationOnly ? 'Cancel registration' : 'Drop player',
     icon: UserMinus,
     destructive: true,
     available: row.dropEffect !== null,
-    disabled: row.dropEffect === null || blocked,
-    onSelect: () => setConfirmingDrop(true),
+    disabled: !dropToken || busy,
+    onSelect: () => setReviewedDrop(dropToken),
   })
+  if (!registrationOnly && row.disqualifyEffect === 'disqualify') {
+    offer({
+      key: 'disqualify',
+      label: 'Disqualify player',
+      icon: Ban,
+      destructive: true,
+      onSelect: () => setDisqualifying(true),
+    })
+  }
   if (row.rejectEffect !== null) {
-    actions.push({
+    offer({
       key: 'reject',
       label: 'Reject registration',
       icon: UserX,
       destructive: true,
-      available: true,
-      disabled: blocked,
-      onSelect: () => setConfirmingReject(true),
+      onSelect: () => setReviewedReject(row),
     })
   }
 
   const dialogs = (
     <>
+      {reenrolling?.registration.admissionRevision && (
+        <EnrollPlayerDialog
+          review={{
+            name,
+            fields,
+            registrationOnly,
+            tournamentId: reenrolling.registration.tournamentId,
+            revision: reenrolling.registration.admissionRevision,
+            close: () => setReenrolling(undefined),
+          }}
+        />
+      )}
+      {reversing && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !busy) setReversing(undefined)
+          }}
+        >
+          <DialogContent>
+            <DialogTitle>Approve {name}?</DialogTitle>
+            <DialogDescription>
+              Rejection erased the original answers. Collect fresh details
+              before approving this entry.
+            </DialogDescription>
+            {inputs}
+            <Button
+              disabled={busy}
+              onClick={() =>
+                runNow(
+                  async () => {
+                    await approveRegistration({
+                      expectedRevision:
+                        reversing.registration.admissionRevision,
+                      registrationId: reversing.registration._id,
+                      answers: answers ?? {},
+                      filingVersion: reversing.filingVersion,
+                    })
+                    setReversing(undefined)
+                  },
+                  approvedMessage,
+                  'Could not approve registration.',
+                )
+              }
+            >
+              Approve registration
+            </Button>
+          </DialogContent>
+        </Dialog>
+      )}
+      {disqualifying && !disabled ? (
+        <AdjudicationDialog
+          key={registrationId}
+          target={{ kind: 'dq', registrationId }}
+          onClose={() => setDisqualifying(false)}
+          onCloseAutoFocus={
+            restoreFocus &&
+            ((event) => {
+              event.preventDefault()
+              restoreFocus()
+            })
+          }
+        />
+      ) : null}
       {row.nameEffect !== null ? (
         <ContinueAsGuestDialog
+          registrationOnly={registrationOnly}
           open={naming}
           onOpenChange={setNaming}
           registrationId={registrationId}
@@ -217,43 +390,77 @@ export function useRegistrationActions(
         />
       ) : null}
 
-      <ConfirmActionDialog
-        open={confirmingDrop}
-        onOpenChange={setConfirmingDrop}
-        icon={<UserMinus />}
-        destructive
-        title={`Drop ${name}?`}
-        description={
-          cancelsEntry
-            ? 'Their entry will be cancelled and their seat freed, so it does not count as tournament participation.'
-            : row.dropWouldConcede
-              ? 'This player will be removed from future pairings, and their unfinished match this round will be conceded to their opponent.'
-              : 'This player will be removed from future pairings. An elimination already on record is kept.'
-        }
-        actionLabel="Drop player"
-        failureMessage="Could not drop player."
-        onConfirm={async () => {
-          await dropRegistration({ registrationId })
-          toast.success(
-            cancelsEntry
-              ? `${name}'s registration has been cancelled.`
-              : `${name} has been dropped.`,
-          )
-        }}
-      />
-
-      {row.rejectEffect !== null ? (
+      {!registrationOnly && reviewedReinstate ? (
         <ConfirmActionDialog
-          open={confirmingReject}
-          onOpenChange={setConfirmingReject}
+          open
+          onOpenChange={(open) => {
+            if (!open) setReviewedReinstate(undefined)
+          }}
+          icon={<UserCheck />}
+          title={`Reinstate ${name}?`}
+          description="Undo the drop on this seat. Results, missed rounds and any elimination stay on record."
+          actionLabel="Reinstate player"
+          failureMessage="Could not reinstate player."
+          onConfirm={async () => {
+            await reinstateRegistration({
+              registrationId: reviewedReinstate.registration._id,
+              expectedRevision:
+                reviewedReinstate.registration.admissionRevision,
+              expectedEffect: 'reinstate',
+              expectedReinstateVersion: reviewedReinstate.reinstateVersion,
+            })
+            toast.success(`${name} has been reinstated.`)
+          }}
+        />
+      ) : null}
+
+      {reviewedDrop && reviewedDrop === dropToken ? (
+        <OrganizerDropDialog
+          key={reviewedDrop}
+          registrationId={registrationId}
+          name={name}
+          dropToken={reviewedDrop}
+          action={
+            registrationOnly
+              ? 'remove'
+              : cancelsEntry
+                ? 'cancel'
+                : row.dropWouldConcede
+                  ? 'concede'
+                  : 'drop'
+          }
+          close={() =>
+            setReviewedDrop((current) =>
+              current === reviewedDrop ? null : current,
+            )
+          }
+        />
+      ) : null}
+
+      {reviewedReject && row.rejectEffect !== null ? (
+        <ConfirmActionDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setReviewedReject(undefined)
+          }}
           icon={<UserX />}
           destructive
           title={`Reject ${name}?`}
-          description={rejectDescription[row.rejectEffect]}
+          description={
+            row.rejectEffect === 'remove' && row.paymentStatus === 'paid'
+              ? `${rejectDescription.remove} A full refund will be requested for their payment.`
+              : row.rejectEffect === 'remove' &&
+                  row.paymentStatus === 'authorized'
+                ? `${rejectDescription.remove} The hold on their card will be released, or they’ll be refunded in full if they were just charged.`
+                : rejectDescription[row.rejectEffect]
+          }
           actionLabel="Reject registration"
           failureMessage="Could not reject registration."
           onConfirm={async () => {
-            await rejectRegistration({ registrationId })
+            await rejectRegistration({
+              expectedRevision: reviewedReject.registration.admissionRevision,
+              registrationId: reviewedReject.registration._id,
+            })
             toast.success(`${name}'s registration has been rejected.`)
           }}
         />
@@ -261,5 +468,5 @@ export function useRegistrationActions(
     </>
   )
 
-  return { actions, dialogs, busy }
+  return { actions, dialogs, busy, disqualifying }
 }

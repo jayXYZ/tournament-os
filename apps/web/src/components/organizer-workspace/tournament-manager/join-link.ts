@@ -1,3 +1,4 @@
+import { defaultStringifySearch } from '@tanstack/react-router'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { formatCents } from '@/lib/money'
 
@@ -5,17 +6,45 @@ import { formatCents } from '@/lib/money'
 // code is the event's public code, or for a private event its invite code;
 // the route passes it through and the server (resolveJoinCode) tells the
 // two apart.
-export function joinPath(code: string) {
+function joinPath(code: string) {
   return `/join/${code}`
 }
 
-// The full URL is built from whichever deployment the organizer has open.
-// SSR has no window, but every caller renders from a client-side query, so
-// the path-only fallback never reaches the screen in practice.
+export const missingJoinOrigin =
+  'Sharing and printing are unavailable. Ask the site administrator to configure the public join address.'
+
 export function joinUrl(code: string) {
-  return typeof window === 'undefined'
-    ? joinPath(code)
-    : `${window.location.origin}${joinPath(code)}`
+  return shareUrl(joinPath(code))
+}
+
+// A convention has no /join route: its invite link is the convention page
+// itself, carrying the code that opens it (CONTEXT.md "Invite Link"). The
+// router writes the param because the router reads it back: a code that looks
+// like a number (1234567890, 12345678E1) must be quoted to stay a string.
+export function conventionInviteUrl(publicCode: string, inviteCode: string) {
+  return shareUrl(
+    `/conventions/${publicCode}${defaultStringifySearch({ invite: inviteCode })}`,
+  )
+}
+
+// A preview host can disappear while a poster is still on the wall.
+function shareUrl(path: string) {
+  const configured = import.meta.env.VITE_WEB_APP_ORIGIN?.trim()
+  if (
+    !configured &&
+    import.meta.env.DEV &&
+    typeof window !== 'undefined' &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+  ) {
+    return window.location.origin + path
+  }
+  if (!configured || !/^https:\/\/[^/?#@\s\\]+\/?$/i.test(configured))
+    return null
+  try {
+    return new URL(configured).origin + path
+  } catch {
+    return null
+  }
 }
 
 // How an invite code reads when typed by hand: two groups of five. The
@@ -28,9 +57,11 @@ export function formatInviteCode(code: string) {
 export function joinQrCaption(
   tournament: Pick<
     Doc<'tournaments'>,
-    'registrationRequiresApproval' | 'entryFeeCents'
+    'registrationRequiresApproval' | 'entryFeeCents' | 'inviteOnly'
   >,
 ) {
+  if (tournament.inviteOnly)
+    return 'Scan to view · Personal invitation required to register'
   if (tournament.registrationRequiresApproval) {
     return 'Scan to request a spot'
   }

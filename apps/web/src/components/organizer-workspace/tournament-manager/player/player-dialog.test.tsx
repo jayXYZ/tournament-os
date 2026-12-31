@@ -27,14 +27,12 @@ type State = {
   mutations: Array<{ name: string; args: unknown }>
 }
 
-const state = vi.hoisted(
-  (): State => ({
-    detail: undefined,
-    decklist: undefined,
-    queries: [],
-    mutations: [],
-  }),
-)
+const state = vi.hoisted((): State => ({
+  detail: undefined,
+  decklist: undefined,
+  queries: [],
+  mutations: [],
+}))
 
 vi.mock('convex/react', () => ({
   useQuery: (query: FunctionReference<'query'>, args: unknown) => {
@@ -47,6 +45,8 @@ vi.mock('convex/react', () => ({
     if (name === 'tournaments/decklists:getDecklistForRegistration') {
       return state.decklist
     }
+    // The decklist's display clock follows the card catalog; none is loaded.
+    if (name === 'cardCatalog:latest') return null
     throw new Error(`Unexpected query ${name}`)
   },
   useMutation: (mutation: FunctionReference<'mutation'>) => {
@@ -97,6 +97,7 @@ function detail(overrides: Record<string, unknown> = {}) {
       _id: registrationId,
       entryStatus: 'confirmed',
       participationStatus: 'active',
+      admissionRevision: 'admission-1',
       createdAt: Date.UTC(2026, 11, 1, 18, 30),
       ...(registration as Record<string, unknown> | undefined),
     },
@@ -105,7 +106,9 @@ function detail(overrides: Record<string, unknown> = {}) {
     nameEffect: null,
     dropEffect: 'drop',
     dropWouldConcede: false,
-    reinstateEffect: null,
+    dropToken: 'drop-1',
+    disqualifyEffect: null,
+    canReinstate: false,
     approveEffect: null,
     rejectEffect: null,
     waitlistEffect: null,
@@ -307,11 +310,11 @@ test('the status buttons are the actions the server offers, and each sends its o
   expect(state.mutations).toEqual([
     {
       name: 'tournaments/registrations:approveRegistration',
-      args: { registrationId },
+      args: { registrationId, expectedRevision: 'admission-1' },
     },
     {
       name: 'tournaments/registrations:waitlistRegistration',
-      args: { registrationId },
+      args: { registrationId, expectedRevision: 'admission-1' },
     },
   ])
 
@@ -328,25 +331,58 @@ test('the status buttons are the actions the server offers, and each sends its o
   expect(state.mutations).toEqual([
     {
       name: 'tournaments/registrations:rejectRegistration',
-      args: { registrationId },
+      args: { registrationId, expectedRevision: 'admission-1' },
     },
   ])
 })
 
-test('a dropped player is offered the way back, and a confirmed drop is sent after asking', async () => {
+test('a cancelled entry can be restored, a dropped player reinstated after asking, and a drop is sent after asking', async () => {
+  state.detail = detail({
+    registration: { entryStatus: 'cancelled', participationStatus: undefined },
+    dropEffect: null,
+    dropToken: null,
+    canRestore: true,
+  })
+  await mount()
+  await openDialog()
+  expect(dialogButtons()).toEqual(['Restore registration'])
+  await press(dialog(), 'Restore registration')
+  expect(state.mutations).toEqual([
+    {
+      name: 'tournaments/registrations:reinstateRegistration',
+      args: { registrationId, expectedRevision: 'admission-1' },
+    },
+  ])
+  await act(() => root.unmount())
+  container.remove()
+  state.mutations.length = 0
+
   state.detail = detail({
     registration: { participationStatus: 'dropped' },
     dropEffect: null,
-    reinstateEffect: 'reinstate',
+    dropToken: null,
+    canReinstate: true,
+    reinstateVersion: 3,
   })
   await mount()
   await openDialog()
   expect(dialogButtons()).toEqual(['Reinstate player'])
   await press(dialog(), 'Reinstate player')
+  expect(state.mutations).toEqual([])
+  const reinstate = document.body.querySelector<HTMLElement>(
+    '[role="alertdialog"]',
+  )
+  if (!reinstate) throw new Error('confirmation not found')
+  await press(reinstate, 'Reinstate player')
   expect(state.mutations).toEqual([
     {
       name: 'tournaments/registrations:reinstateRegistration',
-      args: { registrationId },
+      args: {
+        registrationId,
+        expectedRevision: 'admission-1',
+        expectedEffect: 'reinstate',
+        expectedReinstateVersion: 3,
+      },
     },
   ])
   await act(() => root.unmount())
@@ -367,13 +403,13 @@ test('a dropped player is offered the way back, and a confirmed drop is sent aft
   expect(state.mutations).toEqual([
     {
       name: 'tournaments/registrations:dropRegistration',
-      args: { registrationId },
+      args: { registrationId, expectedDropToken: 'drop-1' },
     },
   ])
 })
 
 test('a finished event offers no status changes, and a vanished registration says so', async () => {
-  state.detail = detail({ dropEffect: null })
+  state.detail = detail({ dropEffect: null, dropToken: null })
   await mount()
   await openDialog()
   expect(dialogButtons()).toEqual([])

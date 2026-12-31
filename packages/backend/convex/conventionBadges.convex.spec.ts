@@ -76,6 +76,117 @@ async function insertPlayerUser(t: TestConvex<typeof schema>, n: number) {
   });
 }
 
+test("convention directory and badge roster expose only the fields for each audience", async () => {
+  const t = createConvexTest();
+  const { organizationId, userId } = await seedOrganizer(t);
+  const organizer = t.withIdentity(organizerIdentity);
+  const [access] = await organizer.query(api.organizations.listMine, {});
+  expect(access).toMatchObject({
+    organization: { _id: organizationId, profileImageUrl: null },
+    membership: { userId, role: "owner" },
+  });
+  expect(
+    await organizer.query(api.organizations.getById, { organizationId }),
+  ).toEqual(access);
+
+  const { conventionId, ticketTypeId } = await seedConvention(
+    t,
+    organizationId,
+  );
+  await insertPlayerUser(t, 1);
+  const player = t.withIdentity(playerIdentity(1));
+  const badgeId = await player.mutation(
+    api.conventions.registrations.registerSelfForConvention,
+    {
+      conventionId,
+      ticketTypeId,
+    },
+  );
+  expect(
+    await organizer.mutation(
+      api.conventions.lifecycle.updateConventionDetails,
+      {
+        conventionId,
+        detailsMarkdown: "Doors open at noon.",
+      },
+    ),
+  ).toBe(conventionId);
+  const paginationOpts = { numItems: 10, cursor: null };
+  const {
+    page: [row],
+  } = await organizer.query(api.conventions.lifecycle.listForOrganization, {
+    organizationId,
+    paginationOpts,
+  });
+  expect(row).toMatchObject({
+    _id: conventionId,
+    registeredCount: 1,
+  });
+  const { publicCode } = row!;
+  const managed = await organizer.query(
+    api.conventions.lifecycle.getManagedConvention,
+    { publicCode },
+  );
+  expect(managed?.convention).toMatchObject({
+    _id: conventionId,
+    createdBy: userId,
+  });
+  expect(row).not.toHaveProperty("createdBy");
+  expect(
+    (
+      await t.query(api.conventions.lifecycle.listPublic, {
+        now: START,
+        view: "upcoming",
+        paginationOpts,
+      })
+    ).page,
+  ).toEqual([
+    {
+      _id: conventionId,
+      name: "Winter Gathering",
+      publicCode,
+      lifecycle: "registration",
+      timeZone: "UTC",
+      startDate: START,
+      endDate: END,
+      playerCapacity: 100,
+      isTestEvent: false,
+      organizationName: "Test Org",
+      registeredCount: 1,
+    },
+  ]);
+  expect(
+    await organizer.query(api.conventions.events.countChildEvents, {
+      conventionId,
+    }),
+  ).toEqual({ count: 0, hasMore: false });
+
+  const { page } = await organizer.query(
+    api.conventions.registrations.listBadgePage,
+    {
+      conventionId,
+      paginationOpts: { numItems: 10, cursor: null },
+    },
+  );
+  expect(page).toMatchObject([
+    {
+      registration: { _id: badgeId, organizerLabel: "Player 1" },
+      playerName: "Player 1",
+    },
+  ]);
+  expect(
+    await organizer.query(api.conventions.registrations.searchBadges, {
+      conventionId,
+      search: "Player",
+    }),
+  ).toEqual(page);
+  expect(
+    await player.query(api.payments.queries.getMyBadgeRefundFlag, {
+      conventionId,
+    }),
+  ).toEqual({ repeatDropFeesKept: false });
+});
+
 test("free badge registration confirms directly, blocks duplicates, and round-trips through cancel", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
@@ -93,9 +204,16 @@ test("free badge registration confirms directly, blocks duplicates, and round-tr
   const badge = await player.query(api.conventions.registrations.getMyBadge, {
     conventionId,
   });
-  expect(badge?.entryStatus).toBe("confirmed");
+  expect(badge).toEqual({
+    _id: badgeId,
+    conventionId,
+    ticketTypeId,
+    entryStatus: "confirmed",
+    playerName: "Player 1",
+    createdAt: expect.any(Number),
+  });
   expect(
-    (await t.run(async (ctx) => ctx.db.get(conventionId)))
+    (await t.run(async (ctx) => ctx.db.get("conventions", conventionId)))
       ?.confirmedRegistrationCount,
   ).toBe(1);
 
@@ -117,7 +235,7 @@ test("free badge registration confirms directly, blocks duplicates, and round-tr
     )?.entryStatus,
   ).toBe("cancelled");
   expect(
-    (await t.run(async (ctx) => ctx.db.get(conventionId)))
+    (await t.run(async (ctx) => ctx.db.get("conventions", conventionId)))
       ?.confirmedRegistrationCount,
   ).toBe(0);
 
@@ -216,6 +334,10 @@ test("the badge gate blocks self-registration for a gated child event and lifts 
       phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
     },
   );
+  await organizer.mutation(api.tournaments.registrations.setCheckInEnabled, {
+    tournamentId,
+    enabled: true,
+  });
   await organizer.mutation(api.tournaments.lifecycle.publishTournament, {
     tournamentId,
   });
@@ -240,6 +362,16 @@ test("the badge gate blocks self-registration for a gated child event and lifts 
     { tournamentId },
   );
   expect(registration?.entryStatus).toBe("confirmed");
+  // Admission with a badge never establishes arrival at the child event.
+  expect(
+    await organizer.query(api.tournaments.registrations.getAttendance, {
+      tournamentId,
+    }),
+  ).toMatchObject({
+    checkedIn: 0,
+    included: 0,
+    awaiting: 1,
+  });
 });
 
 test("the badge gate is an admission gate only: cancelling the badge keeps child registrations, and ungated children never check", async () => {
@@ -325,7 +457,7 @@ test("the organizer can remove a badge holder", async () => {
     )?.entryStatus,
   ).toBe("cancelled");
   expect(
-    (await t.run(async (ctx) => ctx.db.get(conventionId)))
+    (await t.run(async (ctx) => ctx.db.get("conventions", conventionId)))
       ?.confirmedRegistrationCount,
   ).toBe(0);
 
@@ -336,4 +468,14 @@ test("the organizer can remove a badge holder", async () => {
       paginationOpts: { numItems: 4, cursor: null },
     });
   expect(log.page[0]?.event.type).toBe("badge_removed");
+  const facts = await t.run((ctx) =>
+    ctx.db
+      .query("domainEvents")
+      .withIndex("by_ownerId", (q) => q.eq("ownerId", conventionId))
+      .take(3),
+  );
+  expect(facts.map((e) => e.fact)).toEqual([
+    { kind: "confirmed", registrationId: badgeId },
+    { kind: "removed", registrationId: badgeId },
+  ]);
 });

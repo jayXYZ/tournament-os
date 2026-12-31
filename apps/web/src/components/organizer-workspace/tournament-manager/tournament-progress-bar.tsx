@@ -1,12 +1,9 @@
-import {
-  Link,
-  useLocation,
-  useNavigate,
-  useSearch,
-} from '@tanstack/react-router'
+import { useRef } from 'react'
+import { Link, useLocation, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQuery } from 'convex/react'
 import {
   Globe,
+  Layers,
   ListOrdered,
   Send,
   Swords,
@@ -18,6 +15,10 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
+import { awaitsOnDemandStart } from '@paper-pairings/shared/event-start'
+import { useFixedTableNotices } from './fixed-table-notices'
+import { AwaitingLink } from './attendance'
+import { describeNextStep, untilOnDemandDay } from './next-step'
 import { LiveStatusBand } from './live-status-band'
 import { phaseLabel } from './phase-label'
 import {
@@ -25,6 +26,8 @@ import {
   activeRoundStepPresentation,
   advanceAction,
   betweenRoundTarget,
+  describeAdvanceTarget,
+  phaseOpening,
   phaseSlots,
 } from './progression-timeline'
 import { RoundTimerChip } from './round-timer-chip'
@@ -35,17 +38,14 @@ import type {
   ActiveRoundStep,
   AdvanceStep,
   PhaseBoard,
+  PhaseOpening,
   ProgressBarDensity,
   RoundSlot,
 } from './progression-timeline'
-import {
-  parseRoundSelectionSearch,
-  useTournamentRoundNavigation,
-} from '@/components/tournaments'
-import { pageColumnClasses } from '@/components/shared/page-column'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { HoldButton } from '@/components/ui/hold-button'
+import { useClientClock } from '@/hooks/use-client-clock'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Tooltip,
@@ -53,68 +53,10 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { cn } from '@/lib/utils'
+import { cn, revealFocused } from '@/lib/utils'
 
-// The timeline destination the organizer is currently viewing. Pairings and
-// standings both fall back to their latest available round when the URL has no
-// explicit selection, so resolve the timeline through that same navigation
-// logic. This keeps the selected ring in sync with the content on first load
-// and after clicking an already-active Pairings or Standings navigation item.
-type CurrentTimelineSelection =
-  | {
-      view: 'pairings' | 'standings'
-      phase: number
-      round: number
-      meeting?: never
-    }
-  | {
-      view: 'pairings'
-      phase: number
-      meeting: true
-      round?: never
-    }
-
-function useCurrentTimelineSelection(
-  phases: Array<PhaseBoard>,
-): CurrentTimelineSelection | null {
-  const pathname = useLocation().pathname
-  const search = parseRoundSelectionSearch(useSearch({ strict: false }))
-
-  const view = pathname.endsWith('/pairings')
-    ? 'pairings'
-    : pathname.endsWith('/standings')
-      ? 'standings'
-      : null
-  const navigation = useTournamentRoundNavigation(
-    phases,
-    view === 'standings' ? 'completed' : 'all',
-    search,
-  )
-  const activePhase = navigation.activePhase?.phase
-
-  if (!view || !activePhase) {
-    return null
-  }
-
-  if (view === 'pairings' && navigation.isPlayerMeetingSelected) {
-    return { view, phase: activePhase.phaseOrder, meeting: true }
-  }
-  if (!navigation.selectedRound) {
-    return null
-  }
-  return {
-    view,
-    phase: activePhase.phaseOrder,
-    round: navigation.selectedRound.roundNumber,
-  }
-}
-
-// A segmented progress strip for the tournament manager: one node per round,
-// grouped into labeled phase sections. Filled nodes are completed rounds and
-// link to that round's standings; the accent node is the in-progress round
-// and links to its pairings. The strip also carries the tournament's single
-// advance action (publish / start / next round / complete round / complete),
-// so it renders as soon as the board loads — even before any rounds exist.
+// The overview owns the full timeline. Elsewhere only the clock and
+// advance action travel with the section tabs.
 export function TournamentProgressBar({
   tournamentId,
   publicCode,
@@ -124,10 +66,17 @@ export function TournamentProgressBar({
   publicCode: string
   density?: ProgressBarDensity
 }) {
-  const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
+  const live = useQuery(api.tournaments.rounds.getPairingsBoard, {
     tournamentId,
   })
-  const currentSelection = useCurrentTimelineSelection(board?.phases ?? [])
+  const now = useClientClock({
+    enabled: !!live && awaitsOnDemandStart(live.tournament),
+  })
+  const board = live && untilOnDemandDay(live, now)
+  // Registrations has a local count button that also clears search and payment.
+  const onRoster = useLocation({
+    select: (location) => /\/registrations\/?$/.test(location.pathname),
+  })
   const navigate = useNavigate()
 
   // Keep the bar's shell (and the advance control's slot) visible while the
@@ -146,25 +95,45 @@ export function TournamentProgressBar({
       )
     }
     return (
-      <nav
-        aria-label="Tournament progress"
+      <Skeleton
         aria-busy
-        className="shrink-0 border-b border-border bg-background"
+        className="ml-auto h-8 w-[25.5rem] max-w-full max-[29rem]:h-13"
+      />
+    )
+  }
+
+  const onAdvanced = () => void navigate({ to: '.', search: {}, replace: true })
+  const action = (
+    <AdvanceStepButton
+      board={board}
+      density={density}
+      onAdvanced={onAdvanced}
+    />
+  )
+  if (density === 'compact') {
+    return (
+      <div
+        role="group"
+        aria-label="Tournament progress"
+        className="ml-auto flex w-[25.5rem] max-w-full flex-col gap-1"
       >
-        <div
-          className={cn(
-            pageColumnClasses,
-            'flex items-center justify-between gap-6 py-2.5',
-          )}
-        >
-          <div className="flex items-center gap-3">
-            {Array.from({ length: 3 }, (_, index) => (
-              <Skeleton key={index} className="size-6 rounded-full" />
-            ))}
+        {/* Reserve 10rem for the longest clock, 0.5rem for the gap and
+            15rem for the action. On phones both slots shrink together. */}
+        <div className="flex items-center gap-2">
+          <div className="flex w-40 max-w-[45%] shrink-0 sm:justify-end">
+            <RoundTimerChip board={board} publicCode={publicCode} />
           </div>
-          <Skeleton className="h-7 w-44" />
+          {action}
         </div>
-      </nav>
+        {board.awaitingCheckIn && !onRoster ? (
+          <div className="text-right">
+            <AwaitingLink
+              publicCode={publicCode}
+              awaiting={board.awaitingCheckIn}
+            />
+          </div>
+        ) : null}
+      </div>
     )
   }
 
@@ -179,12 +148,11 @@ export function TournamentProgressBar({
       phaseIndex > 0 ? board.phases[phaseIndex - 1].phase : undefined,
     ),
   )
-  // Clearing the search params lets the pairings/standings views fall back
-  // to the newly current phase and round.
-  const onAdvanced = () => void navigate({ to: '.', search: {}, replace: true })
-
   const timeline = (
-    <div className="-m-1 flex min-w-0 items-end gap-6 overflow-x-auto p-1">
+    <div
+      onFocus={revealFocused}
+      className="-m-1 flex min-w-16 scroll-px-1 items-end gap-6 overflow-x-auto p-1"
+    >
       {board.phases.map((phaseBoard, phaseIndex) => (
         <PhaseSection
           key={phaseBoard.phase._id}
@@ -192,10 +160,11 @@ export function TournamentProgressBar({
           phaseName={phaseNames[phaseIndex]}
           previousPhaseName={phaseIndex > 0 ? phaseNames[phaseIndex - 1] : null}
           publicCode={publicCode}
-          currentSelection={currentSelection}
           activeProgress={activeProgress}
-          playerMeetingIsNext={
-            board.nextStep.kind === 'startPlayerMeeting' &&
+          opening={phaseOpening(board, phaseBoard.phase)}
+          openingIsNext={
+            (board.nextStep.kind === 'startPlayerMeeting' ||
+              board.nextStep.kind === 'startDraft') &&
             board.nextStep.phaseId === phaseBoard.phase._id
           }
           betweenRoundSlotIndex={
@@ -208,52 +177,14 @@ export function TournamentProgressBar({
     </div>
   )
 
-  if (density === 'expanded') {
-    return (
-      <TooltipProvider>
-        <div className="flex flex-col gap-4">
-          <LiveStatusBand
-            board={board}
-            publicCode={publicCode}
-            action={
-              <AdvanceStepButton
-                board={board}
-                density="expanded"
-                onAdvanced={onAdvanced}
-              />
-            }
-          />
-          <nav aria-label="Tournament timeline" className="px-1">
-            {timeline}
-          </nav>
-        </div>
-      </TooltipProvider>
-    )
-  }
-
   return (
     <TooltipProvider>
-      <nav
-        aria-label="Tournament progress"
-        className="shrink-0 border-b border-border bg-background"
-      >
-        <div
-          className={cn(
-            pageColumnClasses,
-            'flex items-center justify-between gap-6 py-2.5',
-          )}
-        >
+      <div className="@container/band flex flex-col gap-4">
+        <LiveStatusBand board={board} publicCode={publicCode} action={action} />
+        <nav aria-label="Tournament timeline" className="px-1">
           {timeline}
-          <div className="flex shrink-0 items-center gap-3">
-            <RoundTimerChip board={board} publicCode={publicCode} />
-            <AdvanceStepButton
-              board={board}
-              density="compact"
-              onAdvanced={onAdvanced}
-            />
-          </div>
-        </div>
-      </nav>
+        </nav>
+      </div>
     </TooltipProvider>
   )
 }
@@ -267,119 +198,125 @@ function AdvanceStepButton({
   density: ProgressBarDensity
   onAdvanced: () => void
 }) {
-  const startPlayerMeeting = useMutation(
-    api.tournaments.playerMeeting.startPlayerMeeting,
-  )
-  const publishTournament = useMutation(
-    api.tournaments.lifecycle.publishTournament,
-  )
-  const startTournament = useMutation(api.tournaments.rounds.startTournament)
-  const publishPairings = useMutation(api.tournaments.rounds.publishPairings)
-  const startTimer = useMutation(api.tournaments.timer.startTimer)
-  const generateNextRound = useMutation(
-    api.tournaments.rounds.generateNextRound,
-  )
-  const completeRound = useMutation(api.tournaments.rounds.completeRound)
-  const completeTournament = useMutation(
-    api.tournaments.lifecycle.completeTournament,
-  )
-
+  const notices = useFixedTableNotices()
+  const advance = useMutation(api.tournaments.rounds.advance)
+  const terminalStatus = useRef<HTMLSpanElement>(null)
   const action = advanceAction(board, density)
+  const slot = cn(
+    'min-w-0 max-w-full',
+    density === 'compact' ? 'w-60' : 'w-[17rem]',
+  )
   if (action.kind === 'tournamentCancelled') {
-    return <Badge variant="destructive">Tournament cancelled</Badge>
+    return (
+      <span ref={terminalStatus} tabIndex={-1} className={slot}>
+        <Badge variant="destructive">Tournament cancelled</Badge>
+      </span>
+    )
   }
   if (action.kind === 'tournamentCompleted') {
     return (
-      <Button type="button" disabled>
-        <Trophy />
-        Tournament complete
-      </Button>
+      <span ref={terminalStatus} tabIndex={-1} className={slot}>
+        <Button
+          type="button"
+          disabled
+          className="h-auto min-h-8 w-full whitespace-normal max-[29rem]:min-h-13"
+        >
+          <Trophy />
+          Tournament complete
+        </Button>
+      </span>
     )
   }
 
   const { step } = action
   const tournamentId = board.tournament._id
 
-  // The label, success flash, and hint come from advanceAction. Only the
-  // icon and the mutation are chosen here.
-  function advanceCommand(advanceStep: AdvanceStep) {
-    switch (advanceStep.kind) {
-      case 'publishTournament':
-        return {
-          icon: <Globe />,
-          run: () => publishTournament({ tournamentId }),
-        }
-      case 'startPlayerMeeting':
-        return {
-          icon: <Users />,
-          run: () => startPlayerMeeting({ phaseId: advanceStep.phaseId }),
-        }
-      case 'startTournament':
-        return {
-          icon: <Swords />,
-          run: () => startTournament({ tournamentId }),
-        }
-      case 'publishPairings':
-        return {
-          icon: <Send />,
-          run: () => publishPairings({ roundId: advanceStep.roundId }),
-        }
-      case 'startTimer':
-        return {
-          icon: <TimerIcon />,
-          run: () => startTimer({ tournamentId }),
-        }
-      case 'completeRound':
-        return {
-          icon: <ListOrdered />,
-          run: () => completeRound({ roundId: advanceStep.roundId }),
-        }
-      case 'generateNextRound':
-        return {
-          icon: <Swords />,
-          run: () => generateNextRound({ tournamentId }),
-        }
-      case 'completeTournament':
-        return {
-          icon: <Trophy />,
-          run: () => completeTournament({ tournamentId }),
-        }
-    }
-  }
-
-  const command = advanceCommand(step)
+  const icons = {
+    publishTournament: Globe,
+    startPlayerMeeting: Users,
+    startDraft: Users,
+    startDeckBuilding: Layers,
+    startTournament: Swords,
+    publishPairings: Send,
+    startTimer: TimerIcon,
+    completeRound: ListOrdered,
+    generateNextRound: Swords,
+    completeTournament: Trophy,
+  } satisfies Record<AdvanceStep['kind'], typeof Globe>
+  const description = describeNextStep(board)
+  const context = describeAdvanceTarget(board, step)
+  const StepIcon = icons[step.kind]
   const { resetsRoundSelection } = action
 
-  // The hold button confirms success on its own face; errors still toast.
+  // Keep a refused draw visible across tabs so staff can resolve conflicts.
   // Rethrow so the button skips its success state on failure.
   async function handleAdvance() {
     try {
-      await command.run()
+      await advance({ tournamentId, expectedTarget: board.advanceTarget })
+      notices?.report(null)
       if (resetsRoundSelection) {
         onAdvanced()
       }
     } catch (error) {
-      toast.error(
-        mutationErrorMessage(error, 'Could not advance the tournament.'),
+      const message = mutationErrorMessage(
+        error,
+        'Could not advance the tournament.',
       )
+      if (
+        notices &&
+        (step.kind === 'startTournament' || step.kind === 'generateNextRound')
+      ) {
+        notices.report(message)
+      } else toast.error(message)
       throw error
     }
   }
 
   return (
     <div
-      className={cn('shrink-0', step.ready && 'advance-step-attention')}
+      className={cn(slot, step.ready && 'advance-step-attention')}
       data-attention={step.ready || undefined}
     >
       <HoldButton
+        fallbackFocusRef={terminalStatus}
+        actionLabel={description.reviewLabel ?? description.actionLabel}
+        targetLabel={[
+          board.tournament.name,
+          context,
+          board.nextStartingTable !== null &&
+          (step.kind === 'startPlayerMeeting' ||
+            step.kind === 'startTournament' ||
+            step.kind === 'generateNextRound')
+            ? `Starting table ${board.nextStartingTable}`
+            : null,
+          description.hint,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+        holdTarget={board.advanceTarget}
+        className={cn(
+          'h-auto w-full whitespace-normal text-balance',
+          density === 'expanded'
+            ? 'min-h-10 py-2'
+            : 'min-h-8 py-1.5 disabled:text-muted-foreground max-[29rem]:min-h-13 max-[24rem]:px-2',
+          density === 'compact' &&
+            !step.ready &&
+            step.kind !== 'completeRound' &&
+            'py-0.5 text-xs/3.5',
+        )}
         variant="brand"
         disabled={!step.ready}
         onConfirm={handleAdvance}
         successLabel={action.successLabel}
         size={density === 'expanded' ? 'lg' : 'default'}
-        title={action.title}
+        title={
+          action.title ??
+          (step.ready ? 'Click to review or hold to confirm' : undefined)
+        }
       >
-        {command.icon}
+        <StepIcon
+          className={density === 'compact' ? 'max-[24rem]:hidden' : undefined}
+        />
         {action.label}
       </HoldButton>
     </div>
@@ -391,24 +328,23 @@ function PhaseSection({
   phaseName,
   previousPhaseName,
   publicCode,
-  currentSelection,
   activeProgress,
-  playerMeetingIsNext,
+  opening,
+  openingIsNext,
   betweenRoundSlotIndex,
 }: {
   phaseBoard: PhaseBoard
   phaseName: string
   previousPhaseName: string | null
   publicCode: string
-  currentSelection: CurrentTimelineSelection | null
   activeProgress: ActiveRoundProgress | null
-  playerMeetingIsNext: boolean
+  opening: PhaseOpening | null
+  openingIsNext: boolean
   betweenRoundSlotIndex: number | null
 }) {
   const { phase } = phaseBoard
   const slots = phaseSlots(phaseBoard)
-  const hasPlayerMeeting = phase.playerMeeting === true
-  if (slots.length === 0 && !hasPlayerMeeting) {
+  if (slots.length === 0 && !opening) {
     return null
   }
 
@@ -425,19 +361,14 @@ function PhaseSection({
         {phaseName}
       </span>
       <ol className="flex items-center">
-        {hasPlayerMeeting ? (
+        {opening ? (
           <li className="flex items-center">
-            <PlayerMeetingNode
+            <OpeningNode
               phaseOrder={phase.phaseOrder}
               phaseName={phaseName}
               publicCode={publicCode}
-              status={phase.playerMeetingStatus}
-              isNext={playerMeetingIsNext}
-              isCurrent={
-                currentSelection?.view === 'pairings' &&
-                currentSelection.phase === phase.phaseOrder &&
-                currentSelection.meeting === true
-              }
+              opening={opening}
+              isNext={openingIsNext}
             />
           </li>
         ) : null}
@@ -447,9 +378,7 @@ function PhaseSection({
           const filled =
             (previous?.kind === 'round' &&
               previous.round.roundStatus === 'completed') ||
-            (index === 0 &&
-              phase.playerMeetingStatus !== undefined &&
-              phase.playerMeetingStatus !== 'in_progress')
+            (index === 0 && opening?.state === 'done')
           return (
             <li
               // A timeline position keeps its identity when a planned round
@@ -457,14 +386,14 @@ function PhaseSection({
               key={`slot-${index}`}
               className="flex items-center"
             >
-              {previous || hasPlayerMeeting ? (
+              {previous || opening ? (
                 <span
                   aria-hidden
                   className="h-0.5 w-3 overflow-hidden bg-border sm:w-5"
                 >
                   <span
                     className={cn(
-                      'block h-full bg-primary transition-[width] duration-300 ease-out motion-reduce:transition-none',
+                      'block h-full bg-primary transition-[width] duration-(--motion-slow) ease-out motion-reduce:transition-none',
                       isBetweenRoundTarget
                         ? 'w-1/2'
                         : filled
@@ -480,7 +409,6 @@ function PhaseSection({
                 phaseName={phaseName}
                 previousPhaseName={previousPhaseName}
                 publicCode={publicCode}
-                currentSelection={currentSelection}
                 activeStep={
                   slot.kind === 'round' &&
                   activeProgress?.roundId === slot.round._id
@@ -498,58 +426,50 @@ function PhaseSection({
 }
 
 const nodeClassName =
-  'flex h-6 min-w-6 items-center justify-center rounded-full border text-[11px] font-medium tabular-nums transition-[color,background-color,border-color,box-shadow,transform] duration-300 ease-out motion-reduce:transition-none'
+  'flex h-6 min-w-6 items-center justify-center rounded-full border text-[11px] font-medium tabular-nums transition-[color,background-color,border-color,box-shadow,transform] duration-(--motion-slow) ease-out motion-reduce:transition-none'
 
 const nodeEntranceClassName =
   'animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none'
 
 // Node states, each readable without color: completed is filled, the round in
 // play is the accent, upcoming is a solid outline with full-contrast text,
-// unresolved is dashed. The viewed round (Pairings and Standings) gets a
-// foreground ring outside the node so it composes with any of them.
+// unresolved is dashed.
 const completedNodeClassName =
   'border-foreground bg-foreground text-background hover:bg-foreground/85'
 const upcomingNodeClassName =
   'border-muted-foreground/50 bg-card text-foreground'
-const viewingNodeClassName =
-  'outline-none ring-2 ring-foreground ring-offset-2 ring-offset-background'
-
-function PlayerMeetingNode({
+function OpeningNode({
   phaseOrder,
   phaseName,
   publicCode,
-  status,
+  opening,
   isNext,
-  isCurrent,
 }: {
   phaseOrder: number
   phaseName: string
   publicCode: string
-  status: PhaseBoard['phase']['playerMeetingStatus']
+  opening: PhaseOpening
   isNext: boolean
-  isCurrent: boolean
 }) {
-  // A meeting is a step but not a round, so it is a pill with its name
+  // A meeting or draft is a step but not a round, so it is a pill with its name
   // rather than a numbered circle. ("PM" was an abbreviation nobody reads,
   // and any shorter form collides with the game.)
-  if (status === undefined) {
+  const { label, name, state, status } = opening
+  if (state === 'pending') {
     return (
       <InertNode
-        label="Meeting"
+        label={label}
         pill
         tooltip={
           isNext
-            ? `${phaseName} · Player meeting is next`
-            : `${phaseName} · Player meeting · Not started`
+            ? `${phaseName} · ${name} is next`
+            : `${phaseName} · ${name} · ${status}`
         }
         isBetweenRounds={isNext}
       />
     )
   }
 
-  // "superseded" (the phase's first round was rewound after the meeting)
-  // renders as completed: the meeting itself did finish.
-  const completed = status !== 'in_progress'
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -557,24 +477,21 @@ function PlayerMeetingNode({
           to="/admin/tournaments/$tournamentId/pairings"
           params={{ tournamentId: publicCode }}
           search={{ phase: phaseOrder, meeting: true }}
-          aria-label={`${phaseName}, player meeting: ${completed ? 'completed' : 'in progress'}; view seating`}
-          aria-current={isCurrent ? 'page' : undefined}
+          aria-label={`${phaseName}, ${name.toLowerCase()}: ${status.toLowerCase()}; view seating`}
           className={cn(
             nodeClassName,
             nodeEntranceClassName,
-            'px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            completed
+            'px-2 focus-visible:z-10 focus-visible:focus-ring-outset',
+            state === 'done'
               ? completedNodeClassName
-              : 'border-accent-brand bg-accent-brand/10 text-accent-brand ring-2 ring-accent-brand/20 hover:bg-accent-brand/20',
-            isCurrent && viewingNodeClassName,
+              : 'border-accent-brand bg-accent-brand/10 text-iris-11 hover:text-iris-12 ring-2 ring-accent-brand/20 hover:bg-accent-brand/20',
           )}
         >
-          Meeting
+          {label}
         </Link>
       </TooltipTrigger>
       <TooltipContent>
-        {phaseName} · Player meeting · {completed ? 'Completed' : 'In progress'}{' '}
-        — view seating
+        {phaseName} · {name} · {status} — view seating
       </TooltipContent>
     </Tooltip>
   )
@@ -586,7 +503,6 @@ function RoundNode({
   phaseName,
   previousPhaseName,
   publicCode,
-  currentSelection,
   activeStep,
   isBetweenRounds,
 }: {
@@ -595,7 +511,6 @@ function RoundNode({
   phaseName: string
   previousPhaseName: string | null
   publicCode: string
-  currentSelection: CurrentTimelineSelection | null
   activeStep: ActiveRoundStep | null
   isBetweenRounds: boolean
 }) {
@@ -665,14 +580,6 @@ function RoundNode({
 
   const completed = view === 'standings'
   const progress = activeStep ? activeRoundStepPresentation[activeStep] : null
-  // A completed round can be viewed in either Pairings or Standings even
-  // though its timeline link defaults to Standings. Selection belongs to the
-  // round, not to the view used to inspect it.
-  const isCurrentRound =
-    currentSelection?.phase === phaseOrder &&
-    currentSelection.round === round.roundNumber
-  const isCurrentPage = isCurrentRound && currentSelection.view === view
-
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -685,16 +592,14 @@ function RoundNode({
           params={{ tournamentId: publicCode }}
           search={{ phase: phaseOrder, round: round.roundNumber }}
           aria-label={`${phaseName}, ${round.roundName}: ${progress?.label ?? (completed ? 'completed' : 'in progress')}; view ${view}`}
-          aria-current={isCurrentPage ? 'page' : undefined}
           className={cn(
             nodeClassName,
             nodeEntranceClassName,
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'focus-visible:z-10 focus-visible:focus-ring-outset',
             completed
               ? completedNodeClassName
               : (progress?.className ??
                   activeRoundStepPresentation.playing.className),
-            isCurrentRound && viewingNodeClassName,
           )}
         >
           {round.roundNumber}
@@ -727,21 +632,21 @@ function InertNode({
     <Tooltip>
       <TooltipTrigger asChild>
         <span
-          aria-label={tooltip.replaceAll(' · ', ', ')}
           aria-current={isBetweenRounds ? 'step' : undefined}
           className={cn(
             nodeClassName,
             upcomingNodeClassName,
             dashed && 'border-dashed',
             pill && 'px-2',
-            isBetweenRounds && 'relative',
+            'relative',
           )}
         >
-          {label}
+          <span aria-hidden>{label}</span>
+          <span className="sr-only">{tooltip.replaceAll(' · ', ', ')}</span>
           {isBetweenRounds ? (
             <span
               aria-hidden
-              className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-round-between ring-2 ring-background duration-200 ease-out animate-in fade-in-0 zoom-in-50 motion-reduce:animate-none"
+              className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-round-between ring-2 ring-background duration-(--motion-panel) ease-out animate-in fade-in-0 zoom-in-50 motion-reduce:animate-none"
             />
           ) : null}
         </span>

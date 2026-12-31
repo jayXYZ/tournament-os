@@ -1,21 +1,26 @@
 import { useLocation, useSearch } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
+import { useRoundTimer } from '@paper-pairings/core'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { activeRoundTimer } from './round-timer-chip'
+import type { ReactNode } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { WorkspaceSubnavItem } from '@/components/shared/workspace-subnav'
 import { WorkspaceSubnav } from '@/components/shared/workspace-subnav'
-import { parseRoundSelectionSearch } from '@/components/tournaments'
+import {
+  isTournamentEnded,
+  parseRoundSelectionSearch,
+} from '@/components/tournaments'
+import { cn } from '@/lib/utils'
 
 // The Registrations tab's notification: applications awaiting a decision.
-// The subnav renders before the layout has resolved the public code to an
-// id, so the count is skipped (and the pill absent) until the id arrives.
 function usePendingReviewNotification(
-  tournamentId: Id<'tournaments'> | undefined,
+  tournamentId: Id<'tournaments'>,
 ): WorkspaceSubnavItem['notification'] {
   const pending = useQuery(
     api.tournaments.registrations.getPendingReviewCount,
-    tournamentId === undefined ? 'skip' : { tournamentId },
+    { tournamentId },
   )
   if (pending === undefined || pending.count === 0) {
     return undefined
@@ -28,11 +33,15 @@ function usePendingReviewNotification(
 }
 
 export function TournamentManagerSubnav({
+  actions,
+  registrationOnly,
   publicCode,
   tournamentId,
 }: {
+  actions: ReactNode
+  registrationOnly: boolean
   publicCode: string
-  tournamentId: Id<'tournaments'> | undefined
+  tournamentId: Id<'tournaments'>
 }) {
   const pathname = useLocation().pathname
   const search = parseRoundSelectionSearch(useSearch({ strict: false }))
@@ -58,20 +67,66 @@ export function TournamentManagerSubnav({
       href: `${base}/registrations`,
       notification: pendingReview,
     },
-    {
-      label: 'Pairings',
-      href: pairingsPath,
-      search: pathname === pairingsPath ? {} : selectedRoundSearch,
-    },
-    { label: 'Timer', href: `${base}/timer` },
-    {
-      label: 'Standings',
-      href: standingsPath,
-      search: pathname === standingsPath ? {} : selectedRoundSearch,
-    },
+    ...(registrationOnly
+      ? []
+      : [
+          {
+            label: 'Pairings',
+            href: pairingsPath,
+            search: pathname === pairingsPath ? {} : selectedRoundSearch,
+          },
+          { label: 'Timer', href: `${base}/timer` },
+          {
+            label: 'Standings',
+            href: standingsPath,
+            search: pathname === standingsPath ? {} : selectedRoundSearch,
+          },
+        ]),
     { label: 'Activity', href: `${base}/log` },
     { label: 'Settings', href: `${base}/settings` },
   ]
 
-  return <WorkspaceSubnav aria-label="Tournament sections" items={items} />
+  return (
+    <WorkspaceSubnav
+      aria-label="Tournament sections"
+      items={items}
+      actions={actions}
+      rail={
+        registrationOnly ? null : <RoundTimerRail tournamentId={tournamentId} />
+      }
+    />
+  )
+}
+
+// Keep clock ticks local to the line. Use the same live round as the timer
+// chip even when the organizer is looking at an earlier round's pairings.
+function RoundTimerRail({ tournamentId }: { tournamentId: Id<'tournaments'> }) {
+  const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
+    tournamentId,
+  })
+  const timer =
+    board && !isTournamentEnded(board.tournament.lifecycle)
+      ? activeRoundTimer(board)
+      : null
+  const { phase, remainingMs } = useRoundTimer(timer)
+  if (!timer) return null
+
+  // Time drains toward the right edge, then overtime grows from that edge.
+  const fraction = Math.min(1, Math.abs(remainingMs) / timer.durationMs)
+  return (
+    <div
+      data-slot="round-timer-rail"
+      className={cn(
+        'h-full origin-right ease-linear motion-safe:transition-[transform,background-color] motion-safe:duration-500',
+        remainingMs < 0
+          ? 'bg-destructive'
+          : phase === 'paused'
+            ? 'bg-muted-foreground'
+            : remainingMs <= 5 * 60_000
+              ? 'bg-round-pairings'
+              : 'bg-round-live',
+      )}
+      style={{ transform: `scaleX(${fraction})` }}
+    />
+  )
 }

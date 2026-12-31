@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { openDevPage } from './dev-deployment'
 import type { Page } from '@playwright/test'
 
 // The app signs in with Google OAuth only, which cannot be driven headlessly.
@@ -41,10 +43,22 @@ export async function signInWithTicket(
   name: { firstName: string; lastName: string },
 ) {
   const secretKey = process.env.CLERK_SECRET_KEY
-  if (!secretKey) {
-    throw new Error(
-      'CLERK_SECRET_KEY is not set — the E2E suite reads it from apps/web/.env.local.',
-    )
+  const publishableKey = process.env.VITE_CLERK_PUBLISHABLE_KEY
+  if (
+    !secretKey?.startsWith('sk_test_') ||
+    !publishableKey?.startsWith('pk_test_')
+  ) {
+    throw new Error('Browser E2E requires Clerk development keys')
+  }
+
+  // Vite may already be running from another checkout. Check the signed-out
+  // page before creating a Clerk user, requesting a ticket or starting a session.
+  await openDevPage(page, '/')
+  await page.waitForFunction(() => window.Clerk?.loaded === true)
+  if (
+    (await page.evaluate(() => window.Clerk!.publishableKey)) !== publishableKey
+  ) {
+    throw new Error('Browser and test Clerk instances differ')
   }
 
   const existing = await clerkApi<Array<ClerkUser>>(
@@ -69,8 +83,6 @@ export async function signInWithTicket(
     { method: 'POST', body: { user_id: user.id } },
   )
 
-  await page.goto('/')
-  await page.waitForFunction(() => window.Clerk?.loaded === true)
   await page.evaluate(async (token) => {
     const clerk = window.Clerk!
     const result = await clerk.client!.signIn.create({
@@ -80,4 +92,30 @@ export async function signInWithTicket(
     await clerk.setActive({ session: result.createdSessionId })
   }, ticket.token)
   await page.waitForFunction(() => window.Clerk?.user != null)
+  await finishAccountSetup(page, user.id, name)
+}
+
+// A new account chooses its names before it can use the app. Settings shows
+// either that dialog or, once names are saved, the form to change them.
+async function finishAccountSetup(
+  page: Page,
+  clerkUserId: string,
+  name: { firstName: string; lastName: string },
+) {
+  await page.goto('/settings')
+  const setup = page.getByRole('dialog', { name: 'Choose your player name' })
+  const saved = page.getByRole('button', { name: 'Save player name' })
+  await setup.or(saved).waitFor({ timeout: 30_000 })
+  if (await setup.isVisible()) {
+    const suffix = createHash('sha256').update(clerkUserId).digest('hex')
+    await setup
+      .getByRole('textbox', { name: 'Username' })
+      .fill(`e2e-${suffix.slice(0, 12)}`)
+    await setup.getByLabel('First name').fill(name.firstName)
+    await setup.getByLabel('Last name').fill(name.lastName)
+    await setup.getByRole('radio', { name: 'Real name' }).click()
+    await setup.getByRole('button', { name: 'Continue' }).click()
+    await saved.waitFor({ timeout: 30_000 })
+  }
+  await page.goto('/')
 }

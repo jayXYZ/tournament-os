@@ -7,6 +7,7 @@ import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
 import {
+  organizerDrop,
   matchForPlayer,
   opponentNumber,
   organizerIdentity,
@@ -16,6 +17,7 @@ import {
   rawSeed,
   seedOrganizer,
   seedTournamentWithPlayers,
+  reviewAndDrop,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -134,9 +136,7 @@ test("registration changes and drops are audited with the acting side", async ()
   );
 
   // The organizer drops and reinstates player 1.
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: registrationIds[0],
-  });
+  await organizerDrop(organizer, registrationIds[0]);
   await organizer.mutation(
     api.tournaments.registrations.reinstateRegistration,
     {
@@ -148,9 +148,7 @@ test("registration changes and drops are audited with the acting side", async ()
   await organizer.mutation(api.tournaments.rounds.startTournament, {
     tournamentId,
   });
-  await t
-    .withIdentity(playerIdentity(2))
-    .mutation(api.tournaments.player.dropSelf, { tournamentId });
+  await reviewAndDrop(t.withIdentity(playerIdentity(2)), tournamentId);
 
   const events = await auditEvents(t, tournamentId);
   expect(
@@ -171,11 +169,13 @@ test("registration changes and drops are audited with the acting side", async ()
 
   // Organizer-initiated pre-play cancellations name the affected player, not
   // the actor.
-  const organizerDrop = events[4];
-  if (organizerDrop.event.type !== "registration_cancelled") {
+  const organizerCancellation = events[4];
+  if (organizerCancellation.event.type !== "registration_cancelled") {
     throw new Error("Expected a registration cancellation event");
   }
-  expect(organizerDrop.event.player.registrationId).toBe(registrationIds[0]);
+  expect(organizerCancellation.event.player.registrationId).toBe(
+    registrationIds[0],
+  );
 });
 
 test("round and tournament lifecycle actions are audited", async () => {
@@ -215,18 +215,6 @@ test("round and tournament lifecycle actions are audited", async () => {
   }
   expect(roundStarted.event.roundNumber).toBe(2);
   expect(roundStarted.event.playerCount).toBe(4);
-});
-
-test("cancelTournament is audited", async () => {
-  const t = createConvexTest();
-  const { tournamentId } = await seedTournament(t, 4);
-  await t
-    .withIdentity(organizerIdentity)
-    .mutation(api.tournaments.lifecycle.cancelTournament, { tournamentId });
-
-  const [latest] = await auditEvents(t, tournamentId);
-  expect(latest.event.type).toBe("tournament_cancelled");
-  expect(latest.actorRole).toBe("organizer");
 });
 
 test("listAuditEvents is organizer-only and paginates newest first", async () => {
@@ -325,7 +313,7 @@ test("deleting a tournament removes its audit trail", async () => {
     t,
     "only a test event may be deleted once it has players; the purge under test is the same for both kinds",
     async (ctx) => {
-      await ctx.db.patch(tournamentId, { isTestEvent: true });
+      await ctx.db.patch("tournaments", tournamentId, { isTestEvent: true });
     },
   );
 
@@ -676,6 +664,7 @@ describe("refused writes append nothing", () => {
     await expect(
       player.mutation(api.tournaments.decklists.submitMyDecklist, {
         tournamentId,
+        expectedRevision: 0,
         maindeck: [{ name: "Island", quantity: 60 }],
         sideboard: [],
       }),
@@ -693,5 +682,6 @@ describe("refused writes append nothing", () => {
     const after = await auditEvents(t, tournamentId);
     expect(after.slice(1)).toEqual(before);
     expect(after[0].event.type).toBe("tournament_cancelled");
+    expect(after[0].actorRole).toBe("organizer");
   });
 });

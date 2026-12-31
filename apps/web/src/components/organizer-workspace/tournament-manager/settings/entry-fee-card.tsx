@@ -36,10 +36,17 @@ export function EntryFeeCard({
 
   return (
     <PaidEventFeeCard
+      // Switching the event to on demand removes the deadline, typed or saved.
+      key={`${tournament.timeZone}-${tournament.refundDeadline}-${!!tournament.onDemand}`}
       paidEvent={tournament}
       locked={isPreStartLocked(tournament)}
       idPrefix="settings"
       copy={copy}
+      noRefundDeadline={
+        tournament.onDemand
+          ? 'Players’ cards are held at signup and charged when play starts. Cancelling before then costs them nothing.'
+          : undefined
+      }
       onSave={async ({ entryFeeCents, refundDeadline }) => {
         await updateTournamentSetup({
           tournamentId: tournament._id,

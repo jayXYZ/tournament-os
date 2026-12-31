@@ -1,9 +1,27 @@
-import { useMutation, useQuery } from "convex/react";
+import {
+  reviewAfter,
+  type Catalog,
+} from "@paper-pairings/shared/decklist-coverage";
+import { onDemandStartLabel } from "@paper-pairings/shared/event-start";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useConvex,
+  useMutation,
+  useQuery,
+  usePaginatedQuery,
+  type PaginatedQueryReference,
+  type PaginatedQueryArgs,
+} from "convex/react";
 
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 
 import { useAuthedQueryArgs } from "./auth-readiness";
+import { webPreview } from "./card-preview";
+import {
+  CLIENT_CLOCK_RESOLUTION_MS,
+  type SubscribeToWake,
+} from "./client-clock";
 import { useStableQuery } from "./use-stable-query";
 
 // Each app provides its own ConvexProviderWithAuth; these hooks only assume a
@@ -20,10 +38,13 @@ function useTournamentQueryArgs(tournamentId: Id<"tournaments"> | null) {
   return useAuthedQueryArgs(tournamentId ? { tournamentId } : null);
 }
 
-export function useMyCurrentMatch(tournamentId: Id<"tournaments"> | null) {
+export function useMyCurrentMatch(
+  tournamentId: Id<"tournaments"> | null,
+  observation?: number,
+) {
   return useQuery(
     api.tournaments.player.getMyCurrentMatch,
-    useTournamentQueryArgs(tournamentId),
+    useAuthedQueryArgs(tournamentId ? { tournamentId, observation } : null),
   );
 }
 
@@ -51,18 +72,286 @@ export function useMyRegistration(tournamentId: Id<"tournaments"> | null) {
   );
 }
 
-export function useMyTournaments() {
-  return useQuery(
+// A substring, multi-format, or joined filter may miss an entire page.
+// Look ahead through sparse windows, but bound automatic subscriptions
+// even for a search that never matches. The cursor remains available.
+const EVENT_PAGE_SIZE = 25;
+const EMPTY_PAGE_LOOKAHEAD = 5;
+
+export function useEventPages<Query extends PaginatedQueryReference>(
+  query: Query,
+  args: PaginatedQueryArgs<Query> | "skip",
+) {
+  const { results, status, loadMore } = usePaginatedQuery(query, args, {
+    initialNumItems: EVENT_PAGE_SIZE,
+  });
+  const key = JSON.stringify(args);
+  const [lookahead, setLookahead] = useState({
+    key,
+    before: 0,
+    remaining: EMPTY_PAGE_LOOKAHEAD,
+  });
+  if (lookahead.key !== key) {
+    setLookahead({ key, before: 0, remaining: EMPTY_PAGE_LOOKAHEAD });
+  }
+  // Convex concatenates windows. After an explicit click, look past
+  // empty windows even when earlier pages already had matches.
+  const seeking =
+    results.length === lookahead.before &&
+    status === "CanLoadMore" &&
+    lookahead.remaining > 0;
+  useEffect(() => {
+    if (seeking) {
+      setLookahead((current) => ({
+        ...current,
+        remaining: current.remaining - 1,
+      }));
+      loadMore(EVENT_PAGE_SIZE);
+    }
+  }, [key, seeking, loadMore]);
+  return {
+    results,
+    status:
+      seeking || status === "LoadingMore"
+        ? results.length === 0
+          ? ("LoadingFirstPage" as const)
+          : ("LoadingMore" as const)
+        : status,
+    loadMore: () => {
+      setLookahead({
+        key,
+        before: results.length,
+        remaining: EMPTY_PAGE_LOOKAHEAD,
+      });
+      loadMore(EVENT_PAGE_SIZE);
+    },
+  };
+}
+
+export function useMyTournaments(
+  filters: PaginatedQueryArgs<
+    typeof api.tournaments.registrations.listMyTournaments
+  > = {},
+) {
+  return useEventPages(
     api.tournaments.registrations.listMyTournaments,
-    useAuthedQueryArgs({}),
+    useAuthedQueryArgs(filters),
   );
 }
 
-export function useMyDecklist(tournamentId: Id<"tournaments"> | null) {
-  return useQuery(
-    api.tournaments.decklists.getMyDecklist,
-    useTournamentQueryArgs(tournamentId),
+const previewRetryDelays = [2000, 10000, 30000];
+
+// Only public card data crosses the wire. Drafts stay local until submitted.
+export function useCardCatalog(
+  enabled = true,
+  load = webPreview,
+): Catalog | null {
+  const client = useConvex();
+  const release = useQuery(api.cardCatalog.latest, enabled ? {} : "skip");
+  const contentHash = release?.contentHash;
+  const [index, setIndex] = useState<{
+    contentHash: string;
+    cards: Catalog["cards"];
+  }>();
+  useEffect(() => {
+    if (!contentHash) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const request = async (attempt: number) => {
+      const cards = await load(contentHash, () =>
+        client.query(api.cardCatalog.preview, { contentHash }),
+      );
+      if (!active) return;
+      if (cards) setIndex({ contentHash, cards });
+      else if (attempt < previewRetryDelays.length)
+        timer = setTimeout(
+          () => void request(attempt + 1),
+          previewRetryDelays[attempt],
+        );
+    };
+    void request(0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [client, contentHash, load]);
+  return useMemo(() => {
+    if (!release || !index || index.contentHash !== release.contentHash)
+      return null;
+    const { version, delayed, updatedAt } = release;
+    return { version, delayed, updatedAt, cards: index.cards };
+  }, [release, index]);
+}
+
+// Deadlines fall on minute boundaries. A release's export time and its
+// nine-day expiry can land between ticks. Refine the app's minute clock to
+// that instant and use the result for both the saved read and the local
+// preview. It never runs ahead of the real time, so it cannot close a
+// submission window early. The extra timer exists only in the minute that
+// contains a boundary. Pass `updatedAt` when the view already has it, so its
+// first render is right without waiting for the release query.
+export function useDeckClock(
+  minute: number,
+  {
+    enabled = true,
+    updatedAt,
+    subscribeToWake,
+  }: {
+    enabled?: boolean;
+    updatedAt?: number;
+    subscribeToWake?: SubscribeToWake;
+  } = {},
+) {
+  const latest = useQuery(
+    api.cardCatalog.latest,
+    enabled && updatedAt === undefined ? {} : "skip",
   );
+  const release = updatedAt ?? latest?.updatedAt;
+  const boundary =
+    release === undefined
+      ? undefined
+      : [release, release + reviewAfter].find(
+          (at) => at > minute && at < minute + CLIENT_CLOCK_RESOLUTION_MS,
+        );
+  // Not memoized, so each render in a boundary minute re-arms the timer. A
+  // device clock can step back even after the boundary has passed.
+  const subscribe = (refresh: () => void) => {
+    if (boundary === undefined) return () => {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A clock correction or coarse clock can leave a timer early. Wait out
+    // whatever remains instead of the rest of the minute.
+    const arm = () => {
+      clearTimeout(timer);
+      const remaining = boundary - Date.now();
+      if (remaining > 0) timer = setTimeout(check, remaining + 1);
+    };
+    // Arm first. If the boundary passes in between, refresh sees it.
+    const check = () => {
+      arm();
+      refresh();
+    };
+    arm();
+    const unsubscribe = subscribeToWake?.(check);
+    return () => {
+      clearTimeout(timer);
+      unsubscribe?.();
+    };
+  };
+  return useSyncExternalStore(
+    subscribe,
+    () =>
+      boundary !== undefined && Date.now() >= boundary ? boundary : minute,
+    () => minute,
+  );
+}
+
+// The server already tracks writes to the list, policy and release. Only
+// crossing a freshness boundary needs a new query key as time passes.
+export function useCatalogClock(clock: number, enabled = true) {
+  const release = useQuery(api.cardCatalog.latest, enabled ? {} : "skip");
+  if (release === undefined) return undefined;
+  if (!release || clock < release.updatedAt) return 0;
+  const expires = release.updatedAt + reviewAfter;
+  return clock >= expires ? expires : release.updatedAt;
+}
+
+// The catalog clock is always <= the display clock. Close locally at the
+// exact deadline even while a new check is loading. Writes use server time.
+function atDeadline<
+  T extends { submissionOpen: boolean; deadline?: number } | null | undefined,
+>(view: T, clock: number): T {
+  if (
+    view?.submissionOpen &&
+    view.deadline !== undefined &&
+    clock >= view.deadline
+  )
+    return { ...view, submissionOpen: false };
+  return view;
+}
+
+export function useMyDecklist(
+  tournamentId: Id<"tournaments"> | null,
+  clock: number,
+) {
+  const now = useCatalogClock(clock, !!tournamentId);
+  const view = useStableQuery(
+    api.tournaments.decklists.getMyDecklist,
+    useAuthedQueryArgs(
+      tournamentId && now !== undefined ? { tournamentId, now } : null,
+    ),
+  );
+  return atDeadline(view, clock);
+}
+
+// Mount only while choosing a source. The editor watches the live deadline
+// and closes the picker. Keep its pagination clock stable in the meantime.
+export function usePreviousDecklists(
+  destinationId: Id<"tournamentRegistrations">,
+) {
+  const [now] = useState(Date.now);
+  const [sourceId, select] = useState<Id<"tournamentRegistrations"> | null>(
+    null,
+  );
+  const { results, status, loadMore } = useEventPages(
+    api.tournaments.decklists.listMyPreviousDecklists,
+    useAuthedQueryArgs({ destinationId, now }),
+  );
+  const source = useQuery(
+    api.tournaments.decklists.getMyPreviousDecklist,
+    useAuthedQueryArgs(sourceId ? { destinationId, now, sourceId } : null),
+  );
+  const choices = results.map((row) => ({
+    id: row.registrationId,
+    label: [
+      row.deckName,
+      row.tournamentName,
+      row.format.charAt(0).toUpperCase() + row.format.slice(1),
+      onDemandStartLabel({ ...row, onDemand: row.onDemandDay }, "short") ??
+        new Date(row.startDate).toLocaleString(undefined, {
+          timeZone: row.timeZone,
+          year: "numeric",
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+          timeZoneName: "short",
+        }),
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  }));
+  // Parallel events can share a title, format and start time. Use the
+  // registration reference from the receipt to distinguish those choices.
+  const counts = new Map<string, number>();
+  for (const { label } of choices)
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  for (const choice of choices) {
+    if (counts.get(choice.label) !== 1)
+      choice.label += " · #" + choice.id.slice(0, 8);
+  }
+  const selected = choices.find((choice) => choice.id === sourceId);
+  // A withdrawn entry must be chosen again if it is later reinstated.
+  if (sourceId && !selected) select(null);
+  return {
+    choices,
+    status,
+    loadMore,
+    select,
+    selected,
+    source: selected ? source : undefined,
+  };
+}
+
+export function useStaffDecklist(
+  registrationId: Id<"tournamentRegistrations">,
+  clock: number,
+) {
+  const now = useCatalogClock(clock);
+  const view = useStableQuery(
+    api.tournaments.decklists.getDecklistForRegistration,
+    now === undefined ? "skip" : { registrationId, now },
+  );
+  return atDeadline(view, clock);
 }
 
 // Like useMyRegistration, a `null` badge means the server found no badge row.
@@ -88,14 +377,6 @@ export function useMyBadgeRefundFlag(conventionId: Id<"conventions"> | null) {
     api.payments.queries.getMyBadgeRefundFlag,
     useAuthedQueryArgs(conventionId ? { conventionId } : null),
   );
-}
-
-export function useReportResult() {
-  return useMutation(api.tournaments.player.reportMyMatchResult);
-}
-
-export function useDropSelf() {
-  return useMutation(api.tournaments.player.dropSelf);
 }
 
 export function useRegisterSelf() {

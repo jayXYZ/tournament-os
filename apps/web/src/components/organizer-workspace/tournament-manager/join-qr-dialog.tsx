@@ -1,3 +1,4 @@
+import { formatVenue } from '@paper-pairings/shared'
 import { useMutation, useQuery } from 'convex/react'
 import { Download, Link2, Printer } from 'lucide-react'
 import { QRCodeCanvas } from 'qrcode.react'
@@ -6,9 +7,16 @@ import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { formatInviteCode, joinQrCaption, joinUrl } from './join-link'
+import {
+  formatInviteCode,
+  joinQrCaption,
+  joinUrl,
+  missingJoinOrigin,
+} from './join-link'
+import { useEventSeries } from './use-event-series'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { ReactNode } from 'react'
+import { formatTournamentStartLong } from '@/components/tournaments/tournament-display'
 import { QR_CODE_OPTIONS, QrCode } from '@/components/shared/qr-code'
 import { Button } from '@/components/ui/button'
 import {
@@ -41,6 +49,7 @@ export function JoinQrDialog({
   tournament: Doc<'tournaments'>
   children: ReactNode
 }) {
+  const series = useEventSeries(tournament)
   return (
     <Dialog>
       {children}
@@ -49,7 +58,9 @@ export function JoinQrDialog({
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Join QR code</DialogTitle>
-          <DialogDescription>{tournament.name}</DialogDescription>
+          <DialogDescription>
+            {series?.name ?? tournament.name}
+          </DialogDescription>
         </DialogHeader>
         <JoinQrBody tournament={tournament} />
       </DialogContent>
@@ -59,7 +70,21 @@ export function JoinQrDialog({
 
 export const JoinQrTrigger = DialogTrigger
 
-function JoinQrBody({ tournament }: { tournament: Doc<'tournaments'> }) {
+function JoinQrBody({ tournament: event }: { tournament: Doc<'tournaments'> }) {
+  const series = useEventSeries(event)
+  if (series === undefined) {
+    return <Skeleton className="mx-auto aspect-square w-full max-w-64" />
+  }
+  // A series has one code, whichever session it is printed from. The newest
+  // session's visibility decides which, and the rest describes the session
+  // players can join.
+  const tournament = series
+    ? {
+        ...(series.registering ?? series.newest),
+        name: series.name,
+        visibility: series.newest.visibility,
+      }
+    : event
   // Only an event open for registration gets a code to print. Before
   // publication the code opens nothing, so a printed one would scan as "Code
   // not found" and look broken; once registration closes, registerSelf
@@ -67,22 +92,39 @@ function JoinQrBody({ tournament }: { tournament: Doc<'tournaments'> }) {
   if (tournament.lifecycle === 'setup') {
     return <JoinQrNote>Publish the event to get a QR code.</JoinQrNote>
   }
-  if (tournament.lifecycle !== 'registration') {
+  if (tournament.lifecycle !== 'registration' || tournament.draftStarted) {
     return (
       <JoinQrNote>
         Registration is closed, so there&apos;s nothing to scan.
       </JoinQrNote>
     )
   }
+  // One start would be wrong for the rest.
+  const start =
+    series &&
+    !tournament.onDemand &&
+    series.upcoming.filter(
+      ({ lifecycle, visibility }) =>
+        lifecycle === 'registration' &&
+        (visibility !== 'private' || tournament.visibility === 'private'),
+    ).length > 1
+      ? 'Several start times'
+      : formatTournamentStartLong(tournament)
   if (tournament.visibility === 'private') {
-    return <PrivateJoinQr tournament={tournament} />
+    return <PrivateJoinQr tournament={tournament} start={start} />
   }
+  const code = series?.publicCode ?? tournament.publicCode
   return (
     <JoinQrSheet
       tournament={tournament}
-      code={tournament.publicCode}
-      displayCode={tournament.publicCode}
-      trustNote="Making the event private stops this code from admitting anyone."
+      start={start}
+      code={code}
+      displayCode={code}
+      trustNote={
+        series
+          ? 'This code opens the list of sessions. It keeps working while any session is public or unlisted.'
+          : 'Making the event private stops this code from admitting anyone.'
+      }
     />
   )
 }
@@ -91,7 +133,13 @@ function JoinQrBody({ tournament }: { tournament: Doc<'tournaments'> }) {
 // offers to create one; it never rotates a link that exists, since that
 // would kill every copy already shared (rotation lives on the share card,
 // behind a confirmation).
-function PrivateJoinQr({ tournament }: { tournament: Doc<'tournaments'> }) {
+function PrivateJoinQr({
+  tournament,
+  start,
+}: {
+  tournament: Doc<'tournaments'>
+  start: string
+}) {
   const invite = useQuery(api.tournaments.invites.getInviteLink, {
     tournamentId: tournament._id,
   })
@@ -127,6 +175,7 @@ function PrivateJoinQr({ tournament }: { tournament: Doc<'tournaments'> }) {
   return (
     <JoinQrSheet
       tournament={tournament}
+      start={start}
       code={invite.code}
       displayCode={formatInviteCode(invite.code)}
       trustNote="This QR code is the invite. Anyone with a photo of it can join. Regenerate the invite link to cancel it."
@@ -136,17 +185,20 @@ function PrivateJoinQr({ tournament }: { tournament: Doc<'tournaments'> }) {
 
 function JoinQrSheet({
   tournament,
+  start,
   code,
   displayCode,
   trustNote,
 }: {
   tournament: Doc<'tournaments'>
+  start: string
   code: string
   displayCode: string
   trustNote: string
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const url = joinUrl(code)
+  if (!url) return <JoinQrNote>{missingJoinOrigin}</JoinQrNote>
   const caption = joinQrCaption(tournament)
   const title = `QR code to join ${tournament.name}`
 
@@ -186,7 +238,13 @@ function JoinQrSheet({
           {url}
         </p>
       </div>
-      <p className="text-xs/relaxed text-muted-foreground">{trustNote}</p>
+      <p className="text-xs/relaxed text-muted-foreground">
+        {tournament.inviteOnly
+          ? `Anyone with this code can view the event. Registration ${
+              tournament.seriesId ? 'for an invite-only session ' : ''
+            }requires a personal email invitation.`
+          : trustNote}
+      </p>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={handleDownload}>
           <Download data-icon="inline-start" />
@@ -207,7 +265,9 @@ function JoinQrSheet({
         aria-hidden
       />
       <JoinQrPrintSheet
+        venue={tournament.venue && formatVenue(tournament.venue)}
         name={tournament.name}
+        start={start}
         url={url}
         caption={caption}
         displayCode={displayCode}
@@ -217,18 +277,22 @@ function JoinQrSheet({
   )
 }
 
-// What Print puts on paper: the event name, the code, what scanning does,
+// What Print puts on paper: the event name, venue time, the code, what scanning does,
 // and the code to type, nothing else. It sits in <body> so the print rule in
 // app.css can hide everything around it, the dialog included. Print preview
 // doubles as a full-screen venue display.
 function JoinQrPrintSheet({
+  venue,
   name,
+  start,
   url,
   caption,
   displayCode,
   title,
 }: {
   name: string
+  venue?: string
+  start: string
   url: string
   caption: string
   displayCode: string
@@ -243,6 +307,8 @@ function JoinQrPrintSheet({
       className="hidden min-h-screen flex-col items-center justify-center gap-8 bg-white p-12 text-center text-black print:flex"
     >
       <h1 className="text-4xl font-semibold text-balance">{name}</h1>
+      <p className="text-xl">{start}</p>
+      {venue && <p className="text-lg wrap-anywhere">{venue}</p>}
       <QrCode value={url} title={title} className="max-w-[14cm]" />
       <p className="text-2xl">{caption}</p>
       <p className="font-mono text-4xl font-semibold tracking-widest">

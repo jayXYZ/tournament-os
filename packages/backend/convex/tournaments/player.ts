@@ -1,3 +1,5 @@
+import { choices } from "../model/push";
+import { schedule } from "../model/reminders";
 import { v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
@@ -9,32 +11,85 @@ import { requirePhase } from "../model/phases";
 import { dropPlayer } from "../model/roster";
 import { registrationForUser } from "../model/registrations";
 import { matchLogForRegistration } from "../model/playerResults";
-import { latestStandings, standingRowProjection } from "../model/publicResults";
-import { currentMatchForPlayer } from "../model/playerView";
+import {
+  publishedDecklistValidator,
+  releasedStandings,
+} from "../model/publicResults";
+import {
+  currentMatchForPlayer,
+  opponentDecklist,
+  opponentDecklistLink,
+  playerViewValidator,
+} from "../model/playerView";
 import {
   isPairingsVisibleToPlayers,
   matchPlayers,
   requireMatch,
   requireRegisteredPlayer,
   requireRound,
+  requireCompetition,
   requireTournament,
 } from "../model/tournaments";
 import { ensureCurrentUser } from "../model/users";
 import { enforceRateLimit } from "../rateLimits";
+import { matchHistory, publicStanding } from "../model/views";
 
 export const getMyCurrentMatch = query({
-  args: { tournamentId: v.id("tournaments") },
+  // A new subscription on reconnect gets a fresh baseline even while
+  // Convex still has the prior connection's match cached.
+  args: {
+    tournamentId: v.id("tournaments"),
+    observation: v.optional(v.number()),
+  },
+  returns: playerViewValidator,
   handler: async (ctx, args) => {
-    const { tournament, registration } = await requireRegisteredPlayer(
+    const { tournament, registration, user } = await requireRegisteredPlayer(
       ctx,
       args.tournamentId,
     );
-    return await currentMatchForPlayer(ctx, tournament, registration);
+    const view = await currentMatchForPlayer(ctx, tournament, registration);
+    const { settings, effective, configured, limits } = await choices(
+      ctx,
+      user._id,
+      tournament._id,
+    );
+    const match =
+      view.kind === "match"
+        ? await ctx.db.get("tournamentMatches", view.match._id)
+        : null;
+    const round =
+      match && (await ctx.db.get("tournamentRounds", match.tournamentRoundId));
+    // A first-time opt-in must observe an already-started clock silently.
+    if (!configured && !limits && !round?.clockStarted) return view;
+    const plan = match && schedule(tournament, match);
+    const reminder =
+      !!plan &&
+      !!match?.inAppReminders?.some(
+        (row) =>
+          row.registrationId === registration._id && row.schedule === plan.key,
+      );
+    return {
+      ...view,
+      alerts: {
+        inApp: effective.inApp,
+        zone: settings.zone,
+        quiet: settings.quiet,
+        clockStarted: !!round?.clockStarted,
+        reminder,
+      },
+    };
   },
+});
+
+export const getOpponentDecklist = query({
+  args: opponentDecklistLink.fields,
+  returns: publishedDecklistValidator,
+  handler: opponentDecklist,
 });
 
 export const getMyMatchHistory = query({
   args: { tournamentId: v.id("tournaments") },
+  returns: matchHistory,
   handler: async (ctx, args) => {
     const { registration } = await requireRegisteredPlayer(
       ctx,
@@ -50,39 +105,28 @@ export const getMyMatchHistory = query({
 
 export const getLatestStandings = query({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.union(
+    v.null(),
+    v.object({
+      roundNumber: v.number(),
+      rows: v.array(publicStanding.extend({ isMe: v.boolean() })),
+    }),
+  ),
   handler: async (ctx, args) => {
-    const { registration } = await requireRegisteredPlayer(
+    const { tournament, registration } = await requireRegisteredPlayer(
       ctx,
       args.tournamentId,
     );
-    const latest = await latestStandings(ctx, args.tournamentId);
+    const latest = await releasedStandings(ctx, tournament);
     if (!latest) {
       return null;
     }
 
-    // Every player in the event subscribes to this query, so it reads no
-    // registration documents at all: participation status is denormalized onto
-    // the standings row, and the participation module writes each change
-    // through to the latest completed round's rows (see model/participation.ts).
-    // A drop or reinstate between rounds therefore still shows immediately —
-    // it patches the very rows this query reads — while a 500-player field no
-    // longer costs one read and one subscription dependency per non-active
-    // player on every execution.
-    //
-    // The same goes for names: the stamped playerName is the whole answer.
-    // It is name-only by construction (registrationNameStamp), and the
-    // sign-in re-stamp (syncRegistrationNameStamps) rewrites this round's
-    // row whenever the account's name changes, so an absent stamp means the
-    // entry had no name when the row was written — not a cache miss to read
-    // through. Reading through here would hang every player's subscription
-    // on user documents (which upsertUser patches on each sign-in) and
-    // spend reads per row against the transaction's index-range budget. So
-    // the rows are a plain projection of the standings documents — the
-    // public standings' projection (model/publicResults.ts), plus the
-    // viewer's own marker.
-    const rows = latest.standings.map((standing) => ({
-      ...standingRowProjection(standing),
-      isMe: standing.playerId === registration._id,
+    // Keep the entrant's name stamps and self marker, but apply the same
+    // release boundary as public standings, even on the viewer's own row.
+    const rows = latest.rows.map(({ playerId, row }) => ({
+      ...row,
+      isMe: playerId === registration._id,
     }));
 
     return { roundNumber: latest.round.roundNumber, rows };
@@ -96,6 +140,7 @@ export const reportMyMatchResult = mutation({
     opponentGameWins: v.number(),
     gameDraws: v.optional(v.number()),
   },
+  returns: v.id("tournamentMatches"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "reportResult");
     const { match, round, myRow, opponentRow, user } =
@@ -119,7 +164,8 @@ export const reportMyMatchResult = mutation({
 });
 
 export const dropSelf = mutation({
-  args: { tournamentId: v.id("tournaments") },
+  args: { tournamentId: v.id("tournaments"), expectedDropToken: v.string() },
+  returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "dropSelf");
     const user = await ensureCurrentUser(ctx);
@@ -137,6 +183,7 @@ export const dropSelf = mutation({
       registration,
       actor: user,
       actorRole: "player",
+      expectedDropToken: args.expectedDropToken,
     });
     return registration._id;
   },
@@ -168,9 +215,11 @@ async function requireMatchParticipant(
   }
 
   const tournament = await requireTournament(ctx, match.tournamentId);
+  requireCompetition(tournament);
   if (tournament.lifecycle !== "in_progress") {
     throw userError("Tournament is not in progress");
   }
+  if (tournament.suspended) throw userError("This event is suspended");
   const round = await requireRound(ctx, match.tournamentRoundId);
   if (!isPairingsVisibleToPlayers(round)) {
     throw userError("Pairings have not been published");

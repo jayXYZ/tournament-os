@@ -313,6 +313,12 @@ export function HoldButton({
     outputRange: [0, width],
   });
 
+  const face =
+    phase === "success"
+      ? `✓ ${confirmedLabel}`
+      : armed
+        ? "Double tap again to confirm"
+        : label;
   return (
     <Pressable
       accessibilityRole="button"
@@ -336,19 +342,13 @@ export function HoldButton({
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       style={[styles.button, disabled && !busy && styles.buttonDisabled, style]}
     >
-      <Text style={styles.label}>{label}</Text>
+      <Text style={styles.label}>{face}</Text>
       <Animated.View
         pointerEvents="none"
         style={[styles.overlay, { width: fillWidth }]}
       >
         <Animated.View style={[styles.overlayFace, { width, opacity: pulse }]}>
-          <Text style={styles.overlayLabel}>
-            {phase === "success"
-              ? `✓ ${confirmedLabel}`
-              : armed
-                ? "Double tap again to confirm"
-                : label}
-          </Text>
+          <Text style={styles.overlayLabel}>{face}</Text>
         </Animated.View>
       </Animated.View>
       {/* Announced once the action lands; mirrors the web's sr-only status. */}
@@ -382,11 +382,18 @@ function useReducedMotion() {
   return reduced;
 }
 
-const BUTTON_HEIGHT = 48;
+const labelStyle = {
+  fontSize: 15,
+  fontWeight: "600",
+  textAlign: "center",
+  paddingHorizontal: 12,
+  paddingVertical: 10,
+} as const;
 
 const styles = StyleSheet.create({
   button: {
-    height: BUTTON_HEIGHT,
+    minHeight: 48,
+    padding: 1,
     borderRadius: 10,
     backgroundColor: palette.primary,
     alignItems: "center",
@@ -396,8 +403,7 @@ const styles = StyleSheet.create({
   buttonDisabled: { opacity: 0.5 },
   label: {
     color: palette.primaryForeground,
-    fontSize: 15,
-    fontWeight: "600",
+    ...labelStyle,
   },
   // The sweep inverts the button: it must contrast with both the idle face
   // and the page behind it, hence the inset ring.
@@ -410,7 +416,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   overlayFace: {
-    height: BUTTON_HEIGHT,
+    height: "100%",
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: palette.primaryForeground,
@@ -420,8 +426,7 @@ const styles = StyleSheet.create({
   },
   overlayLabel: {
     color: palette.primary,
-    fontSize: 15,
-    fontWeight: "600",
+    ...labelStyle,
   },
   status: { position: "absolute", width: 0, height: 0 },
 });

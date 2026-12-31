@@ -1,15 +1,28 @@
 import { v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
-import { mutation, query } from "../_generated/server";
+import { internalMutation, mutation, query } from "../_generated/server";
 import type { MutationCtx } from "../_generated/server";
+import { attendanceTotals } from "../model/attendance";
 import { userError } from "../model/errors";
 import {
+  standingsReview,
+  releaseStandings as release,
+} from "../model/publicResults";
+import { readRoundPrint, roundPrint } from "../model/roundPrint";
+import {
+  readStandingsCsv,
+  csvScope,
+  standingsCsv,
+} from "../model/standingsCsv";
+import {
   assignByeManually,
+  changeTable as changeTableTransition,
   breakPairing as breakPairingTransition,
   pairPlayersManually,
   unpairedActiveRegistrations,
 } from "../model/manualPairing";
+import { pairingsNextStepValidator } from "../model/nextStep";
 import { applyMatchResult } from "../model/matchResults";
 import {
   phaseTimelines,
@@ -18,7 +31,10 @@ import {
 } from "../model/phases";
 import { ZERO_PARTICIPATION_COUNTS } from "../model/participation";
 import {
+  advanceReviewedStep as advanceTransition,
+  advanceTarget,
   analyzeProgression,
+  cleanupRewoundRows as cleanupRows,
   completeRound as completeRoundTransition,
   generateNextRound as generateNextRoundTransition,
   liveRoundSummary,
@@ -27,24 +43,52 @@ import {
   rewindLatestRound as rewindLatestRoundTransition,
   startTournament as startTournamentTransition,
 } from "../model/progression";
+import { rankedRows, standingsForDisplay } from "../model/standings";
 import {
-  MAX_TOURNAMENT_PLAYERS,
-  nonActiveParticipationStatuses,
+  organizerRoundEntries,
+  organizerPlayerName,
+  organizerDropToken,
   registrationOrganizerLabel,
 } from "../model/registrations";
 import {
   matchPlayers,
+  requireCompetition,
   requireMatch,
   requireOrganizerAccess,
   requireRound,
   roundMatchesWithPlayers,
+  setTableEmpty as setTableEmptyTransition,
 } from "../model/tournaments";
+import {
+  publicStanding,
+  displayedPlayoffStatus,
+  managedTournament,
+  project,
+  managedRound,
+  managedPhase,
+  storedDoc,
+} from "../model/views";
+import {
+  participationCountsValidator,
+  tournamentParticipationStatusValidator,
+} from "../validators";
 
 // Every mutation here is an adapter: auth + args + one call into
 // model/progression, which owns the sequencing and the readiness rules.
 
+export const advance = mutation({
+  args: { tournamentId: v.id("tournaments"), expectedTarget: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const access = await requireOrganizerAccess(ctx, args.tournamentId);
+    await advanceTransition(ctx, access, args.expectedTarget);
+    return null;
+  },
+});
+
 export const startTournament = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.id("tournamentRounds"),
   handler: async (ctx, args): Promise<Id<"tournamentRounds">> => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     return await startTournamentTransition(ctx, access);
@@ -53,6 +97,7 @@ export const startTournament = mutation({
 
 export const generateNextRound = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.id("tournamentRounds"),
   handler: async (ctx, args): Promise<Id<"tournamentRounds">> => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     return await generateNextRoundTransition(ctx, access);
@@ -61,6 +106,7 @@ export const generateNextRound = mutation({
 
 export const publishPairings = mutation({
   args: { roundId: v.id("tournamentRounds") },
+  returns: v.id("tournamentRounds"),
   handler: async (ctx, args) => {
     const round = await requireRound(ctx, args.roundId);
     const access = await requireOrganizerAccess(ctx, round.tournamentId);
@@ -68,12 +114,35 @@ export const publishPairings = mutation({
   },
 });
 
-// Organizer pairing edits (model/manualPairing.ts): breaking a generated
-// pairing and re-pairing the freed players by hand. Only available while the
-// round's pairings are still organizer-only; the model owns the gates.
+// Held table moves and manual Swiss pairing edits. The model owns both
+// sets of gates and invalidates the reviewed sheet in the same transaction.
+
+export const changeTable = mutation({
+  args: {
+    roundId: v.id("tournamentRounds"),
+    matchId: v.id("tournamentMatches"),
+    from: v.number(),
+    to: v.number(),
+    expectedOccupant: v.union(v.id("tournamentMatches"), v.null()),
+    expectedRevision: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const round = await ctx.db.get("tournamentRounds", args.roundId);
+    if (!round)
+      throw userError("This round was removed. Review the current pairings.");
+    const { tournament, user } = await requireOrganizerAccess(
+      ctx,
+      round.tournamentId,
+    );
+    await changeTableTransition(ctx, { ...args, round, tournament, user });
+    return null;
+  },
+});
 
 export const breakPairing = mutation({
   args: { matchId: v.id("tournamentMatches") },
+  returns: v.id("tournamentRounds"),
   handler: async (ctx, args): Promise<Id<"tournamentRounds">> => {
     const match = await requireMatch(ctx, args.matchId);
     const { tournament, user } = await requireOrganizerAccess(
@@ -90,6 +159,7 @@ export const pairPlayers = mutation({
     playerOneRegistrationId: v.id("tournamentRegistrations"),
     playerTwoRegistrationId: v.id("tournamentRegistrations"),
   },
+  returns: v.id("tournamentMatches"),
   handler: async (ctx, args): Promise<Id<"tournamentMatches">> => {
     const round = await requireRound(ctx, args.roundId);
     const { tournament, user } = await requireOrganizerAccess(
@@ -111,6 +181,7 @@ export const assignBye = mutation({
     roundId: v.id("tournamentRounds"),
     registrationId: v.id("tournamentRegistrations"),
   },
+  returns: v.id("tournamentMatches"),
   handler: async (ctx, args): Promise<Id<"tournamentMatches">> => {
     const round = await requireRound(ctx, args.roundId);
     const { tournament, user } = await requireOrganizerAccess(
@@ -130,6 +201,12 @@ export const assignBye = mutation({
 // pairing picker offers, and the players the publish gate is waiting on.
 export const listUnpairedPlayers = query({
   args: { roundId: v.id("tournamentRounds") },
+  returns: v.array(
+    v.object({
+      registrationId: v.id("tournamentRegistrations"),
+      playerName: v.optional(v.string()),
+    }),
+  ),
   handler: async (ctx, args) => {
     const round = await requireRound(ctx, args.roundId);
     await requireOrganizerAccess(ctx, round.tournamentId);
@@ -142,7 +219,7 @@ export const listUnpairedPlayers = query({
     // is the whole answer.
     return unpaired.map((registration) => ({
       registrationId: registration._id,
-      playerName: registration.playerName,
+      playerName: registrationOrganizerLabel(registration),
     }));
   },
 });
@@ -160,6 +237,7 @@ async function requireAdjudicableMatch(
     ctx,
     match.tournamentId,
   );
+  requireCompetition(tournament);
   const round = await requireRound(ctx, match.tournamentRoundId);
   // The round check alone lets a cancelled event through: cancelling leaves
   // its current round in progress, and the record it reached is what the
@@ -191,12 +269,34 @@ export const recordMatchResult = mutation({
     playerOneGameWins: v.number(),
     playerTwoGameWins: v.number(),
     gameDraws: v.optional(v.number()),
+    // Interactive editors pin the table and result revision they opened.
+    // A move retires the old slip. A report must not become an override.
+    expectedTable: v.optional(v.number()),
+    expectedResultRevisionId: v.optional(
+      v.union(v.id("matchResultRevisions"), v.null()),
+    ),
     // Optional note explaining a correction, stored on the result revision.
     note: v.optional(v.string()),
   },
+  returns: v.id("tournamentMatches"),
   handler: async (ctx, args) => {
     const { match, phase, round, players, user } =
       await requireAdjudicableMatch(ctx, args.matchId);
+    if (
+      args.expectedTable !== undefined &&
+      args.expectedTable !== match.tableNumber
+    )
+      throw userError(
+        "This match moved. Check the new table and score slip before entering a result.",
+      );
+    if (
+      args.expectedResultRevisionId !== undefined &&
+      args.expectedResultRevisionId !== (match.currentResultRevisionId ?? null)
+    ) {
+      throw userError(
+        "The result changed. Review the current score before saving.",
+      );
+    }
     const playerOne = players.find(
       (player) => player.playerId === args.playerOneRegistrationId,
     );
@@ -214,26 +314,50 @@ export const recordMatchResult = mutation({
       playerOneGameWins: args.playerOneGameWins,
       playerTwoGameWins: args.playerTwoGameWins,
       gameDraws: args.gameDraws ?? 0,
-      policy: { kind: "organizer", actor: user, note: cleanNote(args.note) },
+      policy: {
+        kind: "organizer",
+        actor: user,
+        note: cleanNote(args.note, "Result"),
+      },
     });
     return args.matchId;
   },
 });
 
 // Empty and whitespace-only notes are dropped rather than stored.
-function cleanNote(note: string | undefined) {
+function cleanNote(note: string | undefined, label: "Result" | "Table") {
   const trimmed = note?.trim();
   if (!trimmed) {
     return undefined;
   }
   if (trimmed.length > 500) {
-    throw userError("Result note must be at most 500 characters");
+    throw userError(`${label} note must be at most 500 characters`);
   }
   return trimmed;
 }
 
+export const setTableEmpty = mutation({
+  args: {
+    roundId: v.id("tournamentRounds"),
+    matchId: v.id("tournamentMatches"),
+    expectedRevision: v.number(),
+    empty: v.boolean(),
+    note: v.optional(v.string()),
+  },
+  returns: v.id("tournamentMatches"),
+  handler: async (ctx, args) => {
+    const match = await requireMatch(ctx, args.matchId);
+    const access = await requireOrganizerAccess(ctx, match.tournamentId);
+    return await setTableEmptyTransition(ctx, access, match, {
+      ...args,
+      note: cleanNote(args.note, "Table"),
+    });
+  },
+});
+
 export const completeRound = mutation({
   args: { roundId: v.id("tournamentRounds") },
+  returns: v.id("tournamentRounds"),
   handler: async (ctx, args) => {
     const round = await requireRound(ctx, args.roundId);
     const access = await requireOrganizerAccess(ctx, round.tournamentId);
@@ -241,8 +365,23 @@ export const completeRound = mutation({
   },
 });
 
+export const cleanupRewoundRows = internalMutation({
+  args: {
+    seats: v.array(v.id("tournamentMatchPlayers")),
+    automatic: v.array(v.id("tournamentMatches")),
+    byes: v.array(v.id("tournamentMatches")),
+    standings: v.array(v.id("roundStandings")),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await cleanupRows(ctx, args);
+    return null;
+  },
+});
+
 export const rewindLatestRound = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.union(v.id("tournamentRounds"), v.null()),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     return await rewindLatestRoundTransition(ctx, access);
@@ -251,40 +390,133 @@ export const rewindLatestRound = mutation({
 
 export const getCurrentRound = query({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.union(managedRound, v.null()),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    requireCompetition(tournament);
     const phase = await requireCurrentPhase(ctx, tournament._id);
     if (!phase.phaseCurrentRound) {
       return null;
     }
 
-    return await ctx.db.get(phase.phaseCurrentRound);
+    const round = await ctx.db.get("tournamentRounds", phase.phaseCurrentRound);
+    return round && project(managedRound, round);
   },
 });
 
+const managedMatch = storedDoc("tournamentMatches").pick(
+  "_id",
+  "_creationTime",
+  "tournamentId",
+  "tournamentPhaseId",
+  "tournamentRoundId",
+  "tableNumber",
+  "bracketSeat",
+  "matchStatus",
+  "reportedByRegistrationId",
+  "currentResultRevisionId",
+  "currentResultKind",
+  "timeExtension",
+  "timeExtensionRevision",
+  "tableEmpty",
+  "tableStatusRevision",
+  "updatedAt",
+);
+
+const managedMatchPlayer = storedDoc("tournamentMatchPlayers").pick(
+  "_id",
+  "_creationTime",
+  "tournamentMatchId",
+  "playerId",
+  "playerName",
+  "opponentPlayerId",
+  "matchPointsEarned",
+  "gameWins",
+  "gameLosses",
+  "gameDraws",
+  "isBye",
+  "updatedAt",
+);
+
 export const listRoundPairings = query({
   args: { roundId: v.id("tournamentRounds") },
+  returns: v.array(
+    v.object({
+      match: managedMatch,
+      players: v.array(managedMatchPlayer),
+    }),
+  ),
   handler: async (ctx, args) => {
     const round = await requireRound(ctx, args.roundId);
     await requireOrganizerAccess(ctx, round.tournamentId);
-    // Names are the copy stamped on each match-player row at pairing time
-    // (every entrant in play has one), keeping this query off the per-row
-    // user join that would otherwise blow the read budget.
-    return await roundMatchesWithPlayers(ctx, args.roundId);
+    const [pairings, entries] = await Promise.all([
+      roundMatchesWithPlayers(ctx, args.roundId),
+      organizerRoundEntries(ctx, round.tournamentId),
+    ]);
+    return pairings.map(({ match, players }) => ({
+      match: project(managedMatch, match),
+      players: players.map((p) => ({
+        ...project(managedMatchPlayer, p),
+        playerName: organizerPlayerName(entries.get(p.playerId), p.playerName),
+      })),
+    }));
   },
 });
 
 export const getPairingsBoard = query({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.object({
+    tournament: managedTournament,
+    phases: v.array(
+      v.object({
+        phase: managedPhase,
+        rounds: v.array(managedRound),
+        timeline: v.object({
+          startRoundNumber: v.union(v.number(), v.null()),
+          plannedRoundCount: v.union(v.number(), v.null()),
+        }),
+      }),
+    ),
+    nextStep: pairingsNextStepValidator,
+    advanceTarget: v.string(),
+    nextStartingTable: v.union(v.number(), v.null()),
+    rewind: v.object({
+      eligible: v.boolean(),
+      reason: v.union(v.string(), v.null()),
+      removedRoundNumber: v.union(v.number(), v.null()),
+      reopenedRoundNumber: v.union(v.number(), v.null()),
+    }),
+    liveRound: v.union(
+      v.null(),
+      v.object({
+        roundId: v.id("tournamentRounds"),
+        roundNumber: v.number(),
+        tableCount: v.number(),
+        activeTableCount: v.number(),
+        byeCount: v.number(),
+        resultsIn: v.number(),
+        playerReportedCount: v.number(),
+      }),
+    ),
+    field: participationCountsValidator.extend({
+      confirmed: v.number(),
+      active: v.number(),
+    }),
+    awaitingCheckIn: v.optional(v.number()),
+    playersAwaitingDetails: v.array(
+      v.object({
+        registrationId: v.id("tournamentRegistrations"),
+        label: v.union(v.string(), v.null()),
+        dropToken: v.union(v.string(), v.null()),
+      }),
+    ),
+  }),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     const phaseBoards = await loadPhaseBoards(ctx, args.tournamentId);
-    const { facts, nextStep, actions } = await analyzeProgression(
-      ctx,
-      tournament,
-      { phaseBoards },
-    );
+    const analysis = await analyzeProgression(ctx, tournament, { phaseBoards });
 
+    const { facts, nextStep, actions } = analysis;
     // Who is still playing. Both counts are denormalized on the tournament
     // row this query already holds (the participation module keeps the
     // tally current), so the overview's "31 playing, 1 dropped" line costs
@@ -308,54 +540,205 @@ export const getPairingsBoard = query({
     // them beside its refusal with the resolution each one needs. Organizer-
     // only query: the label is the enrollment email for an unnamed entry.
     // Empty whenever the roster is not loaded (in play, finished).
-    const playersAwaitingDetails = (facts.playersAwaitingDetails ?? []).map(
-      (registration) => ({
+    const playersAwaitingDetails = await Promise.all(
+      (facts.playersAwaitingDetails ?? []).map(async (registration) => ({
+        dropToken:
+          tournament.lifecycle === "registration"
+            ? await organizerDropToken(tournament, registration)
+            : null,
         registrationId: registration._id,
         label: registrationOrganizerLabel(registration) ?? null,
-      }),
+      })),
     );
     return {
-      tournament,
-      phases: phaseBoards.map((phaseBoard, index) => ({
-        ...phaseBoard,
+      tournament: project(managedTournament, tournament),
+      phases: phaseBoards.map(({ phase, rounds }, index) => ({
+        phase: project(managedPhase, phase),
+        rounds: rounds.map((round) => project(managedRound, round)),
         timeline: timelines[index],
       })),
       nextStep,
+      advanceTarget: advanceTarget(analysis),
+      nextStartingTable: facts.nextStartingTable,
       rewind: actions.rewind,
       liveRound: liveRoundSummary(facts),
       field,
+      awaitingCheckIn:
+        tournament.checkInEnabled && tournament.lifecycle === "registration"
+          ? attendanceTotals(facts.activeRegistrations ?? []).awaiting
+          : undefined,
       playersAwaitingDetails,
     };
   },
 });
 
+const managedStanding = storedDoc("roundStandings")
+  .pick(
+    "_id",
+    "_creationTime",
+    "tournamentId",
+    "tournamentPhaseId",
+    "tournamentRoundId",
+    "playerId",
+    "playerName",
+    "rank",
+    "matchPoints",
+    "matchWins",
+    "matchLosses",
+    "matchDraws",
+    "gameWins",
+    "gameLosses",
+    "gameDraws",
+    "opponentIds",
+    "byeCount",
+    "byeGameWins",
+    "opponentMatchWinPct",
+    "gameWinPct",
+    "opponentGameWinPct",
+    "eliminatedInRoundNumber",
+    "eliminatedBeforeRound",
+    "participationStatus",
+    "sortKey",
+    "updatedAt",
+  )
+  .extend({ playoffStatus: displayedPlayoffStatus });
+
 export const listRoundStandings = query({
   args: { roundId: v.id("tournamentRounds") },
+  returns: v.array(
+    v.object({
+      standing: managedStanding,
+      playerName: v.optional(v.string()),
+      registrationStatus: tournamentParticipationStatusValidator,
+    }),
+  ),
   handler: async (ctx, args) => {
     const round = await requireRound(ctx, args.roundId);
-    await requireOrganizerAccess(ctx, round.tournamentId);
-    const standings = await ctx.db
-      .query("roundStandings")
-      .withIndex("by_tournamentRoundId_and_rank", (q) =>
-        q.eq("tournamentRoundId", args.roundId),
-      )
-      .take(MAX_TOURNAMENT_PLAYERS);
-
-    // The denormalized name on the standings row avoids the per-row user
-    // join. Registration status stays live-joined here: unlike the player
-    // standings query this renders an arbitrary completed round, and only
-    // the latest round's rows carry a current denormalized copy. The scan's
-    // cost is acceptable because the audience is the event's organizers,
-    // not every player in it.
-    const nonActiveStatuses = await nonActiveParticipationStatuses(
+    const { tournament } = await requireOrganizerAccess(
       ctx,
       round.tournamentId,
     );
-    return standings.map((standing) => ({
-      standing,
-      playerName: standing.playerName,
-      registrationStatus:
-        nonActiveStatuses.get(standing.playerId) ?? ("active" as const),
-    }));
+    const [standings, entries] = await Promise.all([
+      standingsForDisplay(ctx, tournament, round),
+      organizerRoundEntries(ctx, round.tournamentId),
+    ]);
+    return rankedRows(
+      standings,
+      (id) => entries.get(id)?.participationStatus === "disqualified",
+    ).map((standing) => {
+      const entry = entries.get(standing.playerId);
+      const playerName = organizerPlayerName(entry, standing.playerName);
+      return {
+        standing: { ...project(managedStanding, standing), playerName },
+        playerName,
+        registrationStatus: entry?.participationStatus ?? ("active" as const),
+      };
+    });
+  },
+});
+
+// A fresh request key forces ConvexReactClient.query to cross the network
+// for print approval even while a live preview is subscribed to this round.
+export const getRoundPrint = query({
+  args: {
+    tournamentId: v.id("tournaments"),
+    roundId: v.id("tournamentRounds"),
+    kind: v.union(v.literal("pairings"), v.literal("standings")),
+    requestKey: v.string(),
+  },
+  returns: roundPrint,
+  handler: async (ctx, args) => {
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    if (
+      tournament.format === "registration only" ||
+      args.requestKey.length > 64
+    )
+      return null;
+    return await readRoundPrint(ctx, tournament, args.roundId, args.kind);
+  },
+});
+
+export const previewStandings = query({
+  args: { roundId: v.id("tournamentRounds") },
+  returns: v.union(
+    v.null(),
+    v.object({
+      token: v.string(),
+      final: v.boolean(),
+      roundNumber: v.number(),
+      rows: v.array(publicStanding),
+      unranked: v.array(
+        publicStanding.pick(
+          "name",
+          "matchWins",
+          "matchLosses",
+          "matchDraws",
+          "matchPoints",
+        ),
+      ),
+    }),
+  ),
+  handler: async (ctx, { roundId }) => {
+    const round = await requireRound(ctx, roundId);
+    const { tournament } = await requireOrganizerAccess(
+      ctx,
+      round.tournamentId,
+    );
+    const review = await standingsReview(ctx, tournament, roundId);
+    if (!review) return null;
+    return {
+      token: review.token,
+      final: review.final,
+      roundNumber: round.roundNumber,
+      unranked: review.rows.flatMap(({ organizerName: name, values }) => {
+        if (values.registrationStatus !== "disqualified") return [];
+        const { matchWins, matchLosses, matchDraws, matchPoints } = values;
+        return [{ name, matchWins, matchLosses, matchDraws, matchPoints }];
+      }),
+      rows: review.rows.flatMap(({ organizerName: name, values }) =>
+        values.registrationStatus === "disqualified"
+          ? []
+          : [{ name, ...values }],
+      ),
+    };
+  },
+});
+
+export const releaseStandings = mutation({
+  args: { roundId: v.id("tournamentRounds"), expectedToken: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { roundId, expectedToken }) => {
+    const round = await requireRound(ctx, roundId);
+    const access = await requireOrganizerAccess(ctx, round.tournamentId);
+    await release(ctx, access, roundId, expectedToken);
+    return null;
+  },
+});
+
+// Preview returns only the heading, count and token. Use a fresh request key
+// on download to force a server read even when a preview is still cached.
+export const getStandingsCsv = query({
+  args: {
+    tournamentId: v.id("tournaments"),
+    roundId: v.id("tournamentRounds"),
+    scope: csvScope,
+    requestKey: v.string(),
+    expectedToken: v.optional(v.string()),
+  },
+  returns: v.union(v.null(), standingsCsv),
+  handler: async (ctx, args) => {
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    if (
+      tournament.format === "registration only" ||
+      args.requestKey.length > 64
+    )
+      return null;
+    return readStandingsCsv(
+      ctx,
+      tournament,
+      args.roundId,
+      args.scope,
+      args.expectedToken,
+    );
   },
 });

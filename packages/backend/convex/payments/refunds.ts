@@ -2,7 +2,7 @@ import {
   paginationOptsValidator,
   paginationResultValidator,
 } from "convex/server";
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 
 import { refundAmountCents } from "@paper-pairings/shared/payment-fees";
 
@@ -30,26 +30,26 @@ import {
   ownerOrdersQuery,
   parseMoneyRowOwner,
 } from "../model/paidEventOwner";
-import { requireConventionOrganizerAccess } from "../model/conventions";
-import { requireOwnerPaymentsPermission } from "../model/stripeAccounts";
-import { requireOrganizerAccess } from "../model/tournaments";
+import { requireEventPaymentsPermission } from "../model/stripeAccounts";
 import type {
   AnyEntryRegistration,
   AnyEntryRegistrationId,
   PaidEventRef,
 } from "../model/payments";
 import {
-  hasPriorPlayerCancelFullRefund,
+  paidEntryCancelOutcome,
+  heldOrderForRegistration,
+  refundableOrdersOnExit,
   isOpenOrderStatus,
   OPEN_ORDER_STATUSES,
   ordersForRegistration,
-  paidEntryRefundWindowOpen,
   patchOrder,
   REFUNDS_NEEDING_ATTENTION_PAGE,
   refundsNeedingAttentionPage,
-  refundsReturningForOrder,
+  syncOrganizationPaymentHold,
 } from "../model/payments";
 import { clampPageSize } from "../model/pagination";
+import { releaseHold } from "./holds";
 import { enforceRateLimit } from "../rateLimits";
 import {
   getStripeGateway,
@@ -71,7 +71,7 @@ import { errorMessageOf, isDefinitiveStripeFailure } from "../stripe/errors";
 // uncertain attempt, an execution that died before reporting — the row
 // parks in needs_attention, where it blocks the payout and the event's
 // deletion until Stripe's record (the refund.updated webhook, or the
-// owner's checkRefundStatus) says what happened. Nothing creates a refund
+// manual checkRefundStatus) says what happened. Nothing creates a refund
 // outside the row's original bounded execution.
 
 export async function queueRefund(
@@ -98,7 +98,13 @@ export async function queueRefund(
   const amountCents =
     args.amountCentsOverride ??
     refundAmountCents(args.order.amountBreakdown, args.kind);
+  const owner = parseMoneyRowOwner(args.order);
+  const eventId =
+    owner.kind === "tournament" ? owner.tournamentId : owner.conventionId;
   const refundId = await ctx.db.insert("paymentRefunds", {
+    organizationId: args.order.organizationId,
+    outstandingSeatRefundFor:
+      args.reason === "seat_unavailable" ? eventId : undefined,
     orderId: args.order._id,
     // The owner pair copies straight off the order — the single place the
     // exactly-one-of invariant was established (createEntryOrder).
@@ -127,6 +133,9 @@ export async function queueRefund(
       amountCents,
     },
   });
+  // Late and stray charges may need a refund even after payout. A stray
+  // charge in particular never changes the order's own status.
+  await syncOrganizationPaymentHold(ctx, owner);
   await scheduleRefundExecution(ctx, refundId, 0, 0);
   return refundId;
 }
@@ -176,27 +185,34 @@ export async function settleOrdersOnEntryExit(
   },
 ) {
   await closeOpenOrdersForRegistration(ctx, args.registration._id);
-  const orders = await ordersForRegistration(ctx, args.registration._id);
+  // A held card was never charged, so whoever decided the exit it is let go
+  // whole: no refund, no fee and nothing for the repeat-drop rule to count.
+  const held = await heldOrderForRegistration(ctx, args.registration._id);
+  if (held)
+    await releaseHold(
+      ctx,
+      held,
+      args.registration,
+      args.actorRole === "system"
+        ? { actorRole: "system" }
+        : { actor: args.actor, actorRole: args.actorRole },
+    );
+  const orders = await refundableOrdersOnExit(
+    ctx,
+    args.registration,
+    args.actorRole,
+  );
   for (const order of orders) {
-    if (order.status !== "paid") {
-      continue;
-    }
-    // An order stays "paid" until its refund settles, so a second exit on
-    // the same registration (a player cancel followed by an organizer bar)
-    // must not queue another refund against money already coming back.
-    if ((await refundsReturningForOrder(ctx, order._id)).length > 0) {
-      continue;
-    }
-
     if (args.actorRole === "player") {
-      if (!paidEntryRefundWindowOpen(args.owner, Date.now())) {
-        continue;
-      }
-      const repeatDrop = await hasPriorPlayerCancelFullRefund(
+      const outcome = await paidEntryCancelOutcome(
         ctx,
         args.owner,
+        order,
         args.registration.participantId,
+        Date.now(),
       );
+      if (!outcome || outcome === "no_refund") continue;
+      const repeatDrop = outcome === "entry_only_refund";
       await queueRefund(ctx, {
         order,
         registration: args.registration,
@@ -247,14 +263,40 @@ const SWEEP_BATCH = 32;
 // when it reset the order), so logging it there would fabricate or repeat
 // the event. The withdrawal itself still applies to both.
 export const closeOpenOrdersSweep = internalMutation({
-  args: moneyRowOwnerArgs,
+  args: {
+    ...moneyRowOwnerArgs,
+    offerGeneration: v.optional(v.number()),
+    closedAt: v.optional(v.number()),
+  },
   handler: async (ctx, args) => {
     const owner = parseMoneyRowOwner(args);
+    // Undoing a draft or rewinding round one can reopen registration before
+    // this runs. Then only orders from before it closed lapse, not a checkout
+    // opened since.
+    const tournament =
+      owner.kind === "tournament"
+        ? await ctx.db.get("tournaments", owner.tournamentId)
+        : null;
+    const reopened =
+      tournament?.lifecycle === "registration" && !tournament.draftStarted;
+    const closedAt = reopened ? args.closedAt : undefined;
     let sawFullPage = false;
     for (const status of OPEN_ORDER_STATUSES) {
-      const orders = await ownerOrdersQuery(ctx, owner, status).take(
-        SWEEP_BATCH,
-      );
+      // A rewind may already have opened a new generation of offers.
+      const orders = await (
+        args.offerGeneration !== undefined && owner.kind === "tournament"
+          ? ctx.db
+              .query("paymentOrders")
+              .withIndex(
+                "by_tournamentId_and_status_and_offerGeneration",
+                (q) =>
+                  q
+                    .eq("tournamentId", owner.tournamentId)
+                    .eq("status", status)
+                    .eq("offerGeneration", args.offerGeneration),
+              )
+          : ownerOrdersQuery(ctx, owner, status, closedAt)
+      ).take(SWEEP_BATCH);
       sawFullPage ||= orders.length === SWEEP_BATCH;
       for (const order of orders) {
         const now = Date.now();
@@ -348,13 +390,13 @@ export const cancelEventPaymentsSweep = internalMutation({
       if (remainingCents <= 0) {
         continue;
       }
-      const registration = await ctx.db.get(order.registrationId);
-      if (!registration) {
+      const entry = await registrationForOrder(ctx, order);
+      if (!entry) {
         continue;
       }
       await queueRefund(ctx, {
         order,
-        registration,
+        registration: entry.registration,
         kind: "full",
         reason: cancelReason,
         absorbedFeeCents: 0,
@@ -433,7 +475,7 @@ async function parkRefund(
   refund: Doc<"paymentRefunds">,
   lastError: string,
 ) {
-  await ctx.db.patch(refund._id, {
+  await ctx.db.patch("paymentRefunds", refund._id, {
     status: "needs_attention",
     lastError,
     updatedAt: Date.now(),
@@ -451,7 +493,7 @@ async function parkRefund(
 export const beginRefundExecution = internalMutation({
   args: { refundId: v.id("paymentRefunds") },
   handler: async (ctx, args) => {
-    const refund = await ctx.db.get(args.refundId);
+    const refund = await ctx.db.get("paymentRefunds", args.refundId);
     // Once Stripe holds a refund for the row (stripeRefundId), only that
     // refund's status matters: a create replayed past the key's life would
     // be a second refund, so a pending row with an id waits for the webhook
@@ -471,7 +513,7 @@ export const beginRefundExecution = internalMutation({
       );
       return null;
     }
-    const order = await ctx.db.get(refund.orderId);
+    const order = await ctx.db.get("paymentOrders", refund.orderId);
     const chargeId = refund.stripeChargeId ?? order?.stripeChargeId;
     if (!chargeId) {
       // A paid order always carries its charge id (the webhook records it
@@ -559,11 +601,11 @@ async function logRefundAudit(
   refund: Doc<"paymentRefunds">,
   event: PaidEntryAuditEvent,
 ) {
-  const registration = await ctx.db.get(refund.registrationId);
-  if (registration) {
+  const entry = await registrationForOrder(ctx, refund);
+  if (entry) {
     await logEntryPaymentAudit(ctx, {
       owner: refund,
-      registration,
+      registration: entry.registration,
       actorRole: "system",
       event,
     });
@@ -604,7 +646,7 @@ export const recordRefundAttemptFailure = internalMutation({
     definitive: v.boolean(),
   },
   handler: async (ctx, args) => {
-    const refund = await ctx.db.get(args.refundId);
+    const refund = await ctx.db.get("paymentRefunds", args.refundId);
     if (
       !refund ||
       refund.status !== "pending" ||
@@ -613,7 +655,7 @@ export const recordRefundAttemptFailure = internalMutation({
       return null;
     }
     const attemptCount = refund.attemptCount + 1;
-    await ctx.db.patch(refund._id, {
+    await ctx.db.patch("paymentRefunds", refund._id, {
       attemptCount,
       lastError: args.errorMessage,
       updatedAt: Date.now(),
@@ -659,7 +701,7 @@ export const guardRefundExecution = internalMutation({
     attemptCount: v.number(),
   },
   handler: async (ctx, args) => {
-    const refund = await ctx.db.get(args.refundId);
+    const refund = await ctx.db.get("paymentRefunds", args.refundId);
     if (
       !refund ||
       refund.status !== "pending" ||
@@ -727,7 +769,7 @@ async function recordRefundInFlight(
   if (refund.status !== "pending" && refund.status !== "needs_attention") {
     return;
   }
-  await ctx.db.patch(refund._id, {
+  await ctx.db.patch("paymentRefunds", refund._id, {
     status: "pending",
     stripeRefundId,
     lastError: undefined,
@@ -737,7 +779,7 @@ async function recordRefundInFlight(
 
 // Applies a refund outcome to a pending (or needs_attention — its Stripe
 // outcome is exactly what is unknown, so any report settles it) refund row
-// and its order. Shared by the executor's result write, the owner's status
+// and its order. Shared by the executor's result write, the manual status
 // check and webhook reconciliation; rows already settled are left alone,
 // with one exception: reconciliation may flip a "failed" row to succeeded
 // (recoverFailed), because a refund.updated success is Stripe's proof the
@@ -764,21 +806,30 @@ async function applyRefundOutcome(
     return;
   }
   const now = Date.now();
-  await ctx.db.patch(refund._id, {
+  await ctx.db.patch("paymentRefunds", refund._id, {
     status: outcome,
+    outstandingSeatRefundFor:
+      outcome === "succeeded" ? undefined : refund.outstandingSeatRefundFor,
     stripeRefundId: opts?.stripeRefundId ?? refund.stripeRefundId,
     ...(opts?.lastError !== undefined ? { lastError: opts.lastError } : {}),
     updatedAt: now,
   });
 
+  // A failed or stray refund settles without patching the order. A
+  // successful ordinary refund updates the hold through patchOrder.
+  if (outcome === "failed" || refund.stripeChargeId !== undefined) {
+    await syncOrganizationPaymentHold(ctx, parseMoneyRowOwner(refund));
+  }
   if (outcome === "succeeded") {
     // A stray-charge refund returned money that never belonged to the
     // order's own charge; the order's status is not its business.
     if (refund.stripeChargeId !== undefined) {
       return;
     }
-    const order = await ctx.db.get(refund.orderId);
-    if (order) {
+    const order = await ctx.db.get("paymentOrders", refund.orderId);
+    // A successful refund records the money returned. Only dispute
+    // resolution can clear a dispute that arrived while it was in flight.
+    if (order && order.status !== "disputed") {
       // Derived from what has actually come back rather than this refund's
       // kind, so two refunds settling out of order (an entry-only refund and
       // the cancellation sweep's fee remainder) land on the same terminal
@@ -794,11 +845,23 @@ async function applyRefundOutcome(
             row.stripeChargeId === undefined,
         )
         .reduce((sum, row) => sum + row.amountCents, 0);
+      const fullyRefunded = returnedCents >= order.amountBreakdown.totalCents;
+      if (fullyRefunded) {
+        // A later removal or cancellation can repay the primary charge
+        // after its first attempt failed. The failure remains in history.
+        for (const row of settled) {
+          if (
+            row.outstandingSeatRefundFor &&
+            row.stripeChargeId === undefined
+          ) {
+            await ctx.db.patch("paymentRefunds", row._id, {
+              outstandingSeatRefundFor: undefined,
+            });
+          }
+        }
+      }
       await patchOrder(ctx, order, {
-        status:
-          returnedCents >= order.amountBreakdown.totalCents
-            ? "refunded"
-            : "partially_refunded",
+        status: fullyRefunded ? "refunded" : "partially_refunded",
         updatedAt: now,
       });
     }
@@ -830,6 +893,7 @@ type RefundResultWrite =
 export const markRefundResult = internalMutation({
   args: {
     refundId: v.id("paymentRefunds"),
+    manualCheck: v.optional(v.boolean()),
     outcome: v.union(
       v.literal("succeeded"),
       v.literal("failed"),
@@ -852,9 +916,12 @@ export const markRefundResult = internalMutation({
     v.null(),
   ),
   handler: async (ctx, args): Promise<RefundResultWrite | null> => {
-    const refund = await ctx.db.get(args.refundId);
+    const refund = await ctx.db.get("paymentRefunds", args.refundId);
     if (!refund) {
       return null;
+    }
+    if (args.manualCheck) {
+      await requireEventPaymentsPermission(ctx, parseMoneyRowOwner(refund));
     }
     const held = conflictingRefundId(refund, args.stripeRefundId);
     if (held !== null) {
@@ -873,7 +940,7 @@ export const markRefundResult = internalMutation({
         lastError: args.outcome === "failed" ? args.errorMessage : undefined,
       });
     }
-    const written = await ctx.db.get(args.refundId);
+    const written = await ctx.db.get("paymentRefunds", args.refundId);
     return written ? { result: "written", status: written.status } : null;
   },
 });
@@ -917,7 +984,7 @@ export const handleRefundEvent = internalMutation({
     // them. A refund that names a row (by id or metadata) but is on another
     // charge or returns a different amount is not that row's refund — a
     // replacement an operator stamped with the wrong row, say — and must
-    // not settle it. The same two checks gate the owner's status check
+    // not settle it. The same two checks gate the manual status check
     // (findRefundForRow lists one charge and the check compares amounts),
     // so neither reconciliation path can settle a row from the wrong money.
     stripeChargeId: v.union(v.string(), v.null()),
@@ -950,7 +1017,7 @@ export const handleRefundEvent = internalMutation({
       .unique();
     if (!refund && args.refundRowId) {
       const rowId = ctx.db.normalizeId("paymentRefunds", args.refundRowId);
-      refund = rowId ? await ctx.db.get(rowId) : null;
+      refund = rowId ? await ctx.db.get("paymentRefunds", rowId) : null;
     }
     if (!refund) {
       return null;
@@ -964,7 +1031,7 @@ export const handleRefundEvent = internalMutation({
     }
     const expectedChargeId =
       refund.stripeChargeId ??
-      (await ctx.db.get(refund.orderId))?.stripeChargeId;
+      (await ctx.db.get("paymentOrders", refund.orderId))?.stripeChargeId;
     if (!expectedChargeId || args.stripeChargeId !== expectedChargeId) {
       console.error(
         `Ignoring refund ${args.stripeRefundId}: charge ${args.stripeChargeId} is not row ${refund._id}'s (${expectedChargeId})`,
@@ -1013,12 +1080,12 @@ async function readRefundForStatusCheck(
   ctx: QueryCtx,
   refundId: Id<"paymentRefunds">,
 ) {
-  const refund = await ctx.db.get(refundId);
+  const refund = await ctx.db.get("paymentRefunds", refundId);
   if (!refund) {
     throw new Error("Refund not found");
   }
-  await requireOwnerPaymentsPermission(ctx, parseMoneyRowOwner(refund));
-  const order = await ctx.db.get(refund.orderId);
+  await requireEventPaymentsPermission(ctx, parseMoneyRowOwner(refund));
+  const order = await ctx.db.get("paymentOrders", refund.orderId);
   return {
     status: refund.status,
     stripeChargeId: refund.stripeChargeId ?? order?.stripeChargeId ?? null,
@@ -1052,24 +1119,37 @@ export const refundForStatusCheck = internalQuery({
 });
 
 // What one status check established. "settled" and "processing" mean the
-// row now reflects Stripe's record; the other three leave the row exactly
+// row now reflects Stripe's record; the other outcomes leave the row exactly
 // as it was.
-export type RefundStatusCheck =
-  | { result: "settled"; status: "succeeded" | "failed" }
-  | { result: "processing" }
+const refundStatusCheck = v.union(
+  v.object({
+    result: v.literal("settled"),
+    status: v.union(v.literal("succeeded"), v.literal("failed")),
+  }),
+  v.object({ result: v.literal("processing") }),
   // Stripe holds no refund stamped with this row: the request never
   // landed, or it landed without the row's stamp (docs/refund-recovery.md).
-  | { result: "unresolved" }
+  v.object({ result: v.literal("unresolved") }),
   // Stripe holds a refund stamped with this row whose amount is not the
   // row's: not this row's refund, and not something to settle from.
-  | { result: "mismatch"; stripeRefundId: string; amountCents: number }
+  v.object({
+    result: v.literal("mismatch"),
+    stripeRefundId: v.string(),
+    amountCents: v.number(),
+  }),
   // Stripe holds a refund stamped with this row that is not the one the
   // row carries (rowStripeRefundId): two refunds under one row, which only
   // an operator can account for. The row keeps its own.
-  | { result: "conflict"; stripeRefundId: string; rowStripeRefundId: string }
-  | { result: "check_failed"; message: string };
+  v.object({
+    result: v.literal("conflict"),
+    stripeRefundId: v.string(),
+    rowStripeRefundId: v.string(),
+  }),
+  v.object({ result: v.literal("check_failed"), message: v.string() }),
+);
+export type RefundStatusCheck = Infer<typeof refundStatusCheck>;
 
-// The owner's one recovery verb for a refund whose outcome is unknown:
+// The manual recovery verb for a refund whose outcome is unknown:
 // asks Stripe for the refund stamped with the row (the charge's refunds,
 // matched on the row id in their metadata) and settles the row from that
 // record through the same mutation the executor uses. A pending row may
@@ -1084,6 +1164,7 @@ export type RefundStatusCheck =
 // over budget is refused before any read of the row or call to Stripe.
 export const checkRefundStatus = action({
   args: { refundId: v.id("paymentRefunds") },
+  returns: refundStatusCheck,
   handler: async (ctx, args): Promise<RefundStatusCheck> => {
     const refund: {
       status: Doc<"paymentRefunds">["status"];
@@ -1150,6 +1231,7 @@ export const checkRefundStatus = action({
       internal.payments.refunds.markRefundResult,
       {
         refundId: args.refundId,
+        manualCheck: true,
         outcome,
         stripeRefundId: found.stripeRefundId,
         errorMessage:
@@ -1180,12 +1262,11 @@ export const checkRefundStatus = action({
 // model/payments.ts refundsNeedingAttentionPage): the refunds whose outcome
 // is unknown (needs_attention), or the ones Stripe holds a refund for that
 // is still processing (pending, with a Stripe id). Each one blocks the
-// event's payout until Stripe's record settles it — the owner's
+// event's payout until Stripe's record settles it — a manual
 // checkRefundStatus, or the refund.updated webhook. The two lists page
 // separately, so every row of either kind is reachable without settling
-// the rows before it: a mass stall never hides a refund the owner could
-// finish. Any organizer of the event can see them; checking is gated
-// separately on the payments permission.
+// the rows before it: a mass stall never hides a refund a manager could
+// finish. Reading and checking both require payment administration.
 export const listRefundsNeedingAttention = query({
   args: {
     ...moneyRowOwnerArgs,
@@ -1207,11 +1288,7 @@ export const listRefundsNeedingAttention = query({
   ),
   handler: async (ctx, args) => {
     const owner = parseMoneyRowOwner(args);
-    if (owner.kind === "convention") {
-      await requireConventionOrganizerAccess(ctx, owner.conventionId);
-    } else {
-      await requireOrganizerAccess(ctx, owner.tournamentId);
-    }
+    await requireEventPaymentsPermission(ctx, owner);
     return await refundsNeedingAttentionPage(ctx, owner, args.status, {
       ...args.paginationOpts,
       numItems: clampPageSize(

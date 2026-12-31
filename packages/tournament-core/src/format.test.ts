@@ -1,6 +1,10 @@
 import { expect, test } from "vitest";
 
-import { matchResultKindLabel, standingStatusLabel } from "./format.ts";
+import {
+  formatGameScoreline,
+  matchResultKindLabel,
+  standingStatusLabel,
+} from "./format.ts";
 
 test("a drop or DQ outranks any playoff state", () => {
   expect(
@@ -19,6 +23,12 @@ test("a drop or DQ outranks any playoff state", () => {
 });
 
 test("playoff states label active players", () => {
+  expect(
+    standingStatusLabel({
+      registrationStatus: "active",
+      playoffStatus: "champion",
+    }),
+  ).toBe("Champion");
   expect(
     standingStatusLabel({
       registrationStatus: "active",
@@ -102,4 +112,11 @@ test("played, bye, and missing results get no marker", () => {
   expect(matchResultKindLabel("bye")).toBeNull();
   expect(matchResultKindLabel(null)).toBeNull();
   expect(matchResultKindLabel(undefined)).toBeNull();
+});
+
+test("only a loss with no games played is a double loss", () => {
+  expect(formatGameScoreline(0, 0, 0, "loss")).toBe("Double loss");
+  expect(formatGameScoreline(0, 0, 1, "draw")).toBe("0–0–1");
+  expect(formatGameScoreline(0, 2, 0, "loss")).toBe("0–2");
+  expect(formatGameScoreline(0, 0, 0, "pending")).toBe("0–0");
 });

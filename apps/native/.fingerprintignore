@@ -1,0 +1,4 @@
+# app.config.ts imports these, but only their resolved values reach native
+# code, and the fingerprint already covers the resolved config.
+src/lib/palette.ts
+scripts/build-environment.ts

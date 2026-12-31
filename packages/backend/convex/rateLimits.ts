@@ -6,6 +6,7 @@ import {
 } from "@convex-dev/rate-limiter";
 
 import { components } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { requireIdentity } from "./auth";
 
@@ -14,14 +15,13 @@ import { requireIdentity } from "./auth";
 // role, plus the membership-gated mutations that create rows or storage —
 // membership is not a scarcity gate, because any account can mint its own
 // organization. Buckets are keyed per identity, so one abusive account never
-// starves anyone else. The numbers are sized so no human workflow — including
-// a browser-E2E burst, which reuses one persistent dev-deployment user across
-// runs — comes near them; they exist to stop scripted write amplification
-// (audit-log growth, storage minting, registration churn, dummy-user
-// seeding), not to pace legitimate play.
+// starves anyone else. The limits curb scripted write amplification
+// (audit logs, file uploads, registration churn, and dummy-user seeding).
+// Repeated Stripe sandbox runs can exhaust the shared fixture budgets.
+// devSeed.prepareStripeE2E restores low balances before a test worker starts.
 //
 // Organizer event-day operations (pairing, timers, result entry, round
-// completion, roster management) intentionally carry no limits: they run in
+// completion, roster decisions) intentionally carry no limits: they run in
 // bursts on event day and their blast radius is confined to the organizer's
 // own events.
 //
@@ -34,6 +34,23 @@ import { requireIdentity } from "./auth";
 const limits = {
   // Runs on every sign-in; each browser E2E test signs in afresh.
   upsertMe: { kind: "token bucket", rate: 120, period: HOUR, capacity: 60 },
+  // Devices refresh on every resume and token rotation. Keep preference
+  // changes independent so that disabling alerts is still available.
+  pushDevice: { kind: "token bucket", rate: 360, period: HOUR, capacity: 60 },
+  notifications: {
+    kind: "token bucket",
+    rate: 120,
+    period: HOUR,
+    capacity: 30,
+  },
+  // Each save can re-stamp the account's whole history. Refused saves (a taken
+  // username) roll back without spending a token.
+  savePlayerNames: {
+    kind: "token bucket",
+    rate: 20,
+    period: HOUR,
+    capacity: 10,
+  },
   updateProfileSettings: {
     kind: "token bucket",
     rate: 60,
@@ -45,6 +62,13 @@ const limits = {
   // both draw from their own bucket at the same rate.
   registerSelf: { kind: "token bucket", rate: 60, period: HOUR, capacity: 20 },
   cancelRegistration: {
+    kind: "token bucket",
+    rate: 60,
+    period: HOUR,
+    capacity: 20,
+  },
+  // Only new sharing grants consume tokens. A player can always revoke or erase.
+  shareRegistration: {
     kind: "token bucket",
     rate: 60,
     period: HOUR,
@@ -69,8 +93,34 @@ const limits = {
     period: DAY,
     capacity: 3,
   },
-  // Shared by inviteMember and revokeInvitation; becomes an email budget once
-  // transactional invite email lands.
+  // Each new name joins the operator's review queue and can send an email.
+  renameOrganization: {
+    kind: "token bucket",
+    rate: 12,
+    period: DAY,
+    capacity: 5,
+  },
+  // An organizer can fill a full event in one burst. Revocation remains
+  // available even at zero balance, and consumes an existing grant.
+  eventStaffCode: {
+    kind: "token bucket",
+    rate: 30,
+    period: HOUR,
+    capacity: 10,
+  },
+  assignEventStaff: {
+    kind: "token bucket",
+    rate: 120,
+    period: HOUR,
+    capacity: 32,
+  },
+  // Shared staff and tournament invitation budget, including resends.
+  invitationRecipient: {
+    kind: "token bucket",
+    rate: 3,
+    period: HOUR,
+    capacity: 2,
+  },
   inviteMember: { kind: "token bucket", rate: 60, period: HOUR, capacity: 20 },
   // Shared by generateProfileImageUploadUrl and updateProfileImage, so one
   // completed upload costs two tokens; the budget is really about upload URLs,
@@ -89,6 +139,13 @@ const limits = {
     rate: 60,
     period: HOUR,
     capacity: 20,
+  },
+  // Debited once per session added, since one call can add fifty.
+  addSessionTimes: {
+    kind: "token bucket",
+    rate: 150,
+    period: HOUR,
+    capacity: 150,
   },
   // Conventions are rarer than tournaments but each is a root for badge
   // sales and child events, so minting them gets its own tournament-sized
@@ -111,8 +168,16 @@ const limits = {
     period: HOUR,
     capacity: 20,
   },
-  // Organizer enrollment — enrollPlayer (by email) and addGuest (by name)
-  // share this bucket — can mint a guest participant row per call (plus the
+  // Each download scans the confirmed roster and writes an audit event.
+  exportRoster: {
+    kind: "token bucket",
+    rate: 60,
+    period: HOUR,
+    capacity: 20,
+  },
+  // Organizer enrollment — enrollPlayer (by email), addGuest (by name), and
+  // a convention's addGuestBadge (by name) share this bucket — can mint a
+  // guest participant row per call (plus the
   // registration and its audit row), so unlike the rest of roster
   // management it is row growth and gets a budget — sized for an organizer
   // keying in a walk-up field by hand at the door, which is one player
@@ -152,6 +217,13 @@ const limits = {
     period: HOUR,
     capacity: 40,
   },
+  // One SDK lookup. A closed connection can trigger a second GET.
+  checkChargeFee: {
+    kind: "token bucket",
+    rate: 120,
+    period: HOUR,
+    capacity: 40,
+  },
   // One single-use Express Dashboard login link per call; same shape as the
   // status refresh — cheap, but minted under our key.
   stripeDashboardLink: {
@@ -175,16 +247,36 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, limits);
 
 export type RateLimitName = keyof typeof limits;
 
-// Debits one token from the named bucket for the calling identity, throwing
+// Debits the calling identity once per operation (per entrant for CSV), throwing
 // the component's RateLimited ConvexError when the bucket is empty. Keyed by
 // tokenIdentifier rather than the users row so it works before the row exists
-// (upsertMe) and never needs a database read. Callers place this first in the
+// (upsertMe) and never needs a database read. Single-seat callers place this first in the
 // handler: unauthenticated calls fail here with the same "Not authenticated"
 // they would get from the handler's own auth resolution.
-export async function enforceRateLimit(ctx: MutationCtx, name: RateLimitName) {
+export async function enforceRateLimit(
+  ctx: MutationCtx,
+  name: RateLimitName,
+  count = 1,
+) {
   const identity = await requireIdentity(ctx);
   await rateLimiter.limit(ctx, name, {
+    count,
     key: identity.tokenIdentifier,
     throws: true,
   });
+}
+
+// Shared within one organization across senders and invitation kinds. Keep addresses
+// out of component arguments and rate-limit errors.
+export async function limitInvitationRecipient(
+  ctx: MutationCtx,
+  organizationId: Id<"organizations">,
+  email: string,
+) {
+  const hash = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify([organizationId, email])),
+  );
+  const key = btoa(String.fromCharCode(...new Uint8Array(hash)));
+  await rateLimiter.limit(ctx, "invitationRecipient", { key, throws: true });
 }

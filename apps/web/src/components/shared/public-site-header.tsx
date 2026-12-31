@@ -17,13 +17,15 @@ export function PublicSiteHeader({
       <div
         className={cn(
           pageColumnClasses,
-          'flex min-h-16 items-center justify-between gap-3',
+          'flex min-h-16 flex-wrap items-center justify-between gap-3 py-2',
         )}
       >
         <div className="flex items-center gap-3">
-          <BrandMark className="size-9" />
+          <BrandMark className="size-8 text-iris-11" />
           <div>
-            <p className="text-sm font-semibold leading-none">Paper Pairings</p>
+            <p className="text-base font-semibold leading-none tracking-tight">
+              Paper Pairings
+            </p>
             <p className="mt-1 text-xs text-muted-foreground">{subtitle}</p>
           </div>
         </div>

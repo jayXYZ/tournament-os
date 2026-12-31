@@ -3,6 +3,7 @@ import { type Infer, v } from "convex/values";
 import {
   invitationStatuses,
   membershipStatuses,
+  organizationReviewStatuses,
   organizationStatuses,
   organizerInviteRoles,
   organizerRoles,
@@ -10,6 +11,7 @@ import {
 import { tournamentFormats } from "@paper-pairings/shared/tournament-creation-utils";
 
 export {
+  canArchiveOrganization,
   canInviteMembers,
   canManageOrganizationPayments,
   canManageOrganizationProfile,
@@ -30,10 +32,37 @@ export function presentText(value: string | undefined): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
+export const publicationAudience = v.union(
+  v.literal("event"),
+  v.literal("registered"),
+);
+export const decklistPublication = v.union(
+  v.literal("completion"),
+  v.literal("start"),
+  v.literal("private"),
+);
+export const publicationSettings = v
+  .object({
+    pairingsAudience: publicationAudience,
+    standingsAudience: publicationAudience,
+    reviewStandings: v.boolean(),
+    decklistAudience: publicationAudience,
+    decklistPublication,
+  })
+  .partial();
+
 export const userProfileVisibilityValidator = v.union(
   v.literal("public"),
   v.literal("private"),
 );
+
+// The names a player chose at account setup (CONTEXT.md "Player Name").
+export const playerNamesValidator = v.object({
+  username: v.string(),
+  firstName: v.string(),
+  lastName: v.string(),
+  listedAs: v.union(v.literal("username"), v.literal("realName")),
+});
 
 export const organizerRoleValidator = v.union(
   v.literal(organizerRoles[0]),
@@ -50,6 +79,12 @@ export const membershipStatusValidator = v.union(
 export const organizationStatusValidator = v.union(
   v.literal(organizationStatuses[0]),
   v.literal(organizationStatuses[1]),
+);
+
+export const organizationReviewStatusValidator = v.union(
+  v.literal(organizationReviewStatuses[0]),
+  v.literal(organizationReviewStatuses[1]),
+  v.literal(organizationReviewStatuses[2]),
 );
 
 export const invitationStatusValidator = v.union(
@@ -76,7 +111,7 @@ export const stripeTransfersCapabilityStatusValidator = v.union(
   v.literal("unsupported"),
 );
 
-export const tournamentFormatValidator = v.union(
+export const competitiveFormatValidator = v.union(
   v.literal(tournamentFormats[0]),
   v.literal(tournamentFormats[1]),
   v.literal(tournamentFormats[2]),
@@ -85,6 +120,11 @@ export const tournamentFormatValidator = v.union(
   v.literal(tournamentFormats[5]),
   v.literal(tournamentFormats[6]),
   v.literal(tournamentFormats[7]),
+);
+
+export const tournamentFormatValidator = v.union(
+  competitiveFormatValidator,
+  v.literal("registration only"),
 );
 
 // Who can see the tournament. Independent of lifecycle: "public" events appear
@@ -159,8 +199,9 @@ export const tournamentEntryStatusValidator = v.union(
 // player remains eligible to be paired; it is initialized on confirmation so
 // starting round one never needs to patch every registration.
 //
-// "disqualified" is reserved for a planned DQ feature and currently has no
-// writer — read-side handling already accounts for it.
+// "disqualified" is written only by the organizer DQ action
+// (applyAdjudication in model/adjudication.ts) and has no way back: see CONTEXT.md
+// "Disqualification (DQ)".
 export const tournamentParticipationStatusValidator = v.union(
   v.literal("active"),
   v.literal("dropped"),
@@ -168,10 +209,48 @@ export const tournamentParticipationStatusValidator = v.union(
   v.literal("disqualified"),
 );
 
+export const releasedStanding = v.object({
+  rank: v.number(),
+  matchPoints: v.number(),
+  matchWins: v.number(),
+  matchLosses: v.number(),
+  matchDraws: v.number(),
+  opponentMatchWinPct: v.number(),
+  gameWinPct: v.number(),
+  opponentGameWinPct: v.number(),
+  playoffStatus: v.union(
+    v.literal("not_started"),
+    v.literal("active"),
+    v.literal("eliminated"),
+    v.literal("cut"),
+    v.literal("champion"),
+    v.null(),
+  ),
+  eliminatedInRoundNumber: v.union(v.number(), v.null()),
+  registrationStatus: tournamentParticipationStatusValidator,
+});
+
+export const attendanceTotalsValidator = v.object({
+  checkedIn: v.number(),
+  included: v.number(),
+  awaiting: v.number(),
+});
+
+const attendanceKindValidator = v.union(
+  v.literal("checked_in"),
+  v.literal("override"),
+);
+
+export const attendanceDecisionValidator = v.union(
+  v.object({ kind: v.literal("checked_in") }),
+  v.object({ kind: v.literal("override"), reason: v.string() }),
+);
+
 // One slice an organizer can narrow the Registrations tab to: an entry
 // status of the tournament's history, a participation status of its
 // confirmed entries (the effective status the roster shows for them —
-// @paper-pairings/shared effectiveRegistrationStatus), or the review queue.
+// @paper-pairings/shared effectiveRegistrationStatus), the review queue,
+// or active entrants without an attendance decision.
 // "pending" has no filter of its own: "awaiting_review" lists only the
 // applications the organizer has yet to decide (CONTEXT.md "Review Queue"),
 // while a pending row awaiting its payment (an approved or directly filed
@@ -181,6 +260,7 @@ export const tournamentParticipationStatusValidator = v.union(
 // post-scans. listRegistrationPage and searchRegistrations share this so a
 // filter and a search term always narrow the same rows.
 export const registrationFilterValidator = v.union(
+  v.literal("awaiting_check_in"),
   v.literal("awaiting_review"),
   v.literal("waitlisted"),
   v.literal("confirmed"),
@@ -189,6 +269,16 @@ export const registrationFilterValidator = v.union(
   tournamentParticipationStatusValidator,
 );
 export type RegistrationFilter = Infer<typeof registrationFilterValidator>;
+
+// The badge roster's slices, with the same meaning of "awaiting_review".
+export const badgeFilterValidator = v.union(
+  v.literal("awaiting_review"),
+  v.literal("waitlisted"),
+  v.literal("confirmed"),
+  v.literal("cancelled"),
+  v.literal("rejected"),
+);
+export type BadgeFilter = Infer<typeof badgeFilterValidator>;
 
 // A tournament's tally of confirmed entrants in each non-active status
 // (tournaments.participationCounts); "active" is confirmed minus the sum.
@@ -245,6 +335,24 @@ export const tournamentPhaseCutoffValidator = v.union(
   v.null(),
 );
 
+export const venueAddress = v.object({
+  name: v.string(),
+  street: v.string(),
+  city: v.string(),
+  region: v.string(),
+  postalCode: v.string(),
+  country: v.string(),
+});
+export const venueChoice = v.union(v.id("venues"), venueAddress, v.null());
+
+export const scheduleWarningValidator = v.optional(
+  v.union(
+    v.literal("same_start"),
+    v.literal("both_live"),
+    v.literal("incomplete"),
+  ),
+);
+
 // The creation-shape args shared by the standalone create mutation
 // (tournaments/lifecycle.ts createTournamentWithPhases) and the
 // convention-child one (conventions/events.ts createTournamentForConvention)
@@ -252,9 +360,17 @@ export const tournamentPhaseCutoffValidator = v.union(
 export const tournamentCreationArgs = {
   name: v.string(),
   startDate: v.number(),
+  // Starts when it fills instead of at a set time. startDate is then any
+  // instant within the day it runs.
+  onDemand: v.optional(v.boolean()),
+  // On demand only: keep opening sessions (CONTEXT.md "Series").
+  repeats: v.optional(v.boolean()),
+  timeZone: v.optional(v.string()),
+  venue: v.optional(venueChoice),
   playerCapacity: v.number(),
-  format: tournamentFormatValidator,
+  format: competitiveFormatValidator,
   decklistRequired: v.optional(v.boolean()),
+  enforceDecklistLegality: v.optional(v.boolean()),
   phases: v.array(
     v.object({
       phaseOrder: v.number(),
@@ -263,7 +379,9 @@ export const tournamentCreationArgs = {
       phaseTotalRounds: v.optional(v.number()),
       bestOf: v.optional(tournamentPhaseBestOfValidator),
       phaseCutoff: v.optional(tournamentPhaseCutoffValidator),
+      powerPairFinalRound: v.optional(v.boolean()),
       playerMeeting: v.optional(v.boolean()),
+      keepDecks: v.optional(v.boolean()),
     }),
   ),
 };
@@ -286,6 +404,18 @@ export const playerMeetingStatusValidator = v.union(
   v.literal("superseded"),
 );
 
+// Where a drafting phase stands before its first round (CONTEXT.md "Draft").
+// Absent means the pods have not been seated. "drafting" and "building" are
+// live: the seats are the phase's entry field. Pairing the first round stamps
+// "completed", and rewinding that round stamps "superseded", with the same
+// meaning those two have on a player meeting above.
+export const draftStatusValidator = v.union(
+  v.literal("drafting"),
+  v.literal("building"),
+  v.literal("completed"),
+  v.literal("superseded"),
+);
+
 export const tournamentRoundStatusValidator = v.union(
   v.literal("upcoming"),
   v.literal("in_progress"),
@@ -303,11 +433,50 @@ export const tournamentMatchStatusValidator = v.union(
   v.literal("cancelled"),
 );
 
-// One decklist line: how many copies of a named card. Card names are stored
-// as the player submitted them — there is no card database to normalize
-// against (yet), so legality checking is a human deck-check concern. Convex
-// has no numeric refinement validators, so the submission mutation enforces
-// that quantity is a positive integer.
+export const decklistExceptionValidator = v.union(
+  v.literal("guest"),
+  v.literal("paper"),
+);
+
+export const decklistStatus = v.union(
+  v.literal("legal"),
+  v.literal("illegal"),
+  v.literal("unverified"),
+);
+export const decklistVerdict = v.object({
+  revision: v.number(),
+  format: tournamentFormatValidator,
+  enforceDecklistLegality: v.boolean(),
+  dataVersion: v.string(),
+  status: decklistStatus,
+});
+export const decklistCheck = decklistVerdict.extend({
+  issues: v.array(
+    v.object({
+      rule: v.union(
+        v.literal("minimum"),
+        v.literal("sideboard"),
+        v.literal("companion"),
+        v.literal("notCompanion"),
+        v.literal("copies"),
+        v.literal("banned"),
+        v.literal("ineligible"),
+        v.literal("unknown"),
+        v.literal("pool"),
+        v.literal("restricted"),
+        v.literal("delayed"),
+        v.literal("unavailable"),
+      ),
+      card: v.optional(v.string()),
+      restriction: v.optional(v.string()),
+      limit: v.optional(v.number()),
+      main: v.number(),
+      side: v.number(),
+    }),
+  ),
+});
+
+// Keep submitted spelling. Resolve identity separately for legality.
 export const decklistCardEntryValidator = v.object({
   name: v.string(),
   quantity: v.number(),
@@ -323,15 +492,23 @@ export const auditActorRoleValidator = v.union(
   v.literal("system"),
 );
 
+export const onDemandDayValidator = v.object({
+  opensAt: v.number(),
+  closesAt: v.number(),
+});
+
 // Payment order lifecycle. "requires_payment" is an order with no open
 // Checkout Session (a post-approval order before the player clicks pay, or
 // after a session expired); "awaiting_payment" has a live session;
+// "authorized" holds the player's card without charging it, for a confirmed
+// seat in an on-demand event that has not started (payments/holds.ts);
 // "canceled" closed unpaid (withdrawal/rejection/start). The money-holding
 // states are paid, refunded ("full" refund), partially_refunded (entry-only
 // refund kept the fees), and disputed.
 export const paymentOrderStatusValidator = v.union(
   v.literal("requires_payment"),
   v.literal("awaiting_payment"),
+  v.literal("authorized"),
   v.literal("paid"),
   v.literal("expired"),
   v.literal("failed"),
@@ -385,7 +562,7 @@ export const paymentRefundReasonValidator = v.union(
 // moved), or needs_attention (the executor could not establish the
 // outcome, so whether Stripe created the refund is unknown: automation
 // stops, the row stays visible to the organizer, and only Stripe's record
-// — the owner's status check or the refund.updated webhook — settles it).
+// — the manual status check or the refund.updated webhook — settles it).
 export const paymentRefundStatusValidator = v.union(
   v.literal("pending"),
   v.literal("succeeded"),
@@ -398,7 +575,9 @@ export const paymentRefundStatusValidator = v.union(
 // refunds), enumerating (transfer rows still being written by the batched
 // sweep), sending (Stripe transfers in flight), completed, failed (a
 // transfer exhausted its retries), or blocked (the account is not
-// payouts-ready or refunds are still settling — retriable).
+// payouts-ready, refunds are still settling, sending kept being
+// interrupted, or a transfer's outcome could not be confirmed — an Owner or Admin
+// retries it).
 export const eventPayoutStatusValidator = v.union(
   v.literal("summing"),
   v.literal("enumerating"),
@@ -408,13 +587,18 @@ export const eventPayoutStatusValidator = v.union(
   v.literal("blocked"),
 );
 
-// One order's transfer within a payout. "skipped" is a row whose amount the
-// greedy absorbed-fee deduction reduced to zero.
+// A skipped transfer was reduced to zero by fees. An excluded transfer
+// stopped being payable before dispatch and leaves the payout totals.
+// A sending row may be in flight. A needs_attention row requires
+// reconciliation before the payout can complete.
 export const payoutTransferStatusValidator = v.union(
   v.literal("queued"),
+  v.literal("sending"),
   v.literal("sent"),
   v.literal("skipped"),
   v.literal("failed"),
+  v.literal("needs_attention"),
+  v.literal("excluded"),
 );
 
 // A player referenced by an audit event. The name is denormalized at write
@@ -439,10 +623,11 @@ const auditMatchResultLineValidator = v.object({
 });
 
 // How a match outcome came about (see CONTEXT.md): a played result, or one
-// of the Awarded Result kinds. "played", "bye", and "concession" (a drop
-// during the player's own unfinished match) have writers today; forfeit,
-// no-show, and DQ land with the judge adjudication actions (TODO.md
-// section 5), and walkovers are byes.
+// of the Awarded Result kinds. "played", "bye", "concession" (a drop
+// during the player's own unfinished match), "forfeit" and "no_show" (the
+// adjudications in model/adjudication.ts), and "dq" (the loss a
+// disqualification records on the player's unresolved match) all have
+// writers; walkovers are byes.
 export const matchResultKindValidator = v.union(
   v.literal("played"),
   v.literal("bye"),
@@ -478,7 +663,8 @@ export const matchResultLineValidator = v.object({
 export const tournamentRoundTimerValidator = v.union(
   v.object({
     kind: v.literal("running"),
-    roundId: v.id("tournamentRounds"),
+    // Absent on the deck building clock, which runs before a round exists.
+    roundId: v.optional(v.id("tournamentRounds")),
     // Epoch ms when remaining time hits zero; clients tick against this.
     endsAt: v.number(),
     // Configured length including adjustments, for "12:34 of 50:00" displays.
@@ -487,7 +673,7 @@ export const tournamentRoundTimerValidator = v.union(
   }),
   v.object({
     kind: v.literal("paused"),
-    roundId: v.id("tournamentRounds"),
+    roundId: v.optional(v.id("tournamentRounds")),
     // Frozen remainder; negative when paused while already in overtime.
     remainingMs: v.number(),
     durationMs: v.number(),
@@ -495,11 +681,73 @@ export const tournamentRoundTimerValidator = v.union(
   }),
 );
 
+// A Match Time Extension (see CONTEXT.md) as stored on its match. The timer
+// math reads only extensionMs and overtimeCreditMs (shared timer-utils
+// extendRoundTimer); the rest is the record of who set it and why. The
+// audit log keeps every change; this holds the current value.
+export const matchTimeExtensionValidator = v.object({
+  extensionMs: v.number(),
+  // Overtime the round timer had already run when the extension was first
+  // granted, so a grant after base time ran out restarts the match's
+  // countdown. Fixed at the first grant; edits keep it.
+  overtimeCreditMs: v.number(),
+  reason: v.optional(v.string()),
+  setByUserId: v.id("users"),
+  setAt: v.number(),
+});
+
+// The first Swiss phase has at most 16 rounds. Misses are always its
+// contiguous prefix, identified by round id so a replacement is never missed.
+export const missedRoundsValidator = v.object({
+  roundIds: v.array(v.id("tournamentRounds")),
+  gameLossesPerRound: v.number(),
+});
+
+const awardAuditFields = {
+  revisionId: v.id("matchResultRevisions"),
+  previousRevisionId: v.union(v.id("matchResultRevisions"), v.null()),
+  previousReporterId: v.union(v.id("tournamentRegistrations"), v.null()),
+  matchId: v.id("tournamentMatches"),
+  roundNumber: v.number(),
+  tableNumber: v.union(v.number(), v.null()),
+  result: v.array(auditMatchResultLineValidator),
+};
+
 // What happened, as a discriminated union so the log view renders each kind
 // with full type safety. Events carry enough denormalized context (names,
 // round/table numbers, prior results) to reconstruct a dispute without
 // joining back to rows that may since have changed.
+export const eventStaffRole = v.union(
+  v.literal("judge"),
+  v.literal("scorekeeper"),
+  v.literal("coverage"),
+);
+export const tournamentActorRole = v.union(
+  auditActorRoleValidator,
+  v.literal("judge"),
+  v.literal("scorekeeper"),
+);
+
 export const tournamentAuditEventValidator = v.union(
+  v.object({
+    type: v.literal("event_staff_changed"),
+    action: v.union(v.literal("assigned"), v.literal("revoked")),
+    role: eventStaffRole,
+    staffId: v.id("users"),
+    staffName: v.string(),
+    assignmentId: v.id("eventStaff"),
+  }),
+  v.object({
+    type: v.literal("conduct_updated"),
+    entryId: v.id("conductEntries"),
+  }),
+  v.object({
+    type: v.literal("player_admitted_late"),
+    player: auditPlayerRefValidator,
+    by: v.union(v.literal("email"), v.literal("name")),
+    reason: v.string(),
+    missed: missedRoundsValidator,
+  }),
   v.object({
     type: v.literal("match_result_recorded"),
     matchId: v.id("tournamentMatches"),
@@ -531,12 +779,41 @@ export const tournamentAuditEventValidator = v.union(
     result: v.array(auditMatchResultLineValidator),
   }),
   v.object({
+    // An organizer awarded the match against a player without play (see
+    // CONTEXT.md "Forfeit"). Like any organizer result it may replace one
+    // already recorded, which the event preserves.
+    ...awardAuditFields,
+    type: v.literal("match_forfeited"),
+    // The player the match was awarded against.
+    player: auditPlayerRefValidator,
+    previousResult: v.union(v.array(auditMatchResultLineValidator), v.null()),
+  }),
+  v.object({
+    // An organizer recorded one or both players of a match as absent (see
+    // CONTEXT.md "No-Show"). The drop a no-show carries by default is its
+    // own player_dropped event, logged right after this one.
+    ...awardAuditFields,
+    type: v.literal("match_no_show"),
+    dropped: v.array(v.id("tournamentRegistrations")),
+    // The absent players: one, or both for a double match loss — which the
+    // game counts in `result` (zero all around) cannot say on their own.
+    players: v.array(auditPlayerRefValidator),
+    previousResult: v.union(v.array(auditMatchResultLineValidator), v.null()),
+  }),
+  v.object({
+    // The match consequence of a disqualification (see CONTEXT.md
+    // "Disqualification (DQ)"): the disqualified player's unresolved match
+    // in the open round, lost to the opponent. Logged right after the
+    // player_disqualified event that caused it. Never an edit: a match that
+    // already had a result is left alone.
+    ...awardAuditFields,
+    type: v.literal("match_lost_to_disqualification"),
+    // The disqualified player.
+    player: auditPlayerRefValidator,
+  }),
+  v.object({
     type: v.literal("player_registered"),
     player: auditPlayerRefValidator,
-    // Set when a paid event admitted the player free because their
-    // convention pass comps it (ADR 0004) — the comped-entry audit trail.
-    // Absent on free events and ordinary paid registrations.
-    compedByBadge: v.optional(v.boolean()),
   }),
   v.object({
     // registerSelf under organizer approval: the player filed a "pending"
@@ -570,12 +847,44 @@ export const tournamentAuditEventValidator = v.union(
     previousLabel: v.union(v.string(), v.null()),
   }),
   v.object({
-    type: v.literal("decklist_submitted"),
+    type: v.literal("decklist_policy_changed"),
+    previous: v.optional(
+      v.object({ enforced: v.boolean(), format: tournamentFormatValidator }),
+    ),
+    enforced: v.boolean(),
+    format: tournamentFormatValidator,
+  }),
+  v.object({
+    type: v.literal("decklist_settings_changed"),
+    format: tournamentFormatValidator,
+    enforced: v.boolean(),
+    wasEnabled: v.boolean(),
+    enabled: v.boolean(),
+    previous: v.union(v.number(), v.null()),
+    deadline: v.union(v.number(), v.null()),
+  }),
+  v.object({
+    type: v.literal("check_in_setting_changed"),
+    enabled: v.boolean(),
+  }),
+  v.object({
+    type: v.literal("attendance_changed"),
     player: auditPlayerRefValidator,
-    // Card totals only, not the list itself: enough for a dispute timeline
-    // ("resubmitted as 61+14 at 7:41pm") without copying the decklist into
-    // every log row — the current list is one join away, and what an edit
-    // changed is a deck-check conversation, not a log rendering concern.
+    previous: v.union(attendanceDecisionValidator, v.null()),
+    decision: v.union(attendanceDecisionValidator, v.null()),
+  }),
+  v.object({
+    type: v.literal("decklist_exception"),
+    player: auditPlayerRefValidator,
+    exception: decklistExceptionValidator,
+    removed: v.boolean(),
+  }),
+  v.object({
+    type: v.literal("decklist_submitted"),
+    verdict: decklistVerdict,
+    correctionReason: v.optional(v.string()),
+    player: auditPlayerRefValidator,
+    // Keep the verdict and counts after a resubmission without retaining card names or paste text.
     maindeckCardCount: v.number(),
     sideboardCardCount: v.number(),
     // False for the first submission, true when it replaced an earlier list —
@@ -584,6 +893,7 @@ export const tournamentAuditEventValidator = v.union(
   }),
   v.object({
     type: v.literal("registration_cancelled"),
+    voidedAttendance: v.optional(attendanceKindValidator),
     player: auditPlayerRefValidator,
   }),
   v.object({
@@ -600,13 +910,10 @@ export const tournamentAuditEventValidator = v.union(
       v.literal("waitlisted"),
       v.literal("rejected"),
     ),
-    // Set when the approval seated the player free on a paid event because
-    // their convention pass comps it (ADR 0004) — instead of requesting the
-    // entry payment.
-    compedByBadge: v.optional(v.boolean()),
   }),
   v.object({
     type: v.literal("registration_rejected"),
+    voidedAttendance: v.optional(attendanceKindValidator),
     player: auditPlayerRefValidator,
     // What the rejection did: declined an application ("pending"/
     // "waitlisted"), removed a confirmed player and released their seat
@@ -626,21 +933,52 @@ export const tournamentAuditEventValidator = v.union(
   }),
   v.object({
     type: v.literal("player_dropped"),
+    voidedAttendance: v.optional(attendanceKindValidator),
     player: auditPlayerRefValidator,
+  }),
+  v.object({
+    type: v.literal("player_disqualified"),
+    table: v.optional(
+      v.object({
+        roundId: v.id("tournamentRounds"),
+        roundNumber: v.number(),
+        tableNumber: v.optional(v.number()),
+      }),
+    ),
+    player: auditPlayerRefValidator,
+    previousStatus: tournamentParticipationStatusValidator,
+    reason: v.string(),
+    voidedAttendance: v.optional(attendanceKindValidator),
+    matchId: v.union(v.id("tournamentMatches"), v.null()),
+    previousRevisionId: v.union(v.id("matchResultRevisions"), v.null()),
   }),
   v.object({
     type: v.literal("player_reinstated"),
     player: auditPlayerRefValidator,
-    // Set when the restore reseated the player free on a paid event because
-    // their convention pass comps it (ADR 0004) — instead of requesting a
-    // new entry payment.
-    compedByBadge: v.optional(v.boolean()),
   }),
   v.object({ type: v.literal("tournament_published") }),
   v.object({
     type: v.literal("player_meeting_started"),
     phaseOrder: v.number(),
     playerCount: v.number(),
+  }),
+  v.object({
+    type: v.literal("draft_started"),
+    phaseOrder: v.number(),
+    playerCount: v.number(),
+    podCount: v.number(),
+  }),
+  v.object({
+    type: v.literal("deck_building_started"),
+    phaseOrder: v.number(),
+    durationMs: v.number(),
+  }),
+  v.object({ type: v.literal("draft_undone"), phaseOrder: v.number() }),
+  v.object({
+    // Null when the event had never set one (the platform default applied).
+    type: v.literal("build_duration_changed"),
+    previousDurationMs: v.union(v.number(), v.null()),
+    durationMs: v.number(),
   }),
   v.object({ type: v.literal("tournament_started"), playerCount: v.number() }),
   v.object({
@@ -657,6 +995,10 @@ export const tournamentAuditEventValidator = v.union(
     type: v.literal("pairings_published"),
     roundId: v.id("tournamentRounds"),
     roundNumber: v.number(),
+  }),
+  v.object({
+    type: v.literal("reminder_schedule_changed"),
+    minutes: v.union(v.number(), v.null()),
   }),
   v.object({
     // The default length new round timers start with changed. Null when the
@@ -682,6 +1024,37 @@ export const tournamentAuditEventValidator = v.union(
     timer: v.union(tournamentRoundTimerValidator, v.null()),
   }),
   v.object({
+    type: v.literal("table_changed"),
+    roundId: v.id("tournamentRounds"),
+    roundNumber: v.number(),
+    matchId: v.id("tournamentMatches"),
+    from: v.number(),
+    to: v.number(),
+    swappedMatchId: v.union(v.id("tournamentMatches"), v.null()),
+  }),
+  v.object({
+    type: v.literal("table_status_changed"),
+    matchId: v.id("tournamentMatches"),
+    roundId: v.id("tournamentRounds"),
+    roundNumber: v.number(),
+    tableNumber: v.number(),
+    empty: v.boolean(),
+    note: v.optional(v.string()),
+  }),
+  v.object({
+    // Staff set, changed, or removed one match's time extension
+    // (model/timer.ts). Null on the side where no extension existed, so a
+    // grant has a null previous value and a removal a null new one.
+    type: v.literal("match_time_extension_changed"),
+    roundId: v.id("tournamentRounds"),
+    roundNumber: v.number(),
+    tableNumber: v.union(v.number(), v.null()),
+    players: v.array(auditPlayerRefValidator),
+    previousExtensionMs: v.union(v.number(), v.null()),
+    extensionMs: v.union(v.number(), v.null()),
+    reason: v.union(v.string(), v.null()),
+  }),
+  v.object({
     // An organizer broke a pairing before the round's pairings were
     // published, freeing its players for manual re-pairing
     // (model/manualPairing.ts).
@@ -705,6 +1078,12 @@ export const tournamentAuditEventValidator = v.union(
     isBye: v.boolean(),
   }),
   v.object({
+    type: v.literal("standings_released"),
+    roundId: v.id("tournamentRounds"),
+    roundNumber: v.number(),
+    final: v.boolean(),
+  }),
+  v.object({
     type: v.literal("round_completed"),
     roundId: v.id("tournamentRounds"),
     roundNumber: v.number(),
@@ -716,8 +1095,21 @@ export const tournamentAuditEventValidator = v.union(
     reopenedRoundId: v.union(v.id("tournamentRounds"), v.null()),
     reopenedRoundNumber: v.union(v.number(), v.null()),
   }),
+  v.object({ type: v.literal("registration_closed") }),
+  v.object({ type: v.literal("roster_exported"), count: v.number() }),
   v.object({ type: v.literal("tournament_completed") }),
   v.object({ type: v.literal("tournament_cancelled") }),
+  v.object({
+    // The player's card is held for an on-demand event and charged when it
+    // starts (payment_completed). hold_released is the other way it ends.
+    type: v.literal("payment_authorized"),
+    player: auditPlayerRefValidator,
+    totalCents: v.number(),
+  }),
+  v.object({
+    type: v.literal("hold_released"),
+    player: auditPlayerRefValidator,
+  }),
   v.object({
     // A player's entry-fee payment completed (fulfilled by webhook). Whether
     // it seated them is the accompanying event: player_registered when it
@@ -800,6 +1192,15 @@ export const conventionAuditEventValidator = v.union(
     player: conventionAuditPlayerRefValidator,
   }),
   v.object({
+    // An organizer added a Guest. The ticket is denormalized as it stood:
+    // its name and price stay editable afterwards.
+    type: v.literal("badge_enrolled"),
+    player: conventionAuditPlayerRefValidator,
+    ticketTypeName: v.string(),
+    // Present for a paid ticket: the fee the organizer settles themself.
+    organizerSettledFeeCents: v.optional(v.number()),
+  }),
+  v.object({
     type: v.literal("badge_cancelled"),
     player: conventionAuditPlayerRefValidator,
   }),
@@ -808,6 +1209,41 @@ export const conventionAuditEventValidator = v.union(
     // removing a confirmed player).
     type: v.literal("badge_removed"),
     player: conventionAuditPlayerRefValidator,
+  }),
+  // The review flow's lines, worded as the tournament log words them.
+  v.object({
+    type: v.literal("badge_requested"),
+    player: conventionAuditPlayerRefValidator,
+  }),
+  v.object({
+    type: v.literal("badge_waitlisted"),
+    player: conventionAuditPlayerRefValidator,
+  }),
+  v.object({
+    // On a paid ticket this asks for payment. The badge is confirmed, and
+    // badge_registered logged, when the payment lands.
+    type: v.literal("badge_approved"),
+    player: conventionAuditPlayerRefValidator,
+    previousEntryStatus: v.union(
+      v.literal("pending"),
+      v.literal("waitlisted"),
+      v.literal("rejected"),
+    ),
+  }),
+  v.object({
+    type: v.literal("badge_rejected"),
+    player: conventionAuditPlayerRefValidator,
+    previousEntryStatus: v.union(
+      v.literal("pending"),
+      v.literal("waitlisted"),
+      v.literal("confirmed"),
+      v.literal("cancelled"),
+    ),
+  }),
+  v.object({
+    type: v.literal("payment_requested"),
+    player: conventionAuditPlayerRefValidator,
+    totalCents: v.number(),
   }),
   v.object({
     type: v.literal("tournament_attached"),

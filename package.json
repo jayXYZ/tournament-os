@@ -12,19 +12,27 @@
     "dev:frontend": "pnpm --filter @paper-pairings/web dev",
     "dev:backend": "pnpm --filter @paper-pairings/backend dev",
     "dev:native": "pnpm --filter @paper-pairings/native start",
+    "cards:refresh": "pnpm --filter @paper-pairings/backend exec convex run catalogRefresh:refresh",
+    "cards:status": "pnpm --filter @paper-pairings/backend exec convex run cardCatalog:latest",
     "db:wipe": "pnpm --filter @paper-pairings/backend exec convex run maintenance:wipeAll",
     "build": "pnpm run build:web && pnpm run build:native",
     "build:web": "pnpm --filter @paper-pairings/web build",
     "build:native": "pnpm --filter @paper-pairings/native build",
     "start": "pnpm --filter @paper-pairings/web start",
     "check": "pnpm run check:deps && pnpm run format:check && pnpm run typecheck && pnpm run lint && pnpm test",
-    "check:deps": "node scripts/check-single-version.js",
-    "test": "pnpm -r test",
+    "check:performance": "pnpm perf:web && pnpm perf:native",
+    "perf:web": "node scripts/performance/run.mjs web",
+    "perf:native": "node scripts/performance/run.mjs native",
+    "check:deps": "node scripts/check-single-version.js && node scripts/advisories/check.mjs --offline",
+    "test": "pnpm run test:scripts && pnpm -r test",
+    "test:scripts": "node --test scripts/performance/budgets.test.mjs scripts/advisories/check.test.mjs scripts/field-size/attempts.test.mjs scripts/native-life.test.mjs apps/native/e2e/ci.test.mjs",
     "test:e2e": "pnpm --filter @paper-pairings/web test:e2e",
-    "lint": "pnpm run lint:web && pnpm run lint:native && pnpm run lint:backend",
+    "test:e2e:stripe": "pnpm --filter @paper-pairings/web test:e2e:stripe",
+    "lint": "pnpm run lint:web && pnpm run lint:native && pnpm run lint:backend && pnpm run lint:packages",
     "lint:web": "pnpm --filter @paper-pairings/web lint",
     "lint:native": "pnpm --filter @paper-pairings/native lint",
     "lint:backend": "pnpm --filter @paper-pairings/backend lint",
+    "lint:packages": "pnpm --filter @paper-pairings/shared --filter @paper-pairings/core lint",
     "typecheck": "pnpm -r run typecheck",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
@@ -35,6 +43,6 @@
     "react-native": "catalog:"
   },
   "devDependencies": {
-    "prettier": "^3.8.3"
+    "prettier": "^3.10.3"
   }
 }

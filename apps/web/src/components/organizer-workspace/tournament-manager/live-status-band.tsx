@@ -1,12 +1,13 @@
 import { Link } from '@tanstack/react-router'
 import { useRoundTimer } from '@paper-pairings/core'
+import { DEFAULT_BUILD_DURATION_MS } from '@paper-pairings/shared/draft'
 import {
   DEFAULT_ROUND_DURATION_MS,
   formatTimer,
 } from '@paper-pairings/shared/timer-utils'
 
 import { describeNextStep, roundPosition } from './next-step'
-import { inProgressRound } from './pairings-board'
+import { fieldIsSet, inProgressRound, liveDraft } from './pairings-board'
 import { activeRoundTimer } from './round-timer-chip'
 import type { ReactNode } from 'react'
 import type { PairingsBoard } from './pairings-board'
@@ -33,6 +34,7 @@ export function LiveStatusBand({
   const description = describeNextStep(board)
   const { tournament, field, liveRound } = board
   const round = inProgressRound(board)
+  const building = liveDraft(board)?.draftStatus === 'building'
   const timer = useRoundTimer(activeRoundTimer(board))
   const overtime = timer.phase !== 'idle' && timer.remainingMs < 0
 
@@ -67,19 +69,18 @@ export function LiveStatusBand({
     )
   }
 
-  if (roundInPlay && tournament.lifecycle === 'in_progress') {
+  if (building || (roundInPlay && tournament.lifecycle === 'in_progress')) {
     cells.push(
       <BandCell key="time" label="Time left">
         <Link
           to="/admin/tournaments/$tournamentId/timer"
           params={{ tournamentId: publicCode }}
-          className="group -m-1 block rounded-md p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label={
-            timer.phase === 'idle'
-              ? 'Round timer not started: open timer controls'
-              : `Round timer ${timer.formatted}: open timer controls`
-          }
+          className="group -m-1 block rounded-md p-1 focus-visible:focus-ring"
         >
+          <span className="sr-only">
+            {building ? 'Deck building' : 'Round'} timer: open timer
+            controls.{' '}
+          </span>
           {timer.phase === 'idle' ? (
             <BandFigure value="Not started" small />
           ) : (
@@ -90,7 +91,9 @@ export function LiveStatusBand({
           )}
           <BandNote className="group-hover:text-foreground">
             {timer.phase === 'idle'
-              ? `${formatTimer(tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS)} round. Start it in Timer.`
+              ? building
+                ? `${formatTimer(tournament.buildDurationMs ?? DEFAULT_BUILD_DURATION_MS)} to build. Start it in Timer.`
+                : `${formatTimer(tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS)} round. Start it in Timer.`
               : timer.phase === 'paused'
                 ? 'Paused. Resume or extend in Timer.'
                 : overtime
@@ -109,21 +112,33 @@ export function LiveStatusBand({
     const notes: Array<string> = []
     if (outstanding > 0) {
       notes.push(
-        `${outstanding} ${outstanding === 1 ? 'table' : 'tables'} still playing`,
+        `${outstanding} ${outstanding === 1 ? 'result' : 'results'} outstanding`,
       )
+    }
+    if (
+      outstanding > 0 &&
+      roundInPlay &&
+      round?.pairingsPublishedAt !== undefined
+    ) {
+      const active = liveRound.activeTableCount
+      notes.push(`${active} ${active === 1 ? 'table' : 'tables'} still playing`)
     }
     if (liveRound.byeCount > 0) {
       notes.push(
         `${liveRound.byeCount} ${liveRound.byeCount === 1 ? 'bye' : 'byes'} awarded`,
       )
     }
-    if (liveRound.unconfirmedCount > 0) {
+    if (liveRound.playerReportedCount > 0) {
       notes.push(
-        `${liveRound.unconfirmedCount} ${liveRound.unconfirmedCount === 1 ? 'result' : 'results'} unconfirmed`,
+        `${liveRound.playerReportedCount} ${liveRound.playerReportedCount === 1 ? 'result' : 'results'} reported by players`,
       )
     }
     cells.push(
-      <BandCell key="results" label="Results in" className="lg:flex-[1.5]">
+      <BandCell
+        key="results"
+        label="Results in"
+        className="@2xl/band:flex-[1.5]"
+      >
         <BandFigure
           value={String(liveRound.resultsIn)}
           unit={`of ${liveRound.tableCount}`}
@@ -150,7 +165,7 @@ export function LiveStatusBand({
             }}
           />
         </div>
-        <BandNote className={cn(attention && 'text-round-pairings')}>
+        <BandNote className={cn(attention && 'text-(--round-pairings-text)')}>
           {complete
             ? 'All tables reported.'
             : attention
@@ -160,22 +175,15 @@ export function LiveStatusBand({
       </BandCell>,
     )
   } else {
+    const playing = fieldIsSet(tournament)
     cells.push(
       <BandCell key="players" label="Players">
         <BandFigure
-          value={String(
-            tournament.lifecycle === 'in_progress'
-              ? field.active
-              : field.confirmed,
-          )}
-          unit={
-            tournament.lifecycle === 'in_progress'
-              ? 'playing'
-              : `of ${tournament.playerCapacity}`
-          }
+          value={String(playing ? field.active : field.confirmed)}
+          unit={playing ? 'playing' : `of ${tournament.playerCapacity}`}
         />
         <BandNote>
-          {tournament.lifecycle === 'in_progress'
+          {playing
             ? describeDepartures(field)
             : `${field.confirmed} ${field.confirmed === 1 ? 'player' : 'players'} registered`}
         </BandNote>
@@ -186,13 +194,14 @@ export function LiveStatusBand({
   return (
     <section
       aria-label="Live status"
-      className="flex flex-col overflow-hidden rounded-lg border border-border bg-card lg:flex-row"
+      className="flex flex-col overflow-hidden rounded-lg border border-border bg-card @2xl/band:flex-row"
     >
       {cells}
-      <div className="flex flex-col items-start gap-2 bg-background p-4 lg:min-w-64 lg:items-end lg:justify-center">
+      {/* Leave the round, timer and results at least 25rem together. */}
+      <div className="flex flex-col items-start gap-2 bg-background p-4 @2xl/band:min-w-64 @2xl/band:max-w-[calc(100%-25rem)] @2xl/band:items-end @2xl/band:justify-center">
         {action}
         {description.hint ? (
-          <p className="max-w-64 text-xs text-muted-foreground lg:text-right">
+          <p className="max-w-64 text-xs text-muted-foreground @2xl/band:text-right">
             {description.hint}
           </p>
         ) : null}
@@ -229,7 +238,7 @@ function BandCell({
   return (
     <div
       className={cn(
-        'flex min-w-0 flex-1 flex-col gap-1 border-b border-border p-4 lg:border-b-0 lg:border-r',
+        'flex min-w-0 flex-1 flex-col gap-1 border-b border-border p-4 @2xl/band:border-b-0 @2xl/band:border-r',
         className,
       )}
     >

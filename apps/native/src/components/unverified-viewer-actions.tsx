@@ -1,6 +1,6 @@
 import { useClerk } from "@clerk/expo";
-import { useRestartConvexAuth } from "@paper-pairings/core";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { usePlayerConnection } from "@/lib/player-connection";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 
 import { palette } from "@/lib/palette";
@@ -13,31 +13,44 @@ import { palette } from "@/lib/palette";
 // token the server refuses.
 export function UnverifiedViewerActions({
   style,
+  onSignOut,
 }: {
   style?: StyleProp<ViewStyle>;
+  // Replaces Clerk's own sign-out (the dev session link has its own).
+  onSignOut?: () => Promise<unknown>;
 }) {
-  const restart = useRestartConvexAuth();
-  const { signOut } = useClerk();
+  const { retry } = usePlayerConnection();
+  const clerk = useClerk();
+  const signOut = onSignOut ?? (() => clerk.signOut());
 
   return (
     <View style={[styles.row, style]}>
       <Pressable
+        accessibilityRole="button"
         style={({ pressed }) => [
           styles.button,
           styles.primary,
           pressed && styles.pressed,
         ]}
-        onPress={restart}
+        onPress={retry}
       >
         <Text style={styles.primaryLabel}>Try again</Text>
       </Pressable>
       <Pressable
+        accessibilityRole="button"
         style={({ pressed }) => [
           styles.button,
           styles.secondary,
           pressed && styles.pressed,
         ]}
-        onPress={() => void signOut()}
+        onPress={() =>
+          void signOut().catch(() =>
+            Alert.alert(
+              "Couldn’t sign out",
+              "Check your connection and try again.",
+            ),
+          )
+        }
       >
         <Text style={styles.secondaryLabel}>Sign out</Text>
       </Pressable>

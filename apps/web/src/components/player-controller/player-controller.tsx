@@ -1,9 +1,14 @@
-import { createContext, useContext, useEffect, useState } from 'react'
-import { Link } from '@tanstack/react-router'
+import { formatVenue } from '@paper-pairings/shared'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { useConvexConnectionState } from 'convex/react'
+import { Link, Navigate } from '@tanstack/react-router'
 import {
   describeHeaderBadge,
+  myMatchTimeExtension,
+  useMatchDuringReconnect,
   useMyCurrentMatch,
   useMyDecklist,
+  usePairingAlert,
   useRoundTimer,
 } from '@paper-pairings/core'
 import {
@@ -20,13 +25,22 @@ import { StandingsList } from './standings-list'
 import { usePlayerTournamentAccess } from './use-player-tournament-access'
 import type { ReactNode } from 'react'
 import type { MyCurrentMatch, RoundTimer } from '@paper-pairings/core'
+import type { MatchTimeExtension } from '@paper-pairings/shared/timer-utils'
 import type { PlayerTournamentEvent } from './use-player-tournament-access'
+import { SuspendedEventNotice } from '@/components/suspended-event-notice'
+import { ScheduleWarning } from '@/components/tournaments/schedule-warning'
+import { formatTournamentStartLong } from '@/components/tournaments/tournament-display'
+import { PublicDecklists } from '@/components/public-decklists'
 import { RoundTimerPill } from '@/components/shared/round-timer-indicator'
 import { SectionStack } from '@/components/shared/section-stack'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
+import { decklistWindow } from '@/components/shared/decklist-window'
+import { useClientClock } from '@/hooks/use-client-clock'
+import { useLiveConvention } from '@/hooks/use-live-convention'
 import { useIsDesktop } from '@/hooks/use-desktop'
 
+import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 
@@ -34,6 +48,17 @@ type ControllerTab = 'match' | 'standings' | 'more'
 
 export function PlayerController({ publicCode }: { publicCode: string }) {
   const access = usePlayerTournamentAccess(publicCode)
+  if (
+    access.state !== 'notFound' &&
+    access.event?.tournament.format === 'registration only'
+  )
+    return (
+      <Navigate
+        to="/tournaments/$tournamentId"
+        params={{ tournamentId: publicCode }}
+        replace
+      />
+    )
 
   // publicCode comes synchronously from the route, so the header's
   // event-page link can render from the very first paint instead of popping
@@ -78,6 +103,8 @@ export function PlayerController({ publicCode }: { publicCode: string }) {
 
   return (
     <ControllerReady
+      key={access.registration._id}
+      registrationId={access.registration._id}
       publicCode={publicCode}
       event={access.event}
       eventPageAction={eventPageAction}
@@ -90,21 +117,35 @@ export function PlayerController({ publicCode }: { publicCode: string }) {
 // reject anything less (the server's requireRegisteredPlayer), and losing
 // the registration unmounts this subtree on the same client transition.
 function ControllerReady({
+  registrationId,
   publicCode,
   event,
   eventPageAction,
 }: {
   publicCode: string
   event: PlayerTournamentEvent
+  registrationId: MyCurrentMatch['myRegistrationId']
   eventPageAction: ReactNode
 }) {
+  const convention = useLiveConvention(event.convention, 'ready')
   const typedTournamentId = event.tournament._id
-  const currentMatch = useMyCurrentMatch(typedTournamentId)
+  const { connectionCount, isWebSocketConnected } = useConvexConnectionState()
+  const view = useMyCurrentMatch(
+    typedTournamentId,
+    Math.max(1, connectionCount),
+  )
+  const currentMatch = useMatchDuringReconnect(
+    view,
+    registrationId,
+    connectionCount,
+  )
   // The page's only getMyDecklist subscription — it feeds both the phone
   // decklist callout and the More tab's DecklistCard (passed down as a prop),
   // and it is skipped entirely while the event does not collect decklists.
   const myDecklist = useMyDecklist(
     event.tournament.decklistRequired ? typedTournamentId : null,
+    // This page shows no legality verdict, so the minute clock is enough.
+    useClientClock({ enabled: event.tournament.decklistRequired }),
   )
   const [tab, setTab] = useState<ControllerTab>('match')
   // Tabs the player has opened at least once. Below `lg` a panel mounts only
@@ -117,6 +158,32 @@ function ControllerReady({
     () => new Set(['match']),
   )
   const isDesktop = useIsDesktop()
+  const [visible, setVisible] = useState(
+    () => typeof document !== 'undefined' && !document.hidden,
+  )
+  useEffect(() => {
+    const update = () => setVisible(!document.hidden)
+    document.addEventListener('visibilitychange', update)
+    return () => document.removeEventListener('visibilitychange', update)
+  }, [])
+  const matchPanel = useRef<HTMLElement>(null)
+  const [inView, setInView] = useState(true)
+  useEffect(() => {
+    const panel = matchPanel.current
+    if (!panel || !isDesktop || typeof IntersectionObserver === 'undefined')
+      return
+    const observer = new IntersectionObserver(
+      ([entry]) => setInView(entry.intersectionRatio >= 0.5),
+      { threshold: 0.5, rootMargin: '-60px 0px 0px 0px' },
+    )
+    observer.observe(panel)
+    return () => observer.disconnect()
+  }, [isDesktop])
+  const { alert, setFocused, setHovered, dismiss } = usePairingAlert(
+    view?.myRegistrationId === registrationId ? view : undefined,
+    visible && isWebSocketConnected,
+    isDesktop ? inView : tab === 'match',
+  )
 
   useEffect(() => {
     if (!isDesktop) return
@@ -143,7 +210,14 @@ function ControllerReady({
   // nothing at all, which both slots rely on.
   const liveStatus = (
     <>
-      <LiveTimerPill />
+      <LiveTimerPill
+        // A seated player's badge already names this clock.
+        label={
+          event.tournament.roundTimer?.roundId || currentMatch?.kind === 'draft'
+            ? undefined
+            : 'Deck building'
+        }
+      />
       {currentMatch ? <HeaderBadge currentMatch={currentMatch} /> : null}
     </>
   )
@@ -154,7 +228,12 @@ function ControllerReady({
     myDecklist.submissionOpen
 
   return (
-    <RoundTimerProvider timer={event.tournament.roundTimer}>
+    // No timer until the match view has loaded: the round's own clock would
+    // otherwise show for a moment to a player whose match is extended.
+    <RoundTimerProvider
+      timer={currentMatch === undefined ? null : event.tournament.roundTimer}
+      extension={myMatchTimeExtension(currentMatch)}
+    >
       <SiteShell
         subtitle="Player controller"
         actions={eventPageAction}
@@ -200,9 +279,40 @@ function ControllerReady({
           </nav>
         }
       >
+        <div role="status" className="sr-only" aria-atomic="true">
+          {alert?.text}
+        </div>
+        {alert?.toast && (
+          <div
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
+            className="fixed left-[calc(var(--safe-left)+1rem)] right-[calc(var(--safe-right)+1rem)] bottom-[calc(var(--bottom-clearance)+1rem)] z-20 mx-auto flex max-w-sm flex-wrap items-center justify-between gap-2 rounded-lg border bg-popover px-4 py-2 text-sm font-semibold text-popover-foreground shadow-lg"
+          >
+            <span aria-hidden="true">{alert.text}</span>
+            <Button
+              type="button"
+              variant="secondary"
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              onClick={() => {
+                dismiss()
+                selectTab('match')
+                if (isDesktop)
+                  matchPanel.current?.scrollIntoView({ block: 'center' })
+              }}
+            >
+              View match
+            </Button>
+          </div>
+        )}
         <div className="hidden pt-8 lg:block">
           <WorkspacePageHeader title={event.tournament.name} />
         </div>
+        <SuspendedEventNotice
+          suspended={event.suspended}
+          lifecycle={event.tournament.lifecycle}
+          draftStarted={event.tournament.draftStarted}
+        />
 
         {/* Desktop stand-in for the phone app bar: no site chrome is sticky
             at `lg`, so the live round status rides this slim strip, which
@@ -211,7 +321,10 @@ function ControllerReady({
             is what collapses the strip (rule and all) whenever the timer is
             idle and there is no badge, the same conditions that blank the app
             bar's status slot on phones. */}
-        <div className="sticky top-0 z-10 mt-6 hidden items-center justify-end gap-2 border-b border-border bg-background py-2 lg:flex lg:empty:hidden">
+        <div
+          data-site-sticky
+          className="sticky top-0 z-10 mt-6 hidden items-center justify-end gap-2 border-b border-border bg-background pt-[calc(var(--safe-top)+0.5rem)] pb-2 lg:flex lg:empty:hidden"
+        >
           {liveStatus}
         </div>
 
@@ -225,17 +338,42 @@ function ControllerReady({
         <div className="grid gap-4 pt-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-6 lg:pt-8">
           <div className="contents lg:grid lg:gap-6">
             {showDecklistCallout ? (
-              <DecklistCallout publicCode={publicCode} className="lg:hidden" />
+              <DecklistCallout
+                deadline={myDecklist.deadline}
+                timeZone={myDecklist.timeZone}
+                publicCode={publicCode}
+                className="lg:hidden"
+              />
             ) : null}
             {panelMounted('match') ? (
               <section
+                ref={matchPanel}
+                tabIndex={-1}
                 aria-label="Current match"
                 className={cn(
                   tab === 'match' ? 'grid gap-4' : 'hidden lg:grid',
                   'lg:gap-6',
                 )}
               >
-                <CurrentMatchCard currentMatch={currentMatch} />
+                {event.tournament.lifecycle === 'registration' && (
+                  <div className="text-sm text-muted-foreground">
+                    <p>
+                      Starts · {formatTournamentStartLong(event.tournament)}
+                    </p>
+                    {event.tournament.venue && (
+                      <p>{formatVenue(event.tournament.venue)}</p>
+                    )}
+                  </div>
+                )}
+                {view?.myRegistrationId === registrationId && (
+                  <ScheduleWarning convention={convention} />
+                )}
+                <CurrentMatchCard
+                  fallbackFocusRef={matchPanel}
+                  tournamentId={typedTournamentId}
+                  currentMatch={currentMatch}
+                  live={isWebSocketConnected && view !== undefined}
+                />
               </section>
             ) : null}
             {panelMounted('more') ? (
@@ -244,6 +382,11 @@ function ControllerReady({
                 aria-label="Tournament options"
                 className={tab === 'more' ? undefined : 'hidden lg:flex'}
               >
+                {event.publication.decklists?.canView && (
+                  <div>
+                    <PublicDecklists publicCode={publicCode} />
+                  </div>
+                )}
                 <MoreTab
                   tournamentId={typedTournamentId}
                   publicCode={publicCode}
@@ -285,14 +428,18 @@ const RoundTimerContext = createContext<ReturnType<
   typeof useRoundTimer
 > | null>(null)
 
+// The player's own clock: the round timer shifted by their match's time
+// extension when staff granted one (shared timer-utils extendRoundTimer).
 function RoundTimerProvider({
   timer,
+  extension,
   children,
 }: {
   timer: RoundTimer | null | undefined
+  extension: MatchTimeExtension | null
   children: ReactNode
 }) {
-  const snapshot = useRoundTimer(timer)
+  const snapshot = useRoundTimer(timer, extension)
   return (
     <RoundTimerContext.Provider value={snapshot}>
       {children}
@@ -303,21 +450,25 @@ function RoundTimerProvider({
 // Presentational pill fed from RoundTimerContext, one per status slot. Like
 // RoundTimerPill it renders nothing while the timer is idle, so the `:empty`
 // collapse of the slots keeps working.
-function LiveTimerPill() {
+function LiveTimerPill({ label }: { label: string | undefined }) {
   const snapshot = useContext(RoundTimerContext)
-  return snapshot ? <RoundTimerPill snapshot={snapshot} /> : null
+  return snapshot ? <RoundTimerPill snapshot={snapshot} label={label} /> : null
 }
 
-// One-tap path to the decklist page while a required list is still missing
+// One-tap path to the decklist page while a list is still missing
 // and submission is open; disappears on its own once the list is in (or the
 // window closes), so it never nags mid-event. Phone-only: the desktop grid
 // always shows the decklist card with its submit button, so a second prompt
 // would be noise.
 function DecklistCallout({
+  deadline,
+  timeZone,
   publicCode,
   className,
 }: {
   publicCode: string
+  deadline?: number
+  timeZone: string
   className?: string
 }) {
   return (
@@ -333,7 +484,7 @@ function DecklistCallout({
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium">Submit your decklist</span>
         <span className="block text-xs text-muted-foreground">
-          This event requires one before it starts.
+          {decklistWindow(deadline, timeZone)}
         </span>
       </span>
       <ChevronRight

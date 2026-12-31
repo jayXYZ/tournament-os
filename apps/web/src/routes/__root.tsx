@@ -6,40 +6,19 @@ import {
   useRouteContext,
 } from '@tanstack/react-router'
 import { ClerkProvider, useAuth } from '@clerk/tanstack-react-start'
-import { shadcn } from '@clerk/themes'
+import { shadcn } from '@clerk/ui/themes'
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
-import { createServerFn } from '@tanstack/react-start'
-import * as React from 'react'
-import { auth } from '@clerk/tanstack-react-start/server'
 import { ConvexClerkAuthProvider } from '@paper-pairings/core'
-import type { ConvexQueryClient } from '@convex-dev/react-query'
+import type * as React from 'react'
 import type { ConvexReactClient } from 'convex/react'
-import type { QueryClient } from '@tanstack/react-query'
+import { SafeAreaProvider } from '@/components/shared/safe-area'
+import { AccountSetup } from '@/components/account-setup'
 import { ThemeProvider } from '@/components/theme-provider'
 import { EnsureUserRowProvider } from '@/hooks/use-ensure-user-row'
 import appCss from '@/styles/app.css?url'
 
-const fetchClerkAuth = createServerFn({ method: 'GET' }).handler(async () => {
-  const { getToken, userId } = await auth()
-  const token = await getToken({ template: 'convex' })
-
-  return {
-    userId,
-    token,
-  }
-})
-
-// What beforeLoad adds to the router context, with the pathname the answer
-// was fetched for (see beforeLoad).
-type RootAuthContext = {
-  userId: string | null
-  authPathname: string
-}
-
 export const Route = createRootRouteWithContext<{
-  queryClient: QueryClient
   convexClient: ConvexReactClient
-  convexQueryClient: ConvexQueryClient
 }>()({
   head: () => ({
     meta: [
@@ -48,7 +27,7 @@ export const Route = createRootRouteWithContext<{
       },
       {
         name: 'viewport',
-        content: 'width=device-width, initial-scale=1',
+        content: 'width=device-width, initial-scale=1, viewport-fit=cover',
       },
       {
         title: 'Paper Pairings',
@@ -83,37 +62,6 @@ export const Route = createRootRouteWithContext<{
       { rel: 'icon', href: '/favicon.ico' },
     ],
   }),
-  beforeLoad: async ({
-    cause,
-    context,
-    location,
-    matches,
-  }): Promise<RootAuthContext | undefined> => {
-    // Who is signed in can only change between pages. A navigation that only
-    // rewrites the search params of the page already shown (the tournament
-    // tables keep their filters there) keeps the last answer instead of
-    // paying a server round trip per chip click or pause in typing. `cause`
-    // alone cannot tell: the root stays matched across every client-side
-    // navigation, so the answer records the page it was fetched for, and the
-    // root match (always first) still carries it here. Returning nothing
-    // leaves that context in place.
-    const previous = matches[0].context as Partial<RootAuthContext>
-    if (cause === 'stay' && previous.authPathname === location.pathname) {
-      return
-    }
-
-    const { userId, token } = await fetchClerkAuth()
-    // During SSR only (the only time serverHttpClient exists),
-    // set the Clerk auth token to make HTTP queries with.
-    if (token) {
-      context.convexQueryClient.serverHttpClient?.setAuth(token)
-    }
-
-    return {
-      userId,
-      authPathname: location.pathname,
-    }
-  },
   component: RootComponent,
 })
 
@@ -122,8 +70,11 @@ function RootComponent() {
 
   return (
     // The shadcn theme reads this app's CSS tokens, so Clerk's widgets follow
-    // the light/dark toggle along with everything else.
-    <ClerkProvider appearance={{ theme: shadcn }}>
+    // the light/dark toggle along with everything else. @clerk/ui reads the
+    // theme's own cssLayerName on mount but loses it on the provider's first
+    // update. Unlayered Clerk styles would then override the Tailwind
+    // utilities the theme relies on, so the layer is named here too.
+    <ClerkProvider appearance={{ theme: shadcn, cssLayerName: 'components' }}>
       <ConvexClerkAuthProvider client={context.convexClient} useAuth={useAuth}>
         {/* The app's sign-in runs here, once Convex verifies the viewer, so
             every signed-in page — player pages included — starts with the
@@ -152,7 +103,12 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body className="min-h-full flex flex-col">
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <SafeAreaProvider>
+            {children}
+            <AccountSetup />
+          </SafeAreaProvider>
+        </ThemeProvider>
         <TanStackRouterDevtools position="bottom-right" />
         <Scripts />
       </body>

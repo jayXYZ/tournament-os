@@ -7,7 +7,7 @@ export const Route = createFileRoute('/sign-in/$')({
 
 function Page() {
   return (
-    <div className="flex min-h-screen items-center justify-center">
+    <div className="flex min-h-(--safe-height) items-center justify-center">
       <SignIn />
     </div>
   )

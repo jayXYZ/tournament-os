@@ -1,23 +1,26 @@
+import { formatVenue } from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
 import { ExternalLink, QrCodeIcon } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { DEFAULT_BUILD_DURATION_MS } from '@paper-pairings/shared/draft'
 import {
   DEFAULT_ROUND_DURATION_MS,
   formatTimer,
 } from '@paper-pairings/shared/timer-utils'
 import { DEFAULT_BEST_OF } from '@paper-pairings/shared/match-structure'
 import { useOrganization } from '../organization-context'
+import { RegistrationControls } from './registration-controls'
+import { CopyTournamentDialog } from './copy-tournament-dialog'
+import { AttendanceOverview } from './attendance'
 import { AwaitingPlayerDetailsCard } from './awaiting-player-details-card'
 import { describeCurrentRound, describeNextStep } from './next-step'
-import {
-  OutstandingTablesCard,
-  UnconfirmedResultsCard,
-} from './overview-ledger'
+import { TableClock } from './pairings/table-details'
+import { OverviewLedger } from './overview-ledger'
 import { RecentActivityCard } from './overview-activity'
 import { JoinQrDialog, JoinQrTrigger } from './join-qr-dialog'
-import { inProgressRound } from './pairings-board'
+import { fieldIsSet, inProgressRound, liveDraft } from './pairings-board'
 import { phaseLabel } from './phase-label'
 import { useManagedTournament } from './tournament-manager-context'
 import { TournamentProgressBar } from './tournament-progress-bar'
@@ -29,7 +32,7 @@ import { SectionHeader } from '@/components/shared/section-header'
 import {
   TournamentLifecycleBadge,
   TournamentVisibilityBadge,
-  formatTournamentDateLong,
+  formatTournamentStartLong,
 } from '@/components/tournaments'
 import { Button } from '@/components/ui/button'
 import {
@@ -53,19 +56,28 @@ export function TournamentOverviewView({
   publicCode: string
 }) {
   const { tournament } = useManagedTournament()
-  const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
-    tournamentId,
-  })
+  const registrationOnly = tournament.format === 'registration only'
+  const board = useQuery(
+    api.tournaments.rounds.getPairingsBoard,
+    registrationOnly
+      ? 'skip'
+      : {
+          tournamentId,
+        },
+  )
 
   return (
     <section className="flex flex-col gap-6">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <header className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
             {tournament.name}
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-            <TournamentLifecycleBadge lifecycle={tournament.lifecycle} />
+            <TournamentLifecycleBadge
+              lifecycle={tournament.lifecycle}
+              draftStarted={tournament.draftStarted}
+            />
             <span className="capitalize">{tournament.format}</span>
             {board ? <span>{describeShape(board)}</span> : null}
             {board ? <span>{describeField(board)}</span> : null}
@@ -73,14 +85,20 @@ export function TournamentOverviewView({
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
-          <JoinQrDialog tournament={tournament}>
-            <JoinQrTrigger asChild>
-              <Button type="button" variant="outline">
-                <QrCodeIcon data-icon="inline-start" />
-                QR code
-              </Button>
-            </JoinQrTrigger>
-          </JoinQrDialog>
+          <CopyTournamentDialog
+            key={tournamentId}
+            tournamentId={tournamentId}
+          />
+          {(!registrationOnly || tournament.lifecycle === 'registration') && (
+            <JoinQrDialog tournament={tournament}>
+              <JoinQrTrigger asChild>
+                <Button type="button" variant="outline">
+                  <QrCodeIcon data-icon="inline-start" />
+                  QR code
+                </Button>
+              </JoinQrTrigger>
+            </JoinQrDialog>
+          )}
           <Button asChild type="button" variant="outline">
             <Link
               to="/tournaments/$tournamentId"
@@ -95,21 +113,32 @@ export function TournamentOverviewView({
         </div>
       </header>
 
-      <TournamentProgressBar
-        tournamentId={tournamentId}
-        publicCode={publicCode}
-        density="expanded"
-      />
-
-      {board ? (
-        <OverviewBody board={board} publicCode={publicCode} />
+      {registrationOnly ? (
+        <>
+          <RegistrationControls key={tournamentId} tournament={tournament} />
+          <RecentActivityCard
+            tournamentId={tournamentId}
+            publicCode={publicCode}
+          />
+        </>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[1.55fr_1fr]">
-          <Skeleton className="h-64" />
-          <Skeleton className="h-64" />
-        </div>
-      )}
+        <>
+          <TournamentProgressBar
+            tournamentId={tournamentId}
+            publicCode={publicCode}
+            density="expanded"
+          />
 
+          {board ? (
+            <OverviewBody board={board} publicCode={publicCode} />
+          ) : (
+            <div className="grid gap-4 lg:grid-cols-[1.55fr_1fr]">
+              <Skeleton className="h-64" />
+              <Skeleton className="h-64" />
+            </div>
+          )}
+        </>
+      )}
       <EventDetails board={board} />
     </section>
   )
@@ -141,44 +170,43 @@ function OverviewBody({
       ? round
       : null
 
+  const activity = (
+    <div className="flex flex-col gap-8">
+      <AttendanceOverview tournamentId={tournamentId} publicCode={publicCode} />
+      <RecentActivityCard tournamentId={tournamentId} publicCode={publicCode} />
+    </div>
+  )
   return (
     <div className="grid items-start gap-8 lg:grid-cols-[1.55fr_1fr]">
       {liveRound ? (
-        <OutstandingTablesCard
-          roundId={liveRound._id}
-          roundLabel={describeCurrentRound(board)}
-          bestOf={bestOf}
-          allowDraws={allowDraws}
-          publicCode={publicCode}
-        />
-      ) : (
-        <div className="flex flex-col gap-8">
-          <StateCard
-            body={description.body}
-            board={board}
-            publicCode={publicCode}
-          />
-          {/* Pre-start, the entrants holding the start are listed with the
-              way to resolve each, beside the blocked action's reason. */}
-          <AwaitingPlayerDetailsCard
-            entrants={board.playersAwaitingDetails}
-            publicCode={publicCode}
-          />
-        </div>
-      )}
-      <div className="flex flex-col gap-8">
-        {liveRound ? (
-          <UnconfirmedResultsCard
+        <TableClock value={board.tournament.roundTimer ?? null}>
+          <OverviewLedger
+            key={liveRound._id}
             roundId={liveRound._id}
+            roundLabel={describeCurrentRound(board)}
             bestOf={bestOf}
             allowDraws={allowDraws}
-          />
-        ) : null}
-        <RecentActivityCard
-          tournamentId={tournamentId}
-          publicCode={publicCode}
-        />
-      </div>
+            publicCode={publicCode}
+          >
+            {activity}
+          </OverviewLedger>
+        </TableClock>
+      ) : (
+        <>
+          <div className="flex flex-col gap-8">
+            <StateCard
+              body={description.body}
+              board={board}
+              publicCode={publicCode}
+            />
+            <AwaitingPlayerDetailsCard
+              entrants={board.playersAwaitingDetails}
+              publicCode={publicCode}
+            />
+          </div>
+          {activity}
+        </>
+      )}
     </div>
   )
 }
@@ -204,7 +232,7 @@ function StateCard({
     case 'setup':
       title = 'Not published yet'
       text =
-        'Only your team can see this event. Publishing opens registration to players; check the phases, dates, and entry fee first.'
+        'Only your team can see this event. Check the phases, dates and entry fee before publishing to open registration.'
       action = (
         <Button asChild type="button" variant="outline">
           <Link to="/admin/tournaments/$tournamentId/settings" params={params}>
@@ -232,14 +260,47 @@ function StateCard({
         </Button>
       )
       break
+    case 'draft': {
+      const stage = liveDraft(board)?.draftStatus
+      title =
+        stage === 'drafting'
+          ? 'Players are drafting'
+          : stage === 'building'
+            ? 'Players are building decks'
+            : 'The draft is over'
+      text =
+        stage === 'drafting'
+          ? 'Each player can see their pod, their seat and a diagram of their table. Start deck building when every pod is done.'
+          : stage === 'building'
+            ? 'Pair the first round when time is up, or sooner if every deck is ready.'
+            : 'Pair the first round when everyone is ready.'
+      action = (
+        <Button asChild type="button" variant="outline">
+          <Link
+            to="/admin/tournaments/$tournamentId/pairings"
+            params={params}
+            search={{ meeting: true }}
+          >
+            Draft seats
+          </Link>
+        </Button>
+      )
+      break
+    }
     case 'between-rounds':
       title = `${describeCurrentRound(board)} complete`
       // A later phase with its own player meeting is seated before it is
       // paired, so the card names that step rather than the next round.
-      text =
+      text = [
+        tournament.reviewStandings
+          ? 'Review and release standings separately. You can continue play while standings are held.'
+          : 'Standings are posted.',
         board.nextStep.kind === 'startPlayerMeeting'
-          ? 'Standings are posted. Start the player meeting to seat the next phase; the seats fix who made the cut, and its first round is paired from them.'
-          : 'Standings are posted. Generate the next round when the room is ready; drops made now are reflected in the new pairings.'
+          ? 'Start the player meeting to seat the next phase. The seats fix who made the cut and set the field for the first round.'
+          : board.nextStep.kind === 'startDraft'
+            ? 'Seat the draft for the next phase. The seats fix who made the cut and who can play each other.'
+            : 'Generate the next round when the room is ready. New pairings reflect any drops made now.',
+      ].join(' ')
       action = (
         <Button asChild type="button" variant="outline">
           <Link to="/admin/tournaments/$tournamentId/standings" params={params}>
@@ -250,8 +311,9 @@ function StateCard({
       break
     case 'final-round-complete':
       title = `${describeCurrentRound(board)} complete`
-      text =
-        'Standings are posted and no rounds remain. Complete the tournament to post final standings and close the event.'
+      text = tournament.reviewStandings
+        ? 'Complete the tournament, then review and release final standings.'
+        : 'Standings are posted and no rounds remain. Complete the tournament to post final standings and close the event.'
       action = (
         <Button asChild type="button" variant="outline">
           <Link to="/admin/tournaments/$tournamentId/standings" params={params}>
@@ -262,7 +324,9 @@ function StateCard({
       break
     case 'finished':
       title = 'Tournament complete'
-      text = 'Final standings are posted and the event is closed.'
+      text = tournament.reviewStandings
+        ? 'The event is closed. Check final publication in Standings.'
+        : 'Final standings are posted and the event is closed.'
       action = (
         <Button asChild type="button" variant="outline">
           <Link to="/admin/tournaments/$tournamentId/standings" params={params}>
@@ -310,7 +374,7 @@ function describeShape(board: PairingsBoard) {
 // event; registration against capacity before it.
 function describeField(board: PairingsBoard) {
   const { field, tournament } = board
-  if (tournament.lifecycle !== 'in_progress') {
+  if (!fieldIsSet(tournament)) {
     return `${field.confirmed} of ${tournament.playerCapacity} registered`
   }
   const departures = field.dropped + field.eliminated + field.disqualified
@@ -331,13 +395,13 @@ function EventDetails({ board }: { board: PairingsBoard | undefined }) {
 
   return (
     <DataList
-      orientation="inline"
-      size="sm"
-      className="border-t border-border pt-4"
+      orientation="vertical"
+      className="grid grid-cols-2 gap-x-6 gap-y-4 border-t border-border pt-5 wrap-anywhere sm:grid-cols-3 lg:grid-cols-4 [&>div:first-child]:col-span-2"
     >
-      <Detail label="Starts">
-        {formatTournamentDateLong(tournament.startDate)}
-      </Detail>
+      <Detail label="Starts">{formatTournamentStartLong(tournament)}</Detail>
+      {tournament.venue && (
+        <Detail label="Venue">{formatVenue(tournament.venue)}</Detail>
+      )}
       <Detail label="Registered">
         {tournament.confirmedRegistrationCount} of {tournament.playerCapacity}
       </Detail>
@@ -352,9 +416,16 @@ function EventDetails({ board }: { board: PairingsBoard | undefined }) {
       {firstPhase ? (
         <Detail label="Matches">Best of {firstPhase.bestOf}</Detail>
       ) : null}
-      <Detail label="Round length">
-        {formatTimer(tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS)}
-      </Detail>
+      {tournament.format !== 'registration only' && (
+        <Detail label="Round length">
+          {formatTimer(tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS)}
+        </Detail>
+      )}
+      {tournament.format === 'draft' && (
+        <Detail label="Deck building">
+          {formatTimer(tournament.buildDurationMs ?? DEFAULT_BUILD_DURATION_MS)}
+        </Detail>
+      )}
       {tournament.isTestEvent ? <Detail label="Test event">Yes</Detail> : null}
     </DataList>
   )

@@ -1,12 +1,21 @@
 appId: com.paperpairings.app
 name: Private event, its public code and its invite
 ---
-- runFlow: subflows/signed-in.yaml
+- runFlow: subflows/launch.yaml
+- runFlow: subflows/sign-out.yaml
 - runFlow:
     file: subflows/open-link.yaml
     env:
       LINK: paperpairings://join/${CODE_PRIVATE}
+- extendedWaitUntil:
+    visible: "Sign in to view this event"
+    timeout: 30000
+- assertVisible: "Sign in"
+- assertNotVisible: "E2E Private Event|Sign in to register|Register for this event|Open the event|Code not found"
+# Re-resolve the same Public Code as a signed-in stranger.
+- runFlow: subflows/sign-in.yaml
 - runFlow: subflows/code-not-found.yaml
+- assertNotVisible: "E2E Private Event|Open the event|Sign in to view this event"
 - runFlow: subflows/go-home.yaml
 - runFlow:
     file: subflows/open-link.yaml
@@ -16,3 +25,9 @@ name: Private event, its public code and its invite
     visible: "Register for this event"
     timeout: 30000
 - assertVisible: "E2E Private Event"
+- tapOn: "Register for this event"
+- extendedWaitUntil:
+    visible: "Waiting for round one"
+    timeout: 30000
+- assertVisible: "E2E Private Event"
+- assertVisible: "History"

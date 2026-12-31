@@ -64,8 +64,7 @@ export function parseMoneyRowOwner(row: OwnerColumns): MoneyRowOwner {
 export function parseMoneyRowEntry(
   row: OwnerColumns & {
     registrationId:
-      | Id<"tournamentRegistrations">
-      | Id<"conventionRegistrations">;
+      Id<"tournamentRegistrations"> | Id<"conventionRegistrations">;
   },
 ): MoneyRowEntry {
   const owner = parseMoneyRowOwner(row);
@@ -101,13 +100,19 @@ export function ownerOrdersQuery(
   ctx: QueryCtx,
   owner: MoneyRowOwner,
   status?: Doc<"paymentOrders">["status"],
+  // Only a tournament's orders of one status, created no later than this.
+  createdBy?: number,
 ) {
   return owner.kind === "tournament"
     ? ctx.db
         .query("paymentOrders")
         .withIndex("by_tournamentId_and_status", (q) => {
           const byOwner = q.eq("tournamentId", owner.tournamentId);
-          return status === undefined ? byOwner : byOwner.eq("status", status);
+          if (status === undefined) return byOwner;
+          const byStatus = byOwner.eq("status", status);
+          return createdBy === undefined
+            ? byStatus
+            : byStatus.lte("_creationTime", createdBy);
         })
     : ctx.db
         .query("paymentOrders")

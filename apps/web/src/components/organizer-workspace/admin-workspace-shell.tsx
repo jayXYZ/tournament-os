@@ -22,7 +22,7 @@ export function AdminWorkspaceShell({
         <OrganizationProvider>
           <SidebarProvider defaultOpen={defaultSidebarOpen}>
             <AdminSidebar />
-            <SidebarInset className="h-svh overflow-hidden">
+            <SidebarInset className="h-(--safe-height) overflow-hidden">
               <AdminHeader />
               <div className="flex min-h-0 flex-1 flex-col">{children}</div>
             </SidebarInset>

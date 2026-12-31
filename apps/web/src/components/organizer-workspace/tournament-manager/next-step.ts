@@ -1,9 +1,18 @@
 import {
+  DEFAULT_BUILD_DURATION_MS,
+  podSizes,
+} from '@paper-pairings/shared/draft'
+import {
+  formatOnDemandDay,
+  onDemandDay,
+  onDemandRegistration,
+} from '@paper-pairings/shared/event-start'
+import {
   DEFAULT_ROUND_DURATION_MS,
   formatTimer,
 } from '@paper-pairings/shared/timer-utils'
 
-import { inProgressRound } from './pairings-board'
+import { inProgressRound, liveDraft } from './pairings-board'
 import { phaseLabel } from './phase-label'
 import type { PairingsBoard } from './pairings-board'
 
@@ -11,6 +20,8 @@ import type { PairingsBoard } from './pairings-board'
 export type OverviewBody =
   | 'setup'
   | 'registration'
+  // Players are drafting or building decks; the next round is not paired.
+  | 'draft'
   | 'unpublished-pairings'
   | 'live'
   | 'between-rounds'
@@ -23,8 +34,9 @@ export type OverviewBody =
 export type NextStepDescription = {
   // The state the live band leads with: "Round 3 of 5", "Not published".
   headline: string
-  // The one primary action's hold label and the success flash it shows.
+  // The confirmation can spell out both effects of a short button label.
   actionLabel: string
+  reviewLabel?: string
   successLabel: string
   // What the action will do, or what is holding it back. Shown beneath the
   // button in the expanded band; the compact strip folds it into a title.
@@ -40,15 +52,47 @@ export type NextStepDescription = {
 export function describeNextStep(board: PairingsBoard): NextStepDescription {
   const { nextStep: step, tournament, field, liveRound } = board
   const roundHeadline = describeCurrentRound(board)
+  const generation = tournament.autoPublishPairings
+    ? {
+        actionLabel: 'Generate & publish pairings',
+        reviewLabel: 'Generate and publish pairings',
+        successLabel: 'Pairings published',
+      }
+    : {
+        actionLabel: 'Generate pairings',
+        successLabel: 'Pairings generated',
+      }
+
+  // Once a phase has drafted, its seats decide its first pairings.
+  const drafted = liveDraft(board)
+  if (
+    drafted &&
+    (step.kind === 'startTournament' || step.kind === 'generateNextRound')
+  ) {
+    return {
+      headline:
+        drafted.draftStatus === 'building' ? 'Deck building' : 'Drafting',
+      ...generation,
+      hint: step.ready
+        ? drafted.phaseType === 'swiss'
+          ? 'Ends deck building and pairs each player with the one across their draft table.'
+          : 'Ends deck building and pairs the bracket.'
+        : step.reason,
+      body: 'draft',
+    }
+  }
 
   switch (step.kind) {
     case 'publishTournament':
       return {
         headline: 'Not published',
-        actionLabel: 'Hold to publish and open registration',
+        actionLabel: 'Publish & open registration',
+        reviewLabel: 'Publish and open registration',
         successLabel: 'Registration opened',
         hint: step.ready
-          ? 'Nobody can register until the event is published.'
+          ? tournament.seriesId && !tournament.onDemand
+            ? 'Opens registration for every start time of this event.'
+            : 'Nobody can register until the event is published.'
           : step.reason,
         body: 'setup',
       }
@@ -60,7 +104,7 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
           tournament.lifecycle === 'in_progress'
             ? `${roundHeadline} complete`
             : `Registration open, ${field.confirmed} of ${tournament.playerCapacity}`,
-        actionLabel: 'Hold to start player meeting',
+        actionLabel: 'Start player meeting',
         successLabel: 'Meeting started',
         hint: step.ready
           ? 'Seats the field alphabetically. Players see their seat while the meeting is live.'
@@ -70,23 +114,50 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
             ? 'between-rounds'
             : 'registration',
       }
+    case 'startDraft':
+      return {
+        headline:
+          tournament.lifecycle === 'in_progress'
+            ? `${roundHeadline} complete`
+            : `Registration open, ${field.confirmed} of ${tournament.playerCapacity}`,
+        actionLabel: 'Seat the draft',
+        successLabel: 'Draft seated',
+        hint: step.ready
+          ? tournament.lifecycle === 'in_progress'
+            ? 'Seats everyone who advances in new pods, grouped by their standing.'
+            : `Seats ${field.active} players at random in ${describePods(field.active)} and closes registration.${describeEnded(tournament)}`
+          : step.reason,
+        body:
+          tournament.lifecycle === 'in_progress'
+            ? 'between-rounds'
+            : 'registration',
+      }
+    case 'startDeckBuilding':
+      return {
+        headline: 'Drafting',
+        actionLabel: 'Start deck building',
+        successLabel: 'Deck building started',
+        hint: step.ready
+          ? `Starts a ${formatTimer(tournament.buildDurationMs ?? DEFAULT_BUILD_DURATION_MS)} clock. Do this when every pod has finished drafting.`
+          : step.reason,
+        body: 'draft',
+      }
     case 'startTournament':
       return {
         headline:
-          tournament.lifecycle === 'registration'
+          tournament.lifecycle === 'registration' && !tournament.draftStarted
             ? `Registration open, ${field.confirmed} of ${tournament.playerCapacity}`
             : 'Ready to pair round 1',
-        actionLabel: 'Hold to generate pairings',
-        successLabel: 'Pairings generated',
+        ...generation,
         hint: step.ready
           ? `Pairs round 1 for ${field.active} ${field.active === 1 ? 'player' : 'players'} and starts the event.`
           : step.reason,
-        body: 'registration',
+        body: tournament.draftStarted ? 'draft' : 'registration',
       }
     case 'publishPairings':
       return {
         headline: `${roundHeadline} paired`,
-        actionLabel: 'Hold to publish pairings',
+        actionLabel: 'Publish pairings',
         successLabel: 'Pairings published',
         // Blocked when a broken pairing left players unpaired; the reason
         // names how many, which is what the organizer has to fix.
@@ -98,7 +169,7 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
     case 'startTimer':
       return {
         headline: roundHeadline,
-        actionLabel: 'Hold to start round timer',
+        actionLabel: 'Start round timer',
         successLabel: 'Timer started',
         hint: `${formatTimer(tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS)} round. Results can be entered before the timer starts.`,
         body: 'live',
@@ -106,10 +177,17 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
     case 'completeRound':
       return {
         headline: roundHeadline,
-        actionLabel: 'Hold to complete round and post standings',
+        actionLabel: tournament.reviewStandings
+          ? 'End round'
+          : 'End round & post standings',
+        reviewLabel: tournament.reviewStandings
+          ? 'Complete round'
+          : 'Complete round and post standings',
         successLabel: 'Round completed',
         hint: step.ready
-          ? 'All results are in. Posts standings and readies the next round.'
+          ? tournament.reviewStandings
+            ? 'Completes the round and holds standings for review.'
+            : 'All results are in. Posts standings and readies the next round.'
           : liveRound
             ? `Available once all ${liveRound.tableCount} results are in.`
             : step.reason,
@@ -118,20 +196,23 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
     case 'generateNextRound':
       return {
         headline: `${roundHeadline} complete`,
-        actionLabel: 'Hold to generate pairings',
-        successLabel: 'Pairings generated',
+        ...generation,
         hint: step.ready
-          ? 'Pairs the next round from the posted standings.'
+          ? tournament.reviewStandings
+            ? 'Pairs the next round without releasing standings.'
+            : 'Pairs the next round from the posted standings.'
           : step.reason,
         body: 'between-rounds',
       }
     case 'completeTournament':
       return {
         headline: 'Final round complete',
-        actionLabel: 'Hold to complete tournament',
+        actionLabel: 'Complete tournament',
         successLabel: 'Tournament completed',
         hint: step.ready
-          ? 'Posts final standings and closes the event.'
+          ? tournament.reviewStandings
+            ? 'Closes the event. Release final standings separately.'
+            : 'Posts final standings and closes the event.'
           : step.reason,
         body: 'final-round-complete',
       }
@@ -152,6 +233,13 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
         body: 'cancelled',
       }
   }
+}
+
+function describePods(playerCount: number) {
+  const sizes = podSizes(playerCount)
+  return sizes.length === 1
+    ? 'one pod'
+    : `${sizes.length} pods (${sizes.join(', ')})`
 }
 
 export type RoundPosition = {
@@ -206,4 +294,50 @@ export function describeCurrentRound(board: PairingsBoard) {
     return position.replace('round', 'Round')
   }
   return `${phaseName}, ${position}`
+}
+
+// The board has no clock, so it can call the start ready outside an on-demand
+// event's day. The server refuses it, and this says so first. A full event can
+// still start once its day is over, and so can one whose player meeting began.
+export function untilOnDemandDay(
+  board: PairingsBoard,
+  now: number,
+): PairingsBoard {
+  const { nextStep, tournament } = board
+  const day = onDemandDay(tournament)
+  const window = onDemandRegistration(tournament, now)
+  if (
+    !day ||
+    window === 'open' ||
+    (window === 'over' &&
+      (tournament.confirmedRegistrationCount >= tournament.playerCapacity ||
+        board.phases[0]?.phase.playerMeetingStatus === 'in_progress')) ||
+    (nextStep.kind !== 'startTournament' &&
+      nextStep.kind !== 'startPlayerMeeting' &&
+      nextStep.kind !== 'startDraft')
+  )
+    return board
+  return {
+    ...board,
+    nextStep: {
+      ...nextStep,
+      ready: false,
+      reason:
+        window === 'early'
+          ? `Can’t start before ${formatOnDemandDay(day, tournament.timeZone, 'short')}`
+          : 'The day ended before this event filled',
+    },
+  }
+}
+
+// What seating the first draft ends, which undoing it does not bring back.
+// Entries waitlisted by hand stay on file.
+function describeEnded({
+  automaticWaitlist,
+  entryFeeCents,
+}: PairingsBoard['tournament']) {
+  if (automaticWaitlist && entryFeeCents)
+    return ' Waitlist places and unpaid checkouts end for good.'
+  if (automaticWaitlist) return ' Waitlist places end for good.'
+  return entryFeeCents ? ' Unpaid checkouts end for good.' : ''
 }

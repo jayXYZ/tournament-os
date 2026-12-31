@@ -12,6 +12,7 @@ import { parseDollarsToCents, toDollarsValue } from './money'
 import type { FormEvent } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { SectionHeader } from '@/components/shared/section-header'
+import { venueInput, venueTimestamp } from '@/lib/venue-time'
 import { toDatetimeLocalValue } from '@/components/tournaments'
 import { Button } from '@/components/ui/button'
 import {
@@ -54,16 +55,20 @@ export function PaidEventFeeCard({
   locked,
   idPrefix,
   copy,
+  noRefundDeadline,
   onSave,
 }: {
   paidEvent: {
     entryFeeCents?: number
     refundDeadline?: number
+    timeZone?: string
     organizationId: Id<'organizations'>
   }
   locked: boolean
   idPrefix: string
   copy: PaidEventFeeCopy
+  // Why this event cannot set a refund deadline, shown in place of its help.
+  noRefundDeadline?: string
   onSave: (args: {
     entryFeeCents: number
     refundDeadline: number | null
@@ -75,11 +80,13 @@ export function PaidEventFeeCard({
   )
 
   const [fee, setFee] = useState(toDollarsValue(paidEvent.entryFeeCents))
-  const [refundDeadline, setRefundDeadline] = useState(
-    paidEvent.refundDeadline !== undefined
-      ? toDatetimeLocalValue(paidEvent.refundDeadline)
-      : '',
-  )
+  const savedDeadline =
+    paidEvent.refundDeadline === undefined
+      ? ''
+      : paidEvent.timeZone
+        ? venueInput(paidEvent.refundDeadline, paidEvent.timeZone)
+        : toDatetimeLocalValue(paidEvent.refundDeadline)
+  const [refundDeadline, setRefundDeadline] = useState(savedDeadline)
   const { busy, run } = useBusyAction()
 
   const payoutsReady = paymentSettings?.connection?.payoutsReady ?? false
@@ -99,13 +106,20 @@ export function PaidEventFeeCard({
         throw new Error(copy.invalidFeeMessage)
       }
       const deadline =
-        refundDeadline === '' ? null : new Date(refundDeadline).getTime()
+        refundDeadline === '' || draftCents === 0 || noRefundDeadline
+          ? null
+          : refundDeadline === savedDeadline &&
+              paidEvent.refundDeadline !== undefined
+            ? paidEvent.refundDeadline
+            : paidEvent.timeZone
+              ? venueTimestamp(refundDeadline, paidEvent.timeZone)
+              : new Date(refundDeadline).getTime()
       if (deadline !== null && !Number.isFinite(deadline)) {
         throw new Error('Enter a valid refund deadline.')
       }
       await onSave({
         entryFeeCents: draftCents,
-        refundDeadline: draftCents === 0 ? null : deadline,
+        refundDeadline: deadline,
       })
       toast.success(copy.savedMessage)
     }, copy.saveFailedMessage)
@@ -141,22 +155,30 @@ export function PaidEventFeeCard({
               <Field>
                 <FieldLabel htmlFor={`${idPrefix}-refund-deadline`}>
                   Full-refund deadline
+                  {paidEvent.timeZone && ` (${paidEvent.timeZone})`}
                 </FieldLabel>
                 <Input
                   id={`${idPrefix}-refund-deadline`}
                   type="datetime-local"
                   value={refundDeadline}
                   onChange={(event) => setRefundDeadline(event.target.value)}
-                  disabled={disabled || !feeEditable || draftCents === 0}
+                  disabled={
+                    disabled ||
+                    !feeEditable ||
+                    draftCents === 0 ||
+                    noRefundDeadline !== undefined
+                  }
                 />
                 <FieldDescription>
-                  {copy.refundDeadlineDescription}
+                  {noRefundDeadline ?? copy.refundDeadlineDescription}
                 </FieldDescription>
               </Field>
             </div>
 
             {paymentSettings !== undefined && !payoutsReady && !locked ? (
               <StripeOnboardingNotice
+                organizationId={paidEvent.organizationId}
+                canManage={paymentSettings.canManage}
                 hasConnection={Boolean(paymentSettings.connection)}
                 chargingPhrase={copy.feePhrase}
               />

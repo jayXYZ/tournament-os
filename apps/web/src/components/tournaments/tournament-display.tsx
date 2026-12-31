@@ -1,3 +1,4 @@
+import { onDemandStartLabel } from '@paper-pairings/shared/event-start'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 
 import type { StatusTone } from '@/components/shared/status-dot'
@@ -9,23 +10,6 @@ import {
 
 export type TournamentLifecycle = Doc<'tournaments'>['lifecycle']
 export type TournamentVisibility = Doc<'tournaments'>['visibility']
-
-const shortDateFormatter = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit',
-})
-
-const longDateFormatter = new Intl.DateTimeFormat('en-US', {
-  weekday: 'long',
-  month: 'long',
-  day: 'numeric',
-  year: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit',
-})
 
 const tournamentLifecycles: Record<
   TournamentLifecycle,
@@ -65,12 +49,61 @@ export const endedTournamentLifecycles: Array<TournamentLifecycle> = [
 export const activeTournamentLifecycles: Array<TournamentLifecycle> =
   tournamentLifecycleValues.filter((lifecycle) => !isTournamentEnded(lifecycle))
 
-export function formatTournamentDateShort(timestamp: number) {
-  return shortDateFormatter.format(new Date(timestamp))
+const shortDateFormatters = new Map<string, Intl.DateTimeFormat>()
+const viewerZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+export function formatTournamentDateShort(
+  timestamp: number,
+  timeZone = viewerZone,
+) {
+  let formatter = shortDateFormatters.get(timeZone)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    })
+    shortDateFormatters.set(timeZone, formatter)
+  }
+  return formatter.format(timestamp)
 }
 
-export function formatTournamentDateLong(timestamp: number) {
-  return longDateFormatter.format(new Date(timestamp))
+export function formatTournamentDateLong(timestamp: number, timeZone: string) {
+  const date = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  }).format(timestamp)
+  return `${date} (${timeZone})`
+}
+
+type TournamentStart = Pick<
+  Doc<'tournaments'>,
+  'startDate' | 'timeZone' | 'onDemand'
+>
+
+// When a tournament starts: its time, or the day of one waiting to fill.
+export function formatTournamentStartShort(tournament: TournamentStart) {
+  return (
+    onDemandStartLabel(tournament, 'short') ??
+    formatTournamentDateShort(tournament.startDate, tournament.timeZone)
+  )
+}
+
+export function formatTournamentStartLong(tournament: TournamentStart) {
+  return (
+    onDemandStartLabel(tournament, 'long') ??
+    formatTournamentDateLong(tournament.startDate, tournament.timeZone)
+  )
 }
 
 export function toDatetimeLocalValue(timestamp: number) {
@@ -85,10 +118,21 @@ export function isTournamentEnded(lifecycle: TournamentLifecycle) {
 
 export function TournamentLifecycleBadge({
   lifecycle,
+  draftStarted = false,
+  suspended = false,
 }: {
   lifecycle: TournamentLifecycle
+  // A first draft closes registration before the event is in progress.
+  draftStarted?: boolean
+  // The organizer is suspended. A finished event keeps its outcome.
+  suspended?: boolean
 }) {
-  const status = tournamentLifecycles[lifecycle]
+  const status =
+    suspended && !isTournamentEnded(lifecycle)
+      ? ({ label: 'Suspended', tone: 'danger' } as const)
+      : draftStarted && lifecycle === 'registration'
+        ? ({ label: 'Draft underway', tone: 'live' } as const)
+        : tournamentLifecycles[lifecycle]
   return <StatusDot tone={status.tone}>{status.label}</StatusDot>
 }
 

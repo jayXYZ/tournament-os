@@ -1,8 +1,8 @@
 'use client'
 
-import * as React from 'react'
 import { cva } from 'class-variance-authority'
 import { Tabs as TabsPrimitive } from 'radix-ui'
+import type * as React from 'react'
 import type { VariantProps } from 'class-variance-authority'
 
 import { cn } from '@/lib/utils'
@@ -75,7 +75,7 @@ function TabsTrigger({
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        "relative inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap transition-[color,background-color] duration-100 outline-none select-none group-data-vertical/tabs:w-full group-data-vertical/tabs:justify-start disabled:pointer-events-none disabled:text-gray-a8 has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 data-active:font-medium [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap transition-[color,background-color] duration-(--motion-fast) outline-none select-none group-data-vertical/tabs:w-full group-data-vertical/tabs:justify-start disabled:pointer-events-none disabled:text-gray-a8 has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 data-active:font-medium [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         // Segmented: 1px inset pill on the active segment, gray-a2 on hover.
         'group-data-[variant=default]/tabs-list:h-full group-data-[variant=default]/tabs-list:rounded-(--radius-2) group-data-[variant=default]/tabs-list:px-3 group-data-[variant=default]/tabs-list:text-sm group-data-[variant=default]/tabs-list:before:absolute group-data-[variant=default]/tabs-list:before:inset-px group-data-[variant=default]/tabs-list:before:-z-10 group-data-[variant=default]/tabs-list:before:rounded-[max(0.5px,calc(var(--radius-2)-1px))] group-data-[variant=default]/tabs-list:hover:bg-gray-a2 group-data-[variant=default]/tabs-list:focus-visible:focus-ring group-data-[variant=default]/tabs-list:data-active:hover:bg-transparent group-data-[variant=default]/tabs-list:data-active:before:bg-background group-data-[variant=default]/tabs-list:data-active:before:shadow-2 dark:group-data-[variant=default]/tabs-list:data-active:before:bg-gray-a3',
         // Line: inner hover pill (`before`), accent indicator (`after`).
@@ -94,7 +94,10 @@ function TabsContent({
   return (
     <TabsPrimitive.Content
       data-slot="tabs-content"
-      className={cn('flex-1 text-sm outline-none', className)}
+      className={cn(
+        'flex-1 text-sm outline-none focus-visible:focus-ring-outset',
+        className,
+      )}
       {...props}
     />
   )

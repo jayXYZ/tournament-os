@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { organizerIdentity, seedOrganizer } from "./specHelpers";
+import { organizerIdentity, rawSeed, seedOrganizer } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
 test("phase match structure defaults to best of 3 and follows phase edits", async () => {
@@ -83,6 +83,121 @@ test("phase match structure defaults to best of 3 and follows phase edits", asyn
       ],
     }),
   ).rejects.toThrow();
+});
+
+test("power pairing the last round is a Swiss phase setting, on by default", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const organizer = t.withIdentity(organizerIdentity);
+  const rounds = { phaseRoundMode: "dynamic" } as const;
+  const tournamentId = await organizer.mutation(
+    api.tournaments.lifecycle.createTournamentWithPhases,
+    {
+      organizationId,
+      name: "Two-Day Event",
+      startDate: Date.now() + 86_400_000,
+      playerCapacity: 16,
+      format: "modern",
+      phases: [
+        { ...rounds, phaseOrder: 1, powerPairFinalRound: false },
+        { ...rounds, phaseOrder: 2 },
+        {
+          ...rounds,
+          phaseOrder: 3,
+          phaseType: "single_elimination",
+          powerPairFinalRound: true,
+        },
+      ],
+    },
+  );
+  const saved = async () =>
+    (
+      await organizer.query(api.tournaments.lifecycle.getTournamentSetup, {
+        tournamentId,
+      })
+    ).phases;
+  const phases = await saved();
+  expect(phases.map((phase) => phase.powerPairFinalRound)).toEqual([
+    false,
+    true,
+    undefined,
+  ]);
+
+  await organizer.mutation(api.tournaments.lifecycle.updateTournamentPhases, {
+    tournamentId,
+    phases: [
+      { ...rounds, phaseId: phases[0]._id, phaseOrder: 1, phaseType: "swiss" },
+      {
+        ...rounds,
+        phaseId: phases[1]._id,
+        phaseOrder: 2,
+        phaseType: "swiss",
+        powerPairFinalRound: false,
+      },
+    ],
+  });
+  expect((await saved()).map((phase) => phase.powerPairFinalRound)).toEqual([
+    true,
+    false,
+  ]);
+});
+
+test("a draft pairs its last round at random, whatever its phase says", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t, 1_000);
+  const organizer = t.withIdentity(organizerIdentity);
+  // The same field, results and seed, so only the last round's order differs.
+  const lastRound = async (
+    format: "modern" | "sealed" | "draft",
+    powerPairFinalRound: boolean,
+  ) => {
+    const tournamentId = await organizer.mutation(
+      api.tournaments.testing.createTestTournament,
+      {
+        organizationId,
+        format,
+        dummyPlayerCount: 16,
+        roundsToGenerate: 3,
+        seed: 7,
+        autoStart: true,
+      },
+    );
+    const { phases } = await organizer.query(
+      api.tournaments.lifecycle.getTournamentSetup,
+      { tournamentId },
+    );
+    await rawSeed(t, "Phases are locked once a draft is seated", (ctx) =>
+      ctx.db.patch("tournamentPhases", phases[0]._id, { powerPairFinalRound }),
+    );
+    for (let round = 1; round < 3; round++)
+      await organizer.mutation(api.tournaments.testing.advanceTestRound, {
+        tournamentId,
+      });
+    const round = await organizer.query(
+      api.tournaments.rounds.getCurrentRound,
+      { tournamentId },
+    );
+    expect(round!.roundNumber).toBe(3);
+    const pairings = await organizer.query(
+      api.tournaments.rounds.listRoundPairings,
+      { roundId: round!._id },
+    );
+    return pairings
+      .map(({ players }) =>
+        players
+          .map((player) => player.playerName)
+          .sort()
+          .join("|"),
+      )
+      .sort();
+  };
+  for (const format of ["modern", "sealed"] as const)
+    expect(await lastRound(format, true)).not.toEqual(
+      await lastRound(format, false),
+    );
+  expect(await lastRound("draft", true)).toEqual(
+    await lastRound("draft", false),
+  );
 });
 
 // Starts a test tournament whose only Swiss phase uses the given structure,
@@ -189,6 +304,7 @@ test("best-of-1 rounds award 1–0 byes and bound result entry at one game", asy
     ...resultArgs(second),
     playerOneGameWins: 0,
     playerTwoGameWins: 0,
+    gameDraws: 1,
   });
 });
 

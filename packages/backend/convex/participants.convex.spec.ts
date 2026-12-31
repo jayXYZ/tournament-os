@@ -53,7 +53,7 @@ async function seedGuestRegistration(
   contactEmail?: string,
 ) {
   return await t.run(async (ctx) => {
-    const tournament = await ctx.db.get(tournamentId);
+    const tournament = await ctx.db.get("tournaments", tournamentId);
     if (!tournament) {
       throw new Error("Tournament not found in test setup");
     }
@@ -72,7 +72,7 @@ async function seedGuestRegistration(
       tiebreakRandom: 99,
       updatedAt: Date.now(),
     });
-    await ctx.db.patch(tournamentId, {
+    await ctx.db.patch("tournaments", tournamentId, {
       confirmedRegistrationCount: tournament.confirmedRegistrationCount + 1,
     });
     return { participantId, registrationId };
@@ -103,8 +103,14 @@ test("registering for two tournaments reuses one participant per user", async ()
     const [participant] = participants;
     expect(participant.userId).toBeDefined();
     expect(participant.displayName).toBeUndefined();
-    const firstRegistration = await ctx.db.get(firstRegistrationId);
-    const secondRegistration = await ctx.db.get(secondRegistrationId);
+    const firstRegistration = await ctx.db.get(
+      "tournamentRegistrations",
+      firstRegistrationId,
+    );
+    const secondRegistration = await ctx.db.get(
+      "tournamentRegistrations",
+      secondRegistrationId,
+    );
     expect(firstRegistration?.participantId).toBe(participant._id);
     expect(secondRegistration?.participantId).toBe(participant._id);
   });
@@ -130,10 +136,13 @@ test("signing in claims a guest whose contact email matches", async () => {
   await player.mutation(api.users.upsertMe, {});
 
   await t.run(async (ctx) => {
-    expect(await ctx.db.get(guest.participantId)).toBeNull();
-    const registration = await ctx.db.get(guest.registrationId);
+    expect(await ctx.db.get("participants", guest.participantId)).toBeNull();
+    const registration = await ctx.db.get(
+      "tournamentRegistrations",
+      guest.registrationId,
+    );
     const participant = registration
-      ? await ctx.db.get(registration.participantId)
+      ? await ctx.db.get("participants", registration.participantId)
       : null;
     expect(participant?.userId).toBeDefined();
   });
@@ -163,8 +172,8 @@ test("a claim collision leaves the guest fully unclaimed", async () => {
     tournamentId: collidingId,
   });
   const guest = await t.run(async (ctx) => {
-    const colliding = await ctx.db.get(collidingId);
-    const other = await ctx.db.get(otherId);
+    const colliding = await ctx.db.get("tournaments", collidingId);
+    const other = await ctx.db.get("tournaments", otherId);
     if (!colliding || !other) {
       throw new Error("Tournaments not found in test setup");
     }
@@ -196,11 +205,14 @@ test("a claim collision leaves the guest fully unclaimed", async () => {
   // Whole-guest merges only (ADR 0002): the collision in one tournament
   // keeps every guest registration on the guest identity, which survives.
   await t.run(async (ctx) => {
-    const guestRow = await ctx.db.get(guest.participantId);
+    const guestRow = await ctx.db.get("participants", guest.participantId);
     expect(guestRow).not.toBeNull();
     expect(guestRow?.userId).toBeUndefined();
     for (const registrationId of guest.registrationIds) {
-      const registration = await ctx.db.get(registrationId);
+      const registration = await ctx.db.get(
+        "tournamentRegistrations",
+        registrationId,
+      );
       expect(registration?.participantId).toBe(guest.participantId);
     }
   });
@@ -220,7 +232,7 @@ test("a guest without a contact email is never claimed", async () => {
   await player.mutation(api.users.upsertMe, {});
 
   await t.run(async (ctx) => {
-    const guestRow = await ctx.db.get(guest.participantId);
+    const guestRow = await ctx.db.get("participants", guest.participantId);
     expect(guestRow).not.toBeNull();
     expect(guestRow?.userId).toBeUndefined();
   });
@@ -247,7 +259,7 @@ async function seedLongGuestHistory(
   entryStatus: "cancelled" | "confirmed" = "cancelled",
 ) {
   return await t.run(async (ctx: MutationCtx) => {
-    const source = await ctx.db.get(template);
+    const source = await ctx.db.get("tournaments", template);
     if (!source) {
       throw new Error("Tournament not found in test setup");
     }
@@ -307,7 +319,37 @@ test("signing in claims a guest whose history outgrew the inline claim", async (
   );
   expect(await registrationsOf(t, claimer!._id)).toHaveLength(LONG_HISTORY);
   await t.run(async (ctx) => {
-    expect(await ctx.db.get(guestId)).toBeNull();
+    expect(await ctx.db.get("participants", guestId)).toBeNull();
+  });
+});
+
+test("the scheduled claim walk replaces a name staff typed for a live entry", async () => {
+  vi.useFakeTimers();
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const weekly = await createOpenTournament(t, organizationId, "Weekly");
+  const current = await createOpenTournament(t, organizationId, "Current");
+  await seedLongGuestHistory(t, weekly, LONG_HISTORY);
+  const organizer = t.withIdentity(organizerIdentity);
+  const registrationId = await organizer.mutation(
+    api.tournaments.registrations.enrollPlayer,
+    { tournamentId: current, email: playerIdentity.email },
+  );
+  await organizer.mutation(api.tournaments.registrations.continueAsGuest, {
+    registrationId,
+    displayName: "Desk alias",
+  });
+  const entry = () =>
+    t.run((ctx) => ctx.db.get("tournamentRegistrations", registrationId));
+
+  // Too long to merge at sign-in, so the name stands until the walk runs.
+  await t.withIdentity(playerIdentity).mutation(api.users.upsertMe, {});
+  expect((await entry())?.playerName).toBe("Desk alias");
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await entry()).toMatchObject({
+    entryStatus: "confirmed",
+    playerName: "Gary",
+    organizerLabel: "Gary",
   });
 });
 
@@ -330,7 +372,7 @@ test("a collision anywhere in a long history leaves the guest fully unclaimed", 
 
   expect(await registrationsOf(t, guestId)).toHaveLength(LONG_HISTORY);
   await t.run(async (ctx) => {
-    expect(await ctx.db.get(guestId)).not.toBeNull();
+    expect(await ctx.db.get("participants", guestId)).not.toBeNull();
   });
 });
 
@@ -350,12 +392,14 @@ test("registering into an event while the walk is still to run takes the guest's
         q.eq("tournamentId", current).eq("participantId", guestId),
       )
       .unique();
-    await ctx.db.patch(row!._id, {
+    await ctx.db.patch("tournamentRegistrations", row!._id, {
       entryStatus: "confirmed",
       participationStatus: "active",
       entryFeeExempt: true,
     });
-    await ctx.db.patch(current, { confirmedRegistrationCount: 1 });
+    await ctx.db.patch("tournaments", current, {
+      confirmedRegistrationCount: 1,
+    });
     return row!._id;
   });
 
@@ -391,14 +435,16 @@ test("registering into an event while the walk is still to run takes the guest's
     playerName: "Gary",
   });
   await t.run(async (ctx) => {
-    expect((await ctx.db.get(current))?.confirmedRegistrationCount).toBe(1);
+    expect(
+      (await ctx.db.get("tournaments", current))?.confirmedRegistrationCount,
+    ).toBe(1);
   });
 
   // The walk then merges the rest of the history.
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await registrationsOf(t, claimer!._id)).toHaveLength(LONG_HISTORY);
   await t.run(async (ctx) => {
-    expect(await ctx.db.get(guestId)).toBeNull();
+    expect(await ctx.db.get("participants", guestId)).toBeNull();
   });
 });
 
@@ -459,7 +505,7 @@ test("an entry changing status between check pages cannot hide a collision from 
   );
   expect(lastRow).toBeDefined();
   await t.run(async (ctx) => {
-    await ctx.db.patch(lastRow!._id, {
+    await ctx.db.patch("tournamentRegistrations", lastRow!._id, {
       entryStatus: "cancelled",
       updatedAt: Date.now(),
     });
@@ -473,7 +519,7 @@ test("an entry changing status between check pages cannot hide a collision from 
   );
   expect(await registrationsOf(t, claimer!._id)).toHaveLength(1);
   await t.run(async (ctx) => {
-    expect(await ctx.db.get(guestId)).not.toBeNull();
+    expect(await ctx.db.get("participants", guestId)).not.toBeNull();
   });
 });
 
@@ -509,7 +555,7 @@ test("a walk whose claimer lost the email hands the guest to the account that ho
   expect(await registrationsOf(t, former!._id)).toHaveLength(0);
   expect(await registrationsOf(t, current!._id)).toHaveLength(LONG_HISTORY);
   await t.run(async (ctx) => {
-    expect(await ctx.db.get(guestId)).toBeNull();
+    expect(await ctx.db.get("participants", guestId)).toBeNull();
   });
 });
 
@@ -540,6 +586,16 @@ test("a cancelled row cannot re-enter beside a live guest entry under the accoun
     "gary@example.test",
   );
 
+  const { publicCode } = (await t.run((ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  ))!;
+  expect(
+    (
+      await player.query(api.tournaments.lifecycle.getPublicTournament, {
+        publicCode,
+      })
+    )?.joinAccess.canClaim,
+  ).toBe(false);
   await expect(
     player.mutation(api.tournaments.registrations.registerSelf, {
       tournamentId,
@@ -547,23 +603,29 @@ test("a cancelled row cannot re-enter beside a live guest entry under the accoun
   ).rejects.toThrow("The organizer has already entered you in this event");
 
   await t.run(async (ctx) => {
-    expect((await ctx.db.get(accountRow))?.entryStatus).toBe("cancelled");
-    expect((await ctx.db.get(guest.registrationId))?.participantId).toBe(
-      guest.participantId,
-    );
-    expect((await ctx.db.get(tournamentId))?.confirmedRegistrationCount).toBe(
-      1,
-    );
+    expect(
+      (await ctx.db.get("tournamentRegistrations", accountRow))?.entryStatus,
+    ).toBe("cancelled");
+    expect(
+      (await ctx.db.get("tournamentRegistrations", guest.registrationId))
+        ?.participantId,
+    ).toBe(guest.participantId);
+    expect(
+      (await ctx.db.get("tournaments", tournamentId))
+        ?.confirmedRegistrationCount,
+    ).toBe(1);
   });
 
   // Once the organizer cancels the guest's entry, the account's own
   // re-entry goes through.
   await t.run(async (ctx) => {
-    await ctx.db.patch(guest.registrationId, {
+    await ctx.db.patch("tournamentRegistrations", guest.registrationId, {
       entryStatus: "cancelled",
       participationStatus: undefined,
     });
-    await ctx.db.patch(tournamentId, { confirmedRegistrationCount: 0 });
+    await ctx.db.patch("tournaments", tournamentId, {
+      confirmedRegistrationCount: 0,
+    });
   });
   expect(
     await player.mutation(api.tournaments.registrations.registerSelf, {

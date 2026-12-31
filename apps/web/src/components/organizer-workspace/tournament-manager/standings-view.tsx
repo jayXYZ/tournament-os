@@ -8,14 +8,38 @@ import {
   formatRecord,
   standingStatusLabel,
 } from '@paper-pairings/core'
+import {
+  FavoriteMark,
+  FavoritesFilter,
+  NoFavorites,
+  RoundFavoritesProvider,
+  useRoundFavorites,
+} from './favorites'
 import { PlayerNameButton } from './player/player-dialog'
-import type { ColumnDef } from '@tanstack/react-table'
+import { RoundPicker } from './round-picker'
+import { StandingsExport } from './standings-export'
+import { StandingsReview } from './standings-review'
+import { RoundPrintDialog } from './printing/round-print-dialog'
 import type { FunctionReturnType } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { RoundSelection } from '@/components/tournaments'
+import type {
+  DataTableColumnDef,
+  DataTableRow,
+} from '@/components/ui/data-table'
+import { StandingsRows } from '@/components/shared/standings-rows'
 import { TableEmptyState } from '@/components/shared/table-empty-state'
 import { TableLoadingSkeleton } from '@/components/shared/table-loading-skeleton'
 import { useTournamentRoundNavigation } from '@/components/tournaments'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
 import { DataTable, DataTableColumnHeader } from '@/components/ui/data-table'
 import {
   DataTableToolbar,
@@ -29,23 +53,72 @@ type StandingRow = FunctionReturnType<
 export function StandingsView({
   tournamentId,
   roundSelection,
+  onRoundSelectionChange,
 }: {
   tournamentId: Id<'tournaments'>
   roundSelection: RoundSelection
+  onRoundSelectionChange: (selection: RoundSelection) => void
 }) {
   const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
     tournamentId,
   })
 
+  const tournament = board?.tournament
   const phases = board?.phases ?? []
   const navigation = useTournamentRoundNavigation(
     phases,
     'completed',
     roundSelection,
   )
+  // Pairings can select a phase with no completed round.
+  // Keep the previous phase's sheet available without changing the selection.
+  const exportRound =
+    navigation.selectedRound ??
+    phases
+      .flatMap(({ rounds }) => rounds)
+      .filter((round) => round.roundStatus === 'completed')
+      .at(-1)
 
   return (
     <section className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">
+        {board && (
+          <RoundPicker
+            board={board}
+            navigation={navigation}
+            onSelect={onRoundSelectionChange}
+          />
+        )}
+        {board && tournament?.reviewStandings && navigation.selectedRound && (
+          <StandingsReview
+            key={navigation.selectedRound._id}
+            board={board}
+            roundId={navigation.selectedRound._id}
+          />
+        )}
+        {board && tournament && (
+          <StandingsExport
+            key={tournamentId}
+            board={board}
+            roundId={exportRound?._id}
+          />
+        )}
+        <RoundPrintDialog
+          tournamentId={tournamentId}
+          kind="standings"
+          roundId={
+            navigation.selectedRound?.pairingsPublishedAt !== undefined
+              ? navigation.selectedRound._id
+              : undefined
+          }
+        />
+      </div>
+      {board && tournament?.reviewStandings && navigation.selectedRound && (
+        <p className="text-sm text-muted-foreground">
+          This table and its printout show staff results. Check the release
+          before posting copies.
+        </p>
+      )}
       {board === undefined ? (
         <TableLoadingSkeleton />
       ) : !navigation.selectedRound ? (
@@ -61,7 +134,7 @@ export function StandingsView({
   )
 }
 
-const standingColumns: Array<ColumnDef<StandingRow>> = [
+const standingColumns: Array<DataTableColumnDef<StandingRow>> = [
   {
     id: 'rank',
     accessorFn: (row) => row.standing.rank,
@@ -92,6 +165,7 @@ const standingColumns: Array<ColumnDef<StandingRow>> = [
       })
       return (
         <p className="font-medium text-foreground">
+          <FavoriteMark seat={row.original.standing.playerId} />
           <PlayerNameButton
             registrationId={row.original.standing.playerId}
             name={displayPlayerName(row.original.playerName)}
@@ -146,57 +220,142 @@ const standingColumns: Array<ColumnDef<StandingRow>> = [
       { id: 'gw', title: 'GW%', key: 'gameWinPct' },
       { id: 'ogw', title: 'OGW%', key: 'opponentGameWinPct' },
     ] as const
-  ).map(
-    ({ id, title, key }): ColumnDef<StandingRow> => ({
-      id,
-      accessorFn: (row) => row.standing[key],
-      header: ({ column }) => (
-        <DataTableColumnHeader
-          column={column}
-          title={title}
-          className="ml-auto"
-        />
-      ),
-      meta: { className: 'text-right' },
-      cell: ({ row }) => (
-        <span className="tabular-nums text-muted-foreground">
-          {formatPercent(row.original.standing[key])}
-        </span>
-      ),
-    }),
-  ),
+  ).map(({ id, title, key }): DataTableColumnDef<StandingRow> => ({
+    id,
+    accessorFn: (row) => row.standing[key],
+    header: ({ column }) => (
+      <DataTableColumnHeader
+        column={column}
+        title={title}
+        className="ml-auto"
+      />
+    ),
+    meta: { className: 'text-right' },
+    cell: ({ row }) => (
+      <span className="tabular-nums text-muted-foreground">
+        {formatPercent(row.original.standing[key])}
+      </span>
+    ),
+  })),
 ]
+
+// TanStack's filtered model keeps the original rank order before sorting
+// and paging. Read it live, independently of the pinned release preview.
+function FavoriteRanks({
+  rows,
+  hasPlacements,
+}: {
+  rows: Array<DataTableRow<StandingRow>>
+  hasPlacements: boolean
+}) {
+  return (
+    <StandingsRows
+      emptyMessage={
+        hasPlacements
+          ? 'No favorites match this view. Close Browse ranks to change your filters.'
+          : undefined
+      }
+      rows={rows.map(
+        ({ original: { standing, playerName, registrationStatus } }) => ({
+          ...standing,
+          name: playerName ?? null,
+          registrationStatus,
+          eliminatedInRoundNumber: standing.eliminatedInRoundNumber ?? null,
+        }),
+      )}
+    />
+  )
+}
 
 function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
   const standings = useQuery(api.tournaments.rounds.listRoundStandings, {
     roundId,
   })
 
+  const favorites = useRoundFavorites(roundId)
+
   if (standings === undefined) {
     return <TableLoadingSkeleton />
   }
 
-  if (standings.length === 0) {
-    return (
-      <TableEmptyState
-        icon={Trophy}
-        title="No standings for this round"
-        description="Standings for this round will appear here once they are generated."
-      />
-    )
-  }
+  // Keep the toolbar and rank dialog mounted when a live update removes
+  // every placement. The shared list transfers focus to its empty message.
+  const hasPlacements = standings.length > 0
 
   return (
-    <DataTable
-      columns={standingColumns}
-      data={standings}
-      className="min-w-[640px]"
-      noResultsLabel="No players match your search."
-      toolbar={(table) => (
-        <DataTableToolbar
-          search={columnSearch(table.getColumn('player'), 'Search players')}
-        />
-      )}
-    />
+    <RoundFavoritesProvider value={favorites.seats}>
+      <DataTable
+        columns={standingColumns}
+        getRowId={(row) => row.standing.playerId}
+        data={
+          favorites.only
+            ? standings.filter((row) =>
+                favorites.seats.has(row.standing.playerId),
+              )
+            : standings
+        }
+        className="min-w-[640px]"
+        noResultsLabel={
+          !hasPlacements ? (
+            'No players hold a placement.'
+          ) : favorites.only ? (
+            favorites.loading ? (
+              'Loading favorites…'
+            ) : (
+              <NoFavorites />
+            )
+          ) : (
+            'No players match your search.'
+          )
+        }
+        toolbar={(table) => (
+          <DataTableToolbar
+            search={columnSearch(table.getColumn('player'), 'Search players')}
+          >
+            <FavoritesFilter
+              active={favorites.only}
+              onChange={(next) => {
+                table.setPageIndex(0)
+                favorites.setOnly(next)
+              }}
+            />
+            {favorites.only && (
+              <Dialog>
+                <DialogTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={favorites.loading}
+                    data-sentry-block
+                    data-sentry-element="Control"
+                  >
+                    Browse ranks
+                  </Button>
+                </DialogTrigger>
+                <DialogContent
+                  data-sentry-block
+                  data-sentry-element="Control"
+                  className="max-h-[90dvh] grid-cols-1 grid-rows-[auto_minmax(0,1fr)] sm:max-w-2xl print:hidden"
+                >
+                  <DialogHeader>
+                    <DialogTitle>My favorites by rank</DialogTitle>
+                    <DialogDescription>
+                      Staff standings for matching favorites across all pages.
+                      Ranks are from the full field and may be unpublished.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <div className="-m-1 scroll-py-1 overflow-y-auto p-1">
+                    <FavoriteRanks
+                      hasPlacements={hasPlacements}
+                      rows={table.getFilteredRowModel().rows}
+                    />
+                  </div>
+                </DialogContent>
+              </Dialog>
+            )}
+          </DataTableToolbar>
+        )}
+      />
+    </RoundFavoritesProvider>
   )
 }

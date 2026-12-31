@@ -6,6 +6,7 @@ import {
   MIN_ENTRY_FEE_CENTS,
   validateEntryFeeCents,
 } from '@paper-pairings/shared/payment-fees'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { formatCents } from '@/lib/money'
 
 // Live fee preview for a draft price: subscribes only once the draft parses
@@ -25,18 +26,33 @@ export function useFeePreview(draftCents: number) {
 // paid out. `chargingPhrase` completes "…before charging ___." — e.g. "an
 // entry fee", "a badge fee", "for tickets".
 export function StripeOnboardingNotice({
+  organizationId,
+  canManage,
   hasConnection,
   chargingPhrase,
 }: {
+  organizationId: Id<'organizations'>
+  canManage: boolean
   hasConnection: boolean
   chargingPhrase: string
 }) {
+  if (!canManage)
+    return (
+      <p className="text-sm text-muted-foreground">
+        Ask an owner or admin to check payment availability before charging{' '}
+        {chargingPhrase}.
+      </p>
+    )
   return (
     <p className="text-sm text-muted-foreground">
       {hasConnection
         ? `Finish the organization’s Stripe onboarding before charging ${chargingPhrase}.`
         : `Connect the organization’s Stripe account before charging ${chargingPhrase}.`}{' '}
-      <Link to="/admin/organization" className="underline">
+      <Link
+        to="/admin/organization"
+        search={{ paymentsFor: organizationId }}
+        className="underline"
+      >
         Manage payments
       </Link>
     </p>

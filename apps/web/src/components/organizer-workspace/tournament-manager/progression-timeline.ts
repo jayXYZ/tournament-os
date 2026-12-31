@@ -1,4 +1,6 @@
-import { describeNextStep } from './next-step'
+import { phaseDrafts } from '@paper-pairings/shared/draft'
+import { phaseLabel } from './phase-label'
+import { describeCurrentRound, describeNextStep } from './next-step'
 import { inProgressRound } from './pairings-board'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { PairingsBoard } from './pairings-board'
@@ -14,11 +16,55 @@ export type AdvanceStep = Exclude<
   PairingsBoard['nextStep'],
   { kind: 'tournamentCompleted' } | { kind: 'tournamentCancelled' }
 >
+
+// What a phase holds before its first round is paired: a player meeting, or
+// the draft that replaces it.
+export type PhaseOpening = {
+  label: 'Meeting' | 'Draft'
+  name: 'Player meeting' | 'Draft'
+  state: 'pending' | 'live' | 'done'
+  // The live or finished state in words.
+  status: string
+}
+
+export function phaseOpening(
+  board: PairingsBoard,
+  phase: PhaseBoard['phase'],
+): PhaseOpening | null {
+  if (phase.draftStatus || phaseDrafts(board.tournament, phase)) {
+    const names = { label: 'Draft', name: 'Draft' } as const
+    // Ending the event mid-draft leaves the phase's draft status as it was.
+    const { lifecycle } = board.tournament
+    if (
+      (lifecycle === 'completed' || lifecycle === 'cancelled') &&
+      phase.draftStatus &&
+      phase.draftStatus !== 'completed'
+    )
+      return { ...names, state: 'done', status: 'Ended' }
+    switch (phase.draftStatus) {
+      case undefined:
+        return { ...names, state: 'pending', status: 'Not started' }
+      case 'drafting':
+        return { ...names, state: 'live', status: 'In progress' }
+      case 'building':
+        return { ...names, state: 'live', status: 'Deck building' }
+      default:
+        return { ...names, state: 'done', status: 'Completed' }
+    }
+  }
+  if (!phase.playerMeeting) return null
+  const names = { label: 'Meeting', name: 'Player meeting' } as const
+  // "superseded" (the phase's first round was rewound after the meeting)
+  // reads as completed: the meeting itself did finish.
+  return phase.playerMeetingStatus === undefined
+    ? { ...names, state: 'pending', status: 'Not started' }
+    : phase.playerMeetingStatus === 'in_progress'
+      ? { ...names, state: 'live', status: 'In progress' }
+      : { ...names, state: 'done', status: 'Completed' }
+}
+
 export type ActiveRoundStep =
-  | 'pairingsReady'
-  | 'timerReady'
-  | 'playing'
-  | 'readyToComplete'
+  'pairingsReady' | 'timerReady' | 'playing' | 'readyToComplete'
 
 export type ActiveRoundProgress = {
   roundId: Id<'tournamentRounds'>
@@ -30,13 +76,8 @@ export type BetweenRoundTarget = {
   slotIndex: number
 }
 
-// The strip has two densities. Compact is the global layer on every
-// tournament route: the timeline, the timer chip, and the advance button in
-// one row, where the timeline is also the round selector for Pairings and
-// Standings. Expanded is the overview: the live status band (round, clock,
-// results, the advance button at full size with its hint) above the
-// timeline, and no chip, because the band already shows the time. Same
-// component and same board data, so the two can never disagree.
+// Compact controls share the subnav with the tabs. The overview has room
+// for the expanded action and its hint beside the live status figures.
 export type ProgressBarDensity = 'compact' | 'expanded'
 
 // One node on the bar. Beyond the rounds that exist, fixed-length phases show
@@ -118,19 +159,19 @@ export const activeRoundStepPresentation: Record<
     label: 'pairings ready to publish',
     tooltip: 'Pairings ready to publish',
     className:
-      'border-round-pairings bg-round-pairings/10 text-round-pairings ring-2 ring-round-pairings/20 hover:bg-round-pairings/20',
+      'border-round-pairings bg-round-pairings/10 text-foreground ring-2 ring-round-pairings/20 hover:bg-round-pairings/20',
   },
   timerReady: {
     label: 'pairings published; timer not started',
     tooltip: 'Pairings published · Timer not started',
     className:
-      'border-round-timer bg-round-timer/10 text-round-timer ring-2 ring-round-timer/20 hover:bg-round-timer/20',
+      'border-round-timer bg-round-timer/10 text-foreground ring-2 ring-round-timer/20 hover:bg-round-timer/20',
   },
   playing: {
     label: 'round in progress',
     tooltip: 'Round in progress',
     className:
-      'border-accent-brand bg-accent-brand/10 text-accent-brand ring-2 ring-accent-brand/20 hover:bg-accent-brand/20',
+      'border-accent-brand bg-accent-brand/10 text-iris-11 hover:text-iris-12 ring-2 ring-accent-brand/20 hover:bg-accent-brand/20',
   },
   readyToComplete: {
     label: 'results reported; ready to complete',
@@ -175,6 +216,35 @@ export function betweenRoundTarget(
   }
 
   return null
+}
+
+// Use the same phase and slot as the timeline. Round numbers restart in
+// each phase on the board, even though stored round numbers are global.
+export function describeAdvanceTarget(board: PairingsBoard, step: AdvanceStep) {
+  if (step.kind === 'publishTournament' || step.kind === 'completeTournament')
+    return null
+  const opens =
+    step.kind === 'startPlayerMeeting' ||
+    step.kind === 'startDraft' ||
+    step.kind === 'startDeckBuilding'
+  if (step.kind !== 'generateNextRound' && !opens)
+    return describeCurrentRound(board)
+
+  const target = opens ? step : betweenRoundTarget(board)
+  if (!target) return null
+  const index = board.phases.findIndex(
+    ({ phase }) => phase._id === target.phaseId,
+  )
+  if (index < 0) return null
+  const name = phaseLabel(
+    board.phases[index].phase,
+    board.phases[index - 1]?.phase,
+  )
+  if (!('slotIndex' in target)) return name
+  const number = target.slotIndex + 1
+  return board.phases.length === 1
+    ? `Round ${number}`
+    : `${name}, round ${number}`
 }
 
 // What the advance control shows for the board's next step. A finished or

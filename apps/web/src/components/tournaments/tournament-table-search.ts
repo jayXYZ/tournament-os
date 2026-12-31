@@ -1,7 +1,6 @@
 import { tournamentFormats } from '@paper-pairings/shared/tournament-creation-utils'
 import {
   activeTournamentLifecycles,
-  isTournamentEnded,
   tournamentLifecycleValues,
 } from './tournament-display'
 import type { ColumnFiltersState } from '@tanstack/react-table'
@@ -21,10 +20,22 @@ import type { DateRangeFilterValue } from '@/components/ui/data-table'
 // that is the `all` sentinel.
 export type TournamentTableSearchParams = {
   q?: string
+  city?: string
   status?: string
   format?: string
   from?: number
   to?: number
+}
+
+// The schedule view lives outside the column filters. Keep it on public
+// URLs only, and leave the default upcoming view out of shared links.
+export function parsePublicScheduleSearch(
+  search: Record<string, unknown>,
+): TournamentTableSearchParams & { view?: 'open' } {
+  return {
+    ...parseTournamentTableSearch(search),
+    view: search.view === 'open' ? 'open' : undefined,
+  }
 }
 
 export const ALL_STATUSES = 'all'
@@ -39,6 +50,12 @@ export function parseTournamentTableSearch(
 ): TournamentTableSearchParams {
   const params: TournamentTableSearchParams = {
     q: undefined,
+    city:
+      typeof search.city === 'string' &&
+      search.city.length > 0 &&
+      search.city.length <= 500
+        ? search.city
+        : undefined,
     status: undefined,
     format: undefined,
     from: undefined,
@@ -101,6 +118,7 @@ export function columnFiltersFromSearch(
   variant: TournamentTableVariant,
 ): ColumnFiltersState {
   const filters: ColumnFiltersState = []
+  if (params.city) filters.push({ id: 'city', value: params.city })
   if (params.q) {
     filters.push({ id: 'tournament', value: params.q })
   }
@@ -134,15 +152,18 @@ function statusFilterFromSearch(
   return parseList(status, tournamentLifecycleValues)
 }
 
-// Whether the manage table's Status chip, as the URL has it, admits
-// completed or cancelled events. Those are read only on demand (the manage
-// list is fetched per lifecycle), so the admin view subscribes to them
-// while this holds and drops them again when the chip narrows back.
-export function searchAdmitsEndedEvents(
+// Use the same URL codec for server queries and toolbar state. The
+// organizer opens on active lifecycles. An empty list means all of them.
+export function eventFilters(
   params: TournamentTableSearchParams,
-): boolean {
-  const status = statusFilterFromSearch(params.status, 'manage')
-  return status.length === 0 || status.some(isTournamentEnded)
+  variant: TournamentTableVariant,
+) {
+  const { q, from, to } = params
+  return {
+    datesAndName: { q, from, to, city: params.city },
+    formats: parseList(params.format, tournamentFormats),
+    lifecycles: statusFilterFromSearch(params.status, variant),
+  }
 }
 
 // Column filters → search params, the inverse of columnFiltersFromSearch.
@@ -153,6 +174,7 @@ export function searchFromColumnFilters(
   variant: TournamentTableVariant,
 ): TournamentTableSearchParams {
   const byId = new Map(filters.map((filter) => [filter.id, filter.value]))
+  const city = byId.get('city')
   const q = byId.get('tournament')
   const status = byId.get('status')
   const format = byId.get('format')
@@ -161,6 +183,7 @@ export function searchFromColumnFilters(
   const statusList = Array.isArray(status) ? (status as Array<string>) : []
   const formatList = Array.isArray(format) ? (format as Array<string>) : []
   return {
+    city: typeof city === 'string' && city !== '' ? city : undefined,
     q: typeof q === 'string' && q !== '' ? q : undefined,
     status:
       statusList.length > 0
@@ -191,7 +214,11 @@ export function sameTournamentTableSearch(
   left: TournamentTableSearchParams,
   right: TournamentTableSearchParams,
 ) {
-  return left.q === right.q && sameTournamentTableChips(left, right)
+  return (
+    left.city === right.city &&
+    left.q === right.q &&
+    sameTournamentTableChips(left, right)
+  )
 }
 
 // The table writes its filters to the URL and only reads them back once the

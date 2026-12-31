@@ -120,14 +120,17 @@ test("a minted public code skips one its table already holds", async () => {
       playerCapacity: 8,
       format: "standard",
       isTestEvent: false,
+      timeZone: "UTC",
       autoPublishPairings: false,
       decklistRequired: false,
+      enforceDecklistLegality: true,
       registrationRequiresApproval: false,
       confirmedRegistrationCount: 0,
       seed: 1,
       updatedAt: now,
     });
     await ctx.db.insert("conventions", {
+      timeZone: "UTC",
       name: "Holds BBBBBB",
       publicCode: "BBBBBB",
       organizationId,
@@ -139,6 +142,7 @@ test("a minted public code skips one its table already holds", async () => {
       playerCapacity: 8,
       isTestEvent: false,
       badgeRequiredForChildEvents: false,
+      availableTicketWindows: [],
       confirmedRegistrationCount: 0,
       updatedAt: now,
     });
@@ -329,7 +333,9 @@ async function tournamentPublicCode(
   t: TestConvex<typeof schema>,
   tournamentId: Id<"tournaments">,
 ): Promise<string> {
-  const tournament = await t.run(async (ctx) => await ctx.db.get(tournamentId));
+  const tournament = await t.run(
+    async (ctx) => await ctx.db.get("tournaments", tournamentId),
+  );
   if (!tournament) {
     throw new Error("Tournament not found");
   }

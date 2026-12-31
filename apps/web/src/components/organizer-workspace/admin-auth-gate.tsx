@@ -18,9 +18,9 @@ export function AdminAuthGate({
   // Colors come from the theme tokens only: anything hardcoded here would
   // cascade into the whole authenticated workspace and ignore the mode toggle.
   return (
-    <main className="min-h-svh bg-background text-foreground">
+    <main className="min-h-(--safe-height) bg-background text-foreground">
       <AuthLoading>
-        <div className="flex min-h-svh items-center justify-center">
+        <div className="flex min-h-(--safe-height) items-center justify-center">
           <Spinner className="size-8 text-muted-foreground" />
         </div>
       </AuthLoading>
@@ -36,8 +36,8 @@ function SignedOutAdmin({ description }: { description: string }) {
   const { refreshAuth } = useAppAuth()
 
   return (
-    <section className="flex min-h-svh flex-col">
-      <header className="flex min-h-16 items-center justify-between border-b border-border px-4 sm:px-6">
+    <section className="flex min-h-(--safe-height) flex-col">
+      <header className="flex min-h-16 flex-wrap gap-2 py-2 items-center justify-between border-b border-border px-4 sm:px-6">
         <div className="flex items-center gap-3">
           <BrandMark className="size-9" />
           <div>

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { Plus } from 'lucide-react'
 import { MAX_CARD_NAME_LENGTH } from '@paper-pairings/shared/decklist-limits'
 
@@ -111,6 +112,14 @@ export function CardSearchInput({
           autoCorrect="off"
           spellCheck={false}
           enterKeyHint="go"
+          onPaste={(event) => {
+            if (
+              /[\r\n]/.test(event.clipboardData.getData('text/plain').trim())
+            ) {
+              event.preventDefault()
+              toast.error('Use Paste list for multiple cards.')
+            }
+          }}
           maxLength={MAX_CARD_NAME_LENGTH}
           placeholder={`Add to ${board} — try “4 Lightning Bolt”`}
           value={value}

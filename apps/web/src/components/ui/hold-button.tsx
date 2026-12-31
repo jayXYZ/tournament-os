@@ -1,6 +1,16 @@
 import * as React from 'react'
 
 import type { VariantProps } from 'class-variance-authority'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -21,7 +31,7 @@ const overlayStyles = {
     'bg-primary-foreground text-primary inset-ring inset-ring-primary/25',
   brand:
     'bg-accent-brand-foreground text-accent-brand inset-ring inset-ring-accent-brand/25',
-  destructive: 'bg-destructive text-white',
+  destructive: 'bg-red-11 text-gray-1',
 } satisfies Partial<Record<string, string>>
 
 function prefersReducedMotion() {
@@ -29,7 +39,7 @@ function prefersReducedMotion() {
 }
 
 /**
- * A button for actions too consequential for a single click. The user must
+ * A button for actions too consequential for a single click. Activate once to review and confirm, or
  * hold it for `holdDuration` ms while an inversion sweep fills the face;
  * releasing early rewinds. When the hold completes, `onConfirm` runs and the
  * button confirms success in place before resetting.
@@ -42,6 +52,10 @@ function HoldButton({
   variant = 'default',
   size = 'default',
   holdDuration = 800,
+  holdTarget,
+  fallbackFocusRef,
+  actionLabel,
+  targetLabel,
   successLabel,
   onConfirm,
   disabled,
@@ -52,11 +66,21 @@ function HoldButton({
   size?: VariantProps<typeof buttonVariants>['size']
   /** Milliseconds the button must be held before the action fires. */
   holdDuration?: number
+  /** A change cancels the current gesture but preserves any success flash. */
+  holdTarget: string
+  /** Remains mounted when a live update removes this action during review. */
+  fallbackFocusRef?: React.RefObject<HTMLElement | null>
+  actionLabel: string
+  targetLabel: string
   /** Shown on the button and announced once `onConfirm` resolves. */
   successLabel: string
   onConfirm: () => Promise<unknown> | unknown
 }) {
   const buttonRef = React.useRef<HTMLButtonElement>(null)
+  const statusRef = React.useRef<HTMLSpanElement>(null)
+  const [reviewInterrupted, setReviewInterrupted] = React.useState(false)
+  const [review, setReview] = React.useState<string | null>(null)
+  const suppressPointerClick = React.useRef(false)
   const progressRef = React.useRef(0)
   const heldRef = React.useRef(false)
   const rafRef = React.useRef(0)
@@ -71,12 +95,8 @@ function HoldButton({
   // flash must describe the action that actually ran.
   const [confirmedLabel, setConfirmedLabel] = React.useState('')
 
-  // Keep latest callbacks/props readable from stable rAF callbacks.
-  const onConfirmRef = React.useRef(onConfirm)
-  onConfirmRef.current = onConfirm
-  const successLabelRef = React.useRef(successLabel)
-  successLabelRef.current = successLabel
-
+  // The animation loop closes over the callback and label from the press.
+  // Release synchronously if the reviewed target changes during the hold.
   function setPhase(next: HoldPhase) {
     phaseRef.current = next
     setPhaseState(next)
@@ -124,6 +144,7 @@ function HoldButton({
     if (disabled) return
     const current = phaseRef.current
     if (current === 'pending' || current === 'success') return
+    setReviewInterrupted(false)
     // A new press must start from zero: pressing during a rewind (early
     // release or the post-success retract) must not resume from the residual
     // fill, or the action could fire after a near-zero hold. Only an already
@@ -145,14 +166,29 @@ function HoldButton({
     // Otherwise the running loop rewinds the fill and settles back to idle.
   }
 
+  function openReview() {
+    if (
+      disabled ||
+      phaseRef.current === 'pending' ||
+      phaseRef.current === 'success'
+    )
+      return
+    stopLoop()
+    heldRef.current = false
+    setProgress(0)
+    setPhase('idle')
+    setReviewInterrupted(false)
+    setReview(holdTarget)
+  }
+
   function complete() {
     heldRef.current = false
     stopLoop()
     setProgress(1)
-    setConfirmedLabel(successLabelRef.current)
+    setConfirmedLabel(successLabel)
     setPhase('pending')
     Promise.resolve()
-      .then(() => onConfirmRef.current())
+      .then(() => (mountedRef.current ? onConfirm() : undefined))
       .then(
         () => {
           if (!mountedRef.current) return
@@ -176,7 +212,7 @@ function HoldButton({
     startLoop()
   }
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
@@ -185,76 +221,155 @@ function HoldButton({
     }
   }, [])
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
+    if (review !== null && (disabled || review !== holdTarget)) {
+      setReviewInterrupted(true)
+      setReview(null)
+    }
+  }, [disabled, holdTarget, review])
+
+  React.useLayoutEffect(() => {
+    if (phaseRef.current !== 'holding') return
+    heldRef.current = false
+    stopLoop()
+    setProgress(0)
+    setPhase('idle')
+  }, [holdTarget])
+
+  React.useLayoutEffect(() => {
     if (disabled) release()
   }, [disabled])
 
   const busy = phase === 'pending' || phase === 'success'
 
   return (
-    <button
-      type="button"
-      {...props}
-      ref={buttonRef}
-      data-slot="button"
-      data-phase={phase}
-      disabled={disabled && !busy}
-      aria-disabled={disabled || busy || undefined}
-      className={cn(
-        buttonVariants({ variant, size }),
-        'relative touch-none overflow-hidden',
-        className,
-      )}
-      onPointerDown={(event) => {
-        if (event.pointerType === 'mouse' && event.button !== 0) return
-        event.currentTarget.setPointerCapture(event.pointerId)
-        press()
-      }}
-      onPointerUp={release}
-      onPointerCancel={release}
-      onLostPointerCapture={release}
-      onContextMenu={(event) => event.preventDefault()}
-      onKeyDown={(event) => {
-        if (event.key !== ' ' && event.key !== 'Enter') return
-        event.preventDefault()
-        if (!event.repeat) press()
-      }}
-      onKeyUp={(event) => {
-        if (event.key === ' ' || event.key === 'Enter') release()
-      }}
-      onBlur={release}
-    >
-      {children}
-      <span
-        aria-hidden="true"
+    <>
+      <button
+        type="button"
+        {...props}
+        ref={buttonRef}
+        data-slot="button"
+        data-phase={phase}
+        disabled={disabled && !busy}
+        aria-disabled={disabled || busy || undefined}
         className={cn(
-          'absolute inset-0 flex items-center justify-center gap-[inherit] whitespace-nowrap',
-          overlayStyles[variant],
+          buttonVariants({ variant, size }),
+          'relative touch-none overflow-hidden',
+          // The held face matches the outline, so keep them apart.
+          'focus-visible:outline-offset-2',
+          className,
         )}
-        style={{
-          clipPath: 'inset(0 calc((1 - var(--hold-progress, 0)) * 100%) 0 0)',
+        aria-haspopup="dialog"
+        aria-description="Activate to review and confirm, or hold to confirm directly."
+        onClick={(event) => {
+          // A pointer click follows pointerup even if a long hold finished
+          // or the board changed before release. Only a short press can open.
+          if (event.detail === 0 || !suppressPointerClick.current) openReview()
+          suppressPointerClick.current = false
         }}
+        onPointerDown={(event) => {
+          suppressPointerClick.current = false
+          if (event.pointerType === 'mouse' && event.button !== 0) return
+          event.currentTarget.setPointerCapture(event.pointerId)
+          press()
+        }}
+        onPointerUp={() => {
+          suppressPointerClick.current = !heldRef.current
+          release()
+        }}
+        onPointerCancel={release}
+        onLostPointerCapture={release}
+        onContextMenu={(event) => event.preventDefault()}
+        onKeyDown={(event) => {
+          if (event.key !== ' ' && event.key !== 'Enter') return
+          event.preventDefault()
+          if (!event.repeat) press()
+        }}
+        onKeyUp={(event) => {
+          if (event.key !== ' ' && event.key !== 'Enter') return
+          event.preventDefault()
+          if (heldRef.current) openReview()
+        }}
+        onBlur={release}
       >
+        {children}
         <span
+          aria-hidden="true"
           className={cn(
-            'flex items-center gap-[inherit]',
-            phase === 'pending' && 'hold-pending-pulse',
+            'hold-fill absolute inset-0 flex items-center justify-center gap-[inherit] [white-space:inherit] [padding-inline:inherit]',
+            overlayStyles[variant],
           )}
         >
-          {phase === 'success' ? (
-            <>
-              <SuccessCheck />
-              {confirmedLabel}
-            </>
-          ) : (
-            children
+          <span
+            className={cn(
+              'flex items-center gap-[inherit]',
+              phase === 'pending' && 'hold-pending-pulse motion-reduce:hidden',
+            )}
+          >
+            {phase === 'success' ? (
+              <>
+                <SuccessCheck />
+                {confirmedLabel}
+              </>
+            ) : (
+              children
+            )}
+          </span>
+          {phase === 'pending' && (
+            <span className="motion-safe:hidden">Working…</span>
           )}
         </span>
+      </button>
+      <span
+        ref={statusRef}
+        role="status"
+        tabIndex={-1}
+        className="sr-only focus:not-sr-only focus:text-sm"
+      >
+        {reviewInterrupted
+          ? 'The board changed. Review the current action before continuing.'
+          : phase === 'success'
+            ? confirmedLabel
+            : null}
       </span>
-      <span role="status" className="sr-only">
-        {phase === 'success' ? confirmedLabel : null}
-      </span>
-    </button>
+      <AlertDialog
+        open={review === holdTarget && !disabled && !busy}
+        onOpenChange={(open) => {
+          if (!open) setReview(null)
+        }}
+      >
+        <AlertDialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            const button = buttonRef.current
+            if (!button) fallbackFocusRef?.current?.focus()
+            else if (button.disabled) statusRef.current?.focus()
+            else button.focus()
+          }}
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle>{actionLabel}?</AlertDialogTitle>
+            <AlertDialogDescription>{targetLabel}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant={variant}
+              onClick={() => {
+                if (
+                  review === holdTarget &&
+                  !disabled &&
+                  phaseRef.current === 'idle'
+                )
+                  complete()
+              }}
+            >
+              {actionLabel}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   )
 }
 

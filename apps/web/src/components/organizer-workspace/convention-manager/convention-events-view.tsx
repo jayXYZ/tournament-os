@@ -1,20 +1,23 @@
+import { formatVenue } from '@paper-pairings/shared'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutation, usePaginatedQuery, useQuery } from 'convex/react'
-import { Link2, Trophy, Unlink } from 'lucide-react'
+import { Link2, Plus, Trophy, Unlink } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { useManagedConvention } from './convention-manager-context'
-import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
-import { CreateTournamentDialog } from '@/components/organizer-workspace/create-tournament-dialog'
+import type {
+  Doc,
+  Id,
+} from '@paper-pairings/backend/convex/_generated/dataModel'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { LoadMoreButton } from '@/components/shared/load-more-button'
 import { TableEmptyState } from '@/components/shared/table-empty-state'
 import { TableLoadingSkeleton } from '@/components/shared/table-loading-skeleton'
 import {
   TournamentLifecycleBadge,
-  formatTournamentDateShort,
+  formatTournamentStartShort,
 } from '@/components/tournaments'
 import { Button } from '@/components/ui/button'
 import {
@@ -46,7 +49,7 @@ import { useBusyAction } from '@/hooks/use-busy-action'
 const EVENTS_PAGE_SIZE = 50
 
 export function ConventionEventsView() {
-  const { conventionId } = useManagedConvention()
+  const { conventionId, publicCode } = useManagedConvention()
   const {
     results: children,
     status,
@@ -67,9 +70,17 @@ export function ConventionEventsView() {
             registration, rounds, and standings.
           </CardDescription>
           <CardAction>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <AttachTournamentDialog conventionId={conventionId} />
-              <CreateTournamentDialog conventionId={conventionId} />
+              <Button asChild variant="brand">
+                <Link
+                  to="/admin/conventions/$conventionId/events/new"
+                  params={{ conventionId: publicCode }}
+                >
+                  <Plus data-icon="inline-start" />
+                  Create event
+                </Link>
+              </Button>
             </div>
           </CardAction>
         </CardHeader>
@@ -127,12 +138,12 @@ function ChildEventRow({
     name: string
     publicCode: string
     startDate: number
+    onDemand?: Doc<'tournaments'>['onDemand']
+    timeZone: string
+    venue?: Doc<'tournaments'>['venue']
     lifecycle:
-      | 'setup'
-      | 'registration'
-      | 'in_progress'
-      | 'completed'
-      | 'cancelled'
+      'setup' | 'registration' | 'in_progress' | 'completed' | 'cancelled'
+    draftStarted?: true
     playerCapacity: number
     registeredCount: number
   }
@@ -152,14 +163,22 @@ function ChildEventRow({
           params={{ tournamentId: tournament.publicCode }}
           className="font-medium underline-offset-4 hover:underline"
         >
-          {tournament.name}
+          {tournament.name}{' '}
+          {tournament.venue && (
+            <span className="block text-xs font-normal">
+              {formatVenue(tournament.venue)}
+            </span>
+          )}
         </Link>
       </TableCell>
       <TableCell className="text-muted-foreground">
-        {formatTournamentDateShort(tournament.startDate)}
+        {formatTournamentStartShort(tournament)}
       </TableCell>
       <TableCell>
-        <TournamentLifecycleBadge lifecycle={tournament.lifecycle} />
+        <TournamentLifecycleBadge
+          lifecycle={tournament.lifecycle}
+          draftStarted={tournament.draftStarted}
+        />
       </TableCell>
       <TableCell className="text-right tabular-nums">
         {tournament.registeredCount} / {tournament.playerCapacity}
@@ -227,8 +246,9 @@ function AttachTournamentDialog({
         <DialogHeader>
           <DialogTitle>Attach a tournament</DialogTitle>
           <DialogDescription>
-            Standalone tournaments in this organization that have not started
-            yet. Attaching does not change their settings or registrations.
+            Standalone tournaments in this organization that use the
+            convention’s time zone and have not started yet. Attaching does not
+            change their settings or registrations.
           </DialogDescription>
         </DialogHeader>
         <div className="flex max-h-80 flex-col gap-2 overflow-y-auto">
@@ -236,7 +256,7 @@ function AttachTournamentDialog({
             <TableLoadingSkeleton rows={3} />
           ) : attachable.length === 0 ? (
             <p className="py-4 text-sm text-muted-foreground">
-              No unattached upcoming tournaments in this organization.
+              No tournaments to attach in the convention’s time zone.
             </p>
           ) : (
             attachable.map((tournament) => (
@@ -246,10 +266,15 @@ function AttachTournamentDialog({
               >
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">
-                    {tournament.name}
+                    {tournament.name}{' '}
+                    {tournament.venue && (
+                      <span className="block text-xs font-normal">
+                        {formatVenue(tournament.venue)}
+                      </span>
+                    )}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {formatTournamentDateShort(tournament.startDate)}
+                    {formatTournamentStartShort(tournament)}
                   </p>
                 </div>
                 <Button

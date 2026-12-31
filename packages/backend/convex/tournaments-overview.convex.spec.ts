@@ -4,6 +4,8 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import {
+  organizerDrop,
+  organizerReinstate,
   matchForPlayer,
   opponentNumber,
   organizerIdentity,
@@ -49,10 +51,10 @@ test("the board carries live round result progress and field counts", async () =
     tableCount: 2,
     byeCount: 1,
     resultsIn: 0,
-    unconfirmedCount: 0,
+    playerReportedCount: 0,
   });
 
-  // A player's own report counts toward completion but stays unconfirmed.
+  // A player's own report counts toward completion immediately.
   const playerOneMatch = await matchForPlayer(
     t,
     tournamentId,
@@ -72,13 +74,12 @@ test("the board carries live round result progress and field counts", async () =
   expect(board.liveRound).toMatchObject({
     tableCount: 2,
     resultsIn: 1,
-    unconfirmedCount: 1,
+    playerReportedCount: 1,
   });
-  // The unconfirmed report still counts: one table remains, so the round
-  // cannot complete yet (the timer being the next offered step).
+  // One table remains, so the round cannot complete yet.
   expect(board.nextStep).toMatchObject({ kind: "startTimer", ready: true });
 
-  // The organizer overriding it clears the unconfirmed flag.
+  // The organizer overriding it clears the player attribution.
   const opponent = await opponentNumber(
     t,
     playerOneMatch._id,
@@ -95,12 +96,13 @@ test("the board carries live round result progress and field counts", async () =
   board = await organizer.query(api.tournaments.rounds.getPairingsBoard, {
     tournamentId,
   });
-  expect(board.liveRound).toMatchObject({ resultsIn: 1, unconfirmedCount: 0 });
+  expect(board.liveRound).toMatchObject({
+    resultsIn: 1,
+    playerReportedCount: 0,
+  });
 
   // A drop moves one player out of the active count.
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: registrationIds[4],
-  });
+  await organizerDrop(organizer, registrationIds[4]);
   board = await organizer.query(api.tournaments.rounds.getPairingsBoard, {
     tournamentId,
   });
@@ -144,16 +146,11 @@ test("the field counts follow drops, reinstates, a cut, and its rewind", async (
   await organizer.mutation(api.tournaments.rounds.startTournament, {
     tournamentId,
   });
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: registrationIds[4],
-  });
+  await organizerDrop(organizer, registrationIds[4]);
   expect(await field()).toMatchObject({ confirmed: 5, active: 4, dropped: 1 });
 
   // A reinstate before any elimination returns the player to active play.
-  await organizer.mutation(
-    api.tournaments.registrations.reinstateRegistration,
-    { registrationId: registrationIds[4] },
-  );
+  await organizerReinstate(organizer, registrationIds[4]);
   expect(await field()).toMatchObject({ confirmed: 5, active: 5, dropped: 0 });
 
   // The cut to three eliminates the other two when the bracket is paired.

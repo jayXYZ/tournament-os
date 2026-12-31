@@ -24,7 +24,7 @@ export const SEARCH_URL_WRITE_DELAY_MS = 300
 // once; only typing waits for a pause.
 //
 // Pass `search` and `onSearchChange` together or not at all; without them
-// the table owns its state and `columnFilters` is only its starting point.
+// the local copy is all there is.
 export function useTournamentTableSearch({
   search,
   onSearchChange,
@@ -34,11 +34,9 @@ export function useTournamentTableSearch({
   onSearchChange: ((next: TournamentTableSearchParams) => void) | undefined
   variant: TournamentTableVariant
 }): {
-  controlled: boolean
   columnFilters: ColumnFiltersState
   onColumnFiltersChange: OnChangeFn<ColumnFiltersState>
 } {
-  const controlled = search !== undefined && onSearchChange !== undefined
   const [localSearch, setLocalSearch] =
     React.useState<TournamentTableSearchParams>(() => search ?? {})
   // Writes the URL has not yet shown back, oldest first, so an arriving URL
@@ -51,7 +49,6 @@ export function useTournamentTableSearch({
   // write that has landed since, and a write matching that stale value would
   // be skipped as a no-op while the URL says otherwise.
   const urlSearch = React.useRef(search)
-  urlSearch.current = search
   const writeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
   const cancelPendingWrite = React.useCallback(() => {
     if (writeTimer.current !== null) {
@@ -60,6 +57,8 @@ export function useTournamentTableSearch({
     }
   }, [])
   React.useEffect(() => {
+    const previous = urlSearch.current
+    urlSearch.current = search
     if (search === undefined) {
       return
     }
@@ -68,6 +67,9 @@ export function useTournamentTableSearch({
       pendingWrites.current = [...inFlight]
       return
     }
+    // Switching Upcoming/Open now changes the URL but leaves the table
+    // filters alone. Keep any text still waiting for its debounce.
+    if (previous && sameTournamentTableSearch(previous, search)) return
     pendingWrites.current = []
     // Text typed before the URL changed under the table would otherwise
     // write over the new URL once the pause elapsed.
@@ -86,20 +88,20 @@ export function useTournamentTableSearch({
   )
 
   const columnFilters = React.useMemo<ColumnFiltersState>(
-    () => columnFiltersFromSearch(controlled ? localSearch : {}, variant),
-    [controlled, localSearch, variant],
+    () => columnFiltersFromSearch(localSearch, variant),
+    [localSearch, variant],
   )
   const onColumnFiltersChange = React.useCallback<
     OnChangeFn<ColumnFiltersState>
   >(
     (updater) => {
-      if (!onSearchChange) {
-        return
-      }
       const next =
         typeof updater === 'function' ? updater(columnFilters) : updater
       const params = searchFromColumnFilters(next, variant)
       setLocalSearch(params)
+      if (!onSearchChange) {
+        return
+      }
       cancelPendingWrite()
       const write = () => {
         writeTimer.current = null
@@ -130,5 +132,5 @@ export function useTournamentTableSearch({
     [cancelPendingWrite, columnFilters, onSearchChange, variant],
   )
 
-  return { controlled, columnFilters, onColumnFiltersChange }
+  return { columnFilters, onColumnFiltersChange }
 }

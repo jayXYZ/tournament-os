@@ -1,4 +1,8 @@
-import { paginationOptsValidator } from "convex/server";
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
+import { venueAddress } from "./validators";
 import { v } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
@@ -12,8 +16,9 @@ import {
   canViewHistory,
   decodeProfileResultsCursor,
   encodeProfileResultsCursor,
-  finalStandingForRegistration,
+  profileStanding,
   matchLogForRegistration,
+  profileReader,
   qualifyingCompletedTournament,
   resolvePublicPlayer,
   takeConfirmedRegistrationsAfter,
@@ -23,21 +28,48 @@ import {
   continueGuestClaimWalk as continueGuestClaimWalkModel,
   participantForUser,
 } from "./model/participants";
+import { publicPlayerName } from "./model/publicResults";
 import { registrationForUser } from "./model/registrations";
-import { ensureCurrentUser, userByTokenIdentifier } from "./model/users";
+import {
+  claimEmail,
+  ensureCurrentUser,
+  needsPlayerNames as needsPlayerNamesModel,
+  savePlayerNames as savePlayerNamesModel,
+  userByTokenIdentifier,
+} from "./model/users";
 import { enforceRateLimit } from "./rateLimits";
-import { presentText, userProfileVisibilityValidator } from "./validators";
+import {
+  playerNamesValidator,
+  tournamentFormatValidator,
+  tournamentParticipationStatusValidator,
+  userProfileVisibilityValidator,
+} from "./validators";
+import { project, publicHistoryRow, storedDoc } from "./model/views";
+
+const myProfile = storedDoc("users").pick(
+  "_id",
+  "name",
+  "avatarUrl",
+  "email",
+  "publicCode",
+  "profileVisibility",
+  "historyVisibility",
+  "playerNames",
+);
 
 export const me = query({
   args: {},
+  returns: v.union(myProfile, v.null()),
   handler: async (ctx) => {
     const identity = await requireIdentity(ctx);
-    return await userByTokenIdentifier(ctx, identity.tokenIdentifier);
+    const user = await userByTokenIdentifier(ctx, identity.tokenIdentifier);
+    return user && project(myProfile, user);
   },
 });
 
 export const upsertMe = mutation({
   args: {},
+  returns: v.id("users"),
   handler: async (ctx): Promise<Id<"users">> => {
     await enforceRateLimit(ctx, "upsertMe");
     const user = await ensureCurrentUser(ctx);
@@ -59,12 +91,29 @@ export const hasUnclaimedGuest = query({
   args: {},
   returns: v.boolean(),
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
-    const email = presentText(identity?.email);
+    const email = claimEmail(await ctx.auth.getUserIdentity());
     if (email === undefined) {
       return false;
     }
     return await anyGuestForEmail(ctx, email);
+  },
+});
+
+// Whether the apps should open account setup for the viewer. Each app's root
+// subscribes to this, so it answers false rather than throwing for a viewer
+// Convex has not verified.
+export const needsPlayerNames = query({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) => await needsPlayerNamesModel(ctx),
+});
+
+export const savePlayerNames = mutation({
+  args: playerNamesValidator.fields,
+  returns: v.id("users"),
+  handler: async (ctx, args): Promise<Id<"users">> => {
+    await enforceRateLimit(ctx, "savePlayerNames");
+    return await savePlayerNamesModel(ctx, args);
   },
 });
 
@@ -73,10 +122,11 @@ export const updateMyProfileSettings = mutation({
     profileVisibility: v.optional(userProfileVisibilityValidator),
     historyVisibility: v.optional(userProfileVisibilityValidator),
   },
+  returns: v.id("users"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "updateProfileSettings");
     const user = await ensureCurrentUser(ctx);
-    await ctx.db.patch(user._id, {
+    await ctx.db.patch("users", user._id, {
       ...(args.profileVisibility !== undefined
         ? { profileVisibility: args.profileVisibility }
         : {}),
@@ -98,6 +148,18 @@ export const updateMyProfileSettings = mutation({
 // to explain that nobody else can see it.
 export const getPublicPlayer = query({
   args: { publicCode: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({
+      publicCode: v.number(),
+      name: v.string(),
+      avatarUrl: v.union(v.string(), v.null()),
+      isOwner: v.boolean(),
+      profileHidden: v.boolean(),
+      historyVisible: v.boolean(),
+      historyHidden: v.boolean(),
+    }),
+  ),
   handler: async (ctx, args) => {
     const resolved = await resolvePublicPlayer(ctx, args.publicCode);
     if (!resolved) {
@@ -107,7 +169,7 @@ export const getPublicPlayer = query({
 
     return {
       publicCode: user.publicCode,
-      name: user.name,
+      name: publicPlayerName(user.name) ?? "Player",
       avatarUrl: user.avatarUrl ?? null,
       isOwner,
       profileHidden: user.profileVisibility === "private",
@@ -119,6 +181,16 @@ export const getPublicPlayer = query({
       historyHidden: user.historyVisibility === "private",
     };
   },
+});
+
+const profileEvent = v.object({
+  tournamentId: v.id("tournaments"),
+  tournamentPublicCode: v.string(),
+  tournamentName: v.string(),
+  startDate: v.number(),
+  timeZone: v.string(),
+  venue: v.optional(venueAddress),
+  format: tournamentFormatValidator,
 });
 
 // Past tournament results for a profile page. Rows the viewer can't see
@@ -152,6 +224,25 @@ export const getPublicPlayerResults = query({
     publicCode: v.string(),
     paginationOpts: paginationOptsValidator,
   },
+  returns: paginationResultValidator(
+    v.union(
+      profileEvent.extend({
+        registrationStatus: v.null(),
+        matchesVisible: v.boolean(),
+        standingsPending: v.optional(v.literal(true)),
+      }),
+      profileEvent.extend({
+        matchesVisible: v.boolean(),
+        registrationStatus: tournamentParticipationStatusValidator,
+        provisionalRound: v.optional(v.number()),
+        finalRank: v.union(v.number(), v.null()),
+        matchPoints: v.number(),
+        matchWins: v.number(),
+        matchLosses: v.number(),
+        matchDraws: v.number(),
+      }),
+    ),
+  ),
   handler: async (ctx, args) => {
     const resolved = await resolvePublicPlayer(ctx, args.publicCode);
     if (!resolved || !canViewHistory(resolved)) {
@@ -184,7 +275,7 @@ export const getPublicPlayerResults = query({
       };
     }
 
-    const membershipCache = new Map<Id<"organizations">, Promise<boolean>>();
+    const reader = profileReader(viewer);
     const results = [];
     let rowsExamined = 0;
     let exhausted = false;
@@ -211,7 +302,7 @@ export const getPublicPlayerResults = query({
       // The visibility gate runs over the whole fetched batch concurrently:
       // per-row verdicts are independent, and concurrent misses on one
       // organization share a single membership read through the
-      // promise-memoizing membershipCache. Verdicts are consumed strictly in
+      // shared profile reader. Verdicts are consumed strictly in
       // index order below, so page contents, cursor placement, and budget
       // accounting match the previous row-at-a-time walk exactly; the only
       // extra work is gate reads for a batch tail past the fill point, which
@@ -220,23 +311,18 @@ export const getPublicPlayerResults = query({
         batch,
         DATABASE_IO_BATCH_SIZE,
         (registration) =>
-          qualifyingCompletedTournament(
-            ctx,
-            registration,
-            viewer,
-            membershipCache,
-          ),
+          qualifyingCompletedTournament(ctx, registration, reader),
       );
 
       const pageRows = [];
       let consumed = 0;
       for (let index = 0; index < batch.length; index += 1) {
         consumed = index + 1;
-        const tournament = verdicts[index];
-        if (!tournament) {
+        const result = verdicts[index];
+        if (!result) {
           continue;
         }
-        pageRows.push({ registration: batch[index], tournament });
+        pageRows.push({ registration: batch[index], ...result });
         if (results.length + pageRows.length >= numItems) {
           // Position sits on the last row consumed onto the page; the
           // unconsumed tail of this batch is re-read by the next page rather
@@ -260,19 +346,45 @@ export const getPublicPlayerResults = query({
         ...(await mapAsyncInBatches(
           pageRows,
           DATABASE_IO_BATCH_SIZE,
-          async ({ registration, tournament }) => {
-            const standing = await finalStandingForRegistration(
-              ctx,
-              tournament._id,
-              registration._id,
-            );
-            return {
+          async ({ registration, tournament, audience }) => {
+            const event = {
               tournamentId: tournament._id,
               tournamentPublicCode: tournament.publicCode,
               tournamentName: tournament.name,
               startDate: tournament.startDate,
+              timeZone: tournament.timeZone,
+              venue: tournament.venue,
               format: tournament.format,
-              registrationStatus: registration.participationStatus ?? "active",
+            };
+            if (!audience.standings) {
+              return {
+                ...event,
+                registrationStatus: null,
+                matchesVisible: true as const,
+              };
+            }
+            const standing = await profileStanding(
+              ctx,
+              tournament,
+              registration._id,
+            );
+            if (tournament.reviewStandings && !standing)
+              return {
+                ...event,
+                registrationStatus: null,
+                matchesVisible: audience.pairings,
+                standingsPending: true as const,
+              };
+            return {
+              ...event,
+              matchesVisible: audience.pairings,
+              ...(standing?.provisionalRound && {
+                provisionalRound: standing.provisionalRound,
+              }),
+              registrationStatus:
+                standing?.registrationStatus ??
+                registration.participationStatus ??
+                "active",
               finalRank: standing?.rank ?? null,
               matchPoints: standing?.matchPoints ?? 0,
               matchWins: standing?.matchWins ?? 0,
@@ -306,6 +418,7 @@ export const getPublicPlayerResults = query({
 // getPublicPlayerResults; any failure returns null.
 export const getPublicPlayerTournamentLog = query({
   args: { publicCode: v.string(), tournamentId: v.id("tournaments") },
+  returns: v.union(v.null(), v.array(publicHistoryRow)),
   handler: async (ctx, args) => {
     const resolved = await resolvePublicPlayer(ctx, args.publicCode);
     if (!resolved || !canViewHistory(resolved)) {
@@ -321,17 +434,24 @@ export const getPublicPlayerTournamentLog = query({
     if (!registration) {
       return null;
     }
-    const tournament = await qualifyingCompletedTournament(
+    const result = await qualifyingCompletedTournament(
       ctx,
       registration,
-      viewer,
-      new Map(),
+      profileReader(viewer),
     );
-    if (!tournament) {
-      return null;
-    }
+    if (!result?.audience.pairings) return null;
 
-    return await matchLogForRegistration(ctx, tournament._id, registration._id);
+    const history = await matchLogForRegistration(
+      ctx,
+      result.tournament._id,
+      registration._id,
+    );
+    // The participant log can include an email typed as a guest name.
+    // Apply the same public redaction as the event's matches and standings.
+    return history.map((row) => ({
+      ...project(publicHistoryRow, row),
+      opponentName: publicPlayerName(row.opponentName ?? undefined),
+    }));
   },
 });
 
@@ -349,4 +469,13 @@ export const continueGuestClaimWalk = internalMutation({
     await continueGuestClaimWalkModel(ctx, args);
     return null;
   },
+});
+
+// A new observation forces a server transition on the subscription socket.
+// Echo only the caller's own subject, including before their user row exists.
+// No authorization decision depends on the client counter.
+export const viewerSubject = query({
+  args: { observation: v.number() },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx) => (await ctx.auth.getUserIdentity())?.subject ?? null,
 });

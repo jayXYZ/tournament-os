@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { organizerIdentity, seedOrganizer } from "./specHelpers";
+import { organizerDrop, organizerIdentity, seedOrganizer } from "./specHelpers";
 import {
   createConvexTest,
   expectStandingsMatchOracle,
@@ -171,7 +171,7 @@ test("standings and pairings fall back to match history for legacy rows", async 
       )
       .collect();
     for (const standing of standings) {
-      await ctx.db.patch(standing._id, {
+      await ctx.db.patch("roundStandings", standing._id, {
         gameWins: undefined,
         gameLosses: undefined,
         gameDraws: undefined,
@@ -259,9 +259,7 @@ test("dropped players keep feeding their opponents' tiebreakers", async () => {
     }
     throw new Error("Expected a decisive round-one match");
   });
-  await authed.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: droppedId,
-  });
+  await organizerDrop(authed, droppedId);
 
   const roundTwoId = await authed.mutation(
     api.tournaments.rounds.generateNextRound,
@@ -306,7 +304,9 @@ test("dropped players keep feeding their opponents' tiebreakers", async () => {
       const rows = (
         await ctx.db
           .query("tournamentMatchPlayers")
-          .withIndex("by_playerId", (q) => q.eq("playerId", playerId))
+          .withIndex("by_playerId_and_tournamentRoundId", (q) =>
+            q.eq("playerId", playerId),
+          )
           .collect()
       ).filter((row) => row.matchPointsEarned !== undefined);
       const points = rows.reduce(

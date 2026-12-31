@@ -65,12 +65,25 @@ admission, a usable display name, and account association.
   and contact email, a later Claim does not replace the name with the
   account's profile, and no other event's entry for the person is renamed.
   Guest Participants enrolled by email therefore carry no `displayName` of
-  their own.
+  their own. After a Claim, the private organizer label pairs the account's
+  real name with the event name. The public name stays unchanged.
+  _Superseded in part 2026-12-29: the Claim now replaces the name. See
+  [the amendment below](#amendment-a-claimed-entry-follows-its-account)._
+- **A late entry follows the account it belongs to.** Decided 2026-12-29.
+  Staff type a name because play has started and a Guest needs one at once.
+  With an email that name is a stand-in without `organizerNamed`, so the
+  Claim replaces it with the account's. An account readmitted to its own
+  cancelled row is listed by its own name from the start. A late entry with
+  no email cannot be claimed and keeps the typed name. _Later that day the
+  rule was extended to every claimed entry and `organizerNamed` was removed.
+  See [the amendment below](#amendment-a-claimed-entry-follows-its-account)._
 
 - **An account always has a name.** `users.name` is required. The identity
   provider asks for a first and last name at sign-up, and `upsertUser` is
   the backend's own guarantee: a first sign-in without a usable name is
-  refused with a user-facing error, and a later sign-in without one keeps
+  refused with a user-facing error (the apps file an account from the names
+  chosen at account setup, so they do not reach it), and a later sign-in
+  without one keeps
   the stored name rather than clearing it. So a name can never be dropped
   from under a roster or standings, the only nameless entry is one enrolled
   by email that nobody has named yet, and once play starts — which the
@@ -78,7 +91,8 @@ admission, a usable display name, and account association.
   play carries a name for good. The organizer-only email fallbacks the
   in-play readers (pairings, unpaired players, standings, meeting seats, the
   audit log's match-player references) used to make for a nameless row were
-  removed with it: a row's stamped name is the whole answer.
+  removed with it. Private round views resolve the real name from the
+  registration. The shared round rows keep only the player-facing name.
 
 Personal invitations — an emailed invite the player accepts, or a pay-later
 enrollment — are deliberately out of scope; the shareable Invite Link covers
@@ -142,7 +156,9 @@ close them:
   was frozen there for good. A Guest's cancelled entry keeps its name — it
   has no other, and an
   organizer reinstating it should not have to name it again. Organizers
-  name guests, never account holders.
+  name guests, never account holders. _Superseded 2026-12-29: the name now
+  ends at the Claim, live entries included. See
+  [the amendment below](#amendment-a-claimed-entry-follows-its-account)._
 
 The stale-cache concern the review also raised — an account whose cached
 email the provider has since reassigned, re-seated by an enrollment of that
@@ -155,3 +171,48 @@ remain the guard. The scheduled walk keeps to the same rule across its
 pages: each page re-establishes that its claimer still holds the Guest's
 email, and one that no longer does moves nothing and hands the walk to the
 address's current holder (`continueGuestClaimWalk`).
+
+### Sign-in retries and join panels, 2026-12-17
+
+The root sign-in, scheduled walk or a previous click can finish the Claim
+before Register or checkout runs. Each path stamps `claimedGuestSeat` on
+the confirmed seat it moves. Register returns the same registration and
+checkout answers `registered` without an order or payment session. Releasing
+the seat clears the stamp. An organizer can also exempt an already linked
+player from payment, so `entryFeeExempt` alone cannot establish a Claim.
+An unchanged sign-in skips the account patch and still checks invitations
+and Guest entries.
+
+The web and native join panels offer the Claim only after page access
+and only for a matching confirmed seat when the viewer holds no row.
+The Claim button uses `registerSelf` with `claimOnly` so a stale view
+cannot file a fresh entry. The server checks invitations independently
+of the viewer's permission to open the event page.
+
+## Amendment: a claimed entry follows its account
+
+Decided 2026-12-29, extending the late-entry rule to every entry.
+
+Players now choose how they are listed. Keeping a name staff typed on a
+claimed entry overrode that choice for the whole event, and only for some
+entries: a late entry already gave way. So a typed name is a stand-in
+everywhere. "Continue as guest" and a CSV row with a name and an email name
+the entry until the player claims it. The Claim then stamps the account's
+listed name on the entry, whatever its status, in public and private views.
+
+- An entry nobody claims keeps the typed name. A guest added by name alone
+  has no email, so it cannot be claimed and the name is final.
+- Published pairings and drawn Player Meeting seats keep the name they were
+  made with. Audit entries keep the name recorded at the time.
+- A typed name still belongs to one event's entry and never renames the
+  person elsewhere.
+- Enrollment still says nothing about whether an email has an account. The
+  account's name appears only once the account holds the entry.
+
+`organizerNamed` marked the entries whose name the Claim and the sign-in
+re-stamp had to protect. No entry an account holds carries a typed name any
+more, so the flag and the code that protected or dropped it are gone. The
+name is a Guest's exactly while a Guest holds the entry.
+
+The cost is that a player staff named "Jo Lee" can appear under a username
+partway through an event. Organizers see the real name beside it.

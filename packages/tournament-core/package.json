@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
+    "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit"
   },
   "main": "./src/index.ts",
@@ -14,19 +15,27 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@noble/hashes": "2.5.1",
     "@paper-pairings/backend": "workspace:*",
-    "@paper-pairings/shared": "workspace:*"
+    "@paper-pairings/shared": "workspace:*",
+    "fflate": "^0.8.4",
+    "idb-keyval": "6.3.0",
+    "whatwg-fetch": "3.6.20"
   },
   "peerDependencies": {
-    "convex": "^1.42.0",
+    "convex": "catalog:",
     "react": "^19.0.0"
   },
   "devDependencies": {
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.2.3",
-    "jsdom": "^30.1.2",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "eslint": "^9.39.4",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "fake-indexeddb": "^6.2.9",
+    "jsdom": "^31.3.0",
     "react-dom": "catalog:",
     "typescript": "catalog:",
+    "typescript-eslint": "^8.60.0",
     "vite": "catalog:",
     "vitest": "catalog:"
   }

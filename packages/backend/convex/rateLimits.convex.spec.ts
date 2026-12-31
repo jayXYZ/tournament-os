@@ -44,8 +44,10 @@ async function seedPublicTournament(
       playerCapacity: 64,
       format: "standard",
       isTestEvent: false,
+      timeZone: "UTC",
       autoPublishPairings: false,
       decklistRequired: false,
+      enforceDecklistLegality: true,
       registrationRequiresApproval: false,
       confirmedRegistrationCount: 0,
       updatedAt: Date.now(),
@@ -126,7 +128,9 @@ test("failed mutations do not consume rate-limit budget", async () => {
   }
 
   await t.run(async (ctx) => {
-    await ctx.db.patch(tournamentId, { lifecycle: "registration" });
+    await ctx.db.patch("tournaments", tournamentId, {
+      lifecycle: "registration",
+    });
   });
   await player.mutation(api.tournaments.registrations.registerSelf, {
     tournamentId,

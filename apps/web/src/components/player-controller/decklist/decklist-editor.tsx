@@ -1,5 +1,10 @@
+import {
+  checkDecklist,
+  decklistPolicyKey,
+  issueText,
+} from '@paper-pairings/shared/decklist-legality'
 import { useEffect, useId, useRef, useState } from 'react'
-import { useBlocker } from '@tanstack/react-router'
+import { CatchBoundary, useBlocker } from '@tanstack/react-router'
 import { useMutation } from 'convex/react'
 import {
   ArrowRightLeft,
@@ -11,9 +16,15 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { mutationErrorMessage } from '@paper-pairings/core'
+import {
+  mutationErrorMessage,
+  savePlayerDecklist,
+  useCardCatalog,
+  usePreviousDecklists,
+} from '@paper-pairings/core'
 import { MAX_DECK_NAME_LENGTH } from '@paper-pairings/shared/decklist-limits'
 import { PlayerPageEmpty } from '../player-access-shell'
+import { PasteList } from './paste-list'
 import { CardSearchInput } from './card-search-input'
 import {
   MAX_QUANTITY,
@@ -25,11 +36,18 @@ import {
   removeFromBoard,
   setBoardQuantity,
 } from './decklist-draft'
+import type { Boards } from '@paper-pairings/shared/decklist'
 import type { ReactNode } from 'react'
 import type { FunctionReturnType } from 'convex/server'
 
 import type { BoardId, DecklistDraft, DraftEntry } from './decklist-draft'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { useDeckClock } from '@/hooks/use-client-clock'
+import {
+  decklistExceptionText,
+  decklistTag,
+  decklistWindow,
+} from '@/components/shared/decklist-window'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -52,23 +70,29 @@ type MyDecklist = NonNullable<
 // added twice in a row.
 type FlashTarget = { board: BoardId; key: string; nonce: number }
 
-function draftFromDecklist(decklist: MyDecklist['decklist']): DecklistDraft {
+function draftFromDecklist(
+  decklist: (Boards & { deckName?: string; rawText?: string }) | null,
+  keepSource: boolean,
+): DecklistDraft {
   return {
+    // Staff corrections have no paste provenance. The server preserves the original separately.
+    rawText: keepSource ? decklist?.rawText : undefined,
     deckName: decklist?.deckName ?? '',
     maindeck: decklist?.maindeck ?? [],
     sideboard: decklist?.sideboard ?? [],
+    companion: decklist?.companion,
   }
 }
 
 export function DecklistEditor({
   tournamentId,
+  staff,
   data,
   onDirtyChange,
   children,
 }: {
   tournamentId: Id<'tournaments'>
-  // `data.submissionOpen` stays live through query updates; `data.decklist`
-  // only seeds the local draft, which is the source of truth from then on.
+  staff?: { registrationId: Id<'tournamentRegistrations'>; editable: boolean }
   data: MyDecklist
   // Live unsaved-changes signal for the page, which refuses to unmount a
   // dirty editor (destroying the draft) when the organizer turns decklist
@@ -83,20 +107,56 @@ export function DecklistEditor({
   children: (editor: ReactNode, submitBar: ReactNode | null) => ReactNode
 }) {
   const deckNameId = useId()
+  const reasonId = useId()
+  const [reason, setReason] = useState('')
+  const [revision, setRevision] = useState(data.revision)
+  const correctDecklist = useMutation(api.tournaments.decklists.correctDecklist)
   const submitDecklist = useMutation(api.tournaments.decklists.submitMyDecklist)
 
   const [draft, setDraft] = useState<DecklistDraft>(() =>
-    draftFromDecklist(data.decklist),
+    draftFromDecklist(data.decklist, !staff),
   )
-  const [baseline, setBaseline] = useState<DecklistDraft>(draft)
-  const [hasSubmitted, setHasSubmitted] = useState(data.decklist !== null)
+  const [baseline, setBaseline] = useState<DecklistDraft | null>(draft)
+  const hasSubmitted = data.decklist !== null
   const [board, setBoard] = useState<BoardId>('maindeck')
   const [flash, setFlash] = useState<FlashTarget | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const flashNonce = useRef(0)
 
-  const dirty = !draftsEqual(draft, baseline)
-  const submissionOpen = data.submissionOpen
+  const now = useDeckClock()
+  const catalog = useCardCatalog()
+  const [paste, setPaste] = useState<string | null>(null)
+  const [refused, setRefused] = useState<{
+    draft: DecklistDraft
+    policy: string
+    message: string
+  } | null>(null)
+  const policyKey = decklistPolicyKey(data, now, catalog)
+  const draftChanged = baseline === null || !draftsEqual(draft, baseline)
+  const dirty = draftChanged || !!paste || !!reason
+  const stale = revision !== data.revision
+  const checkingDraft = draftChanged || stale
+  const check =
+    !checkingDraft && data.check
+      ? data.check
+      : checkDecklist(draft, data, revision + 1, now, catalog)
+  const mismatch =
+    catalog &&
+    data.dataVersion !== catalog.version &&
+    (checkingDraft || !data.check)
+  const submissionOpen = staff ? staff.editable : data.submissionOpen
+  function loadLatest() {
+    const latest = draftFromDecklist(data.decklist, !staff)
+    setPaste(null)
+    setRefused(null)
+    setDraft(latest)
+    setBaseline(latest)
+    setRevision(data.revision)
+    setReason('')
+  }
+  // Follow remote corrections while clean. A dirty draft keeps the revision
+  // it was based on, so it cannot overwrite someone else's change.
+  if (stale && !dirty && !submitting) loadLatest()
 
   useEffect(() => {
     onDirtyChange(dirty)
@@ -126,6 +186,7 @@ export function DecklistEditor({
   function handleAdd(name: string, quantity: number) {
     setDraft((current) => ({
       ...current,
+      rawText: undefined,
       [board]: addToBoard(current[board], name, quantity),
     }))
     flashNonce.current += 1
@@ -139,6 +200,7 @@ export function DecklistEditor({
   function handleQuantity(boardId: BoardId, name: string, quantity: number) {
     setDraft((current) => ({
       ...current,
+      rawText: undefined,
       [boardId]: setBoardQuantity(current[boardId], name, quantity),
     }))
   }
@@ -146,26 +208,64 @@ export function DecklistEditor({
   function handleRemove(boardId: BoardId, name: string) {
     setDraft((current) => ({
       ...current,
+      rawText: undefined,
+      companion:
+        boardId === 'sideboard' && current.companion === name
+          ? undefined
+          : current.companion,
       [boardId]: removeFromBoard(current[boardId], name),
     }))
   }
 
   function handleMove(boardId: BoardId, name: string) {
-    setDraft((current) => moveBetweenBoards(current, boardId, name))
+    const to = otherBoard(boardId)
+    const total =
+      boardCount(draft[to]) +
+      (draft[boardId].find((entry) => entry.name === name)?.quantity ?? 0)
+    if (total > MAX_QUANTITY) {
+      toast.error('Too many cards on the destination board.')
+      return
+    }
+    setDraft({
+      ...moveBetweenBoards(draft, boardId, name),
+      rawText: undefined,
+    })
   }
 
   async function handleSubmit() {
     setSubmitting(true)
     try {
-      await submitDecklist({
-        tournamentId,
+      const payload = {
+        expectedRevision: revision,
         deckName: draft.deckName.trim() || undefined,
         maindeck: draft.maindeck,
         sideboard: draft.sideboard,
-      })
+        companion: draft.companion,
+      }
+      if (staff) {
+        await correctDecklist({
+          ...payload,
+          registrationId: staff.registrationId,
+          reason,
+        })
+        setReason('')
+      } else {
+        const result = await savePlayerDecklist(submitDecklist, {
+          ...payload,
+          tournamentId,
+          expectedRegistrationId: data.registrationId,
+          rawText: draft.rawText,
+        })
+        if (!result.ok) {
+          setRefused({ draft, policy: policyKey, message: result.message })
+          toast.error(result.message)
+          return
+        }
+      }
+      setRefused(null)
+      setRevision(revision + 1)
       setBaseline(draft)
-      setHasSubmitted(true)
-      toast.success('Decklist submitted.')
+      toast.success(staff ? 'Correction saved.' : 'Decklist submitted.')
     } catch (error) {
       toast.error(mutationErrorMessage(error, 'Could not submit the decklist.'))
     } finally {
@@ -181,8 +281,12 @@ export function DecklistEditor({
     return children(
       <PlayerPageEmpty
         icon={Lock}
-        title="Submission is closed"
-        description="Decklists can no longer be submitted for this event, and you have none on file. Talk to the organizer if you still need to register one."
+        title={data.exception ? 'Decklist exception' : 'Submission is closed'}
+        description={
+          data.exception
+            ? decklistExceptionText(data.exception)
+            : 'No decklist is on file. Contact the organizer about paper lists.'
+        }
       />,
       null,
     )
@@ -193,6 +297,89 @@ export function DecklistEditor({
 
   return children(
     <div className="grid gap-4 pt-4">
+      {!staff ? (
+        <p className="text-sm text-muted-foreground">
+          Registration {decklistTag(data.registrationId)}.{' '}
+          {data.decklist?.corrected
+            ? 'Staff corrected the list on file.'
+            : null}
+          {data.exception ? decklistExceptionText(data.exception) : null}
+        </p>
+      ) : null}
+      <section className="grid gap-1 text-sm" aria-live="polite">
+        <p className="font-medium">
+          <span className="capitalize">{data.format}</span> ·{' '}
+          {data.enforceDecklistLegality
+            ? 'Format legality enforced'
+            : 'Manual review'}
+        </p>
+        <p className="text-muted-foreground">
+          {staff
+            ? 'Staff corrections are checked and recorded with a reason.'
+            : data.enforceDecklistLegality
+              ? 'Correct confirmed violations before submitting. Staff will review lists we can’t verify.'
+              : 'You can submit illegal or unverified lists for staff review.'}
+        </p>
+        {mismatch ? (
+          <p>
+            Card data changed. The server will check your draft when you submit.
+          </p>
+        ) : mainCount + sideCount > 0 || check.status === 'unverified' ? (
+          <>
+            <p>
+              {checkingDraft ? 'Draft' : hasSubmitted ? 'On file' : 'Check'} ·{' '}
+              {check.status === 'unverified'
+                ? 'Unable to verify'
+                : check.status === 'illegal'
+                  ? 'Illegal'
+                  : 'Legal'}
+            </p>
+            <ul className="max-h-36 overflow-y-auto wrap-anywhere">
+              {check.issues.map((issue, i) => (
+                <li key={i}>{issueText(issue)}</li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+        {refused?.draft === draft && refused.policy === policyKey ? (
+          <p role="alert" className="text-red-11">
+            {refused.message} Your draft is still here.
+          </p>
+        ) : null}
+      </section>
+      {stale && dirty && !submitting ? (
+        <div role="alert">
+          The record changed while you were editing. Your draft has not been
+          saved.
+          {submissionOpen && !hasSubmitted ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setRevision(data.revision)}
+            >
+              Keep my draft
+            </Button>
+          ) : null}
+          <Button type="button" variant="outline" onClick={loadLatest}>
+            Discard draft and reload
+          </Button>
+        </div>
+      ) : null}
+      {staff && submissionOpen ? (
+        <Field>
+          <FieldLabel htmlFor={reasonId}>Reason for correction</FieldLabel>
+          <Input
+            id={reasonId}
+            value={reason}
+            maxLength={250}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        </Field>
+      ) : !staff && submissionOpen ? (
+        <p className="text-sm text-muted-foreground">
+          {decklistWindow(data.deadline, data.timeZone)}
+        </p>
+      ) : null}
       {!submissionOpen ? (
         <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/50 px-3 py-2.5">
           <Lock
@@ -201,7 +388,7 @@ export function DecklistEditor({
           />
           <p className="text-sm text-muted-foreground">
             {dirty
-              ? 'Submission is closed. Your unsaved draft is preserved here and can be submitted if submissions reopen.'
+              ? 'Submission is closed. Your unsaved draft is preserved on this page.'
               : 'Submission is closed. This is the list the organizer has on file.'}
           </p>
         </div>
@@ -227,6 +414,88 @@ export function DecklistEditor({
         <h2 className="text-lg font-semibold">{draft.deckName.trim()}</h2>
       ) : null}
 
+      {!staff && submissionOpen && !stale && !submitting && paste === null ? (
+        <PreviousDecklists
+          destinationId={data.registrationId}
+          dirty={dirty}
+          hasSubmitted={hasSubmitted}
+          copy={(source) => {
+            // Even identical cards start a new draft with a fresh check.
+            setBaseline(null)
+            setDraft(draftFromDecklist(source, false))
+            setRefused(null)
+            setBoard('maindeck')
+            setFlash(null)
+            toast.success('Decklist copied to your draft.')
+          }}
+        />
+      ) : null}
+      {baseline === null && !stale && !submitting && paste === null ? (
+        <Button type="button" variant="outline" onClick={loadLatest}>
+          Discard copied draft
+        </Button>
+      ) : null}
+      {!staff && (submissionOpen || paste !== null) ? (
+        paste === null ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={submitting}
+            onClick={() => setPaste('')}
+          >
+            Paste list
+          </Button>
+        ) : (
+          <PasteList
+            editorCatalog={catalog}
+            text={paste}
+            change={setPaste}
+            disabled={!submissionOpen || stale || submitting}
+            hasCards={mainCount + sideCount > 0}
+            replace={(boards) => {
+              setDraft({ ...draft, ...boards, rawText: paste })
+              setPaste(null)
+              setBoard('maindeck')
+            }}
+          />
+        )
+      ) : null}
+      {submissionOpen && draft.sideboard.length ? (
+        <Field>
+          <FieldLabel htmlFor={deckNameId + '-companion'}>
+            Declared Companion
+          </FieldLabel>
+          <select
+            id={deckNameId + '-companion'}
+            className="w-full min-w-0 rounded-md border bg-background p-2 text-sm"
+            value={draft.companion ?? ''}
+            disabled={submitting}
+            onChange={(event) => {
+              const companion = event.target.value || undefined
+              setDraft((current) => ({
+                ...current,
+                companion,
+                rawText: undefined,
+              }))
+            }}
+          >
+            <option value="">None</option>
+            {draft.sideboard.map((entry) => (
+              <option key={entry.name} value={entry.name}>
+                {entry.name}
+              </option>
+            ))}
+          </select>
+          <p className="text-sm text-muted-foreground">
+            Choose one copy already in your sideboard. Staff review the starting
+            deck restriction.
+          </p>
+        </Field>
+      ) : draft.companion ? (
+        <p className="text-sm wrap-anywhere">
+          Declared Companion · {draft.companion} (included in sideboard)
+        </p>
+      ) : null}
       <Tabs
         value={board}
         onValueChange={(value) => setBoard(value as BoardId)}
@@ -283,14 +552,147 @@ export function DecklistEditor({
         <Button
           type="button"
           size="lg"
-          disabled={!dirty || submitting || draft.maindeck.length === 0}
+          disabled={
+            !draftChanged ||
+            paste !== null ||
+            submitting ||
+            stale ||
+            draft.maindeck.length === 0 ||
+            (staff !== undefined && !reason.trim())
+          }
           onClick={() => void handleSubmit()}
         >
           {submitting ? <Spinner data-icon="inline-start" /> : null}
-          {hasSubmitted ? 'Update decklist' : 'Submit decklist'}
+          {staff
+            ? 'Save correction'
+            : hasSubmitted
+              ? 'Update decklist'
+              : 'Submit decklist'}
         </Button>
       </footer>
     ) : null,
+  )
+}
+
+type PickerProps = {
+  destinationId: MyDecklist['registrationId']
+  dirty: boolean
+  hasSubmitted: boolean
+  copy: (source: Boards & { deckName?: string }) => void
+}
+
+function PreviousDecklists(props: PickerProps) {
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  function close() {
+    setOpen(false)
+    trigger.current?.focus()
+  }
+  return (
+    <>
+      <Button
+        ref={trigger}
+        type="button"
+        variant="outline"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        Use a previous decklist
+      </Button>
+      {open && (
+        <CatchBoundary
+          getResetKey={() => props.destinationId}
+          errorComponent={() => (
+            <div role="alert" className="grid gap-2 text-sm">
+              Could not load previous decklists. Your draft is still here.
+              <Button type="button" variant="outline" onClick={close}>
+                Close
+              </Button>
+            </div>
+          )}
+        >
+          <DecklistPicker {...props} close={close} />
+        </CatchBoundary>
+      )}
+    </>
+  )
+}
+
+function DecklistPicker({
+  destinationId,
+  dirty,
+  hasSubmitted,
+  copy,
+  close,
+}: PickerProps & { close: () => void }) {
+  const { choices, selected, source, status, loadMore, select } =
+    usePreviousDecklists(destinationId)
+  return (
+    <section className="grid min-w-0 gap-2 rounded-lg border p-3 text-sm">
+      <h2 className="font-medium">Your previous decklists</h2>
+      {selected ? (
+        <>
+          <p className="wrap-anywhere">{selected.label}</p>
+          {source ? (
+            <>
+              {source.corrected && <p>Includes staff corrections.</p>}
+              <p className="text-muted-foreground">
+                {dirty &&
+                  'This replaces your current draft, including unsaved edits. '}
+                The copy stays private until you submit it.
+                {hasSubmitted &&
+                  ' Submitting it will replace your list on file.'}
+              </p>
+              <Button
+                type="button"
+                onClick={() => {
+                  copy(source)
+                  close()
+                }}
+              >
+                {dirty ? 'Replace draft' : 'Copy to draft'}
+              </Button>
+            </>
+          ) : (
+            <p role="status">
+              {source === null
+                ? 'This decklist is unavailable.'
+                : 'Loading decklist…'}
+            </p>
+          )}
+          <Button type="button" variant="outline" onClick={() => select(null)}>
+            Choose another
+          </Button>
+        </>
+      ) : (
+        <>
+          {choices.map((choice) => (
+            <Button
+              key={choice.id}
+              type="button"
+              variant="outline"
+              className="h-auto justify-start text-left wrap-anywhere whitespace-normal"
+              onClick={() => select(choice.id)}
+            >
+              {choice.label}
+            </Button>
+          ))}
+          {status === 'Exhausted' && !choices.length && (
+            <p>No previous submissions.</p>
+          )}
+          {status === 'CanLoadMore' ? (
+            <Button type="button" variant="outline" onClick={loadMore}>
+              Load more
+            </Button>
+          ) : (
+            status !== 'Exhausted' && <p role="status">Loading decklists…</p>
+          )}
+        </>
+      )}
+      <Button type="button" variant="ghost" onClick={close}>
+        Cancel
+      </Button>
+    </section>
   )
 }
 
@@ -347,12 +749,7 @@ function BoardList({
             key={flashed ? `${key}:${flash.nonce}` : key}
             ref={flashed ? flashedRowRef : undefined}
             className={cn(
-              // The scroll outsets keep the add bar's scrollIntoView from
-              // parking this row behind the fixed chrome, where the 0.9s
-              // confirmation flash would play invisibly: scroll-mb-20 clears
-              // the ~65px submit bar the shell pins to the viewport bottom,
-              // scroll-mt-16 the ~61px sticky phone app bar.
-              'flex scroll-mt-16 scroll-mb-20 items-center gap-2 rounded-md border border-border px-2.5 py-1.5',
+              'flex items-center gap-2 rounded-md border border-border px-2.5 py-1.5',
               flashed && 'deck-row-added',
             )}
           >

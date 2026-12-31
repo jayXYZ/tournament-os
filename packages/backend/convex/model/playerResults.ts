@@ -5,11 +5,20 @@ import { env, type QueryCtx } from "../_generated/server";
 import { currentUserOrNull, getActiveMembership } from "./access";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
 import { storedOutcomeForPlayer } from "./matchResults";
-import { publicIdentityForRegistration } from "./participants";
-import { MAX_MATCHES_PER_PLAYER, latestCompletedRound } from "./phases";
+import {
+  participantForUser,
+  publicIdentityForRegistration,
+} from "./participants";
+import { latestCompletedRound } from "./phases";
+import { releasedRound } from "./publicResults";
 import { parseUserPublicCode } from "./publicCodes";
-import { registrationForUser } from "./registrations";
-import { isPairingsVisibleToPlayers, isPubliclyViewable } from "./tournaments";
+import { resultsAudience } from "./publication";
+import { registrationForParticipant } from "./registrations";
+import {
+  playerSeatHistory,
+  isPairingsVisibleToPlayers,
+  isPubliclyViewable,
+} from "./tournaments";
 
 // The web UI currently asks for 10 results at a time, but pagination arguments
 // are public API input and cannot be trusted to preserve that bound. Keep result
@@ -25,7 +34,7 @@ export const MAX_PROFILE_RESULTS_PAGE_SIZE = 50;
 // Hitting the cap with nothing visible returns an empty page with
 // isDone: false and a cursor advanced past every examined row, so each retry
 // makes budget-sized progress instead of dead-ending. Worst case per request:
-// ~3 cheap reads per raw row plus full enrichment for at most
+// up to 4 indexed reads per raw row plus full enrichment for at most
 // MAX_PROFILE_RESULTS_PAGE_SIZE visible rows — comfortably inside Convex's
 // 16k-document query read limit.
 export const PROFILE_RESULTS_RAW_READ_BUDGET = 300;
@@ -316,27 +325,44 @@ export function canViewHistory({
   return isOwner || user.historyVisibility !== "private";
 }
 
-// Stricter than getPublicTournament: unlisted events are link-only, and a
-// profile listing that named them would hand out the very link they hide
-// behind — so only "public" events show unconditionally, while unlisted and
-// private ones stay visible to the viewer's own registrations and org
-// memberships. The membership cache spans a results loop so several such
-// events from one organization cost a single membership read; it memoizes the
-// in-flight promise (set synchronously, before the first await) so gates
-// evaluated concurrently for one batch share that single read instead of
-// racing duplicate fetches.
-export async function viewerCanSeeTournament(
+// Share identity and membership lookups across every batch on one page.
+// The public/default path doesn't need either. Cache in-flight promises so
+// concurrent gates share the first read too.
+export function profileReader(viewer: Doc<"users"> | null) {
+  return {
+    viewer,
+    participant: undefined as ReturnType<typeof participantForUser> | undefined,
+    membershipCache: new Map<Id<"organizations">, Promise<boolean>>(),
+  };
+}
+
+// Profiles must not distribute unlisted codes. Private and unlisted events
+// require the viewer's own confirmed seat or an active org membership.
+// Only the seat grants registered-only results.
+async function profileAudience(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
-  viewer: Doc<"users"> | null,
-  membershipCache: Map<Id<"organizations">, Promise<boolean>>,
+  reader: ReturnType<typeof profileReader>,
 ) {
-  if (tournament.visibility === "public" && isPubliclyViewable(tournament)) {
-    return true;
+  const { viewer, membershipCache } = reader;
+  const listed =
+    tournament.visibility === "public" && isPubliclyViewable(tournament);
+  const audience = resultsAudience(tournament, false);
+  if (listed && audience.pairings && audience.standings) return audience;
+  if (viewer) {
+    reader.participant ??= participantForUser(ctx, viewer._id);
+    const participant = await reader.participant;
+    if (
+      participant &&
+      (await registrationForParticipant(ctx, tournament._id, participant._id))
+        ?.entryStatus === "confirmed"
+    ) {
+      return resultsAudience(tournament, true);
+    }
   }
-  if (!viewer) {
-    return false;
-  }
+  if (!audience.pairings && !audience.standings) return null;
+  if (listed) return audience;
+  if (!viewer || tournament.suspended) return null;
 
   let isMember = membershipCache.get(tournament.organizationId);
   if (isMember === undefined) {
@@ -347,16 +373,7 @@ export async function viewerCanSeeTournament(
     ).then((membership) => membership !== null);
     membershipCache.set(tournament.organizationId, isMember);
   }
-  if (await isMember) {
-    return true;
-  }
-
-  const registration = await registrationForUser(
-    ctx,
-    tournament._id,
-    viewer._id,
-  );
-  return registration?.entryStatus === "confirmed";
+  return (await isMember) ? audience : null;
 }
 
 // A registration contributes to a profile's history only when its tournament
@@ -366,36 +383,35 @@ export async function viewerCanSeeTournament(
 export async function qualifyingCompletedTournament(
   ctx: QueryCtx,
   registration: Doc<"tournamentRegistrations">,
-  viewer: Doc<"users"> | null,
-  membershipCache: Map<Id<"organizations">, Promise<boolean>>,
+  reader: ReturnType<typeof profileReader>,
 ) {
   if (registration.entryStatus !== "confirmed") {
     return null;
   }
-  const tournament = await ctx.db.get(registration.tournamentId);
+  const tournament = await ctx.db.get("tournaments", registration.tournamentId);
   if (
     !tournament ||
+    tournament.format === "registration only" ||
     tournament.lifecycle !== "completed" ||
-    tournament.isTestEvent ||
-    !(await viewerCanSeeTournament(ctx, tournament, viewer, membershipCache))
+    tournament.isTestEvent
   ) {
     return null;
   }
-  return tournament;
+  const audience = await profileAudience(ctx, tournament, reader);
+  return audience && { tournament, audience };
 }
 
-// Final placement for one player: the latest completed round's standings row.
-// completeTournament requires the current round to be completed first, and
-// standings rank every confirmed registration — dropped, cut, and disqualified
-// players keep a row with their frozen record — so a completed tournament has
-// one for every participant; a missing row is pathological
-// data and renders as an unranked entry rather than dropping the tournament.
-export async function finalStandingForRegistration(
+// Profiles share the release boundary but read only the subject's row.
+// A DQ keeps its record without a place. A held final can leave an
+// earlier round visible, which must not be labelled as final.
+export async function profileStanding(
   ctx: QueryCtx,
-  tournamentId: Id<"tournaments">,
+  tournament: Doc<"tournaments">,
   registrationId: Id<"tournamentRegistrations">,
 ) {
-  const latestCompleted = await latestCompletedRound(ctx, tournamentId);
+  const latestCompleted = tournament.reviewStandings
+    ? (await releasedRound(ctx, tournament))?.round
+    : await latestCompletedRound(ctx, tournament._id);
   if (!latestCompleted) {
     return null;
   }
@@ -407,11 +423,27 @@ export async function finalStandingForRegistration(
         .eq("playerId", registrationId),
     )
     .unique();
+  if (tournament.reviewStandings) {
+    const row = standing?.released;
+    if (!row) return null;
+    return {
+      provisionalRound: latestCompleted.standingsRelease?.final
+        ? undefined
+        : latestCompleted.roundNumber,
+      registrationStatus: row.registrationStatus,
+      rank: row.registrationStatus === "disqualified" ? null : row.rank,
+      matchPoints: row.matchPoints,
+      matchWins: row.matchWins,
+      matchLosses: row.matchLosses,
+      matchDraws: row.matchDraws,
+    };
+  }
   if (!standing) {
     return null;
   }
   return {
-    rank: standing.rank,
+    rank:
+      standing.participationStatus === "disqualified" ? null : standing.rank,
     matchPoints: standing.matchPoints,
     matchWins: standing.matchWins,
     matchLosses: standing.matchLosses,
@@ -427,20 +459,16 @@ export async function matchLogForRegistration(
   tournamentId: Id<"tournaments">,
   registrationId: Id<"tournamentRegistrations">,
 ) {
-  const playerRows = await ctx.db
-    .query("tournamentMatchPlayers")
-    .withIndex("by_playerId", (q) => q.eq("playerId", registrationId))
-    .take(MAX_MATCHES_PER_PLAYER);
+  const playerRows = await playerSeatHistory(ctx, tournamentId, registrationId);
 
   const historyRows = await mapAsyncInBatches(
     playerRows,
     DATABASE_IO_BATCH_SIZE,
-    async (playerRow) => {
-      const match = await ctx.db.get(playerRow.tournamentMatchId);
-      if (!match || match.tournamentId !== tournamentId) {
-        return null;
-      }
-      const round = await ctx.db.get(match.tournamentRoundId);
+    async ({ playerRow, match }) => {
+      const round = await ctx.db.get(
+        "tournamentRounds",
+        match.tournamentRoundId,
+      );
       if (!round || !isPairingsVisibleToPlayers(round)) {
         return null;
       }
@@ -461,14 +489,37 @@ export async function matchLogForRegistration(
         myGameWins: playerRow.gameWins ?? null,
         myGameLosses: playerRow.gameLosses ?? null,
         myGameDraws: playerRow.gameDraws ?? null,
+        resultKind: match.currentResultKind ?? null,
         result: await matchResultForRow(ctx, match, playerRow.playerId),
       };
     },
   );
-  const history = historyRows.filter(
-    (row): row is NonNullable<typeof row> => row !== null,
-  );
+  const history: Array<
+    NonNullable<(typeof historyRows)[number]> & { missedRound?: true }
+  > = historyRows.filter((row): row is NonNullable<typeof row> => row !== null);
 
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    registrationId,
+  );
+  if (registration?.tournamentId === tournamentId && registration.lateEntry) {
+    for (const roundId of registration.lateEntry.roundIds) {
+      const round = await ctx.db.get("tournamentRounds", roundId);
+      if (!round || !isPairingsVisibleToPlayers(round)) continue;
+      history.push({
+        roundNumber: round.roundNumber,
+        roundName: round.roundName,
+        opponentName: null,
+        isBye: false,
+        missedRound: true,
+        myGameWins: 0,
+        myGameLosses: registration.lateEntry.gameLossesPerRound,
+        myGameDraws: 0,
+        resultKind: null,
+        result: "loss",
+      });
+    }
+  }
   // Round numbers are global across phases, so this orders the whole
   // tournament's history.
   history.sort((left, right) => left.roundNumber - right.roundNumber);

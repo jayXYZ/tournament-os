@@ -1,12 +1,18 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { MAX_MATCHES_PER_PLAYER, previousTournamentRound } from "./phases";
+import {
+  latestCompletedRound,
+  MAX_ROUNDS,
+  phasesInOrder,
+  previousTournamentRound,
+  requirePhase,
+  roundNumberInPhase,
+} from "./phases";
 import {
   MAX_TOURNAMENT_PLAYERS,
-  nonActiveParticipationStatuses,
   participantRegistrations,
 } from "./registrations";
-import { roundMatchesWithPlayers } from "./tournaments";
+import { playerSeatHistory, roundMatchesWithPlayers } from "./tournaments";
 
 export type RoundMatchWithPlayers = Awaited<
   ReturnType<typeof roundMatchesWithPlayers>
@@ -22,7 +28,11 @@ export type MatchResultInput = {
   draws?: number;
 };
 
+type Ratio = { numerator: bigint; denominator: bigint };
+
 export type StandingComparable = {
+  // Transient only. Persist the resulting rank and the display percentages.
+  exact?: { omw: Ratio; gwp: Ratio; ogw: Ratio };
   matchPoints: number;
   opponentMatchWinPct: number;
   gameWinPct: number;
@@ -49,6 +59,7 @@ export type PlayerStats = {
   // their own game-win percentage keeps them.
   byeCount: number;
   byeGameWins: number;
+  missedRoundCount: number;
   tiebreakRandom: number;
 };
 
@@ -58,7 +69,14 @@ type RankedPlayerStats = {
   playerStats: PlayerStats;
   playoffStatus: PlayoffStandingStatus;
   eliminatedInRoundNumber?: number;
+  outsideBracketRank?: number;
 };
+
+function compareRatio(left: Ratio, right: Ratio) {
+  const difference =
+    left.numerator * right.denominator - right.numerator * left.denominator;
+  return difference < 0n ? -1 : difference > 0n ? 1 : 0;
+}
 
 export function compareStandingRows(
   left: StandingComparable,
@@ -66,9 +84,13 @@ export function compareStandingRows(
 ) {
   return (
     right.matchPoints - left.matchPoints ||
-    right.opponentMatchWinPct - left.opponentMatchWinPct ||
-    right.gameWinPct - left.gameWinPct ||
-    right.opponentGameWinPct - left.opponentGameWinPct ||
+    (left.exact && right.exact
+      ? compareRatio(right.exact.omw, left.exact.omw) ||
+        compareRatio(right.exact.gwp, left.exact.gwp) ||
+        compareRatio(right.exact.ogw, left.exact.ogw)
+      : right.opponentMatchWinPct - left.opponentMatchWinPct ||
+        right.gameWinPct - left.gameWinPct ||
+        right.opponentGameWinPct - left.opponentGameWinPct) ||
     right.tiebreakRandom - left.tiebreakRandom ||
     left.tiebreakId.localeCompare(right.tiebreakId)
   );
@@ -110,41 +132,201 @@ export async function standingsInRankOrder(
     .take(MAX_TOURNAMENT_PLAYERS);
 }
 
-// Module-private on purpose: dropping a round's standings without either
-// rewriting them or repairing the rows this promotes leaves a stale
-// participation status on the standings every player reads. Callers outside
-// this module go through replaceStandingsForRound or
-// deleteStandingsForReopenedRound.
-async function deleteStandingsForRound(
+export type StandingStamps = Pick<
+  Doc<"roundStandings">,
+  "participationStatus" | "playerName"
+>;
+
+// Rewrites a round's rows so the given names and statuses are stamped and every
+// disqualified row sits after the ranked ones, each group keeping its
+// existing order. Patches only the rows that change. `standings` must be the
+// round's rows in rank order.
+async function restackStandings(
+  ctx: MutationCtx,
+  standings: Doc<"roundStandings">[],
+  stampsFor: (standing: Doc<"roundStandings">) => StandingStamps,
+) {
+  const ranked: typeof standings = [];
+  const tail: typeof standings = [];
+  for (const standing of standings) {
+    const { participationStatus } = stampsFor(standing);
+    (participationStatus === "disqualified" ? tail : ranked).push(standing);
+  }
+  const now = Date.now();
+  for (const [index, standing] of [...ranked, ...tail].entries()) {
+    const { participationStatus = "active", playerName } = stampsFor(standing);
+    if (
+      standing.rank !== index + 1 ||
+      standing.sortKey !== index + 1 ||
+      standing.playerName !== playerName ||
+      standing.participationStatus !== participationStatus
+    ) {
+      await ctx.db.patch("roundStandings", standing._id, {
+        rank: index + 1,
+        sortKey: index + 1,
+        playerName,
+        participationStatus,
+        updatedAt: now,
+      });
+    }
+  }
+}
+
+// Takes a just-disqualified player out of the places in the standings every
+// player reads: in the tournament's latest completed round their row moves
+// to the tail, stamped "disqualified", and every lower-ranked player moves
+// up one place without recalculating tiebreakers.
+// Called only by setRegistrationState (model/participation.ts), in place of
+// the plain status patch every other transition makes. A tournament with no
+// completed round has no standings to restack.
+export async function moveDisqualifiedToStandingsTail(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  // Historical standings printouts also omit the player. Invalidate
+  // their approval markers without changing the pairing sheet revisions.
+  for (const phase of await phasesInOrder(ctx, tournamentId)) {
+    const rounds = await ctx.db
+      .query("tournamentRounds")
+      .withIndex("by_tournamentPhaseId_and_roundNumber", (q) =>
+        q.eq("tournamentPhaseId", phase._id),
+      )
+      .take(MAX_ROUNDS);
+    for (const round of rounds) {
+      if (round.roundStatus === "completed")
+        await ctx.db.patch("tournamentRounds", round._id, {
+          updatedAt: Math.max(round.updatedAt + 1, Date.now()),
+        });
+    }
+  }
+  const latestRound = await latestCompletedRound(ctx, tournamentId);
+  if (!latestRound) {
+    return;
+  }
+  await restackStandings(
+    ctx,
+    await standingsInRankOrder(ctx, latestRound._id),
+    (standing) =>
+      standing.playerId === registrationId
+        ? {
+            participationStatus: "disqualified",
+            playerName: standing.playerName,
+          }
+        : standing,
+  );
+}
+
+// Historic snapshots predate any later disqualifications. Staff can
+// select any round, so use live statuses and close the gaps for those reads.
+export function rankedRows<
+  T extends { playerId: Id<"tournamentRegistrations">; rank: number },
+>(rows: T[], excluded: (id: T["playerId"]) => boolean) {
+  return rows
+    .filter((row) => !excluded(row.playerId))
+    .map((row, index) => ({ ...row, rank: index + 1 }));
+}
+
+// A round records who advanced. Only the completed event's final winner
+// is a champion. Closing early can leave multiple players advancing.
+export async function standingsForDisplay(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  round: Doc<"tournamentRounds">,
+) {
+  if (round.retainedStandings) return [];
+  const rows = await standingsInRankOrder(ctx, round._id);
+  return displayRows(ctx, tournament, round, rows);
+}
+
+export async function displayRows(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  round: Doc<"tournamentRounds">,
+  standings: Doc<"roundStandings">[],
+) {
+  const rows = standings.filter(
+    (row) => row.participationStatus !== "disqualified",
+  );
+  // Later drops and disqualifications always override the cut. The snapshot
+  // disappears together with the cut when this round reopens.
+  if (round.cutEliminations) {
+    const eliminated = new Set(round.cutEliminations);
+    for (const row of rows)
+      if (
+        (row.participationStatus ?? "active") === "active" &&
+        eliminated.has(row.playerId)
+      )
+        row.participationStatus = "eliminated";
+  }
+  if (
+    tournament.lifecycle !== "completed" ||
+    rows[0]?.playoffStatus !== "active"
+  ) {
+    return rows;
+  }
+  const phase = await requirePhase(ctx, round.tournamentPhaseId);
+  if (phase.phaseCurrentRound !== round._id) return rows;
+  const playedFinal =
+    (await roundNumberInPhase(ctx, round)) === phase.phaseTotalRounds;
+  return rows.map((row) => {
+    if (row.playoffStatus !== "active") return row;
+    const playoffStatus =
+      playedFinal && row.rank === 1 ? ("champion" as const) : null;
+    return { ...row, playoffStatus };
+  });
+}
+
+export type DisplayStanding = Awaited<
+  ReturnType<typeof standingsForDisplay>
+>[number];
+
+// Only discard a snapshot during replacement, invalidation, or removal of
+// the round itself. Rewind also repairs the promoted round below.
+export async function deleteStandingsForRound(
   ctx: MutationCtx,
   roundId: Id<"tournamentRounds">,
 ) {
   const standings = await standingsInRankOrder(ctx, roundId);
   for (const standing of standings) {
-    await ctx.db.delete(standing._id);
+    await ctx.db.delete("roundStandings", standing._id);
   }
+  return standings;
 }
 
-// Deletes the standings of a round a rewind is reopening, then repairs the
-// participation status denormalized onto the rows this promotes to "latest
-// completed round" — the rows every player's standings query will now read.
-// Called only by restoreEliminationsForRewind (model/participation.ts), which
-// restores the rewound rounds' eliminations first so the repair below reads
-// registrations the rewind has already corrected.
-//
-// Only the latest completed round's rows are kept current (see
-// model/participation.ts), so the promoted rows still hold whatever
-// status they carried when their round stopped being the latest: a player
-// dropped while the deleted round was on screen would silently read as active
-// again. Reading them back from the live registrations closes that window.
-// replaceStandingsForRound needs no equivalent — it rewrites the same round's
-// rows from the live registrations in the same transaction.
-export async function deleteStandingsForReopenedRound(
+// Only the latest completed standings track name and participation changes.
+// On rewind, promote the prior round with the corrected registration stamps
+// in the same transaction. Pairing names remain historical.
+export async function invalidateReopenedStandings(
   ctx: MutationCtx,
-  tournamentId: Id<"tournaments">,
+  tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,
+  stamps: ReadonlyMap<Id<"tournamentRegistrations">, StandingStamps>,
 ) {
-  await deleteStandingsForRound(ctx, round._id);
+  // Invalidate large snapshots atomically. Deleting all 2,048 rows on
+  // top of the registration or seat writes cannot fit in one rewind.
+  if (tournament.confirmedRegistrationCount > MAX_TOURNAMENT_PLAYERS / 2) {
+    // In a bracket, recompletion must also stamp every departing registration
+    // (potentially both players at a table). Leave at most 1,536 deletes
+    // for that mutation so even 2,048 departures leave 512 queries for
+    // progression, access and audit. Swiss has no such departure batch.
+    const phase = await requirePhase(ctx, round.tournamentPhaseId);
+    if (phase.phaseType === "single_elimination") {
+      const tail = await ctx.db
+        .query("roundStandings")
+        .withIndex("by_tournamentRoundId_and_rank", (q) =>
+          q.eq("tournamentRoundId", round._id),
+        )
+        .order("desc")
+        .take(MAX_TOURNAMENT_PLAYERS / 4);
+      for (const row of tail) await ctx.db.delete("roundStandings", row._id);
+    }
+    await ctx.db.patch("tournamentRounds", round._id, {
+      retainedStandings: true,
+    });
+  } else {
+    await deleteStandingsForRound(ctx, round._id);
+  }
   const promoted = await previousTournamentRound(ctx, round);
   if (!promoted) {
     return;
@@ -153,28 +335,60 @@ export async function deleteStandingsForReopenedRound(
   if (standings.length === 0) {
     return;
   }
-  const nonActive = await nonActiveParticipationStatuses(ctx, tournamentId);
-  const now = Date.now();
-  for (const standing of standings) {
-    const participationStatus = nonActive.get(standing.playerId) ?? "active";
-    if (standing.participationStatus !== participationStatus) {
-      await ctx.db.patch(standing._id, { participationStatus, updatedAt: now });
+  // A late admission updated the then-latest snapshot only. If this one
+  // predates it, rank the enlarged field before exposing it again. The
+  // confirmed field only grows during play because drops keep their seats.
+  if (standings.length < tournament.confirmedRegistrationCount) {
+    const phase = await requirePhase(ctx, promoted.tournamentPhaseId);
+    if (phase.phaseOrder === 1 && phase.phaseType === "swiss") {
+      await refreshSwissStandings(ctx, tournament, phase, promoted);
+      return;
     }
   }
+  await restackStandings(ctx, standings, (row) => {
+    const registration = stamps.get(row.playerId);
+    if (!registration) throw new Error("Standing missing its registration");
+    return registration;
+  });
+}
+
+// Invalidate standings previews only. Pairing sheets and slips keep
+// their own revision even when a late player changes the rankings.
+export async function refreshSwissStandings(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+  phase: Doc<"tournamentPhases">,
+  round: Doc<"tournamentRounds">,
+) {
+  await replaceStandingsForRound(ctx, tournament, phase, round);
+  await ctx.db.patch("tournamentRounds", round._id, {
+    updatedAt: Math.max(round.updatedAt + 1, Date.now()),
+  });
 }
 
 // Rewrites the round's standings from cumulative stats through it, making it
 // the tournament's latest completed round — the round whose rows the
 // participation module keeps in step with every later status change (see
-// model/participation.ts).
+// model/participation.ts). Return exactly the bracket departures stamped
+// below so the same transaction can update the registrations and facts.
 export async function replaceStandingsForRound(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,
   phase: Doc<"tournamentPhases">,
   round: Doc<"tournamentRounds">,
   prefetchedMatches?: RoundMatchWithPlayers[],
-): Promise<void> {
-  await deleteStandingsForRound(ctx, round._id);
+) {
+  const replaced = await deleteStandingsForRound(ctx, round._id);
+  // Carry an approval across a late admission, never across a rewind.
+  // Large reopened rounds still have old rows until this replacement.
+  const approved =
+    round.standingsRelease && !round.retainedStandings
+      ? new Map(replaced.map((row) => [row.playerId, row.released]))
+      : undefined;
+  if (round.retainedStandings)
+    await ctx.db.patch("tournamentRounds", round._id, {
+      retainedStandings: undefined,
+    });
 
   const matchesWithPlayers =
     prefetchedMatches ?? (await roundMatchesWithPlayers(ctx, round._id));
@@ -184,20 +398,50 @@ export async function replaceStandingsForRound(
     round,
     matchesWithPlayers,
   );
-  const ranked = await rankedStatsForRound(
+  // Compute each exact key once, outside the sorting comparator.
+  const keys = new Map<PlayerStats, StandingComparable>();
+  for (const player of stats.values()) {
+    keys.set(player, comparableFromStats(player, stats));
+  }
+  const ordered = await rankedStatsForRound(
     ctx,
     stats,
+    keys,
     phase,
     round,
     matchesWithPlayers,
   );
+  // Keep the unplaced records for opponents' exact tiebreakers.
+  const disqualified = ({ playerStats }: RankedPlayerStats) =>
+    playerStats.registration.participationStatus === "disqualified";
+  const ranked = [
+    ...ordered.filter((entry) => !disqualified(entry)),
+    ...ordered.filter(disqualified),
+  ];
   const now = Date.now();
 
+  const active: Doc<"tournamentRegistrations">[] = [];
+  const dropped: Doc<"tournamentRegistrations">[] = [];
   for (let index = 0; index < ranked.length; index += 1) {
     const { playerStats, playoffStatus, eliminatedInRoundNumber } =
       ranked[index];
-    const comparable = comparableFromStats(playerStats, stats);
+    const comparable = keys.get(playerStats)!;
+    const { registration } = playerStats;
+    let status = registration.participationStatus;
+    // Only the winners (including byes) advance. This also covers a
+    // reinstatement after a walkover, a player absent at seeding and
+    // both players in a double loss. Preserve the pre-round elimination
+    // marker independently of the status this round just earned.
+    if (playoffStatus !== "not_started" && playoffStatus !== "active") {
+      if (status === "active") {
+        active.push(registration);
+        status = "eliminated";
+      } else if (status === "dropped" && !registration.eliminatedByRoundId) {
+        dropped.push(registration);
+      }
+    }
     await ctx.db.insert("roundStandings", {
+      released: approved?.get(registration._id),
       tournamentId: tournament._id,
       tournamentPhaseId: phase._id,
       tournamentRoundId: round._id,
@@ -219,41 +463,75 @@ export async function replaceStandingsForRound(
       opponentGameWinPct: comparable.opponentGameWinPct,
       playoffStatus,
       eliminatedInRoundNumber,
+      // Include earlier eliminations preserved through a drop. A later
+      // reinstatement restores that elimination, even during another cut.
+      eliminatedBeforeRound:
+        playerStats.registration.eliminatedByRoundId !== undefined,
       // Free here — the registration document is already in hand — and it
       // saves the player standings query a per-tournament scan of every
       // non-active registration. The participation module keeps it current
       // for status changes that land after this round's standings are
       // written.
-      participationStatus: playerStats.registration.participationStatus,
+      participationStatus: status,
       sortKey: index + 1,
       updatedAt: now,
     });
   }
+  return { active, dropped };
+}
+
+// The game-winner of a completed bracket match: a bye's lone player (a
+// walkover — the departed seat-holder's scheduled opponent received the
+// match as a Bye, see CONTEXT.md "Walkover"), otherwise whoever took more
+// games. Participation status never factors in: a departed winner still won
+// the match, a drop never revives the defeated opponent, and the next
+// pairing walks the seat over (ADR 0001). Null for a double match loss (both
+// players a No-Show, see CONTEXT.md): nobody won, so the seat pair advances
+// no one. A draw is still impossible in a bracket — equal game wins with
+// match points on the rows is corrupt state, not a double loss. The one
+// reading of "who won this seat", shared by the round's standings and the
+// next round's pairing (model/singleElimination.ts).
+export function bracketMatchWinner({
+  players,
+}: Pick<
+  RoundMatchWithPlayers,
+  "players"
+>): Doc<"tournamentMatchPlayers"> | null {
+  if (players.length === 1 && players[0].isBye) {
+    return players[0];
+  }
+  if (players.length !== 2) {
+    throw new Error("Single-elimination matches require exactly two players");
+  }
+  const [first, second] = players;
+  const firstWins = first.gameWins ?? 0;
+  const secondWins = second.gameWins ?? 0;
+  if (firstWins === secondWins) {
+    if (first.matchPointsEarned === 0 && second.matchPointsEarned === 0) {
+      return null;
+    }
+    throw new Error("Single-elimination matches must have a winner");
+  }
+  return firstWins > secondWins ? first : second;
 }
 
 async function rankedStatsForRound(
   ctx: QueryCtx,
   stats: Map<Id<"tournamentRegistrations">, PlayerStats>,
+  keys: Map<PlayerStats, StandingComparable>,
   phase: Doc<"tournamentPhases">,
   round: Doc<"tournamentRounds">,
   matchesWithPlayers: RoundMatchWithPlayers[],
 ): Promise<RankedPlayerStats[]> {
-  // Every participant is ranked, not just active players: MTR final
-  // standings keep dropped players listed with their frozen record, and a
-  // player cut at a phase boundary keeps their placement in later rounds
-  // (65th after a top-64 cut stays visible in 65th). Points and tiebreakers
-  // alone decide order, so non-active players sink naturally as the field
-  // keeps scoring. The stats map contains only confirmed entries; cancelled,
-  // rejected, pending, and waitlisted registrations never reach standings.
-  // Cutoffs and bracket seeding live-join participation status and skip
-  // players who are no longer active.
+  const comparePlayers = (left: PlayerStats, right: PlayerStats) =>
+    compareStandingRows(keys.get(left)!, keys.get(right)!);
+  // Swiss ranks all confirmed entrants, including drops with frozen records.
+  // Cutoffs and bracket seeding separately skip inactive registrations.
   if (phase.phaseType !== "single_elimination") {
-    return [...stats.values()]
-      .sort((left, right) => comparePlayerStats(left, right, stats))
-      .map((playerStats) => ({
-        playerStats,
-        playoffStatus: "not_started",
-      }));
+    return [...stats.values()].sort(comparePlayers).map((playerStats) => ({
+      playerStats,
+      playoffStatus: "not_started",
+    }));
   }
 
   const previousRound = await previousTournamentRound(ctx, round);
@@ -266,31 +544,16 @@ async function rankedStatsForRound(
 
   const currentParticipants = new Set<Id<"tournamentRegistrations">>();
   const currentAdvancers = new Set<Id<"tournamentRegistrations">>();
-  for (const { players } of matchesWithPlayers) {
-    // A walkover: the departed seat-holder's scheduled opponent received the
-    // match as a Bye (see CONTEXT.md "Walkover").
-    if (players.length === 1 && players[0].isBye) {
-      currentParticipants.add(players[0].playerId);
-      currentAdvancers.add(players[0].playerId);
-      continue;
+  for (const matchWithPlayers of matchesWithPlayers) {
+    // A double match loss has no winner: both players are eliminated in this
+    // round and nobody advances from the seat.
+    const winner = bracketMatchWinner(matchWithPlayers);
+    for (const player of matchWithPlayers.players) {
+      currentParticipants.add(player.playerId);
     }
-    if (players.length !== 2) {
-      throw new Error("Single-elimination matches require exactly two players");
+    if (winner !== null) {
+      currentAdvancers.add(winner.playerId);
     }
-    const [first, second] = players;
-    currentParticipants.add(first.playerId);
-    currentParticipants.add(second.playerId);
-    const firstWins = first.gameWins ?? 0;
-    const secondWins = second.gameWins ?? 0;
-    if (firstWins === secondWins) {
-      throw new Error("Single-elimination matches must have a winner");
-    }
-    // The game winner advances whether or not they are still in the
-    // tournament: a drop never revives the defeated opponent — the
-    // seat advances and the next pairing walks it over (ADR 0001).
-    currentAdvancers.add(
-      firstWins > secondWins ? first.playerId : second.playerId,
-    );
   }
 
   const ranked = [...stats.values()].map((playerStats): RankedPlayerStats => {
@@ -317,14 +580,29 @@ async function rankedStatsForRound(
         eliminatedInRoundNumber: round.roundNumber,
       };
     }
-    if (previous?.playoffStatus === "eliminated") {
+    if (previous?.eliminatedInRoundNumber !== undefined) {
       return {
         playerStats,
         playoffStatus: "eliminated",
         eliminatedInRoundNumber: previous.eliminatedInRoundNumber,
       };
     }
-    return { playerStats, playoffStatus: "cut" };
+    // A cut has already stamped its non-qualifiers before the opener.
+    // A player dropped before seeding without a cut gets their first stamp
+    // only after these standings are written. Carry the distinction forward
+    // from then on: neither player has a bracket round to their name.
+    const missedCut =
+      previous?.playoffStatus === "cut" ||
+      (previous?.playoffStatus === "not_started" &&
+        playerStats.registration.eliminatedByRoundId !== undefined);
+    // Players outside the bracket keep their relative Swiss order behind
+    // the qualifiers. Carry it forward even as their opponents' playoff
+    // games change the cumulative percentages displayed beside them.
+    return {
+      playerStats,
+      playoffStatus: missedCut ? "cut" : "eliminated",
+      outsideBracketRank: previous?.rank,
+    };
   });
 
   return ranked.sort((left, right) => {
@@ -333,7 +611,8 @@ async function rankedStatsForRound(
       playoffAdvancement(left, round.roundNumber);
     return (
       advancementDifference ||
-      comparePlayerStats(left.playerStats, right.playerStats, stats)
+      (left.outsideBracketRank ?? 0) - (right.outsideBracketRank ?? 0) ||
+      comparePlayers(left.playerStats, right.playerStats)
     );
   });
 }
@@ -345,21 +624,7 @@ function playoffAdvancement(
   if (standing.playoffStatus === "active") {
     return currentRoundNumber + 1;
   }
-  if (standing.playoffStatus === "eliminated") {
-    return standing.eliminatedInRoundNumber ?? 0;
-  }
-  return -1;
-}
-
-function comparePlayerStats(
-  left: PlayerStats,
-  right: PlayerStats,
-  stats: Map<Id<"tournamentRegistrations">, PlayerStats>,
-) {
-  return compareStandingRows(
-    comparableFromStats(left, stats),
-    comparableFromStats(right, stats),
-  );
+  return standing.eliminatedInRoundNumber ?? -1;
 }
 
 // Folds the previous round's cumulative standings forward with only the
@@ -411,6 +676,10 @@ async function cumulativeStatsThroughRound(
         playerStats.opponentIds = [...(standing.opponentIds ?? [])];
         playerStats.byeCount = standing.byeCount ?? 0;
         playerStats.byeGameWins = standing.byeGameWins ?? 0;
+        playerStats.missedRoundCount = Math.min(
+          registration.lateEntry?.roundIds.length ?? 0,
+          round.roundNumber - 1,
+        );
       } else {
         // Legacy standings row or a player without one (e.g. reinstated
         // after a drop): rebuild this player's totals from match history.
@@ -436,7 +705,19 @@ async function cumulativeStatsThroughRound(
     }
   }
 
+  for (const player of stats.values()) {
+    if (player.registration.lateEntry?.roundIds.includes(round._id)) {
+      applyMisses(player, 1);
+    }
+  }
   return stats;
+}
+
+function applyMisses(stats: PlayerStats, count: number) {
+  stats.missedRoundCount += count;
+  stats.matchLosses += count;
+  stats.gameLosses +=
+    count * (stats.registration.lateEntry?.gameLossesPerRound ?? 0);
 }
 
 // Full-history recompute for a single player. Round numbers are global across
@@ -449,22 +730,21 @@ export async function accumulatePlayerHistory(
   playerStats: PlayerStats,
   throughRoundNumber: number,
 ) {
-  const playerRows = await ctx.db
-    .query("tournamentMatchPlayers")
-    .withIndex("by_playerId", (q) =>
-      q.eq("playerId", playerStats.registration._id),
-    )
-    .take(MAX_MATCHES_PER_PLAYER);
+  const missed = playerStats.registration.lateEntry?.roundIds.length ?? 0;
+  applyMisses(playerStats, Math.min(missed, throughRoundNumber));
+  // A snapshot predating this entry has no matches for this player.
+  if (missed >= throughRoundNumber) return;
+  const playerRows = await playerSeatHistory(
+    ctx,
+    tournamentId,
+    playerStats.registration._id,
+  );
 
-  for (const playerRow of playerRows) {
-    const match = await ctx.db.get(playerRow.tournamentMatchId);
-    if (!match || match.tournamentId !== tournamentId) {
-      continue;
-    }
+  for (const { playerRow, match } of playerRows) {
     if (match.matchStatus !== "completed") {
       continue;
     }
-    const round = await ctx.db.get(match.tournamentRoundId);
+    const round = await ctx.db.get("tournamentRounds", match.tournamentRoundId);
     if (!round || round.roundNumber > throughRoundNumber) {
       continue;
     }
@@ -514,6 +794,7 @@ function emptyStats(registration: Doc<"tournamentRegistrations">): PlayerStats {
     opponentIds: [],
     byeCount: 0,
     byeGameWins: 0,
+    missedRoundCount: 0,
     tiebreakRandom: registration.tiebreakRandom,
   };
 }
@@ -547,24 +828,19 @@ export function comparableFromStats(
   playerStats: PlayerStats,
   allStats: Map<Id<"tournamentRegistrations">, PlayerStats>,
 ): StandingComparable {
-  const opponentMatchWinPct = averageOrFloor(
-    playerStats.opponentIds.map((opponentId) =>
-      Math.max(0.33, feedMatchWinPct(allStats.get(opponentId))),
-    ),
-  );
-  const opponentGameWinPct = averageOrFloor(
-    playerStats.opponentIds.map((opponentId) =>
-      Math.max(0.33, feedGameWinPct(allStats.get(opponentId))),
-    ),
+  const opponents = playerStats.opponentIds.map((opponentId) =>
+    allStats.get(opponentId),
   );
 
+  const omw = flooredMean(opponents.map(feedMatchWinPct));
+  const gwp = flooredMean([ownGameWinPct(playerStats)]);
+  const ogw = flooredMean(opponents.map(feedGameWinPct));
   return {
+    exact: { omw, gwp, ogw },
     matchPoints: playerStats.matchPoints,
-    opponentMatchWinPct,
-    // MTR Appendix C floors game-win percentage at 0.33 in its definition,
-    // so the floor applies to a player's own tiebreaker, not just opponents'.
-    gameWinPct: Math.max(0.33, ownGameWinPct(playerStats)),
-    opponentGameWinPct,
+    opponentMatchWinPct: fractionToNumber(omw),
+    gameWinPct: fractionToNumber(gwp),
+    opponentGameWinPct: fractionToNumber(ogw),
     tiebreakRandom: playerStats.tiebreakRandom,
     tiebreakId: playerStats.registration._id,
   };
@@ -574,55 +850,129 @@ export function comparableFromStats(
 // so drawn matches and drawn games count toward both sides of the division.
 // Each comes in two variants: the player's own tiebreaker keeps their byes
 // (a bye is an awarded win with awarded game points), while the value fed
-// into an opponent's OMW%/OGW% excludes them — an opponent-less round says
+// into an opponent's OMW%/OGW% excludes them and Missed Rounds — an opponent-less round says
 // nothing about the strength anyone actually faced. Own match-win percentage
 // has no own variant because it never ranks the player directly.
+//
+// Each percentage stays an exact integer fraction through comparison. Only the
+// displayed percentages are rounded. Averaging per-opponent doubles made OMW%/OGW% depend on the
+// order the opponents were met in: the same opponents' records summed in a
+// different order could land one bit apart, and that bit ranked the players
+// instead of the next tiebreaker (CONTEXT.md "Tiebreakers").
 
-function feedMatchWinPct(stats: PlayerStats | undefined) {
+type Fraction = { numerator: number; denominator: number };
+
+const ZERO: Fraction = { numerator: 0, denominator: 1 };
+// MTR Appendix C's 0.33 floor, exactly — not the nearest double.
+const PERCENTAGE_FLOOR: Fraction = { numerator: 33, denominator: 100 };
+
+function feedMatchWinPct(stats: PlayerStats | undefined): Fraction {
   if (!stats) {
-    return 0;
+    return ZERO;
   }
   const matches =
-    stats.matchWins + stats.matchLosses + stats.matchDraws - stats.byeCount;
+    stats.matchWins +
+    stats.matchLosses +
+    stats.matchDraws -
+    stats.byeCount -
+    stats.missedRoundCount;
   if (matches <= 0) {
-    return 0;
+    return ZERO;
   }
   // Every bye awarded exactly a match win's points, so subtracting them
   // leaves the points earned in played rounds.
   const matchPoints = stats.matchPoints - MATCH_WIN_POINTS * stats.byeCount;
-  return matchPoints / (3 * matches);
+  return { numerator: matchPoints, denominator: 3 * matches };
 }
 
-function ownGameWinPct(stats: PlayerStats | undefined) {
-  if (!stats) {
-    return 0;
-  }
+function ownGameWinPct(stats: PlayerStats): Fraction {
   const games = stats.gameWins + stats.gameLosses + stats.gameDraws;
   if (games === 0) {
-    return 0;
+    return ZERO;
   }
-  return (3 * stats.gameWins + stats.gameDraws) / (3 * games);
+  return {
+    numerator: 3 * stats.gameWins + stats.gameDraws,
+    denominator: 3 * games,
+  };
 }
 
-function feedGameWinPct(stats: PlayerStats | undefined) {
+function feedGameWinPct(stats: PlayerStats | undefined): Fraction {
   if (!stats) {
-    return 0;
+    return ZERO;
   }
   const games =
-    stats.gameWins + stats.gameLosses + stats.gameDraws - stats.byeGameWins;
+    stats.gameWins +
+    stats.gameLosses +
+    stats.gameDraws -
+    stats.byeGameWins -
+    stats.missedRoundCount *
+      (stats.registration.lateEntry?.gameLossesPerRound ?? 0);
   if (games <= 0) {
-    return 0;
+    return ZERO;
   }
   const gamePoints = 3 * (stats.gameWins - stats.byeGameWins) + stats.gameDraws;
-  return gamePoints / (3 * games);
+  return { numerator: gamePoints, denominator: 3 * games };
 }
 
+// Apply the floor to each percentage before computing the exact mean.
+// Distinct means can round to the same double even within 16 rounds.
 // A player with only byes has no opponents to average; MTR's per-opponent
 // floor makes 0.33 the lowest achievable value, so it is also the default —
 // returning 0 would rank a bye below every real win.
-function averageOrFloor(values: number[]) {
+function flooredMean(values: Fraction[]): Ratio {
   if (values.length === 0) {
-    return 0.33;
+    return {
+      numerator: BigInt(PERCENTAGE_FLOOR.numerator),
+      denominator: BigInt(PERCENTAGE_FLOOR.denominator),
+    };
   }
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
+  let numerator = 0n;
+  let denominator = 1n;
+  for (const value of values) {
+    const floored =
+      value.numerator * PERCENTAGE_FLOOR.denominator <
+      PERCENTAGE_FLOOR.numerator * value.denominator
+        ? PERCENTAGE_FLOOR
+        : value;
+    const valueNumerator = BigInt(floored.numerator);
+    const valueDenominator = BigInt(floored.denominator);
+    numerator = numerator * valueDenominator + valueNumerator * denominator;
+    denominator *= valueDenominator;
+    const divisor = greatestCommonDivisor(numerator, denominator);
+    numerator /= divisor;
+    denominator /= divisor;
+  }
+  return { numerator, denominator: denominator * BigInt(values.length) };
+}
+
+function greatestCommonDivisor(left: bigint, right: bigint) {
+  let a = left;
+  let b = right;
+  while (b !== 0n) {
+    [a, b] = [b, a % b];
+  }
+  return a === 0n ? 1n : a;
+}
+
+// The double nearest numerator / denominator (ties to even) for a
+// non-negative numerator and positive denominator. The integer quotient is
+// taken to at least 55 significant bits with any nonzero remainder folded
+// into its lowest bit (a sticky bit), so the BigInt-to-Number conversion —
+// itself correctly rounded — rounds exactly as the true quotient would. The
+// power-of-two scaling after it is exact for every percentage, all of which
+// sit in [0, 1].
+function fractionToNumber({ numerator, denominator }: Ratio) {
+  if (numerator === 0n) {
+    return 0;
+  }
+  const shift = Math.max(
+    0,
+    55 - (numerator.toString(2).length - denominator.toString(2).length),
+  );
+  const scaled = numerator << BigInt(shift);
+  let quotient = scaled / denominator;
+  if (quotient * denominator !== scaled) {
+    quotient |= 1n;
+  }
+  return Number(quotient) / 2 ** shift;
 }

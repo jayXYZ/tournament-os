@@ -1,0 +1,23 @@
+# One native back action must skip both the join screen and the scanner.
+appId: com.paperpairings.app
+---
+- extendedWaitUntil:
+    visible: "Waiting for round one"
+    timeout: 30000
+- assertVisible: "E2E Scan Private Event"
+- assertVisible: "History"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Home"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- extendedWaitUntil:
+    visible: "Your tournaments"
+    timeout: 20000
+- assertVisible: "Scan a QR code"
+- assertNotVisible: "Type a code instead|Continue|Open the event|Register for this event|Waiting for round one"

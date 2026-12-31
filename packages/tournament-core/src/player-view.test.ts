@@ -5,6 +5,7 @@ import {
   describeDropConfirmation,
   describeHeaderBadge,
   describeResultPreview,
+  myMatchTimeExtension,
   reportAction,
 } from "./player-view.ts";
 import type { MyActiveMatch, MyCurrentMatch } from "./types.ts";
@@ -45,6 +46,7 @@ function activeMatch(overrides: {
       currentResultKind: "played",
       bestOf: 3,
       allowDraws: true,
+      timeExtension: null,
       ...overrides.match,
     },
     me: {
@@ -98,7 +100,32 @@ test("between rounds copy sends the final round to standings", () => {
     }),
   );
   expect(final).toMatchObject({
-    body: "That was the final round. Check the standings tab for the final results.",
+    body: "That was the final round. Check Standings for released results.",
+  });
+});
+
+test("a late player sees their first eligible round without a reporting action", () => {
+  const view = currentMatch({ kind: "no_match", round, firstEligibleRound: 3 });
+  expect(describeCurrentMatch(view)).toMatchObject({
+    kind: "status",
+    title: "Missed round",
+    body: expect.stringContaining("from round 3"),
+  });
+  expect(reportAction(view)).toBeNull();
+});
+
+test("a player who missed the cut can see why they have no match", () => {
+  expect(
+    describeCurrentMatch(
+      currentMatch({
+        kind: "no_match",
+        myRegistrationStatus: "eliminated",
+        round,
+      }),
+    ),
+  ).toMatchObject({
+    kind: "status",
+    body: "You have been eliminated. Standings show the cut once it is released.",
   });
 });
 
@@ -123,6 +150,49 @@ test("a dropped player sees dropped copy, never a promise of pairings", () => {
       }),
     ),
   ).toMatchObject({ kind: "status", title: "No seat for the player meeting" });
+  // Dropping during the first draft, before any round exists.
+  expect(
+    describeCurrentMatch(
+      currentMatch({ kind: "not_started", myRegistrationStatus: "dropped" }),
+    ),
+  ).toMatchObject({ kind: "status", title: "Dropped" });
+});
+
+test("a disqualified player gets no seat, no pairing promise, and a badge saying so", () => {
+  expect(
+    describeCurrentMatch(
+      currentMatch({
+        kind: "player_meeting",
+        myRegistrationStatus: "disqualified",
+        meeting: { phaseName: "Phase 2", tableNumber: 1, seatmateName: "Bob" },
+      }),
+    ),
+  ).toMatchObject({
+    kind: "status",
+    title: "No seat for the player meeting",
+    body: "You have been disqualified from this tournament, so you are no longer seated.",
+  });
+  expect(
+    describeCurrentMatch(
+      currentMatch({
+        kind: "no_match",
+        myRegistrationStatus: "disqualified",
+        round,
+      }),
+    ),
+  ).toMatchObject({
+    body: "You have been disqualified from this tournament, so you are no longer paired.",
+  });
+  expect(
+    describeHeaderBadge(
+      currentMatch({
+        kind: "match",
+        myRegistrationStatus: "disqualified",
+        tournament: { ...base.tournament, lifecycle: "completed" },
+        round,
+      }),
+    ),
+  ).toEqual({ label: "Disqualified", tone: "destructive" });
 });
 
 test("a meeting seat describes as a card with table and seatmate", () => {
@@ -193,6 +263,25 @@ test("reportAction carries the phase's draw rule to the entry controls", () => {
   ).toMatchObject({ kind: "report", allowDraws: false });
 });
 
+test("a suspended event shows the pairing without a way to report", () => {
+  const view = {
+    ...activeMatch({ match: { matchStatus: "upcoming" } }),
+    dropWouldConcede: true,
+    tournament: {
+      name: "Test Open",
+      lifecycle: "in_progress",
+      suspended: true,
+    },
+  } as MyActiveMatch;
+  expect(reportAction(view)).toBeNull();
+  expect(describeCurrentMatch(view)).toMatchObject({
+    kind: "card",
+    body: null,
+    action: null,
+  });
+  expect(describeDropConfirmation(view)).toContain("cannot be reported");
+});
+
 test("the final round is flagged in the card label", () => {
   const description = describeCurrentMatch(
     activeMatch({ round: { isFinalRound: true } }),
@@ -205,7 +294,7 @@ test("the scoreline reads the stored outcome, not the game counts", () => {
   const doubleLoss = describeCurrentMatch(
     activeMatch({ me: { gameWins: 0, gameLosses: 0, outcome: "loss" } }),
   );
-  expect(doubleLoss).toMatchObject({ scoreline: "You lose 0–0" });
+  expect(doubleLoss).toMatchObject({ scoreline: "Double loss" });
   // A completed match missing its revision falls back to the counts.
   const fallback = describeCurrentMatch(
     activeMatch({ me: { gameWins: 1, gameLosses: 2, outcome: null } }),
@@ -231,6 +320,86 @@ test("result provenance: concession outranks the reporter branches", () => {
   );
   expect(opponentConceded).toMatchObject({
     badge: { label: "Opponent conceded", tone: "secondary" },
+  });
+});
+
+test("result provenance: forfeits and no-shows name who the award was against", () => {
+  const forfeited = describeCurrentMatch(
+    activeMatch({
+      match: { currentResultKind: "forfeit" },
+      me: { gameWins: 0, gameLosses: 2, outcome: "loss" },
+    }),
+  );
+  expect(forfeited).toMatchObject({
+    scoreline: "You lose 0–2",
+    badge: { label: "You forfeited", tone: "secondary" },
+  });
+  expect(
+    describeCurrentMatch(
+      activeMatch({
+        match: { currentResultKind: "forfeit" },
+        me: { gameWins: 2, gameLosses: 0, outcome: "win" },
+      }),
+    ),
+  ).toMatchObject({ badge: { label: "Opponent forfeited" } });
+
+  expect(
+    describeCurrentMatch(
+      activeMatch({
+        match: { currentResultKind: "no_show" },
+        me: { gameWins: 2, gameLosses: 0, outcome: "win" },
+      }),
+    ),
+  ).toMatchObject({
+    scoreline: "You win 2–0",
+    badge: { label: "Opponent absent" },
+  });
+  expect(
+    describeCurrentMatch(
+      activeMatch({
+        match: { currentResultKind: "no_show" },
+        me: { gameWins: 0, gameLosses: 2, outcome: "loss" },
+      }),
+    ),
+  ).toMatchObject({ badge: { label: "Marked absent" } });
+});
+
+test("result provenance: a disqualification's loss names it for both players", () => {
+  expect(
+    describeCurrentMatch(
+      activeMatch({
+        match: { currentResultKind: "dq" },
+        me: { gameWins: 0, gameLosses: 2, outcome: "loss" },
+      }),
+    ),
+  ).toMatchObject({
+    scoreline: "You lose 0–2",
+    badge: { label: "You were disqualified", tone: "secondary" },
+  });
+  expect(
+    describeCurrentMatch(
+      activeMatch({
+        match: { currentResultKind: "dq" },
+        me: { gameWins: 2, gameLosses: 0, outcome: "win" },
+      }),
+    ),
+  ).toMatchObject({
+    scoreline: "You win 2–0",
+    badge: { label: "Opponent disqualified", tone: "secondary" },
+    note: null,
+  });
+});
+
+test("a double no-show reads as a loss for both players, never a 0–0 draw", () => {
+  const doubleLoss = describeCurrentMatch(
+    activeMatch({
+      match: { currentResultKind: "no_show" },
+      me: { gameWins: 0, gameLosses: 0, outcome: "loss" },
+    }),
+  );
+  expect(doubleLoss).toMatchObject({
+    scoreline: "Double loss",
+    badge: { label: "Both players absent", tone: "secondary" },
   });
 });
 
@@ -353,10 +522,139 @@ test("a drop with nothing to concede gets the plain confirmation", () => {
 });
 
 test("the result preview names the winner from the reporter's seat", () => {
-  expect(describeResultPreview(2, 1, 0, "Alice")).toBe("You win 2–1");
-  // The opponent's line is their scoreline, not the reporter's mirrored one.
-  expect(describeResultPreview(1, 2, 0, "Alice")).toBe("Alice wins 2–1");
-  expect(describeResultPreview(0, 0, 0, "Alice")).toBe("Draw 0–0");
-  // Drawn games only appear once there are any.
-  expect(describeResultPreview(1, 1, 1, "Alice")).toBe("Draw 1–1–1");
+  expect(describeResultPreview(2, 1, 0, "Alice")).toBe("2–1–0 · You win");
+  expect(describeResultPreview(1, 2, 0, "Alice")).toBe("1–2–0 · Alice wins");
+  expect(describeResultPreview(1, 1, 0, "Alice")).toBe("1–1–0 · Draw");
+  expect(describeResultPreview(1, 1, 1, "Alice")).toBe("1–1–1 · Draw");
+});
+
+test("myMatchTimeExtension reads the extension off a match view only", () => {
+  const extension = { extensionMs: 300_000, overtimeCreditMs: 0 };
+  expect(
+    myMatchTimeExtension(
+      activeMatch({
+        match: { matchStatus: "in_progress", timeExtension: extension },
+      }),
+    ),
+  ).toEqual(extension);
+  expect(myMatchTimeExtension(activeMatch({}))).toBeNull();
+  expect(
+    myMatchTimeExtension(currentMatch({ kind: "between_rounds", round })),
+  ).toBeNull();
+  expect(myMatchTimeExtension(undefined)).toBeNull();
+});
+
+test.each(["completed", "cancelled"] as const)(
+  "a %s event retains released results and stops offering play",
+  (lifecycle) => {
+    const tournament = { ...base.tournament, lifecycle };
+    expect(
+      describeCurrentMatch({ ...activeMatch({}), tournament }),
+    ).toMatchObject({ kind: "card", scoreline: "You win 2–1", action: null });
+    const unfinished = {
+      ...activeMatch({ match: { matchStatus: "upcoming" } }),
+      tournament,
+    };
+    expect(reportAction(unfinished)).toBeNull();
+    expect(describeCurrentMatch(unfinished)).toMatchObject({
+      kind: "status",
+      title:
+        lifecycle === "completed"
+          ? "Tournament complete"
+          : "Tournament cancelled",
+    });
+  },
+);
+
+test.each(["not_started", "between_rounds", "pairings_pending"])(
+  "DQ takes precedence over a pairing promise in %s",
+  (kind) => {
+    const state = currentMatch({
+      kind,
+      round,
+      tournament: {
+        ...base.tournament,
+        lifecycle: kind === "not_started" ? "registration" : "in_progress",
+      },
+      myRegistrationStatus: "disqualified",
+    });
+    expect(describeCurrentMatch(state)).toMatchObject({
+      kind: "status",
+      title: "Disqualified",
+      body: expect.stringContaining("no longer eligible"),
+    });
+    expect(reportAction(state)).toBeNull();
+  },
+);
+
+const pod = (
+  stage: "drafting" | "building",
+  seats: { name: string | null; left?: boolean }[],
+  seatNumber = 1,
+) =>
+  currentMatch({
+    kind: "draft",
+    draft: {
+      stage,
+      phaseName: "Phase 1",
+      podNumber: 2,
+      seatNumber,
+      seats: seats.map(({ name, left = false }, index) => ({
+        seatNumber: index + 1,
+        name,
+        left,
+      })),
+    },
+  });
+
+test("a draft shows the pod, the seat, the table and who sits either side", () => {
+  const four = [
+    { name: "Ada" },
+    { name: "Bo" },
+    { name: "Cy" },
+    { name: null },
+  ];
+  const drafting = pod("drafting", four);
+  expect(describeCurrentMatch(drafting)).toMatchObject({
+    kind: "draft",
+    label: "Draft",
+    title: "Pod 2 · Seat 1",
+    // Seats run clockwise: the next number is on the left.
+    subtitle: "Bo is on your left, Unnamed player on your right",
+    table: {
+      mySeat: 1,
+      seats: [
+        { seatNumber: 1, label: "Ada", left: false },
+        { seatNumber: 2, label: "Bo", left: false },
+        { seatNumber: 3, label: "Cy", left: false },
+        { seatNumber: 4, label: "Unnamed player", left: false },
+      ],
+    },
+  });
+  expect(describeHeaderBadge(drafting)?.label).toBe("Drafting");
+
+  const building = pod("building", four, 4);
+  expect(describeCurrentMatch(building)).toMatchObject({
+    label: "Deck building",
+    title: "Pod 2 · Seat 4",
+    subtitle: "Ada is on your left, Cy on your right",
+  });
+  expect(describeHeaderBadge(building)?.label).toBe("Deck building");
+});
+
+test("neighbours skip empty seats", () => {
+  const gone = { name: "Bo", left: true };
+  expect(
+    describeCurrentMatch(
+      pod("drafting", [{ name: "Ada" }, gone, { name: "Cy" }, { name: "Di" }]),
+    ),
+  ).toMatchObject({ subtitle: "Cy is on your left, Di on your right" });
+  expect(
+    describeCurrentMatch(
+      pod("drafting", [{ name: "Ada" }, gone, { name: "Cy" }]),
+    ),
+  ).toMatchObject({ subtitle: "Cy is across from you" });
+  expect(
+    describeCurrentMatch(pod("drafting", [{ name: "Ada" }, gone])),
+  ).toMatchObject({ subtitle: null });
 });

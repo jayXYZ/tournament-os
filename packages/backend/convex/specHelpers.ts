@@ -6,9 +6,10 @@ import type { FunctionArgs } from "convex/server";
 
 import { requiredGameWins } from "@paper-pairings/shared/match-structure";
 
-import { api } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import { api, internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
+import { registrationForOrder } from "./model/paidEvents";
 import { nextUserPublicCode } from "./model/users";
 import { PUBLIC_CODE_LENGTH } from "./model/publicCodes";
 import type schema from "./schema";
@@ -119,6 +120,7 @@ export async function seedOrganizer(
       slug: "test-org",
       createdBy: userId,
       status: "active",
+      reviewStatus: "approved",
       updatedAt: now,
     });
     await ctx.db.insert("organizationMemberships", {
@@ -131,6 +133,26 @@ export async function seedOrganizer(
     });
 
     return { organizationId, userId };
+  });
+}
+
+// Approves the name an organization currently has waiting, as the platform
+// operator does. For suites that create organizations through
+// createOrganizerOrganization, which start unreviewed.
+export async function approveOrganization(
+  t: TestConvex<typeof schema>,
+  organizationId: Id<"organizations">,
+) {
+  const request = (
+    await t.query(internal.organizationReviews.listPending, {})
+  ).find((row) => row.organizationId === organizationId);
+  if (!request) {
+    throw new Error("The organization has no name awaiting review");
+  }
+  await t.mutation(internal.organizationReviews.approve, {
+    organizationId,
+    request: request.request,
+    reviewer: "Operator",
   });
 }
 
@@ -215,6 +237,7 @@ export async function seedTournamentWithPlayers(
   options: {
     name: string;
     playerCount: number;
+    format?: "standard" | "draft";
     phases?: TournamentPhaseInputs;
     autoPublishPairings?: boolean;
     tiebreak?: "ascending" | "descending";
@@ -224,6 +247,7 @@ export async function seedTournamentWithPlayers(
   const {
     name,
     playerCount,
+    format = "standard",
     phases = [{ phaseOrder: 1, phaseRoundMode: "fixed", phaseTotalRounds: 3 }],
     autoPublishPairings = true,
     tiebreak = "ascending",
@@ -238,7 +262,7 @@ export async function seedTournamentWithPlayers(
       name,
       startDate: Date.now(),
       playerCapacity: Math.max(16, playerCount),
-      format: "standard",
+      format,
       phases,
     },
   );
@@ -301,7 +325,7 @@ export async function registerPlayers(
     "registerSelf hashes the tournament seed with each player's code into tiebreakRandom; the scenario pins it so equal records rank in a chosen order",
     async (ctx) => {
       for (const [index, registrationId] of registrationIds.entries()) {
-        await ctx.db.patch(registrationId, {
+        await ctx.db.patch("tournamentRegistrations", registrationId, {
           tiebreakRandom: tiebreakFor(index + 1),
         });
       }
@@ -320,14 +344,22 @@ export async function matchForPlayer(
   return await t.run(async (ctx) => {
     const playerRows = await ctx.db
       .query("tournamentMatchPlayers")
-      .withIndex("by_playerId", (q) => q.eq("playerId", registrationId))
+      .withIndex("by_playerId_and_tournamentRoundId", (q) =>
+        q.eq("playerId", registrationId),
+      )
       .take(16);
     for (const playerRow of playerRows) {
-      const match = await ctx.db.get(playerRow.tournamentMatchId);
+      const match = await ctx.db.get(
+        "tournamentMatches",
+        playerRow.tournamentMatchId,
+      );
       if (!match || match.tournamentId !== tournamentId) {
         continue;
       }
-      const round = await ctx.db.get(match.tournamentRoundId);
+      const round = await ctx.db.get(
+        "tournamentRounds",
+        match.tournamentRoundId,
+      );
       if (round?.roundNumber === roundNumber) {
         return match;
       }
@@ -398,10 +430,245 @@ export async function currentRound(
         q.eq("tournamentId", tournamentId).eq("phaseOrder", 1),
       )
       .unique();
-    const round = await ctx.db.get(phase!.phaseCurrentRound!);
+    const round = await ctx.db.get(
+      "tournamentRounds",
+      phase!.phaseCurrentRound!,
+    );
     if (!round) {
       throw new Error("Current round missing in test setup");
     }
     return round;
+  });
+}
+
+// Read the organizer's actual roster projection before sending the command.
+async function reviewRosterRow(
+  organizer: Pick<TestConvex<typeof schema>, "query">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  const tournamentId = await organizer.query(
+    async (ctx) =>
+      (await ctx.db.get("tournamentRegistrations", registrationId))!
+        .tournamentId,
+  );
+  const readPage = (cursor: string | null) =>
+    organizer.query(api.tournaments.registrations.listRegistrationPage, {
+      tournamentId,
+      paginationOpts: { cursor, numItems: 100 },
+    });
+  let cursor: string | null = null;
+  do {
+    const page = await readPage(cursor);
+    const row = page.page.find(
+      (entry) => entry.registration._id === registrationId,
+    );
+    if (row) return row;
+    if (page.isDone) break;
+    cursor = page.continueCursor;
+  } while (cursor);
+  throw new Error("Registration unavailable");
+}
+
+export async function reviewReinstatement(
+  organizer: Pick<TestConvex<typeof schema>, "query">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  const row = await reviewRosterRow(organizer, registrationId);
+  if (!row.canReinstate || row.reinstateVersion === undefined)
+    throw new Error("Reinstatement unavailable");
+  return {
+    registrationId,
+    expectedRevision: row.registration.admissionRevision,
+    expectedEffect: "reinstate" as const,
+    expectedReinstateVersion: row.reinstateVersion,
+  };
+}
+
+export async function organizerReinstate(
+  organizer: Pick<TestConvex<typeof schema>, "query" | "mutation">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  return organizer.mutation(
+    api.tournaments.registrations.reinstateRegistration,
+    await reviewReinstatement(organizer, registrationId),
+  );
+}
+
+export async function reviewOrganizerDrop(
+  organizer: Pick<TestConvex<typeof schema>, "query">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  const row = await reviewRosterRow(organizer, registrationId);
+  if (row.dropToken) {
+    const args = { registrationId, expectedDropToken: row.dropToken };
+    if (row.dropEffect === "drop") return args;
+    const review = await organizer.query(
+      api.tournaments.registrations.getDropCancellationReview,
+      args,
+    );
+    if (!review) throw new Error("Organizer cancellation unavailable");
+    return { registrationId, expectedDropToken: review.dropToken };
+  }
+  throw new Error("Organizer drop unavailable");
+}
+
+export async function organizerDrop(
+  organizer: Pick<TestConvex<typeof schema>, "query" | "mutation">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  return organizer.mutation(
+    api.tournaments.registrations.dropRegistration,
+    await reviewOrganizerDrop(organizer, registrationId),
+  );
+}
+
+export async function reviewAndDrop(
+  player: Pick<TestConvex<typeof schema>, "query" | "mutation">,
+  tournamentId: Id<"tournaments">,
+) {
+  const review = await player.query(api.tournaments.player.getMyCurrentMatch, {
+    tournamentId,
+  });
+  if (!review.dropToken) throw new Error("Self-drop unavailable");
+  return player.mutation(api.tournaments.player.dropSelf, {
+    tournamentId,
+    expectedDropToken: review.dropToken,
+  });
+}
+
+// Exercise the same quote → confirmation protocol as the payment panels.
+export async function cancelRegistrationAsPlayer(
+  player: ReturnType<TestConvex<typeof schema>["withIdentity"]>,
+  tournamentId: Id<"tournaments">,
+) {
+  const order = await player.query(api.payments.queries.getMyEntryOrder, {
+    tournamentId,
+    now: Date.now(),
+  });
+  const entry = await player.query(
+    api.tournaments.registrations.getMyRegistration,
+    { tournamentId },
+  );
+  return await player.mutation(
+    api.tournaments.registrations.cancelMyRegistration,
+    {
+      tournamentId,
+      expectedRevision: entry?.admissionRevision,
+      expectedCancellation: order?.cancelOutcome
+        ? { orderId: order.orderId, outcome: order.cancelOutcome }
+        : undefined,
+    },
+  );
+}
+
+export async function cancelBadgeAsPlayer(
+  player: ReturnType<TestConvex<typeof schema>["withIdentity"]>,
+  conventionId: Id<"conventions">,
+) {
+  const order = await player.query(api.payments.queries.getMyBadgeOrder, {
+    conventionId,
+    now: Date.now(),
+  });
+  const badge = await player.query(api.conventions.registrations.getMyBadge, {
+    conventionId,
+  });
+  return await player.mutation(api.conventions.registrations.cancelMyBadge, {
+    conventionId,
+    expectedRevision: badge?.admissionRevision,
+    expectedCancellation: order?.cancelOutcome
+      ? { orderId: order.orderId, outcome: order.cancelOutcome }
+      : undefined,
+  });
+}
+
+type PaymentEvent =
+  { tournamentId: Id<"tournaments"> } | { conventionId: Id<"conventions"> };
+
+// The entry an order or refund pays for, from whichever table its owner names.
+export async function registrationOf(
+  t: TestConvex<typeof schema>,
+  row: Pick<
+    Doc<"paymentOrders">,
+    "tournamentId" | "conventionId" | "registrationId"
+  >,
+) {
+  const entry = await t.run((ctx) => registrationForOrder(ctx, row));
+  if (!entry) throw new Error("Registration missing for the money row");
+  return entry.registration;
+}
+
+// Read the return page as the payer, including the public event lookup.
+// A stored order alone doesn't prove that the page can display it.
+export async function paymentReturnForPlayer(
+  player: ReturnType<TestConvex<typeof schema>["withIdentity"]>,
+  event: PaymentEvent,
+) {
+  const id = "tournamentId" in event ? event.tournamentId : event.conventionId;
+  const publicCode = await player.run(
+    async (ctx) =>
+      ("tournamentId" in event
+        ? await ctx.db.get("tournaments", event.tournamentId)
+        : await ctx.db.get("conventions", event.conventionId))!.publicCode,
+  );
+  const now = Date.now();
+  if ("tournamentId" in event) {
+    const page = await player.query(
+      api.tournaments.lifecycle.getPublicTournament,
+      { publicCode },
+    );
+    if (page?.tournament._id !== id) throw new Error("Tournament unavailable");
+    return {
+      entry: await player.query(
+        api.tournaments.registrations.getMyRegistration,
+        event,
+      ),
+      order: await player.query(api.payments.queries.getMyEntryOrder, {
+        ...event,
+        now,
+      }),
+    };
+  }
+  const page = await player.query(
+    api.conventions.lifecycle.getPublicConvention,
+    { publicCode },
+  );
+  if (page?.convention._id !== id) throw new Error("Convention unavailable");
+  return {
+    entry: await player.query(api.conventions.registrations.getMyBadge, event),
+    order: await player.query(api.payments.queries.getMyBadgeOrder, {
+      ...event,
+      now,
+    }),
+  };
+}
+
+// With the scheduler paused after a repeat cancellation, run the event's
+// cancellation sweep and settle just the fee remainder through the mock.
+export async function refundFeesFirst(
+  t: TestConvex<typeof schema>,
+  event: PaymentEvent,
+  orderId: Id<"paymentOrders">,
+) {
+  const owner = t.withIdentity(organizerIdentity);
+  if ("tournamentId" in event) {
+    await owner.mutation(api.tournaments.lifecycle.cancelTournament, event);
+  } else {
+    await owner.mutation(api.conventions.lifecycle.cancelConvention, event);
+  }
+  await t.mutation(internal.payments.refunds.cancelEventPaymentsSweep, event);
+  const rows = await t.run((ctx) =>
+    ctx.db
+      .query("paymentRefunds")
+      .withIndex("by_orderId", (q) => q.eq("orderId", orderId))
+      .take(4),
+  );
+  const fees = rows.find(
+    (row) =>
+      row.reason === "tournament_cancelled" ||
+      row.reason === "convention_cancelled",
+  );
+  if (!fees) throw new Error("No fee remainder queued");
+  await t.action(internal.payments.refunds.executeRefund, {
+    refundId: fees._id,
   });
 }

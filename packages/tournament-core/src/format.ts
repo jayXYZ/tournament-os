@@ -1,3 +1,44 @@
+import type { PlayerTournamentEvent } from "./player-access";
+
+export function scheduleWarningText(
+  convention: Pick<
+    NonNullable<PlayerTournamentEvent["convention"]>,
+    "scheduleWarning"
+  > | null,
+) {
+  switch (convention?.scheduleWarning) {
+    case "same_start":
+      return "Schedule conflict. Another event you entered or applied for at this convention starts at the same time. Check your schedule before committing to both.";
+    case "both_live":
+      return "Schedule conflict. You’re active in two events underway at this convention. Check with the organizers.";
+    case "incomplete":
+      return "We couldn’t check all your entries for conflicts. Review your schedule with the organizers.";
+    default:
+      return null;
+  }
+}
+
+export function decklistSharingLabel(
+  policy: NonNullable<PlayerTournamentEvent["publication"]["decklists"]>,
+  lifecycle: PlayerTournamentEvent["tournament"]["lifecycle"],
+) {
+  if (lifecycle === "cancelled" && !policy.canView) {
+    return "This cancelled tournament has no shared decklists available to you.";
+  }
+  const notice =
+    lifecycle === "setup" || lifecycle === "registration"
+      ? " Organizers can change sharing before play starts."
+      : "";
+  if (policy.timing === "private")
+    return "Decklists stay private to each player and event staff." + notice;
+  const audience =
+    policy.audience === "registered"
+      ? "registered players"
+      : "event page visitors";
+  const timing = policy.timing === "start" ? "start" : "completion";
+  return `Decklists are shared with ${audience} at tournament ${timing}.${notice}`;
+}
+
 export function formatPercent(value: number) {
   return `${(value * 100).toFixed(1)}%`;
 }
@@ -12,7 +53,15 @@ export function formatGameScoreline(
   gameWins: number,
   gameLosses: number,
   gameDraws: number,
+  outcome?: "win" | "loss" | "draw" | "pending" | null,
 ) {
+  if (
+    outcome === "loss" &&
+    gameWins === 0 &&
+    gameLosses === 0 &&
+    gameDraws === 0
+  )
+    return "Double loss";
   return gameDraws > 0
     ? `${gameWins}–${gameLosses}–${gameDraws}`
     : `${gameWins}–${gameLosses}`;
@@ -57,13 +106,9 @@ export function matchResultKindLabel(
 
 type StandingStatusInput = {
   registrationStatus:
-    | "active"
-    | "eliminated"
-    | "dropped"
-    | "disqualified"
-    | null
-    | undefined;
-  playoffStatus?: "not_started" | "active" | "eliminated" | "cut" | null;
+    "active" | "eliminated" | "dropped" | "disqualified" | null | undefined;
+  playoffStatus?:
+    "not_started" | "active" | "champion" | "eliminated" | "cut" | null;
   eliminatedInRoundNumber?: number | null;
 };
 
@@ -77,6 +122,9 @@ export function standingStatusLabel(row: StandingStatusInput) {
   }
   if (row.registrationStatus === "disqualified") {
     return "DQ";
+  }
+  if (row.playoffStatus === "champion") {
+    return "Champion";
   }
   if (row.playoffStatus === "active") {
     return "Still active";

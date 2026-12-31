@@ -1,0 +1,55 @@
+appId: com.paperpairings.app
+name: Typed paid code without camera access ignores unsolicited warm returns
+---
+- runFlow:
+    file: subflows/signed-in.yaml
+    env:
+      CAMERA_PERMISSION: deny
+- tapOn: "Scan a QR code"
+# Android may still allow another permission request after denial.
+- extendedWaitUntil:
+    visible: "Camera access is off|Scan an event’s QR code"
+    timeout: 20000
+- assertNotVisible: "Turn on flashlight"
+- tapOn: "Type a code instead"
+- waitForAnimationToEnd
+- tapOn:
+    id: "scan-code-input"
+- inputText: ${CODE_PAID}
+- tapOn: "Continue"
+- runFlow: subflows/paid-handoff.yaml
+# No checkout owns this attempt. Neither link should push a status screen.
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: paperpairings://tournaments/${CODE_PAID}/payment?attempt=bbbbbbbb-2222-4444-8888-111111111111
+- waitForAnimationToEnd
+- assertVisible: "8 spots left"
+- assertNotVisible: "Registration payment|Back to event|Payment received.*|.*seat is confirmed.*"
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: paperpairings://tournaments/${CODE_PAID}/payment?attempt=bbbbbbbb-2222-4444-8888-111111111111&cancelled=true
+- waitForAnimationToEnd
+- assertVisible: "8 spots left"
+- assertNotVisible: "Registration payment|Back to event|Payment received.*|.*seat is confirmed.*"
+# The player never left Join for checkout. One Back still reaches the scanner.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Scan"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- extendedWaitUntil:
+    visible: "Continue"
+    timeout: 20000
+- assertNotVisible: "${CODE_PAID}|Turn on flashlight|E2E Paid Event"
+- tapOn: "Close"
+- extendedWaitUntil:
+    visible: "Your tournaments"
+    timeout: 20000
+- assertNotVisible: "Continue|Type a code instead|Registration payment"

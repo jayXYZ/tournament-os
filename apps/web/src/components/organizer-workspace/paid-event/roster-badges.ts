@@ -30,6 +30,7 @@ export const paymentStatusPresentation: Record<
 > = {
   requires_payment: { label: 'Payment due', tone: 'warning' },
   awaiting_payment: { label: 'In checkout', tone: 'warning' },
+  authorized: { label: 'Card held', tone: 'accent' },
   paid: { label: 'Paid', tone: 'live' },
   expired: { label: 'Unpaid', tone: 'muted' },
   failed: { label: 'Failed', tone: 'danger' },

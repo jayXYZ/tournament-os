@@ -9,43 +9,48 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as SettingsRouteImport } from './routes/settings'
-import { Route as AdminRouteImport } from './routes/admin'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AdminRouteImport } from './routes/admin'
+import { Route as InvitationRouteImport } from './routes/invitation'
+import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
-import { Route as UsersPublicCodeRouteImport } from './routes/users.$publicCode'
-import { Route as SignUpSplatRouteImport } from './routes/sign-up.$'
-import { Route as SignInSplatRouteImport } from './routes/sign-in.$'
-import { Route as JoinCodeRouteImport } from './routes/join.$code'
-import { Route as DevThemeRouteImport } from './routes/dev.theme'
-import { Route as AdminStripeReturnRouteImport } from './routes/admin.stripe-return'
-import { Route as AdminStaffRouteImport } from './routes/admin.staff'
 import { Route as AdminOrganizationRouteImport } from './routes/admin.organization'
-import { Route as TournamentsTournamentIdIndexRouteImport } from './routes/tournaments.$tournamentId.index'
-import { Route as ConventionsConventionIdIndexRouteImport } from './routes/conventions.$conventionId.index'
+import { Route as AdminStaffRouteImport } from './routes/admin.staff'
+import { Route as AdminStripeReturnRouteImport } from './routes/admin.stripe-return'
+import { Route as DevThemeRouteImport } from './routes/dev.theme'
+import { Route as JoinCodeRouteImport } from './routes/join.$code'
+import { Route as SeriesCodeRouteImport } from './routes/series.$code'
+import { Route as SignInSplatRouteImport } from './routes/sign-in.$'
+import { Route as SignUpSplatRouteImport } from './routes/sign-up.$'
+import { Route as StaffLinkRouteImport } from './routes/staff.$link'
+import { Route as UsersPublicCodeRouteImport } from './routes/users.$publicCode'
 import { Route as AdminConventionsIndexRouteImport } from './routes/admin.conventions.index'
-import { Route as TournamentsTournamentIdPlayRouteImport } from './routes/tournaments.$tournamentId.play'
-import { Route as TournamentsTournamentIdPaymentRouteImport } from './routes/tournaments.$tournamentId.payment'
-import { Route as TournamentsTournamentIdDecklistRouteImport } from './routes/tournaments.$tournamentId.decklist'
-import { Route as ConventionsConventionIdPaymentRouteImport } from './routes/conventions.$conventionId.payment'
-import { Route as AdminTournamentsTournamentIdRouteImport } from './routes/admin.tournaments.$tournamentId'
 import { Route as AdminConventionsConventionIdRouteImport } from './routes/admin.conventions.$conventionId'
-import { Route as AdminTournamentsTournamentIdIndexRouteImport } from './routes/admin.tournaments.$tournamentId.index'
+import { Route as AdminTournamentsTournamentIdRouteImport } from './routes/admin.tournaments.$tournamentId'
+import { Route as AdminTournamentsNewRouteImport } from './routes/admin.tournaments.new'
+import { Route as ConventionsConventionIdIndexRouteImport } from './routes/conventions.$conventionId.index'
+import { Route as ConventionsConventionIdPaymentRouteImport } from './routes/conventions.$conventionId.payment'
+import { Route as TournamentsTournamentIdIndexRouteImport } from './routes/tournaments.$tournamentId.index'
+import { Route as TournamentsTournamentIdDecklistRouteImport } from './routes/tournaments.$tournamentId.decklist'
+import { Route as TournamentsTournamentIdPaymentRouteImport } from './routes/tournaments.$tournamentId.payment'
+import { Route as TournamentsTournamentIdPlayRouteImport } from './routes/tournaments.$tournamentId.play'
 import { Route as AdminConventionsConventionIdIndexRouteImport } from './routes/admin.conventions.$conventionId.index'
-import { Route as AdminTournamentsTournamentIdTimerRouteImport } from './routes/admin.tournaments.$tournamentId.timer'
-import { Route as AdminTournamentsTournamentIdStandingsRouteImport } from './routes/admin.tournaments.$tournamentId.standings'
-import { Route as AdminTournamentsTournamentIdSettingsRouteImport } from './routes/admin.tournaments.$tournamentId.settings'
-import { Route as AdminTournamentsTournamentIdRegistrationsRouteImport } from './routes/admin.tournaments.$tournamentId.registrations'
-import { Route as AdminTournamentsTournamentIdPairingsRouteImport } from './routes/admin.tournaments.$tournamentId.pairings'
-import { Route as AdminTournamentsTournamentIdLogRouteImport } from './routes/admin.tournaments.$tournamentId.log'
-import { Route as AdminConventionsConventionIdSettingsRouteImport } from './routes/admin.conventions.$conventionId.settings'
-import { Route as AdminConventionsConventionIdRegistrationsRouteImport } from './routes/admin.conventions.$conventionId.registrations'
 import { Route as AdminConventionsConventionIdLogRouteImport } from './routes/admin.conventions.$conventionId.log'
-import { Route as AdminConventionsConventionIdEventsRouteImport } from './routes/admin.conventions.$conventionId.events'
+import { Route as AdminConventionsConventionIdRegistrationsRouteImport } from './routes/admin.conventions.$conventionId.registrations'
+import { Route as AdminConventionsConventionIdSettingsRouteImport } from './routes/admin.conventions.$conventionId.settings'
+import { Route as AdminTournamentsTournamentIdIndexRouteImport } from './routes/admin.tournaments.$tournamentId.index'
+import { Route as AdminTournamentsTournamentIdLogRouteImport } from './routes/admin.tournaments.$tournamentId.log'
+import { Route as AdminTournamentsTournamentIdPairingsRouteImport } from './routes/admin.tournaments.$tournamentId.pairings'
+import { Route as AdminTournamentsTournamentIdRegistrationsRouteImport } from './routes/admin.tournaments.$tournamentId.registrations'
+import { Route as AdminTournamentsTournamentIdSettingsRouteImport } from './routes/admin.tournaments.$tournamentId.settings'
+import { Route as AdminTournamentsTournamentIdStandingsRouteImport } from './routes/admin.tournaments.$tournamentId.standings'
+import { Route as AdminTournamentsTournamentIdTimerRouteImport } from './routes/admin.tournaments.$tournamentId.timer'
+import { Route as AdminConventionsConventionIdEventsIndexRouteImport } from './routes/admin.conventions.$conventionId.events.index'
+import { Route as AdminConventionsConventionIdEventsNewRouteImport } from './routes/admin.conventions.$conventionId.events.new'
 
-const SettingsRoute = SettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminRoute = AdminRouteImport.update({
@@ -53,9 +58,14 @@ const AdminRoute = AdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const InvitationRoute = InvitationRouteImport.update({
+  id: '/invitation',
+  path: '/invitation',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
@@ -63,34 +73,9 @@ const AdminIndexRoute = AdminIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AdminRoute,
 } as any)
-const UsersPublicCodeRoute = UsersPublicCodeRouteImport.update({
-  id: '/users/$publicCode',
-  path: '/users/$publicCode',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SignUpSplatRoute = SignUpSplatRouteImport.update({
-  id: '/sign-up/$',
-  path: '/sign-up/$',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SignInSplatRoute = SignInSplatRouteImport.update({
-  id: '/sign-in/$',
-  path: '/sign-in/$',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const JoinCodeRoute = JoinCodeRouteImport.update({
-  id: '/join/$code',
-  path: '/join/$code',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DevThemeRoute = DevThemeRouteImport.update({
-  id: '/dev/theme',
-  path: '/dev/theme',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AdminStripeReturnRoute = AdminStripeReturnRouteImport.update({
-  id: '/stripe-return',
-  path: '/stripe-return',
+const AdminOrganizationRoute = AdminOrganizationRouteImport.update({
+  id: '/organization',
+  path: '/organization',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminStaffRoute = AdminStaffRouteImport.update({
@@ -98,44 +83,72 @@ const AdminStaffRoute = AdminStaffRouteImport.update({
   path: '/staff',
   getParentRoute: () => AdminRoute,
 } as any)
-const AdminOrganizationRoute = AdminOrganizationRouteImport.update({
-  id: '/organization',
-  path: '/organization',
+const AdminStripeReturnRoute = AdminStripeReturnRouteImport.update({
+  id: '/stripe-return',
+  path: '/stripe-return',
   getParentRoute: () => AdminRoute,
 } as any)
-const TournamentsTournamentIdIndexRoute =
-  TournamentsTournamentIdIndexRouteImport.update({
-    id: '/tournaments/$tournamentId/',
-    path: '/tournaments/$tournamentId/',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const ConventionsConventionIdIndexRoute =
-  ConventionsConventionIdIndexRouteImport.update({
-    id: '/conventions/$conventionId/',
-    path: '/conventions/$conventionId/',
-    getParentRoute: () => rootRouteImport,
-  } as any)
+const DevThemeRoute = DevThemeRouteImport.update({
+  id: '/dev/theme',
+  path: '/dev/theme',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JoinCodeRoute = JoinCodeRouteImport.update({
+  id: '/join/$code',
+  path: '/join/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SeriesCodeRoute = SeriesCodeRouteImport.update({
+  id: '/series/$code',
+  path: '/series/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignInSplatRoute = SignInSplatRouteImport.update({
+  id: '/sign-in/$',
+  path: '/sign-in/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignUpSplatRoute = SignUpSplatRouteImport.update({
+  id: '/sign-up/$',
+  path: '/sign-up/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StaffLinkRoute = StaffLinkRouteImport.update({
+  id: '/staff/$link',
+  path: '/staff/$link',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UsersPublicCodeRoute = UsersPublicCodeRouteImport.update({
+  id: '/users/$publicCode',
+  path: '/users/$publicCode',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminConventionsIndexRoute = AdminConventionsIndexRouteImport.update({
   id: '/conventions/',
   path: '/conventions/',
   getParentRoute: () => AdminRoute,
 } as any)
-const TournamentsTournamentIdPlayRoute =
-  TournamentsTournamentIdPlayRouteImport.update({
-    id: '/tournaments/$tournamentId/play',
-    path: '/tournaments/$tournamentId/play',
-    getParentRoute: () => rootRouteImport,
+const AdminConventionsConventionIdRoute =
+  AdminConventionsConventionIdRouteImport.update({
+    id: '/conventions/$conventionId',
+    path: '/conventions/$conventionId',
+    getParentRoute: () => AdminRoute,
   } as any)
-const TournamentsTournamentIdPaymentRoute =
-  TournamentsTournamentIdPaymentRouteImport.update({
-    id: '/tournaments/$tournamentId/payment',
-    path: '/tournaments/$tournamentId/payment',
-    getParentRoute: () => rootRouteImport,
+const AdminTournamentsTournamentIdRoute =
+  AdminTournamentsTournamentIdRouteImport.update({
+    id: '/tournaments/$tournamentId',
+    path: '/tournaments/$tournamentId',
+    getParentRoute: () => AdminRoute,
   } as any)
-const TournamentsTournamentIdDecklistRoute =
-  TournamentsTournamentIdDecklistRouteImport.update({
-    id: '/tournaments/$tournamentId/decklist',
-    path: '/tournaments/$tournamentId/decklist',
+const AdminTournamentsNewRoute = AdminTournamentsNewRouteImport.update({
+  id: '/tournaments/new',
+  path: '/tournaments/new',
+  getParentRoute: () => AdminRoute,
+} as any)
+const ConventionsConventionIdIndexRoute =
+  ConventionsConventionIdIndexRouteImport.update({
+    id: '/conventions/$conventionId/',
+    path: '/conventions/$conventionId/',
     getParentRoute: () => rootRouteImport,
   } as any)
 const ConventionsConventionIdPaymentRoute =
@@ -144,76 +157,34 @@ const ConventionsConventionIdPaymentRoute =
     path: '/conventions/$conventionId/payment',
     getParentRoute: () => rootRouteImport,
   } as any)
-const AdminTournamentsTournamentIdRoute =
-  AdminTournamentsTournamentIdRouteImport.update({
-    id: '/tournaments/$tournamentId',
-    path: '/tournaments/$tournamentId',
-    getParentRoute: () => AdminRoute,
+const TournamentsTournamentIdIndexRoute =
+  TournamentsTournamentIdIndexRouteImport.update({
+    id: '/tournaments/$tournamentId/',
+    path: '/tournaments/$tournamentId/',
+    getParentRoute: () => rootRouteImport,
   } as any)
-const AdminConventionsConventionIdRoute =
-  AdminConventionsConventionIdRouteImport.update({
-    id: '/conventions/$conventionId',
-    path: '/conventions/$conventionId',
-    getParentRoute: () => AdminRoute,
+const TournamentsTournamentIdDecklistRoute =
+  TournamentsTournamentIdDecklistRouteImport.update({
+    id: '/tournaments/$tournamentId/decklist',
+    path: '/tournaments/$tournamentId/decklist',
+    getParentRoute: () => rootRouteImport,
   } as any)
-const AdminTournamentsTournamentIdIndexRoute =
-  AdminTournamentsTournamentIdIndexRouteImport.update({
-    id: '/',
-    path: '/',
-    getParentRoute: () => AdminTournamentsTournamentIdRoute,
+const TournamentsTournamentIdPaymentRoute =
+  TournamentsTournamentIdPaymentRouteImport.update({
+    id: '/tournaments/$tournamentId/payment',
+    path: '/tournaments/$tournamentId/payment',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const TournamentsTournamentIdPlayRoute =
+  TournamentsTournamentIdPlayRouteImport.update({
+    id: '/tournaments/$tournamentId/play',
+    path: '/tournaments/$tournamentId/play',
+    getParentRoute: () => rootRouteImport,
   } as any)
 const AdminConventionsConventionIdIndexRoute =
   AdminConventionsConventionIdIndexRouteImport.update({
     id: '/',
     path: '/',
-    getParentRoute: () => AdminConventionsConventionIdRoute,
-  } as any)
-const AdminTournamentsTournamentIdTimerRoute =
-  AdminTournamentsTournamentIdTimerRouteImport.update({
-    id: '/timer',
-    path: '/timer',
-    getParentRoute: () => AdminTournamentsTournamentIdRoute,
-  } as any)
-const AdminTournamentsTournamentIdStandingsRoute =
-  AdminTournamentsTournamentIdStandingsRouteImport.update({
-    id: '/standings',
-    path: '/standings',
-    getParentRoute: () => AdminTournamentsTournamentIdRoute,
-  } as any)
-const AdminTournamentsTournamentIdSettingsRoute =
-  AdminTournamentsTournamentIdSettingsRouteImport.update({
-    id: '/settings',
-    path: '/settings',
-    getParentRoute: () => AdminTournamentsTournamentIdRoute,
-  } as any)
-const AdminTournamentsTournamentIdRegistrationsRoute =
-  AdminTournamentsTournamentIdRegistrationsRouteImport.update({
-    id: '/registrations',
-    path: '/registrations',
-    getParentRoute: () => AdminTournamentsTournamentIdRoute,
-  } as any)
-const AdminTournamentsTournamentIdPairingsRoute =
-  AdminTournamentsTournamentIdPairingsRouteImport.update({
-    id: '/pairings',
-    path: '/pairings',
-    getParentRoute: () => AdminTournamentsTournamentIdRoute,
-  } as any)
-const AdminTournamentsTournamentIdLogRoute =
-  AdminTournamentsTournamentIdLogRouteImport.update({
-    id: '/log',
-    path: '/log',
-    getParentRoute: () => AdminTournamentsTournamentIdRoute,
-  } as any)
-const AdminConventionsConventionIdSettingsRoute =
-  AdminConventionsConventionIdSettingsRouteImport.update({
-    id: '/settings',
-    path: '/settings',
-    getParentRoute: () => AdminConventionsConventionIdRoute,
-  } as any)
-const AdminConventionsConventionIdRegistrationsRoute =
-  AdminConventionsConventionIdRegistrationsRouteImport.update({
-    id: '/registrations',
-    path: '/registrations',
     getParentRoute: () => AdminConventionsConventionIdRoute,
   } as any)
 const AdminConventionsConventionIdLogRoute =
@@ -222,28 +193,92 @@ const AdminConventionsConventionIdLogRoute =
     path: '/log',
     getParentRoute: () => AdminConventionsConventionIdRoute,
   } as any)
-const AdminConventionsConventionIdEventsRoute =
-  AdminConventionsConventionIdEventsRouteImport.update({
-    id: '/events',
-    path: '/events',
+const AdminConventionsConventionIdRegistrationsRoute =
+  AdminConventionsConventionIdRegistrationsRouteImport.update({
+    id: '/registrations',
+    path: '/registrations',
+    getParentRoute: () => AdminConventionsConventionIdRoute,
+  } as any)
+const AdminConventionsConventionIdSettingsRoute =
+  AdminConventionsConventionIdSettingsRouteImport.update({
+    id: '/settings',
+    path: '/settings',
+    getParentRoute: () => AdminConventionsConventionIdRoute,
+  } as any)
+const AdminTournamentsTournamentIdIndexRoute =
+  AdminTournamentsTournamentIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AdminTournamentsTournamentIdRoute,
+  } as any)
+const AdminTournamentsTournamentIdLogRoute =
+  AdminTournamentsTournamentIdLogRouteImport.update({
+    id: '/log',
+    path: '/log',
+    getParentRoute: () => AdminTournamentsTournamentIdRoute,
+  } as any)
+const AdminTournamentsTournamentIdPairingsRoute =
+  AdminTournamentsTournamentIdPairingsRouteImport.update({
+    id: '/pairings',
+    path: '/pairings',
+    getParentRoute: () => AdminTournamentsTournamentIdRoute,
+  } as any)
+const AdminTournamentsTournamentIdRegistrationsRoute =
+  AdminTournamentsTournamentIdRegistrationsRouteImport.update({
+    id: '/registrations',
+    path: '/registrations',
+    getParentRoute: () => AdminTournamentsTournamentIdRoute,
+  } as any)
+const AdminTournamentsTournamentIdSettingsRoute =
+  AdminTournamentsTournamentIdSettingsRouteImport.update({
+    id: '/settings',
+    path: '/settings',
+    getParentRoute: () => AdminTournamentsTournamentIdRoute,
+  } as any)
+const AdminTournamentsTournamentIdStandingsRoute =
+  AdminTournamentsTournamentIdStandingsRouteImport.update({
+    id: '/standings',
+    path: '/standings',
+    getParentRoute: () => AdminTournamentsTournamentIdRoute,
+  } as any)
+const AdminTournamentsTournamentIdTimerRoute =
+  AdminTournamentsTournamentIdTimerRouteImport.update({
+    id: '/timer',
+    path: '/timer',
+    getParentRoute: () => AdminTournamentsTournamentIdRoute,
+  } as any)
+const AdminConventionsConventionIdEventsIndexRoute =
+  AdminConventionsConventionIdEventsIndexRouteImport.update({
+    id: '/events/',
+    path: '/events/',
+    getParentRoute: () => AdminConventionsConventionIdRoute,
+  } as any)
+const AdminConventionsConventionIdEventsNewRoute =
+  AdminConventionsConventionIdEventsNewRouteImport.update({
+    id: '/events/new',
+    path: '/events/new',
     getParentRoute: () => AdminConventionsConventionIdRoute,
   } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteWithChildren
+  '/invitation': typeof InvitationRoute
   '/settings': typeof SettingsRoute
   '/admin/organization': typeof AdminOrganizationRoute
   '/admin/staff': typeof AdminStaffRoute
   '/admin/stripe-return': typeof AdminStripeReturnRoute
   '/dev/theme': typeof DevThemeRoute
   '/join/$code': typeof JoinCodeRoute
+  '/series/$code': typeof SeriesCodeRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
+  '/staff/$link': typeof StaffLinkRoute
   '/users/$publicCode': typeof UsersPublicCodeRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/conventions/$conventionId': typeof AdminConventionsConventionIdRouteWithChildren
   '/admin/tournaments/$tournamentId': typeof AdminTournamentsTournamentIdRouteWithChildren
+  '/admin/tournaments/new': typeof AdminTournamentsNewRoute
   '/conventions/$conventionId/payment': typeof ConventionsConventionIdPaymentRoute
   '/tournaments/$tournamentId/decklist': typeof TournamentsTournamentIdDecklistRoute
   '/tournaments/$tournamentId/payment': typeof TournamentsTournamentIdPaymentRoute
@@ -251,7 +286,6 @@ export interface FileRoutesByFullPath {
   '/admin/conventions/': typeof AdminConventionsIndexRoute
   '/conventions/$conventionId/': typeof ConventionsConventionIdIndexRoute
   '/tournaments/$tournamentId/': typeof TournamentsTournamentIdIndexRoute
-  '/admin/conventions/$conventionId/events': typeof AdminConventionsConventionIdEventsRoute
   '/admin/conventions/$conventionId/log': typeof AdminConventionsConventionIdLogRoute
   '/admin/conventions/$conventionId/registrations': typeof AdminConventionsConventionIdRegistrationsRoute
   '/admin/conventions/$conventionId/settings': typeof AdminConventionsConventionIdSettingsRoute
@@ -263,19 +297,25 @@ export interface FileRoutesByFullPath {
   '/admin/tournaments/$tournamentId/timer': typeof AdminTournamentsTournamentIdTimerRoute
   '/admin/conventions/$conventionId/': typeof AdminConventionsConventionIdIndexRoute
   '/admin/tournaments/$tournamentId/': typeof AdminTournamentsTournamentIdIndexRoute
+  '/admin/conventions/$conventionId/events/new': typeof AdminConventionsConventionIdEventsNewRoute
+  '/admin/conventions/$conventionId/events/': typeof AdminConventionsConventionIdEventsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/invitation': typeof InvitationRoute
   '/settings': typeof SettingsRoute
   '/admin/organization': typeof AdminOrganizationRoute
   '/admin/staff': typeof AdminStaffRoute
   '/admin/stripe-return': typeof AdminStripeReturnRoute
   '/dev/theme': typeof DevThemeRoute
   '/join/$code': typeof JoinCodeRoute
+  '/series/$code': typeof SeriesCodeRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
+  '/staff/$link': typeof StaffLinkRoute
   '/users/$publicCode': typeof UsersPublicCodeRoute
   '/admin': typeof AdminIndexRoute
+  '/admin/tournaments/new': typeof AdminTournamentsNewRoute
   '/conventions/$conventionId/payment': typeof ConventionsConventionIdPaymentRoute
   '/tournaments/$tournamentId/decklist': typeof TournamentsTournamentIdDecklistRoute
   '/tournaments/$tournamentId/payment': typeof TournamentsTournamentIdPaymentRoute
@@ -283,7 +323,6 @@ export interface FileRoutesByTo {
   '/admin/conventions': typeof AdminConventionsIndexRoute
   '/conventions/$conventionId': typeof ConventionsConventionIdIndexRoute
   '/tournaments/$tournamentId': typeof TournamentsTournamentIdIndexRoute
-  '/admin/conventions/$conventionId/events': typeof AdminConventionsConventionIdEventsRoute
   '/admin/conventions/$conventionId/log': typeof AdminConventionsConventionIdLogRoute
   '/admin/conventions/$conventionId/registrations': typeof AdminConventionsConventionIdRegistrationsRoute
   '/admin/conventions/$conventionId/settings': typeof AdminConventionsConventionIdSettingsRoute
@@ -295,23 +334,29 @@ export interface FileRoutesByTo {
   '/admin/tournaments/$tournamentId/timer': typeof AdminTournamentsTournamentIdTimerRoute
   '/admin/conventions/$conventionId': typeof AdminConventionsConventionIdIndexRoute
   '/admin/tournaments/$tournamentId': typeof AdminTournamentsTournamentIdIndexRoute
+  '/admin/conventions/$conventionId/events/new': typeof AdminConventionsConventionIdEventsNewRoute
+  '/admin/conventions/$conventionId/events': typeof AdminConventionsConventionIdEventsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteWithChildren
+  '/invitation': typeof InvitationRoute
   '/settings': typeof SettingsRoute
   '/admin/organization': typeof AdminOrganizationRoute
   '/admin/staff': typeof AdminStaffRoute
   '/admin/stripe-return': typeof AdminStripeReturnRoute
   '/dev/theme': typeof DevThemeRoute
   '/join/$code': typeof JoinCodeRoute
+  '/series/$code': typeof SeriesCodeRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
+  '/staff/$link': typeof StaffLinkRoute
   '/users/$publicCode': typeof UsersPublicCodeRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/conventions/$conventionId': typeof AdminConventionsConventionIdRouteWithChildren
   '/admin/tournaments/$tournamentId': typeof AdminTournamentsTournamentIdRouteWithChildren
+  '/admin/tournaments/new': typeof AdminTournamentsNewRoute
   '/conventions/$conventionId/payment': typeof ConventionsConventionIdPaymentRoute
   '/tournaments/$tournamentId/decklist': typeof TournamentsTournamentIdDecklistRoute
   '/tournaments/$tournamentId/payment': typeof TournamentsTournamentIdPaymentRoute
@@ -319,7 +364,6 @@ export interface FileRoutesById {
   '/admin/conventions/': typeof AdminConventionsIndexRoute
   '/conventions/$conventionId/': typeof ConventionsConventionIdIndexRoute
   '/tournaments/$tournamentId/': typeof TournamentsTournamentIdIndexRoute
-  '/admin/conventions/$conventionId/events': typeof AdminConventionsConventionIdEventsRoute
   '/admin/conventions/$conventionId/log': typeof AdminConventionsConventionIdLogRoute
   '/admin/conventions/$conventionId/registrations': typeof AdminConventionsConventionIdRegistrationsRoute
   '/admin/conventions/$conventionId/settings': typeof AdminConventionsConventionIdSettingsRoute
@@ -331,24 +375,30 @@ export interface FileRoutesById {
   '/admin/tournaments/$tournamentId/timer': typeof AdminTournamentsTournamentIdTimerRoute
   '/admin/conventions/$conventionId/': typeof AdminConventionsConventionIdIndexRoute
   '/admin/tournaments/$tournamentId/': typeof AdminTournamentsTournamentIdIndexRoute
+  '/admin/conventions/$conventionId/events/new': typeof AdminConventionsConventionIdEventsNewRoute
+  '/admin/conventions/$conventionId/events/': typeof AdminConventionsConventionIdEventsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
     | '/admin'
+    | '/invitation'
     | '/settings'
     | '/admin/organization'
     | '/admin/staff'
     | '/admin/stripe-return'
     | '/dev/theme'
     | '/join/$code'
+    | '/series/$code'
     | '/sign-in/$'
     | '/sign-up/$'
+    | '/staff/$link'
     | '/users/$publicCode'
     | '/admin/'
     | '/admin/conventions/$conventionId'
     | '/admin/tournaments/$tournamentId'
+    | '/admin/tournaments/new'
     | '/conventions/$conventionId/payment'
     | '/tournaments/$tournamentId/decklist'
     | '/tournaments/$tournamentId/payment'
@@ -356,7 +406,6 @@ export interface FileRouteTypes {
     | '/admin/conventions/'
     | '/conventions/$conventionId/'
     | '/tournaments/$tournamentId/'
-    | '/admin/conventions/$conventionId/events'
     | '/admin/conventions/$conventionId/log'
     | '/admin/conventions/$conventionId/registrations'
     | '/admin/conventions/$conventionId/settings'
@@ -368,19 +417,25 @@ export interface FileRouteTypes {
     | '/admin/tournaments/$tournamentId/timer'
     | '/admin/conventions/$conventionId/'
     | '/admin/tournaments/$tournamentId/'
+    | '/admin/conventions/$conventionId/events/new'
+    | '/admin/conventions/$conventionId/events/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/invitation'
     | '/settings'
     | '/admin/organization'
     | '/admin/staff'
     | '/admin/stripe-return'
     | '/dev/theme'
     | '/join/$code'
+    | '/series/$code'
     | '/sign-in/$'
     | '/sign-up/$'
+    | '/staff/$link'
     | '/users/$publicCode'
     | '/admin'
+    | '/admin/tournaments/new'
     | '/conventions/$conventionId/payment'
     | '/tournaments/$tournamentId/decklist'
     | '/tournaments/$tournamentId/payment'
@@ -388,7 +443,6 @@ export interface FileRouteTypes {
     | '/admin/conventions'
     | '/conventions/$conventionId'
     | '/tournaments/$tournamentId'
-    | '/admin/conventions/$conventionId/events'
     | '/admin/conventions/$conventionId/log'
     | '/admin/conventions/$conventionId/registrations'
     | '/admin/conventions/$conventionId/settings'
@@ -400,22 +454,28 @@ export interface FileRouteTypes {
     | '/admin/tournaments/$tournamentId/timer'
     | '/admin/conventions/$conventionId'
     | '/admin/tournaments/$tournamentId'
+    | '/admin/conventions/$conventionId/events/new'
+    | '/admin/conventions/$conventionId/events'
   id:
     | '__root__'
     | '/'
     | '/admin'
+    | '/invitation'
     | '/settings'
     | '/admin/organization'
     | '/admin/staff'
     | '/admin/stripe-return'
     | '/dev/theme'
     | '/join/$code'
+    | '/series/$code'
     | '/sign-in/$'
     | '/sign-up/$'
+    | '/staff/$link'
     | '/users/$publicCode'
     | '/admin/'
     | '/admin/conventions/$conventionId'
     | '/admin/tournaments/$tournamentId'
+    | '/admin/tournaments/new'
     | '/conventions/$conventionId/payment'
     | '/tournaments/$tournamentId/decklist'
     | '/tournaments/$tournamentId/payment'
@@ -423,7 +483,6 @@ export interface FileRouteTypes {
     | '/admin/conventions/'
     | '/conventions/$conventionId/'
     | '/tournaments/$tournamentId/'
-    | '/admin/conventions/$conventionId/events'
     | '/admin/conventions/$conventionId/log'
     | '/admin/conventions/$conventionId/registrations'
     | '/admin/conventions/$conventionId/settings'
@@ -435,16 +494,21 @@ export interface FileRouteTypes {
     | '/admin/tournaments/$tournamentId/timer'
     | '/admin/conventions/$conventionId/'
     | '/admin/tournaments/$tournamentId/'
+    | '/admin/conventions/$conventionId/events/new'
+    | '/admin/conventions/$conventionId/events/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRouteWithChildren
+  InvitationRoute: typeof InvitationRoute
   SettingsRoute: typeof SettingsRoute
   DevThemeRoute: typeof DevThemeRoute
   JoinCodeRoute: typeof JoinCodeRoute
+  SeriesCodeRoute: typeof SeriesCodeRoute
   SignInSplatRoute: typeof SignInSplatRoute
   SignUpSplatRoute: typeof SignUpSplatRoute
+  StaffLinkRoute: typeof StaffLinkRoute
   UsersPublicCodeRoute: typeof UsersPublicCodeRoute
   ConventionsConventionIdPaymentRoute: typeof ConventionsConventionIdPaymentRoute
   TournamentsTournamentIdDecklistRoute: typeof TournamentsTournamentIdDecklistRoute
@@ -456,11 +520,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/settings': {
-      id: '/settings'
-      path: '/settings'
-      fullPath: '/settings'
-      preLoaderRoute: typeof SettingsRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin': {
@@ -470,11 +534,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/invitation': {
+      id: '/invitation'
+      path: '/invitation'
+      fullPath: '/invitation'
+      preLoaderRoute: typeof InvitationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/': {
@@ -484,46 +555,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminIndexRouteImport
       parentRoute: typeof AdminRoute
     }
-    '/users/$publicCode': {
-      id: '/users/$publicCode'
-      path: '/users/$publicCode'
-      fullPath: '/users/$publicCode'
-      preLoaderRoute: typeof UsersPublicCodeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/sign-up/$': {
-      id: '/sign-up/$'
-      path: '/sign-up/$'
-      fullPath: '/sign-up/$'
-      preLoaderRoute: typeof SignUpSplatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/sign-in/$': {
-      id: '/sign-in/$'
-      path: '/sign-in/$'
-      fullPath: '/sign-in/$'
-      preLoaderRoute: typeof SignInSplatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/join/$code': {
-      id: '/join/$code'
-      path: '/join/$code'
-      fullPath: '/join/$code'
-      preLoaderRoute: typeof JoinCodeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/dev/theme': {
-      id: '/dev/theme'
-      path: '/dev/theme'
-      fullPath: '/dev/theme'
-      preLoaderRoute: typeof DevThemeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/admin/stripe-return': {
-      id: '/admin/stripe-return'
-      path: '/stripe-return'
-      fullPath: '/admin/stripe-return'
-      preLoaderRoute: typeof AdminStripeReturnRouteImport
+    '/admin/organization': {
+      id: '/admin/organization'
+      path: '/organization'
+      fullPath: '/admin/organization'
+      preLoaderRoute: typeof AdminOrganizationRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/staff': {
@@ -533,25 +569,60 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminStaffRouteImport
       parentRoute: typeof AdminRoute
     }
-    '/admin/organization': {
-      id: '/admin/organization'
-      path: '/organization'
-      fullPath: '/admin/organization'
-      preLoaderRoute: typeof AdminOrganizationRouteImport
+    '/admin/stripe-return': {
+      id: '/admin/stripe-return'
+      path: '/stripe-return'
+      fullPath: '/admin/stripe-return'
+      preLoaderRoute: typeof AdminStripeReturnRouteImport
       parentRoute: typeof AdminRoute
     }
-    '/tournaments/$tournamentId/': {
-      id: '/tournaments/$tournamentId/'
-      path: '/tournaments/$tournamentId'
-      fullPath: '/tournaments/$tournamentId/'
-      preLoaderRoute: typeof TournamentsTournamentIdIndexRouteImport
+    '/dev/theme': {
+      id: '/dev/theme'
+      path: '/dev/theme'
+      fullPath: '/dev/theme'
+      preLoaderRoute: typeof DevThemeRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/conventions/$conventionId/': {
-      id: '/conventions/$conventionId/'
-      path: '/conventions/$conventionId'
-      fullPath: '/conventions/$conventionId/'
-      preLoaderRoute: typeof ConventionsConventionIdIndexRouteImport
+    '/join/$code': {
+      id: '/join/$code'
+      path: '/join/$code'
+      fullPath: '/join/$code'
+      preLoaderRoute: typeof JoinCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/series/$code': {
+      id: '/series/$code'
+      path: '/series/$code'
+      fullPath: '/series/$code'
+      preLoaderRoute: typeof SeriesCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-in/$': {
+      id: '/sign-in/$'
+      path: '/sign-in/$'
+      fullPath: '/sign-in/$'
+      preLoaderRoute: typeof SignInSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-up/$': {
+      id: '/sign-up/$'
+      path: '/sign-up/$'
+      fullPath: '/sign-up/$'
+      preLoaderRoute: typeof SignUpSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/staff/$link': {
+      id: '/staff/$link'
+      path: '/staff/$link'
+      fullPath: '/staff/$link'
+      preLoaderRoute: typeof StaffLinkRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/users/$publicCode': {
+      id: '/users/$publicCode'
+      path: '/users/$publicCode'
+      fullPath: '/users/$publicCode'
+      preLoaderRoute: typeof UsersPublicCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/conventions/': {
@@ -561,25 +632,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminConventionsIndexRouteImport
       parentRoute: typeof AdminRoute
     }
-    '/tournaments/$tournamentId/play': {
-      id: '/tournaments/$tournamentId/play'
-      path: '/tournaments/$tournamentId/play'
-      fullPath: '/tournaments/$tournamentId/play'
-      preLoaderRoute: typeof TournamentsTournamentIdPlayRouteImport
-      parentRoute: typeof rootRouteImport
+    '/admin/conventions/$conventionId': {
+      id: '/admin/conventions/$conventionId'
+      path: '/conventions/$conventionId'
+      fullPath: '/admin/conventions/$conventionId'
+      preLoaderRoute: typeof AdminConventionsConventionIdRouteImport
+      parentRoute: typeof AdminRoute
     }
-    '/tournaments/$tournamentId/payment': {
-      id: '/tournaments/$tournamentId/payment'
-      path: '/tournaments/$tournamentId/payment'
-      fullPath: '/tournaments/$tournamentId/payment'
-      preLoaderRoute: typeof TournamentsTournamentIdPaymentRouteImport
-      parentRoute: typeof rootRouteImport
+    '/admin/tournaments/$tournamentId': {
+      id: '/admin/tournaments/$tournamentId'
+      path: '/tournaments/$tournamentId'
+      fullPath: '/admin/tournaments/$tournamentId'
+      preLoaderRoute: typeof AdminTournamentsTournamentIdRouteImport
+      parentRoute: typeof AdminRoute
     }
-    '/tournaments/$tournamentId/decklist': {
-      id: '/tournaments/$tournamentId/decklist'
-      path: '/tournaments/$tournamentId/decklist'
-      fullPath: '/tournaments/$tournamentId/decklist'
-      preLoaderRoute: typeof TournamentsTournamentIdDecklistRouteImport
+    '/admin/tournaments/new': {
+      id: '/admin/tournaments/new'
+      path: '/tournaments/new'
+      fullPath: '/admin/tournaments/new'
+      preLoaderRoute: typeof AdminTournamentsNewRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/conventions/$conventionId/': {
+      id: '/conventions/$conventionId/'
+      path: '/conventions/$conventionId'
+      fullPath: '/conventions/$conventionId/'
+      preLoaderRoute: typeof ConventionsConventionIdIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/conventions/$conventionId/payment': {
@@ -589,88 +667,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConventionsConventionIdPaymentRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/admin/tournaments/$tournamentId': {
-      id: '/admin/tournaments/$tournamentId'
+    '/tournaments/$tournamentId/': {
+      id: '/tournaments/$tournamentId/'
       path: '/tournaments/$tournamentId'
-      fullPath: '/admin/tournaments/$tournamentId'
-      preLoaderRoute: typeof AdminTournamentsTournamentIdRouteImport
-      parentRoute: typeof AdminRoute
+      fullPath: '/tournaments/$tournamentId/'
+      preLoaderRoute: typeof TournamentsTournamentIdIndexRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/admin/conventions/$conventionId': {
-      id: '/admin/conventions/$conventionId'
-      path: '/conventions/$conventionId'
-      fullPath: '/admin/conventions/$conventionId'
-      preLoaderRoute: typeof AdminConventionsConventionIdRouteImport
-      parentRoute: typeof AdminRoute
+    '/tournaments/$tournamentId/decklist': {
+      id: '/tournaments/$tournamentId/decklist'
+      path: '/tournaments/$tournamentId/decklist'
+      fullPath: '/tournaments/$tournamentId/decklist'
+      preLoaderRoute: typeof TournamentsTournamentIdDecklistRouteImport
+      parentRoute: typeof rootRouteImport
     }
-    '/admin/tournaments/$tournamentId/': {
-      id: '/admin/tournaments/$tournamentId/'
-      path: '/'
-      fullPath: '/admin/tournaments/$tournamentId/'
-      preLoaderRoute: typeof AdminTournamentsTournamentIdIndexRouteImport
-      parentRoute: typeof AdminTournamentsTournamentIdRoute
+    '/tournaments/$tournamentId/payment': {
+      id: '/tournaments/$tournamentId/payment'
+      path: '/tournaments/$tournamentId/payment'
+      fullPath: '/tournaments/$tournamentId/payment'
+      preLoaderRoute: typeof TournamentsTournamentIdPaymentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tournaments/$tournamentId/play': {
+      id: '/tournaments/$tournamentId/play'
+      path: '/tournaments/$tournamentId/play'
+      fullPath: '/tournaments/$tournamentId/play'
+      preLoaderRoute: typeof TournamentsTournamentIdPlayRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/admin/conventions/$conventionId/': {
       id: '/admin/conventions/$conventionId/'
       path: '/'
       fullPath: '/admin/conventions/$conventionId/'
       preLoaderRoute: typeof AdminConventionsConventionIdIndexRouteImport
-      parentRoute: typeof AdminConventionsConventionIdRoute
-    }
-    '/admin/tournaments/$tournamentId/timer': {
-      id: '/admin/tournaments/$tournamentId/timer'
-      path: '/timer'
-      fullPath: '/admin/tournaments/$tournamentId/timer'
-      preLoaderRoute: typeof AdminTournamentsTournamentIdTimerRouteImport
-      parentRoute: typeof AdminTournamentsTournamentIdRoute
-    }
-    '/admin/tournaments/$tournamentId/standings': {
-      id: '/admin/tournaments/$tournamentId/standings'
-      path: '/standings'
-      fullPath: '/admin/tournaments/$tournamentId/standings'
-      preLoaderRoute: typeof AdminTournamentsTournamentIdStandingsRouteImport
-      parentRoute: typeof AdminTournamentsTournamentIdRoute
-    }
-    '/admin/tournaments/$tournamentId/settings': {
-      id: '/admin/tournaments/$tournamentId/settings'
-      path: '/settings'
-      fullPath: '/admin/tournaments/$tournamentId/settings'
-      preLoaderRoute: typeof AdminTournamentsTournamentIdSettingsRouteImport
-      parentRoute: typeof AdminTournamentsTournamentIdRoute
-    }
-    '/admin/tournaments/$tournamentId/registrations': {
-      id: '/admin/tournaments/$tournamentId/registrations'
-      path: '/registrations'
-      fullPath: '/admin/tournaments/$tournamentId/registrations'
-      preLoaderRoute: typeof AdminTournamentsTournamentIdRegistrationsRouteImport
-      parentRoute: typeof AdminTournamentsTournamentIdRoute
-    }
-    '/admin/tournaments/$tournamentId/pairings': {
-      id: '/admin/tournaments/$tournamentId/pairings'
-      path: '/pairings'
-      fullPath: '/admin/tournaments/$tournamentId/pairings'
-      preLoaderRoute: typeof AdminTournamentsTournamentIdPairingsRouteImport
-      parentRoute: typeof AdminTournamentsTournamentIdRoute
-    }
-    '/admin/tournaments/$tournamentId/log': {
-      id: '/admin/tournaments/$tournamentId/log'
-      path: '/log'
-      fullPath: '/admin/tournaments/$tournamentId/log'
-      preLoaderRoute: typeof AdminTournamentsTournamentIdLogRouteImport
-      parentRoute: typeof AdminTournamentsTournamentIdRoute
-    }
-    '/admin/conventions/$conventionId/settings': {
-      id: '/admin/conventions/$conventionId/settings'
-      path: '/settings'
-      fullPath: '/admin/conventions/$conventionId/settings'
-      preLoaderRoute: typeof AdminConventionsConventionIdSettingsRouteImport
-      parentRoute: typeof AdminConventionsConventionIdRoute
-    }
-    '/admin/conventions/$conventionId/registrations': {
-      id: '/admin/conventions/$conventionId/registrations'
-      path: '/registrations'
-      fullPath: '/admin/conventions/$conventionId/registrations'
-      preLoaderRoute: typeof AdminConventionsConventionIdRegistrationsRouteImport
       parentRoute: typeof AdminConventionsConventionIdRoute
     }
     '/admin/conventions/$conventionId/log': {
@@ -680,28 +709,97 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminConventionsConventionIdLogRouteImport
       parentRoute: typeof AdminConventionsConventionIdRoute
     }
-    '/admin/conventions/$conventionId/events': {
-      id: '/admin/conventions/$conventionId/events'
+    '/admin/conventions/$conventionId/registrations': {
+      id: '/admin/conventions/$conventionId/registrations'
+      path: '/registrations'
+      fullPath: '/admin/conventions/$conventionId/registrations'
+      preLoaderRoute: typeof AdminConventionsConventionIdRegistrationsRouteImport
+      parentRoute: typeof AdminConventionsConventionIdRoute
+    }
+    '/admin/conventions/$conventionId/settings': {
+      id: '/admin/conventions/$conventionId/settings'
+      path: '/settings'
+      fullPath: '/admin/conventions/$conventionId/settings'
+      preLoaderRoute: typeof AdminConventionsConventionIdSettingsRouteImport
+      parentRoute: typeof AdminConventionsConventionIdRoute
+    }
+    '/admin/tournaments/$tournamentId/': {
+      id: '/admin/tournaments/$tournamentId/'
+      path: '/'
+      fullPath: '/admin/tournaments/$tournamentId/'
+      preLoaderRoute: typeof AdminTournamentsTournamentIdIndexRouteImport
+      parentRoute: typeof AdminTournamentsTournamentIdRoute
+    }
+    '/admin/tournaments/$tournamentId/log': {
+      id: '/admin/tournaments/$tournamentId/log'
+      path: '/log'
+      fullPath: '/admin/tournaments/$tournamentId/log'
+      preLoaderRoute: typeof AdminTournamentsTournamentIdLogRouteImport
+      parentRoute: typeof AdminTournamentsTournamentIdRoute
+    }
+    '/admin/tournaments/$tournamentId/pairings': {
+      id: '/admin/tournaments/$tournamentId/pairings'
+      path: '/pairings'
+      fullPath: '/admin/tournaments/$tournamentId/pairings'
+      preLoaderRoute: typeof AdminTournamentsTournamentIdPairingsRouteImport
+      parentRoute: typeof AdminTournamentsTournamentIdRoute
+    }
+    '/admin/tournaments/$tournamentId/registrations': {
+      id: '/admin/tournaments/$tournamentId/registrations'
+      path: '/registrations'
+      fullPath: '/admin/tournaments/$tournamentId/registrations'
+      preLoaderRoute: typeof AdminTournamentsTournamentIdRegistrationsRouteImport
+      parentRoute: typeof AdminTournamentsTournamentIdRoute
+    }
+    '/admin/tournaments/$tournamentId/settings': {
+      id: '/admin/tournaments/$tournamentId/settings'
+      path: '/settings'
+      fullPath: '/admin/tournaments/$tournamentId/settings'
+      preLoaderRoute: typeof AdminTournamentsTournamentIdSettingsRouteImport
+      parentRoute: typeof AdminTournamentsTournamentIdRoute
+    }
+    '/admin/tournaments/$tournamentId/standings': {
+      id: '/admin/tournaments/$tournamentId/standings'
+      path: '/standings'
+      fullPath: '/admin/tournaments/$tournamentId/standings'
+      preLoaderRoute: typeof AdminTournamentsTournamentIdStandingsRouteImport
+      parentRoute: typeof AdminTournamentsTournamentIdRoute
+    }
+    '/admin/tournaments/$tournamentId/timer': {
+      id: '/admin/tournaments/$tournamentId/timer'
+      path: '/timer'
+      fullPath: '/admin/tournaments/$tournamentId/timer'
+      preLoaderRoute: typeof AdminTournamentsTournamentIdTimerRouteImport
+      parentRoute: typeof AdminTournamentsTournamentIdRoute
+    }
+    '/admin/conventions/$conventionId/events/': {
+      id: '/admin/conventions/$conventionId/events/'
       path: '/events'
-      fullPath: '/admin/conventions/$conventionId/events'
-      preLoaderRoute: typeof AdminConventionsConventionIdEventsRouteImport
+      fullPath: '/admin/conventions/$conventionId/events/'
+      preLoaderRoute: typeof AdminConventionsConventionIdEventsIndexRouteImport
+      parentRoute: typeof AdminConventionsConventionIdRoute
+    }
+    '/admin/conventions/$conventionId/events/new': {
+      id: '/admin/conventions/$conventionId/events/new'
+      path: '/events/new'
+      fullPath: '/admin/conventions/$conventionId/events/new'
+      preLoaderRoute: typeof AdminConventionsConventionIdEventsNewRouteImport
       parentRoute: typeof AdminConventionsConventionIdRoute
     }
   }
 }
 
 interface AdminConventionsConventionIdRouteChildren {
-  AdminConventionsConventionIdEventsRoute: typeof AdminConventionsConventionIdEventsRoute
   AdminConventionsConventionIdLogRoute: typeof AdminConventionsConventionIdLogRoute
   AdminConventionsConventionIdRegistrationsRoute: typeof AdminConventionsConventionIdRegistrationsRoute
   AdminConventionsConventionIdSettingsRoute: typeof AdminConventionsConventionIdSettingsRoute
   AdminConventionsConventionIdIndexRoute: typeof AdminConventionsConventionIdIndexRoute
+  AdminConventionsConventionIdEventsNewRoute: typeof AdminConventionsConventionIdEventsNewRoute
+  AdminConventionsConventionIdEventsIndexRoute: typeof AdminConventionsConventionIdEventsIndexRoute
 }
 
 const AdminConventionsConventionIdRouteChildren: AdminConventionsConventionIdRouteChildren =
   {
-    AdminConventionsConventionIdEventsRoute:
-      AdminConventionsConventionIdEventsRoute,
     AdminConventionsConventionIdLogRoute: AdminConventionsConventionIdLogRoute,
     AdminConventionsConventionIdRegistrationsRoute:
       AdminConventionsConventionIdRegistrationsRoute,
@@ -709,6 +807,10 @@ const AdminConventionsConventionIdRouteChildren: AdminConventionsConventionIdRou
       AdminConventionsConventionIdSettingsRoute,
     AdminConventionsConventionIdIndexRoute:
       AdminConventionsConventionIdIndexRoute,
+    AdminConventionsConventionIdEventsNewRoute:
+      AdminConventionsConventionIdEventsNewRoute,
+    AdminConventionsConventionIdEventsIndexRoute:
+      AdminConventionsConventionIdEventsIndexRoute,
   }
 
 const AdminConventionsConventionIdRouteWithChildren =
@@ -755,6 +857,7 @@ interface AdminRouteChildren {
   AdminIndexRoute: typeof AdminIndexRoute
   AdminConventionsConventionIdRoute: typeof AdminConventionsConventionIdRouteWithChildren
   AdminTournamentsTournamentIdRoute: typeof AdminTournamentsTournamentIdRouteWithChildren
+  AdminTournamentsNewRoute: typeof AdminTournamentsNewRoute
   AdminConventionsIndexRoute: typeof AdminConventionsIndexRoute
 }
 
@@ -767,6 +870,7 @@ const AdminRouteChildren: AdminRouteChildren = {
     AdminConventionsConventionIdRouteWithChildren,
   AdminTournamentsTournamentIdRoute:
     AdminTournamentsTournamentIdRouteWithChildren,
+  AdminTournamentsNewRoute: AdminTournamentsNewRoute,
   AdminConventionsIndexRoute: AdminConventionsIndexRoute,
 }
 
@@ -775,11 +879,14 @@ const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRouteWithChildren,
+  InvitationRoute: InvitationRoute,
   SettingsRoute: SettingsRoute,
   DevThemeRoute: DevThemeRoute,
   JoinCodeRoute: JoinCodeRoute,
+  SeriesCodeRoute: SeriesCodeRoute,
   SignInSplatRoute: SignInSplatRoute,
   SignUpSplatRoute: SignUpSplatRoute,
+  StaffLinkRoute: StaffLinkRoute,
   UsersPublicCodeRoute: UsersPublicCodeRoute,
   ConventionsConventionIdPaymentRoute: ConventionsConventionIdPaymentRoute,
   TournamentsTournamentIdDecklistRoute: TournamentsTournamentIdDecklistRoute,

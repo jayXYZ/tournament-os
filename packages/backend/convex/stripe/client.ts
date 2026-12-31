@@ -1,5 +1,12 @@
 import Stripe from "stripe";
 
+import {
+  readChargeFee,
+  type ChargeFeeRequest,
+  type ChargeFeeResult,
+} from "./chargeFee";
+import { isDefinitiveStripeFailure } from "./errors";
+
 import type { StripeCountry } from "@paper-pairings/shared/payment-fees";
 
 // Every Stripe API call funnels through this gateway so behavioral specs can
@@ -17,16 +24,12 @@ import type { StripeCountry } from "@paper-pairings/shared/payment-fees";
 // its latest API version, so `satisfies` fails typecheck the moment the SDK
 // moves on without this constant following.
 export const STRIPE_API_VERSION =
-  "2026-09-30.endive" satisfies Stripe.LatestApiVersion;
+  "2026-12-16.endive" satisfies Stripe.LatestApiVersion;
 
 // Mirrors Stripe's recipient `stripe_transfers` capability status enum
 // (validators.ts stripeTransfersCapabilityStatusValidator stores it).
 export type TransfersCapabilityStatus =
-  | "pending"
-  | "active"
-  | "restricted"
-  | "rejected"
-  | "unsupported";
+  "pending" | "active" | "restricted" | "rejected" | "unsupported";
 
 export type StripeWebhookEvent = Stripe.Event;
 
@@ -34,11 +37,7 @@ export type StripeWebhookEvent = Stripe.Event;
 // the field as string | null; anything unrecognized reads as "pending" —
 // the safe reading, since the refund.updated webhook settles pending rows.
 export type StripeRefundStatus =
-  | "pending"
-  | "requires_action"
-  | "succeeded"
-  | "failed"
-  | "canceled";
+  "pending" | "requires_action" | "succeeded" | "failed" | "canceled";
 
 function refundStatusFromStripe(status: string | null): StripeRefundStatus {
   return status === "succeeded" ||
@@ -55,6 +54,25 @@ export type StripeAccountEventNotification = {
   type: string;
   stripeAccountId: string | null;
 };
+
+// What Stripe holds for a card hold's PaymentIntent.
+export type StripeHold = {
+  state: "held" | "captured" | "released";
+  chargeId: string | null;
+};
+
+function holdFromIntent(intent: Stripe.PaymentIntent): StripeHold {
+  const charge = intent.latest_charge;
+  return {
+    state:
+      intent.status === "succeeded"
+        ? "captured"
+        : intent.status === "requires_capture" || intent.status === "processing"
+          ? "held"
+          : "released",
+    chargeId: typeof charge === "string" ? charge : (charge?.id ?? null),
+  };
+}
 
 export interface StripeGateway {
   createRecipientAccount(args: {
@@ -83,6 +101,9 @@ export interface StripeGateway {
     orderId: string;
     productName: string;
     totalCents: number;
+    // Authorize the card and charge it later (captureHold). The value is the
+    // end of the on-demand day the session is for, and stays with it.
+    holdDay?: number;
     transferGroup: string;
     successUrl: string;
     cancelUrl: string;
@@ -95,6 +116,12 @@ export interface StripeGateway {
   retrievePaymentIntentCharge(args: {
     paymentIntentId: string;
   }): Promise<{ chargeId: string | null }>;
+  retrieveHold(args: { paymentIntentId: string }): Promise<StripeHold>;
+  // Both report the state the PaymentIntent ends in, whether this call or an
+  // earlier one put it there, so a caller may simply ask again.
+  captureHold(args: { paymentIntentId: string }): Promise<StripeHold>;
+  releaseHold(args: { paymentIntentId: string }): Promise<StripeHold>;
+  retrieveChargeFee(args: ChargeFeeRequest): Promise<ChargeFeeResult>;
   createRefund(args: {
     chargeId: string;
     amountCents: number;
@@ -133,8 +160,23 @@ export interface StripeGateway {
     // and shares its transfer group.
     sourceChargeId: string;
     transferGroup: string;
+    // Our payoutTransfers row id, stamped into the transfer's metadata so
+    // findTransferForRow can find it after the idempotency key has lapsed.
+    transferRowId: string;
     idempotencyKey: string;
   }): Promise<{ stripeTransferId: string }>;
+  // The transfer stamped with this row in its transfer group, found by the
+  // row id in its metadata, or null when Stripe holds none. Lets the payout
+  // settle a row whose earlier request had an unknown outcome from Stripe's
+  // record instead of sending again under a key Stripe may have forgotten.
+  findTransferForRow(args: {
+    transferGroup: string;
+    transferRowId: string;
+  }): Promise<{
+    stripeTransferId: string;
+    amountCents: number;
+    destinationAccountId: string;
+  } | null>;
   constructWebhookEvent(args: {
     payload: string;
     signature: string;
@@ -155,6 +197,31 @@ export function getStripeGateway(secretKey: string): StripeGateway {
     apiVersion: STRIPE_API_VERSION,
     httpClient: Stripe.createFetchHttpClient(),
   });
+
+  async function retrieveHold(paymentIntentId: string) {
+    return holdFromIntent(
+      await stripe.paymentIntents.retrieve(paymentIntentId),
+    );
+  }
+
+  // Stripe refuses to capture or cancel an intent that already left the held
+  // state, which is an answer rather than a failure: read which state it is.
+  // One it refuses while the card is still held is worth asking again, and
+  // that ends by itself: Stripe cancels an intent whose hold runs out.
+  async function settleHold(
+    paymentIntentId: string,
+    settle: () => Promise<Stripe.PaymentIntent>,
+  ) {
+    try {
+      return holdFromIntent(await settle());
+    } catch (error) {
+      if (isDefinitiveStripeFailure(error)) {
+        const hold = await retrieveHold(paymentIntentId);
+        if (hold.state !== "held") return hold;
+      }
+      throw error;
+    }
+  }
 
   return {
     async createRecipientAccount(args) {
@@ -253,10 +320,20 @@ export function getStripeGateway(secretKey: string): StripeGateway {
               },
             },
           ],
-          payment_intent_data: { transfer_group: args.transferGroup },
+          payment_intent_data: {
+            transfer_group: args.transferGroup,
+            ...(args.holdDay !== undefined && {
+              capture_method: "manual" as const,
+            }),
+          },
           success_url: args.successUrl,
           cancel_url: args.cancelUrl,
-          metadata: { orderId: args.orderId },
+          metadata: {
+            orderId: args.orderId,
+            ...(args.holdDay !== undefined && {
+              holdDay: String(args.holdDay),
+            }),
+          },
           client_reference_id: args.orderId,
           integration_identifier: "paper_pairings_entry_kqzvwhtd",
         },
@@ -287,6 +364,34 @@ export function getStripeGateway(secretKey: string): StripeGateway {
       return {
         chargeId: typeof charge === "string" ? charge : (charge?.id ?? null),
       };
+    },
+
+    async retrieveHold(args) {
+      return await retrieveHold(args.paymentIntentId);
+    },
+
+    async captureHold(args) {
+      return await settleHold(args.paymentIntentId, () =>
+        stripe.paymentIntents.capture(args.paymentIntentId),
+      );
+    },
+
+    async releaseHold(args) {
+      return await settleHold(args.paymentIntentId, () =>
+        stripe.paymentIntents.cancel(args.paymentIntentId),
+      );
+    },
+
+    async retrieveChargeFee(args) {
+      // Separate charges live on the platform. Never scope this to a recipient.
+      const charge = await stripe.charges.retrieve(
+        args.chargeId,
+        {
+          expand: ["balance_transaction"],
+        },
+        { maxNetworkRetries: 0, timeout: 10000 },
+      );
+      return readChargeFee(charge, args, /^(sk|rk)_live_/.test(secretKey));
     },
 
     async createRefund(args) {
@@ -343,10 +448,32 @@ export function getStripeGateway(secretKey: string): StripeGateway {
           destination: args.destinationAccountId,
           source_transaction: args.sourceChargeId,
           transfer_group: args.transferGroup,
+          metadata: { payoutTransferId: args.transferRowId },
         },
         { idempotencyKey: args.idempotencyKey },
       );
       return { stripeTransferId: transfer.id };
+    },
+
+    async findTransferForRow(args) {
+      // A transfer group is one order's, so it holds a handful of transfers
+      // at most; the loop stops at the first stamped match.
+      for await (const transfer of stripe.transfers.list({
+        transfer_group: args.transferGroup,
+        limit: 100,
+      })) {
+        if (transfer.metadata?.payoutTransferId === args.transferRowId) {
+          return {
+            stripeTransferId: transfer.id,
+            amountCents: transfer.amount,
+            destinationAccountId:
+              typeof transfer.destination === "string"
+                ? transfer.destination
+                : (transfer.destination?.id ?? ""),
+          };
+        }
+      }
+      return null;
     },
 
     async constructWebhookEvent(args) {

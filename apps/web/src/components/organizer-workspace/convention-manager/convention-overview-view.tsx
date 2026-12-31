@@ -1,3 +1,4 @@
+import { formatVenue } from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
 import { ArrowRight, CalendarDays, Ticket, Trophy } from 'lucide-react'
@@ -68,7 +69,9 @@ function StatCard({
           {icon}
           {label}
         </CardDescription>
-        <CardTitle className="text-2xl tabular-nums">{value}</CardTitle>
+        <CardTitle className="text-2xl tabular-nums wrap-anywhere">
+          {value}
+        </CardTitle>
       </CardHeader>
       {detail ? (
         <CardContent className="text-sm text-muted-foreground">
@@ -132,13 +135,15 @@ export function ConventionOverviewView() {
         }
       />
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,13.5rem),1fr))]">
         <StatCard
           icon={<CalendarDays className="size-4" />}
           label="Dates"
+          detail={convention.venue && formatVenue(convention.venue)}
           value={formatConventionDateRange(
             convention.startDate,
             convention.endDate,
+            convention.timeZone,
           )}
         />
         <StatCard

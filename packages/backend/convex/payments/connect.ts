@@ -6,9 +6,15 @@ import {
 import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
-import { action, internalMutation, query } from "../_generated/server";
+import {
+  action,
+  internalMutation,
+  internalQuery,
+  query,
+} from "../_generated/server";
 import { requireActiveMembership } from "../model/access";
 import { userError } from "../model/errors";
+import { requireApproved } from "../model/organizationReview";
 import {
   applyStripeAccountStatus,
   requirePaymentsPermission,
@@ -29,6 +35,11 @@ import {
   stripeTransfersCapabilityStatusValidator,
 } from "../validators";
 
+const accountStatus = v.object({
+  transfersCapabilityStatus: stripeTransfersCapabilityStatusValidator,
+  payoutsReady: v.boolean(),
+});
+
 // Stripe Connect onboarding for organizations. The flow follows the app's
 // external-redirect shape (mutation/action → redirect → return route): an
 // action mints a Stripe-hosted onboarding link, the browser leaves for
@@ -38,6 +49,21 @@ import {
 
 export const getOrganizationPaymentSettings = query({
   args: { organizationId: v.id("organizations") },
+  // Fee editors only need to know whether the organization can charge.
+  returns: v.union(
+    v.object({
+      canManage: v.literal(false),
+      connection: v.object({ payoutsReady: v.boolean() }),
+    }),
+    v.object({
+      canManage: v.literal(true),
+      stripeConfigured: v.boolean(),
+      connection: v.union(
+        v.null(),
+        accountStatus.extend({ lastSyncedAt: v.optional(v.number()) }),
+      ),
+    }),
+  ),
   handler: async (ctx, args) => {
     const { membership } = await requireActiveMembership(
       ctx,
@@ -48,8 +74,14 @@ export const getOrganizationPaymentSettings = query({
       args.organizationId,
     );
 
+    if (!canManageOrganizationPayments(membership.role)) {
+      return {
+        canManage: false as const,
+        connection: { payoutsReady: account?.payoutsReady ?? false },
+      };
+    }
     return {
-      canManage: canManageOrganizationPayments(membership.role),
+      canManage: true as const,
       // Whether this deployment has Stripe env configured at all; the UI
       // shows a notice instead of a connect button when it does not.
       stripeConfigured: isStripeConfigured(),
@@ -75,6 +107,7 @@ export const beginStripeOnboarding = internalMutation({
       ctx,
       args.organizationId,
     );
+    requireApproved(organization, "connect Stripe");
     const existing = await stripeAccountForOrganization(
       ctx,
       args.organizationId,
@@ -176,6 +209,7 @@ export const recordStripeAccountStatus = internalMutation({
     observedAt: v.number(),
   },
   handler: async (ctx, args) => {
+    await requirePaymentsPermission(ctx, args.organizationId);
     const account = await stripeAccountForOrganization(
       ctx,
       args.organizationId,
@@ -236,6 +270,16 @@ export const beginStripeDashboardLink = internalMutation({
   },
 });
 
+// Recheck after the provider call before handing a single-use URL to the caller.
+export const authorizeStripeLink = internalQuery({
+  args: { organizationId: v.id("organizations") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await requirePaymentsPermission(ctx, args.organizationId);
+    return null;
+  },
+});
+
 // Mints a Stripe-hosted onboarding link for the organization's connected
 // account, creating the account first if this is the organization's first
 // visit. The same action serves "connect", "continue onboarding", and the
@@ -247,6 +291,7 @@ export const createOnboardingLink = action({
     organizationId: v.id("organizations"),
     country: v.optional(v.string()),
   },
+  returns: v.object({ url: v.string() }),
   handler: async (ctx, args): Promise<{ url: string }> => {
     const secretKey = requireStripeSecretKey();
     const origin = requireWebAppOrigin();
@@ -293,16 +338,19 @@ export const createOnboardingLink = action({
       returnUrl,
       refreshUrl: `${returnUrl}?refresh=1`,
     });
+    await ctx.runQuery(internal.payments.connect.authorizeStripeLink, {
+      organizationId: args.organizationId,
+    });
     return { url };
   },
 });
 
 // Mints a single-use login link into the organization's Express Dashboard,
 // where the organizer sees their balance, upcoming payouts, and bank account.
-// Owner-only like every other connection verb, and only ever handed to the
-// authenticated owner in-app (Stripe: never share login links externally).
+// Only hand links to the authenticated Owner or Admin in-app.
 export const createDashboardLink = action({
   args: { organizationId: v.id("organizations") },
+  returns: v.object({ url: v.string() }),
   handler: async (ctx, args): Promise<{ url: string }> => {
     const gateway = getStripeGateway(requireStripeSecretKey());
     const begin: { stripeAccountId: string | null } = await ctx.runMutation(
@@ -312,9 +360,11 @@ export const createDashboardLink = action({
     if (!begin.stripeAccountId) {
       throw userError("Connect a Stripe account first");
     }
-    return await gateway.createDashboardLoginLink({
+    const { url } = await gateway.createDashboardLoginLink({
       stripeAccountId: begin.stripeAccountId,
     });
+    await ctx.runQuery(internal.payments.connect.authorizeStripeLink, args);
+    return { url };
   },
 });
 
@@ -325,6 +375,7 @@ export const createDashboardLink = action({
 // snapshot, which is this read unless a newer sync landed first.
 export const refreshAccountStatus = action({
   args: { organizationId: v.id("organizations") },
+  returns: accountStatus,
   handler: async (
     ctx,
     args,

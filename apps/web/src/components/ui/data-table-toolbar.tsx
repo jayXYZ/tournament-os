@@ -2,10 +2,12 @@
 
 import * as React from 'react'
 import { CalendarDays, Plus, Search, SlidersHorizontal, X } from 'lucide-react'
-import type { Column } from '@tanstack/react-table'
 import type { LucideIcon } from 'lucide-react'
 import type { DateRange } from 'react-day-picker'
-import type { DateRangeFilterValue } from '@/components/ui/data-table'
+import type {
+  DataTableColumn,
+  DateRangeFilterValue,
+} from '@/components/ui/data-table'
 
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
@@ -41,6 +43,13 @@ export type DataTableFilterOption = {
   dotClassName?: string
 }
 
+// The part of a TanStack column a filter reads and writes. TanStack types a
+// column by its row, and a filter works with any.
+type FilterColumn = Pick<
+  DataTableColumn<any>,
+  'getFilterValue' | 'setFilterValue'
+>
+
 type DataTableFilterBase = {
   id: string
   label: string
@@ -48,7 +57,7 @@ type DataTableFilterBase = {
   // Secondary filters live under "More filters" until picked or non-empty.
   secondary?: boolean
   // Bind to a TanStack column, or control the value directly.
-  column?: Column<any, unknown>
+  column?: FilterColumn
 }
 
 // A checkbox list; the column's filter value is the selected option values
@@ -72,13 +81,12 @@ export type DataTableDateRangeFilterDef = DataTableFilterBase & {
 }
 
 export type DataTableFilterDef =
-  | DataTableOptionsFilterDef
-  | DataTableDateRangeFilterDef
+  DataTableOptionsFilterDef | DataTableDateRangeFilterDef
 
 // Toolbar `search` bound to a TanStack column's string filter, for tables
 // whose search narrows the rows already on the client.
 export function columnSearch(
-  column: Column<any, unknown> | undefined,
+  column: FilterColumn | undefined,
   placeholder: string,
 ) {
   return {
@@ -92,6 +100,8 @@ export function columnSearch(
 export function DataTableToolbar({
   search,
   filters = [],
+  compactFilterCount,
+  children,
   actions,
   className,
 }: {
@@ -101,10 +111,14 @@ export function DataTableToolbar({
     placeholder?: string
     label?: string
   }
+  children?: React.ReactNode
+  // Requires an @container/events ancestor to collapse filters below 52rem.
+  compactFilterCount?: number
   filters?: Array<DataTableFilterDef>
   actions?: React.ReactNode
   className?: string
 }) {
+  const [expanded, setExpanded] = React.useState(false)
   const [revealed, setRevealed] = React.useState<Set<string>>(() => new Set())
   const [openId, setOpenId] = React.useState<string | null>(null)
 
@@ -125,7 +139,12 @@ export function DataTableToolbar({
       className={cn('flex flex-wrap items-center gap-2', className)}
     >
       {search ? (
-        <InputGroup className="w-full sm:max-w-xs">
+        <InputGroup
+          className={cn(
+            'w-full sm:max-w-xs',
+            compactFilterCount !== undefined && 'flex-1 min-w-28',
+          )}
+        >
           <InputGroupAddon>
             <Search />
           </InputGroupAddon>
@@ -139,48 +158,75 @@ export function DataTableToolbar({
         </InputGroup>
       ) : null}
 
-      {visible.map((filter) =>
-        filter.kind === 'dateRange' ? (
-          <DataTableDateRangeFilter
-            key={filter.id}
-            filter={filter}
-            open={openId === filter.id}
-            onOpenChange={(open) => setOpenId(open ? filter.id : null)}
-          />
-        ) : (
-          <DataTableFilter
-            key={filter.id}
-            filter={filter}
-            open={openId === filter.id}
-            onOpenChange={(open) => setOpenId(open ? filter.id : null)}
-          />
-        ),
+      {compactFilterCount !== undefined && (
+        <Button
+          variant="outline"
+          type="button"
+          className="@min-[52rem]/events:hidden"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <SlidersHorizontal data-icon="inline-start" />
+          <span className="@max-[23rem]/events:sr-only">Filters</span>
+          {compactFilterCount > 0 && <span>{compactFilterCount}</span>}
+        </Button>
       )}
+      <div
+        className={cn(
+          'contents',
+          compactFilterCount !== undefined && [
+            '@max-[52rem]/events:order-last @max-[52rem]/events:w-full @max-[52rem]/events:flex-wrap @max-[52rem]/events:gap-2',
+            expanded
+              ? '@max-[52rem]/events:flex'
+              : '@max-[52rem]/events:hidden',
+          ],
+        )}
+      >
+        {children}
+        {visible.map((filter) =>
+          filter.kind === 'dateRange' ? (
+            <DataTableDateRangeFilter
+              key={filter.id}
+              filter={filter}
+              open={openId === filter.id}
+              onOpenChange={(open) => setOpenId(open ? filter.id : null)}
+            />
+          ) : (
+            <DataTableFilter
+              key={filter.id}
+              filter={filter}
+              open={openId === filter.id}
+              onOpenChange={(open) => setOpenId(open ? filter.id : null)}
+            />
+          ),
+        )}
 
-      {hidden.length > 0 ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button type="button" variant="outline">
-              <SlidersHorizontal data-icon="inline-start" />
-              More filters
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            {hidden.map((filter) => (
-              <DropdownMenuItem
-                key={filter.id}
-                onSelect={() => reveal(filter.id)}
-              >
-                {filter.icon ? <filter.icon /> : null}
-                {filter.label}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
-
+        {hidden.length > 0 ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="outline">
+                <SlidersHorizontal data-icon="inline-start" />
+                More filters
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              {hidden.map((filter) => (
+                <DropdownMenuItem
+                  key={filter.id}
+                  onSelect={() => reveal(filter.id)}
+                >
+                  {filter.icon ? <filter.icon /> : null}
+                  {filter.label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+      </div>
       {actions ? (
-        <div className="ml-auto flex items-center gap-2">{actions}</div>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {actions}
+        </div>
       ) : null}
     </div>
   )
@@ -258,6 +304,7 @@ function FilterChip({
   contentClassName?: string
   children: React.ReactNode
 }) {
+  const trigger = React.useRef<HTMLButtonElement>(null)
   const active = summary !== null
   const IdleIcon =
     filter.icon ?? (filter.kind === 'dateRange' ? CalendarDays : Plus)
@@ -266,17 +313,18 @@ function FilterChip({
   const rotates = IdleIcon === Plus
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <div className="relative inline-flex items-center">
+      <div className="relative inline-flex max-w-full items-center">
         <PopoverTrigger asChild>
           <Button
             type="button"
             variant="outline"
+            ref={trigger}
             aria-label={
               active
                 ? `${filter.label}: ${summary}`
                 : `Filter by ${filter.label.toLowerCase()}`
             }
-            className="pl-1"
+            className="max-w-full pl-1"
           >
             <span
               aria-hidden="true"
@@ -285,7 +333,7 @@ function FilterChip({
               {rotates || !active ? (
                 <IdleIcon
                   className={cn(
-                    'size-3.5 transition-transform duration-200 ease-out',
+                    'size-3.5 transition-transform duration-(--motion-panel) ease-out',
                     active && 'rotate-45',
                   )}
                 />
@@ -302,19 +350,22 @@ function FilterChip({
             ) : null}
           </Button>
         </PopoverTrigger>
-        {/* Sits exactly over the icon circle at the trigger's pl-1. The
-            circle only shows on hover or focus, so at rest the × reads as
-            part of the chip. */}
+        {/* Center the 28px hit area on the 20px icon, leaving the label
+            clickable. Restore focus before the clear button disappears. */}
         {active ? (
           <button
             type="button"
             aria-label={`Clear ${filter.label.toLowerCase()} filter`}
-            onClick={onClear}
-            className="absolute top-1/2 left-1 size-5 -translate-y-1/2 rounded-full outline-none transition-colors duration-200 hover:bg-gray-a4 focus-visible:bg-gray-a4 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+            onClick={() => {
+              trigger.current?.focus()
+              onClear()
+            }}
+            className="absolute top-1/2 left-0 size-7 -translate-y-1/2 rounded-(--radius-2) outline-none transition-colors duration-(--motion-panel) hover:bg-gray-a4 focus-visible:bg-gray-a4 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
           />
         ) : null}
       </div>
       <PopoverContent
+        aria-label={`${filter.label} filter`}
         align="start"
         className={cn('gap-0 p-2', contentClassName)}
       >
@@ -324,13 +375,9 @@ function FilterChip({
   )
 }
 
-// The chip names its first two picks and counts the rest, so a wide preset
-// (say, three active statuses) stays legible instead of truncating mid-word.
+// Leave space for the other filters when several options are selected.
 function summarizeSelection(labels: Array<string>) {
-  if (labels.length <= 2) {
-    return labels.join(', ')
-  }
-  return `${labels.slice(0, 2).join(', ')} +${labels.length - 2}`
+  return labels.length === 1 ? labels[0] : labels.length + ' selected'
 }
 
 export function DataTableFilter({
@@ -369,7 +416,7 @@ export function DataTableFilter({
       onOpenChange={onOpenChange}
       contentClassName="w-56"
     >
-      <ul className="flex flex-col" role="group" aria-label={filter.label}>
+      <ul className="flex flex-col" aria-label={filter.label}>
         {filter.options.map((option) => {
           const id = `${filter.id}-${option.value}`
           const checked = selected.includes(option.value)

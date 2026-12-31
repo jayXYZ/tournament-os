@@ -2,12 +2,7 @@ import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 export type StatusTone =
-  | 'live'
-  | 'accent'
-  | 'neutral'
-  | 'muted'
-  | 'warning'
-  | 'danger'
+  'live' | 'accent' | 'neutral' | 'muted' | 'warning' | 'danger'
 
 // Exported so filter chips can draw the same dot beside a status option.
 export const statusDotToneClassName: Record<StatusTone, string> = {

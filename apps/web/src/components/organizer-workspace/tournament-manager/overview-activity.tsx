@@ -47,14 +47,14 @@ export function RecentActivityCard({
   const recent = results.slice(0, RECENT_COUNT)
 
   return (
-    <section className="flex flex-col gap-4">
+    <section data-sentry-block className="flex flex-col gap-4 print:hidden">
       <SectionHeader
-        title="Recent"
-        description={
+        title="Recent activity"
+        actions={
           <Link
             to="/admin/tournaments/$tournamentId/log"
             params={{ tournamentId: publicCode }}
-            className="underline underline-offset-4 hover:text-foreground"
+            className="text-sm text-iris-11 hover:underline"
           >
             All activity
           </Link>
@@ -68,10 +68,7 @@ export function RecentActivityCard({
             <Skeleton className="h-5" />
           </div>
         ) : recent.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            Nothing has happened yet. Actions on this tournament will appear
-            here.
-          </p>
+          <p className="text-sm text-muted-foreground">No activity yet.</p>
         ) : (
           <ul className="divide-y divide-border">
             {recent.map((row) => (
@@ -79,7 +76,7 @@ export function RecentActivityCard({
                 key={row._id}
                 className="flex items-baseline gap-3 py-2 text-sm"
               >
-                <span className="min-w-0 flex-1 text-muted-foreground">
+                <span className="min-w-0 flex-1 wrap-anywhere text-muted-foreground">
                   {describeAuditEvent(row)}
                 </span>
                 <time

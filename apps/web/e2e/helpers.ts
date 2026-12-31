@@ -6,16 +6,17 @@ import type { Locator, Page } from '@playwright/test'
 const ADVANCE_TIMEOUT = 30_000
 
 export const ORGANIZATION_NAME = 'E2E Test Organization'
+export const ORGANIZER_EMAIL = 'e2e-organizer@example.com'
 
 /**
  * The tournament's single advance HoldButton sits in the overview's live
- * status band and in the compact progress bar on every other manager page.
+ * status band and in the subnav on every other manager page.
  * Scope to either landmark so the label alone can't match a stray button.
  */
 export function advanceButton(page: Page, label: string): Locator {
   return page
     .getByRole('region', { name: 'Live status' })
-    .or(page.getByRole('navigation', { name: 'Tournament progress' }))
+    .or(page.getByRole('group', { name: 'Tournament progress' }))
     .getByRole('button', { name: label })
 }
 
@@ -77,6 +78,7 @@ export async function ensureOrganization(page: Page) {
   if (!needsOrganization) {
     await page.keyboard.press('Escape')
     await expect(menu).toBeHidden()
+    await approveOrganization()
     return
   }
 
@@ -86,31 +88,58 @@ export async function ensureOrganization(page: Page) {
   await dialog.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByText('Organizer workspace created.')).toBeVisible()
+  await approveOrganization()
+}
+
+// Specs publish public events and invite staff, which need an approved
+// organization (docs/organization-review.md).
+async function approveOrganization() {
+  // The local rehearsals load this file in plain Node, which cannot resolve
+  // the module, and have no dev deployment.
+  const { devDeployment } = await import('./dev-deployment')
+  const { cli } = devDeployment()
+  const pending = JSON.parse(
+    await cli('run', 'organizationReviews:listPending', '{}'),
+  ) as Array<{ organizationId: string; name: string; createdBy: string }>
+  for (const { organizationId, name, createdBy } of pending) {
+    if (name !== ORGANIZATION_NAME || createdBy !== ORGANIZER_EMAIL) continue
+    await cli(
+      'run',
+      'devSeed:approveOrganization',
+      JSON.stringify({ organizationId }),
+    )
+  }
 }
 
 /**
- * Creates a fixed-round Swiss test event through the create dialog and opens
+ * Creates a fixed-round Swiss test event through the create page and opens
  * its manager workspace. Returns the manager's URL path (which embeds the
  * public tournament code) for direct navigation to its sub-pages.
  */
 export async function createTestTournament(
   page: Page,
-  options: { name: string; playerCount: number; roundCount: number },
+  options: {
+    name: string
+    playerCount: number
+    roundCount: number
+    collectDecklists?: boolean
+  },
 ): Promise<string> {
-  await page.getByRole('button', { name: 'Create new tournament' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Create tournament' })
-  await dialog.getByLabel('Name').fill(options.name)
-  await dialog.getByLabel('Start date').fill(tomorrowAtSixPm())
-  await dialog.getByLabel('Capacity').fill(String(options.playerCount))
-  await dialog.getByLabel('Mark as test event').check()
-  await dialog
-    .getByRole('combobox')
-    .filter({ hasText: 'Dynamic rounds' })
-    .click()
-  await page.getByRole('option', { name: 'Fixed rounds' }).click()
-  await dialog.getByLabel('Total rounds').fill(String(options.roundCount))
-  await dialog.getByRole('button', { name: 'Create', exact: true }).click()
-  await expect(dialog).toBeHidden()
+  await page.getByRole('link', { name: 'Create new tournament' }).click()
+  await page.waitForURL('**/admin/tournaments/new')
+  const form = page.locator('form')
+  await form.getByRole('tab', { name: 'Advanced' }).click()
+  await form.getByRole('textbox', { name: 'Name' }).fill(options.name)
+  await form.getByLabel('Start date').fill(tomorrowAtSixPm())
+  await form.getByLabel('Capacity').fill(String(options.playerCount))
+  await form.getByLabel('Mark as test event').check()
+  if (options.collectDecklists) {
+    await form.getByLabel('Collect decklists').check()
+    await expect(form.getByLabel('Enforce format legality')).toBeChecked()
+  }
+  await form.getByLabel('Total rounds').fill(String(options.roundCount))
+  await form.getByRole('button', { name: 'Create', exact: true }).click()
+  await page.waitForURL(/\/admin\/?$/)
 
   await page
     .getByRole('row', { name: new RegExp(options.name) })

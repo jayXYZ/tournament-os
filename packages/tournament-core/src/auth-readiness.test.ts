@@ -1,15 +1,22 @@
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { reviewAfter } from "@paper-pairings/shared/decklist-coverage";
 import { getFunctionName } from "convex/server";
+import { api } from "@paper-pairings/backend/convex/_generated/api";
 
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 
 const mocks = vi.hoisted(() => ({
   useConvexAuth: vi.fn(),
   useQuery: vi.fn(),
+  usePaginatedQuery: vi.fn(),
   useMutation: vi.fn(),
 }));
 
 vi.mock("convex/react", () => mocks);
+vi.mock("./use-stable-query", () => ({ useStableQuery: mocks.useQuery }));
 
 import {
   useAuthedQueryArgs,
@@ -17,9 +24,11 @@ import {
   viewerAuthGate,
 } from "./auth-readiness";
 import {
+  useEventPages,
   useMyBadge,
   useMyBadgeRefundFlag,
   useMyDecklist,
+  useStaffDecklist,
   useMyRefundFlag,
   useMyRegistration,
   useMyTournaments,
@@ -48,7 +57,6 @@ describe("useConvexAuthReadiness", () => {
   it.each([
     ["clerkLoading", "pending"],
     ["clerkSignedOut", "unauthenticated"],
-    ["clerkSignedInConvexPending", "pending"],
     ["bothReady", "ready"],
   ] as const)("%s → %s", (state, readiness) => {
     mocks.useConvexAuth.mockReturnValue(authStates[state]);
@@ -57,14 +65,13 @@ describe("useConvexAuthReadiness", () => {
 });
 
 describe("useAuthedQueryArgs", () => {
-  it.each([
-    ["clerkLoading"],
-    ["clerkSignedOut"],
-    ["clerkSignedInConvexPending"],
-  ] as const)("returns 'skip' while %s", (state) => {
-    mocks.useConvexAuth.mockReturnValue(authStates[state]);
-    expect(useAuthedQueryArgs({ tournamentId })).toBe("skip");
-  });
+  it.each([["clerkLoading"], ["clerkSignedOut"]] as const)(
+    "returns 'skip' while %s",
+    (state) => {
+      mocks.useConvexAuth.mockReturnValue(authStates[state]);
+      expect(useAuthedQueryArgs({ tournamentId })).toBe("skip");
+    },
+  );
 
   it("passes args through once Clerk and Convex are both ready", () => {
     mocks.useConvexAuth.mockReturnValue(authStates.bothReady);
@@ -115,6 +122,47 @@ function lastQueryCall() {
   return { name: getFunctionName(call[0]), args: call[1] };
 }
 
+it("Load more reaches a name match beyond the first 150 events", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const loadMore = vi.fn();
+  let nextPage: () => void;
+  function Probe() {
+    const page = useEventPages(api.tournaments.lifecycle.listPublic, {
+      now: 1,
+      view: "upcoming",
+      q: "EVENT 151",
+    });
+    nextPage = page.loadMore;
+    return page.results[0]?.name ?? page.status;
+  }
+  try {
+    for (let i = 0; i < 6; i++) {
+      mocks.usePaginatedQuery.mockReturnValue({
+        results: [],
+        status: "CanLoadMore",
+        loadMore: (size: number) => loadMore(size),
+      });
+      act(() => root.render(createElement(Probe)));
+    }
+    expect(loadMore).toHaveBeenCalledTimes(5);
+    expect(container.textContent).toBe("CanLoadMore");
+    mocks.usePaginatedQuery.mockReturnValue({
+      results: [{ name: "Event 151" }],
+      status: "Exhausted",
+      loadMore,
+    });
+    act(() => nextPage());
+    expect(loadMore).toHaveBeenCalledTimes(6);
+    expect(loadMore).toHaveBeenLastCalledWith(25);
+    expect(container.textContent).toBe("Event 151");
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
 describe("identity query hooks", () => {
   it("useMyRegistration stays loading through the token-lag window", () => {
     mocks.useConvexAuth.mockReturnValue(authStates.clerkSignedInConvexPending);
@@ -134,34 +182,152 @@ describe("identity query hooks", () => {
     });
   });
 
-  it("useMyTournaments never fires before auth is ready", () => {
-    mocks.useConvexAuth.mockReturnValue(authStates.clerkLoading);
-    expect(useMyTournaments()).toBeUndefined();
-    expect(lastQueryCall()).toEqual({
-      name: "tournaments/registrations:listMyTournaments",
-      args: "skip",
-    });
-
-    mocks.useConvexAuth.mockReturnValue(authStates.bothReady);
-    useMyTournaments();
-    expect(lastQueryCall().args).toEqual({});
+  it("useMyTournaments waits for auth and follows empty windows", () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const loadMore = vi.fn();
+    let nextPage: () => void;
+    const Probe = () => {
+      const page = useMyTournaments();
+      nextPage = page.loadMore;
+      return page.status;
+    };
+    try {
+      mocks.useConvexAuth.mockReturnValue(authStates.clerkLoading);
+      mocks.usePaginatedQuery.mockReturnValue({
+        results: [],
+        status: "LoadingFirstPage",
+        loadMore,
+      });
+      act(() => root.render(createElement(Probe)));
+      const [query, args] = mocks.usePaginatedQuery.mock.calls.at(-1)!;
+      expect(getFunctionName(query)).toBe(
+        "tournaments/registrations:listMyTournaments",
+      );
+      expect(args).toBe("skip");
+      mocks.useConvexAuth.mockReturnValue(authStates.bothReady);
+      mocks.usePaginatedQuery.mockReturnValue({
+        results: [],
+        status: "CanLoadMore",
+        loadMore,
+      });
+      act(() => root.render(createElement(Probe)));
+      expect(mocks.usePaginatedQuery.mock.calls.at(-1)?.[1]).toEqual({});
+      expect(loadMore).toHaveBeenCalledWith(25);
+      mocks.usePaginatedQuery.mockReturnValue({
+        results: [{}],
+        status: "CanLoadMore",
+        loadMore,
+      });
+      act(() => root.render(createElement(Probe)));
+      expect(loadMore).toHaveBeenCalledTimes(1);
+      // A sparse search stops looking ahead without losing the
+      // continuation or reporting an exhausted list.
+      for (let i = 0; i < 6; i++) {
+        mocks.usePaginatedQuery.mockReturnValue({
+          results: [],
+          status: "CanLoadMore",
+          loadMore: () => loadMore(25),
+        });
+        act(() => root.render(createElement(Probe)));
+      }
+      expect(loadMore).toHaveBeenCalledTimes(5);
+      expect(container.textContent).toBe("CanLoadMore");
+      // Load more from a nonempty list, followed by a page with no hits.
+      mocks.usePaginatedQuery.mockReturnValue({
+        results: [{}],
+        status: "CanLoadMore",
+        loadMore,
+      });
+      act(() => root.render(createElement(Probe)));
+      mocks.usePaginatedQuery.mockReturnValue({
+        results: [{}],
+        status: "LoadingMore",
+        loadMore,
+      });
+      act(() => nextPage());
+      expect(loadMore).toHaveBeenCalledTimes(6);
+      mocks.usePaginatedQuery.mockReturnValue({
+        results: [{}],
+        status: "CanLoadMore",
+        loadMore,
+      });
+      act(() => root.render(createElement(Probe)));
+      expect(loadMore).toHaveBeenCalledTimes(7);
+      expect(container.textContent).toBe("LoadingMore");
+      mocks.usePaginatedQuery.mockReturnValue({
+        results: [{}, {}],
+        status: "CanLoadMore",
+        loadMore,
+      });
+      act(() => root.render(createElement(Probe)));
+      expect(loadMore).toHaveBeenCalledTimes(7);
+      expect(container.textContent).toBe("CanLoadMore");
+    } finally {
+      act(() => root.unmount());
+      vi.unstubAllGlobals();
+    }
   });
 
   it("useMyDecklist skips without a tournament id even when ready", () => {
     mocks.useConvexAuth.mockReturnValue(authStates.bothReady);
-    useMyDecklist(null);
+    useMyDecklist(null, 123);
     expect(lastQueryCall()).toEqual({
       name: "tournaments/decklists:getMyDecklist",
       args: "skip",
     });
   });
 
+  it.each(["player", "staff"])(
+    "keeps %s query arguments stable through the deadline and rechecks at nine days",
+    (role) => {
+      mocks.useConvexAuth.mockReturnValue(authStates.bothReady);
+      const updatedAt = 60000;
+      const deadline = updatedAt + 120000;
+      const read = (clock: number) => {
+        mocks.useQuery
+          .mockReturnValueOnce({ updatedAt })
+          .mockReturnValueOnce({ submissionOpen: true, deadline });
+        return role === "player"
+          ? useMyDecklist(tournamentId, clock)
+          : useStaffDecklist("r1" as Id<"tournamentRegistrations">, clock);
+      };
+      expect(read(deadline - 60000)?.submissionOpen).toBe(true);
+      const subscription = lastQueryCall();
+      expect(read(deadline)?.submissionOpen).toBe(false);
+      expect(lastQueryCall()).toEqual(subscription);
+      read(updatedAt + reviewAfter - 1);
+      expect(lastQueryCall()).toEqual(subscription);
+      read(updatedAt + reviewAfter);
+      expect(lastQueryCall().args).toMatchObject({
+        now: updatedAt + reviewAfter,
+      });
+    },
+  );
+
+  it("a deadline-free subscription follows new exports and the nine-day boundary", () => {
+    mocks.useConvexAuth.mockReturnValue(authStates.bothReady);
+    const read = (clock: number, updatedAt: number) => {
+      mocks.useQuery
+        .mockReturnValueOnce({ updatedAt })
+        .mockReturnValueOnce({ submissionOpen: true });
+      expect(useMyDecklist(tournamentId, clock)?.submissionOpen).toBe(true);
+      return lastQueryCall().args.now;
+    };
+    expect(read(60000, 30000)).toBe(30000);
+    expect(read(120000, 90000)).toBe(90000);
+    expect(read(180000, 90000)).toBe(90000);
+    expect(read(90000 + reviewAfter, 90000)).toBe(90000 + reviewAfter);
+  });
+
   it("useMyDecklist subscribes once ready with a tournament id", () => {
     mocks.useConvexAuth.mockReturnValue(authStates.bothReady);
-    useMyDecklist(tournamentId);
+    mocks.useQuery.mockReturnValueOnce({ updatedAt: 100 });
+    useMyDecklist(tournamentId, 123);
     expect(lastQueryCall()).toEqual({
       name: "tournaments/decklists:getMyDecklist",
-      args: { tournamentId },
+      args: { tournamentId, now: 100 },
     });
   });
 

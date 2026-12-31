@@ -1,8 +1,8 @@
-import { useQuery } from 'convex/react'
-
-import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { useStaffDecklist } from '@paper-pairings/core'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { decklistWindow } from '@/components/shared/decklist-window'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useDeckClock } from '@/hooks/use-client-clock'
 
 type CardEntry = { name: string; quantity: number }
 
@@ -25,9 +25,7 @@ export function PlayerDecklist({
 }: {
   registrationId: Id<'tournamentRegistrations'>
 }) {
-  const data = useQuery(api.tournaments.decklists.getDecklistForRegistration, {
-    registrationId,
-  })
+  const data = useStaffDecklist(registrationId, useDeckClock())
 
   if (data === undefined) {
     return (
@@ -55,10 +53,10 @@ export function PlayerDecklist({
         <Board title="Sideboard" entries={decklist.sideboard} />
       </div>
       <p className="text-xs text-muted-foreground">
-        Last submitted {updatedFormatter.format(decklist.updatedAt)}
+        Last updated {updatedFormatter.format(decklist.updatedAt)}.
         {data.submissionOpen
-          ? '. The player can still change it until the event starts.'
-          : '.'}
+          ? ` ${decklistWindow(data.deadline, data.timeZone)}`
+          : null}
       </p>
     </div>
   )

@@ -2,8 +2,8 @@ import { Outlet, createFileRoute } from '@tanstack/react-router'
 import { createIsomorphicFn } from '@tanstack/react-start'
 import { getCookie } from '@tanstack/react-start/server'
 import { AdminWorkspaceShell } from '@/components/organizer-workspace/admin-workspace-shell'
-import { SIDEBAR_COOKIE_NAME, readSidebarCookie } from '@/components/ui/sidebar'
 import { readCookie } from '@/lib/cookies'
+import { SIDEBAR_COOKIE_NAME, readSidebarCookie } from '@/lib/sidebar-cookie'
 
 // The sidebar's remembered open state. On the server it comes from the
 // request cookie so the server-rendered markup and the hydrating client agree

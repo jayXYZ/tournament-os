@@ -202,6 +202,16 @@ const POWER_PAIR_FINAL: PairingOptions = {
   powerPairFinalRound: true,
 };
 
+test("a display tie preserves the exact standings order for byes and power pairing", () => {
+  const field = ["a", "b", "c", "d", "e"].map((id, index) => ({
+    ...ranked(id, { position: 5 - index }),
+    standingRank: index + 1,
+  }));
+  const pairs = buildSwissPairings(field.reverse(), POWER_PAIR_FINAL);
+  expect(pairs.find((pair) => pair.isBye)?.playerOne._id).toBe("e");
+  expect(orderedKeys(pairs)).toEqual(["a|b", "c|d"]);
+});
+
 function pairKey(pairing: Pairing): string {
   return [pairing.playerOne._id, pairing.playerTwo?._id]
     .filter(Boolean)
@@ -215,7 +225,7 @@ function orderedKeys(pairings: Pairing[]): string[] {
 
 test("avoids a rematch the old greedy pass would have made", () => {
   // C and D have already played. Greedy pairs A-B first, stranding C-D into a
-  // rematch; the backtracking matcher pairs A-C and B-D instead.
+  // rematch; the matcher can pair A-C and B-D instead.
   const players = [
     ranked("A", { position: 1 }),
     ranked("B", { position: 2 }),
@@ -337,4 +347,204 @@ test("final-round power pairing makes the top table decisive", () => {
     ),
   ).some((keys) => !keys.includes("A|B"));
   expect(someSeedSplitsTopTwo).toBe(true);
+});
+
+test.each([8, 10])(
+  "round %i floats the entire leading group to avoid repeats",
+  (size) => {
+    const field = Array.from({ length: size * 2 }, (_, i) =>
+      ranked(String(i), {
+        position: i,
+        points: (i < size ? 3 : 1) * (size - 1),
+        opponents:
+          i < size
+            ? Array.from({ length: size - 1 }, (_, j) => "D" + ((i + j) % size))
+            : Array.from({ length: size }, (_, j) => String(size + j)).filter(
+                (id) => id !== String(i),
+              ),
+      }),
+    );
+    const pairs = buildSwissPairings(field, {
+      ...POWER_PAIR_FINAL,
+      roundNumber: size,
+    });
+    expect(
+      pairs.filter((pair) => Number(pair.playerOne._id) >= size).map(pairKey),
+    ).toEqual([]);
+    expect(pairs).toHaveLength(size);
+  },
+);
+
+// Enumerate complete pairings independently of the production graph search.
+// The player IDs here are indices into an immutable history fixture.
+function minimumRepeats(opponents: string[][], ids: string[]): number {
+  if (!ids.length) return 0;
+  const [first, ...rest] = ids;
+  let best = Infinity;
+  for (const other of rest) {
+    best = Math.min(
+      best,
+      Number(opponents[Number(first)].includes(other)) +
+        minimumRepeats(
+          opponents,
+          rest.filter((id) => id !== other),
+        ),
+    );
+    if (best === 0) break;
+  }
+  return best;
+}
+
+function history(n: number, met: (edge: number) => boolean) {
+  const opponents: string[][] = Array.from({ length: n }, () => []);
+  let edge = 0;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      if (met(edge++)) {
+        opponents[i].push(String(j));
+        opponents[j].push(String(i));
+      }
+    }
+  }
+  return opponents;
+}
+
+test("Swiss matches the exhaustive minimum on all six-player histories", () => {
+  const counts = [0, 0, 0, 0];
+  for (let mask = 0; mask < 1 << 15; mask++) {
+    const opponents = history(6, (edge) => (mask & (1 << edge)) !== 0);
+    const field = opponents.map((prior, i) =>
+      ranked(String(i), { position: i, opponents: prior }),
+    );
+    const pairs = buildSwissPairings(field, POWER_PAIR_FINAL);
+    const repeats = pairs.filter((p) =>
+      opponents[Number(p.playerOne._id)].includes(p.playerTwo!._id),
+    ).length;
+    const ids = pairs.flatMap((p) => [p.playerOne._id, p.playerTwo!._id]);
+    const minimum = minimumRepeats(opponents, ["0", "1", "2", "3", "4", "5"]);
+    if (
+      pairs.length !== 3 ||
+      pairs.some((p) => p.isBye) ||
+      new Set(ids).size !== 6 ||
+      repeats !== minimum
+    )
+      throw new Error(
+        `Graph ${mask}: expected ${minimum} repeats, got ${planKeys(pairs)}`,
+      );
+    counts[minimum]++;
+  }
+  // Keep mixed unavoidable cases, including those with two forced repeats.
+  expect(counts).toEqual([24823, 7753, 191, 1]);
+});
+
+test("seeded and power pairings attain the minimum after the prescribed bye", () => {
+  let seed = 123;
+  const minima = new Set<number>();
+  for (let sample = 0; sample < 1000; sample++) {
+    const n = 8 + (sample % 4);
+    const density = (sample % 11) / 10;
+    const opponents = history(n, () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 2 ** 32 < density;
+    });
+    // Rank by index, with tied score groups. Vary the suffix that already
+    // received byes, including fields where everyone has had one.
+    const eligible = Math.floor(sample / 4) % (n + 1);
+    const bye = n % 2 ? String((eligible || n) - 1) : undefined;
+    const field = opponents.map((prior, i) =>
+      ranked(String(i), {
+        position: i,
+        points: 12 - 3 * Math.floor(i / 3),
+        byeCount: Number(i >= eligible),
+        opponents: prior,
+      }),
+    );
+    const ids = opponents.map((_, i) => String(i)).filter((id) => id !== bye);
+    const minimum = minimumRepeats(opponents, ids);
+    minima.add(minimum);
+    for (const finalRound of [false, true]) {
+      const options = { ...POWER_PAIR_FINAL, seed, finalRound };
+      const pairs = buildSwissPairings(field, options);
+      const label = `sample ${sample}, finalRound=${finalRound}`;
+      expect(
+        planKeys(buildSwissPairings([...field].reverse(), options)),
+        label,
+      ).toEqual(planKeys(pairs));
+      expect(
+        pairs.filter((p) => p.isBye).map((p) => p.playerOne._id),
+        label,
+      ).toEqual(bye ? [bye] : []);
+      const tables = pairs.filter((p) => !p.isBye);
+      expect(
+        tables.flatMap((p) => [p.playerOne._id, p.playerTwo!._id]).sort(),
+        label,
+      ).toEqual([...ids].sort());
+      expect(
+        tables.filter((p) =>
+          opponents[Number(p.playerOne._id)].includes(p.playerTwo!._id),
+        ),
+        label,
+      ).toHaveLength(minimum);
+    }
+  }
+  expect([...minima].sort()).toEqual([0, 1, 2, 3, 4, 5]);
+});
+
+test("two odd groups of 127 fresh opponents force exactly one repeat", () => {
+  // Everyone has played the entire other group. Each group can supply
+  // 63 fresh tables, leaving one player on each side for a rematch.
+  const ids = Array.from({ length: 254 }, (_, i) => String(i));
+  const field = ids.map((id, i) =>
+    ranked(id, {
+      position: i,
+      opponents: i < 127 ? ids.slice(127) : ids.slice(0, 127),
+    }),
+  );
+  const pairs = buildSwissPairings(field, {
+    ...POWER_PAIR_FINAL,
+    roundNumber: 128,
+  });
+  expect(
+    pairs.flatMap((p) => [p.playerOne._id, p.playerTwo!._id]).sort(),
+  ).toEqual(ids.sort());
+  const crossesGroups = (pair: Pairing) =>
+    Number(pair.playerOne._id) < 127 !== Number(pair.playerTwo!._id) < 127;
+  expect(pairs.filter(crossesGroups)).toHaveLength(1);
+});
+
+test("a 2048-player power pairing repairs a saturated tail deterministically", () => {
+  const field = Array.from({ length: 2048 }, (_, i) =>
+    ranked(String(i), {
+      position: i,
+      opponents:
+        i < 1920
+          ? []
+          : Array.from({ length: 128 }, (_, j) => String(1920 + j)).filter(
+              (id) => id !== String(i),
+            ),
+    }),
+  );
+  const pairs = buildSwissPairings(field, POWER_PAIR_FINAL);
+  expect(pairs).toHaveLength(1024);
+  expect(pairs.every((p) => Number(p.playerOne._id) < 1920)).toBe(true);
+  expect(orderedKeys(buildSwissPairings(field, POWER_PAIR_FINAL))).toEqual(
+    orderedKeys(pairs),
+  );
+});
+
+test("after repairing a stranded table, use the closer fresh opponent when the other pair stays fresh", () => {
+  // B can only play C. Greedy A-C strands B and forces a repair.
+  // After giving C to B, A can play D instead of floating all the way to F.
+  const players = ["A", "B", "C", "D", "E", "F"].map((id, position) =>
+    ranked(id, {
+      points: 15 - 3 * position,
+      position,
+      opponents: id === "B" ? ["A", "D", "E", "F"] : id === "C" ? [] : ["B"],
+    }),
+  );
+  expect(orderedKeys(buildSwissPairings(players, POWER_PAIR_FINAL))).toEqual([
+    "A|D",
+    "B|C",
+    "E|F",
+  ]);
 });

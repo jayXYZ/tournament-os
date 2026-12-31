@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import Stripe from "stripe";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -9,7 +9,13 @@ import {
   MAX_REFUND_ATTEMPTS,
   REFUND_CREATE_WINDOW_MS,
 } from "./payments/refunds";
-import { organizerIdentity, seedOrganizer } from "./specHelpers";
+import {
+  cancelRegistrationAsPlayer,
+  organizerIdentity,
+  paymentReturnForPlayer,
+  playerIdentity,
+  seedOrganizer,
+} from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 import type { TestConvex } from "convex-test";
 import type schema from "./schema";
@@ -120,7 +126,11 @@ vi.mock("./stripe/client", () => ({
   }),
 }));
 
+// Keep scheduled refunds from earlier fixtures out of the next mock's
+// attempt counter. Only tests that explicitly drain the scheduler run it.
+afterEach(() => vi.useRealTimers());
 beforeEach(() => {
+  vi.useFakeTimers();
   gatewayState.refunds = [];
   gatewayState.expired = [];
   gatewayState.nextSessionNumber = 1;
@@ -218,7 +228,7 @@ async function latestOrder(
     ] as const) {
       const page = await ctx.db
         .query("paymentOrders")
-        .withIndex("by_tournamentId_and_status", (q) =>
+        .withIndex("by_tournamentId_and_status_and_offerGeneration", (q) =>
           q.eq("tournamentId", tournamentId).eq("status", status),
         )
         .take(16);
@@ -310,9 +320,7 @@ test("first player cancel refunds in full with the organizer absorbing the fee; 
   );
   expect(beforeCancel?.cancelOutcome).toBe("full_refund");
 
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const [firstRefund] = await refundsFor(t, firstOrderId);
   expect(firstRefund).toMatchObject({
     kind: "full",
@@ -321,6 +329,13 @@ test("first player cancel refunds in full with the organizer absorbing the fee; 
     absorbedFeeCents: 94,
     status: "pending",
   });
+  // A pending refund already changes the next cancellation policy. The
+  // player warning cannot conclude that the funds have reached the player.
+  expect(
+    await asPlayer.query(api.payments.queries.getMyRefundFlag, {
+      tournamentId,
+    }),
+  ).toEqual({ repeatDropFeesKept: true });
   await runQueuedRefund(t, firstOrderId);
   expect((await latestOrder(t, tournamentId)).status).toBe("refunded");
 
@@ -336,10 +351,19 @@ test("first player cancel refunds in full with the organizer absorbing the fee; 
     { tournamentId, now: Date.now() },
   );
   expect(beforeSecondCancel?.cancelOutcome).toBe("entry_only_refund");
+  // Even the correct consequence cannot authorize a different purchase.
+  await expect(
+    asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
+      tournamentId,
+      expectedCancellation: {
+        orderId: firstOrderId,
+        outcome: "entry_only_refund",
+      },
+    }),
+  ).rejects.toThrow("review");
+  expect(await refundsFor(t, secondOrderId)).toHaveLength(0);
 
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const [secondRefund] = await refundsFor(t, secondOrderId);
   expect(secondRefund).toMatchObject({
     kind: "entry_only",
@@ -348,6 +372,16 @@ test("first player cancel refunds in full with the organizer absorbing the fee; 
     absorbedFeeCents: 0,
   });
   await runQueuedRefund(t, secondOrderId);
+  expect(
+    await paymentReturnForPlayer(asPlayer, { tournamentId }),
+  ).toMatchObject({
+    entry: { entryStatus: "cancelled" },
+    order: {
+      orderId: secondOrderId,
+      status: "partially_refunded",
+      cancelOutcome: null,
+    },
+  });
   expect((await latestOrder(t, tournamentId)).status).toBe(
     "partially_refunded",
   );
@@ -365,9 +399,7 @@ test("a re-application after a refunded entry reads the refunded order while und
   const asPlayer = t.withIdentity(playerOne);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   await runQueuedRefund(t, orderId);
 
   await t
@@ -393,21 +425,104 @@ test("a re-application after a refunded entry reads the refunded order while und
   ).toMatchObject({ status: "refunded", purpose: "registration" });
 });
 
-test("organizer removal always refunds in full and never flags the player", async () => {
+test("a new application can be withdrawn while the previous seat's refund is pending", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const player = t.withIdentity(playerOne);
+  const orderId = await payForEntry(t, tournamentId, "first");
+  await cancelRegistrationAsPlayer(player, tournamentId);
+  await t
+    .withIdentity(organizerIdentity)
+    .mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+      tournamentId,
+      registrationRequiresApproval: true,
+    });
+  await player.mutation(api.tournaments.registrations.registerSelf, {
+    tournamentId,
+  });
+  expect(
+    await player.query(api.payments.queries.getMyEntryOrder, {
+      tournamentId,
+      now: Date.now(),
+    }),
+  ).toMatchObject({ orderId, cancelOutcome: null });
+  await cancelRegistrationAsPlayer(player, tournamentId);
+  expect(await refundsFor(t, orderId)).toHaveLength(1);
+});
+
+test("Staff can set fees and remove entrants with a policy refund, but only managers can recover it", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const tournamentId = await seedPaidTournament(t, organizationId);
 
+  const owner = t.withIdentity(organizerIdentity);
+  const staff = t.withIdentity(playerIdentity(2));
+  const admin = t.withIdentity(playerIdentity(3));
+  await owner.mutation(api.organizations.inviteMember, {
+    organizationId,
+    role: "staff",
+    email: playerIdentity(2).email,
+  });
+  await owner.mutation(api.organizations.inviteMember, {
+    organizationId,
+    role: "admin",
+    email: playerIdentity(3).email,
+  });
+  await staff.mutation(api.users.upsertMe, {});
+  await admin.mutation(api.users.upsertMe, {});
+  const conventionId = await staff.mutation(
+    api.conventions.lifecycle.createConvention,
+    {
+      organizationId,
+      name: "Side events",
+      startDate: START_DATE,
+      endDate: START_DATE + 86_400_000,
+      playerCapacity: 50,
+    },
+  );
+  const [ticket] = await staff.query(
+    api.conventions.ticketTypes.listTicketTypesForOrganizer,
+    { conventionId, now: Date.now() },
+  );
+  await staff.mutation(api.conventions.ticketTypes.updateTicketType, {
+    ticketTypeId: ticket._id,
+    name: "Weekend badge",
+    priceCents: 1500,
+  });
+  const badgeRefunds = {
+    conventionId,
+    status: "pending" as const,
+    paginationOpts: { numItems: 10, cursor: null },
+  };
+  await expect(
+    staff.query(api.payments.refunds.listRefundsNeedingAttention, badgeRefunds),
+  ).rejects.toThrow("Unauthorized");
+  expect(
+    (
+      await admin.query(
+        api.payments.refunds.listRefundsNeedingAttention,
+        badgeRefunds,
+      )
+    ).page,
+  ).toEqual([]);
+
+  await staff.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+    tournamentId,
+    entryFeeCents: 1500,
+  });
+  await staff.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+    tournamentId,
+    entryFeeCents: 2000,
+  });
   const orderId = await payForEntry(t, tournamentId, "one");
   const registrationId = (await t.run(
-    async (ctx) => (await ctx.db.get(orderId))!.registrationId,
+    async (ctx) => (await ctx.db.get("paymentOrders", orderId))!.registrationId,
   )) as Id<"tournamentRegistrations">;
 
-  await t
-    .withIdentity(organizerIdentity)
-    .mutation(api.tournaments.registrations.rejectRegistration, {
-      registrationId,
-    });
+  await staff.mutation(api.tournaments.registrations.rejectRegistration, {
+    registrationId,
+  });
   const [refund] = await refundsFor(t, orderId);
   expect(refund).toMatchObject({
     kind: "full",
@@ -415,6 +530,37 @@ test("organizer removal always refunds in full and never flags the player", asyn
     amountCents: 2194,
     absorbedFeeCents: 94,
   });
+
+  await parkByHand(t, refund!._id);
+  const list = {
+    tournamentId,
+    status: "needs_attention" as const,
+    paginationOpts: { numItems: 10, cursor: null },
+  };
+  await expect(
+    staff.query(api.payments.refunds.listRefundsNeedingAttention, list),
+  ).rejects.toThrow("Unauthorized");
+  await expect(
+    staff.action(api.payments.refunds.checkRefundStatus, {
+      refundId: refund!._id,
+    }),
+  ).rejects.toThrow("Unauthorized");
+  expect(gatewayState.lookups).toBe(0);
+  expect(
+    (await admin.query(api.payments.refunds.listRefundsNeedingAttention, list))
+      .page,
+  ).toHaveLength(1);
+  gatewayState.existingRefund = {
+    stripeRefundId: "re_found",
+    status: "succeeded",
+    amountCents: 2194,
+    failureReason: null,
+  };
+  expect(
+    await admin.action(api.payments.refunds.checkRefundStatus, {
+      refundId: refund!._id,
+    }),
+  ).toEqual({ result: "settled", status: "succeeded" });
 
   const flag = await t
     .withIdentity(playerOne)
@@ -446,10 +592,23 @@ test("a cancel past the refund deadline refunds nothing and the order stays paid
   );
   expect(beforeCancel?.cancelOutcome).toBe("no_refund");
 
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
+  const publicCode = await t.run(
+    async (ctx) => (await ctx.db.get("tournaments", tournamentId))!.publicCode,
+  );
+  expect(
+    await asPlayer.query(api.payments.queries.getMyEntryPayment, {
+      publicCode,
+      expectedSubject: playerOne.subject,
+    }),
+  ).toMatchObject({ confirmed: false, order: { orderId, status: "paid" } });
   expect(await refundsFor(t, orderId)).toHaveLength(0);
+  expect(
+    await paymentReturnForPlayer(asPlayer, { tournamentId }),
+  ).toMatchObject({
+    entry: { entryStatus: "cancelled" },
+    order: { orderId, status: "paid", cancelOutcome: null },
+  });
   expect((await latestOrder(t, tournamentId)).status).toBe("paid");
 });
 
@@ -462,9 +621,7 @@ test("withdrawing an unpaid checkout closes the order without a refund", async (
   await asPlayer.action(api.payments.checkout.createEntryCheckout, {
     tournamentId,
   });
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
 
   const order = await latestOrder(t, tournamentId);
   expect(order.status).toBe("canceled");
@@ -478,9 +635,7 @@ test("a refund Stripe reports as pending stays pending until the webhook settles
   const asPlayer = t.withIdentity(playerOne);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
 
   // Stripe accepts the creation but the money is still moving: the row must
   // not be declared succeeded (the order stays paid), only the Stripe id is
@@ -515,9 +670,7 @@ test("a refund Stripe reports as failed on creation is recorded as failed", asyn
   const asPlayer = t.withIdentity(playerOne);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
 
   gatewayState.createRefundStatus = "failed";
   await runQueuedRefund(t, orderId);
@@ -533,9 +686,7 @@ test("a pending refund a webhook reports canceled is recorded as failed", async 
   const asPlayer = t.withIdentity(playerOne);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   gatewayState.createRefundStatus = "pending";
   await runQueuedRefund(t, orderId);
 
@@ -559,15 +710,13 @@ test("a second exit on the same registration never queues a duplicate refund", a
   const asPlayer = t.withIdentity(playerOne);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   expect(await refundsFor(t, orderId)).toHaveLength(1);
 
   // The player's refund is still pending, so the order is still "paid" —
   // the organizer barring the cancelled row must not refund it again.
   const registrationId = (await t.run(
-    async (ctx) => (await ctx.db.get(orderId))!.registrationId,
+    async (ctx) => (await ctx.db.get("paymentOrders", orderId))!.registrationId,
   )) as Id<"tournamentRegistrations">;
   await t
     .withIdentity(organizerIdentity)
@@ -587,14 +736,12 @@ test("restoring a refunded entry re-requests payment instead of reseating for fr
   const asPlayer = t.withIdentity(playerOne);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   await runQueuedRefund(t, orderId);
   expect((await latestOrder(t, tournamentId)).status).toBe("refunded");
 
   const registrationId = (await t.run(
-    async (ctx) => (await ctx.db.get(orderId))!.registrationId,
+    async (ctx) => (await ctx.db.get("paymentOrders", orderId))!.registrationId,
   )) as Id<"tournamentRegistrations">;
   await t
     .withIdentity(organizerIdentity)
@@ -606,7 +753,8 @@ test("restoring a refunded entry re-requests payment instead of reseating for fr
   // with a fresh payable order — no seat until the Checkout webhook seats
   // the new payment.
   const registration = await t.run(
-    async (ctx) => (await ctx.db.get(registrationId))!,
+    async (ctx) =>
+      (await ctx.db.get("tournamentRegistrations", registrationId))!,
   );
   expect(registration.entryStatus).toBe("pending");
   const order = await latestOrder(t, tournamentId);
@@ -615,7 +763,7 @@ test("restoring a refunded entry re-requests payment instead of reseating for fr
     purpose: "post_approval",
   });
   const tournament = await t.run(
-    async (ctx) => (await ctx.db.get(tournamentId))!,
+    async (ctx) => (await ctx.db.get("tournaments", tournamentId))!,
   );
   expect(tournament.confirmedRegistrationCount).toBe(0);
 });
@@ -628,15 +776,19 @@ test("restoring an entry whose order is still paid and unrefunded reseats direct
   });
   const asPlayer = t.withIdentity(playerOne);
 
-  const orderId = await payForEntry(t, tournamentId, "one");
+  // Two paid admissions share a registration. Restore must take the newest
+  // unrefunded purchase even though the first is also still paid.
+  const original = await payForEntry(t, tournamentId, "one");
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
+  expect(await refundsFor(t, original)).toHaveLength(0);
+  const orderId = await payForEntry(t, tournamentId, "two");
+  expect(orderId).not.toBe(original);
   // Past the deadline the cancel refunds nothing — the money stayed.
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   expect(await refundsFor(t, orderId)).toHaveLength(0);
 
   const registrationId = (await t.run(
-    async (ctx) => (await ctx.db.get(orderId))!.registrationId,
+    async (ctx) => (await ctx.db.get("paymentOrders", orderId))!.registrationId,
   )) as Id<"tournamentRegistrations">;
   await t
     .withIdentity(organizerIdentity)
@@ -645,11 +797,23 @@ test("restoring an entry whose order is still paid and unrefunded reseats direct
     });
 
   const registration = await t.run(
-    async (ctx) => (await ctx.db.get(registrationId))!,
+    async (ctx) =>
+      (await ctx.db.get("tournamentRegistrations", registrationId))!,
   );
+  expect(
+    await asPlayer.query(api.payments.queries.getMyEntryOrder, {
+      tournamentId,
+      now: Date.now(),
+    }),
+  ).toMatchObject({ orderId, cancelOutcome: "no_refund" });
+  await expect(
+    asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
+      tournamentId,
+    }),
+  ).rejects.toThrow("review");
   expect(registration.entryStatus).toBe("confirmed");
   const tournament = await t.run(
-    async (ctx) => (await ctx.db.get(tournamentId))!,
+    async (ctx) => (await ctx.db.get("tournaments", tournamentId))!,
   );
   expect(tournament.confirmedRegistrationCount).toBe(1);
 });
@@ -694,9 +858,7 @@ test("an ambiguous createRefund failure leaves the row pending for the webhook t
   const asPlayer = t.withIdentity(playerOne);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
 
   // A connection drop after Stripe may have accepted the refund: the row
   // must NOT settle as failed, or the order stays "paid" into the payout
@@ -749,6 +911,7 @@ async function seedOtherOrganization(t: TestConvex<typeof schema>) {
       slug: "other-org",
       createdBy: userId,
       status: "active",
+      reviewStatus: "approved",
       updatedAt: now,
     });
     await ctx.db.insert("organizationMemberships", {
@@ -769,7 +932,7 @@ async function parkByHand(
   refundId: Id<"paymentRefunds">,
 ) {
   await t.run(async (ctx) => {
-    await ctx.db.patch(refundId, {
+    await ctx.db.patch("paymentRefunds", refundId, {
       status: "needs_attention",
       attemptCount: MAX_REFUND_ATTEMPTS,
       lastError: "socket hang up",
@@ -873,10 +1036,7 @@ test("a refund that exhausts its retries parks, and a status check that finds no
     // Every attempt drops the connection: the executor retries under the
     // row's idempotency key until its attempt budget runs out.
     gatewayState.createRefundError = new Error("socket hang up");
-    await asPlayer.mutation(
-      api.tournaments.registrations.cancelMyRegistration,
-      { tournamentId },
-    );
+    await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     // The dead end is recorded on the row — never settled "failed", since
@@ -989,12 +1149,12 @@ test.each([
     const asOwner = t.withIdentity(organizerIdentity);
 
     const orderId = await payForEntry(t, tournamentId, "one");
-    await asPlayer.mutation(
-      api.tournaments.registrations.cancelMyRegistration,
-      { tournamentId },
-    );
+    await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     const [refund] = await refundsFor(t, orderId);
     await parkByHand(t, refund!._id);
+    const flag = () =>
+      asPlayer.query(api.payments.queries.getMyRefundFlag, { tournamentId });
+    expect(await flag()).toEqual({ repeatDropFeesKept: true });
 
     gatewayState.existingRefund = {
       stripeRefundId: "re_found",
@@ -1014,6 +1174,9 @@ test.each([
       attemptCount: MAX_REFUND_ATTEMPTS,
     });
     expect((await latestOrder(t, tournamentId)).status).toBe(orderStatus);
+    expect(await flag()).toEqual({
+      repeatDropFeesKept: stripeStatus !== "failed",
+    });
     expect(await refundAuditCounts(t, tournamentId)).toEqual(audits);
     // A settled row leaves the payout card; a processing one stays on it,
     // with its check, until Stripe's final report arrives.
@@ -1080,9 +1243,7 @@ test("a settled refund is never regressed by a later failure report", async () =
   const asOwner = t.withIdentity(organizerIdentity);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const refundId = await runQueuedRefund(t, orderId);
   expect((await latestOrder(t, tournamentId)).status).toBe("refunded");
 
@@ -1117,9 +1278,7 @@ test("a refund whose amount disagrees with the row settles nothing, from a check
   const asOwner = t.withIdentity(organizerIdentity);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const [refund] = await refundsFor(t, orderId);
   await parkByHand(t, refund!._id);
 
@@ -1159,7 +1318,7 @@ test("a refund whose amount disagrees with the row settles nothing, from a check
   expect((await latestOrder(t, tournamentId)).status).toBe("paid");
 });
 
-test("checking a refund's status is owner-only and never reaches Stripe for anyone else", async () => {
+test("refund checks never reach Stripe for players, unrelated owners or anonymous callers", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const tournamentId = await seedPaidTournament(t, organizationId);
@@ -1167,9 +1326,7 @@ test("checking a refund's status is owner-only and never reaches Stripe for anyo
   const asPlayer = t.withIdentity(playerOne);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const [refund] = await refundsFor(t, orderId);
   await parkByHand(t, refund!._id);
   gatewayState.existingRefund = {
@@ -1192,6 +1349,41 @@ test("checking a refund's status is owner-only and never reaches Stripe for anyo
   expect((await refundsFor(t, orderId))[0]!.status).toBe("needs_attention");
 });
 
+test("a manual refund check cannot write the provider result after access is lost", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const owner = t.withIdentity(organizerIdentity);
+  const { membership } = await owner.query(api.organizations.getById, {
+    organizationId,
+  });
+  const orderId = await payForEntry(t, tournamentId, "one");
+  await cancelRegistrationAsPlayer(t.withIdentity(playerOne), tournamentId);
+  const [refund] = await refundsFor(t, orderId);
+  await parkByHand(t, refund!._id);
+  gatewayState.existingRefund = {
+    stripeRefundId: "re_found",
+    status: "succeeded",
+    amountCents: 2194,
+    failureReason: null,
+  };
+  gatewayState.onFindRefund = () =>
+    t.run((ctx) =>
+      ctx.db.patch("organizationMemberships", membership._id, {
+        status: "inactive",
+      }),
+    );
+  await expect(
+    owner.action(api.payments.refunds.checkRefundStatus, {
+      refundId: refund!._id,
+    }),
+  ).rejects.toThrow("Unauthorized");
+  expect(gatewayState.lookups).toBe(1);
+  expect((await refundsFor(t, orderId))[0]).toMatchObject({
+    status: "needs_attention",
+  });
+});
+
 test("a definitive rejection on the first attempt settles the refund failed", async () => {
   vi.useFakeTimers();
   const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -1202,10 +1394,7 @@ test("a definitive rejection on the first attempt settles the refund failed", as
     const asPlayer = t.withIdentity(playerOne);
 
     const orderId = await payForEntry(t, tournamentId, "one");
-    await asPlayer.mutation(
-      api.tournaments.registrations.cancelMyRegistration,
-      { tournamentId },
-    );
+    await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     // Stripe received the one and only request and refused it: nothing
     // was created, so the row is a plain failure with Stripe's words.
     gatewayState.createRefundError =
@@ -1241,10 +1430,7 @@ test("a definitive rejection after an uncertain attempt parks the refund instead
     const asPlayer = t.withIdentity(playerOne);
 
     const orderId = await payForEntry(t, tournamentId, "one");
-    await asPlayer.mutation(
-      api.tournaments.registrations.cancelMyRegistration,
-      { tournamentId },
-    );
+    await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     const [refund] = await refundsFor(t, orderId);
 
     // The first attempt drops its connection — the refund may exist.
@@ -1312,9 +1498,7 @@ test("a rate limit, an authentication error and a permission error are retried, 
   const asPlayer = t.withIdentity(playerOne);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const [refund] = await refundsFor(t, orderId);
 
   // Each is a 4xx that created nothing, but each clears on its own (a
@@ -1365,17 +1549,14 @@ test("a recorded attempt failure schedules its own retry and the retry's guard",
     const asPlayer = t.withIdentity(playerOne);
 
     const orderId = await payForEntry(t, tournamentId, "one");
-    await asPlayer.mutation(
-      api.tournaments.registrations.cancelMyRegistration,
-      { tournamentId },
-    );
+    await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     // Drain the queued first attempt so only the recorded failure's own
     // retry is left to observe.
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     const [refund] = await refundsFor(t, orderId);
     expect(refund!.status).toBe("succeeded");
     await t.run(async (ctx) => {
-      await ctx.db.patch(refund!._id, {
+      await ctx.db.patch("paymentRefunds", refund!._id, {
         status: "pending",
         stripeRefundId: undefined,
       });
@@ -1417,10 +1598,8 @@ test("the executor sends nothing once the row's create window has closed", async
     const asPlayer = t.withIdentity(playerOne);
 
     const orderId = await payForEntry(t, tournamentId, "one");
-    await asPlayer.mutation(
-      api.tournaments.registrations.cancelMyRegistration,
-      { tournamentId },
-    );
+    vi.setSystemTime(Date.now() + 1000);
+    await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     const [refund] = await refundsFor(t, orderId);
 
     // The execution lands long after it was queued (a scheduler backlog):
@@ -1465,10 +1644,7 @@ test("an execution that dies before recording anything is parked by its guard, a
     // The execution dies before it can even build its gateway: no Stripe
     // call, no attempt recorded, a pending row nothing would revisit.
     gatewayState.secretKeyError = new Error("STRIPE_SECRET_KEY is not set");
-    await asPlayer.mutation(
-      api.tournaments.registrations.cancelMyRegistration,
-      { tournamentId },
-    );
+    await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     // The guard finds the execution ended and the row untouched, and
@@ -1527,10 +1703,7 @@ test("a guard that finds its execution still queued waits instead of parking", a
     const asPlayer = t.withIdentity(playerOne);
 
     const orderId = await payForEntry(t, tournamentId, "one");
-    await asPlayer.mutation(
-      api.tournaments.registrations.cancelMyRegistration,
-      { tournamentId },
-    );
+    await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     const [refund] = await refundsFor(t, orderId);
     const [execution] = await scheduledRows(t, "executeRefund");
     expect(execution!.state.kind).toBe("pending");
@@ -1575,10 +1748,7 @@ test("an obsolete guard cannot park the attempt that superseded its execution", 
 
     const orderId = await payForEntry(t, tournamentId, "one");
     gatewayState.createRefundError = new Error("socket hang up");
-    await asPlayer.mutation(
-      api.tournaments.registrations.cancelMyRegistration,
-      { tournamentId },
-    );
+    await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     // Run only the first execution: it fails, records the attempt, and
     // queues the retry with its own guard.
     vi.advanceTimersByTime(1);
@@ -1630,10 +1800,7 @@ test("a refund Stripe accepted and is still processing is not mistaken for an ab
 
     const orderId = await payForEntry(t, tournamentId, "one");
     gatewayState.createRefundStatus = "pending";
-    await asPlayer.mutation(
-      api.tournaments.registrations.cancelMyRegistration,
-      { tournamentId },
-    );
+    await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     // Execution and guard both run: the row is pending with Stripe's id,
     // which is the webhook's business, not the guard's.
     await t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -1677,14 +1844,13 @@ test.each([
     const asPlayer = t.withIdentity(playerOne);
 
     const orderId = await payForEntry(t, tournamentId, "one");
-    await asPlayer.mutation(
-      api.tournaments.registrations.cancelMyRegistration,
-      { tournamentId },
-    );
+    await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     const [refund] = await refundsFor(t, orderId);
     await t.run(async (ctx) => {
-      await ctx.db.patch(refund!._id, { attemptCount: priorAttempts });
-      await patchOrder(ctx, (await ctx.db.get(orderId))!, {
+      await ctx.db.patch("paymentRefunds", refund!._id, {
+        attemptCount: priorAttempts,
+      });
+      await patchOrder(ctx, (await ctx.db.get("paymentOrders", orderId))!, {
         stripeChargeId: undefined,
       });
     });
@@ -1725,10 +1891,7 @@ test("a Stripe error cached under the key replays through the budget; the check 
       amountCents: 2194,
       failureReason: null,
     };
-    await asPlayer.mutation(
-      api.tournaments.registrations.cancelMyRegistration,
-      { tournamentId },
-    );
+    await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     const [refund] = await refundsFor(t, orderId);
     expect(refund).toMatchObject({
@@ -1765,9 +1928,7 @@ test("a webhook reporting a parked refund as processing un-parks it for the webh
   const asPlayer = t.withIdentity(playerOne);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const [refund] = await refundsFor(t, orderId);
   await parkByHand(t, refund!._id);
 
@@ -1818,12 +1979,10 @@ test("a webhook success recovers a refund row wrongly settled as failed", async 
   const asPlayer = t.withIdentity(playerOne);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const [refund] = await refundsFor(t, orderId);
   await t.run(async (ctx) => {
-    await ctx.db.patch(refund!._id, { status: "failed" });
+    await ctx.db.patch("paymentRefunds", refund!._id, { status: "failed" });
   });
 
   // Stripe's succeeded event is proof the money moved; it outranks the
@@ -1848,9 +2007,7 @@ test("refund reconciliation recovers a lost executor write by row id", async () 
   const asPlayer = t.withIdentity(playerOne);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const [refund] = await refundsFor(t, orderId);
   expect(refund!.status).toBe("pending");
 
@@ -1883,9 +2040,7 @@ test("a processing refund the webhook never finishes stays checkable from the pa
   const asOwner = t.withIdentity(organizerIdentity);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const [refund] = await refundsFor(t, orderId);
   await parkByHand(t, refund!._id);
 
@@ -1936,9 +2091,7 @@ test("a processing refund the webhook never finishes stays checkable from the pa
   // A pending row the executor is still working on (no Stripe id yet) is
   // the executor's business, not the card's.
   const secondOrderId = await payForEntry(t, tournamentId, "two");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const [queued] = await refundsFor(t, secondOrderId);
   expect(queued!.status).toBe("pending");
   expect(queued!.stripeRefundId).toBeUndefined();
@@ -1958,10 +2111,7 @@ test("a webhook for a refund on another charge settles nothing, even with the ro
     const asPlayer = t.withIdentity(playerOne);
 
     const orderId = await payForEntry(t, tournamentId, "one");
-    await asPlayer.mutation(
-      api.tournaments.registrations.cancelMyRegistration,
-      { tournamentId },
-    );
+    await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     const [refund] = await refundsFor(t, orderId);
     await parkByHand(t, refund!._id);
 
@@ -1988,7 +2138,7 @@ test("a webhook for a refund on another charge settles nothing, even with the ro
     // Nor can it recover a failed row, or settle by Stripe refund id once
     // the row carries one.
     await t.run(async (ctx) => {
-      await ctx.db.patch(refund!._id, {
+      await ctx.db.patch("paymentRefunds", refund!._id, {
         status: "failed",
         stripeRefundId: "re_right_charge",
       });
@@ -2031,13 +2181,10 @@ test("a stray-charge refund's webhook is matched against the row's own charge, n
     const asPlayer = t.withIdentity(playerOne);
 
     const orderId = await payForEntry(t, tournamentId, "one");
-    await asPlayer.mutation(
-      api.tournaments.registrations.cancelMyRegistration,
-      { tournamentId },
-    );
+    await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     const [refund] = await refundsFor(t, orderId);
     await t.run(async (ctx) => {
-      await ctx.db.patch(refund!._id, {
+      await ctx.db.patch("paymentRefunds", refund!._id, {
         status: "needs_attention",
         stripeChargeId: "ch_stray",
       });
@@ -2078,9 +2225,7 @@ test("a webhook failure settles the row with Stripe's reason, like a status chec
   const asPlayer = t.withIdentity(playerOne);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const [refund] = await refundsFor(t, orderId);
   await parkByHand(t, refund!._id);
 
@@ -2157,10 +2302,7 @@ test.each([
       const asOwner = t.withIdentity(organizerIdentity);
 
       const orderId = await payForEntry(t, tournamentId, "one");
-      await asPlayer.mutation(
-        api.tournaments.registrations.cancelMyRegistration,
-        { tournamentId },
-      );
+      await cancelRegistrationAsPlayer(asPlayer, tournamentId);
       const [refund] = await refundsFor(t, orderId);
       await parkByHand(t, refund!._id);
 
@@ -2213,9 +2355,7 @@ test("a status check reports the row as stored when a webhook settles it mid-loo
   const asOwner = t.withIdentity(organizerIdentity);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const [refund] = await refundsFor(t, orderId);
   await parkByHand(t, refund!._id);
 
@@ -2265,9 +2405,7 @@ test("the payout card pages through every parked refund, and a processing refund
   const asOwner = t.withIdentity(organizerIdentity);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const [refund] = await refundsFor(t, orderId);
   await parkByHand(t, refund!._id);
 
@@ -2278,7 +2416,10 @@ test("the payout card pages through every parked refund, and a processing refund
   const { processingId, queuedId } = await t.run(async (ctx) => {
     // Every clone refunds the one real order (orders are written only
     // through model/payments.ts); the card's lists read refunds, not orders.
-    const { _id, _creationTime, ...row } = (await ctx.db.get(refund!._id))!;
+    const { _id, _creationTime, ...row } = (await ctx.db.get(
+      "paymentRefunds",
+      refund!._id,
+    ))!;
     const clone = async (patch: Partial<Doc<"paymentRefunds">>) =>
       await ctx.db.insert("paymentRefunds", { ...row, ...patch });
     for (let index = 1; index < PARKED; index += 1) {
@@ -2372,9 +2513,7 @@ test("status checks are metered per caller: a refused check never reaches Stripe
   const asSecondOwner = t.withIdentity(secondOwner);
 
   const orderId = await payForEntry(t, tournamentId, "one");
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const [refund] = await refundsFor(t, orderId);
   await parkByHand(t, refund!._id);
   const check = async (caller: typeof asOwner) =>
@@ -2450,13 +2589,10 @@ test.each([
       const asPlayer = t.withIdentity(playerOne);
 
       const orderId = await payForEntry(t, tournamentId, "one");
-      await asPlayer.mutation(
-        api.tournaments.registrations.cancelMyRegistration,
-        { tournamentId },
-      );
+      await cancelRegistrationAsPlayer(asPlayer, tournamentId);
       const [refund] = await refundsFor(t, orderId);
       await t.run(async (ctx) => {
-        await ctx.db.patch(refund!._id, {
+        await ctx.db.patch("paymentRefunds", refund!._id, {
           attemptCount: priorAttempts,
           lastError: priorAttempts > 0 ? "socket hang up" : undefined,
         });
@@ -2563,17 +2699,14 @@ test("a second refund stamped with the row never replaces, settles or recovers t
     const asPlayer = t.withIdentity(playerOne);
 
     const orderId = await payForEntry(t, tournamentId, "one");
-    await asPlayer.mutation(
-      api.tournaments.registrations.cancelMyRegistration,
-      { tournamentId },
-    );
+    await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     const [refund] = await refundsFor(t, orderId);
     // A partial refund: two of them fit under the charge, so Stripe accepts
     // a second one issued against the same charge for the row's amount and
     // stamped with the row. By charge, amount and stamp it passes for the
     // row's; only its id says it is not.
     await t.run(async (ctx) => {
-      await ctx.db.patch(refund!._id, { amountCents: 1000 });
+      await ctx.db.patch("paymentRefunds", refund!._id, { amountCents: 1000 });
     });
     const report = async (
       suffix: string,
@@ -2652,13 +2785,10 @@ test("a status check that finds a second refund stamped with the row reports a c
     const asOwner = t.withIdentity(organizerIdentity);
 
     const orderId = await payForEntry(t, tournamentId, "one");
-    await asPlayer.mutation(
-      api.tournaments.registrations.cancelMyRegistration,
-      { tournamentId },
-    );
+    await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     const [refund] = await refundsFor(t, orderId);
     await t.run(async (ctx) => {
-      await ctx.db.patch(refund!._id, { amountCents: 1000 });
+      await ctx.db.patch("paymentRefunds", refund!._id, { amountCents: 1000 });
     });
     await parkByHand(t, refund!._id);
     const check = async () =>
@@ -2748,3 +2878,77 @@ test("a status check that finds a second refund stamped with the row reports a c
     consoleError.mockRestore();
   }
 });
+
+test.each([0, 1])(
+  "at deadline + %i ms a delayed player cancellation cannot forfeit the quoted refund",
+  async (offset) => {
+    const t = createConvexTest();
+    const { organizationId } = await seedOrganizer(t);
+    const tournamentId = await seedPaidTournament(t, organizationId, {
+      refundDeadline: START_DATE - 60000,
+    });
+    const player = t.withIdentity(playerOne);
+    const orderId = await payForEntry(t, tournamentId, "late");
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(START_DATE - 61000);
+      const quote = await player.query(api.payments.queries.getMyEntryOrder, {
+        tournamentId,
+        now: Math.ceil(Date.now() / 60000) * 60000,
+      });
+      expect(quote?.cancelOutcome).toBe("full_refund");
+      vi.setSystemTime(START_DATE - 60000 + offset);
+      await expect(
+        player.mutation(api.tournaments.registrations.cancelMyRegistration, {
+          tournamentId,
+        }),
+      ).rejects.toThrow("review");
+      const expectedCancellation = {
+        orderId: quote!.orderId,
+        outcome: "full_refund" as const,
+      };
+      const cancel = () =>
+        player.mutation(api.tournaments.registrations.cancelMyRegistration, {
+          tournamentId,
+          expectedCancellation,
+        });
+      if (offset === 0) {
+        await cancel();
+        await expect(cancel()).rejects.toThrow();
+        expect(await refundsFor(t, orderId)).toHaveLength(1);
+        return;
+      }
+      await expect(cancel()).rejects.toMatchObject({
+        data: { kind: "CancellationChanged", outcome: "no_refund" },
+      });
+      expect(
+        (
+          await player.query(api.tournaments.registrations.getMyRegistration, {
+            tournamentId,
+          })
+        )?.entryStatus,
+      ).toBe("confirmed");
+      expect(await refundsFor(t, orderId)).toHaveLength(0);
+      await player.mutation(
+        api.tournaments.registrations.cancelMyRegistration,
+        {
+          tournamentId,
+          expectedCancellation: {
+            ...expectedCancellation,
+            outcome: "no_refund",
+          },
+        },
+      );
+      expect(
+        (
+          await player.query(api.tournaments.registrations.getMyRegistration, {
+            tournamentId,
+          })
+        )?.entryStatus,
+      ).toBe("cancelled");
+      expect(await refundsFor(t, orderId)).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);

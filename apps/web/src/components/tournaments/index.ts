@@ -4,8 +4,11 @@ export {
 } from './round-navigation'
 export type { RoundSelection } from './round-navigation'
 export {
+  KeepRunningDescription,
   RoundConfigurationFields,
   TournamentBasicsFields,
+  TournamentDetailsFields,
+  TournamentScheduleFields,
 } from './tournament-fields'
 export type {
   RoundConfigurationValue,
@@ -16,6 +19,8 @@ export {
   endedTournamentLifecycles,
   formatTournamentDateLong,
   formatTournamentDateShort,
+  formatTournamentStartLong,
+  formatTournamentStartShort,
   isTournamentEnded,
   toDatetimeLocalValue,
   TournamentLifecycleBadge,
@@ -26,10 +31,11 @@ export type {
   TournamentLifecycle,
   TournamentVisibility,
 } from './tournament-display'
-export { TournamentTable } from './tournament-table'
+export { TournamentTable, publicItems } from './tournament-table'
 export {
   parseTournamentTableSearch,
-  searchAdmitsEndedEvents,
+  parsePublicScheduleSearch,
+  eventFilters,
 } from './tournament-table-search'
 export type { TournamentTableSearchParams } from './tournament-table-search'
 export type {

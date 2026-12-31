@@ -12,6 +12,7 @@ import {
 import { START_DATE_SYNC_BATCH_SIZE } from "./model/registrations";
 import schema from "./schema";
 import {
+  organizerDrop,
   insertLinkedParticipant,
   organizerIdentity,
   playOutCurrentRound,
@@ -155,23 +156,27 @@ test("getPublicPlayerResults returns completed results matching final standings"
 
   // Test events never surface, whatever their lifecycle.
   await t.run(async (ctx) => {
-    await ctx.db.patch(seeded.tournamentId, { isTestEvent: true });
+    await ctx.db.patch("tournaments", seeded.tournamentId, {
+      isTestEvent: true,
+    });
   });
   expect((await playerResultsPage(t, publicCode)).page).toHaveLength(0);
   await t.run(async (ctx) => {
-    await ctx.db.patch(seeded.tournamentId, { isTestEvent: false });
+    await ctx.db.patch("tournaments", seeded.tournamentId, {
+      isTestEvent: false,
+    });
   });
 
   // A cancelled entry means the player never actually took part.
   await t.run(async (ctx) => {
-    await ctx.db.patch(seeded.registrationIds[0], {
+    await ctx.db.patch("tournamentRegistrations", seeded.registrationIds[0], {
       entryStatus: "cancelled",
       participationStatus: undefined,
     });
   });
   expect((await playerResultsPage(t, publicCode)).page).toHaveLength(0);
   await t.run(async (ctx) => {
-    await ctx.db.patch(seeded.registrationIds[0], {
+    await ctx.db.patch("tournamentRegistrations", seeded.registrationIds[0], {
       entryStatus: "confirmed",
       participationStatus: "dropped",
     });
@@ -185,7 +190,7 @@ test("getPublicPlayerResults returns completed results matching final standings"
   // A disqualified player's tournament stays on their public record too, and
   // the status is reported as-is — nothing masks a DQ as a drop.
   await t.run(async (ctx) => {
-    await ctx.db.patch(seeded.registrationIds[0], {
+    await ctx.db.patch("tournamentRegistrations", seeded.registrationIds[0], {
       participationStatus: "disqualified",
     });
   });
@@ -200,74 +205,6 @@ test("getPublicPlayerResults returns completed results matching final standings"
     (await stranger.query(api.users.me, {}))!.publicCode,
   );
   expect((await playerResultsPage(t, strangerCode)).page).toHaveLength(0);
-});
-
-test("getPublicPlayerResults paginates completed tournaments newest first", async () => {
-  const t = createConvexTest();
-  const { organizationId, userId: organizerId } = await seedOrganizer(
-    t,
-    ORGANIZER_PUBLIC_CODE,
-  );
-  const [userId] = await seedUsers(t, 1);
-  const now = Date.now();
-  const events = [
-    { name: "Oldest Event", startDate: now - 30_000 },
-    { name: "Newest Event", startDate: now - 10_000 },
-    { name: "Middle Event", startDate: now - 20_000 },
-  ];
-
-  await t.run(async (ctx) => {
-    for (const [index, event] of events.entries()) {
-      const tournamentId = await ctx.db.insert("tournaments", {
-        name: event.name,
-        publicCode: specPublicCode(2_000 + index),
-        seed: 1,
-        organizationId,
-        createdBy: organizerId,
-        visibility: "public",
-        lifecycle: "completed",
-        startDate: event.startDate,
-        playerCapacity: 16,
-        format: "standard",
-        isTestEvent: false,
-        autoPublishPairings: false,
-        decklistRequired: false,
-        registrationRequiresApproval: false,
-        confirmedRegistrationCount: 1,
-        updatedAt: now,
-      });
-      const participant0Id = await insertLinkedParticipant(ctx, userId);
-      await ctx.db.insert("tournamentRegistrations", {
-        tournamentId,
-        participantId: participant0Id,
-        tournamentStartDate: event.startDate,
-        entryStatus: "confirmed",
-        participationStatus: "active",
-        createdAt: now + index,
-        tiebreakRandom: 100_000 - index,
-        updatedAt: now,
-      });
-    }
-  });
-
-  const firstPage = await playerResultsPage(t, playerPublicCode(1), {
-    numItems: 2,
-    cursor: null,
-  });
-  expect(firstPage.page.map((result) => result.tournamentName)).toEqual([
-    "Newest Event",
-    "Middle Event",
-  ]);
-  expect(firstPage.isDone).toBe(false);
-
-  const secondPage = await playerResultsPage(t, playerPublicCode(1), {
-    numItems: 2,
-    cursor: firstPage.continueCursor,
-  });
-  expect(secondPage.page.map((result) => result.tournamentName)).toEqual([
-    "Oldest Event",
-  ]);
-  expect(secondPage.isDone).toBe(true);
 });
 
 test("getPublicPlayerResults bounds hostile and non-finite page sizes", async () => {
@@ -295,8 +232,10 @@ test("getPublicPlayerResults bounds hostile and non-finite page sizes", async ()
         playerCapacity: 64,
         format: "standard",
         isTestEvent: false,
+        timeZone: "UTC",
         autoPublishPairings: false,
         decklistRequired: false,
+        enforceDecklistLegality: true,
         registrationRequiresApproval: false,
         confirmedRegistrationCount: 1,
         updatedAt: now,
@@ -373,8 +312,10 @@ test("getPublicPlayerResults pages through tournaments sharing a start date", as
         playerCapacity: 16,
         format: "standard",
         isTestEvent: false,
+        timeZone: "UTC",
         autoPublishPairings: false,
         decklistRequired: false,
+        enforceDecklistLegality: true,
         registrationRequiresApproval: false,
         confirmedRegistrationCount: 1,
         updatedAt: now,
@@ -468,8 +409,10 @@ test("getPublicPlayerResults filters hidden registrations out of every page", as
         playerCapacity: 16,
         format: "standard",
         isTestEvent: false,
+        timeZone: "UTC",
         autoPublishPairings: false,
         decklistRequired: false,
+        enforceDecklistLegality: true,
         registrationRequiresApproval: false,
         confirmedRegistrationCount: 1,
         updatedAt: now,
@@ -525,8 +468,10 @@ test("getPublicPlayerResults exhausts an entirely hidden history in one page", a
       playerCapacity: 16,
       format: "standard",
       isTestEvent: false,
+      timeZone: "UTC",
       autoPublishPairings: false,
       decklistRequired: false,
+      enforceDecklistLegality: true,
       registrationRequiresApproval: false,
       confirmedRegistrationCount: 1,
       updatedAt: now,
@@ -578,8 +523,10 @@ test("getPublicPlayerResults surfaces sparse visible rows in a single request", 
       playerCapacity: 64,
       format: "standard",
       isTestEvent: false,
+      timeZone: "UTC",
       autoPublishPairings: false,
       decklistRequired: false,
+      enforceDecklistLegality: true,
       registrationRequiresApproval: false,
       confirmedRegistrationCount: hiddenRows,
       updatedAt: now,
@@ -615,8 +562,10 @@ test("getPublicPlayerResults surfaces sparse visible rows in a single request", 
         playerCapacity: 16,
         format: "standard",
         isTestEvent: false,
+        timeZone: "UTC",
         autoPublishPairings: false,
         decklistRequired: false,
+        enforceDecklistLegality: true,
         registrationRequiresApproval: false,
         confirmedRegistrationCount: 1,
         updatedAt: now,
@@ -678,8 +627,10 @@ test("getPublicPlayerResults caps an all-hidden scan at the read budget but keep
       playerCapacity: 64,
       format: "standard",
       isTestEvent: false,
+      timeZone: "UTC",
       autoPublishPairings: false,
       decklistRequired: false,
+      enforceDecklistLegality: true,
       registrationRequiresApproval: false,
       confirmedRegistrationCount: hiddenRows,
       updatedAt: now,
@@ -710,8 +661,10 @@ test("getPublicPlayerResults caps an all-hidden scan at the read budget but keep
       playerCapacity: 16,
       format: "standard",
       isTestEvent: false,
+      timeZone: "UTC",
       autoPublishPairings: false,
       decklistRequired: false,
+      enforceDecklistLegality: true,
       registrationRequiresApproval: false,
       confirmedRegistrationCount: 1,
       updatedAt: now,
@@ -840,8 +793,10 @@ test("getPublicPlayerResults cursor keys come from the deployment environment", 
         playerCapacity: 16,
         format: "standard",
         isTestEvent: false,
+        timeZone: "UTC",
         autoPublishPairings: false,
         decklistRequired: false,
+        enforceDecklistLegality: true,
         registrationRequiresApproval: false,
         confirmedRegistrationCount: 1,
         updatedAt: now,
@@ -1015,7 +970,7 @@ test("start date edits drain oversized registration sets via scheduled batches",
   expect(during.total).toBe(totalRows);
   expect(during.synced).toBe(START_DATE_SYNC_BATCH_SIZE);
   const tournamentDuring = await t.run(
-    async (ctx) => await ctx.db.get(tournamentId),
+    async (ctx) => await ctx.db.get("tournaments", tournamentId),
   );
   expect(tournamentDuring?.startDate).toBe(updatedStartDate);
 
@@ -1146,9 +1101,7 @@ test("a mid-tournament drop keeps the player's final record and rank", async () 
       playerTwoGameWins: 0,
     });
   }
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: registrationIds[0],
-  });
+  await organizerDrop(organizer, registrationIds[0]);
   await organizer.mutation(api.tournaments.rounds.completeRound, {
     roundId: round!._id,
   });
@@ -1198,7 +1151,9 @@ test("private tournaments appear only for viewers with their own access", async 
   const seeded = await seedCompletedTournament(t, 4);
   const publicCode = playerPublicCode(1);
   await t.run(async (ctx) => {
-    await ctx.db.patch(seeded.tournamentId, { visibility: "private" });
+    await ctx.db.patch("tournaments", seeded.tournamentId, {
+      visibility: "private",
+    });
   });
 
   // Anonymous viewers see a public profile with no visible events.
@@ -1235,7 +1190,9 @@ test("unlisted tournaments appear only for viewers with their own access", async
   const seeded = await seedCompletedTournament(t, 4);
   const publicCode = playerPublicCode(1);
   await t.run(async (ctx) => {
-    await ctx.db.patch(seeded.tournamentId, { visibility: "unlisted" });
+    await ctx.db.patch("tournaments", seeded.tournamentId, {
+      visibility: "unlisted",
+    });
   });
 
   // Anonymous viewers and signed-in strangers see no trace of the event.

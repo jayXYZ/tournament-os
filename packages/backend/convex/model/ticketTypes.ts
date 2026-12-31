@@ -5,16 +5,13 @@ import { requireValidEntryFee } from "./payments";
 import { cleanName } from "./tournaments";
 
 // Ticket types (ADR 0004): the purchasable passes a convention sells. A
-// type composes price, per-type capacity, an admission window, and comped
-// child events — all the pass shapes ("day pass", "weekend pass", "VIP")
+// type composes price, per-type capacity and an admission window — all the
+// pass shapes ("day pass", "weekend pass", "VIP")
 // are rows here, and this module owns their rules: the sale window with its
 // admission-end default, the per-type price freeze, and the delete guard.
 
 // Bounds every per-convention ticket-type read; the create verb enforces it.
 export const MAX_TICKET_TYPES_PER_CONVENTION = 64;
-
-// Bounds the comped-events array well under Convex's array cap.
-export const MAX_INCLUDED_TOURNAMENTS_PER_TICKET_TYPE = 100;
 
 export const DEFAULT_TICKET_TYPE_NAME = "General admission";
 
@@ -34,7 +31,7 @@ export async function requireTicketType(
   ctx: QueryCtx,
   ticketTypeId: Id<"conventionTicketTypes">,
 ) {
-  const ticketType = await ctx.db.get(ticketTypeId);
+  const ticketType = await ctx.db.get("conventionTicketTypes", ticketTypeId);
   if (!ticketType) {
     throw new Error("Ticket type not found");
   }
@@ -71,11 +68,16 @@ export async function conventionHasPaidTicketType(
   return ticketTypes.some(isPaidTicketType);
 }
 
+type SaleWindow = Pick<
+  Doc<"conventionTicketTypes">,
+  "saleStartDate" | "saleEndDate" | "admissionEndDate"
+>;
+
 // The sale-end default (ADR 0004): an unset saleEndDate falls back to the
 // admission end, then the convention's end — you must not be able to buy a
 // day pass for a day already over.
 export function effectiveSaleEnd(
-  ticketType: Doc<"conventionTicketTypes">,
+  ticketType: SaleWindow,
   convention: Doc<"conventions">,
 ) {
   return (
@@ -91,11 +93,12 @@ export function effectiveSaleEnd(
 // the window may seat after it closes.
 export function isTicketTypeOnSale(
   convention: Doc<"conventions">,
-  ticketType: Doc<"conventionTicketTypes">,
+  ticketType: SaleWindow,
   now = Date.now(),
 ) {
   return (
     convention.lifecycle === "registration" &&
+    !convention.suspended &&
     (ticketType.saleStartDate === undefined ||
       now >= ticketType.saleStartDate) &&
     now <= effectiveSaleEnd(ticketType, convention)
@@ -132,6 +135,31 @@ export function requireTicketTypeCapacityAvailable(
   }
 }
 
+// Maintain the bounded projection in the same transaction as the
+// underlying pass. Read after the write so deletion, clearing an optional
+// date and crossing a capacity boundary all use the stored state.
+export async function syncTicketWindow(
+  ctx: MutationCtx,
+  conventionId: Id<"conventions">,
+  ticketTypeId: Id<"conventionTicketTypes">,
+) {
+  const convention = await ctx.db.get("conventions", conventionId);
+  if (!convention) throw new Error("Convention not found");
+  const ticket = await ctx.db.get("conventionTicketTypes", ticketTypeId);
+  const availableTicketWindows = convention.availableTicketWindows.filter(
+    (window) => window.ticketTypeId !== ticketTypeId,
+  );
+  if (ticket && hasTicketTypeCapacity(ticket)) {
+    availableTicketWindows.push({
+      ticketTypeId,
+      saleStartDate: ticket.saleStartDate,
+      // Leave the convention fallback dynamic through a reschedule.
+      saleEndDate: ticket.saleEndDate ?? ticket.admissionEndDate,
+    });
+  }
+  await ctx.db.patch("conventions", conventionId, { availableTicketWindows });
+}
+
 export async function adjustTicketTypeConfirmedCount(
   ctx: MutationCtx,
   ticketType: Doc<"conventionTicketTypes">,
@@ -141,10 +169,17 @@ export async function adjustTicketTypeConfirmedCount(
   if (delta === 0) {
     return;
   }
-  await ctx.db.patch(ticketType._id, {
-    confirmedCount: Math.max(0, ticketType.confirmedCount + delta),
+  const confirmedCount = Math.max(0, ticketType.confirmedCount + delta);
+  await ctx.db.patch("conventionTicketTypes", ticketType._id, {
+    confirmedCount,
     updatedAt: now,
   });
+  if (
+    hasTicketTypeCapacity(ticketType) !==
+    hasTicketTypeCapacity({ capacity: ticketType.capacity, confirmedCount })
+  ) {
+    await syncTicketWindow(ctx, ticketType.conventionId, ticketType._id);
+  }
 }
 
 // The order-existence probe behind the price freeze, the delete guard, and
@@ -233,7 +268,7 @@ export function validTicketTypeInputs(
     ["sale start", inputs.saleStartDate],
     ["sale end", inputs.saleEndDate],
   ] as const) {
-    if (value !== undefined && !Number.isFinite(value)) {
+    if (value !== undefined && !Number.isFinite(new Date(value).getTime())) {
       throw userError(`Enter a valid ${label} date`);
     }
   }
@@ -274,32 +309,6 @@ export function validTicketTypeInputs(
   return { ...inputs, name, capacity };
 }
 
-// The comped-events list, each id verified to be a child of this
-// convention right now. Detaching a child later leaves a stale id behind;
-// badgeCompsChildEvent re-checks membership at registration time, so a
-// stale id is inert rather than a free pass into a foreign event.
-export async function validIncludedTournamentIds(
-  ctx: QueryCtx,
-  convention: Doc<"conventions">,
-  includedTournamentIds: Array<Id<"tournaments">>,
-) {
-  if (includedTournamentIds.length > MAX_INCLUDED_TOURNAMENTS_PER_TICKET_TYPE) {
-    throw userError(
-      `A ticket type can include at most ${MAX_INCLUDED_TOURNAMENTS_PER_TICKET_TYPE} events`,
-    );
-  }
-  const unique = [...new Set(includedTournamentIds)];
-  const tournaments = await Promise.all(
-    unique.map((tournamentId) => ctx.db.get(tournamentId)),
-  );
-  for (const tournament of tournaments) {
-    if (!tournament || tournament.conventionId !== convention._id) {
-      throw userError("Included events must belong to this convention");
-    }
-  }
-  return unique;
-}
-
 // Every convention starts with one free pass so the free-registration flow
 // works out of the box; the organizer renames, prices, or replaces it.
 export async function createDefaultTicketType(
@@ -307,13 +316,14 @@ export async function createDefaultTicketType(
   conventionId: Id<"conventions">,
   now = Date.now(),
 ) {
-  return await ctx.db.insert("conventionTicketTypes", {
+  const ticketTypeId = await ctx.db.insert("conventionTicketTypes", {
     conventionId,
     name: DEFAULT_TICKET_TYPE_NAME,
     priceCents: 0,
     sortOrder: 0,
     confirmedCount: 0,
-    includedTournamentIds: [],
     updatedAt: now,
   });
+  await syncTicketWindow(ctx, conventionId, ticketTypeId);
+  return ticketTypeId;
 }

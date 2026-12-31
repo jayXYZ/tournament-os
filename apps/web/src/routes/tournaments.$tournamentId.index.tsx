@@ -1,5 +1,6 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, useLocation } from '@tanstack/react-router'
 import { TournamentPublicPage } from '@/components/tournament-public-page'
+import { useIsMobile } from '@/hooks/use-mobile'
 
 export const Route = createFileRoute('/tournaments/$tournamentId/')({
   // The invite search param carries a private event's join code from a
@@ -7,7 +8,10 @@ export const Route = createFileRoute('/tournaments/$tournamentId/')({
   // passes it along to the event query and registration mutation. Anything
   // non-string is dropped rather than rejected — the page then just behaves
   // as if no invite were presented.
-  validateSearch: (search: Record<string, unknown>): { invite?: string } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { invite?: string; decklist?: string } => ({
+    decklist: typeof search.decklist === 'string' ? search.decklist : undefined,
     invite: typeof search.invite === 'string' ? search.invite : undefined,
   }),
   component: RouteComponent,
@@ -15,6 +19,29 @@ export const Route = createFileRoute('/tournaments/$tournamentId/')({
 
 function RouteComponent() {
   const { tournamentId: publicCode } = Route.useParams()
-  const { invite } = Route.useSearch()
-  return <TournamentPublicPage publicCode={publicCode} inviteCode={invite} />
+  const { invite, decklist } = Route.useSearch()
+  const joinCode = useLocation({
+    select: (location) => location.state.joinCode,
+  })
+  const mobile = useIsMobile()
+  const navigate = Route.useNavigate()
+  return (
+    <TournamentPublicPage
+      publicCode={publicCode}
+      inviteCode={invite}
+      joinCode={
+        mobile && joinCode === (invite ?? publicCode) ? joinCode : undefined
+      }
+      decklist={{
+        code: decklist,
+        select: (code) =>
+          void navigate({
+            search: { invite, decklist: code },
+            state: true,
+            replace: true,
+            resetScroll: false,
+          }),
+      }}
+    />
+  )
 }

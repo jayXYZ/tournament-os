@@ -32,6 +32,7 @@ const tournamentPageLabels: Record<string, string> = {
 const conventionPageLabels: Record<string, string> = {
   registrations: 'Registrations',
   events: 'Events',
+  'events/new': 'Create event',
   settings: 'Settings',
   log: 'Log',
 }
@@ -50,7 +51,21 @@ export function viewFromPathname(pathname: string): AdminView {
 }
 
 export function AdminBreadcrumb() {
-  const pathname = useLocation().pathname
+  // A directly loaded URL can keep its trailing slash.
+  const pathname = useLocation().pathname.replace(/\/+$/, '')
+
+  if (pathname === '/admin/tournaments/new') {
+    return (
+      <ManagedEventBreadcrumb
+        listTo="/admin"
+        listLabel="Tournaments"
+        loading={false}
+        name="Create tournament"
+        base={pathname}
+      />
+    )
+  }
+
   const tournamentMatch = pathname.match(
     /^\/admin\/tournaments\/([^/]+)(?:\/([^/]+))?/,
   )
@@ -65,7 +80,7 @@ export function AdminBreadcrumb() {
   }
 
   const conventionMatch = pathname.match(
-    /^\/admin\/conventions\/([^/]+)(?:\/([^/]+))?/,
+    /^\/admin\/conventions\/([^/]+)(?:\/(.+))?/,
   )
 
   if (conventionMatch) {
@@ -153,19 +168,19 @@ function ManagedEventBreadcrumb({
   pageLabel?: string
 }) {
   return (
-    <Breadcrumb>
-      <BreadcrumbList>
-        <BreadcrumbItem>
+    <Breadcrumb className="@container/trail min-w-0 flex-1">
+      <BreadcrumbList className="flex-nowrap">
+        <BreadcrumbItem className="hidden @xs/trail:inline-flex">
           <BreadcrumbLink asChild>
             <Link to={listTo}>{listLabel}</Link>
           </BreadcrumbLink>
         </BreadcrumbItem>
-        <BreadcrumbSeparator />
-        <BreadcrumbItem>
+        <BreadcrumbSeparator className="hidden @xs/trail:block" />
+        <BreadcrumbItem className="min-w-0">
           {loading ? (
-            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-4 w-28 max-w-full" />
           ) : name === undefined ? (
-            <BreadcrumbPage>Not found</BreadcrumbPage>
+            <BreadcrumbPage className="truncate">Not found</BreadcrumbPage>
           ) : pageLabel ? (
             <BreadcrumbLink asChild>
               <Link to={base} className="max-w-48 truncate">

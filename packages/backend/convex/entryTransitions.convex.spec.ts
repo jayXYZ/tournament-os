@@ -22,6 +22,7 @@ import { registrationNameStamp } from "./model/registrations";
 import schema from "./schema";
 import type { RegistrationFilter } from "./validators";
 import {
+  organizerDrop,
   insertLinkedParticipant,
   organizerIdentity,
   playerIdentity,
@@ -243,7 +244,9 @@ test("rejecting a confirmed row with a preserved drop is refused, keeping the re
   // lifecycle (see registrationDropEffect); stamp the row the way one leaves
   // it.
   await t.run(async (ctx) => {
-    await ctx.db.patch(registrationId, { participationStatus: "dropped" });
+    await ctx.db.patch("tournamentRegistrations", registrationId, {
+      participationStatus: "dropped",
+    });
   });
 
   // A rejection's reversal (approveEntry) re-admits to active play, so
@@ -262,9 +265,7 @@ test("rejecting a confirmed row with a preserved drop is refused, keeping the re
 
   // The sanctioned removal instead: cancelling releases the held seat, and
   // rejecting the cancelled row still bars re-entry.
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId,
-  });
+  await organizerDrop(organizer, registrationId);
   await organizer.mutation(api.tournaments.registrations.rejectRegistration, {
     registrationId,
   });
@@ -370,7 +371,9 @@ test("entry review is organizer-only and closed outside the registration lifecyc
   // is stamped directly: the verbs read nothing else, and starting a real
   // event here would drag in pairing setup this test doesn't exercise.
   await t.run(async (ctx) => {
-    await ctx.db.patch(tournamentId, { lifecycle: "in_progress" });
+    await ctx.db.patch("tournaments", tournamentId, {
+      lifecycle: "in_progress",
+    });
   });
   const organizer = t.withIdentity(organizerIdentity);
   await expect(
@@ -433,9 +436,9 @@ test("registerSelf files a pending application when the tournament requires appr
     { tournamentId },
   );
   expect(myRegistration).toMatchObject({ entryStatus: "pending" });
-  const listed = await player.query(
+  const { page: listed } = await player.query(
     api.tournaments.registrations.listMyTournaments,
-    {},
+    { paginationOpts: { cursor: null, numItems: 25 } },
   );
   expect(listed).toHaveLength(1);
   expect(listed[0].registration._id).toBe(registrationId);
@@ -638,7 +641,9 @@ test("a filtered list pages newest-first by cursor, whatever the participation s
   // cancel the entry (registrationDropEffect), leaving no confirmed row to
   // misplace.
   await t.run(async (ctx) => {
-    await ctx.db.patch(confirmedIds[1], { participationStatus: "dropped" });
+    await ctx.db.patch("tournamentRegistrations", confirmedIds[1], {
+      participationStatus: "dropped",
+    });
   });
   const newestFirst = [...confirmedIds].reverse();
 
@@ -750,7 +755,9 @@ test("the pending-review count is zero once the tournament leaves registration",
   // filter still lists it — but approve, reject, and waitlist are all gone,
   // so the badge stops advertising work the organizer cannot do.
   await t.run(async (ctx) => {
-    await ctx.db.patch(tournamentId, { lifecycle: "in_progress" });
+    await ctx.db.patch("tournaments", tournamentId, {
+      lifecycle: "in_progress",
+    });
   });
   expect(await count()).toEqual({ count: 0, capped: false });
   const listed = await organizerRegistrationRows(
@@ -815,7 +822,7 @@ async function seedApplication(
 ): Promise<Id<"tournamentRegistrations">> {
   const userId = await insertPlayerUser(t, playerNumber);
   return await t.run(async (ctx) => {
-    const tournament = await ctx.db.get(tournamentId);
+    const tournament = await ctx.db.get("tournaments", tournamentId);
     if (!tournament) {
       throw new Error("Tournament not found in test setup");
     }
@@ -845,7 +852,7 @@ async function seedApplications(
   entryStatus: "pending" | "waitlisted",
 ): Promise<void> {
   await t.run(async (ctx) => {
-    const tournament = await ctx.db.get(tournamentId);
+    const tournament = await ctx.db.get("tournaments", tournamentId);
     if (!tournament) {
       throw new Error("Tournament not found in test setup");
     }
@@ -899,7 +906,9 @@ async function getRegistration(
   t: TestConvex<typeof schema>,
   registrationId: Id<"tournamentRegistrations">,
 ): Promise<Doc<"tournamentRegistrations"> | null> {
-  return await t.run(async (ctx) => await ctx.db.get(registrationId));
+  return await t.run(
+    async (ctx) => await ctx.db.get("tournamentRegistrations", registrationId),
+  );
 }
 
 // The roster rows exactly as the organizer's Registrations tab receives
@@ -925,7 +934,9 @@ async function confirmedCount(
   t: TestConvex<typeof schema>,
   tournamentId: Id<"tournaments">,
 ): Promise<number> {
-  const tournament = await t.run(async (ctx) => await ctx.db.get(tournamentId));
+  const tournament = await t.run(
+    async (ctx) => await ctx.db.get("tournaments", tournamentId),
+  );
   if (!tournament) {
     throw new Error("Tournament not found");
   }

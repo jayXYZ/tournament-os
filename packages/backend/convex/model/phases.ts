@@ -1,8 +1,7 @@
 import {
   DEFAULT_BEST_OF,
-  gameWinsEntryError,
   isBestOf,
-  matchDrawError,
+  scoreEntryError,
   type BestOf,
 } from "@paper-pairings/shared/match-structure";
 import {
@@ -12,6 +11,7 @@ import {
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { phaseDrafts } from "@paper-pairings/shared/draft";
 import { userError } from "./errors";
 import { MAX_TOURNAMENT_PLAYERS } from "./registrations";
 
@@ -32,8 +32,8 @@ export const MAX_ROUNDS = 16;
 export { MAX_TOURNAMENT_PHASES };
 
 // A registration plays at most one match per round, so a player's
-// tournamentMatchPlayers rows are bounded by the round cap times the phase
-// cap. The bound behind every whole-history read for one player.
+// live seats are bounded by the round cap times the phase cap. Seats
+// pending rewind cleanup do not count toward this bound.
 export const MAX_MATCHES_PER_PLAYER = MAX_ROUNDS * MAX_TOURNAMENT_PHASES;
 
 export type TournamentPhaseCutoffInput =
@@ -47,7 +47,9 @@ export type TournamentPhaseInput = {
   phaseTotalRounds?: number;
   bestOf?: number;
   phaseCutoff?: TournamentPhaseCutoffInput | null;
+  powerPairFinalRound?: boolean;
   playerMeeting?: boolean;
+  keepDecks?: boolean;
 };
 
 export function defaultSwissRoundCount(playerCount: number) {
@@ -62,7 +64,7 @@ export async function requirePhase(
   ctx: QueryCtx,
   phaseId: Id<"tournamentPhases">,
 ) {
-  const phase = await ctx.db.get(phaseId);
+  const phase = await ctx.db.get("tournamentPhases", phaseId);
   if (!phase) {
     throw new Error("Tournament phase not found");
   }
@@ -255,20 +257,32 @@ export async function previousTournamentRound(
   );
   // A phase's phaseCurrentRound is its final round once the phase completes.
   return previousPhase?.phaseCurrentRound
-    ? await ctx.db.get(previousPhase.phaseCurrentRound)
+    ? await ctx.db.get("tournamentRounds", previousPhase.phaseCurrentRound)
     : null;
 }
 
 // The tournament's latest completed round, or null before any round finishes.
 // Later phases only have rounds once earlier ones finish, so walking the
 // phases newest-first finds it — including the previous phase's final round
-// while a new phase's first round is still being played. This is the single
-// definition of "which round counts as latest completed": live standings and
-// final profile placements both read it, so the two can never disagree.
+// while a new phase's first round is still being played. For reviewed
+// publications the same walk can skip rounds without a release.
 export async function latestCompletedRound(
   ctx: QueryCtx,
   tournamentId: Id<"tournaments">,
 ) {
+  return (await latestCompletedRoundContext(ctx, tournamentId))?.round ?? null;
+}
+
+// When a new phase is paired but has no completed round, this walk has
+// already read its opener. Keep it for standings so checking publication
+// costs no extra round or phase reads.
+export async function latestCompletedRoundContext(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+  approvedOnly = false,
+) {
+  let nextPhaseOpener: Doc<"tournamentRounds"> | null = null;
+  let latestCompletedId: Id<"tournamentRounds"> | undefined;
   const phases = await phasesInOrder(ctx, tournamentId);
   for (const phase of [...phases].reverse()) {
     const rounds = await ctx.db
@@ -278,12 +292,15 @@ export async function latestCompletedRound(
       )
       .order("desc")
       .take(MAX_ROUNDS);
-    const latestCompleted = rounds.find(
-      (round) => round.roundStatus === "completed",
-    );
-    if (latestCompleted) {
-      return latestCompleted;
+    for (const round of rounds) {
+      if (round.roundStatus !== "completed" || round.retainedStandings)
+        continue;
+      // Even when publication lags, this round carries current name stamps.
+      latestCompletedId ??= round._id;
+      if (!approvedOnly || round.standingsRelease)
+        return { round, nextPhaseOpener, latestCompletedId };
     }
+    nextPhaseOpener = rounds.at(-1) ?? null;
   }
   return null;
 }
@@ -312,10 +329,29 @@ export type TournamentPhaseWriteInput = TournamentPhaseInput & {
 // re-stamp one.
 async function clearPlayerMeetingSnapshot(
   ctx: MutationCtx,
-  phaseId: Id<"tournamentPhases">,
+  phase: Doc<"tournamentPhases">,
 ) {
-  for (const seat of await meetingSeats(ctx, phaseId)) {
-    await ctx.db.delete(seat._id);
+  for (const seat of await meetingSeats(ctx, phase._id)) {
+    await ctx.db.delete("playerMeetingSeats", seat._id);
+  }
+  // Phases are only reshaped before play, so this was the opening meeting.
+  await ctx.db.patch("tournaments", phase.tournamentId, {
+    meetingTable: undefined,
+  });
+}
+
+// A draft replaces the player meeting, so changing the format to draft ends a
+// meeting already seated: its seats and tables would otherwise hide the draft.
+export async function retirePlayerMeetings(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  for (const phase of await phasesInOrder(ctx, tournamentId)) {
+    if (phase.playerMeetingStatus === undefined) continue;
+    await clearPlayerMeetingSnapshot(ctx, phase);
+    await ctx.db.patch("tournamentPhases", phase._id, {
+      playerMeetingStatus: undefined,
+    });
   }
 }
 
@@ -360,9 +396,9 @@ export async function writePhases(
       continue;
     }
     if (existing.playerMeetingStatus !== undefined) {
-      await clearPlayerMeetingSnapshot(ctx, existing._id);
+      await clearPlayerMeetingSnapshot(ctx, existing);
     }
-    await ctx.db.delete(existing._id);
+    await ctx.db.delete("tournamentPhases", existing._id);
   }
 
   const orderedPhaseIds: Id<"tournamentPhases">[] = [];
@@ -380,7 +416,7 @@ export async function writePhases(
         phase.phaseType === SINGLE_ELIMINATION_FORMAT ||
         phase.playerMeeting !== true);
     if (existing && resetMeeting) {
-      await clearPlayerMeetingSnapshot(ctx, existing._id);
+      await clearPlayerMeetingSnapshot(ctx, existing);
     }
 
     const phaseFields = {
@@ -393,13 +429,14 @@ export async function writePhases(
       bestOf: phase.bestOf,
       phaseCurrentRound: undefined,
       phaseCutoff: phase.phaseCutoff,
-      powerPairFinalRound: phase.phaseType === SWISS_FORMAT ? true : undefined,
+      powerPairFinalRound: phase.powerPairFinalRound,
       playerMeeting: phase.playerMeeting,
+      keepDecks: phase.keepDecks,
       ...(resetMeeting ? { playerMeetingStatus: undefined } : {}),
       updatedAt: now,
     };
     if (existing) {
-      await ctx.db.patch(existing._id, phaseFields);
+      await ctx.db.patch("tournamentPhases", existing._id, phaseFields);
       orderedPhaseIds.push(existing._id);
     } else {
       orderedPhaseIds.push(
@@ -433,6 +470,12 @@ export async function writePhases(
 //                     cut boundary must be re-drawn); any ─writePhases
 //                     reshape→ undefined, seats deleted.
 //
+//   draftStatus       undefined ─setDraftStatus→ "drafting" → "building";
+//                     from there the same "completed" and "superseded"
+//                     stamps as a meeting. Undoing the draft returns it to
+//                     undefined and deletes the seats. Phases cannot be
+//                     reshaped while a first draft stands.
+//
 // Every phase status stamp in the app is one of these transitions;
 // progression orchestrates around them but never patches a phase document
 // directly.
@@ -448,11 +491,14 @@ export async function startPhase(
   phase: Doc<"tournamentPhases">,
   roundId: Id<"tournamentRounds">,
 ) {
-  await ctx.db.patch(phase._id, {
+  await ctx.db.patch("tournamentPhases", phase._id, {
     phaseStatus: "in_progress",
     phaseCurrentRound: roundId,
     ...(phase.playerMeetingStatus !== undefined
       ? { playerMeetingStatus: "completed" as const }
+      : {}),
+    ...(phase.draftStatus !== undefined
+      ? { draftStatus: "completed" as const }
       : {}),
     updatedAt: Date.now(),
   });
@@ -464,7 +510,7 @@ export async function advancePhaseCurrentRound(
   phaseId: Id<"tournamentPhases">,
   roundId: Id<"tournamentRounds">,
 ) {
-  await ctx.db.patch(phaseId, {
+  await ctx.db.patch("tournamentPhases", phaseId, {
     phaseCurrentRound: roundId,
     updatedAt: Date.now(),
   });
@@ -477,7 +523,7 @@ export async function completePhase(
   ctx: MutationCtx,
   phaseId: Id<"tournamentPhases">,
 ) {
-  await ctx.db.patch(phaseId, {
+  await ctx.db.patch("tournamentPhases", phaseId, {
     phaseStatus: "completed",
     updatedAt: Date.now(),
   });
@@ -490,7 +536,7 @@ export async function cancelPhase(
   ctx: MutationCtx,
   phaseId: Id<"tournamentPhases">,
 ) {
-  await ctx.db.patch(phaseId, {
+  await ctx.db.patch("tournamentPhases", phaseId, {
     phaseStatus: "cancelled",
     updatedAt: Date.now(),
   });
@@ -503,7 +549,7 @@ export async function reopenPhaseAtRound(
   phaseId: Id<"tournamentPhases">,
   roundId: Id<"tournamentRounds">,
 ) {
-  await ctx.db.patch(phaseId, {
+  await ctx.db.patch("tournamentPhases", phaseId, {
     phaseStatus: "in_progress",
     phaseCurrentRound: roundId,
     updatedAt: Date.now(),
@@ -525,11 +571,14 @@ export async function unwindPhaseStart(
   ctx: MutationCtx,
   phase: Doc<"tournamentPhases">,
 ) {
-  await ctx.db.patch(phase._id, {
+  await ctx.db.patch("tournamentPhases", phase._id, {
     phaseStatus: "upcoming",
     phaseCurrentRound: undefined,
     ...(phase.playerMeetingStatus === "completed"
       ? { playerMeetingStatus: "superseded" as const }
+      : {}),
+    ...(phase.draftStatus === "completed"
+      ? { draftStatus: "superseded" as const }
       : {}),
     updatedAt: Date.now(),
   });
@@ -542,8 +591,19 @@ export async function openPlayerMeeting(
   ctx: MutationCtx,
   phaseId: Id<"tournamentPhases">,
 ) {
-  await ctx.db.patch(phaseId, {
+  await ctx.db.patch("tournamentPhases", phaseId, {
     playerMeetingStatus: "in_progress",
+    updatedAt: Date.now(),
+  });
+}
+
+export async function setDraftStatus(
+  ctx: MutationCtx,
+  phaseId: Id<"tournamentPhases">,
+  draftStatus: "drafting" | "building" | undefined,
+) {
+  await ctx.db.patch("tournamentPhases", phaseId, {
+    draftStatus,
     updatedAt: Date.now(),
   });
 }
@@ -563,7 +623,7 @@ export async function resolvePhaseTotalRounds(
     }
     const phaseTotalRounds = Math.ceil(Math.log2(activePlayerCount));
     if (phase.phaseTotalRounds !== phaseTotalRounds) {
-      await ctx.db.patch(phase._id, {
+      await ctx.db.patch("tournamentPhases", phase._id, {
         phaseTotalRounds,
         updatedAt: Date.now(),
       });
@@ -581,7 +641,7 @@ export async function resolvePhaseTotalRounds(
     defaultSwissRoundCount(activePlayerCount),
   );
   if (phase.phaseTotalRounds !== phaseTotalRounds) {
-    await ctx.db.patch(phase._id, {
+    await ctx.db.patch("tournamentPhases", phase._id, {
       phaseTotalRounds,
       updatedAt: Date.now(),
     });
@@ -600,29 +660,22 @@ export function requireResolvedPhaseTotalRounds(
 
 // The one gate for a reported scoreline: the structure bounds derived from
 // the phase's Match Structure, plus the phase-type draw rule — drawn matches
-// are always valid in Swiss and never valid in single elimination.
+// are allowed only in Swiss and must include at least one game.
 export function requireValidMatchResult(
   phase: Doc<"tournamentPhases">,
   playerOneGameWins: number,
   playerTwoGameWins: number,
   gameDraws = 0,
 ) {
-  const entryError = gameWinsEntryError(
+  const error = scoreEntryError(
     phase.bestOf,
+    phaseAllowsMatchDraws(phase),
     playerOneGameWins,
     playerTwoGameWins,
     gameDraws,
   );
-  if (entryError !== null) {
-    throw userError(entryError);
-  }
-  const drawError = matchDrawError(
-    phaseAllowsMatchDraws(phase),
-    playerOneGameWins,
-    playerTwoGameWins,
-  );
-  if (drawError !== null) {
-    throw userError(drawError);
+  if (error !== null) {
+    throw userError(error);
   }
 }
 
@@ -637,17 +690,17 @@ export function phaseAllowsMatchDraws(
 
 // A configured player meeting is a backend lifecycle prerequisite, not only a
 // UI step. Once the meeting is in progress, pairing the phase's first round is
-// what completes it.
-export function playerMeetingPending(phase: Doc<"tournamentPhases">) {
+// what completes it. A drafting phase never holds one: the draft seats
+// everyone already.
+export function playerMeetingPending(
+  tournament: Doc<"tournaments">,
+  phase: Doc<"tournamentPhases">,
+) {
   return (
-    phase.playerMeeting === true && phase.playerMeetingStatus === undefined
+    phase.playerMeeting === true &&
+    phase.playerMeetingStatus === undefined &&
+    !phaseDrafts(tournament, phase)
   );
-}
-
-export function requirePlayerMeetingStarted(phase: Doc<"tournamentPhases">) {
-  if (playerMeetingPending(phase)) {
-    throw userError("Player meeting must be started first");
-  }
 }
 
 export function validBestOf(value: number | undefined): BestOf {
@@ -713,6 +766,16 @@ export function validPhaseInputs(phases: TournamentPhaseInput[]) {
     }
     // Absent-default convention: store true or leave the field off entirely.
     const playerMeeting = phase.playerMeeting === true ? true : undefined;
+    // On by default (CONTEXT.md "Power Pairing"). A bracket pairs by seed.
+    const powerPairFinalRound =
+      phaseType === SWISS_FORMAT
+        ? (phase.powerPairFinalRound ?? true)
+        : undefined;
+    // The first phase of a draft event always drafts, so it has no choice.
+    const keepDecks =
+      phase.keepDecks === true && expectedOrder > 1
+        ? (true as const)
+        : undefined;
     // A cutoff cuts the field when its phase completes, so it needs a
     // following phase to cut into — of any type (CONTEXT.md "Cut"). Null
     // means no cut: every active player advances. Omitting the field takes
@@ -758,7 +821,9 @@ export function validPhaseInputs(phases: TournamentPhaseInput[]) {
         phaseTotalRounds: null,
         bestOf,
         phaseCutoff: null,
+        powerPairFinalRound,
         playerMeeting: undefined,
+        keepDecks,
       };
     }
     if (phase.phaseRoundMode === "dynamic") {
@@ -769,7 +834,9 @@ export function validPhaseInputs(phases: TournamentPhaseInput[]) {
         phaseTotalRounds: null,
         bestOf,
         phaseCutoff,
+        powerPairFinalRound,
         playerMeeting,
+        keepDecks,
       };
     }
 
@@ -780,7 +847,9 @@ export function validPhaseInputs(phases: TournamentPhaseInput[]) {
       phaseTotalRounds: validRoundCount(phase.phaseTotalRounds ?? 0),
       bestOf,
       phaseCutoff,
+      powerPairFinalRound,
       playerMeeting,
+      keepDecks,
     };
   });
 }

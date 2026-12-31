@@ -1,0 +1,53 @@
+import { useIsFocused } from "expo-router";
+import { useEffect, useState } from "react";
+import { AccessibilityInfo, Platform, Text, View } from "react-native";
+import { usePlayerConnection } from "@/lib/player-connection";
+import { Action, ui } from "./player/controls";
+import { UnverifiedViewerActions } from "./unverified-viewer-actions";
+
+export function ConnectionStatus() {
+  const { status, retry } = usePlayerConnection();
+  const focused = useIsFocused();
+  const [slow, setSlow] = useState(false);
+  const waiting = status === "checking" || status === "connecting";
+  if (!waiting && slow) setSlow(false);
+  useEffect(() => {
+    if (!waiting || slow) return;
+    const timer = setTimeout(() => setSlow(true), 8000);
+    return () => clearTimeout(timer);
+  }, [waiting, slow]);
+  const message =
+    status === "connecting" && !slow
+      ? "Connecting… Life Tracker still works."
+      : status === "offline" || status === "connecting"
+        ? "Offline. Reconnecting automatically. Check pending changes before retrying. Life Tracker still works."
+        : status === "unverified"
+          ? "We couldn’t verify your account."
+          : status === "failed" || slow
+            ? "Can’t refresh event data. Check your connection and try again. If account loading stalls, reopen the app."
+            : "Checking connection and access…";
+  useEffect(() => {
+    if (focused && Platform.OS === "ios")
+      AccessibilityInfo.announceForAccessibility(message);
+  }, [message, focused]);
+  return (
+    <View style={ui.content}>
+      <Text accessibilityLiveRegion="polite" style={ui.text}>
+        {message}
+      </Text>
+      {status === "unverified" ? (
+        <UnverifiedViewerActions />
+      ) : (
+        (status === "failed" || (status === "checking" && slow)) && (
+          <Action
+            label="Try again"
+            onPress={() => {
+              setSlow(false);
+              retry();
+            }}
+          />
+        )
+      )}
+    </View>
+  );
+}

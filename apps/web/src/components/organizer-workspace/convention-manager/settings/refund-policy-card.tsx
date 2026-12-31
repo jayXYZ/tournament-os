@@ -6,7 +6,7 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { isConventionLocked } from './is-convention-locked'
 import type { FormEvent } from 'react'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
-import { toDatetimeLocalValue } from '@/components/tournaments'
+import { editedTimestamp, venueInput } from '@/lib/venue-time'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -39,7 +39,7 @@ export function RefundPolicyCard({
   const locked = isConventionLocked(convention)
   const [refundDeadline, setRefundDeadline] = useState(
     convention.refundDeadline !== undefined
-      ? toDatetimeLocalValue(convention.refundDeadline)
+      ? venueInput(convention.refundDeadline, convention.timeZone)
       : '',
   )
   const { busy, run } = useBusyAction()
@@ -48,7 +48,13 @@ export function RefundPolicyCard({
     event.preventDefault()
     await run(async () => {
       const deadline =
-        refundDeadline === '' ? null : new Date(refundDeadline).getTime()
+        refundDeadline === ''
+          ? null
+          : editedTimestamp(
+              refundDeadline,
+              convention.timeZone,
+              convention.refundDeadline,
+            )
       if (deadline !== null && !Number.isFinite(deadline)) {
         throw new Error('Enter a valid refund deadline.')
       }
@@ -75,7 +81,7 @@ export function RefundPolicyCard({
           <FieldGroup>
             <Field className="max-w-sm">
               <FieldLabel htmlFor="convention-refund-deadline">
-                Full-refund deadline
+                Full-refund deadline ({convention.timeZone})
               </FieldLabel>
               <Input
                 id="convention-refund-deadline"

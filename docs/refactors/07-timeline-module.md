@@ -22,6 +22,6 @@ action's icon and mutation. Conventions for further timeline work:
 - Per-node rendering choices (connector fill, link destination, tooltip copy)
   stay in the bar's components.
 
-The four `getPairingsBoard` subscriptions remain in place. Consolidating them
+Several views subscribe to `getPairingsBoard`. Consolidating them
 through a context hook is optional; Convex already deduplicates identical
 subscriptions.
