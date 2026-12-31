@@ -57,10 +57,11 @@ const stop = followOutput(link, (data) => {
 
 ## Fields
 
-Every kind of output has its own fields. None is ever missing. A field that can be `null` often is: a
-player without a deck, or a table between matches. Names and decks can be long and
-in any script. A producer can type over a player's name, deck and record, so none of
-them has a fixed form.
+Every kind of output has its own fields. None is ever missing, except the two of a
+clock that say when they are there. A field that can be `null` often is: a player
+without a deck, or a table between matches. Names and decks can be long and in any
+script. A producer can type over a player's name, deck and record, so none of them
+has a fixed form.
 
 These fields, and the three functions above, are kept. New ones can be added at any
 time, so ignore what you do not know. Before one is removed or changes its meaning,
@@ -128,48 +129,48 @@ this page says so. What is not listed here can change without notice.
 
 ### bracket
 
-| Field                                    | Type                 | What it is                                                    |
-| ---------------------------------------- | -------------------- | ------------------------------------------------------------- |
-| `event`                                  | `string \| null`     | The event's name                                              |
-| `commentators`                           | `string[]`           | Up to four names                                              |
-| `bracket`                                | `object \| null`     | `null` until the playoff's first round is paired              |
-| `bracket.rounds`                         | `string[]`           | The name over each column                                     |
-| `bracket.pages`                          | `object[][][]`       | Pages, then columns, then matches from top to bottom          |
-| `bracket.pages[][][].bye`                | `boolean`            | Whether the one player here has no opponent                   |
-| `bracket.pages[][][].players`            | `(object \| null)[]` | Two seats. `null` until its round is paired, and beside a bye |
-| `bracket.pages[][][].players[].name`     | `string \| null`     |                                                               |
-| `bracket.pages[][][].players[].deck`     | `string \| null`     | The deck's name                                               |
-| `bracket.pages[][][].players[].rank`     | `number \| null`     | The place before the playoff, in the first column only        |
-| `bracket.pages[][][].players[].gamesWon` | `number \| null`     |                                                               |
-| `bracket.pages[][][].players[].won`      | `boolean \| null`    | `null` until the match has a result                           |
-| `bracket.timer`                          | `object \| null`     | `null` while there is one page to show. See [pages](#pages)   |
-| `bracket.timer.seconds`                  | `number`             | How long each page stays up                                   |
-| `bracket.timer.startedAt`                | `number`             | When the first page went up                                   |
-| `bracket.champion`                       | `object \| null`     |                                                               |
-| `bracket.champion.name`                  | `string \| null`     |                                                               |
-| `bracket.champion.deck`                  | `string \| null`     | The deck's name                                               |
+| Field                                    | Type                 | What it is                                                      |
+| ---------------------------------------- | -------------------- | --------------------------------------------------------------- |
+| `event`                                  | `string \| null`     | The event's name                                                |
+| `commentators`                           | `string[]`           | Up to four names                                                |
+| `bracket`                                | `object \| null`     | `null` until the playoff's first round is paired                |
+| `bracket.rounds`                         | `string[]`           | The name over each column                                       |
+| `bracket.pages`                          | `object[][][]`       | Pages, then columns, then matches from top to bottom            |
+| `bracket.pages[][][].bye`                | `boolean`            | Whether the one player here has no opponent                     |
+| `bracket.pages[][][].players`            | `(object \| null)[]` | Two seats. `null` until its round is paired, and beside a bye   |
+| `bracket.pages[][][].players[].name`     | `string \| null`     |                                                                 |
+| `bracket.pages[][][].players[].deck`     | `string \| null`     | The deck's name                                                 |
+| `bracket.pages[][][].players[].rank`     | `number \| null`     | The place before the playoff, in the first column only          |
+| `bracket.pages[][][].players[].gamesWon` | `number \| null`     | `null` until the match has a result, and for a bye              |
+| `bracket.pages[][][].players[].won`      | `boolean \| null`    | `null` until the match has a result                             |
+| `bracket.timer`                          | `object \| null`     | `null` while there is one page to show. See [pages](#pages)     |
+| `bracket.timer.seconds`                  | `number`             | How long each page stays up                                     |
+| `bracket.timer.startedAt`                | `number`             | When the first page went up                                     |
+| `bracket.champion`                       | `object \| null`     | `null` until the final is won, or if its winner is disqualified |
+| `bracket.champion.name`                  | `string \| null`     |                                                                 |
+| `bracket.champion.deck`                  | `string \| null`     | The deck's name                                                 |
 
 ### deck
 
-| Field                  | Type             | What it is                            |
-| ---------------------- | ---------------- | ------------------------------------- |
-| `event`                | `string \| null` | The event's name                      |
-| `commentators`         | `string[]`       | Up to four names                      |
-| `deck`                 | `object \| null` | `null` while there is no list to show |
-| `deck.player`          | `string \| null` | The player's name                     |
-| `deck.name`            | `string \| null` | The deck's name                       |
-| `deck.companion`       | `object \| null` |                                       |
-| `deck.companion.name`  | `string`         |                                       |
-| `deck.companion.count` | `number`         | Copies                                |
-| `deck.companion.image` | `string \| null` | See [card pictures](#card-pictures)   |
-| `deck.main`            | `object[]`       | In the order to lay them out          |
-| `deck.main[].name`     | `string`         |                                       |
-| `deck.main[].count`    | `number`         | Copies                                |
-| `deck.main[].image`    | `string \| null` | See [card pictures](#card-pictures)   |
-| `deck.side`            | `object[]`       | Without the companion                 |
-| `deck.side[].name`     | `string`         |                                       |
-| `deck.side[].count`    | `number`         | Copies                                |
-| `deck.side[].image`    | `string \| null` | See [card pictures](#card-pictures)   |
+| Field                  | Type             | What it is                                              |
+| ---------------------- | ---------------- | ------------------------------------------------------- |
+| `event`                | `string \| null` | The event's name                                        |
+| `commentators`         | `string[]`       | Up to four names                                        |
+| `deck`                 | `object \| null` | `null` while there is no list to show                   |
+| `deck.player`          | `string \| null` | The player's name                                       |
+| `deck.name`            | `string \| null` | The deck's name                                         |
+| `deck.companion`       | `object \| null` |                                                         |
+| `deck.companion.name`  | `string`         |                                                         |
+| `deck.companion.count` | `number`         | Copies                                                  |
+| `deck.companion.image` | `string \| null` | See [card pictures](#card-pictures)                     |
+| `deck.main`            | `object[]`       | In the order to lay them out                            |
+| `deck.main[].name`     | `string`         |                                                         |
+| `deck.main[].count`    | `number`         | Copies                                                  |
+| `deck.main[].image`    | `string \| null` | See [card pictures](#card-pictures)                     |
+| `deck.side`            | `object[]`       | Without the companion. Empty in draft and sealed events |
+| `deck.side[].name`     | `string`         |                                                         |
+| `deck.side[].count`    | `number`         | Copies                                                  |
+| `deck.side[].image`    | `string \| null` | See [card pictures](#card-pictures)                     |
 
 ### card
 

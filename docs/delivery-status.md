@@ -32,7 +32,7 @@ overlay site and a local Convex backend.
 - The example also opened on the overlay site itself after its service worker was
   installed.
 
-This ran at `b448ff49`. Not run: OBS, a deployed overlay site or a real website on
+This ran at `b0ac4956`. Not run: OBS, a deployed overlay site or a real website on
 another domain.
 
 ## F31 themes and templates, 2026-12-30
