@@ -713,15 +713,15 @@ against the current limits. All client code has 42,378 raw bytes left.
 
 ## Ten small reductions on 2026-12-31
 
-Measured at `44c0669d` and on the commit that adds this section, on macOS
-27.2.0 arm64. `pnpm check:performance` passed on both.
+All before figures are from `44c0669d` and all after figures from `8bbc9074`, on
+macOS 27.2.0 arm64. `pnpm check:performance` passed on both.
 
 | Asset               |    Raw before → after | Gzip before → after | New limit (raw / gzip) |
 | ------------------- | --------------------: | ------------------: | ---------------------: |
-| `/tournaments/demo` |     303,232 → 120,094 |     97,152 → 47,004 |       160,000 / 62,000 |
+| `/tournaments/demo` |     303,232 → 120,102 |     97,152 → 47,035 |       160,000 / 62,000 |
 | iOS assets          |   1,680,627 → 120,775 |                   — |                130,000 |
 | Android assets      | 2,655,530 → 1,095,678 |                   — |              1,170,000 |
-| All client JS + CSS | 2,760,145 → 2,761,355 |   867,389 → 867,606 |              unchanged |
+| All client JS + CSS | 2,760,145 → 2,761,363 |   867,389 → 867,713 |              unchanged |
 
 The event page loads the Markdown renderer only for an event with a
 description. Such a page still downloads the same code in a second step and
@@ -741,8 +741,8 @@ proportion to its size.
 | Registrations page, closed missing-list panel        |             178,525 B |            no read |
 | Match page, deck status                              |             202,266 B |            3,848 B |
 | Pairings, one reported result                        |             372,228 B |          193,580 B |
-| Recent activity, 60 results                          |    78 runs, 624,102 B | 60 runs, 342,254 B |
-| Recent activity, one timer pause after those results |     12 runs, 72,865 B |     1 run, 5,622 B |
+| Recent activity, 60 results                          |    78 runs, 624,102 B | 60 runs, 342,329 B |
+| Recent activity, one timer pause after those results |     12 runs, 72,865 B |     1 run, 5,618 B |
 | Registrations list and search, one reported result   |             498,346 B |            no read |
 | Attendance with check-in off, one timer start        |             180,273 B |            1,625 B |
 | Paid order, five minutes on screen                   |      5 runs, 11,060 B |     1 run, 2,212 B |
@@ -750,7 +750,7 @@ proportion to its size.
 
 Opening a panel or the drop dialog reads what it shows. The two decklist
 panels read the same amount as before while open. The drop dialog read
-4,685 bytes. Player labels have their own subscription of about 180,000 bytes,
+4,695 bytes. Player labels have their own subscription of about 180,000 bytes,
 which reruns when the roster changes and not when a result comes in.
 
 ## Maintaining the checks
