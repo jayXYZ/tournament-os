@@ -1,6 +1,6 @@
 import { FitText } from "./fit-text";
-import { FONT, palettes } from "./palettes";
-import type { CommentaryData } from "./output";
+import { Logo } from "./logo";
+import type { CommentaryData } from "./data";
 import type { Palette } from "./palettes";
 
 // Braun Dark commentary, ported from ManaStream: one bar across the bottom, or
@@ -8,10 +8,13 @@ import type { Palette } from "./palettes";
 const MARGIN = 40;
 const BAR_WIDTHS = [640, 1200, 1560, 1840];
 const PLATE_WIDTH = 440;
+const LOGO = 200;
 
 type Commentator = CommentaryData["commentators"][number];
 
-export function CommentaryOverlay({ data }: { data: CommentaryData }) {
+type Props = { data: CommentaryData; palette: Palette };
+
+export function CommentaryOverlay({ data, palette }: Props) {
   if (data.commentators.length === 0) return null;
   return (
     <div
@@ -20,17 +23,24 @@ export function CommentaryOverlay({ data }: { data: CommentaryData }) {
         width: 1920,
         height: 1080,
         overflow: "hidden",
-        fontFamily: FONT,
+        fontFamily: palette.font,
       }}
     >
-      {data.layout === "bar" ? <Bar data={data} /> : <Nameplates data={data} />}
+      {data.layout === "bar" ? (
+        <Bar data={data} palette={palette} />
+      ) : (
+        <Nameplates data={data} palette={palette} />
+      )}
     </div>
   );
 }
 
-function Bar({ data }: { data: CommentaryData }) {
-  const palette = palettes[data.palette];
-  const width = BAR_WIDTHS[data.commentators.length - 1];
+function Bar({ data, palette }: Props) {
+  const { length } = data.commentators;
+  const width = Math.min(
+    BAR_WIDTHS[3],
+    BAR_WIDTHS[length - 1] + (palette.logo ? LOGO : 0),
+  );
   const label = {
     color: palette.muted,
     fontWeight: 500,
@@ -60,6 +70,8 @@ function Bar({ data }: { data: CommentaryData }) {
               flexDirection: "column",
               alignItems: "center",
               justifyContent: "center",
+              // The logo sits in the middle, with the odd name on its left.
+              order: index < length / 2 ? 0 : 2,
               minWidth: 0,
               padding: "0 24px",
               borderLeft: index > 0 ? `1px solid ${palette.rule}` : undefined,
@@ -88,6 +100,20 @@ function Bar({ data }: { data: CommentaryData }) {
             )}
           </div>
         ))}
+        {palette.logo && (
+          <Logo
+            images={[palette.logo]}
+            style={{
+              flex: "none",
+              order: 1,
+              boxSizing: "border-box",
+              width: LOGO,
+              height: 120,
+              padding: 12,
+              borderLeft: `1px solid ${palette.rule}`,
+            }}
+          />
+        )}
       </div>
       <div
         style={{
@@ -113,8 +139,7 @@ function Bar({ data }: { data: CommentaryData }) {
 }
 
 // The first name goes left and the second right. More stack above them.
-function Nameplates({ data }: { data: CommentaryData }) {
-  const palette = palettes[data.palette];
+function Nameplates({ data, palette }: Props) {
   return ([0, 1] as const).map((side) => (
     <div
       key={side}

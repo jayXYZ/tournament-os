@@ -815,8 +815,9 @@ Rewind invalidates open export previews.
 
 See [running a broadcast](docs/broadcast.md) and
 [ADR 0005](docs/adr/0005-broadcast-app-reads-live-data.md). Match, clock,
-commentary, standings, bracket, deck and card outputs exist. Themes and custom
-designs are [planned](docs/plans/features/F31-broadcast-overlays.md).
+commentary, standings, bracket, deck and card outputs exist, with themes and
+templates. A developer's own page can
+[read the same data](docs/broadcast-own-page.md).
 
 **Broadcast**:
 An organization's stream setup. It holds Outputs, Feature Tables and
@@ -829,6 +830,20 @@ _Avoid_: stream, channel
 One OBS browser source, with a kind (such as match, deck or standings) and its
 own secret URL. OBS decides when viewers see it.
 _Avoid_: overlay (in the data model), widget
+
+**Look**:
+How an Output is drawn: a built-in palette, a Theme or a Template. It never
+changes what the Output shows.
+
+**Theme**:
+An organization's colors, font, logo, sponsors and background on the built-in
+layouts. It fits every kind of Output.
+_Avoid_: skin; the app's light and dark theme is separate
+
+**Template**:
+An organization's own layout for one kind of Output (match, commentary, clock or
+card), made of images and placed live text.
+_Avoid_: design file, scene
 
 **Feature Table**:
 A physical table with cameras. Matches move through it during an event. It is

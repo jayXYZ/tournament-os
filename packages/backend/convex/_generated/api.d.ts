@@ -11,6 +11,7 @@
 import type * as auth from "../auth.js";
 import type * as broadcasts_cards from "../broadcasts/cards.js";
 import type * as broadcasts_desk from "../broadcasts/desk.js";
+import type * as broadcasts_looks from "../broadcasts/looks.js";
 import type * as broadcasts_outputs from "../broadcasts/outputs.js";
 import type * as broadcasts_setup from "../broadcasts/setup.js";
 import type * as broadcasts_tracker from "../broadcasts/tracker.js";
@@ -37,6 +38,7 @@ import type * as model_auditLog from "../model/auditLog.js";
 import type * as model_badgeReview from "../model/badgeReview.js";
 import type * as model_batching from "../model/batching.js";
 import type * as model_broadcastCards from "../model/broadcastCards.js";
+import type * as model_broadcastLooks from "../model/broadcastLooks.js";
 import type * as model_broadcastOutputs from "../model/broadcastOutputs.js";
 import type * as model_broadcastScreens from "../model/broadcastScreens.js";
 import type * as model_broadcasts from "../model/broadcasts.js";
@@ -107,6 +109,7 @@ import type * as model_testing from "../model/testing.js";
 import type * as model_ticketTypes from "../model/ticketTypes.js";
 import type * as model_timer from "../model/timer.js";
 import type * as model_tournaments from "../model/tournaments.js";
+import type * as model_uploads from "../model/uploads.js";
 import type * as model_users from "../model/users.js";
 import type * as model_venues from "../model/venues.js";
 import type * as model_views from "../model/views.js";
@@ -162,6 +165,7 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   "broadcasts/cards": typeof broadcasts_cards;
   "broadcasts/desk": typeof broadcasts_desk;
+  "broadcasts/looks": typeof broadcasts_looks;
   "broadcasts/outputs": typeof broadcasts_outputs;
   "broadcasts/setup": typeof broadcasts_setup;
   "broadcasts/tracker": typeof broadcasts_tracker;
@@ -188,6 +192,7 @@ declare const fullApi: ApiFromModules<{
   "model/badgeReview": typeof model_badgeReview;
   "model/batching": typeof model_batching;
   "model/broadcastCards": typeof model_broadcastCards;
+  "model/broadcastLooks": typeof model_broadcastLooks;
   "model/broadcastOutputs": typeof model_broadcastOutputs;
   "model/broadcastScreens": typeof model_broadcastScreens;
   "model/broadcasts": typeof model_broadcasts;
@@ -258,6 +263,7 @@ declare const fullApi: ApiFromModules<{
   "model/ticketTypes": typeof model_ticketTypes;
   "model/timer": typeof model_timer;
   "model/tournaments": typeof model_tournaments;
+  "model/uploads": typeof model_uploads;
   "model/users": typeof model_users;
   "model/venues": typeof model_venues;
   "model/views": typeof model_views;

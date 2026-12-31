@@ -21,6 +21,7 @@ import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./model/batching";
 import { userError } from "./model/errors";
 import { ORGANIZER_LIST_PAGE_SIZE, requirePageSize } from "./model/pagination";
 import { cleanListingName } from "./model/tournaments";
+import { requireUnusedUpload } from "./model/uploads";
 import { ensureCurrentUser, userByEmail } from "./model/users";
 import {
   deliveryStatus,
@@ -52,7 +53,6 @@ const managedOrganization = storedDoc("organizations").pick(
   "_creationTime",
   "name",
   "slug",
-  "profileImageStorageId",
   "createdBy",
   "status",
   "updatedAt",
@@ -441,6 +441,7 @@ export const updateProfileImage = mutation({
     if (validationMessage) {
       throw userError(validationMessage);
     }
+    await requireUnusedUpload(ctx, args.profileImageStorageId);
 
     await ctx.db.patch("organizations", args.organizationId, {
       profileImageStorageId: args.profileImageStorageId,

@@ -1,8 +1,8 @@
 import { BOTTOM_BAR, BottomBar } from "./bottom-bar";
 import { FitText } from "./fit-text";
-import { FONT, palettes } from "./palettes";
+import { backdrop } from "./palettes";
 import { usePage } from "./use-page";
-import type { BracketData } from "./output";
+import type { BracketData } from "./data";
 import type { Palette } from "./palettes";
 import type { CSSProperties } from "react";
 
@@ -28,8 +28,13 @@ type Bracket = NonNullable<BracketData["bracket"]>;
 type Match = Bracket["pages"][number][number][number];
 type Player = NonNullable<Match["players"][number]>;
 
-export function BracketOverlay({ data }: { data: BracketData }) {
-  const palette = palettes[data.palette];
+export function BracketOverlay({
+  data,
+  palette,
+}: {
+  data: BracketData;
+  palette: Palette;
+}) {
   return (
     <div
       style={{
@@ -37,15 +42,18 @@ export function BracketOverlay({ data }: { data: BracketData }) {
         width: 1920,
         height: 1080,
         overflow: "hidden",
-        background: palette.surface,
+        ...backdrop(palette),
         color: palette.text,
-        fontFamily: FONT,
+        fontFamily: palette.font,
       }}
     >
       {data.bracket && <Rounds bracket={data.bracket} palette={palette} />}
       <BottomBar
         commentators={data.commentators}
         event={data.event}
+        images={[palette.logo, ...palette.sponsors].filter(
+          (url) => url !== null,
+        )}
         palette={palette}
       />
     </div>

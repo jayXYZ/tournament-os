@@ -570,13 +570,33 @@ On `0258a572`, the parts of `pnpm check` passed in two parallel groups with
 3,042 workspace tests (175 shared, 1,320 backend, 538 core, 330
 native and 679 web) and 44 Node tests. Nothing was deployed.
 
+## Broadcast design editor on 2026-12-30
+
+Themes, templates and their editor add 19 KB of gzipped code to the organizer's
+Broadcasts pages. No other page loads it. Both builds ran on macOS arm64 with
+Node 26.13.1.
+
+| Asset               | Raw `97577dcc` → with the editor / limit | Gzip before → after / limit | Files before → after / limit |
+| ------------------- | ---------------------------------------: | --------------------------: | ---------------------------: |
+| Entry JS            |              860,391 → 861,035 / 940,000 | 267,332 → 267,544 / 292,000 |                   2 → 2 / 44 |
+| Entry CSS           |              194,033 → 194,704 / 195,000 |    31,569 → 31,673 / 32,000 |                    1 → 1 / 3 |
+| All client JS + CSS |        2,724,980 → 2,777,225 / 2,830,000 | 856,205 → 875,649 / 890,000 |              182 → 187 / 195 |
+
+The overlay site also builds `overlay.js` for
+[an organization's own page](broadcast-own-page.md): 67,910 bytes of 72,000, and
+19,060 of 20,500 gzipped. OBS sources with built-in overlays do not load it.
+
+The limits for all client code rose from 2,780,000 to 2,830,000 raw and from
+875,000 to 890,000 gzip, about 2% over these measurements. No other limit
+changed.
+
 ## Maintaining the checks
 
 - Relative to the December 17 baseline, the ceilings allowed about 6%
   growth in entry JS and total client code, 12–19% in HTML, 3.5% in Hermes
   per platform and 6–7% in native assets. File ceilings catch extra
   requests even when bytes stay flat.
-- Check the [latest measurements](#organizer-code-out-of-the-entry-on-2026-12-29)
+- Check the [latest measurements](#broadcast-design-editor-on-2026-12-30)
   before adding dependencies or global styles. Entry CSS has the least room.
   Import styles used only by lazy views from their component, then
   confirm in the build output that they left the entry stylesheet.

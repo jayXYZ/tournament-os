@@ -100,8 +100,8 @@ separate scenes.
 
 The tables are in [schema.ts](../../../packages/backend/convex/schema.ts), with
 logic in `model/broadcasts.ts`, `model/featureTables.ts`,
-`model/tableTrackers.ts`, `model/broadcastScreens.ts`, `model/broadcastCards.ts`
-and `model/broadcastOutputs.ts`. Lines marked with a phase are not built yet.
+`model/tableTrackers.ts`, `model/broadcastScreens.ts`, `model/broadcastCards.ts`,
+`model/broadcastLooks.ts` and `model/broadcastOutputs.ts`.
 
 ```ts
 broadcasts: {
@@ -113,7 +113,8 @@ broadcasts: {
 broadcastOutputs: {
   broadcastId, label,
   code: string,                              // secret, unique, replaceable
-  palette: "dark" | "maroon",                // phase 5 adds themes and templates
+  palette: "dark" | "maroon",
+  look?: { kind: "theme", themeId } | { kind: "template", templateId },
   content:                                   // discriminated by kind
     | { kind: "match", featureTableId }
     | { kind: "timer" }
@@ -416,15 +417,26 @@ That gives three levels.
 3. **Your own page.** A documented script subscribes to one output code and
    returns the same data our renderer uses. The designer hosts the page.
 
-A template is stored as an ordered list, not markup:
+A template is stored as an ordered list, not markup. Its kind fixes its size:
 
 ```ts
+broadcastFiles: { organizationId, name, kind: "image" | "font", storageId }
+
+broadcastThemes: {
+  organizationId, name, revision,
+  colors: { background, text, muted, accent },
+  fontId, logoId, sponsorIds, backgroundId,
+}
+
 broadcastTemplates: {
-  organizationId, name, kind, width, height,
-  layers: (
-    | { type: "image", storageId, box }
-    | { type: "text", field, box, font, size, color, align, uppercase }
-    | { type: "games", player, box, wonImage, emptyImage }
+  organizationId, name, kind, revision,
+  layers: (                                  // back to front
+    | { type: "image", file, box }
+    | { type: "text", field, text, box, font, size, weight, lines, color,
+        align, uppercase, spacing, shadow }
+    | { type: "box", box, fill, border }
+    | { type: "games", side, box, color, won, lost }
+    | { type: "card", box }
   )[],
 }
 ```
@@ -505,8 +517,8 @@ tracker. Personal life totals must be unchanged after disconnecting.
 
 Built. See the [setup guide](../../broadcast.md#commentary-standings-and-the-bracket)
 and [delivery record](../../delivery-status.md#f31-commentary-standings-and-bracket-2026-12-30).
-The commentary bar leaves out the original's center logo until phase 5 adds
-uploads.
+A theme's logo takes the place of the original's center logo in the commentary
+bar.
 
 1. Add solo and duo commentary in Braun Dark.
 2. Add standings with pages and optional timed page changes.
@@ -545,6 +557,9 @@ companion render correctly with Scryfall's API blocked.
 
 ### Phase 5: themes and templates
 
+Built. See the [setup guide](../../broadcast.md#your-own-design) and
+[delivery record](../../delivery-status.md#f31-themes-and-templates-2026-12-30).
+
 1. Add themes and uploads for logos, sponsor images and fonts. Store files the
    way [organization images](../../../packages/shared/src/organization-profile-image.ts)
    do. Fonts need their own type and size checks, because those accept images
@@ -557,6 +572,9 @@ companion render correctly with Scryfall's API blocked.
 color, from its PNG files and without a code change.
 
 ### Phase 6: bring your own page
+
+Built. See the [developer guide](../../broadcast-own-page.md) and
+[delivery record](../../delivery-status.md#f31-your-own-page-2026-12-30).
 
 Publish the script, field reference and one example page. After this, output
 fields are a public contract. Adding one is safe. Removing one needs notice.

@@ -14,8 +14,9 @@ import { requireOrganizerAccess } from "./tournaments";
 // feature tables, and the one tournament they currently show.
 // model/featureTables.ts owns what happens on a table,
 // model/tableTrackers.ts the device beside it, model/broadcastScreens.ts the
-// standings and bracket, model/broadcastCards.ts cards and decks, and
-// model/broadcastOutputs.ts what OBS receives.
+// standings and bracket, model/broadcastCards.ts cards and decks,
+// model/broadcastLooks.ts themes and templates, and model/broadcastOutputs.ts
+// what OBS receives.
 
 export const MAX_BROADCASTS_PER_ORGANIZATION = 10;
 export const MOVED =

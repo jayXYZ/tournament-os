@@ -9,6 +9,7 @@ import {
   tournamentPhaseBestOfValidator,
 } from "../validators";
 import { deckScreen, deckValidator } from "./broadcastCards";
+import { outputLook, type outputLookValidator } from "./broadcastLooks";
 import { connectionFor } from "./broadcasts";
 import {
   bracketPageValidator,
@@ -50,6 +51,16 @@ async function openOutput<K extends OutputKind>(
     broadcast && (await ctx.db.get("organizations", broadcast.organizationId));
   if (!broadcast || organization?.status !== "active") return null;
   return { output: output as OutputOf<K>, broadcast };
+}
+
+// How any output looks. Its own query, so a life tap never sends it again.
+export async function lookOutput(
+  ctx: QueryCtx,
+  kind: OutputKind,
+  code: string,
+): Promise<Infer<typeof outputLookValidator> | null> {
+  const open = await openOutput(ctx, code, kind);
+  return open && (await outputLook(ctx, open.output));
 }
 
 const clockValidator = v.union(

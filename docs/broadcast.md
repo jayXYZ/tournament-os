@@ -100,6 +100,58 @@ Names and pictures come from the
 released since then may be missing. Only **Other printings** needs Scryfall to
 answer, and it remembers each card for a week.
 
+### Your own design
+
+Each link on the Broadcasts page has a **look**. **Dark** and **Maroon** are
+built in. Below the links you can make your own, and every broadcast in the
+organization can use them. **Look for every link** changes them all at once.
+
+A **theme** keeps the built-in layouts and changes their colors, font and
+images. The logo goes under the left player's camera, in the middle of the
+commentary bar and at the top of standings and decks. Sponsors take turns, ten
+seconds each, under the right player's camera and at the bottom of full-screen
+overlays. A bracket has no room at the top, so its logo joins the sponsors. A
+background image fills standings, brackets and decks. The clock, nameplates and
+card use the colors and font only. A font too wide for the clocks, records and
+ranks is drawn smaller in all of them.
+
+A **template** replaces the match, commentary, clock or card layout with your own
+images.
+
+1. Export the artwork as a PNG at the size shown beside the link. Leave the
+   camera areas see-through and keep the sources above your cameras. If the
+   artwork has no holes, put the cameras above it in OBS.
+2. Choose **Create template**, open it and choose **Upload image**.
+3. Add text for each name, life total or clock, and drag it into place. **Shows**
+   sets what it follows. **Fixed text** never changes.
+4. Check **Long names**. Long text wraps to the lines you allow, shrinks to half
+   its size at most, then ends in "…". Give names a wider box or a second line if
+   they get too small.
+5. **Save**, then choose the template as the look of a link.
+
+**Games won** draws a mark for each game a player needs, as dots or your own
+images. **Card picture** is always in front, because Scryfall does not allow
+anything over a card. A template draws nothing when the built-in layout would:
+commentary without commentators, a clock that is off or no card. **Camera
+positions** describes the built-in match layout only. A link whose template has
+nothing to show yet keeps the built-in layout.
+
+A save changes every overlay that uses the design at once. During a show, edit a
+copy, then switch the link to it. An overlay keeps its old look until every new
+file has loaded, and scores keep moving meanwhile. A download that fails is tried
+again every 15 seconds. A source with no earlier look shows the built-in one if
+its files take more than ten seconds. A source refreshed without internet comes
+back in the last look it drew. If someone else saved first, yours is refused so
+nothing is lost without you knowing. A design or file in use cannot be deleted.
+
+Images can be PNG, JPEG or WebP, up to 10 MB and 4096 pixels a side. Fonts can be
+WOFF2, WOFF, TTF or OTF, up to 5 MB. Use only fonts whose license covers
+streaming and web use, because overlays download the file. An organization can
+keep 60 files, 20 themes and 40 templates.
+
+A developer can go further and draw an overlay on
+[a web page of your own](broadcast-own-page.md) with the same live data.
+
 ### Count life on a tablet
 
 The life tracker in the native app can count for a feature table. Put an iPad,
@@ -165,7 +217,8 @@ one saves it. Refresh every source twice before the show.
 
 OBS can keep a page open for days, so an old overlay may talk to a newer backend.
 Add output fields before removing any, deploy the backend first, and deploy
-neither during a show.
+neither during a show. The same goes for the fields and functions that
+[other people's pages](broadcast-own-page.md#fields) use.
 
 A backend that has never stored card pictures shows names in their place, and
 **Find a card** never finishes loading. Run the
@@ -176,7 +229,15 @@ A backend that has never stored card pictures shows names in their place, and
 - `pnpm perf:broadcast` builds the site, checks its size, and opens it in
   Chromium. It fails if a camera area is not see-through, text leaves its box, a
   full-screen overlay is not opaque, a card is cut off, stretched or has its
-  artist line covered, or an offline refresh loses the picture. Run
+  artist line covered, an uploaded font or image is missing, or an offline
+  refresh loses the picture. Run
   `node apps/broadcast/check-layout.mjs <folder>` after a build to keep the
   screenshots.
-- `pnpm dev:broadcast` serves it at `http://localhost:3001`.
+- Every overlay is drawn by `packages/broadcast-renderer`, which the web app's
+  design editor also uses. `apps/broadcast` connects it to live data.
+- The same check opens the example page with the script that
+  [an organization's own page](broadcast-own-page.md) loads. A test compares that
+  guide's field tables with what the backend sends. If it fails because a field was
+  removed or changed, keep the old field. Pages outside this repository read it.
+- `pnpm dev:broadcast` serves it at `http://localhost:3001`. The example page needs
+  the built script, so run `build` and then `preview` in `apps/broadcast` for that.

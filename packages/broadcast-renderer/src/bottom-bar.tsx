@@ -1,16 +1,19 @@
 import { FitText } from "./fit-text";
+import { Logo } from "./logo";
 import type { Palette } from "./palettes";
 
 export const BOTTOM_BAR = 48;
 
-// Who is talking on the left, the event on the right.
+// Who is talking on the left, then the event and the sponsors on the right.
 export function BottomBar({
   commentators,
   event = null,
+  images = [],
   palette,
 }: {
   commentators: Array<string>;
   event?: string | null;
+  images?: Array<string>;
   palette: Palette;
 }) {
   return (
@@ -59,6 +62,16 @@ export function BottomBar({
           {event}
         </FitText>
       )}
+      <Logo
+        images={images}
+        style={{
+          flex: "none",
+          width: 160,
+          height: 36,
+          marginLeft: event ? undefined : "auto",
+          objectPosition: "right",
+        }}
+      />
     </div>
   );
 }

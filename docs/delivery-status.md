@@ -19,6 +19,48 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F31 your own page, 2026-12-30
+
+**Passed in Chromium** with the example page on a separate local website, the built
+overlay site and a local Convex backend.
+
+- A life change reached the page in under a tenth of a second.
+- The page kept its picture while offline, then caught up by itself.
+- With OBS's own marker in the page, the desk's connection time was updated.
+- The bar went away when the link was replaced.
+- The website serving the page never received the output link.
+- The example also opened on the overlay site itself after its service worker was
+  installed.
+
+This ran at `b0ac4956`. Not run: OBS, a deployed overlay site or a real website on
+another domain.
+
+## F31 themes and templates, 2026-12-30
+
+**Passed in Chromium** against a local Convex backend, in the web app and in the
+built overlay site.
+
+- A match overlay from an earlier show was rebuilt as a template from its own PNG
+  files and fonts, with no code change. Its files are not in this repository. A
+  script saved most of the layers. An automated browser also added an image and a
+  text layer in the editor, then dragged and resized the text.
+- A theme was made with an uploaded font, logo and sponsor, then used for every
+  link at once. The match, commentary, standings, deck and card overlays drew
+  with it. The clock was off at that event.
+- With uploads slowed to 2.5 seconds, the old look stayed up, a life change still
+  showed at once, and the new design appeared whole.
+- A saved template change reached an open overlay in under a tenth of a second.
+- A refresh with no internet drew exactly the same picture, uploads included.
+- With simulated touch at iPad size, a tap selected a layer without moving it, and
+  dragging and resizing did not scroll the page.
+- After the reviews: a layer 7 × 18 pixels on screen moved by finger and a second
+  finger did not disturb it, edits made during a slow upload stayed, and images
+  that never arrived left the old look up, also after a refresh with no internet.
+- Moving layers by keyboard kept the focus, in Chromium and WebKit.
+
+The first run was at `9d55a8ea`. All but the rebuild and the theme setup ran again
+at `82ec7685`. Not run: OBS, a deployed backend or a real tablet.
+
 ## F31 cards and decks, 2026-12-30
 
 **Passed in Chromium** against a local Convex backend with Scryfall's real

@@ -1,8 +1,9 @@
 import { BOTTOM_BAR, BottomBar } from "./bottom-bar";
 import { FitText } from "./fit-text";
-import { FONT, palettes } from "./palettes";
+import { Logo } from "./logo";
+import { backdrop } from "./palettes";
 import { usePage } from "./use-page";
-import type { StandingsData } from "./output";
+import type { StandingsData } from "./data";
 import type { Palette } from "./palettes";
 import type { ReactNode } from "react";
 
@@ -10,9 +11,15 @@ import type { ReactNode } from "react";
 const TOP_BAR = 120;
 const SIDE = 140;
 const ROW = 48;
+const LOGO = 300;
 
-export function StandingsOverlay({ data }: { data: StandingsData }) {
-  const palette = palettes[data.palette];
+export function StandingsOverlay({
+  data,
+  palette,
+}: {
+  data: StandingsData;
+  palette: Palette;
+}) {
   const { standings } = data;
   return (
     <div
@@ -21,9 +28,9 @@ export function StandingsOverlay({ data }: { data: StandingsData }) {
         width: 1920,
         height: 1080,
         overflow: "hidden",
-        background: palette.surface,
+        ...backdrop(palette),
         color: palette.text,
-        fontFamily: FONT,
+        fontFamily: palette.font,
       }}
     >
       <div
@@ -34,6 +41,7 @@ export function StandingsOverlay({ data }: { data: StandingsData }) {
           boxSizing: "border-box",
           height: TOP_BAR,
           padding: `28px ${SIDE}px 0`,
+          paddingRight: palette.logo ? SIDE + LOGO + 20 : SIDE,
           borderBottom: `1px solid ${palette.rule}`,
         }}
       >
@@ -60,6 +68,19 @@ export function StandingsOverlay({ data }: { data: StandingsData }) {
             After {standings.round}
           </div>
         )}
+        {palette.logo && (
+          <Logo
+            images={[palette.logo]}
+            style={{
+              position: "absolute",
+              top: 16,
+              right: SIDE,
+              width: LOGO,
+              height: TOP_BAR - 32,
+              objectPosition: "right",
+            }}
+          />
+        )}
       </div>
       {standings && (
         <Table
@@ -68,7 +89,11 @@ export function StandingsOverlay({ data }: { data: StandingsData }) {
           standings={standings}
         />
       )}
-      <BottomBar commentators={data.commentators} palette={palette} />
+      <BottomBar
+        commentators={data.commentators}
+        images={palette.sponsors}
+        palette={palette}
+      />
     </div>
   );
 }

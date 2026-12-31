@@ -33,6 +33,7 @@ import { Route as TournamentsTournamentIdIndexRouteImport } from './routes/tourn
 import { Route as TournamentsTournamentIdDecklistRouteImport } from './routes/tournaments.$tournamentId.decklist'
 import { Route as TournamentsTournamentIdPaymentRouteImport } from './routes/tournaments.$tournamentId.payment'
 import { Route as TournamentsTournamentIdPlayRouteImport } from './routes/tournaments.$tournamentId.play'
+import { Route as AdminBroadcastsTemplatesTemplateIdRouteImport } from './routes/admin.broadcasts_.templates.$templateId'
 import { Route as AdminConventionsConventionIdIndexRouteImport } from './routes/admin.conventions.$conventionId.index'
 import { Route as AdminConventionsConventionIdEventsRouteImport } from './routes/admin.conventions.$conventionId.events'
 import { Route as AdminConventionsConventionIdLogRouteImport } from './routes/admin.conventions.$conventionId.log'
@@ -175,6 +176,12 @@ const TournamentsTournamentIdPlayRoute =
     path: '/tournaments/$tournamentId/play',
     getParentRoute: () => rootRouteImport,
   } as any)
+const AdminBroadcastsTemplatesTemplateIdRoute =
+  AdminBroadcastsTemplatesTemplateIdRouteImport.update({
+    id: '/broadcasts_/templates/$templateId',
+    path: '/broadcasts/templates/$templateId',
+    getParentRoute: () => AdminRoute,
+  } as any)
 const AdminConventionsConventionIdIndexRoute =
   AdminConventionsConventionIdIndexRouteImport.update({
     id: '/',
@@ -279,6 +286,7 @@ export interface FileRoutesByFullPath {
   '/admin/conventions/': typeof AdminConventionsIndexRoute
   '/conventions/$conventionId/': typeof ConventionsConventionIdIndexRoute
   '/tournaments/$tournamentId/': typeof TournamentsTournamentIdIndexRoute
+  '/admin/broadcasts/templates/$templateId': typeof AdminBroadcastsTemplatesTemplateIdRoute
   '/admin/conventions/$conventionId/events': typeof AdminConventionsConventionIdEventsRoute
   '/admin/conventions/$conventionId/log': typeof AdminConventionsConventionIdLogRoute
   '/admin/conventions/$conventionId/registrations': typeof AdminConventionsConventionIdRegistrationsRoute
@@ -315,6 +323,7 @@ export interface FileRoutesByTo {
   '/admin/conventions': typeof AdminConventionsIndexRoute
   '/conventions/$conventionId': typeof ConventionsConventionIdIndexRoute
   '/tournaments/$tournamentId': typeof TournamentsTournamentIdIndexRoute
+  '/admin/broadcasts/templates/$templateId': typeof AdminBroadcastsTemplatesTemplateIdRoute
   '/admin/conventions/$conventionId/events': typeof AdminConventionsConventionIdEventsRoute
   '/admin/conventions/$conventionId/log': typeof AdminConventionsConventionIdLogRoute
   '/admin/conventions/$conventionId/registrations': typeof AdminConventionsConventionIdRegistrationsRoute
@@ -355,6 +364,7 @@ export interface FileRoutesById {
   '/admin/conventions/': typeof AdminConventionsIndexRoute
   '/conventions/$conventionId/': typeof ConventionsConventionIdIndexRoute
   '/tournaments/$tournamentId/': typeof TournamentsTournamentIdIndexRoute
+  '/admin/broadcasts_/templates/$templateId': typeof AdminBroadcastsTemplatesTemplateIdRoute
   '/admin/conventions/$conventionId/events': typeof AdminConventionsConventionIdEventsRoute
   '/admin/conventions/$conventionId/log': typeof AdminConventionsConventionIdLogRoute
   '/admin/conventions/$conventionId/registrations': typeof AdminConventionsConventionIdRegistrationsRoute
@@ -396,6 +406,7 @@ export interface FileRouteTypes {
     | '/admin/conventions/'
     | '/conventions/$conventionId/'
     | '/tournaments/$tournamentId/'
+    | '/admin/broadcasts/templates/$templateId'
     | '/admin/conventions/$conventionId/events'
     | '/admin/conventions/$conventionId/log'
     | '/admin/conventions/$conventionId/registrations'
@@ -432,6 +443,7 @@ export interface FileRouteTypes {
     | '/admin/conventions'
     | '/conventions/$conventionId'
     | '/tournaments/$tournamentId'
+    | '/admin/broadcasts/templates/$templateId'
     | '/admin/conventions/$conventionId/events'
     | '/admin/conventions/$conventionId/log'
     | '/admin/conventions/$conventionId/registrations'
@@ -471,6 +483,7 @@ export interface FileRouteTypes {
     | '/admin/conventions/'
     | '/conventions/$conventionId/'
     | '/tournaments/$tournamentId/'
+    | '/admin/broadcasts_/templates/$templateId'
     | '/admin/conventions/$conventionId/events'
     | '/admin/conventions/$conventionId/log'
     | '/admin/conventions/$conventionId/registrations'
@@ -675,6 +688,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TournamentsTournamentIdPlayRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/broadcasts_/templates/$templateId': {
+      id: '/admin/broadcasts_/templates/$templateId'
+      path: '/broadcasts/templates/$templateId'
+      fullPath: '/admin/broadcasts/templates/$templateId'
+      preLoaderRoute: typeof AdminBroadcastsTemplatesTemplateIdRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/conventions/$conventionId/': {
       id: '/admin/conventions/$conventionId/'
       path: '/'
@@ -839,6 +859,7 @@ interface AdminRouteChildren {
   AdminConventionsConventionIdRoute: typeof AdminConventionsConventionIdRouteWithChildren
   AdminTournamentsTournamentIdRoute: typeof AdminTournamentsTournamentIdRouteWithChildren
   AdminConventionsIndexRoute: typeof AdminConventionsIndexRoute
+  AdminBroadcastsTemplatesTemplateIdRoute: typeof AdminBroadcastsTemplatesTemplateIdRoute
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
@@ -852,6 +873,8 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminTournamentsTournamentIdRoute:
     AdminTournamentsTournamentIdRouteWithChildren,
   AdminConventionsIndexRoute: AdminConventionsIndexRoute,
+  AdminBroadcastsTemplatesTemplateIdRoute:
+    AdminBroadcastsTemplatesTemplateIdRoute,
 }
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)

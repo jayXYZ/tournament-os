@@ -118,8 +118,8 @@ export function checkWeb(dir) {
   check(
     "all client JS + CSS",
     code(graph(manifest, Object.keys(manifest))),
-    2780000,
-    875000,
+    2830000,
+    890000,
     195,
   );
 
@@ -211,6 +211,8 @@ export function checkBroadcast(dir) {
     new Set(files.filter((file) => pattern.test(file)));
   check("Overlay JS", ending(/\.js$/), 320000, 98000, 2);
   check("Overlay CSS", ending(/\.css$/), 2000, 1000, 1);
+  // What an organization's own page downloads instead.
+  check("Own page script", new Set(["overlay.js"]), 72000, 20500);
   check("Overlay fonts", ending(/\.woff2$/), 50000);
   finish();
 }

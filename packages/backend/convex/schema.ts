@@ -61,8 +61,12 @@ import {
   tournamentRoundTimerValidator,
   broadcastCommentatorValidator,
   broadcastContentValidator,
+  broadcastLayerValidator,
   cardPrintingValidator,
   broadcastPaletteValidator,
+  broadcastStoredLookValidator,
+  broadcastTemplateKindValidator,
+  broadcastThemeColorsValidator,
   featureMatchValidator,
   tournamentMatchStatusValidator,
   matchTimeExtensionValidator,
@@ -346,7 +350,9 @@ export default defineSchema({
     // resurrect invitations or their pending email.
     invitationEpoch: v.optional(v.number()),
     updatedAt: v.number(),
-  }).index("by_slug", ["slug"]),
+  })
+    .index("by_slug", ["slug"])
+    .index("by_profileImageStorageId", ["profileImageStorageId"]),
 
   // One row per closed event with unfinished payments. Keep this separate
   // from public event documents and independent of organization history size.
@@ -1782,6 +1788,40 @@ export default defineSchema({
     .index("by_organizationId", ["organizationId"])
     .index("by_tournamentId", ["tournamentId"]),
 
+  // Images and fonts an organization uploaded for its overlays. Themes and
+  // templates point here, never at storage, so a file in use is never deleted.
+  broadcastFiles: defineTable({
+    organizationId: v.id("organizations"),
+    name: v.string(),
+    kind: v.union(v.literal("image"), v.literal("font")),
+    storageId: v.id("_storage"),
+  })
+    .index("by_organizationId", ["organizationId"])
+    .index("by_storageId", ["storageId"]),
+
+  // Colors, a font and images for the built-in overlays.
+  broadcastThemes: defineTable({
+    organizationId: v.id("organizations"),
+    name: v.string(),
+    colors: broadcastThemeColorsValidator,
+    fontId: v.union(v.id("broadcastFiles"), v.null()),
+    logoId: v.union(v.id("broadcastFiles"), v.null()),
+    // Shown in turn.
+    sponsorIds: v.array(v.id("broadcastFiles")),
+    backgroundId: v.union(v.id("broadcastFiles"), v.null()),
+    revision: v.number(),
+  }).index("by_organizationId", ["organizationId"]),
+
+  // An organization's own design for one kind of overlay, back to front.
+  broadcastTemplates: defineTable({
+    organizationId: v.id("organizations"),
+    name: v.string(),
+    kind: broadcastTemplateKindValidator,
+    layers: v.array(broadcastLayerValidator(v.id("broadcastFiles"))),
+    // Raised by every save, so two designers never overwrite each other.
+    revision: v.number(),
+  }).index("by_organizationId", ["organizationId"]),
+
   // One OBS browser source. The code is the only thing guarding live data, so
   // only the setup page's member query returns it.
   broadcastOutputs: defineTable({
@@ -1789,6 +1829,8 @@ export default defineSchema({
     label: v.string(),
     code: v.string(),
     palette: broadcastPaletteValidator,
+    // Drawn instead of the palette.
+    look: v.optional(broadcastStoredLookValidator),
     content: broadcastContentValidator,
     updatedAt: v.number(),
   })

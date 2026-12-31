@@ -1,9 +1,5 @@
-import type { api } from "@paper-pairings/backend/convex/_generated/api";
+import type { OutputKind } from "@paper-pairings/broadcast-renderer";
 
-export type OutputKind = Exclude<
-  keyof typeof api.broadcasts.outputs,
-  "reportConnected"
->;
 export type OutputRoute = { kind: OutputKind; code: string };
 
 const PATH =

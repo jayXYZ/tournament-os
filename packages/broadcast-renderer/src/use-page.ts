@@ -1,6 +1,6 @@
 import { timedPage } from "@paper-pairings/shared/broadcast-pages";
 import { useLayoutEffect, useState } from "react";
-import type { StandingsData } from "./output";
+import type { StandingsData } from "./data";
 
 type PageTimer = NonNullable<StandingsData["standings"]>["timer"];
 

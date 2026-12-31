@@ -3,7 +3,7 @@
 // cannot: camera areas are see-through, text stays in its box, and a source
 // that refreshes with no internet still shows its last picture.
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { chromium } from "@playwright/test";
 import { PNG } from "pngjs";
@@ -143,6 +143,96 @@ const oneCard = (name, id, face) => ({
   },
 });
 const yorion = { name: "Yorion, Sky Nomad", count: 1, image: image("yorion") };
+// An organization's own files, which only this check serves.
+const UPLOADS = "https://uploads.test";
+const theme = {
+  kind: "theme",
+  colors: {
+    background: "#0b2a2f",
+    text: "#f2f7ee",
+    muted: "#9db8ad",
+    accent: "#f2b33d",
+  },
+  font: `${UPLOADS}/title.woff2`,
+  logo: `${UPLOADS}/logo.png`,
+  sponsors: [`${UPLOADS}/sponsor-1.png`, `${UPLOADS}/sponsor-2.png`],
+  background: `${UPLOADS}/backdrop.png`,
+};
+const themed = (name) => ({ ...cases[name], look: theme });
+const text = (field, [x, y, w, h], size, rest) => ({
+  type: "text",
+  field,
+  text: "",
+  box: { x, y, w, h },
+  font: theme.font,
+  size,
+  weight: 600,
+  lines: 1,
+  color: "#ffffff",
+  align: "left",
+  uppercase: false,
+  spacing: 0,
+  shadow: { color: "#000000", offset: 3 },
+  ...rest,
+});
+const right = { align: "right" };
+const marks = (side, x, images) => ({
+  type: "games",
+  side,
+  box: { x, y: 24, w: 24, h: 72 },
+  color: "#ffffff",
+  won: null,
+  lost: null,
+  ...images,
+});
+const drawn = (name, layers, rest) => ({
+  ...cases[name],
+  ...rest,
+  look: { kind: "template", layers },
+});
+const matchTemplate = [
+  {
+    type: "image",
+    file: `${UPLOADS}/frame.png`,
+    box: { x: 0, y: 0, w: 1920, h: 1080 },
+  },
+  text("leftLife", [0, 0, 200, 120], 88, { align: "center" }),
+  marks("left", 208),
+  text("leftName", [272, 6, 500, 68], 56),
+  text("leftDeckAndRecord", [272, 70, 500, 40], 32, { shadow: null }),
+  text("round", [820, 20, 280, 30], 24, { align: "center", uppercase: true }),
+  text("clock", [820, 42, 280, 78], 64, { align: "center" }),
+  text("rightName", [1148, 6, 500, 68], 56, right),
+  text("rightDeckAndRecord", [1148, 70, 500, 40], 32, right),
+  marks("right", 1688, { won: theme.logo }),
+  text("rightLife", [1720, 0, 200, 120], 88, { align: "center" }),
+  {
+    type: "box",
+    box: { x: 1596, y: 640, w: 300, h: 416 },
+    fill: "#dcdcdc80",
+    border: { color: "#000000", width: 2 },
+  },
+  // Its border is wider than the box itself.
+  {
+    type: "box",
+    box: { x: 1580, y: 640, w: 10, h: 416 },
+    fill: null,
+    border: { color: "#f2b33d", width: 20 },
+  },
+  text("event", [1606, 700, 280, 120], 32, { lines: 3, color: "#000000" }),
+  text("commentators", [1606, 860, 280, 180], 32, {
+    lines: 4,
+    align: "center",
+    color: "#000000",
+  }),
+  text("text", [700, 1040, 520, 36], 28, {
+    text: "Harvest Open 2026",
+    align: "center",
+    uppercase: true,
+    spacing: 0.05,
+  }),
+];
+
 const cases = {
   // 80 cards and a companion, with the other 14 beside it.
   "deck-80": deck(
@@ -250,6 +340,69 @@ const cases = {
   },
 };
 
+const anHour = (name) => {
+  const { data, ...rest } = themed(name);
+  const clock = { kind: "paused", remainingMs: 3_600_000 };
+  return {
+    ...rest,
+    data: data.match
+      ? { ...data, match: { ...data.match, clock } }
+      : { ...data, clock },
+  };
+};
+Object.assign(cases, {
+  "theme-match": themed("dark"),
+  "theme-bar": themed("bar"),
+  "theme-bar-full": themed("bar-full"),
+  "theme-bar-solo": themed("bar-solo"),
+  "theme-nameplates": themed("nameplates-full"),
+  "theme-standings": themed("standings"),
+  "theme-standings-long": themed("standings-names"),
+  "theme-bracket": themed("bracket-8"),
+  "theme-deck": themed("deck-60"),
+  "theme-deck-names": themed("deck-names"),
+  "theme-timer": themed("timer"),
+  "theme-match-wide": anHour("long"),
+  "theme-timer-wide": anHour("timer"),
+  "theme-standings-wide": themed("standings-names"),
+  "theme-deck-wide": themed("deck-names"),
+  "theme-sideboard-wide": themed("deck-narrow"),
+  "theme-card": themed("card"),
+  "template-match": drawn("dark", matchTemplate),
+  "template-match-tall": drawn("dark", matchTemplate),
+  "template-match-long": drawn("long", matchTemplate),
+  "template-match-typed": drawn("typed", matchTemplate),
+  "template-match-empty": drawn("empty", matchTemplate),
+  "template-commentary": drawn("bar-full", [
+    {
+      type: "image",
+      file: `${UPLOADS}/frame.png`,
+      box: { x: 200, y: 860, w: 1520, h: 180 },
+    },
+    ...[0, 1, 2, 3].flatMap((index) => [
+      text(`commentator${index + 1}`, [220 + index * 375, 880, 355, 90], 40, {
+        lines: 2,
+      }),
+      text(`detail${index + 1}`, [220 + index * 375, 980, 355, 40], 24),
+    ]),
+  ]),
+  "template-timer": drawn("timer", [
+    text("clock", [0, 60, 640, 180], 150, { align: "center" }),
+    text("round", [0, 10, 640, 50], 36, { align: "center" }),
+  ]),
+  "template-card": drawn("card", [
+    { type: "card", box: { x: 28, y: 20, w: 700, h: 960 } },
+    text("cardName", [28, 985, 700, 60], 40, { align: "center" }),
+    // Over the card, where it would be a mistake to draw it.
+    {
+      type: "box",
+      box: { x: 0, y: 0, w: 757, h: 1052 },
+      fill: "#0b2a2f",
+      border: null,
+    },
+  ]),
+});
+
 // Turns after a second, so the check does not wait for a real page.
 cases["standings-timed"].data.standings.timer = {
   seconds: 1,
@@ -261,6 +414,33 @@ const picture = new PNG({ width: 126, height: 176 });
 for (let at = 0; at < picture.data.length; at += 4)
   picture.data.set([70, 100, 140, 255], at);
 const pictureFile = PNG.sync.write(picture);
+const paint = (width, height, color) => {
+  const png = new PNG({ width, height });
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++)
+      png.data.set(color(x, y), (y * width + x) * 4);
+  return PNG.sync.write(png);
+};
+const uploads = {
+  "logo.png": paint(200, 200, (x, y) =>
+    Math.hypot(x - 100, y - 100) < 98 ? [242, 179, 61, 255] : [0, 0, 0, 0],
+  ),
+  "sponsor-1.png": paint(300, 100, () => [230, 90, 70, 255]),
+  "sponsor-2.png": paint(100, 200, () => [90, 160, 230, 255]),
+  "backdrop.png": paint(192, 108, (x, y) => [x / 4, 50 + y / 4, 60, 255]),
+  // Solid across the top and see-through below, as a real frame is.
+  "frame.png": paint(192, 108, (_, y) => [30, 70, 90, y < 12 ? 255 : 0]),
+  "title.woff2": readFileSync(
+    new URL(
+      import.meta
+        .resolve("@fontsource-variable/instrument-sans/files/instrument-sans-latin-wdth-normal.woff2"),
+    ),
+  ),
+};
+const uploadHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Cache-Control": "private, max-age=2592000",
+};
 
 const server = await preview({
   root: import.meta.dirname,
@@ -270,7 +450,7 @@ const server = await preview({
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
 const browser = await chromium.launch();
 // Saved once, so a refresh fails if the page loses its saved copy.
-const saved = (kind, data) => ({
+const saved = (kind, data, look) => ({
   cookies: [],
   origins: [
     {
@@ -278,7 +458,7 @@ const saved = (kind, data) => ({
       localStorage: [
         {
           name: `output:1:${kind}:TEST`,
-          value: JSON.stringify({ at: Date.now(), data }),
+          value: JSON.stringify({ at: Date.now(), data, look }),
         },
       ],
     },
@@ -288,48 +468,63 @@ const saved = (kind, data) => ({
 // Pictures come back from the browser's own cache, which Playwright turns off
 // for a page with routes. So a local server stands in for Scryfall here.
 async function checkPicturesOffline() {
-  const files = createServer((_, response) => {
+  const files = createServer((request, response) => {
+    const upload = uploads[request.url.slice(1)];
     response.writeHead(200, {
-      "Cache-Control": "public, max-age=31536000",
-      "Content-Type": "image/png",
+      ...uploadHeaders,
+      "Content-Type": request.url.endsWith("woff2")
+        ? "font/woff2"
+        : "image/png",
     });
-    response.end(pictureFile);
+    response.end(upload ?? pictureFile);
   });
   await new Promise((resolve) => files.listen(0, "127.0.0.1", resolve));
   const host = `http://127.0.0.1:${files.address().port}`;
   try {
-    for (const name of ["deck-80", "card"]) {
-      const { kind } = cases[name];
-      const data = JSON.parse(
-        JSON.stringify(cases[name].data).replaceAll(
-          "https://cards.scryfall.io",
-          host,
-        ),
+    for (const name of ["deck-80", "card", "theme-deck", "template-match"]) {
+      const { data, kind, look } = JSON.parse(
+        JSON.stringify(cases[name])
+          .replaceAll("https://cards.scryfall.io", host)
+          .replaceAll(UPLOADS, host),
       );
       const context = await browser.newContext({
-        storageState: saved(kind, data),
+        storageState: saved(kind, data, look),
       });
       await context.routeWebSocket(/.*/, () => {});
       const page = await context.newPage();
       const drawn = async () => {
-        await page.locator("[data-card]").first().waitFor({ timeout: 13_000 });
-        return await page.evaluate(
-          () =>
-            [...document.querySelectorAll("[data-card] img")].filter(
-              (image) => image.naturalWidth,
-            ).length,
-        );
+        await page
+          .locator(data.match ? "img" : "[data-card]")
+          .first()
+          .waitFor({ timeout: 13_000 });
+        return await page.evaluate(() => ({
+          pictures: [...document.querySelectorAll("img")].filter(
+            (image) => image.naturalWidth,
+          ).length,
+          uploadedFonts: [...document.fonts].filter(
+            ({ family, status }) =>
+              family.includes("upload-") && status === "loaded",
+          ).length,
+        }));
       };
       await page.goto(`${origin}/o/${kind}/TEST`);
       const online = await drawn();
-      assert.equal(
-        online,
-        kind === "card" ? 1 : data.deck.main.length + data.deck.side.length + 1,
-      );
+      const { companion, main, side } = data.deck ?? {};
+      assert.deepEqual(online, {
+        pictures: {
+          card: 1,
+          // The logo and one sponsor.
+          deck:
+            main && main.length + side.length + (companion ? 1 : look ? 2 : 0),
+          // The frame and the right player's one game.
+          match: 1,
+        }[kind],
+        uploadedFonts: look ? 1 : 0,
+      });
       await page.evaluate(() => navigator.serviceWorker.ready);
       await context.setOffline(true);
       await page.reload();
-      assert.equal(await drawn(), online, `${name}: pictures lost offline`);
+      assert.deepEqual(await drawn(), online, `${name}: files lost offline`);
       await context.close();
       console.log(`${name} offline: ok`);
     }
@@ -339,10 +534,101 @@ async function checkPicturesOffline() {
   }
 }
 
+// The example page and the script it loads, against a stand-in for the backend.
+async function checkOwnPage() {
+  const context = await browser.newContext({
+    viewport: { width: 1920, height: 1080 },
+  });
+  let send;
+  await context.routeWebSocket(/.*/, (socket) => {
+    const start = { querySet: 0, identity: 0, ts: "AAAAAAAAAAA=" };
+    socket.onMessage((message) => {
+      const { modifications, newVersion, type } = JSON.parse(message);
+      if (type !== "ModifyQuerySet") return;
+      const [{ queryId }] = modifications;
+      let version = start;
+      let turn = 0;
+      send = (value) => {
+        const ts = Buffer.from([++turn, 0, 0, 0, 0, 0, 0, 0]);
+        const next = {
+          querySet: newVersion,
+          identity: 0,
+          ts: ts.toString("base64"),
+        };
+        const update = { type: "QueryUpdated", queryId, value, logLines: [] };
+        socket.send(
+          JSON.stringify({
+            type: "Transition",
+            startVersion: version,
+            endVersion: next,
+            modifications: [{ ...update, journal: null }],
+          }),
+        );
+        version = next;
+      };
+      send(cases.long.data);
+    });
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(`${origin}/example.html#${origin}/o/match/TEST`);
+  const bar = page.locator("#bar");
+  await bar.waitFor();
+  const { height, width } = await bar.boundingBox();
+  assert.deepEqual([width, height], [1920, 120], "example: its bar grew");
+  assert.deepEqual(await page.locator(".life").allTextContents(), [
+    "999",
+    "-99",
+  ]);
+  // Long names and rounds are cut off. Everything else stays whole.
+  const outside = await bar.evaluate((node) =>
+    [...node.querySelectorAll("*")]
+      .filter((inner) => {
+        const box = inner.getBoundingClientRect();
+        const parent = inner.parentElement.getBoundingClientRect();
+        return (
+          box.left < parent.left - 1 ||
+          box.right > parent.right + 1 ||
+          box.top < parent.top - 1 ||
+          box.bottom > parent.bottom + 1
+        );
+      })
+      .map((inner) => inner.id || inner.className),
+  );
+  assert.deepEqual(outside, [], "example: something leaves its box");
+  const image = PNG.sync.read(await page.screenshot({ omitBackground: true }));
+  assert.equal(
+    image.data[(600 * image.width + 960) * 4 + 3],
+    0,
+    "example: it covers the cameras",
+  );
+  // Between matches, and once the link is replaced.
+  send(cases.empty.data);
+  await bar.waitFor({ state: "hidden" });
+  // Without a record or a deck, the games won start where the name does.
+  const bare = structuredClone(cases.dark.data);
+  for (const player of bare.match.players) player.record = player.deck = null;
+  send(bare);
+  await bar.waitFor();
+  const [name, wins] = await page
+    .locator(".player:first-child")
+    .locator(".name, .wins")
+    .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().left));
+  assert.equal(wins, name, "example: the games won are indented");
+  send(null);
+  await bar.waitFor({ state: "hidden" });
+  assert.deepEqual(errors, [], "example: page errors");
+  await context.close();
+  console.log("example page: ok");
+}
+
 try {
   await checkPicturesOffline();
-  for (const [name, { data, kind }] of Object.entries(cases)) {
-    const isMatch = kind === "match";
+  await checkOwnPage();
+  for (const [name, { data, kind, look }] of Object.entries(cases)) {
+    const isTemplate = look?.kind === "template";
+    const isMatch = kind === "match" && !isTemplate;
     const isClock = kind === "timer";
     const context = await browser.newContext({
       viewport: isClock
@@ -350,7 +636,7 @@ try {
         : kind === "card"
           ? { width: 757, height: 1052 }
           : { width: 1920, height: 1080 },
-      storageState: saved(kind, data),
+      storageState: saved(kind, data, look),
     });
     // No backend answers, whatever is running on this computer.
     await context.routeWebSocket(/.*/, () => {});
@@ -363,6 +649,32 @@ try {
         ? route.fulfill({ contentType: "image/png", body: pictureFile })
         : route.abort();
     });
+    await context.route(`${UPLOADS}/*`, (route) =>
+      route.fulfill({
+        headers: uploadHeaders,
+        body: uploads[new URL(route.request().url()).pathname.slice(1)],
+      }),
+    );
+    // Many display fonts are taller than a line. The upload plays one here.
+    if (name === "template-match-tall")
+      await context.addInitScript(() => {
+        window.FontFace = class extends FontFace {
+          constructor(family, source, rest) {
+            const tall = { ascentOverride: "120%", descentOverride: "50%" };
+            super(family, source, { ...rest, ...tall });
+          }
+        };
+      });
+    // Others have digits as wide as they are tall.
+    if (name.endsWith("-wide"))
+      await context.addInitScript(() => {
+        window.FontFace = class extends FontFace {
+          constructor(family, source, rest) {
+            const sizeAdjust = `${parseFloat(rest.sizeAdjust) * 1.7}%`;
+            super(family, source, { ...rest, sizeAdjust });
+          }
+        };
+      });
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -404,6 +716,22 @@ try {
         for (let x = 0; x < image.width; x++) if (alpha(x, y) !== 255) clear++;
       assert.equal(clear, 0, `${name}: the picture behind shows through`);
     }
+    if (isTemplate && kind === "match") {
+      assert.equal(alpha(960, 60), 255, `${name}: its frame is missing`);
+      assert.equal(alpha(960, 600), 0, `${name}: it covers the table camera`);
+    }
+    if (look) {
+      const { fonts, pictures } = await page.evaluate(() => ({
+        fonts: [...document.fonts].filter(
+          ({ family, status }) =>
+            family.includes("upload-") && status === "loaded",
+        ).length,
+        pictures: [...document.querySelectorAll("img")].every(
+          (image) => image.naturalWidth,
+        ),
+      }));
+      assert(fonts === 1 && pictures, `${name}: an uploaded file is missing`);
+    }
     if (kind === "commentary") {
       let covered = 0;
       for (let y = 0; y < 780; y++)
@@ -442,6 +770,40 @@ try {
         .map((node) => node.textContent),
     );
     assert.deepEqual(wide, [], `${name}: text is wider than its box`);
+    if (isTemplate) {
+      const outside = await page.evaluate(() =>
+        [...document.querySelectorAll("#root *")]
+          .filter(
+            (node) =>
+              node.style.fontSize &&
+              node.offsetHeight > node.parentElement.offsetHeight,
+          )
+          .map((node) => node.textContent),
+      );
+      assert.deepEqual(outside, [], `${name}: text is taller than its box`);
+    }
+    if (name === "template-match" || name === "template-match-tall") {
+      const size = (label) =>
+        page
+          .getByText(label, { exact: true })
+          .evaluate((node) => node.style.fontSize);
+      assert.equal(await size("Ada Lovelace"), "56px");
+      assert.equal(await size("25:27"), "64px");
+      const thin = await page.evaluate(
+        () =>
+          [...document.querySelectorAll("div")].find(
+            ({ style }) => style.left === "1580px" && style.top === "640px",
+          ).offsetWidth,
+      );
+      assert.equal(thin, 10, "A thick border does not widen its box");
+    }
+    if (name === "template-match-long") {
+      const size = await page
+        .getByText(long, { exact: true })
+        .nth(1)
+        .evaluate((node) => node.style.fontSize);
+      assert.equal(size, "28px", "A long name stops shrinking at half size");
+    }
     assert.deepEqual(errors, [], `${name}: page errors`);
     assert.deepEqual(asked, [], `${name}: asked Scryfall for more than images`);
     if (kind === "deck" || kind === "card") {
