@@ -76,6 +76,8 @@ test("an over-the-air update resolves the same native config as its build", () =
     SENTRY_AUTH_TOKEN: "worker-only-secret",
   };
   const build = configIn(worker);
+  // `eas build` stops at a prompt it can't save when this is missing.
+  expect(build.ios.infoPlist.ITSAppUsesNonExemptEncryption).toBe(false);
   expect(build.updates.url).toBe(`https://u.expo.dev/${releaseProject}`);
   expect(build.plugins).toContainEqual([
     "@sentry/react-native",

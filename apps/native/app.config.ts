@@ -29,6 +29,10 @@ const config: ExpoConfig = {
   ios: {
     icon: "./assets/expo.icon",
     bundleIdentifier: "com.paperpairings.app",
+    // The app only uses encryption that Apple exempts, such as HTTPS. Without
+    // this, `eas build` asks, saves the answer to app.json and crashes because
+    // this `ios` block replaces that one.
+    infoPlist: { ITSAppUsesNonExemptEncryption: false },
   },
   android: {
     googleServicesFile: process.env.GOOGLE_SERVICES_FILE,
