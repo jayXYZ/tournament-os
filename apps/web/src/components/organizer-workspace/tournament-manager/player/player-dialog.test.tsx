@@ -212,6 +212,20 @@ test('pressing a name opens the dialog on that registration, with the name linki
   expect(text).not.toContain('Payment')
 })
 
+test('closing the dialog returns focus to the name that opened it', async () => {
+  state.detail = detail()
+  await mount()
+  await openDialog()
+  expect(dialog().contains(document.activeElement)).toBe(true)
+
+  await press(dialog(), 'Close')
+
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(container.querySelector('button')),
+  )
+})
+
 test('an entry with no linkable profile shows its name as plain text', async () => {
   state.detail = detail({
     profile: null,

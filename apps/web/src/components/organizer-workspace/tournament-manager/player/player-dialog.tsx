@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useCallback, useContext, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
 import { ArrowUpRight, ChevronDown } from 'lucide-react'
@@ -45,7 +45,7 @@ const registeredFormatter = new Intl.DateTimeFormat(undefined, {
 })
 
 const PlayerDialogContext = createContext<
-  ((registrationId: RegistrationId) => void) | null
+  ((registrationId: RegistrationId, opener: HTMLElement) => void) | null
 >(null)
 
 // One player dialog for the whole tournament manager. Every organizer list
@@ -60,8 +60,14 @@ export function PlayerDialogProvider({
   const [registrationId, setRegistrationId] = useState<RegistrationId | null>(
     null,
   )
+  const opener = useRef<HTMLElement>(null)
+  // Stable, so opening the dialog doesn't re-render every name in the list.
+  const open = useCallback((id: RegistrationId, from: HTMLElement) => {
+    opener.current = from
+    setRegistrationId(id)
+  }, [])
   return (
-    <PlayerDialogContext.Provider value={setRegistrationId}>
+    <PlayerDialogContext.Provider value={open}>
       {children}
       {registrationId !== null ? (
         <PlayerDialog
@@ -70,6 +76,7 @@ export function PlayerDialogProvider({
           key={registrationId}
           registrationId={registrationId}
           onClose={() => setRegistrationId(null)}
+          restoreFocus={() => opener.current?.focus()}
         />
       ) : null}
     </PlayerDialogContext.Provider>
@@ -103,7 +110,7 @@ export function PlayerNameButton({
         'cursor-pointer rounded-(--radius-1) py-0.5 text-left font-medium text-inherit underline-offset-4 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid',
         className,
       )}
-      onClick={() => openPlayer(registrationId)}
+      onClick={(event) => openPlayer(registrationId, event.currentTarget)}
     >
       {name}
     </button>
@@ -113,9 +120,11 @@ export function PlayerNameButton({
 function PlayerDialog({
   registrationId,
   onClose,
+  restoreFocus,
 }: {
   registrationId: RegistrationId
   onClose: () => void
+  restoreFocus: () => void
 }) {
   const detail = useQuery(api.tournaments.registrations.getRegistrationDetail, {
     registrationId,
@@ -132,6 +141,12 @@ function PlayerDialog({
     >
       <DialogContent
         aria-describedby={undefined}
+        // Radix only knows how to return focus to its own trigger, and this
+        // dialog is opened by whichever name was pressed.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          restoreFocus()
+        }}
         // One shrinkable column: a grid track otherwise grows to its widest
         // child, so a long name or a row of status buttons would push the
         // panel's content past its edge instead of wrapping.
