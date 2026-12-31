@@ -59,11 +59,40 @@ const withAndroidFontScale: ConfigPlugin = (config) =>
     return manifest;
   });
 
+// Validate the worker's environment before building a standalone app.
+// Local exports and development clients use their own settings.
+function validateBuildEnvironment() {
+  if (
+    !["preview", "testflight", "production"].includes(
+      process.env.EAS_BUILD_PROFILE ?? "",
+    )
+  )
+    return;
+  const url = process.env.EXPO_PUBLIC_CONVEX_URL;
+  if (!url || !url.startsWith("https://") || URL.parse(url)?.origin !== url)
+    throw Error(
+      "Set EXPO_PUBLIC_CONVEX_URL to the deployed HTTPS origin without a trailing slash",
+    );
+  if (
+    !/^pk_(test|live)_\S+$/.test(
+      process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY ?? "",
+    )
+  )
+    throw Error("Set EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY in the EAS environment");
+  if (
+    process.env.EXPO_PUBLIC_EAS_PROJECT_ID &&
+    process.env.EAS_BUILD_PROJECT_ID &&
+    process.env.EXPO_PUBLIC_EAS_PROJECT_ID !== process.env.EAS_BUILD_PROJECT_ID
+  )
+    throw Error(
+      "EXPO_PUBLIC_EAS_PROJECT_ID conflicts with the selected EAS project",
+    );
+}
+
 // Typed so the window, splash, and adaptive-icon backgrounds share the
 // palette's `background` instead of restating the hex in three places.
 const config: ExpoConfig = {
   name: "Paper Pairings",
-  extra: { eas: { projectId: process.env.EXPO_PUBLIC_EAS_PROJECT_ID } },
   slug: "paper-pairings-native",
   version: "0.1.0",
   orientation: "portrait",
@@ -108,7 +137,10 @@ const config: ExpoConfig = {
     ],
     "expo-secure-store",
     "@clerk/expo",
-    "@sentry/react-native",
+    [
+      "@sentry/react-native",
+      { disableAutoUpload: !process.env.SENTRY_AUTH_TOKEN },
+    ],
     "expo-web-browser",
     "expo-image",
     // The scanner (src/app/scan.tsx) only reads QR codes, so the
@@ -131,7 +163,23 @@ const config: ExpoConfig = {
 };
 
 // Inherit the iOS and Android platform list from app.json.
-export default ({ config: base }: ConfigContext) =>
-  withConvexMutations(
-    withAndroidFontScale(withPodDeploymentFloor({ ...base, ...config })),
+export default ({ config: base }: ConfigContext) => {
+  validateBuildEnvironment();
+  // The CLI resolves the project before fetching remote variables.
+  // Allow a separate development project without changing the release link.
+  const projectId =
+    process.env.EAS_BUILD_PROJECT_ID ||
+    process.env.EXPO_PUBLIC_EAS_PROJECT_ID ||
+    base.extra?.eas?.projectId;
+  return withConvexMutations(
+    withAndroidFontScale(
+      withPodDeploymentFloor({
+        ...base,
+        ...config,
+        owner:
+          projectId === base.extra?.eas?.projectId ? base.owner : undefined,
+        extra: { ...base.extra, eas: { projectId } },
+      }),
+    ),
   );
+};

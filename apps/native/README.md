@@ -5,6 +5,11 @@ Convex backend (`@paper-pairings/backend`) and platform-agnostic player hooks
 (`@paper-pairings/core`) with the web app, and authenticates against the same
 Clerk instance.
 
+For an installable iPhone beta, follow the [TestFlight guide](../../docs/testflight.md).
+The `build` script exports bundles for verification. Use `pnpm run testflight`
+from this directory to build a signed beta. Upload the IPA locally with
+Apple's tools so the upload credentials stay on your Mac.
+
 ## Supported platforms
 
 Expo targets iOS and Android only. For a browser, run `pnpm dev:frontend`

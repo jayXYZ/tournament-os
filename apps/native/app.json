@@ -1,5 +1,9 @@
 {
   "expo": {
-    "platforms": ["ios", "android"]
+    "platforms": ["ios", "android"],
+    "owner": "raegash",
+    "extra": {
+      "eas": { "projectId": "43e71991-4229-4a69-8227-a40aa008bccb" }
+    }
   }
 }
