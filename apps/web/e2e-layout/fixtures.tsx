@@ -29,13 +29,9 @@ export const useConvexConnectionState = () => ({
   connectionCount: 1,
   isWebSocketConnected: true,
 })
-export const createServerFn = () => ({
-  handler: () => () => Promise.resolve({}),
-})
 export const createIsomorphicFn = () => ({
   server: () => ({ client: (fn: unknown) => fn }),
 })
-export const auth = () => null
 export const getCookie = () => null
 // Exercise the real sign-in and sign-up frames with a tall, constrained
 // replacement for the third-party widget. No credentials or provider script.

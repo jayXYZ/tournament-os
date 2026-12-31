@@ -8,45 +8,17 @@ import {
 import { ClerkProvider, useAuth } from '@clerk/tanstack-react-start'
 import { shadcn } from '@clerk/ui/themes'
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
-import { createServerFn } from '@tanstack/react-start'
-import { auth } from '@clerk/tanstack-react-start/server'
-import {
-  ConvexClerkAuthProvider,
-  convexTokenOptions,
-} from '@paper-pairings/core'
+import { ConvexClerkAuthProvider } from '@paper-pairings/core'
 import type * as React from 'react'
-import type { ConvexQueryClient } from '@convex-dev/react-query'
 import type { ConvexReactClient } from 'convex/react'
-import type { QueryClient } from '@tanstack/react-query'
 import { SafeAreaProvider } from '@/components/shared/safe-area'
 import { AccountSetup } from '@/components/account-setup'
 import { ThemeProvider } from '@/components/theme-provider'
 import { EnsureUserRowProvider } from '@/hooks/use-ensure-user-row'
 import appCss from '@/styles/app.css?url'
 
-const fetchClerkAuth = createServerFn({ method: 'GET' }).handler(async () => {
-  const { getToken, userId, sessionClaims } = await auth()
-  const token = userId
-    ? await getToken(convexTokenOptions(sessionClaims.aud))
-    : null
-
-  return {
-    userId,
-    token,
-  }
-})
-
-// What beforeLoad adds to the router context, with the pathname the answer
-// was fetched for (see beforeLoad).
-type RootAuthContext = {
-  userId: string | null
-  authPathname: string
-}
-
 export const Route = createRootRouteWithContext<{
-  queryClient: QueryClient
   convexClient: ConvexReactClient
-  convexQueryClient: ConvexQueryClient
 }>()({
   head: () => ({
     meta: [
@@ -90,37 +62,6 @@ export const Route = createRootRouteWithContext<{
       { rel: 'icon', href: '/favicon.ico' },
     ],
   }),
-  beforeLoad: async ({
-    cause,
-    context,
-    location,
-    matches,
-  }): Promise<RootAuthContext | undefined> => {
-    // Who is signed in can only change between pages. A navigation that only
-    // rewrites the search params of the page already shown (the tournament
-    // tables keep their filters there) keeps the last answer instead of
-    // paying a server round trip per chip click or pause in typing. `cause`
-    // alone cannot tell: the root stays matched across every client-side
-    // navigation, so the answer records the page it was fetched for, and the
-    // root match (always first) still carries it here. Returning nothing
-    // leaves that context in place.
-    const previous = matches[0].context as Partial<RootAuthContext>
-    if (cause === 'stay' && previous.authPathname === location.pathname) {
-      return
-    }
-
-    const { userId, token } = await fetchClerkAuth()
-    // During SSR only (the only time serverHttpClient exists),
-    // set the Clerk auth token to make HTTP queries with.
-    if (token) {
-      context.convexQueryClient.serverHttpClient?.setAuth(token)
-    }
-
-    return {
-      userId,
-      authPathname: location.pathname,
-    }
-  },
   component: RootComponent,
 })
 
