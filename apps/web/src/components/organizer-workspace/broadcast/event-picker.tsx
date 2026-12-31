@@ -129,7 +129,7 @@ function Events({
               </li>
             ))}
           </ul>
-          {events.length === 0 && (
+          {events.length === 0 && status === 'Exhausted' && (
             <p className="text-sm text-muted-foreground">No events found.</p>
           )}
           <LoadMoreButton

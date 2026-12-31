@@ -77,6 +77,7 @@ function SetupHeader({
   if (draftName !== null)
     return (
       <form onSubmit={rename} className="flex max-w-md gap-2">
+        <h1 className="sr-only">{name}</h1>
         <Input
           aria-label="Broadcast name"
           autoFocus
@@ -91,6 +92,7 @@ function SetupHeader({
         <Button
           type="button"
           variant="outline"
+          disabled={busy}
           onClick={() => setDraftName(null)}
         >
           Cancel

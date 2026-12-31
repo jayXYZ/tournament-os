@@ -5,7 +5,7 @@ import { RadioTower } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { useBroadcastAccess } from '../broadcast/use-broadcast-access'
-import { useOrganization } from '../organization-context'
+import { useOffline } from '../broadcast/use-offline'
 import { useManagedTournament } from './tournament-manager-context'
 import type { FunctionReturnType } from 'convex/server'
 import { Button } from '@/components/ui/button'
@@ -27,7 +27,7 @@ export function TournamentBroadcast() {
   const { tournament, tournamentId } = useManagedTournament()
   const { format, lifecycle, organizationId } = tournament
   const allowed = useBroadcastAccess(organizationId)
-  const { selectOrganization } = useOrganization()
+  const offline = useOffline()
   const broadcasts = useQuery(
     api.broadcasts.setup.list,
     allowed && format !== 'registration only' ? { organizationId } : 'skip',
@@ -39,12 +39,7 @@ export function TournamentBroadcast() {
   if (showing.length > 0)
     return showing.map(({ broadcastId, name }) => (
       <Button key={broadcastId} asChild variant="outline">
-        <Link
-          to="/admin/broadcasts/$broadcastId"
-          params={{ broadcastId }}
-          // The event may belong to another organization than the sidebar's.
-          onClick={() => selectOrganization(organizationId)}
-        >
+        <Link to="/admin/broadcasts/$broadcastId" params={{ broadcastId }}>
           <RadioTower data-icon="inline-start" />
           <span className="max-w-64 truncate">Broadcast: {name}</span>
         </Link>
@@ -53,16 +48,22 @@ export function TournamentBroadcast() {
   if (lifecycle === 'cancelled') return null
   return (
     <ChooseBroadcast
-      // Closes if another producer moves one meanwhile.
-      key={JSON.stringify(broadcasts.map((row) => row.tournament))}
+      // Closes if another producer moves one meanwhile, or offline.
+      key={JSON.stringify([offline, broadcasts.map((row) => row.tournament)])}
       broadcasts={broadcasts}
+      offline={offline}
     />
   )
 }
 
-function ChooseBroadcast({ broadcasts }: { broadcasts: Broadcasts }) {
-  const { tournament, tournamentId } = useManagedTournament()
-  const { selectOrganization } = useOrganization()
+function ChooseBroadcast({
+  broadcasts,
+  offline,
+}: {
+  broadcasts: Broadcasts
+  offline: boolean
+}) {
+  const { tournamentId } = useManagedTournament()
   const navigate = useNavigate()
   const follow = useMutation(api.broadcasts.setup.follow)
   const [open, setOpen] = useState(false)
@@ -70,7 +71,7 @@ function ChooseBroadcast({ broadcasts }: { broadcasts: Broadcasts }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" variant="outline">
+        <Button type="button" variant="outline" disabled={offline}>
           <RadioTower data-icon="inline-start" />
           Broadcast
         </Button>
@@ -108,7 +109,6 @@ function ChooseBroadcast({ broadcasts }: { broadcasts: Broadcasts }) {
                       tournamentId,
                       expectedTournamentId: current?.tournamentId ?? null,
                     })
-                    selectOrganization(tournament.organizationId)
                     await navigate({
                       to: '/admin/broadcasts/$broadcastId',
                       params: { broadcastId },

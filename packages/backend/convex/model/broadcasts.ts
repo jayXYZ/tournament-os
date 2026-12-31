@@ -21,8 +21,7 @@ import { requireOrganizerAccess } from "./tournaments";
 // model/broadcastLooks.ts themes and templates, and model/broadcastOutputs.ts
 // what OBS receives.
 
-const MOVED =
-  "This broadcast was just moved to another event. Check it and try again.";
+const MOVED = "This broadcast's event just changed. Check it and try again.";
 export const MAX_COMMENTATORS = 4;
 const FEATURE_TABLE_LABELS = ["Table A", "Table B"];
 // Room for later kinds. Creation is the only writer today.

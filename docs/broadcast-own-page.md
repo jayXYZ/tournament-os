@@ -12,7 +12,7 @@ code, use a [theme or a template](broadcast.md#your-own-design).
    `https://<overlay site>/example.html`, and put it on any HTTPS website. It is
    a match overlay in one file, without a build step.
 2. In its `import`, write the whole address, `https://<overlay site>/overlay.js`.
-3. On the **Broadcasts** page, copy the link of a match output.
+3. On the broadcast's **Setup** tab, copy the link of a match output.
 4. In OBS, add a 1920 × 1080 Browser source with your page's address, a `#` and
    that link:
    `https://your-site.example/overlay.html#https://<overlay site>/o/match/…`

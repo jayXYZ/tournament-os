@@ -23,6 +23,7 @@ type Db = {
   answers: Record<string, unknown>
   calls: Array<[string, unknown]>
   role: string | null
+  selected: string
   connection: {
     isWebSocketConnected: boolean
     timeOfOldestInflightRequest: Date | null
@@ -37,6 +38,7 @@ const db = vi.hoisted(
     answers: {},
     calls: [],
     role: 'staff',
+    selected: 'org',
     connection: {
       isWebSocketConnected: true,
       timeOfOldestInflightRequest: null,
@@ -99,7 +101,10 @@ vi.mock('../organization-context', () => ({
       ? [{ organization: { _id: 'org' }, membership: { role: db.role } }]
       : [],
     selectedOrganization: { organization: { _id: 'org' } },
-    selectOrganization: () => {},
+    selectedOrganizationId: db.selected,
+    selectOrganization: (id: string) => {
+      db.calls.push(['selectOrganization', id])
+    },
   }),
 }))
 
@@ -202,6 +207,7 @@ beforeEach(() => {
     },
   )
   db.role = 'staff'
+  db.selected = 'org'
   db.connection = online
   db.calls = []
   db.answers = { list: [], connections: [], trackers: [] }
@@ -495,6 +501,41 @@ test('the desk shows a card at once and asks for printings only on request', asy
     ['printings', { broadcastId: 'cast', name }],
     ['set', { ...target, card: null, replaces: 'old' }],
   ])
+})
+
+test('a card looked up for one event cannot go up at the next', async () => {
+  db.answers.catalog = catalog
+  db.answers.cards = [{ outputId: 'card', label: 'Card', card: null }]
+  const search = () =>
+    document.querySelector<HTMLInputElement>('input[type=search]')!
+  const find = async () => {
+    await act(() =>
+      search().dispatchEvent(new FocusEvent('focusin', { bubbles: true })),
+    )
+    await type('Find a card', 'delver')
+    expect(document.querySelector('[aria-label="Matching cards"]')).toBeTruthy()
+  }
+  await show(table())
+  // Another producer moves the broadcast, then stops it.
+  for (const tournament of [{ ...regional, tournamentId: 'two' }, null]) {
+    await find()
+    await show(table(), { tournament })
+    expect(search().value).toBe('')
+    expect(document.querySelector('[aria-label="Matching cards"]')).toBeNull()
+  }
+})
+
+test('the sidebar names the organization whose broadcast is open', async () => {
+  db.selected = 'other'
+  await show(table())
+  expect(db.calls).toEqual([['selectOrganization', 'org']])
+  db.selected = 'org'
+  await show(table())
+  expect(db.calls).toHaveLength(1)
+  // Choosing another organization leaves this one's broadcast.
+  db.selected = 'other'
+  await show(table())
+  expect(db.calls.slice(1)).toEqual([['navigate', { to: '/admin/broadcasts' }]])
 })
 
 test('the desk says when a deck overlay is missing cards', async () => {
@@ -793,6 +834,26 @@ test('an event leads to its broadcasts, or offers one', async () => {
   db.role = null
   await showEvent()
   expect(text()).toBe('')
+})
+
+test('an event takes no broadcast while the connection is lost', async () => {
+  db.answers.list = [{ broadcastId: 'side', name: 'Side', tournament: null }]
+  for (const connection of [
+    { ...online, isWebSocketConnected: false },
+    {
+      ...online,
+      timeOfOldestInflightRequest: new Date(Date.now() - 10_000),
+    },
+  ]) {
+    db.connection = online
+    await showEvent()
+    await click('Broadcast')
+    expect(button('Use Side for this event')).toBeDefined()
+    db.connection = connection
+    await showEvent()
+    expect(button('Use Side for this event')).toBeUndefined()
+    expect(button('Broadcast').disabled).toBe(true)
+  }
 })
 
 test('an organization makes up to three broadcasts', async () => {

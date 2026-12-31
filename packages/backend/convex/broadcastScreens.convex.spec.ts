@@ -599,7 +599,7 @@ test("screen controls refuse a late press and values that do not fit", async () 
   });
   expect(
     await refused(owner.mutation(desk.setPage, { ...args, page: 2 })),
-  ).toContain("moved to another event");
+  ).toContain("event just changed");
   // The next event starts on its first page and stays there.
   const saved = await t.run((ctx) =>
     ctx.db.get("broadcastOutputs", args.outputId),

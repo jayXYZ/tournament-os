@@ -1,3 +1,4 @@
+import { canRunBroadcast } from "@paper-pairings/shared/organizer-utils";
 import { v } from "convex/values";
 
 import type { Doc } from "../_generated/dataModel";
@@ -75,9 +76,11 @@ export const get = query({
   handler: async (ctx, args) => {
     const id = ctx.db.normalizeId("broadcasts", args.broadcastId);
     const broadcast = id && (await ctx.db.get("broadcasts", id));
-    if (!broadcast || !(await canOpenWorkspace(ctx, broadcast.organizationId)))
+    if (
+      !broadcast ||
+      !(await canOpenWorkspace(ctx, broadcast.organizationId, canRunBroadcast))
+    )
       return null;
-    await broadcasts.requireBroadcastPermission(ctx, broadcast.organizationId);
     const outputs = await broadcasts.broadcastOutputs(ctx, broadcast._id);
     return {
       ...(await summarize(ctx, broadcast)),

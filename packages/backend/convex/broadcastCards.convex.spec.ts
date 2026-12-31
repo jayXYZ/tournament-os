@@ -335,7 +335,7 @@ test("a card needs a known name and printing, and leaves with the event", async 
     expectedTournamentId: event.tournamentId,
   });
   expect(await cardOnAir()).toBeNull();
-  await expect(show("Island")).rejects.toThrow("moved");
+  await expect(show("Island")).rejects.toThrow("event just changed");
 });
 
 test("a late press never undoes another producer's card", async () => {
@@ -485,11 +485,11 @@ test("a card needs no event and stays up when one is chosen", async () => {
       replaces: null,
     });
   await show(event, "Island");
-  await expect(show(null, "Ornithopter")).rejects.toThrow("just moved");
+  await expect(show(null, "Ornithopter")).rejects.toThrow("event just changed");
   // A card chosen for an event leaves with it.
   await follow(event, null);
   expect(await cardOnAir()).toBeNull();
-  await expect(show(event, "Island")).rejects.toThrow("just moved");
+  await expect(show(event, "Island")).rejects.toThrow("event just changed");
   await show(null, "Ornithopter");
   await follow(null, event);
   expect(await cardOnAir()).toMatchObject({ name: "Ornithopter" });

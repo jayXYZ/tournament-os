@@ -7,6 +7,7 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { MAX_BROADCASTS_PER_ORGANIZATION } from '@paper-pairings/shared/organizer-utils'
 import { useOrganization } from '../organization-context'
 import { LooksSection } from './looks/looks-section'
+import type { Looks } from './looks/files'
 import type { FormEvent } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { SectionHeader } from '@/components/shared/section-header'
@@ -99,7 +100,7 @@ function Broadcasts({
               broadcasts. Delete one to make another.
             </p>
           )}
-          {broadcasts.length > 0 && looks && (
+          {looks && (broadcasts.length > 0 || hasLooks(looks)) && (
             <LooksSection
               library={{ files: looks.files, organizationId }}
               looks={looks}
@@ -110,6 +111,10 @@ function Broadcasts({
     </div>
   )
 }
+
+// Kept when the last broadcast is deleted, for the next one.
+const hasLooks = ({ files, templates, themes }: Looks) =>
+  files.length + templates.length + themes.length > 0
 
 function CreateBroadcast({
   organizationId,

@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { useConvexConnectionState, useMutation, useQuery } from 'convex/react'
+import { useMutation, useQuery } from 'convex/react'
 import { Trophy } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
@@ -10,6 +10,7 @@ import { FeatureTable, Notice } from './feature-table'
 import { useManagedBroadcast } from './managed-broadcast'
 import { OutputStatus, useConnections } from './output-status'
 import { ScreenControls } from './screen-controls'
+import { useOffline } from './use-offline'
 import type { ManagedBroadcast } from './managed-broadcast'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
@@ -22,11 +23,6 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useClientClock } from '@/hooks/use-client-clock'
-
-// Longer than any action the desk calls may take. The card printings lookup
-// gives up after three seconds (PRINTINGS_TIMEOUT_MS in model/scryfall.ts).
-const UNANSWERED_MS = 5000
 
 // Runs one broadcast. Built for a tablet beside the feature table as much as
 // for a desk.
@@ -71,7 +67,8 @@ export function BroadcastDesk() {
         <div className="grid gap-4 xl:grid-cols-2">
           {cards?.map((output) => (
             <CardControls
-              key={output.outputId}
+              // A card looked up for one event does not go up at the next.
+              key={`${output.outputId}-${tournamentId}`}
               broadcastId={broadcastId}
               offline={offline}
               output={output}
@@ -211,18 +208,5 @@ function EventControls({
         ))}
       </div>
     </>
-  )
-}
-
-// Convex keeps a press made offline and sends it on reconnect, on top of
-// whatever someone else did meanwhile. A dead socket can take a minute to
-// notice, so a press that has gone unanswered counts too.
-function useOffline() {
-  const { isWebSocketConnected, timeOfOldestInflightRequest: waitingSince } =
-    useConvexConnectionState()
-  const now = useClientClock({ resolutionMs: 1000, enabled: !!waitingSince })
-  return (
-    !isWebSocketConnected ||
-    (!!waitingSince && now - waitingSince.getTime() > UNANSWERED_MS)
   )
 }

@@ -598,14 +598,14 @@ test("moving to another event, a reset and a deletion all clear the tables", asy
       tournamentId: null,
       expectedTournamentId: following,
     }),
-  ).rejects.toThrow("just moved to another event");
+  ).rejects.toThrow("event just changed");
   await expect(
     owner.mutation(desk.setCommentators, {
       broadcastId,
       tournamentId: following,
       commentators: [{ name: "Ada" }],
     }),
-  ).rejects.toThrow("just moved to another event");
+  ).rejects.toThrow("event just changed");
   await owner.mutation(setup.follow, {
     broadcastId,
     tournamentId,
@@ -644,7 +644,7 @@ test("a broadcast works without an event and several can share one", async () =>
       tournamentId,
       commentators: [{ name: "Ada" }],
     });
-  await expect(save(event.tournamentId)).rejects.toThrow("just moved");
+  await expect(save(event.tournamentId)).rejects.toThrow("event just changed");
   await save(null);
   const outputs = (await owner.query(setup.get, { broadcastId }))!.outputs;
   const { code } = outputs.find(({ kind }) => kind === "commentary")!;

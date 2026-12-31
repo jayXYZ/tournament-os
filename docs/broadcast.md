@@ -43,7 +43,8 @@ members of the organization can run one. Visiting staff cannot.
    at 20 life. After the deciding game, the final life totals stay up.
 5. Check **Commentators**, up to four. The line under a name, such as a handle or
    pronouns, shows on commentary overlays only. The names stay when a broadcast
-   moves to another event.
+   moves to another event, but save them first: names you are still typing are
+   cleared.
 6. When the next round is paired, the old match stays until you change it.
 
 **Card** and **Commentators** work without an event, for a stream that has none
