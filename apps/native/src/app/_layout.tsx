@@ -5,12 +5,15 @@ import { tokenCache } from "@clerk/expo/token-cache";
 import { ConvexClerkAuthProvider } from "@paper-pairings/core";
 import * as Sentry from "@sentry/react-native";
 import { DarkTheme, Stack, ThemeProvider } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
+import { BootScreen } from "@/components/boot-screen";
 import { SessionSetup } from "@/components/session-setup";
 
+import { BootingProvider, useBoot } from "@/lib/booting";
 import { convex } from "@/lib/convex";
 import { palette } from "@/lib/palette";
 import { useNumeralFont } from "@/lib/typography";
@@ -59,13 +62,19 @@ if (!envPublishableKey) {
 // `string | undefined` across closures).
 const publishableKey: string = envPublishableKey;
 
+// Keep the native splash up until BootScreen has drawn the same mark.
+// expo-router's sitemap renders without this layout, so never hold it longer
+// than BootScreen would.
+void SplashScreen.preventAutoHideAsync();
+setTimeout(SplashScreen.hide, 8000);
+
 function RootLayout() {
   const [covered, setCovered] = useState(false);
+  const boot = useBoot();
   // Starts the scoreboard's numeral face loading at launch (see
   // lib/typography.ts). Nothing here waits on it: auth, Convex, and the
-  // first screen mount right away and expo-router hides the splash as soon
-  // as navigation is ready. The scoreboard picks the face up itself once
-  // it is registered.
+  // first screen mount right away under BootScreen. The scoreboard picks the
+  // face up itself once it is registered.
   useNumeralFont();
 
   // Paints the native root window background at runtime. The window sits below
@@ -81,22 +90,29 @@ function RootLayout() {
     <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
       <ConvexClerkAuthProvider client={convex} useAuth={useAuth}>
         <PlayerConnectionProvider>
-          {/* TalkBack would otherwise reach the screens behind setup. Without
+          {/* Screen readers would otherwise reach the screens behind boot or
+              setup. On iOS setup is modal, which already hides them. Without
               collapsable, Android drops and recreates this view as the prop
               changes, detaching every screen. */}
           <View
             collapsable={false}
             style={{ flex: 1 }}
-            importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
+            accessibilityElementsHidden={boot.booting}
+            importantForAccessibility={
+              covered || boot.booting ? "no-hide-descendants" : "auto"
+            }
           >
             <ThemeProvider value={navigationTheme}>
               <StatusBar style="light" />
-              <Stack screenOptions={{ headerShown: false }}>
-                <Stack.Screen name="(tabs)" />
-              </Stack>
+              <BootingProvider value={boot.booting}>
+                <Stack screenOptions={{ headerShown: false }}>
+                  <Stack.Screen name="(tabs)" />
+                </Stack>
+              </BootingProvider>
               <NotificationBridge />
             </ThemeProvider>
           </View>
+          {boot.needed && <BootScreen onDone={boot.finish} />}
           <SessionSetup onCover={setCovered} />
         </PlayerConnectionProvider>
       </ConvexClerkAuthProvider>
