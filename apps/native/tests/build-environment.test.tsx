@@ -31,6 +31,7 @@ function configIn(env: Record<string, string | undefined>) {
 
 beforeEach(() => {
   vi.stubEnv("EXPO_NO_DOTENV", "1");
+  vi.stubEnv("EXPO_NO_CLIENT_ENV_VARS", undefined);
   vi.stubEnv("EAS_BUILD_PROFILE", "testflight");
   vi.stubEnv("EAS_BUILD_PROJECT_ID", projectId);
   vi.stubEnv("EXPO_PUBLIC_EAS_PROJECT_ID", undefined);

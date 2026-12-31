@@ -133,7 +133,9 @@ exported in your shell. Give `EXPO_PUBLIC_*` variables **Plain text** or
 **Sensitive** visibility in EAS, because updates cannot read secrets.
 Bad settings stop an update before publishing.
 
-To undo an update, run `pnpm run testflight:rollback`.
+To undo the latest update, copy its update group ID from the publish output
+and run `pnpm run testflight:rollback <update-group-id>`. Testers return to
+the previous update, or to the version in their build if there isn't one.
 
 Each build expires after 90 days. Public App Store release is separate.
 
