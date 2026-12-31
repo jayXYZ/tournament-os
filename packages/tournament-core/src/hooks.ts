@@ -2,6 +2,7 @@ import {
   reviewAfter,
   type Catalog,
 } from "@paper-pairings/shared/decklist-coverage";
+import { orderAt } from "@paper-pairings/shared/cancel-outcome";
 import { onDemandStartLabel } from "@paper-pairings/shared/event-start";
 import { markOwnRow } from "@paper-pairings/shared/standings";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
@@ -312,6 +313,22 @@ export function useMyDecklist(
   return atDeadline(view, clock);
 }
 
+// The same list without its cards or a legality verdict, for a screen that
+// shows only whether one is in. The server leaves the deadline to this clock,
+// so time passing never repeats the read.
+export function useMyDecklistStatus(
+  tournamentId: Id<"tournaments"> | null,
+  clock: number,
+) {
+  return atDeadline(
+    useQuery(
+      api.tournaments.decklists.getMyDecklistStatus,
+      useTournamentQueryArgs(tournamentId),
+    ),
+    clock,
+  );
+}
+
 // Mount only while choosing a source. The editor watches the live deadline
 // and closes the picker. Keep its pagination clock stable in the meantime.
 export function usePreviousDecklists(
@@ -418,17 +435,32 @@ export function useCancelMyRegistration() {
 
 // The viewer's latest entry order on a paid event. `now` is the app's
 // client clock (useClientClock, rounded up: the cancel outcome reads as a
-// promise), and the result is held across its ticks. Pass a null
-// tournament id on a free event to skip it.
+// promise). It picks the outcome here and never reaches the server, so a tick
+// repeats no read. Pass a null tournament id on a free event to skip it.
 export function useMyEntryOrder(
   tournamentId: Id<"tournaments"> | null,
   now: number,
 ) {
-  return useStableQuery(
+  const order = useQuery(
     api.payments.queries.getMyEntryOrder,
-    useAuthedQueryArgs(tournamentId ? { tournamentId, now } : null),
+    useTournamentQueryArgs(tournamentId),
   );
+  return useMemo(() => order && orderAt(order, now), [order, now]);
 }
+
+export function useMyBadgeOrder(
+  conventionId: Id<"conventions"> | null,
+  now: number,
+) {
+  const order = useQuery(
+    api.payments.queries.getMyBadgeOrder,
+    useAuthedQueryArgs(conventionId ? { conventionId } : null),
+  );
+  return useMemo(() => order && orderAt(order, now), [order, now]);
+}
+
+// A payment order as either hook returns it, with the outcome for its clock.
+export type EntryOrder = NonNullable<ReturnType<typeof useMyEntryOrder>>;
 
 // What a player pays for an entry fee, fees included. Public fee policy, so
 // no auth gate. Pass null on a free event to skip it.

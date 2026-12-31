@@ -545,7 +545,7 @@ test("play waits for every entrant's name: the board lists who, and naming or re
   });
   const remove = async (registrationId: Id<"tournamentRegistrations">) => {
     const review = await organizer.query(
-      api.tournaments.registrations.getDropCancellationReview,
+      api.tournaments.registrations.getDropReview,
       {
         registrationId,
         expectedDropToken: blocked.playersAwaitingDetails.find(

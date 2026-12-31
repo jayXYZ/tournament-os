@@ -16,9 +16,11 @@ export {
   useFeePreview,
   useLatestStandings,
   useMyBadge,
+  useMyBadgeOrder,
   useMyBadgeRefundFlag,
   useMyCurrentMatch,
   useMyDecklist,
+  useMyDecklistStatus,
   usePreviousDecklists,
   useCardCatalog,
   useCatalogClock,
@@ -31,6 +33,7 @@ export {
   useMyTournaments,
   useEventPages,
   useRegisterSelf,
+  type EntryOrder,
 } from "./hooks";
 export {
   TOKEN_VALIDATION_GRACE_MS,

@@ -1,4 +1,5 @@
-import { Geist_500Medium } from "@expo-google-fonts/geist";
+// The package root requires every weight, and Metro would ship them all.
+import { Geist_500Medium } from "@expo-google-fonts/geist/500Medium";
 import { useFonts } from "expo-font";
 import type { TextStyle } from "react-native";
 

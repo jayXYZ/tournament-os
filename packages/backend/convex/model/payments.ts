@@ -404,27 +404,22 @@ export async function restorablePaidOrder(
   return null;
 }
 
-// Whether a player cancellation still earns the automatic refund
-// (tournaments). The default window is "until the event starts" —
-// cancellation itself only exists during the registration lifecycle — so
-// only an organizer-set earlier deadline narrows it.
-export function refundWindowOpen(
-  event: { refundDeadline?: number },
-  now: number,
-) {
-  return event.refundDeadline === undefined || now <= event.refundDeadline;
+// The last moment a player cancellation still earns the automatic refund.
+// A tournament's default window is "until the event starts" — cancellation
+// itself only exists during the registration lifecycle — so it has a cutoff
+// only when the organizer sets one. Conventions anchor the default to their
+// start date (refundDeadline ?? startDate, ADR 0004) — with "registration"
+// spanning the whole live run, "refundable while cancellable" would let an
+// attendee self-refund mid-convention.
+function refundCutoff(owner: PaidEventRef) {
+  return owner.kind === "convention"
+    ? (owner.event.refundDeadline ?? owner.event.startDate)
+    : owner.event.refundDeadline;
 }
 
-// The owner-aware refund window. Tournaments keep the lifecycle-implied
-// default above; conventions anchor the default to their start date
-// (refundDeadline ?? startDate, ADR 0004) — with "registration" spanning
-// the whole live run, "refundable while cancellable" would let an attendee
-// self-refund mid-convention.
 export function paidEntryRefundWindowOpen(owner: PaidEventRef, now: number) {
-  if (owner.kind === "convention") {
-    return now <= (owner.event.refundDeadline ?? owner.event.startDate);
-  }
-  return refundWindowOpen(owner.event, now);
+  const cutoff = refundCutoff(owner);
+  return cutoff === undefined || now <= cutoff;
 }
 
 // The repeat-drop rule's memory: has this participant already taken an
@@ -526,9 +521,8 @@ export async function requireCancellationQuote(
 // rules settleOrdersOnEntryExit applies (payments/refunds.ts), computed
 // server-side so a cancel button's warning can never drift from what
 // confirming it does. Null for an order not currently holding money.
-// `now` comes from the caller: the public queries pass the client's clock
-// so the verdict flips at the refund deadline (a query is not rerun merely
-// because time advances), while a mutation may pass Date.now().
+// `now` comes from the caller. A mutation passes Date.now(). The public
+// queries return both sides of the deadline (paidEntryCancelOutcomes).
 export async function paidEntryCancelOutcome(
   ctx: QueryCtx,
   owner: PaidEventRef,
@@ -553,6 +547,30 @@ export async function paidEntryCancelOutcome(
   return (await hasPriorPlayerCancelFullRefund(ctx, owner, participantId))
     ? "entry_only_refund"
     : "full_refund";
+}
+
+export const cancellationOutcomes = v.object({
+  before: cancellationOutcome,
+  after: cancellationOutcome,
+  cutoff: v.optional(v.number()),
+});
+
+// The outcome up to and including the refund cutoff, and after it. A query is
+// not rerun merely because time advances, so the client picks the side from
+// its own clock (@paper-pairings/shared/cancel-outcome).
+export async function paidEntryCancelOutcomes(
+  ctx: QueryCtx,
+  owner: PaidEventRef,
+  order: Doc<"paymentOrders">,
+  participantId: Id<"participants">,
+): Promise<Infer<typeof cancellationOutcomes> | null> {
+  const at = (now: number) =>
+    paidEntryCancelOutcome(ctx, owner, order, participantId, now);
+  const before = await at(-Infinity);
+  if (!before) return null;
+  const cutoff = refundCutoff(owner);
+  if (cutoff === undefined) return { before, after: before };
+  return { before, after: (await at(Infinity)) ?? before, cutoff };
 }
 
 // The registration's order holding a card for its seat, if any.

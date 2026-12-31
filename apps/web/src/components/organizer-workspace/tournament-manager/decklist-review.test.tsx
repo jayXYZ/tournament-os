@@ -78,6 +78,41 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
+function toggle(open: boolean) {
+  const details = container.querySelector('details')!
+  act(() => {
+    details.open = open
+    details.dispatchEvent(new Event('toggle'))
+  })
+}
+
+test('a closed review panel checks nothing and does not read as nothing to review', () => {
+  query.mockReturnValue({ version: 'v1', updatedAt: Date.now() })
+  // convex/react reports a skipped list as still loading its first page.
+  paginate.mockImplementation((_query, args) => ({
+    results: [],
+    status: args === 'skip' ? 'LoadingFirstPage' : 'Exhausted',
+  }))
+  act(() =>
+    root.render(
+      <FlaggedDecklists tournamentId={tournament._id} inspect={vi.fn()} />,
+    ),
+  )
+  const summary = () => container.querySelector('summary')?.textContent
+  expect(paginate.mock.lastCall![1]).toBe('skip')
+  expect(summary()).toBe('Submitted lists needing review · Open to check')
+  expect(container.textContent).not.toContain('No submitted lists')
+  toggle(true)
+  expect(paginate.mock.lastCall![1]).toMatchObject({
+    tournamentId: tournament._id,
+  })
+  expect(summary()).toBe('Submitted lists needing review (0)')
+  expect(container.textContent).toContain('No submitted lists need review.')
+  toggle(false)
+  expect(paginate.mock.lastCall![1]).toBe('skip')
+  expect(summary()).toContain('Open to check')
+})
+
 test('publication waits for qualifier fields to save', async () => {
   const setup = {
     ...tournament,
@@ -368,6 +403,13 @@ test('same-name entries keep their identity from missing queue to guest exceptio
   act(() =>
     root.render(<MissingDecklists tournament={tournament} inspect={inspect} />),
   )
+  expect(query).toHaveBeenLastCalledWith(expect.anything(), 'skip')
+  expect(container.textContent).toContain('Missing decklists · Open to check')
+  toggle(true)
+  expect(query).toHaveBeenLastCalledWith(expect.anything(), {
+    tournamentId: tournament._id,
+  })
+  expect(container.textContent).toContain('Missing decklists (2)')
   expect(container.textContent).toContain('#first')
   expect(container.textContent).toContain('#second')
   act(() => container.querySelectorAll('button')[1].click())
@@ -441,9 +483,16 @@ test('an empty filtered page advances automatically and shows the verdict at sav
         <FlaggedDecklists tournamentId={tournament._id} inspect={vi.fn()} />,
       ),
     )
-  paginate.mockReturnValue({ results: [], status: 'CanLoadMore', loadMore })
+  query.mockReturnValue({ version: 'v1', updatedAt: Date.now() })
+  paginate.mockImplementation((_query, args) => ({
+    results: [],
+    status: args === 'skip' ? 'LoadingFirstPage' : 'CanLoadMore',
+    loadMore,
+  }))
   render()
-  expect(loadMore).toHaveBeenCalledWith(8)
+  expect(loadMore).not.toHaveBeenCalled()
+  toggle(true)
+  expect(loadMore).toHaveBeenCalledExactlyOnceWith(8)
   expect(container.textContent).toContain('Checking submissions')
   paginate.mockReturnValue({
     results: [

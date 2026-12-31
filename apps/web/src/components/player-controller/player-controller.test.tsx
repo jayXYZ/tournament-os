@@ -28,7 +28,7 @@ vi.mock('convex/react', async (original) => ({
 vi.mock('@paper-pairings/core', async (original) => ({
   ...(await original<typeof Core>()),
   useMyCurrentMatch: mocks.current,
-  useMyDecklist: () => null,
+  useMyDecklistStatus: () => null,
   useRoundTimer: () => null,
 }))
 vi.mock('./use-player-tournament-access', () => ({

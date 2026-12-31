@@ -53,6 +53,9 @@ vi.mock('convex/react', () => ({
             ],
           },
         ]
+      // Bo has a name only staff see. It still opens Bo's own dialog.
+      case 'tournaments/rounds:listRoundPlayerLabels':
+        return [{ registrationId: 'bye-one', label: 'Bo Ray (Bo)' }]
       case 'tournaments/draft:listDraftSeats':
         return { seats: [seat(1, 'Flo'), seat(2, 'Gus')] }
     }
@@ -92,6 +95,7 @@ async function open(name: string) {
 test('byes, result reporters and winners on the overview open their own dialog', async () => {
   await mount(
     <OverviewLedger
+      tournamentId={'tournament-1' as Id<'tournaments'>}
       roundId={'round-1' as Id<'tournamentRounds'>}
       roundLabel="Round 1"
       bestOf={3}
@@ -101,9 +105,11 @@ test('byes, result reporters and winners on the overview open their own dialog',
       {null}
     </OverviewLedger>,
   )
-  expect(host.textContent).toContain('Byes this round: Bo, Cy. Awarded')
+  expect(host.textContent).toContain(
+    'Byes this round: Bo Ray (Bo), Cy. Awarded',
+  )
   expect(host.textContent).toContain('Reported by Di.')
-  expect(await open('Bo')).toBe('bye-one')
+  expect(await open('Bo Ray (Bo)')).toBe('bye-one')
   expect(await open('Cy')).toBe('bye-two')
   expect(await open('Di')).toBe('reporter')
   expect(host.textContent).toContain('Ed wins 2–0')

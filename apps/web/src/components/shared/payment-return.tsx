@@ -14,7 +14,8 @@ import {
   ShieldAlert,
 } from 'lucide-react'
 import type { ReactNode } from 'react'
-import type { FunctionArgs, FunctionReturnType } from 'convex/server'
+import type { EntryOrder } from '@paper-pairings/core'
+import type { FunctionArgs } from 'convex/server'
 import type { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { useBusyAction } from '@/hooks/use-busy-action'
@@ -78,7 +79,7 @@ export function RepeatCancellationNote({ cost }: { cost: 'entry' | 'badge' }) {
 }
 
 // The server-computed consequence of cancelling right now (see
-// getMyEntryOrder), so page copy can never promise something the cancel
+// useMyEntryOrder), so page copy can never promise something the cancel
 // mutation won't do. Only the partial-refund line differs per entry kind
 // (repeat drop vs repeat cancellation), so callers supply it.
 export function cancelOutcomeNote(
@@ -98,8 +99,7 @@ export function cancelOutcomeNote(
 }
 
 type CancellationProps = {
-  order:
-    FunctionReturnType<typeof api.payments.queries.getMyEntryOrder> | undefined
+  order: EntryOrder | null | undefined
   pending: boolean
   onCancel: (
     expectedCancellation: FunctionArgs<

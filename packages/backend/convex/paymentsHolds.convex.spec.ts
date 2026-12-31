@@ -11,6 +11,7 @@ import {
   playerIdentity,
   rawSeed,
   seedOrganizer,
+  orderNow,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -291,10 +292,7 @@ test("a player who leaves before the start is never charged, however often", asy
   const player = t.withIdentity(playerIdentity(1));
   for (const attempt of [1, 2]) {
     const { orderId, paymentIntent } = await pay(1);
-    const quote = await player.query(api.payments.queries.getMyEntryOrder, {
-      ...event,
-      now: Date.now(),
-    });
+    const quote = await orderNow(player, { ...event });
     expect(quote).toMatchObject({
       status: "authorized",
       cancelOutcome: "hold_released",
@@ -326,7 +324,7 @@ test("an organizer's removal releases the hold the review described", async () =
     paginationOpts: { cursor: null, numItems: 10 },
   });
   expect(
-    await owner.query(registrations.getDropCancellationReview, {
+    await owner.query(registrations.getDropReview, {
       registrationId: id,
       expectedDropToken: roster.page[0].dropToken!,
     }),
@@ -709,12 +707,7 @@ test("a player who paid before the switch to on demand still leaves for free", a
   await settle();
   await pay(1);
   const outcome = async () =>
-    (
-      await player.query(api.payments.queries.getMyEntryOrder, {
-        ...event,
-        now: Date.now(),
-      })
-    )?.cancelOutcome;
+    (await orderNow(player, { ...event }))?.cancelOutcome;
   expect(await outcome()).toBe("entry_only_refund");
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,

@@ -503,9 +503,13 @@ async function hall(open, f, actor) {
   const { dropToken } = (await rosterPage()).find(
     (r) => r.registration._id === registrationId,
   );
-  await admin.mutation(registrations.dropRegistration, {
+  const review = await admin.query(registrations.getDropReview, {
     registrationId,
     expectedDropToken: dropToken,
+  });
+  await admin.mutation(registrations.dropRegistration, {
+    registrationId,
+    expectedDropToken: review.dropToken,
   });
   const semi = await next();
   const semis = await seats(semi);

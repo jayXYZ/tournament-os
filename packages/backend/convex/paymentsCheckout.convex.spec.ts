@@ -405,14 +405,14 @@ test("direct paid registration: checkout, webhook confirm, idempotent redelivery
   });
   // The player gets the cost and cancellation policy, even when the stored
   // order also has checkout, charge, intent and account identifiers.
-  const args = { tournamentId, now: START_DATE - 1 };
+  const args = { tournamentId };
   expect(
     await asPlayer.query(api.payments.queries.getMyEntryOrder, args),
   ).toEqual({
     orderId: order._id,
     status: "paid",
     purpose: "registration",
-    cancelOutcome: "full_refund",
+    cancelOutcomes: { before: "full_refund", after: "full_refund" },
     amountBreakdown: {
       entryFeeCents: 2000,
       platformFeeCents: 100,

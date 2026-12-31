@@ -310,7 +310,7 @@ test("best-of-1 concessions award one game and a second drop concedes nothing", 
   ).toHaveLength(1);
 });
 
-test("dropWouldConcede tracks the concession rule on the player view and roster", async () => {
+test("the player view and the staff drop review follow the same concession rule", async () => {
   const t = createConvexTest();
   // Five players: the lowest seed (player 5) takes the round-one bye.
   const { tournamentId, registrationIds } = await seedStartedTournament(t, 5);
@@ -354,7 +354,8 @@ test("dropWouldConcede tracks the concession rule on the player view and roster"
   }
   expect(reported.dropWouldConcede).toBe(false);
 
-  // The organizer roster carries the same per-row facts.
+  // Staff learn the same fact from the review of one selected player. The
+  // roster row itself does not change when a result is reported.
   const roster = await t
     .withIdentity(organizerIdentity)
     .query(api.tournaments.registrations.listRegistrationPage, {
@@ -363,15 +364,40 @@ test("dropWouldConcede tracks the concession rule on the player view and roster"
     });
   const rowFor = (registrationId: Id<"tournamentRegistrations">) =>
     roster.page.find((row) => row.registration._id === registrationId);
-  expect(rowFor(registrationIds[0])?.dropWouldConcede).toBe(false);
-  expect(rowFor(registrationIds[4])?.dropWouldConcede).toBe(false);
-  const stillPlaying = registrationIds.filter(
-    (registrationId) =>
-      rowFor(registrationId)?.dropWouldConcede === true &&
-      rowFor(registrationId)?.dropEffect === "drop",
+  const reviewDrop = (
+    registrationId: Id<"tournamentRegistrations">,
+    viewer = t.withIdentity(organizerIdentity),
+  ) =>
+    viewer.query(api.tournaments.registrations.getDropReview, {
+      registrationId,
+      expectedDropToken: rowFor(registrationId)!.dropToken!,
+    });
+  const concedes = await Promise.all(
+    registrationIds.map(async (id) => (await reviewDrop(id))?.concedes),
   );
+  expect(concedes[0]).toBe(false);
+  expect(concedes[4]).toBe(false);
   // The one unreported two-player match still has both seats at risk.
-  expect(stillPlaying).toHaveLength(2);
+  expect(concedes.filter(Boolean)).toHaveLength(2);
+  const playing = registrationIds[concedes.indexOf(true)];
+  await expect(
+    reviewDrop(playing, t.withIdentity(playerIdentity(1))),
+  ).rejects.toThrow("Unauthorized");
+
+  // The roster token opens the review but cannot confirm a concession that
+  // staff have not seen.
+  const { dropToken } = rowFor(playing)!;
+  await expect(
+    t
+      .withIdentity(organizerIdentity)
+      .mutation(api.tournaments.registrations.dropRegistration, {
+        registrationId: playing,
+        expectedDropToken: dropToken!,
+      }),
+  ).rejects.toThrow("changed");
+  await organizerDrop(t.withIdentity(organizerIdentity), playing);
+  // The entry staff opened is gone, so the old token no longer loads.
+  expect(await reviewDrop(playing)).toBeNull();
 });
 
 test("a drop concedes the unpublished pairing, and the view warns first", async () => {

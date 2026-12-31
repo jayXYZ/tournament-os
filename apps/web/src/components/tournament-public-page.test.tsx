@@ -215,6 +215,7 @@ type Scenario = {
   badgeGate?: BadgeGate
   series?: Core.PlayerTournamentEvent['series']
   onDemand?: Doc<'tournaments'>['onDemand']
+  details?: string
 }
 
 function tournament(scenario: Scenario): Doc<'tournaments'> {
@@ -238,6 +239,7 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
     decklistRequired: false,
     enforceDecklistLegality: true,
     registrationFields: scenario.fields,
+    detailsMarkdown: scenario.details,
     registrationRequiresApproval: scenario.approval ?? false,
     automaticWaitlist: scenario.automaticWaitlist,
     inviteOnly: scenario.inviteOnly,
@@ -395,6 +397,69 @@ async function click(label: string) {
     await Promise.resolve()
   })
 }
+
+// Runs before any test loads the renderer: mounting it here would suspend.
+test('an event without a description shows at once', () => {
+  render({})
+  expect(container.querySelector('article')).not.toBeNull()
+  expect(container.textContent).not.toContain('Loading tournament')
+})
+
+test('the page waits for the Markdown renderer only when there is a description', async () => {
+  render({ details: '**Bring** a decklist.\n\n- Sleeves\n- Dice' })
+  // Nothing is shown and then pushed down.
+  expect(container.textContent).toContain('Loading tournament')
+  expect(container.querySelector('article')).toBeNull()
+  await act(async () => {
+    await import('@/components/shared/markdown-content')
+  })
+  expect(container.querySelector('article strong')?.textContent).toBe('Bring')
+  expect(container.querySelectorAll('article li')).toHaveLength(2)
+  expect(container.textContent).not.toContain('Loading tournament')
+  expect(panel().join()).toContain('button: ')
+})
+
+test('a description added to an open page keeps the page up while its renderer loads', async () => {
+  vi.resetModules()
+  const page = await import('./tournament-public-page')
+  const show = (details?: string) => {
+    setScenario({ details })
+    root.render(<page.TournamentPublicPageContent publicCode={publicCode} />)
+  }
+  act(() => show())
+  const article = container.querySelector('article')!
+  act(() => show('**Bring** a decklist.'))
+  expect(container.textContent).not.toContain('Loading tournament')
+  expect(article.style.display).not.toBe('none')
+  await act(async () => {
+    await import('@/components/shared/markdown-content')
+  })
+  expect(article.isConnected).toBe(true)
+  expect(article.querySelector('strong')?.textContent).toBe('Bring')
+  vi.resetModules()
+})
+
+test('a failed Markdown download shows the text and keeps registration', async () => {
+  vi.resetModules()
+  vi.doMock('@/components/shared/markdown-content', () => {
+    throw new Error('Failed to fetch dynamically imported module')
+  })
+  try {
+    const page = await import('./tournament-public-page')
+    setScenario({ details: '**Bring** a decklist.' })
+    await act(async () => {
+      root.render(<page.TournamentPublicPageContent publicCode={publicCode} />)
+      await import('@/components/shared/markdown-content').catch(() => {})
+    })
+    expect(container.querySelector('article')?.textContent).toContain(
+      '**Bring** a decklist.',
+    )
+    expect(panel().join()).toContain('button: ')
+  } finally {
+    vi.doUnmock('@/components/shared/markdown-content')
+    vi.resetModules()
+  }
+})
 
 test('a session with others links to all of them', () => {
   const link = () =>

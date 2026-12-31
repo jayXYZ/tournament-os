@@ -212,6 +212,14 @@ async function show(screen: Screen) {
     // Staff load the editor on demand.
     await import('./decklist-editor')
   })
+  // The staff queue checks lists only while it is open.
+  const queue = document.querySelector('details')
+  if (screen === 'queue' && queue && !queue.open)
+    await act(async () => {
+      queue.open = true
+      queue.dispatchEvent(new Event('toggle'))
+      await Promise.resolve()
+    })
 }
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 function click(label: string) {

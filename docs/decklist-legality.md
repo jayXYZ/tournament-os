@@ -130,8 +130,11 @@ alone require a new revision and invalidate the old paste.
 
 ### Staff review
 
-Open **Submitted lists needing review** and select **Review**. Compare
-the declared card and the starting deck against the current Oracle text.
+Open **Submitted lists needing review** and select **Review**. The panel
+checks lists only while it is open. Closed, it says **Open to check**, which
+does not mean every list is fine. **Missing decklists** works the same way.
+
+Compare the declared card and the starting deck against the current Oracle text.
 The checker displays the restriction when available. It does **not**
 evaluate it, even for an apparently valid deck. For example, Keruga with
 60 Islands and Keruga with 60 Islands plus Lightning Bolt both need review
@@ -328,7 +331,8 @@ for anything judged against the catalog, including the `now` passed to
 `cardCatalog.latest` subscription, or an `updatedAt` the view already has,
 and sets one timer in the minute that contains the boundary. It never runs
 ahead of the device clock. Keep `useClientClock` for screens that show no
-legality verdict, such as the player controller.
+legality verdict. The player controller is one: it reads
+`getMyDecklistStatus`, which returns card counts without cards or a verdict.
 
 Use `getMyDecklist` for policy, catalog version, revision and current
 `check`. The stored `decklist.verdict` belongs to the accepted revision.

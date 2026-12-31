@@ -20,11 +20,20 @@ const { useMyBadgeOrder, useMyEntryOrder } = await import('./use-my-order')
 
 const tournamentId = 'tournament' as Id<'tournaments'>
 const conventionId = 'convention' as Id<'conventions'>
-const order = { status: 'paid' }
 
-// 12:00:30 rounds up to 12:01:00 (see useClientClock's `round`).
+// 12:00:30 rounds up to 12:01:00 (see useClientClock's `round`), and
+// a cutoff at that minute still gives a full refund.
 const clockAt = new Date('2026-10-25T12:00:30Z').getTime()
 const roundedUp = new Date('2026-10-25T12:01:00Z').getTime()
+
+const order = {
+  status: 'paid',
+  cancelOutcomes: {
+    before: 'full_refund',
+    after: 'no_refund',
+    cutoff: roundedUp,
+  },
+}
 
 const authStates = {
   pending: { isLoading: true, isAuthenticated: false },
@@ -80,13 +89,13 @@ test.each([
     'useMyEntryOrder',
     () => useMyEntryOrder(tournamentId),
     'payments/queries:getMyEntryOrder',
-    { tournamentId, now: roundedUp },
+    { tournamentId },
   ],
   [
     'useMyBadgeOrder',
     () => useMyBadgeOrder(conventionId),
     'payments/queries:getMyBadgeOrder',
-    { conventionId, now: roundedUp },
+    { conventionId },
   ],
 ] as const)(
   '%s waits for token validation and drops the order on sign-out',
@@ -97,10 +106,15 @@ test.each([
     expect(lastQueryCall()).toEqual({ name, args: 'skip' })
 
     render('ready', hook)
-    expect(latest).toBe(order)
+    expect(latest).toEqual({ status: 'paid', cancelOutcome: 'full_refund' })
     expect(lastQueryCall()).toEqual({ name, args })
 
-    // useStableQuery must not hold the previous viewer's order.
+    // The clock passes the cutoff: a new outcome from the same subscription.
+    act(() => vi.advanceTimersByTime(60_000))
+    expect(latest).toEqual({ status: 'paid', cancelOutcome: 'no_refund' })
+    expect(lastQueryCall()).toEqual({ name, args })
+
+    // Signing out drops the previous viewer's order.
     render('signedOut', hook)
     expect(latest).toBeUndefined()
     expect(lastQueryCall()).toEqual({ name, args: 'skip' })
