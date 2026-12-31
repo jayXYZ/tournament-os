@@ -605,7 +605,8 @@ and start in the tournament's IANA time zone, or “Several start times” while
 more than one session it opens is waiting to start. A public or unlisted event's QR code encodes its Public Code; a private
 event's encodes its Invite Link. A session of a Series uses the Series' code
 or Invite Link instead, following the newest session's settings, so one poster
-serves every session. An event gets one only while registration is open, for
+serves every session. It describes the soonest to open that has room, passing over
+one whose Player Meeting is under way. An event gets one only while registration is open, for
 itself or another session of its Series: before publication its code opens
 nothing, and once registration closes there is nothing left to join.
 Revoking one depends on which code it carries: going private revokes a
