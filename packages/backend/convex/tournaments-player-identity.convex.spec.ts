@@ -15,6 +15,7 @@ import {
   playerIdentity,
   rejection,
   seedTournamentWithPlayers,
+  playerStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -100,9 +101,9 @@ test("a sign-in without a name keeps the account's name everywhere it is stamped
   }
 
   await playOutCurrentRound(t, tournamentId);
-  const standings = await t
-    .withIdentity(playerIdentity(1))
-    .query(api.tournaments.player.getLatestStandings, { tournamentId });
+  const standings = await playerStandings(t.withIdentity(playerIdentity(1)), {
+    tournamentId,
+  });
   expect(JSON.stringify(standings)).not.toContain(NANCY_EMAIL);
   expect(
     standings?.rows
@@ -291,9 +292,9 @@ test("a name changed at sign-in reaches the standings and roster, and an unchang
     return row!.rank;
   });
   const standingsNameFor = async (viewer: { tokenIdentifier: string }) => {
-    const standings = await t
-      .withIdentity(viewer)
-      .query(api.tournaments.player.getLatestStandings, { tournamentId });
+    const standings = await playerStandings(t.withIdentity(viewer), {
+      tournamentId,
+    });
     const row = standings?.rows.find(
       (candidate) => candidate.rank === nancyRank,
     );

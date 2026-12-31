@@ -9,6 +9,7 @@ import {
   playOutCurrentRound,
   seedOrganizer,
   seedTournamentWithPlayers,
+  storeEmailName,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -318,9 +319,17 @@ test("public profiles withhold email-shaped account names", async () => {
   const t = createConvexTest();
   const identity = playerIdentity(1);
   const player = t.withIdentity({ ...identity, name: identity.email });
+  await expect(player.mutation(api.users.upsertMe, {})).rejects.toThrow(
+    "Choose your player name",
+  );
+  const userId = await t
+    .withIdentity(identity)
+    .mutation(api.users.upsertMe, {});
+  // A provider that later sends an address leaves the stored name alone.
   await player.mutation(api.users.upsertMe, {});
+  expect((await player.query(api.users.me, {}))?.name).toBe(identity.name);
+  await t.run((ctx) => ctx.db.patch("users", userId, { name: identity.email }));
   const me = await player.query(api.users.me, {});
-  expect(me?.name).toBe(identity.email);
   const profile = await t.query(api.users.getPublicPlayer, {
     publicCode: String(me!.publicCode),
   });
@@ -340,10 +349,7 @@ test("public profiles redact an email used as a guest name just like public matc
     api.tournaments.registrations.enrollPlayer,
     { tournamentId, email },
   );
-  await organizer.mutation(api.tournaments.registrations.continueAsGuest, {
-    registrationId,
-    displayName: email,
-  });
+  await storeEmailName(t, registrationId, email);
   await organizer.mutation(api.tournaments.rounds.startTournament, {
     tournamentId,
   });

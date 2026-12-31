@@ -7,6 +7,7 @@ import {
   playerIdentity,
   rawSeed,
   seedTournamentWithPlayers,
+  playerStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -132,7 +133,7 @@ test("a held Top 8 leaves Swiss sheets and player/public reads alone, then relea
       t.query(publicResults.getPublicMatches, { publicCode, roundId }),
       t.query(publicResults.getPublicStandings, { publicCode }),
       entrant.query(player.getMyCurrentMatch, { tournamentId }),
-      entrant.query(player.getLatestStandings, { tournamentId }),
+      playerStandings(entrant, { tournamentId }),
       organizer.query(rounds.getPairingsBoard, { tournamentId }),
     ]);
   const prior = await visible();

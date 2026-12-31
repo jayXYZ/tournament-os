@@ -24,6 +24,7 @@ import {
   rejection,
   reviewAndDrop,
   seedTournamentWithPlayers,
+  playerStandings,
 } from "./specHelpers";
 import {
   createConvexTest,
@@ -216,10 +217,11 @@ test("a disqualified player takes no place in the standings and everyone below m
   });
   const viewerNumber =
     registrationIds.findIndex((id) => id !== disqualifiedId) + 1;
-  const playerStandings = await t
-    .withIdentity(playerIdentity(viewerNumber))
-    .query(api.tournaments.player.getLatestStandings, { tournamentId });
-  expect(playerStandings?.rows.map((row) => row.rank)).toEqual([
+  const entrantStandings = await playerStandings(
+    t.withIdentity(playerIdentity(viewerNumber)),
+    { tournamentId },
+  );
+  expect(entrantStandings?.rows.map((row) => row.rank)).toEqual([
     1, 2, 3, 4, 5, 6, 7,
   ]);
   // The organizer's standings leave them out as well.

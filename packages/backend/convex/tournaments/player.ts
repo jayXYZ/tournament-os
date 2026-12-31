@@ -12,8 +12,11 @@ import { dropPlayer } from "../model/roster";
 import { registrationForUser } from "../model/registrations";
 import { matchLogForRegistration } from "../model/playerResults";
 import {
+  ownPlace,
+  ownPlaceValidator,
+  publicStandings,
+  publicStandingsValidator,
   publishedDecklistValidator,
-  releasedStandings,
 } from "../model/publicResults";
 import {
   currentMatchForPlayer,
@@ -32,7 +35,7 @@ import {
 } from "../model/tournaments";
 import { ensureCurrentUser } from "../model/users";
 import { enforceRateLimit } from "../rateLimits";
-import { matchHistory, publicStanding } from "../model/views";
+import { matchHistory } from "../model/views";
 
 export const getMyCurrentMatch = query({
   // A new subscription on reconnect gets a fresh baseline even while
@@ -103,33 +106,32 @@ export const getMyMatchHistory = query({
   },
 });
 
+// The public table for an event whose standings not everyone may read: a
+// private or suspended one, or registered-only standings. Otherwise the apps
+// share getPublicStandings.
 export const getLatestStandings = query({
   args: { tournamentId: v.id("tournaments") },
-  returns: v.union(
-    v.null(),
-    v.object({
-      roundNumber: v.number(),
-      rows: v.array(publicStanding.extend({ isMe: v.boolean() })),
-    }),
-  ),
+  returns: publicStandingsValidator,
+  handler: async (ctx, args) => {
+    const { tournament } = await requireRegisteredPlayer(
+      ctx,
+      args.tournamentId,
+    );
+    return await publicStandings(ctx, tournament);
+  },
+});
+
+// Which row of either table is the viewer's. Kept apart so that the table
+// itself is the same for everyone.
+export const getMyStanding = query({
+  args: { tournamentId: v.id("tournaments") },
+  returns: ownPlaceValidator,
   handler: async (ctx, args) => {
     const { tournament, registration } = await requireRegisteredPlayer(
       ctx,
       args.tournamentId,
     );
-    const latest = await releasedStandings(ctx, tournament);
-    if (!latest) {
-      return null;
-    }
-
-    // Keep the entrant's name stamps and self marker, but apply the same
-    // release boundary as public standings, even on the viewer's own row.
-    const rows = latest.rows.map(({ playerId, row }) => ({
-      ...row,
-      isMe: playerId === registration._id,
-    }));
-
-    return { roundNumber: latest.round.roundNumber, rows };
+    return await ownPlace(ctx, tournament, registration._id);
   },
 });
 

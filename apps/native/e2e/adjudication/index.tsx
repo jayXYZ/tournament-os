@@ -46,7 +46,12 @@ function Replay() {
               dropReview={review}
             />
           ) : (
-            <Standings tournamentId={frame.tournamentId} />
+            <Standings
+              event={{
+                tournament: { _id: frame.tournamentId, publicCode: "ABC123" },
+                publication: { standingsOpen: true },
+              }}
+            />
           )}
         </Selected.Provider>
       </SafeAreaView>

@@ -10,6 +10,7 @@ import {
   playOutCurrentRound,
   rawSeed,
   seedTournamentWithPlayers,
+  playerStandings,
 } from "./specHelpers";
 import {
   createConvexTest,
@@ -277,7 +278,7 @@ test("held and published entries leave all tables, slips, manual pairing and rel
     JSON.stringify([
       await history(),
       await entrant.query(roster.getMyRegistration, args),
-      await entrant.query(player.getLatestStandings, args),
+      await playerStandings(entrant, args),
       await publicRead(),
       before,
     ]),

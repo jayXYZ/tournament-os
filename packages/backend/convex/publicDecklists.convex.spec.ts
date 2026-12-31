@@ -12,6 +12,7 @@ import {
   playOutCurrentRound,
   rawSeed,
   seedTournamentWithPlayers,
+  playerStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -478,8 +479,7 @@ test("a standings hold neither delays the directory nor extends match access", a
   const seat = (await release())!;
   expect(await viewer.query(readOpponent, seat)).not.toBeNull();
   await playOutCurrentRound(t, args.tournamentId);
-  const standings = () =>
-    viewer.query(api.tournaments.player.getLatestStandings, args);
+  const standings = () => playerStandings(viewer, args);
   expect(await standings()).toBeNull();
   expect(await viewer.query(readOpponent, seat)).toBeNull();
   expect(await t.query(directory, event)).toEqual(lists);

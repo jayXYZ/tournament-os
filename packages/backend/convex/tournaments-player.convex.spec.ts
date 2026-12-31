@@ -24,6 +24,7 @@ import {
   rejection,
   seedTournamentWithPlayers,
   reviewAndDrop,
+  playerStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -239,9 +240,9 @@ test("player-reported results complete rounds and feed standings", async () => {
     .withIdentity(organizerIdentity)
     .mutation(api.tournaments.rounds.completeRound, { roundId: round._id });
 
-  const standings = await t
-    .withIdentity(playerIdentity(1))
-    .query(api.tournaments.player.getLatestStandings, { tournamentId });
+  const standings = await playerStandings(t.withIdentity(playerIdentity(1)), {
+    tournamentId,
+  });
   expect(standings?.roundNumber).toBe(1);
   expect(standings?.rows).toHaveLength(4);
   expect(standings?.rows[0].matchPoints).toBe(3);
@@ -298,9 +299,10 @@ test("playoff standings lock placements by elimination round", async () => {
   );
   await playOutCurrentRound(t, tournamentId);
 
-  let standings = await t
-    .withIdentity(playerIdentity(cutPlayerNumber))
-    .query(api.tournaments.player.getLatestStandings, { tournamentId });
+  let standings = await playerStandings(
+    t.withIdentity(playerIdentity(cutPlayerNumber)),
+    { tournamentId },
+  );
   expect(standings?.roundNumber).toBe(2);
   expect(standings?.rows).toHaveLength(12);
   expect(standings?.rows.some((row) => row.isMe)).toBe(true);
@@ -368,9 +370,10 @@ test("playoff standings lock placements by elimination round", async () => {
 
   const quarterfinalLoserNumber =
     registrationIds.indexOf(quarterfinalLoserIds[0]) + 1;
-  standings = await t
-    .withIdentity(playerIdentity(quarterfinalLoserNumber))
-    .query(api.tournaments.player.getLatestStandings, { tournamentId });
+  standings = await playerStandings(
+    t.withIdentity(playerIdentity(quarterfinalLoserNumber)),
+    { tournamentId },
+  );
   expect(standings?.roundNumber).toBe(3);
   expect(standings?.rows).toHaveLength(12);
   expect(standings?.rows.some((row) => row.isMe)).toBe(true);
@@ -897,10 +900,7 @@ test("dropSelf removes the player from future rounds but keeps read access", asy
     { tournamentId },
   );
   expect(current.myRegistrationStatus).toBe("dropped");
-  const standings = await playerFour.query(
-    api.tournaments.player.getLatestStandings,
-    { tournamentId },
-  );
+  const standings = await playerStandings(playerFour, { tournamentId });
   expect(standings?.rows).toHaveLength(4);
   const myRow = standings?.rows.find((row) => row.isMe);
   expect(myRow).toMatchObject({
@@ -915,10 +915,7 @@ test("dropSelf removes the player from future rounds but keeps read access", asy
     registrationId: registrationIds[3],
     reason: "Test decision",
   });
-  const standingsAfterDq = await playerFour.query(
-    api.tournaments.player.getLatestStandings,
-    { tournamentId },
-  );
+  const standingsAfterDq = await playerStandings(playerFour, { tournamentId });
   expect(standingsAfterDq?.rows.find((row) => row.isMe)).toBeUndefined();
   const currentAfterDq = await playerFour.query(
     api.tournaments.player.getMyCurrentMatch,
@@ -953,7 +950,7 @@ test("standings track a drop and a reinstate made between rounds", async () => {
   const roundOne = await currentRound(t, tournamentId);
   expect(
     (
-      await viewer.query(api.tournaments.player.getLatestStandings, {
+      await playerStandings(viewer, {
         tournamentId,
       })
     )?.rows.map((row) => row.registrationStatus),
@@ -962,10 +959,7 @@ test("standings track a drop and a reinstate made between rounds", async () => {
   // Between rounds: round one's standings are already written and are what
   // every player is looking at when the drop lands.
   await organizerDrop(organizer, droppedId);
-  let standings = await viewer.query(
-    api.tournaments.player.getLatestStandings,
-    { tournamentId },
-  );
+  let standings = await playerStandings(viewer, { tournamentId });
   expect(standings?.roundNumber).toBe(1);
   expect(
     standings?.rows.find((row) => row.name === "Player 4")?.registrationStatus,
@@ -976,7 +970,7 @@ test("standings track a drop and a reinstate made between rounds", async () => {
 
   // ...and the reinstate has to travel the same way back.
   await organizerReinstate(organizer, droppedId);
-  standings = await viewer.query(api.tournaments.player.getLatestStandings, {
+  standings = await playerStandings(viewer, {
     tournamentId,
   });
   expect(standings?.roundNumber).toBe(1);
@@ -991,7 +985,7 @@ test("standings track a drop and a reinstate made between rounds", async () => {
     tournamentId,
   });
   await organizerDrop(organizer, registrationIds[2]);
-  standings = await viewer.query(api.tournaments.player.getLatestStandings, {
+  standings = await playerStandings(viewer, {
     tournamentId,
   });
   expect(standings?.roundNumber).toBe(1);
@@ -1006,7 +1000,7 @@ test("standings track a drop and a reinstate made between rounds", async () => {
   // forward rather than reverting to the status held when play began.
   await playOutCurrentRound(t, tournamentId);
   const roundTwo = await currentRound(t, tournamentId);
-  standings = await viewer.query(api.tournaments.player.getLatestStandings, {
+  standings = await playerStandings(viewer, {
     tournamentId,
   });
   expect(standings?.roundNumber).toBe(2);
@@ -1054,10 +1048,7 @@ test("standings show a cut's elimination batch on the round that produced it", a
   await organizer.mutation(api.tournaments.rounds.generateNextRound, {
     tournamentId,
   });
-  const standings = await viewer.query(
-    api.tournaments.player.getLatestStandings,
-    { tournamentId },
-  );
+  const standings = await playerStandings(viewer, { tournamentId });
   expect(standings?.roundNumber).toBe(finalSwissRound.roundNumber);
   for (const eliminatedId of eliminatedIds) {
     expect(
@@ -1237,10 +1228,7 @@ test("a rewind past a drop does not resurrect the dropped player", async () => {
   await organizer.mutation(api.tournaments.rounds.rewindLatestRound, {
     tournamentId,
   });
-  const standings = await viewer.query(
-    api.tournaments.player.getLatestStandings,
-    { tournamentId },
-  );
+  const standings = await playerStandings(viewer, { tournamentId });
   expect(standings?.roundNumber).toBe(1);
   expect(
     standings?.rows.find((row) => row.name === "Player 4")?.registrationStatus,
@@ -1287,10 +1275,7 @@ test("getLatestStandings reports the status stored on the row, not the registrat
     });
   });
 
-  const standings = await viewer.query(
-    api.tournaments.player.getLatestStandings,
-    { tournamentId },
-  );
+  const standings = await playerStandings(viewer, { tournamentId });
   expect(
     standings?.rows.find((row) => row.name === "Player 4")?.registrationStatus,
   ).toBe("active");
@@ -1335,9 +1320,9 @@ test("player queries reject users who never registered", async () => {
   await expect(
     outsider.query(api.tournaments.player.getMyCurrentMatch, { tournamentId }),
   ).rejects.toThrow("Not registered for this tournament");
-  await expect(
-    outsider.query(api.tournaments.player.getLatestStandings, { tournamentId }),
-  ).rejects.toThrow("Not registered for this tournament");
+  await expect(playerStandings(outsider, { tournamentId })).rejects.toThrow(
+    "Not registered for this tournament",
+  );
 });
 
 async function seedTournament(
@@ -1440,10 +1425,7 @@ test.each([
       gameDraws,
     });
     await playOutCurrentRound(t, tournamentId);
-    const standings = await player.query(
-      api.tournaments.player.getLatestStandings,
-      { tournamentId },
-    );
+    const standings = await playerStandings(player, { tournamentId });
     expect(standings?.rows.find((row) => row.isMe)).toMatchObject({
       matchPoints: 4,
       matchDraws: 1,

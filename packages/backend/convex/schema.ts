@@ -1656,6 +1656,9 @@ export default defineSchema({
     clockStarted: v.optional(v.literal(true)),
     // Completion permanently retires publication alerts, even after rewind.
     alertsRetired: v.optional(v.literal(true)),
+    // The tournament's standingsRewindRevision at completion. Part of the
+    // standings version, so replaying a round never repeats an earlier one.
+    completedAfterRewinds: v.optional(v.number()),
     updatedAt: v.number(),
   }).index("by_tournamentPhaseId_and_roundNumber", [
     "tournamentPhaseId",

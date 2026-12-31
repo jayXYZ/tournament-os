@@ -5,8 +5,9 @@ member of the convention's organization can do it on the web, for a public,
 unlisted or private convention.
 
 1. Open the convention, choose **Registrations**, then **Add guest**.
-2. Enter the name for the badge. No email is asked for and no account is
-   created. The guest cannot sign in to see or cancel this badge.
+2. Enter the name for the badge. An email address is refused, since other
+   players see this name. No email is asked for and no account is created.
+   The guest cannot sign in to see or cancel this badge.
 3. Choose a ticket. Each shows its description and admission dates. Tickets
    that are off sale or sold out cannot be chosen. To use one, change its sale
    dates or capacity in **Settings** first. That also opens it to everyone who

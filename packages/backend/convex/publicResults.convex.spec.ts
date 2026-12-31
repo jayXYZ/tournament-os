@@ -23,6 +23,8 @@ import {
   registerPlayers,
   seedOrganizer,
   seedTournamentWithPlayers,
+  playerStandings,
+  storeEmailName,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -111,9 +113,9 @@ test("a signed-out viewer reads a public event's standings and matches", async (
   expect(standings?.standings?.rows.map((row) => row.rank)).toEqual([
     1, 2, 3, 4, 5,
   ]);
-  const player = await t
-    .withIdentity(playerIdentity(1))
-    .query(api.tournaments.player.getLatestStandings, { tournamentId });
+  const player = await playerStandings(t.withIdentity(playerIdentity(1)), {
+    tournamentId,
+  });
   expect(player?.rows.map(({ isMe: _isMe, ...row }) => row)).toEqual(
     standings?.standings?.rows,
   );
@@ -550,7 +552,7 @@ test("a final cannot reorder the two Swiss players who missed the cut", async ()
       },
     ],
   });
-  const { rounds, lifecycle, publicResults, player } = api.tournaments;
+  const { rounds, lifecycle, publicResults } = api.tournaments;
   const owner = t.withIdentity(organizerIdentity);
   const publicCode = await publicCodeOf(t, tournamentId);
   await start(t, tournamentId);
@@ -585,9 +587,9 @@ test("a final cannot reorder the two Swiss players who missed the cut", async ()
   const published = await t.query(publicResults.getPublicStandings, {
     publicCode,
   });
-  const personal = await t
-    .withIdentity(playerIdentity(1))
-    .query(player.getLatestStandings, { tournamentId });
+  const personal = await playerStandings(t.withIdentity(playerIdentity(1)), {
+    tournamentId,
+  });
   for (const rows of [published!.standings!.rows, personal!.rows]) {
     expect(rows.slice(2).map((r) => r.name)).toEqual(names);
     expect(rows[0].playoffStatus).toBe("champion");
@@ -707,7 +709,7 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
     );
     expect(anonymous.children).toEqual([listing]);
     expect(anonymous.detail).toEqual({
-      publication: { pairings: true, standings: true },
+      publication: { pairings: true, standings: true, standingsOpen: true },
       tournament: {
         ...summary,
         visibility: "public",
@@ -731,13 +733,10 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
     for (const [index, entrant] of entrants.entries()) {
       expect(await read(entrant)).toEqual(anonymous);
       const { standings } = anonymous;
-      const registered = await entrant.query(
-        api.tournaments.player.getLatestStandings,
-        { tournamentId },
-      );
+      const registered = await playerStandings(entrant, { tournamentId });
       expect(registered).toEqual(
         standings && {
-          roundNumber: standings.roundNumber,
+          ...standings,
           rows: standings.rows.map((row) => ({
             ...row,
             isMe: row.name === playerIdentity(index + 1).name,
@@ -912,7 +911,7 @@ test("holding a second cut keeps the first cut visible in both standings", async
     public: await t.query(api.tournaments.publicResults.getPublicStandings, {
       publicCode,
     }),
-    registered: await entrant.query(api.tournaments.player.getLatestStandings, {
+    registered: await playerStandings(entrant, {
       tournamentId,
     }),
   });
@@ -1062,7 +1061,7 @@ test("a prior Swiss cut and a drop before no-cut seeding keep distinct statuses 
   }
 });
 
-test("an email address typed as a player's name is withheld from the public", async () => {
+test("no writer accepts an email address as a name, and one already stored is withheld from everyone", async () => {
   const t = createConvexTest();
   const { tournamentId } = await seedTournamentWithPlayers(t, {
     name: "Email As Name",
@@ -1078,10 +1077,14 @@ test("an email address typed as a player's name is withheld from the public", as
     api.tournaments.registrations.enrollPlayer,
     { tournamentId, email: "walkup@example.test" },
   );
-  await organizer.mutation(api.tournaments.registrations.continueAsGuest, {
-    registrationId,
-    displayName: "walkup@example.test",
-  });
+  const refused = "Use a player name instead of an email address.";
+  await expect(
+    organizer.mutation(api.tournaments.registrations.continueAsGuest, {
+      registrationId,
+      displayName: "walkup@example.test",
+    }),
+  ).rejects.toThrow(refused);
+  await storeEmailName(t, registrationId, "walkup@example.test");
   const stamped = await t.run(
     async (ctx) => await ctx.db.get("tournamentRegistrations", registrationId),
   );
@@ -1091,10 +1094,7 @@ test("an email address typed as a player's name is withheld from the public", as
     api.tournaments.registrations.enrollPlayer,
     { tournamentId, email: "local@club" },
   );
-  await organizer.mutation(api.tournaments.registrations.continueAsGuest, {
-    registrationId: localId,
-    displayName: "local@club",
-  });
+  await storeEmailName(t, localId, "local@club");
 
   await start(t, tournamentId);
   const matches = await t.query(
@@ -1131,19 +1131,24 @@ test("an email address typed as a player's name is withheld from the public", as
     "alex@ example.test",
   ]) {
     expect(publicPlayerName(address)).toBeNull();
+    await expect(
+      organizer.mutation(api.tournaments.registrations.addGuest, {
+        tournamentId,
+        displayName: address,
+      }),
+    ).rejects.toThrow(refused);
   }
   // A handle and an ordinary name are not addresses.
   expect(publicPlayerName("@alex")).toBe("@alex");
   expect(publicPlayerName("Alex")).toBe("Alex");
 
-  // The filter is the public seam's: the player standings keep the stored
-  // name, which every entrant could already read.
-  const playerRows = await t
-    .withIdentity(playerIdentity(1))
-    .query(api.tournaments.player.getLatestStandings, { tournamentId });
-  expect(
-    playerRows?.rows.map((row) => row.name).filter((name) => name === null),
-  ).toEqual([]);
+  // Entrants read the same names as the public.
+  const playerRows = await playerStandings(t.withIdentity(playerIdentity(1)), {
+    tournamentId,
+  });
+  expect(playerRows?.rows.map(({ isMe: _isMe, ...row }) => row)).toEqual(
+    standings!.standings!.rows,
+  );
 });
 
 test("a cancelled event's public results are frozen", async () => {

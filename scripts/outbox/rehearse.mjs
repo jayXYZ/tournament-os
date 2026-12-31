@@ -239,17 +239,13 @@ async function checkRoundOne(
       names.map((n, i) => [n, winners.includes(ids[i]) ? [3, 1] : [0, 0]]),
     ),
   );
-  const records = (rows) =>
-    rows.map((r) => [r.rank, r.name, r.matchPoints, r.matchWins]);
   for (const [i, p] of players.entries()) {
     assert.deepEqual(await ranks(p, page), standings);
-    // Player View reads its own endpoint.
-    const own = await p.query(player.getLatestStandings, event);
-    assert.equal(own.roundNumber, 1);
-    assert.deepEqual(records(own.rows), records(standings.rows));
-    assert.deepEqual(
-      own.rows.filter((r) => r.isMe).map((r) => r.name),
-      [names[i]],
+    const own = await p.query(player.getMyStanding, event);
+    assert.equal(own.version, standings.version);
+    assert.equal(
+      standings.rows.find((r) => r.rank === own.rank).name,
+      names[i],
     );
   }
 }

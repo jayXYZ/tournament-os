@@ -326,16 +326,18 @@ async function rehearse(
     assert.deepEqual(posted.rows, expected);
     assert.equal(mine.roundNumber, number);
     // A disqualified viewer no longer holds a place after a new approval.
+    const own = await entrants[0].query(
+      api.tournaments.player.getMyStanding,
+      event,
+    );
+    if (own) assert.equal(own.version, mine.version);
     assert.deepEqual(
-      mine.rows.filter((r) => r.isMe).map((r) => r.name),
+      mine.rows.filter((r) => r.rank === own?.rank).map((r) => r.name),
       expected
         .filter((r) => r.name === currentName("Player0001"))
         .map((r) => r.name),
     );
-    assert.deepEqual(
-      mine.rows.map(({ isMe, ...row }) => row),
-      expected,
-    );
+    assert.deepEqual(mine, posted);
   }
   async function approve(
     roundId,

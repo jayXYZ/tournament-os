@@ -1458,6 +1458,7 @@ async function executeCompleteRound(
     // here prevents organizer-entered results from becoming permanently
     // hidden once phaseCurrentRound advances past an unpublished round.
     pairingsPublishedAt: round.pairingsPublishedAt ?? now,
+    completedAfterRewinds: tournament.standingsRewindRevision,
     updatedAt: now,
   });
   if (round.pairingsPublishedAt === undefined)

@@ -85,7 +85,7 @@ test.each([
         entryFeeCents: paid ? 1000 : undefined,
         decklistRequired: false,
       },
-      publication: { pairings: true, standings: true },
+      publication: { pairings: true, standings: true, standingsOpen: true },
       registeredCount: 0,
       organizationName: null,
       organizerReviewed: true,

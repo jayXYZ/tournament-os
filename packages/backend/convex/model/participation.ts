@@ -18,8 +18,8 @@ import {
 // player's participation reaches EVERY copy of that fact — the registration
 // row (the source of truth), the participationStatus denormalized onto the
 // player's standings row (or the round's cut snapshot for large cuts), which
-// is what every player's standings query reads (see getLatestStandings in
-// tournaments/player.ts), and the per-status tally on the tournament row that
+// is what every standings table reads (see publicStandings in
+// model/publicResults.ts), and the per-status tally on the tournament row that
 // the organizer board reads (participationCounts in schema.ts). One status
 // changes more than the copy: a disqualified player takes no place in the
 // standings, so that transition also moves their row to the tail and

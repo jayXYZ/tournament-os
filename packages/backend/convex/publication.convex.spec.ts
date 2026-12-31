@@ -7,6 +7,7 @@ import {
   playOutCurrentRound,
   rawSeed,
   seedTournamentWithPlayers,
+  playerStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -152,9 +153,7 @@ test("an invite opens the private page but grants no registered audience, player
     expect(
       await viewer.query(publicResults.getPublicStandings, link),
     ).toBeNull();
-    await expect(
-      viewer.query(player.getLatestStandings, args),
-    ).rejects.toThrow();
+    await expect(playerStandings(viewer, args)).rejects.toThrow();
     await expect(
       viewer.query(player.getMyMatchHistory, args),
     ).rejects.toThrow();
@@ -174,9 +173,8 @@ test("an invite opens the private page but grants no registered audience, player
       ?.rows,
   ).toHaveLength(4);
   expect(
-    (await entrant.query(player.getLatestStandings, args))?.rows.find(
-      (row) => row.isMe,
-    )?.registrationStatus,
+    (await playerStandings(entrant, args))?.rows.find((row) => row.isMe)
+      ?.registrationStatus,
   ).toBe("dropped");
 });
 
@@ -462,6 +460,7 @@ test("decklists alone can require a confirmed entry", async () => {
     ).toEqual({
       pairings: true,
       standings: true,
+      standingsOpen: true,
       decklists: {
         audience: "registered",
         timing: "completion",

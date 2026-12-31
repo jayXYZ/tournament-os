@@ -10,6 +10,7 @@ import {
   playOutCurrentRound,
   rawSeed,
   seedTournamentWithPlayers,
+  playerStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -619,7 +620,7 @@ test("closed roster Claim never transfers a guest star, CSV answers or sharing",
 test("private stars leave held standings, release approval and complete printed rankings independent", async () => {
   const { t, owner, tournamentId, selected, tournament } = await setup();
   const event = { tournamentId };
-  const { publicResults, player } = api.tournaments;
+  const { publicResults } = api.tournaments;
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
     reviewStandings: true,
@@ -662,7 +663,7 @@ test("private stars leave held standings, release approval and complete printed 
       (await viewer.query(publicResults.getPublicStandings, code))?.standings,
     ).toBeNull();
   }
-  expect(await entrant.query(player.getLatestStandings, event)).toBeNull();
+  expect(await playerStandings(entrant, event)).toBeNull();
   await owner.mutation(rounds.releaseStandings, {
     roundId,
     expectedToken: before.token,

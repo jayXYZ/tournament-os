@@ -11,6 +11,7 @@ import {
   playOutCurrentRound,
   rawSeed,
   seedTournamentWithPlayers,
+  playerStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -549,12 +550,12 @@ test("standings review cannot unlock released tables or reveal the next held mov
   const preview = await staff.query(rounds.previewStandings, {
     roundId: first,
   });
-  expect(await entrant.query(player.getLatestStandings, event)).toBeNull();
+  expect(await playerStandings(entrant, event)).toBeNull();
   await staff.mutation(rounds.releaseStandings, {
     roundId: first,
     expectedToken: preview!.token,
   });
-  const released = await entrant.query(player.getLatestStandings, event);
+  const released = await playerStandings(entrant, event);
   expect(released?.roundNumber).toBe(1);
   expect(JSON.stringify(released)).not.toMatch(
     /tableNumber|startingTable|matchId/,
@@ -576,11 +577,9 @@ test("standings review cannot unlock released tables or reveal the next held mov
   expect((await publicMatches())?.matches.map((m) => m.tableNumber)).toContain(
     800,
   );
-  expect(await entrant.query(player.getLatestStandings, event)).toEqual(
-    released,
-  );
+  expect(await playerStandings(entrant, event)).toEqual(released);
   await staff.mutation(rounds.rewindLatestRound, event);
-  expect(await entrant.query(player.getLatestStandings, event)).toBeNull();
+  expect(await playerStandings(entrant, event)).toBeNull();
   await expect(movePlayed()).rejects.toThrow(/published/);
 });
 

@@ -17,6 +17,7 @@ import {
   rawSeed,
   seedTournamentWithPlayers,
   playOutCurrentRound,
+  playerStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -769,9 +770,9 @@ test.each([true, false])(
     const reinstate = () => organizerReinstate(staff, registrationId);
     const entrant = t.withIdentity(playerIdentity(1));
     const mine = async () =>
-      (
-        await entrant.query(player.getLatestStandings, { tournamentId })
-      )?.rows.find((row) => row.isMe);
+      (await playerStandings(entrant, { tournamentId }))?.rows.find(
+        (row) => row.isMe,
+      );
     const opening = await currentPairings(t, tournamentId);
     const seats = opening.flatMap(({ players }) =>
       players.map((row) => row.playerId),

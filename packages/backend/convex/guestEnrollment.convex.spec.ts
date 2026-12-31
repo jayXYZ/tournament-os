@@ -1435,6 +1435,8 @@ test("a Claim preview uses only the current viewer's eligible address and never 
     playerIdentity(2),
     { ...identity, emailVerified: false },
     { ...identity, email: undefined },
+    // The claim needs a name, and an address is not one.
+    { ...identity, tokenIdentifier: "unnamed", name: identity.email },
   ]) {
     expect(await t.withIdentity(other).query(page, { publicCode })).toEqual(
       anonymous,

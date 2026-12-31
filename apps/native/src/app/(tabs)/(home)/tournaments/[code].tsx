@@ -358,7 +358,7 @@ function TournamentContent({
       </RetryBoundary>
       {live && tab === "Standings" && (
         <RetryBoundary scrollable message="Couldn’t load standings.">
-          <Standings tournamentId={tournamentId} />
+          <Standings event={event} />
         </RetryBoundary>
       )}
       {visitedDeck && (

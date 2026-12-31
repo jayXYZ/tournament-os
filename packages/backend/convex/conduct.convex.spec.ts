@@ -15,6 +15,7 @@ import {
   playOutCurrentRound,
   rawSeed,
   seedTournamentWithPlayers,
+  playerStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -91,7 +92,7 @@ test("a warning is private, superseded append-only, and survives rewind without 
       }),
       contestant.query(player.getMyCurrentMatch, event),
       contestant.query(player.getMyMatchHistory, event),
-      contestant.query(player.getLatestStandings, event),
+      playerStandings(contestant, event),
       t.run((ctx) =>
         ctx.db.get("tournamentRegistrations", subject.registrationId),
       ),
