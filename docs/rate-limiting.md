@@ -32,6 +32,7 @@ treated as a scarcity gate because any account can mint its own organization.
 | `inviteMember`                        | All sends and resends, plus staff invitation edits and revocations                                             |
 | `profileImageUpload`                  | upload-URL minting + image swap (storage abuse)                                                                |
 | `createTournament`                    | `createTournament`, `createTournamentWithPhases`, `createTestTournament`                                       |
+| `addSessionTimes`                     | `series.addTimes`, once per session added (150 burst, 150/hour)                                                |
 | `createConvention`                    | `conventions.lifecycle.createConvention`                                                                       |
 | `seedTestPlayers`                     | guest participant/registration row growth                                                                      |
 | `enrollPlayer`                        | `enrollPlayer`, `addGuest`, `admitLatePlayer`, `entrantImport.confirm`                                         |

@@ -175,6 +175,9 @@ const session = {
   queueBusy: false,
   registrationRequiresApproval: false,
 }
+// A scheduled event that repeats through the day.
+if (params.has('times'))
+  Object.assign(tournament, { seriesId: 'series', lifecycle: 'registration' })
 // Two sessions of one series in a public list, on their own or at a convention.
 const listedSessions = (conventionId?: string) =>
   [3, 2].map((number) => ({
@@ -319,9 +322,17 @@ const answers: Record<string, unknown> = {
   'series:forTournament': {
     name: 'Friday Pod',
     publicCode: 'LOCAL',
-    repeats: true,
+    repeats: !params.has('times'),
+    repeatDay: params.has('times') ? null : session.onDemand,
     newest: tournament,
     registering: tournament,
+    upcoming: [0, 1, 2].map((later) => ({
+      ...tournament,
+      _id: later ? `later-${later}` : tournament._id,
+      name: `Friday Pod #${later + 1}`,
+      startDate: startDate + later * 7200000,
+      confirmedRegistrationCount: 8 - later,
+    })),
   },
   'series:get': {
     name: 'Friday Pod',

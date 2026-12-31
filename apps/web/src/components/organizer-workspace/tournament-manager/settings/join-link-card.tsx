@@ -39,8 +39,18 @@ export function JoinLinkCard({
       ) : (
         <>
           <PublicJoinLinkSection tournament={shared} series={series} />
-          {/* It still admits players to the sessions left private. */}
-          {series && <InviteLinkSection tournament={shared} leftOver />}
+          {/* It still admits players to the sessions that are private. */}
+          {series && (
+            <InviteLinkSection
+              tournament={shared}
+              leftOver={
+                !series.upcoming.some(
+                  ({ visibility }) => visibility === 'private',
+                )
+              }
+              withQr={false}
+            />
+          )}
         </>
       )}
     </JoinQrDialog>
@@ -64,7 +74,7 @@ function PublicJoinLinkSection({
               ? 'This link opens the list of sessions. Players need a personal invitation email to register for one that is invite only.'
               : 'This link opens the event page. Players need a personal invitation email to register.'
             : series
-              ? 'This link lists every session of this event, with the one that has room and any seat the player holds. It stays the same for printed copies, whichever session is open.'
+              ? 'This link lists every session of this event, showing which have room and any seat the player holds. It stays the same for printed copies, whichever session is open.'
               : 'Anyone with the link or code can register while registration is open. The link stays the same for printed copies. If you switch to private, any active invite link still works.'
         }
       />
@@ -84,9 +94,11 @@ function PublicJoinLinkSection({
 function InviteLinkSection({
   tournament,
   leftOver,
+  withQr = true,
 }: {
   tournament: Doc<'tournaments'>
   leftOver?: boolean
+  withQr?: boolean
 }) {
   const invite = useQuery(api.tournaments.invites.getInviteLink, {
     tournamentId: tournament._id,
@@ -143,11 +155,7 @@ function InviteLinkSection({
       <div>
         {invite ? (
           <div className="flex flex-wrap items-center gap-2">
-            <ShareLink
-              code={invite.code}
-              label="Invite link"
-              withQr={!leftOver}
-            />
+            <ShareLink code={invite.code} label="Invite link" withQr={withQr} />
             {/* Rotation is the only way to revoke an invite, and it kills
                 every shared and printed copy at once, so neither action runs
                 on a single click. */}

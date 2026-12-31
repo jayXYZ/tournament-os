@@ -3,6 +3,7 @@ import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
+import { enforceRateLimit } from "../rateLimits";
 import { currentUserOrNull, mayActAlone } from "./access";
 import { logAuditEvent, logConventionAuditEvent } from "./auditLog";
 import {
@@ -11,24 +12,45 @@ import {
   policies,
   restorePhaseOverrides,
 } from "./cloneTournament";
-import { normalizeInviteCode, inviteForSeries } from "./invites";
+import { userError } from "./errors";
+import {
+  inviteForSeries,
+  moveInviteToSeries,
+  normalizeInviteCode,
+} from "./invites";
+import { requireAllowedName } from "./nameChecks";
 import { scheduleOnDemandDay } from "./onDemand";
-import { playerFacingOrganizer, publishRefusalFor } from "./organizationReview";
+import {
+  playerFacingOrganizer,
+  publishRefusalFor,
+  requirePublishable,
+} from "./organizationReview";
 import { participantForUser } from "./participants";
+import { requireTournamentFee } from "./payments";
 import { writePhases } from "./phases";
 import { mintUniquePublicCode } from "./publicCodes";
 import { registrationForUser } from "./registrations";
 import { guestJoinAccess } from "./roster";
 import {
+  createSeries,
+  isOver,
   limitsAdmission,
   MAX_REGISTERING,
-  newestSession,
+  newestOf,
+  repeatSource,
   openSession,
   seriesSessions,
   splitSessionName,
+  upcomingSessions,
+  waitsToStart,
 } from "./series";
 import { stripeAccountForOrganization } from "./stripeAccounts";
-import { canViewTournament, MAX_LISTING_NAME_LENGTH } from "./tournaments";
+import {
+  canViewTournament,
+  MAX_LISTING_NAME_LENGTH,
+  requireCompetition,
+  validStartDate,
+} from "./tournaments";
 import { eventSummaryFields, project, storedDoc } from "./views";
 import { queueBusy } from "./waitlist";
 import {
@@ -62,7 +84,7 @@ export async function openNextSession(
 ): Promise<void> {
   const series = await ctx.db.get("eventSeries", seriesId);
   if (!series?.repeats) return;
-  const source = await newestSession(ctx, seriesId);
+  const source = await repeatSource(ctx, seriesId);
   const now = Date.now();
   if (!source?.onDemand || source.lifecycle === "setup") return;
   if (!(await mayActAlone(ctx, source))) return;
@@ -92,57 +114,232 @@ export async function openNextSession(
   // The name can have been rejected since the last session was published.
   if ((await publishRefusalFor(ctx, source)) !== null) return;
 
-  const { base, number } = splitSessionName(source.name);
-  const suffix = ` #${number + 1}`;
-  const name = base.slice(0, MAX_LISTING_NAME_LENGTH - suffix.length) + suffix;
-  const nextId = await ctx.db.insert("tournaments", {
-    ...project(basics, source),
-    ...project(policies, source),
-    ...project(venueFields, source),
-    name,
-    publicCode: await mintUniquePublicCode(ctx, "tournaments"),
-    createdBy: source.createdBy,
-    conventionId: source.conventionId,
+  const number = (await lastNumber(ctx, seriesId, [source])) + 1;
+  await copySession(ctx, source, number, {
     seriesId,
     lifecycle: "registration",
     startDate: source.onDemand.closesAt,
     onDemand: source.onDemand,
+  });
+}
+
+// The highest number among these sessions and the last one added, over or not.
+async function lastNumber(
+  ctx: QueryCtx,
+  seriesId: Id<"eventSeries">,
+  sessions: Doc<"tournaments">[],
+) {
+  const last = await seriesSessions(ctx, seriesId).first();
+  return Math.max(
+    ...[...sessions, ...(last ? [last] : [])].map(
+      (event) => splitSessionName(event.name).number,
+    ),
+  );
+}
+
+// Adds a session with the source's settings and none of its play. A session
+// the organizer adds is logged as theirs, one a series opens as the system's.
+async function copySession(
+  ctx: MutationCtx,
+  source: Doc<"tournaments">,
+  number: number,
+  run: Pick<
+    Doc<"tournaments">,
+    | "seriesId"
+    | "startDate"
+    | "onDemand"
+    | "decklistDeadline"
+    | "refundDeadline"
+  > & { lifecycle: "setup" | "registration" },
+  organizer?: Doc<"users">,
+) {
+  const now = Date.now();
+  const suffix = ` #${number}`;
+  const name =
+    splitSessionName(source.name).base.slice(
+      0,
+      MAX_LISTING_NAME_LENGTH - suffix.length,
+    ) + suffix;
+  // Shortening a long name can leave a word the source's name didn't have.
+  requireAllowedName(name, "Tournament name");
+  const tournamentId = await ctx.db.insert("tournaments", {
+    ...project(basics, source),
+    ...project(policies, source),
+    ...project(venueFields, source),
+    ...run,
+    name,
+    publicCode: await mintUniquePublicCode(ctx, "tournaments"),
+    createdBy: organizer?._id ?? source.createdBy,
+    conventionId: source.conventionId,
     confirmedRegistrationCount: 0,
     seed: Math.floor(Math.random() * 0x7fffffff),
     updatedAt: now,
   });
-  await scheduleOnDemandDay(ctx, nextId, source.onDemand);
+  if (run.onDemand) await scheduleOnDemandDay(ctx, tournamentId, run.onDemand);
   const phases = await copiedPhases(ctx, source._id);
   await restorePhaseOverrides(
     ctx,
     phases,
-    await writePhases(ctx, nextId, phases, now),
+    await writePhases(ctx, tournamentId, phases, now),
   );
 
-  const system = { tournamentId: nextId, actorRole: "system" as const };
+  const actor = organizer
+    ? { actor: organizer, actorRole: "organizer" as const }
+    : { actorRole: "system" as const };
   if (!source.enforceDecklistLegality)
     await logAuditEvent(ctx, {
-      ...system,
+      tournamentId,
+      ...actor,
       event: {
         type: "decklist_policy_changed",
         enforced: false,
         format: source.format,
       },
     });
-  await logAuditEvent(ctx, {
-    ...system,
-    event: { type: "tournament_published" },
-  });
+  if (run.decklistDeadline)
+    await logAuditEvent(ctx, {
+      tournamentId,
+      ...actor,
+      event: {
+        type: "decklist_settings_changed",
+        format: source.format,
+        enforced: source.enforceDecklistLegality,
+        wasEnabled: source.decklistRequired,
+        enabled: source.decklistRequired,
+        previous: null,
+        deadline: run.decklistDeadline,
+      },
+    });
+  if (run.lifecycle === "registration")
+    await logAuditEvent(ctx, {
+      tournamentId,
+      ...actor,
+      event: { type: "tournament_published" },
+    });
   if (source.conventionId)
     await logConventionAuditEvent(ctx, {
       conventionId: source.conventionId,
-      actorRole: "system",
+      ...actor,
       event: {
         type: "tournament_attached",
-        tournamentId: nextId,
+        tournamentId,
         tournamentName: name,
       },
     });
+}
+
+// Few enough that the series' page and the organizer's settings list them all.
+const MAX_UPCOMING = 50;
+
+// The scheduled sessions publishing one also publishes, so players see the
+// whole timetable at once.
+export async function unpublishedTimes(
+  ctx: QueryCtx,
+  { _id, seriesId, onDemand }: Doc<"tournaments">,
+) {
+  if (!seriesId || onDemand) return [];
+  return (await upcomingSessions(ctx, seriesId)).filter(
+    (event) =>
+      event._id !== _id && event.lifecycle === "setup" && !event.onDemand,
+  );
+}
+
+// Repeats a scheduled event at more times (CONTEXT.md "Series"). Each copy has
+// its own players and rounds, and is published if the event it copies is.
+export async function addSessionTimes(
+  ctx: MutationCtx,
+  source: Doc<"tournaments">,
+  organizer: Doc<"users">,
+  startDates: number[],
+) {
+  requireCompetition(source);
+  if (source.onDemand)
+    throw userError(
+      "An on-demand event has no start time to repeat. Use Keep running instead.",
+    );
+  if (source.lifecycle === "cancelled")
+    throw userError("This event has been cancelled.");
+  const series =
+    source.seriesId && (await ctx.db.get("eventSeries", source.seriesId));
+  // A series waits on demand or runs to a timetable, never both.
+  if (series && series.repeats)
+    throw userError("Turn off Keep running before adding start times.");
+  // The name can have been rejected since this event was published.
+  if (source.lifecycle !== "setup") await requirePublishable(ctx, source);
+  if (await conventionEnded(ctx, source))
+    throw userError("This event's convention is over.");
+  if (source.entryFeeCents)
+    await requireTournamentFee(ctx, source, source.entryFeeCents);
+
+  const upcoming = series
+    ? await upcomingSessions(ctx, series._id)
+    : [source].filter(waitsToStart);
+  if (!startDates.length) throw userError("Add a start time.");
+  if (upcoming.length + startDates.length > MAX_UPCOMING)
+    throw userError(
+      `An event can have up to ${MAX_UPCOMING} sessions waiting to start.`,
+    );
+  if (upcoming.some((event) => event.onDemand))
+    throw userError(
+      "Start or cancel this event's on-demand session before adding start times.",
+    );
+  await enforceRateLimit(ctx, "addSessionTimes", startDates.length);
+  const now = Date.now();
+  const taken = new Set(upcoming.map((event) => event.startDate));
+  for (const startDate of startDates) {
+    if (validStartDate(startDate) <= now)
+      throw userError("Choose start times that are still to come.");
+    if (taken.has(startDate))
+      throw userError("Two sessions can't start at the same time.");
+    taken.add(startDate);
+  }
+
+  let seriesId = series ? series._id : undefined;
+  if (!seriesId) {
+    seriesId = await createSeries(ctx, {
+      organizationId: source.organizationId,
+      createdBy: source.createdBy,
+      repeats: false,
+    });
+    await moveInviteToSeries(ctx, source._id, seriesId);
+    await ctx.db.patch("tournaments", source._id, { seriesId, updatedAt: now });
+  }
+  let number = await lastNumber(ctx, seriesId, [source, ...upcoming]);
+  for (const startDate of [...startDates].sort((a, b) => a - b))
+    await copySession(
+      ctx,
+      source,
+      ++number,
+      {
+        seriesId,
+        lifecycle: source.lifecycle === "setup" ? "setup" : "registration",
+        startDate,
+        ...shiftedDeadlines(source, startDate, now),
+      },
+      organizer,
+    );
+}
+
+// Deadlines keep their distance from the start. A decklist deadline that would
+// already be over is dropped, since nobody could submit: the start still
+// closes submissions.
+function shiftedDeadlines(
+  source: Doc<"tournaments">,
+  startDate: number,
+  now: number,
+) {
+  const shift = startDate - source.startDate;
+  const { refundDeadline } = source;
+  // Decklist deadlines fall on a minute.
+  const decklistDeadline =
+    source.decklistDeadline &&
+    Math.floor((source.decklistDeadline + shift) / 60_000) * 60_000;
+  return {
+    decklistDeadline:
+      decklistDeadline && decklistDeadline > now ? decklistDeadline : undefined,
+    refundDeadline:
+      refundDeadline === undefined ? undefined : refundDeadline + shift,
+  };
 }
 
 const session = storedDoc("tournaments")
@@ -204,7 +401,14 @@ async function openedByInvite(
   return organization?.suspensionReason === undefined ? code : null;
 }
 
-// The sessions a viewer may open, newest first: the live ones, the last few to
+// Soonest first, then those already over, latest first. Sessions waiting on the
+// same day tie, which leaves the newest first.
+function bySchedule(a: Doc<"tournaments">, b: Doc<"tournaments">) {
+  if (isOver(a) !== isOver(b)) return isOver(a) ? 1 : -1;
+  return isOver(a) ? b.startDate - a.startDate : a.startDate - b.startDate;
+}
+
+// The sessions a viewer may open, as bySchedule orders them: the live ones, the last few to
 // finish and any the viewer is in. The series' invite opens them all.
 async function visibleSessions(
   ctx: QueryCtx,
@@ -244,7 +448,8 @@ async function visibleSessions(
     ).values(),
   ]
     .filter((event) => event.pendingCleanup !== "delete")
-    .sort((a, b) => b._creationTime - a._creationTime);
+    .sort((a, b) => b._creationTime - a._creationTime)
+    .sort(bySchedule);
   const invited = await openedByInvite(ctx, series, rawInvite);
   const visible = await Promise.all(
     sessions.map(
@@ -318,7 +523,8 @@ export async function linkToSeries(
   if (inviteCode) return { publicCode, inviteCode };
   for (const event of others)
     if (await canViewTournament(ctx, event, undefined)) return { publicCode };
-  return (await ownSessions(ctx, series._id)).some(isAnother)
+  // Rarely, those are all private while the page lists an older one.
+  return (await visibleSessions(ctx, series, undefined)).some(isAnother)
     ? { publicCode }
     : null;
 }
@@ -343,7 +549,7 @@ export async function viewSeries(
   const viewer = await currentUserOrNull(ctx);
   const organization = await ctx.db.get("organizations", series.organizationId);
   return {
-    name: splitSessionName(sessions[0].name).base,
+    name: splitSessionName(newestOf(sessions).name).base,
     publicCode: series.publicCode,
     ...playerFacingOrganizer(organization),
     sessions: await Promise.all(

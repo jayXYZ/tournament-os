@@ -9,18 +9,35 @@ import {
   limitsAdmission,
   newestSession,
   registeringSession,
+  repeatSource,
   requestNextSession,
   seriesByPublicCode,
   splitSessionName,
+  upcomingSessions,
 } from "./model/series";
 import {
+  addSessionTimes,
   conventionEnded,
   openNextSession,
   seriesPage,
   viewSeries,
 } from "./model/seriesSessions";
 import { requireOrganizerAccess } from "./model/tournaments";
-import { managedTournament, project } from "./model/views";
+import { managedTournament, project, storedDoc } from "./model/views";
+import { onDemandDayValidator } from "./validators";
+
+const upcomingSession = storedDoc("tournaments").pick(
+  "_id",
+  "name",
+  "publicCode",
+  "lifecycle",
+  "visibility",
+  "startDate",
+  "onDemand",
+  "timeZone",
+  "playerCapacity",
+  "confirmedRegistrationCount",
+);
 
 // The page a series link opens (CONTEXT.md "Series"). Unknown and hidden
 // series answer alike.
@@ -43,9 +60,13 @@ export const forTournament = query({
       name: v.string(),
       publicCode: v.string(),
       repeats: v.boolean(),
+      // The day of the session the next one copies, if any was on demand.
+      repeatDay: v.union(v.null(), onDemandDayValidator),
       newest: managedTournament,
       // The one whose day and price a printed code shows, if any can be joined.
       registering: v.union(v.null(), managedTournament),
+      // Those that have not started, soonest first.
+      upcoming: v.array(upcomingSession),
     }),
   ),
   handler: async (ctx, { tournamentId }) => {
@@ -60,9 +81,30 @@ export const forTournament = query({
       name: splitSessionName(newest.name).base,
       publicCode: series.publicCode,
       repeats: series.repeats,
+      repeatDay: (await repeatSource(ctx, series._id))?.onDemand ?? null,
       newest: project(managedTournament, newest),
       registering: registering ? project(managedTournament, registering) : null,
+      upcoming: (await upcomingSessions(ctx, series._id)).map((event) =>
+        project(upcomingSession, event),
+      ),
     };
+  },
+});
+
+// Repeats a scheduled event at more times. The first ones give it a series.
+export const addTimes = mutation({
+  args: {
+    tournamentId: v.id("tournaments"),
+    startDates: v.array(v.number()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { tournamentId, startDates }) => {
+    const { tournament, user } = await requireOrganizerAccess(
+      ctx,
+      tournamentId,
+    );
+    await addSessionTimes(ctx, tournament, user, startDates);
+    return null;
   },
 });
 
@@ -75,23 +117,29 @@ export const setRepeats = mutation({
     if (!seriesId) throw userError("Only on-demand events can keep running.");
     if (repeats) {
       // The next session copies this one, whichever the organizer is on.
-      const newest = (await newestSession(ctx, seriesId)) ?? tournament;
-      if (!newest.onDemand)
+      const source = await repeatSource(ctx, seriesId);
+      if (!source?.onDemand)
         throw userError(
-          `${newest.name} isn't on demand, so there is nothing to keep running.`,
+          `${tournament.name} isn't on demand, so there is nothing to keep running.`,
         );
-      requireDayAhead(newest.onDemand);
-      if (newest.lifecycle !== "setup") await requirePublishable(ctx, newest);
-      if (await conventionEnded(ctx, newest))
+      requireDayAhead(source.onDemand);
+      if (source.lifecycle !== "setup") await requirePublishable(ctx, source);
+      if (
+        (await upcomingSessions(ctx, seriesId)).some((event) => !event.onDemand)
+      )
         throw userError(
-          `The convention ${newest.name} belongs to is over, so no more sessions can open.`,
+          "Start or cancel this event's scheduled sessions before it keeps running.",
         );
-      if (limitsAdmission(newest))
+      if (await conventionEnded(ctx, source))
         throw userError(
-          `Turn off Invite only and Automatic waitlist for ${newest.name} first.`,
+          `The convention ${source.name} belongs to is over, so no more sessions can open.`,
         );
-      if (newest.entryFeeCents)
-        await requireTournamentFee(ctx, newest, newest.entryFeeCents);
+      if (limitsAdmission(source))
+        throw userError(
+          `Turn off Invite only and Automatic waitlist for ${source.name} first.`,
+        );
+      if (source.entryFeeCents)
+        await requireTournamentFee(ctx, source, source.entryFeeCents);
     }
     await ctx.db.patch("eventSeries", seriesId, {
       repeats,

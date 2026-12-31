@@ -645,7 +645,7 @@ describe("a series that keeps running", () => {
       startDate: nextWeek,
     });
     expect((await series())!.repeats).toBe(false);
-    await expect(setRepeats(true)).rejects.toThrow("Pod #2 isn't on demand");
+    await expect(setRepeats(true)).rejects.toThrow("scheduled sessions");
     await settle();
     expect(await sessions()).toHaveLength(2);
 
@@ -869,6 +869,7 @@ describe("a series' own link", () => {
       name: "Pod",
       publicCode,
       sessions: [
+        { publicCode: first.publicCode, lifecycle: "in_progress" },
         {
           publicCode: second.publicCode,
           name: "Pod #2",
@@ -876,15 +877,14 @@ describe("a series' own link", () => {
           registeredCount: 1,
           canClaim: false,
         },
-        { publicCode: first.publicCode, lifecycle: "in_progress" },
       ],
     });
     expect((await page(as(1)))!.sessions.map((row) => row.entryStatus)).toEqual(
-      [undefined, "confirmed"],
+      ["confirmed", undefined],
     );
     expect((await page(as(3)))!.sessions.map((row) => row.canClaim)).toEqual([
-      true,
       false,
+      true,
     ]);
   });
 

@@ -993,7 +993,7 @@ export default defineSchema({
     .index("by_link", ["link"]),
 
   // The parent of an event that runs more than once (model/series.ts). Its
-  // name and settings are those of its newest session, a tournament.
+  // name and sharing are those of its newest session, a tournament.
   eventSeries: defineTable({
     // Shares /join/<code> with tournaments, so no tournament holds it either.
     publicCode: v.string(),
@@ -1031,7 +1031,7 @@ export default defineSchema({
     // too. Rewinding round one clears it: the organizer then runs the start.
     // Holds the one day it takes players and can start, in its time zone.
     onDemand: v.optional(onDemandDayValidator),
-    // Set once the event has been on demand, and kept if it takes a set start.
+    // Set once the event goes on demand or gets more start times, then kept.
     seriesId: v.optional(v.id("eventSeries")),
     ...eventVenue,
     playerCapacity: v.number(),

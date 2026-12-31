@@ -9,8 +9,9 @@ import { mintUniquePublicCode, parsePublicCode } from "./publicCodes";
 // A Series (CONTEXT.md "Series") is the parent of an event that runs more than
 // once. Each run is a Session: an ordinary tournament with its own players,
 // rounds, payments and code. The series holds only what they share, a code, an
-// invite link and whether it repeats. Its name and settings are the newest
-// session's, so changing the open session changes the ones after it.
+// invite link and whether it repeats. Its name and sharing are the newest
+// session's. The next on-demand session copies the last one, so changing the
+// open one changes the ones after it. Scheduled ones keep their own settings.
 
 type Tournament = Doc<"tournaments">;
 
@@ -35,7 +36,7 @@ export async function seriesByPublicCode(ctx: QueryCtx, rawCode: string) {
         .unique();
 }
 
-// Newest first. Every session of a series opens after the last.
+// Newest first: the order they were added in, whenever each starts.
 export function seriesSessions(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
   return ctx.db
     .query("tournaments")
@@ -43,15 +44,94 @@ export function seriesSessions(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
     .order("desc");
 }
 
-// The session a series takes its name, settings and day from. Its sharing and
-// admission settings are the ones a printed code has to match.
+// The session a series takes its name and sharing from, which a printed code
+// has to match. A scheduled session that is over stops counting while another
+// isn't.
 export async function newestSession(
   ctx: QueryCtx,
   seriesId: Id<"eventSeries">,
 ) {
-  for await (const event of seriesSessions(ctx, seriesId))
+  const latest = await firstKept(seriesSessions(ctx, seriesId));
+  if (!latest || latest.onDemand || !isOver(latest)) return latest;
+  // Looked up by state, so a long history is never read through.
+  const live = await Promise.all(
+    (["setup", "registration", "in_progress"] as const).map((lifecycle) =>
+      firstKept(
+        ctx.db
+          .query("tournaments")
+          .withIndex("by_seriesId_and_lifecycle", (q) =>
+            q.eq("seriesId", seriesId).eq("lifecycle", lifecycle),
+          )
+          .order("desc"),
+      ),
+    ),
+  );
+  return newestOf([latest, ...live.filter((event) => event !== null)]);
+}
+
+async function firstKept(events: AsyncIterable<Tournament>) {
+  for await (const event of events)
     if (event.pendingCleanup === undefined) return event;
   return null;
+}
+
+// Past this many start times added since, an event is a timetable for good.
+const MAX_SINCE = 100;
+
+// The one session everything about Keep running follows: the newest that went
+// on demand, over or not. The next session copies it, whatever start times were
+// added since.
+export async function repeatSource(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
+  let read = 0;
+  for await (const event of seriesSessions(ctx, seriesId)) {
+    if (event.onDemand && event.pendingCleanup === undefined) return event;
+    if (++read === MAX_SINCE) break;
+  }
+  return null;
+}
+
+// The same choice among sessions already read.
+export function newestOf(events: Tournament[]) {
+  const [latest, ...older] = [...events].sort(
+    (a, b) => b._creationTime - a._creationTime,
+  );
+  return latest.onDemand || !isOver(latest)
+    ? latest
+    : (older.find((event) => !isOver(event)) ?? latest);
+}
+
+export function isOver({ lifecycle }: Tournament) {
+  return lifecycle === "completed" || lifecycle === "cancelled";
+}
+
+export function waitsToStart(event: Doc<"tournaments">) {
+  return (
+    (event.lifecycle === "setup" || event.lifecycle === "registration") &&
+    event.pendingCleanup === undefined &&
+    !event.draftStarted
+  );
+}
+
+// The sessions of a series that have not started, soonest first.
+export async function upcomingSessions(
+  ctx: QueryCtx,
+  seriesId: Id<"eventSeries">,
+) {
+  const upcoming = await Promise.all(
+    (["setup", "registration"] as const).map((lifecycle) =>
+      ctx.db
+        .query("tournaments")
+        .withIndex("by_seriesId_and_lifecycle", (q) =>
+          q.eq("seriesId", seriesId).eq("lifecycle", lifecycle),
+        )
+        .order("desc")
+        .take(MAX_REGISTERING),
+    ),
+  );
+  return upcoming
+    .flat()
+    .filter(waitsToStart)
+    .sort((a, b) => a.startDate - b.startDate);
 }
 
 // "Friday draft" is followed by "Friday draft #2", then "Friday draft #3".
@@ -104,9 +184,10 @@ export async function openSession(
   );
 }
 
-// The session a printed code describes: the newest it could bring players to,
-// with room if any has. While the newest is public the code is the Public
-// Code, which opens no private session.
+// The session a printed code describes: the soonest it could bring players to,
+// with room if any has. Those waiting on one day tie, and the newest leads. While
+// the newest is public the code is the Public Code, which opens no private
+// session.
 export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
   const { seriesId } = newest;
   if (!seriesId) return null;
@@ -116,6 +197,7 @@ export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
       !event.draftStarted &&
       (newest.visibility === "private" || event.visibility !== "private"),
   );
+  opened.sort((a, b) => a.startDate - b.startDate);
   return (
     opened.find(
       (event) => event.confirmedRegistrationCount < event.playerCapacity,
@@ -145,7 +227,7 @@ export async function requestNextSession(
     });
 }
 
-// The organizer cancelled, dated or deleted a session. If it was the last one
+// The organizer cancelled or deleted a session. If it was the last one
 // with room on the day the series runs, opening another would undo that, so
 // the series stops until they turn it on again. A full one was not: the next
 // was asked for as it filled.
@@ -155,7 +237,8 @@ export async function sessionTakenAway(
 ) {
   const { seriesId } = tournament;
   if (!seriesId) return;
-  const day = (await newestSession(ctx, seriesId))?.onDemand?.opensAt ?? 0;
+  if (!(await ctx.db.get("eventSeries", seriesId))?.repeats) return;
+  const day = (await repeatSource(ctx, seriesId))?.onDemand?.opensAt ?? 0;
   const tookLastRoom =
     tournament.lifecycle === "setup" ||
     (takesPlayers(tournament, day) &&
@@ -163,18 +246,15 @@ export async function sessionTakenAway(
   if (tookLastRoom) await stopRepeating(ctx, seriesId);
 }
 
-// A series follows its newest session, so it can't repeat one that no longer
-// waits for its day.
+// Undoing the start of the session a series copies gives it a set start, so
+// there is nothing left to repeat.
 export async function stopRepeatingDated(
   ctx: MutationCtx,
   tournament: Tournament,
 ) {
   const { seriesId } = tournament;
-  if (!seriesId) return false;
-  if ((await newestSession(ctx, seriesId))?._id !== tournament._id)
-    return false;
-  await stopRepeating(ctx, seriesId);
-  return true;
+  if (seriesId && (await repeatSource(ctx, seriesId))?._id === tournament._id)
+    await stopRepeating(ctx, seriesId);
 }
 
 async function stopRepeating(ctx: MutationCtx, seriesId: Id<"eventSeries">) {
@@ -195,11 +275,29 @@ export async function editedSeries(
 ): Promise<Id<"eventSeries"> | undefined> {
   const { seriesId: current } = before;
   if (!after.onDemand) {
-    if (!(await stopRepeatingDated(ctx, before)) && before.onDemand)
-      await sessionTakenAway(ctx, before);
+    if (!before.onDemand || !current) return current;
+    if (
+      (await upcomingSessions(ctx, current)).some(
+        (event) => event._id !== before._id && event.onDemand,
+      )
+    )
+      throw userError(
+        "Another session of this event is waiting on demand, so this one can't take a set start.",
+      );
+    await stopRepeating(ctx, current);
     return current;
   }
   if (current) {
+    // A series waits on demand or runs to a timetable, never both.
+    if (
+      !before.onDemand &&
+      (await upcomingSessions(ctx, current)).some(
+        (event) => event._id !== before._id && !event.onDemand,
+      )
+    )
+      throw userError(
+        "This event has other start times, so this session can't go on demand.",
+      );
     const series = await ctx.db.get("eventSeries", current);
     if (series?.repeats && limitsAdmission(after) && !limitsAdmission(before))
       throw userError(

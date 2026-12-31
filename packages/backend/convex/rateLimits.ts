@@ -140,6 +140,13 @@ const limits = {
     period: HOUR,
     capacity: 20,
   },
+  // Debited once per session added, since one call can add fifty.
+  addSessionTimes: {
+    kind: "token bucket",
+    rate: 150,
+    period: HOUR,
+    capacity: 150,
+  },
   // Conventions are rarer than tournaments but each is a root for badge
   // sales and child events, so minting them gets its own tournament-sized
   // budget. Badge register/cancel and badge checkout deliberately share the

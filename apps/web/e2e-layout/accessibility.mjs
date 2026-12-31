@@ -113,12 +113,12 @@ const cases = [
 // Keep the known manual checks visible. New types, surfaces or higher
 // totals need investigation before updating the recorded limits.
 const remaining = new Map([
-  ['aria-valid-attr-value', 44],
+  ['aria-valid-attr-value', 52],
   ['color-contrast', 64],
 ])
 
-// Two closed popup triggers in each of the eight additional timer scans.
-const timerRemaining = new Map([['aria-valid-attr-value', 16]])
+// Three closed popup triggers in each of the eight additional timer scans.
+const timerRemaining = new Map([['aria-valid-attr-value', 24]])
 
 // Each extra favorites scan can only report its own named closed dialogs.
 // Existing pages and timer checks keep their original budgets.

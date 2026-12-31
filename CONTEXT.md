@@ -491,7 +491,7 @@ It is purely an entry grant: it never overrides an entry decision (a
 rejected player stays rejected), capacity, or lifecycle gates, and it opens
 nothing before publication.
 The sessions of a Series share one Invite Link, which opens the Series' page
-and admits to every session. A tournament that goes on demand brings its link
+and admits to every session. A tournament that joins a Series brings its link
 along.
 A convention has one too, managed by its organizing team. It opens the
 convention page, its public and unlisted events, and its ticket types, and
@@ -586,7 +586,8 @@ The draft has no entries, invitations, visiting staff, deadlines or phases.
 The QR form of a tournament's join URL, `/join/<code>`, which an organizer
 shows, downloads, or prints (conventions have no join route or QR code). A
 printed poster uses the configured site for the event and shows the selected venue
-and start in the tournament's IANA time zone. A public or unlisted event's QR code encodes its Public Code; a private
+and start in the tournament's IANA time zone, or “Several start times” while
+more than one session it opens is waiting to start. A public or unlisted event's QR code encodes its Public Code; a private
 event's encodes its Invite Link. A session of a Series uses the Series' code
 or Invite Link instead, following the newest session's settings, so one poster
 serves every session. An event gets one only while registration is open, for
@@ -900,14 +901,17 @@ _Avoid_: queue, pickup event, side event
 
 **Series**:
 The parent of an event that runs more than once. Every On-demand Event gets
-one when it goes on demand and keeps it, even if it later takes a set start.
+one when it goes on demand and keeps it, even if it later takes a set start. A
+scheduled event gets one when its organizer adds start times.
 Each run is a **Session**: an ordinary tournament with its own players,
 rounds, payments and Public Code. The Series holds a Public Code, an Invite
-Link and whether it keeps running. Its name and settings are those of its
-newest session, so changing the open session changes the ones after it.
+Link and whether it keeps running. Its name and sharing are those of its newest
+session, passing over scheduled ones that are over while another isn't. One that keeps running copies its last on-demand session, so changing
+the open session changes the ones after it.
 
 A Series' code always opens the page that lists its sessions: the viewer's
-own seats, those with room, then the rest. A session's code always opens that
+own seats, those with room, then the rest. Within each, sessions run soonest
+first, then those already over. On-demand ones waiting on one day run newest first. A session's code always opens that
 session. Neither forwards to another. The page lists only sessions the viewer
 could open.
 
@@ -920,18 +924,32 @@ list, or their convention's events where the list shows the convention. A
 player's date filter finds one that hasn't started on every day of theirs that
 its own day touches; an organizer's, on the day its own ends.
 
-While a Series **keeps running**, another session opens on the same day
-whenever the last one with room fills or starts, even if check-in still holds
-the full one. It copies the newest session and takes the next number (“Pod
-#2”). Players can enter more than one. It stops when the day ends. An organizer
-who turns it off, cancels or deletes the only session with room on its day, or
-gives the newest session a set start (as undoing its start does) stops it until
-they turn it on again. Cancelling a full session leaves it on. Moving the
-newest session to another day moves the Series there. A Series that keeps
-running can't use an automatic waitlist or Invite Only. It opens nothing for an
-archived or suspended organization, one whose name was rejected or a finished
-convention, or a paid session while the organization can't be paid. Reinstating
-the organization resumes it that day. After the other blocks clear, turning the
+An organizer repeats a scheduled event by picking its other start times. Each
+time copies the settings of the session it was added from and takes the next
+number in the order added. Its deadlines keep their distance from its start, but a
+decklist deadline that would already be over is dropped. A time can't be
+added if a waiting session already has it, or once 50 are waiting. Publishing one scheduled
+session publishes every one, and a time added to a published event opens for
+registration at once. Each starts by hand, takes payment at signup and keeps
+its own settings from then on. A Series waits on demand or runs to a
+timetable: it takes no start times while it keeps running or an on-demand
+session waits, and it can't keep running, nor a session go on demand, while
+others wait at set times. Nor can one take a set start while another waits on
+demand, unless undoing its start gives it one.
+
+While a Series **keeps running**, another session opens on the same day whenever
+the last one with room fills or starts, even if check-in still holds the full
+one. It copies the newest on-demand session, whatever start times were added
+since, and takes the next number (“Pod #2”). Players can enter more than one. It
+stops when the day ends. An organizer who turns it off, cancels or deletes the
+only session with room on its day, gives an on-demand session a set start in its
+settings, or undoes the start of the newest one, stops it until they turn it on
+again. Cancelling a full session leaves it on. Moving the newest on-demand
+session to another day moves the Series there. A Series that keeps running can't
+use an automatic waitlist or Invite Only. It opens nothing for an archived or
+suspended organization, one whose name was rejected or a finished convention, or
+a paid session while the organization can't be paid. Reinstating the
+organization resumes it that day. After the other blocks clear, turning the
 setting off and on opens the next one.
 _Avoid_: run, recurring event, Child Event (a tournament at a convention)
 

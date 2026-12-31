@@ -90,7 +90,7 @@ async function insertInvite(
     });
 }
 
-// A tournament's link becomes its series' when it first goes on demand, so a
+// A tournament's link becomes its series' when it first joins one, so a
 // copy already printed keeps working and there is still one to revoke.
 export async function moveInviteToSeries(
   ctx: MutationCtx,
