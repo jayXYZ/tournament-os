@@ -3,7 +3,7 @@
 // `metro.config.js` runs it for an over-the-air update, because `eas update`
 // also evaluates the app config before it has fetched the EAS variables.
 export function validateBuildEnvironment() {
-  if (process.env.EXPO_NO_CLIENT_ENV_VARS)
+  if (/^(1|true)$/i.test(process.env.EXPO_NO_CLIENT_ENV_VARS ?? ""))
     throw Error("Unset EXPO_NO_CLIENT_ENV_VARS so the app gets its settings");
   const url = process.env.EXPO_PUBLIC_CONVEX_URL;
   if (!url || !url.startsWith("https://") || URL.parse(url)?.origin !== url)
