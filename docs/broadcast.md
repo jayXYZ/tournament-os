@@ -112,7 +112,8 @@ commentary bar and at the top of standings and decks. Sponsors take turns, ten
 seconds each, under the right player's camera and at the bottom of full-screen
 overlays. A bracket has no room at the top, so its logo joins the sponsors. A
 background image fills standings, brackets and decks. The clock, nameplates and
-card use the colors and font only.
+card use the colors and font only. A font too wide for the clocks, records and
+ranks is drawn smaller in all of them.
 
 A **template** replaces the match, commentary, clock or card layout with your own
 images.

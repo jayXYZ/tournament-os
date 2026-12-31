@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { layerFiles } from "@paper-pairings/shared/broadcast-look";
+import { themeFont } from "./palettes";
 import { LONGEST_WAIT_MS, usePictures } from "./use-pictures";
 import type { Look } from "./data";
 
@@ -9,7 +10,7 @@ const files = (look: Look) => {
   if (look.kind === "template") return layerFiles(look.layers);
   if (look.kind === "palette") return { images: [], fonts: [] };
   const { background, font, logo, sponsors } = look;
-  return { images: [background, logo, ...sponsors], fonts: [font] };
+  return { images: [background, logo, ...sponsors], fonts: [themeFont(font)] };
 };
 
 type Shown = { value: Look; loaded: ReadonlyMap<string, unknown> };

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fontName } from "./palettes";
+import { THEME_FONT, fontName } from "./palettes";
 
 // Long enough for a deck over a venue's internet. Past it, what has arrived
 // goes up and the rest shows names.
@@ -13,15 +13,46 @@ async function openImage(url: string) {
   return image;
 }
 
+// What the built-in layouts write without shrinking it, at its widest: a clock,
+// a record, a rank or life total, and a mark on a card. The room is in ems.
+const FIXED_TEXT = [
+  { text: "0:00:00", room: 4.6 },
+  { text: "00-00-00", room: 5.8 },
+  { text: "0000", room: 3.5 },
+  { text: "Companion", room: 8 },
+];
+
+// How much smaller a font must be drawn for all of that to fit.
+function fontScale(name: string) {
+  const context = document.createElement("canvas").getContext("2d")!;
+  context.font = `600 100px "${name}"`;
+  const scales = FIXED_TEXT.map(
+    ({ room, text }) => (room * 100) / context.measureText(text).width,
+  );
+  return Math.min(1, ...scales);
+}
+
 const fonts = new Set<string>();
-// One file answers for every weight, or the browser would fake bold over it.
 async function openFont(url: string) {
   if (fonts.has(url)) return;
-  const font = new FontFace(fontName(url), `url("${url}")`, {
-    weight: "1 1000",
-  });
-  await font.load();
-  document.fonts.add(font);
+  const name = fontName(url);
+  const open = async (scale: number) => {
+    const settings = {
+      // One file answers for every weight, or the browser would fake bold.
+      weight: "1 1000",
+      sizeAdjust: `${scale * 100}%`,
+    };
+    const font = new FontFace(name, `url("${url}")`, settings);
+    await font.load();
+    document.fonts.add(font);
+    return font;
+  };
+  const font = await open(1);
+  const scale = url.endsWith(THEME_FONT) ? fontScale(name) : 1;
+  if (scale < 1) {
+    document.fonts.delete(font);
+    await open(scale);
+  }
   fonts.add(url);
 }
 

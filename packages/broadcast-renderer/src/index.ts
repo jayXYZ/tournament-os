@@ -4,7 +4,7 @@ export { CommentaryOverlay } from "./commentary-overlay";
 export type * from "./data";
 export { DeckOverlay } from "./deck-overlay";
 export { MatchOverlay } from "./match-overlay";
-export { FONT, palettes, themePalette } from "./palettes";
+export { FONT, palettes, themeFont, themePalette } from "./palettes";
 export type { Palette } from "./palettes";
 export { StandingsOverlay } from "./standings-overlay";
 export type { TemplateData } from "./template-content";

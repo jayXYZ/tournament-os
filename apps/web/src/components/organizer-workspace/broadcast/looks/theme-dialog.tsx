@@ -7,6 +7,7 @@ import {
   MatchOverlay,
   StandingsOverlay,
   palettes,
+  themeFont,
   themePalette,
   usePictures,
 } from '@paper-pairings/broadcast-renderer'
@@ -270,7 +271,7 @@ function Preview({
   // Only the files, so a color changes while it is being picked.
   const ready = usePictures(
     {
-      fonts: [look.font],
+      fonts: [themeFont(look.font)],
       images: [look.logo, look.background, ...look.sponsors],
     },
     ({ images }) => images,

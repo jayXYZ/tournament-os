@@ -118,21 +118,30 @@ test("cards are as large as the deck allows", () => {
 });
 
 test("a new look waits for its font behind the last one", async () => {
-  const fonts: Array<{ url: string; done: () => void }> = [];
+  const fonts: Array<{ url: string; size: string; done: () => void }> = [];
   const add = vi.fn();
+  // Digits one em wide, and "0:00:00" has room for 4.6.
+  const measureText = (text: string) => ({ width: text.length * 100 });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    measureText,
+  } as unknown as null);
   vi.stubGlobal(
     "FontFace",
     class {
       constructor(
         _name: string,
         private url: string,
+        private settings: { sizeAdjust: string },
       ) {}
       load() {
-        return new Promise<void>((done) => fonts.push({ url: this.url, done }));
+        const { settings, url } = this;
+        return new Promise<void>((done) =>
+          fonts.push({ url, size: settings.sizeAdjust, done }),
+        );
       }
     },
   );
-  Object.assign(document, { fonts: { add } });
+  Object.assign(document, { fonts: { add, delete: vi.fn() } });
   const theme: ThemeLook = {
     kind: "theme",
     colors: { background: "#000000", text: "#ffffff", muted: "", accent: "" },
@@ -157,15 +166,24 @@ test("a new look waits for its font behind the last one", async () => {
   await wear(theme);
   await settle("logo");
   expect(box.textContent).toBe("palette");
-  await act(async () => {
-    fonts[0].done();
-    await vi.advanceTimersByTimeAsync(0);
-  });
-  expect(add).toHaveBeenCalledTimes(1);
-  expect(box.textContent).toBe("'upload-https-files-test-title' logo");
+  const arrive = (index: number) =>
+    act(async () => {
+      fonts[index].done();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  await arrive(0);
+  // It is too wide for the clock, so it is opened again at a size that fits.
+  expect(box.textContent).toBe("palette");
+  await arrive(1);
+  expect(fonts.map(({ size }) => parseFloat(size))).toEqual([
+    100,
+    expect.closeTo(65.7, 1),
+  ]);
+  expect(add).toHaveBeenCalledTimes(2);
+  expect(box.textContent).toBe("'upload-https-files-test-title-theme' logo");
   // The next theme with the same font loads it only once.
   await wear({ ...theme, logo: null });
-  expect(fonts).toHaveLength(1);
+  expect(fonts).toHaveLength(2);
   expect(box.textContent).toContain("null");
 });
 

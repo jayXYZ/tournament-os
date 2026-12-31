@@ -340,6 +340,16 @@ const cases = {
   },
 };
 
+const anHour = (name) => {
+  const { data, ...rest } = themed(name);
+  const clock = { kind: "paused", remainingMs: 3_600_000 };
+  return {
+    ...rest,
+    data: data.match
+      ? { ...data, match: { ...data.match, clock } }
+      : { ...data, clock },
+  };
+};
 Object.assign(cases, {
   "theme-match": themed("dark"),
   "theme-bar": themed("bar"),
@@ -352,6 +362,10 @@ Object.assign(cases, {
   "theme-deck": themed("deck-60"),
   "theme-deck-names": themed("deck-names"),
   "theme-timer": themed("timer"),
+  "theme-match-wide": anHour("long"),
+  "theme-timer-wide": anHour("timer"),
+  "theme-standings-wide": themed("standings-names"),
+  "theme-deck-wide": themed("deck-names"),
   "theme-card": themed("card"),
   "template-match": drawn("dark", matchTemplate),
   "template-match-tall": drawn("dark", matchTemplate),
@@ -557,6 +571,16 @@ try {
           constructor(family, source, rest) {
             const tall = { ascentOverride: "120%", descentOverride: "50%" };
             super(family, source, { ...rest, ...tall });
+          }
+        };
+      });
+    // Others have digits as wide as they are tall.
+    if (name.endsWith("-wide"))
+      await context.addInitScript(() => {
+        window.FontFace = class extends FontFace {
+          constructor(family, source, rest) {
+            const sizeAdjust = `${parseFloat(rest.sizeAdjust) * 1.7}%`;
+            super(family, source, { ...rest, sizeAdjust });
           }
         };
       });

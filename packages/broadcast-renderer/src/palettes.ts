@@ -46,6 +46,11 @@ export const palettes: Record<OutputData["palette"], Palette> = {
   },
 };
 
+// Marks the address of a font that has to fit the built-in layouts. A template
+// can use the same file at its own size.
+export const THEME_FONT = "#theme";
+export const themeFont = (url: string | null) => url && url + THEME_FONT;
+
 // The name an uploaded font is loaded under (use-pictures.ts).
 export const fontName = (url: string) => `upload-${url.replace(/\W+/g, "-")}`;
 export const fontFamily = (url: string | null) =>
@@ -70,7 +75,7 @@ export function themePalette(
     rule: mix(18, "transparent"),
     stripe: mix(2.5, "transparent"),
     frame: mix(60, surface),
-    font: fontFamily(font),
+    font: fontFamily(themeFont(font)),
     logo: drawn(logo),
     sponsors: sponsors.filter(drawn),
     background: drawn(background),
