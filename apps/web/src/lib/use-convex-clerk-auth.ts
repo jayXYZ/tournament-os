@@ -1,6 +1,6 @@
 import { useAuth, useClerk } from '@clerk/tanstack-react-start'
 import { isClerkAPIResponseError } from '@clerk/tanstack-react-start/errors'
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 const RETRY_MS = 2000
 
@@ -27,8 +27,9 @@ export function useConvexClerkAuth() {
   const auth = useAuth()
   const clerk = useClerk()
   const { getToken: getClerkToken, userId } = auth
-  // The newest refresh Clerk has not answered.
-  const unanswered = useRef<{ userId: typeof userId } | null>(null)
+  const switched = useAccountSwitch(userId)
+  // Refreshes Clerk has not answered.
+  const unanswered = useRef(0)
   const getToken = useMemo(() => {
     let verified = false
     const signedIn = () => clerk.isSignedIn && clerk.user?.id === userId
@@ -49,27 +50,38 @@ export function useConvexClerkAuth() {
       }
     }
     const waitForToken: typeof getClerkToken = async (options) => {
+      if (switched) return new Promise<never>(() => {})
       if (options?.skipCache) {
-        const mine = (unanswered.current = { userId })
+        unanswered.current += 1
         try {
           return await refresh(options)
         } finally {
-          if (unanswered.current === mine) unanswered.current = null
+          unanswered.current -= 1
         }
       }
-      // Convex may have stopped its socket for another account's refresh, and
-      // drops that answer now without starting it again. Only a forced refresh
-      // starts it, and Convex forces one when there is no cached token.
-      if (unanswered.current && unanswered.current.userId !== userId) {
-        return null
-      }
+      // Convex starts over, as after signing out and back in. It may have
+      // stopped its socket for the refresh it now ignores, and only another
+      // forced refresh starts it, which it makes when there is no cached token.
+      if (unanswered.current > 0) return null
       const token = await getClerkToken(options)
       if (!signedIn()) return null
       verified ||= token !== null
       return token
     }
     return waitForToken
-    // Another account starts over.
-  }, [clerk, getClerkToken, userId])
+  }, [clerk, getClerkToken, switched, userId])
   return { ...auth, getToken }
+}
+
+// Convex keeps writes made offline and sends them as whoever is signed in when
+// it reconnects. Another account on the same page gets a fresh page, and no
+// token until then, so nothing of the first account's is sent as theirs.
+function useAccountSwitch(userId: string | null | undefined) {
+  const [account, setAccount] = useState(userId)
+  if (userId && !account) setAccount(userId)
+  const switched = !!userId && !!account && account !== userId
+  useEffect(() => {
+    if (switched) window.location.reload()
+  }, [switched])
+  return switched
 }

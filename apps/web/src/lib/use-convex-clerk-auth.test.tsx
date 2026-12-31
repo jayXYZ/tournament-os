@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ConvexClerkAuthProvider } from '@paper-pairings/core'
 import { ConvexReactClient } from 'convex/react'
+import { makeFunctionReference } from 'convex/server'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { useConvexClerkAuth } from './use-convex-clerk-auth'
 import type { ComponentProps } from 'react'
@@ -140,26 +141,18 @@ test("a player's own write does not wait", async () => {
   expect(await playerToken()).toBeNull()
 })
 
-test('a first load without a token settles, for each account', async () => {
+test('a first load without a token settles', async () => {
   clerk.getToken.mockResolvedValue(null)
   const first = refresh()
   await wait(0)
   expect(first).toEqual({ token: null })
-
-  clerk.getToken.mockResolvedValue('ada')
-  await fetchToken({ forceRefreshToken: false })
-  clerk.user = { id: 'bo' }
-  await render()
-  clerk.getToken.mockResolvedValue(null)
-  const second = refresh()
-  await wait(0)
-  expect(second).toEqual({ token: null })
 })
 
 // Convex's side of the socket: it verifies every token it is sent.
 class Server {
   static open: Server | undefined
   static verified: Array<string> = []
+  static writes: Array<string> = []
   onopen?: () => void
   onclose?: (event: object) => void
   onmessage?: (event: { data: string }) => void
@@ -176,7 +169,8 @@ class Server {
     setTimeout(() => this.onmessage?.({ data: JSON.stringify(message) }))
   }
   send(data: string) {
-    const { type, baseVersion, value } = JSON.parse(data)
+    const { type, baseVersion, udfPath, value } = JSON.parse(data)
+    if (type === 'Mutation') Server.writes.push(udfPath)
     if (type !== 'Authenticate' || !value) return
     Server.verified.push(JSON.parse(atob(value.split('.')[1])).sub)
     const version = (identity: number) => ({
@@ -198,7 +192,11 @@ const jwt = (sub: string) =>
     '.',
   )
 
-test('an account that takes over from a waiting refresh is connected', async () => {
+// Ada's token expires while Clerk is down, so Convex stops its socket. A write
+// made meanwhile waits for it.
+async function expire() {
+  Server.verified = []
+  Server.writes = []
   clerk.getToken.mockImplementation(() => Promise.resolve(jwt('ada')))
   const convex = new ConvexReactClient('https://local.convex.cloud', {
     webSocketConstructor: Server as unknown as typeof WebSocket,
@@ -207,8 +205,6 @@ test('an account that takes over from a waiting refresh is connected', async () 
   await render(convex)
   await act(() => wait(1000))
   expect(Server.verified.at(-1)).toBe('ada')
-
-  // Ada's token expires while Clerk is down, so Convex stops its socket.
   clerk.getToken.mockResolvedValue(null)
   Server.open!.reply({
     type: 'AuthError',
@@ -218,10 +214,33 @@ test('an account that takes over from a waiting refresh is connected', async () 
   })
   await act(() => wait(1000))
   expect(Server.open).toBeUndefined()
+  void convex.mutation(makeFunctionReference<'mutation'>('users:save'), {})
+  Server.verified = []
+  return convex
+}
 
+test('an account that signs back in during a waiting refresh is connected', async () => {
+  const convex = await expire()
+  Object.assign(clerk, { user: null, isSignedIn: false })
+  await render(convex)
+  Object.assign(clerk, { user: { id: 'ada' }, isSignedIn: true })
+  clerk.getToken.mockImplementation(() => Promise.resolve(jwt('ada')))
+  await render(convex)
+  await act(() => wait(5000))
+  expect(Server.verified.at(-1)).toBe('ada')
+  expect(Server.writes).toEqual(['users:save'])
+})
+
+test('another account gets a fresh page and none of the waiting writes', async () => {
+  const reload = vi.fn()
+  vi.stubGlobal('location', { reload })
+  const convex = await expire()
+  expect(reload).not.toHaveBeenCalled()
   clerk.user = { id: 'bo' }
   clerk.getToken.mockImplementation(() => Promise.resolve(jwt('bo')))
   await render(convex)
+  expect(reload).toHaveBeenCalled()
   await act(() => wait(5000))
-  expect(Server.verified.at(-1)).toBe('bo')
+  expect(Server.verified).toEqual([])
+  expect(Server.writes).toEqual([])
 })
