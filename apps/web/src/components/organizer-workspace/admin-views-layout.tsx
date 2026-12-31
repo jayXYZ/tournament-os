@@ -18,7 +18,7 @@ export function AdminViewsLayout({
   return (
     <div
       data-slot="admin-view"
-      className="min-h-0 min-w-0 flex-1 scroll-py-2 overflow-y-auto"
+      className="min-h-0 min-w-0 flex-1 scroll-py-2 overflow-y-auto outline-none"
     >
       <div
         className={cn(

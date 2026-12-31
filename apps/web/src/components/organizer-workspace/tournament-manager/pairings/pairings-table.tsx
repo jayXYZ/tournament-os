@@ -15,7 +15,7 @@ import { ChangeTableDialog } from './change-table-dialog'
 import { ManageMatchMenu } from './manage-match-menu'
 import { MatchResultCell } from './match-result-cell'
 import { TableDetails } from './table-details'
-import { toScoreSlip } from './pairing-row'
+import { pairingPlayerName, toScoreSlip } from './pairing-row'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
 import type { PairingRow } from './pairing-row'
@@ -82,6 +82,7 @@ function buildPairingColumns(
             beforeName={(index) => (
               <FavoriteMark seat={row.original.players[index]?.playerId} />
             )}
+            renderName={pairingPlayerName(row.original)}
           />
           <TableDetails match={row.original.match} />
         </>

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
 import { ClipboardCheck } from 'lucide-react'
@@ -7,7 +7,8 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
 import { EnterResultDialog } from './pairings/enter-result-dialog'
 import { TableDetails } from './pairings/table-details'
-import { toScoreSlip } from './pairings/pairing-row'
+import { pairingPlayerName, toScoreSlip } from './pairings/pairing-row'
+import { PlayerNameButton } from './player/player-dialog'
 import type { ReactNode } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
@@ -156,11 +157,18 @@ function OutstandingTablesCard({
           <p className="text-xs text-muted-foreground">
             {byes.length === 1 ? 'Bye this round: ' : 'Byes this round: '}
             <span className="font-medium text-foreground">
-              {byes
-                // A bye match has one player row, itself flagged isBye
-                // (validators.ts), so the player is that row.
-                .map((row) => displayPlayerName(row.players.at(0)?.playerName))
-                .join(', ')}
+              {byes.map(({ match, players }, index) => (
+                <Fragment key={match._id}>
+                  {index > 0 ? ', ' : null}
+                  {/* A bye match has one player row, itself flagged isBye
+                      (validators.ts), so the player is that row. */}
+                  <PlayerNameButton
+                    registrationId={players[0].playerId}
+                    name={displayPlayerName(players[0].playerName)}
+                    className="py-1"
+                  />
+                </Fragment>
+              ))}
             </span>
             . Awarded as a win, no table.
           </p>
@@ -178,7 +186,11 @@ function LedgerRow({ row, edit }: { row: PairingRow; edit: EditResult }) {
         <ScoreSlipTable row={slip} />
       </span>
       <div className="min-w-0 flex-1 text-sm wrap-anywhere">
-        <ScoreSlipPlayers row={slip} layout="inline" />
+        <ScoreSlipPlayers
+          row={slip}
+          layout="inline"
+          renderName={pairingPlayerName(row)}
+        />
         <TableDetails match={row.match} />
       </div>
       <ScoreSlipResult
@@ -270,9 +282,22 @@ function PlayerReportedRow({
           </Button>
         </span>
       </div>
-      <ScoreSlipResult row={toScoreSlip(row)} />
+      <ScoreSlipResult
+        row={toScoreSlip(row)}
+        renderName={pairingPlayerName(row)}
+      />
       <p className="text-xs text-muted-foreground">
-        Reported by {displayPlayerName(reporter?.playerName)}.
+        Reported by{' '}
+        {reporter ? (
+          <PlayerNameButton
+            registrationId={reporter.playerId}
+            name={displayPlayerName(reporter.playerName)}
+            className="py-1"
+          />
+        ) : (
+          displayPlayerName(undefined)
+        )}
+        .
       </p>
     </li>
   )

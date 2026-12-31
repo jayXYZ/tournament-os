@@ -1322,6 +1322,8 @@ Keep event discovery separate from what visitors can see on the event page.
   - [x] Provide player decklist create/edit/read flows
   - [x] Give staff a missing-list queue, inspection, corrections with
         reasons, preserved originals and reversible paper or guest exceptions (#60, M3).
+  - [x] Show a player's submitted list from the player dialog, opened from
+        any player name in the tournament manager.
   - [x] Accept player edits until the earlier of the configured deadline
         and actual start. Recheck the server clock and revision on write.
         Rewinding round one permits edits again if the deadline allows.

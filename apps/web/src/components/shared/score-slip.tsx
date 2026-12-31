@@ -50,19 +50,27 @@ export function ScoreSlipPlayers({
   row,
   layout = 'stacked',
   beforeName,
+  renderName,
 }: {
   row: ScoreSlip
   layout?: 'stacked' | 'inline'
   beforeName?: (index: number) => ReactNode
+  // Lets a surface that knows who each seat is make the names interactive
+  // (the organizer's player dialog), by position in `row.players`. The slip
+  // itself carries no player identity — it is the public projection — so the
+  // caller maps the index back to its own row.
+  renderName?: (name: string, index: number) => ReactNode
 }) {
-  const playerOne = row.players.at(0)
-  const playerTwo = row.players.at(1)
   const isBye = row.players.some((player) => player.isBye)
+  const nameAt = (index: number) => {
+    const name = displayPlayerName(row.players.at(index)?.name)
+    return renderName ? renderName(name, index) : name
+  }
 
   if (layout === 'inline') {
     return (
       <span className="font-medium text-foreground">
-        {displayPlayerName(playerOne?.name)}
+        {nameAt(0)}
         {isBye ? (
           <span className="font-normal text-muted-foreground">
             {' '}
@@ -71,7 +79,7 @@ export function ScoreSlipPlayers({
         ) : (
           <>
             <span className="font-normal text-muted-foreground"> vs </span>
-            {displayPlayerName(playerTwo?.name)}
+            {nameAt(1)}
           </>
         )}
       </span>
@@ -82,7 +90,7 @@ export function ScoreSlipPlayers({
     <>
       <p className="font-medium text-foreground">
         {beforeName?.(0)}
-        {displayPlayerName(playerOne?.name)}
+        {nameAt(0)}
         {isBye ? null : (
           <span className="font-normal text-muted-foreground"> vs.</span>
         )}
@@ -94,7 +102,7 @@ export function ScoreSlipPlayers({
       ) : (
         <p className="font-medium text-foreground">
           {beforeName?.(1)}
-          {displayPlayerName(playerTwo?.name)}
+          {nameAt(1)}
         </p>
       )}
     </>
@@ -110,10 +118,13 @@ export function ScoreSlipResult({
   row,
   className,
   pendingLabel = 'Awaiting',
+  renderName,
 }: {
   row: ScoreSlip
   className?: string
   pendingLabel?: string
+  // As on ScoreSlipPlayers, for a row that names the winner only here.
+  renderName?: (name: string, index: number) => ReactNode
 }) {
   const playerOne = row.players.at(0)
   const playerTwo = row.players.at(1)
@@ -143,7 +154,7 @@ export function ScoreSlipResult({
   const gameDraws = playerOne?.gameDraws ?? 0
   const kindLabel = matchResultKindLabel(row.resultKind)
 
-  let summary: string
+  let summary: ReactNode
   if (
     row.resultKind === 'no_show' &&
     playerOneWins === 0 &&
@@ -154,12 +165,19 @@ export function ScoreSlipResult({
     summary = `Draw ${formatGameScoreline(playerOneWins, playerTwoWins, gameDraws)}`
   } else {
     const playerOneWon = playerOneWins > playerTwoWins
-    const winnerName = displayPlayerName(
-      (playerOneWon ? playerOne : playerTwo)?.name,
-    )
+    const winner = playerOneWon ? 0 : 1
+    const winnerName = displayPlayerName(row.players.at(winner)?.name)
     const winnerWins = playerOneWon ? playerOneWins : playerTwoWins
     const loserWins = playerOneWon ? playerTwoWins : playerOneWins
-    summary = `${winnerName} wins ${formatGameScoreline(winnerWins, loserWins, gameDraws)}`
+    const outcome = ` wins ${formatGameScoreline(winnerWins, loserWins, gameDraws)}`
+    summary = renderName ? (
+      <>
+        {renderName(winnerName, winner)}
+        {outcome}
+      </>
+    ) : (
+      winnerName + outcome
+    )
   }
 
   return (

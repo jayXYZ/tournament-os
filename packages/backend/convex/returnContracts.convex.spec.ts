@@ -37,6 +37,7 @@ const managedReads = new Set([
   "./tournaments/lifecycle.ts:getManagedTournament",
   "./tournaments/lifecycle.ts:getTournamentSetup",
   "./tournaments/registrations.ts:getAttendance",
+  "./tournaments/registrations.ts:getRegistrationDetail",
   "./tournaments/registrations.ts:listRegistrationPage",
   "./tournaments/registrations.ts:searchRegistrations",
   "./tournaments/rounds.ts:getPairingsBoard",

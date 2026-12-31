@@ -608,15 +608,24 @@ export async function concedeUnfinishedMatchOnDrop(
 // The registrations whose drop would concede a match right now: every seat
 // in a concedeable match of the open round. Computed once per roster read so
 // each row's drop action can carry the fact instead of the client hedging.
+// A lone row reads only its own match, so a dialog open on one player does
+// not re-run on every result reported in the round.
 export async function registrationsConcededByDrop(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
+  registrations: Array<Doc<"tournamentRegistrations">>,
 ): Promise<Map<Id<"tournamentRegistrations">, Id<"tournamentMatches">>> {
   const concedeable = new Map<
     Id<"tournamentRegistrations">,
     Id<"tournamentMatches">
   >();
   if (tournament.lifecycle !== "in_progress") {
+    return concedeable;
+  }
+  if (registrations.length === 1) {
+    const [registration] = registrations;
+    const found = await unfinishedMatchForDrop(ctx, tournament, registration);
+    if (found) concedeable.set(registration._id, found.match._id);
     return concedeable;
   }
   const phase = await currentPhaseOrNull(ctx, tournament._id);
