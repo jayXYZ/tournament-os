@@ -13,7 +13,7 @@ import { View } from "react-native";
 import { BootScreen } from "@/components/boot-screen";
 import { SessionSetup } from "@/components/session-setup";
 
-import { BootingProvider, useBoot } from "@/lib/booting";
+import { ArrivalProvider, BootingProvider, useBoot } from "@/lib/booting";
 import { convex } from "@/lib/convex";
 import { palette } from "@/lib/palette";
 import { useNumeralFont } from "@/lib/typography";
@@ -105,14 +105,18 @@ function RootLayout() {
             <ThemeProvider value={navigationTheme}>
               <StatusBar style="light" />
               <BootingProvider value={boot.booting}>
-                <Stack screenOptions={{ headerShown: false }}>
-                  <Stack.Screen name="(tabs)" />
-                </Stack>
+                <ArrivalProvider value={boot.arrival}>
+                  <Stack screenOptions={{ headerShown: false }}>
+                    <Stack.Screen name="(tabs)" />
+                  </Stack>
+                </ArrivalProvider>
               </BootingProvider>
               <NotificationBridge />
             </ThemeProvider>
           </View>
-          {boot.needed && <BootScreen onDone={boot.finish} />}
+          {boot.needed && (
+            <BootScreen arrival={boot.arrival} onDone={boot.finish} />
+          )}
           <SessionSetup onCover={setCovered} />
         </PlayerConnectionProvider>
       </ConvexClerkAuthProvider>

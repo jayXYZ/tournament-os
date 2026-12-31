@@ -11,6 +11,7 @@ import {
 import type { StyleProp, ViewStyle } from "react-native";
 
 import { palette } from "@/lib/palette";
+import { useReducedMotion } from "@/lib/reduced-motion";
 
 // Native port of the web HoldButton (apps/web/src/components/ui/hold-button.tsx):
 // the timings and phases match so a hold feels the same on both clients.
@@ -359,27 +360,6 @@ export function HoldButton({
       />
     </Pressable>
   );
-}
-
-// Tracks the OS "reduce motion" setting so the fill can snap instead of
-// sweeping, the native counterpart of prefers-reduced-motion on the web.
-function useReducedMotion() {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
-      if (!cancelled) setReduced(enabled);
-    });
-    const subscription = AccessibilityInfo.addEventListener(
-      "reduceMotionChanged",
-      setReduced,
-    );
-    return () => {
-      cancelled = true;
-      subscription.remove();
-    };
-  }, []);
-  return reduced;
 }
 
 const labelStyle = {

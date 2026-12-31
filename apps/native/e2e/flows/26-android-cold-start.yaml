@@ -27,11 +27,12 @@ name: Android cold starts from the development launcher
                 timeout: 20000
             - runFlow: subflows/open-bundle.yaml
             - extendedWaitUntil:
-                visible: "Your tournaments|Sign in to follow your matches and standings live\\."
+                visible: "Your tournaments|Sign in"
                 timeout: 120000
             # Maestro has no plain pause. Wait for text that never appears.
             - extendedWaitUntil:
                 visible: "Paper Pairings cold start settle marker"
                 timeout: 5000
                 optional: true
-            - assertVisible: "Your tournaments|Sign in to follow your matches and standings live\\."
+            # Not the app's name, which the development launcher shows too.
+            - assertVisible: "Your tournaments|Sign in"

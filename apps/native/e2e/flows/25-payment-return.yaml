@@ -23,8 +23,10 @@ name: Cold payment returns check the current account with or without a cancellat
       true: ${NATIVE_CHECKOUT != 'sandbox'}
     commands:
       - extendedWaitUntil:
-          visible: "Sign in to follow your matches and standings live\\."
+          visible: "Sign in"
           timeout: 120000
+      # Other signed-out screens have the button. Only home has the name.
+      - assertVisible: "Paper Pairings"
       - assertNotVisible: "Registration payment|Sign in to check your payment|Back to event"
 # Return to the same screen after signing in. No seat or order exists.
 - runFlow: subflows/sign-in.yaml
