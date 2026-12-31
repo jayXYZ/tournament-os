@@ -6,6 +6,7 @@ import {
   templateProblem,
   themeProblem,
   withAddresses,
+  type Layer,
 } from "@paper-pairings/shared/broadcast-look";
 import { type Infer, v } from "convex/values";
 
@@ -365,6 +366,14 @@ function themeImages(content: Doc<"broadcastOutputs">["content"]) {
   }
 }
 
+// Empty fixed text and a box without a fill or a border show nothing.
+const isDrawn = (layer: Layer<string>) =>
+  layer.type === "box"
+    ? layer.fill !== null || layer.border !== null
+    : layer.type !== "text" ||
+      layer.field !== "text" ||
+      layer.text.trim() !== "";
+
 // A look with the address of each file in place of its id.
 export async function outputLook(
   ctx: QueryCtx,
@@ -408,7 +417,7 @@ export async function outputLook(
       const urls = await addresses([...fonts, ...images]);
       const layers = withAddresses(template.layers, (id) => urls.get(id));
       // One nobody has filled in yet must not blank the overlay.
-      if (layers.length > 0) return { kind: "template", layers };
+      if (layers.some(isDrawn)) return { kind: "template", layers };
     }
   }
   return { kind: "palette" };

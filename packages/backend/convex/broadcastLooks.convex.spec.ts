@@ -189,6 +189,13 @@ test("a template draws only its own kind, and a save reaches open overlays", asy
   expect(
     await owner.query(looks.template, { templateId: copyId }),
   ).toMatchObject({ name: "Match copy", kind: "match", layers, revision: 0 });
+  // Layers that show nothing are the same as none.
+  const unseen: typeof layers = [
+    { type: "box", box: BOX, fill: null, border: null },
+    { ...NAME, field: "text", text: " " },
+  ];
+  await save(unseen, 1);
+  expect(await look("Table A match")).toEqual({ kind: "palette" });
 });
 
 test("a theme save based on an older version is refused", async () => {
