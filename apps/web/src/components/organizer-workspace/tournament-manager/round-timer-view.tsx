@@ -183,7 +183,7 @@ function TimerCard({ board }: { board: PairingsBoard }) {
           </p>
         </div>
 
-        {phase === 'idle' ? (
+        {!timer ? (
           <div className="flex items-end gap-2">
             <Field className="w-24">
               <FieldLabel htmlFor="timer-minutes">Minutes</FieldLabel>
@@ -221,14 +221,19 @@ function TimerCard({ board }: { board: PairingsBoard }) {
             </Button>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center justify-center gap-2">
+          <div
+            // A press held while the clock changes must not count for the next.
+            key={timer.startedAt}
+            className="flex flex-wrap items-center justify-center gap-2"
+          >
             {phase === 'paused' ? (
               <Button
                 type="button"
                 disabled={disabled}
                 onClick={() =>
                   void run(
-                    () => resumeTimer({ tournamentId }),
+                    () =>
+                      resumeTimer({ tournamentId, startedAt: timer.startedAt }),
                     'Could not resume the timer.',
                   )
                 }
@@ -242,7 +247,8 @@ function TimerCard({ board }: { board: PairingsBoard }) {
                 disabled={disabled}
                 onClick={() =>
                   void run(
-                    () => pauseTimer({ tournamentId }),
+                    () =>
+                      pauseTimer({ tournamentId, startedAt: timer.startedAt }),
                     'Could not pause the timer.',
                   )
                 }
@@ -258,7 +264,12 @@ function TimerCard({ board }: { board: PairingsBoard }) {
                 disabled={disabled}
                 onAdjust={(deltaMs) =>
                   run(
-                    () => adjustTimer({ tournamentId, deltaMs }),
+                    () =>
+                      adjustTimer({
+                        tournamentId,
+                        startedAt: timer.startedAt,
+                        deltaMs,
+                      }),
                     'Could not adjust the timer.',
                   )
                 }
@@ -268,7 +279,7 @@ function TimerCard({ board }: { board: PairingsBoard }) {
               fallbackFocusRef={timerStatus}
               actionLabel="Reset timer"
               targetLabel={`${board.tournament.name} · ${building ? 'Deck building' : describeCurrentRound(board)}`}
-              holdTarget={JSON.stringify([timer?.roundId, revision])}
+              holdTarget={JSON.stringify([timer.roundId, revision])}
               variant="destructive"
               disabled={disabled}
               onConfirm={handleReset}

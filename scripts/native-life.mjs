@@ -64,14 +64,16 @@ export async function seedLife(client, organizationId, event, code, viewer) {
         matchId,
         minutes: 1,
       });
-    if (cmd === "pause") await staff.mutation(timer.pauseTimer, event);
-    if (cmd === "resume") await staff.mutation(timer.resumeTimer, event);
+    const running = await clock();
+    const pressed = { ...event, startedAt: running?.startedAt ?? 0 };
+    if (cmd === "pause") await staff.mutation(timer.pauseTimer, pressed);
+    if (cmd === "resume") await staff.mutation(timer.resumeTimer, pressed);
     if (cmd === "expire") {
-      const deltaMs = expireDelta(await clock(), Date.now());
+      const deltaMs = expireDelta(running, Date.now());
       if (deltaMs === null) {
         console.log("Start or resume the clock before using expire.");
       } else if (deltaMs !== 0) {
-        await staff.mutation(timer.adjustTimer, { ...event, deltaMs });
+        await staff.mutation(timer.adjustTimer, { ...pressed, deltaMs });
       }
     }
     const [base, seat, account, a, b, devices] = await Promise.all([

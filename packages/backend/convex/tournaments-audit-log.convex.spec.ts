@@ -18,6 +18,7 @@ import {
   seedOrganizer,
   seedTournamentWithPlayers,
   reviewAndDrop,
+  pressedClock,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -480,16 +481,18 @@ describe("round timer", () => {
     await organizer.mutation(api.tournaments.timer.startTimer, {
       tournamentId,
     });
-    await organizer.mutation(api.tournaments.timer.pauseTimer, {
-      tournamentId,
-    });
+    await organizer.mutation(
+      api.tournaments.timer.pauseTimer,
+      await pressedClock(t, tournamentId),
+    );
     await organizer.mutation(api.tournaments.timer.adjustTimer, {
-      tournamentId,
+      ...(await pressedClock(t, tournamentId)),
       deltaMs: 60_000,
     });
-    await organizer.mutation(api.tournaments.timer.resumeTimer, {
-      tournamentId,
-    });
+    await organizer.mutation(
+      api.tournaments.timer.resumeTimer,
+      await pressedClock(t, tournamentId),
+    );
     await organizer.mutation(api.tournaments.timer.startTimer, {
       tournamentId,
     });
@@ -561,11 +564,14 @@ describe("round timer", () => {
       tournamentId,
     });
     await expect(
-      organizer.mutation(api.tournaments.timer.pauseTimer, { tournamentId }),
+      organizer.mutation(
+        api.tournaments.timer.pauseTimer,
+        await pressedClock(t, tournamentId),
+      ),
     ).rejects.toThrow("Timer is not running");
     await expect(
       organizer.mutation(api.tournaments.timer.adjustTimer, {
-        tournamentId,
+        ...(await pressedClock(t, tournamentId)),
         deltaMs: 60_000,
       }),
     ).rejects.toThrow("No timer to adjust");

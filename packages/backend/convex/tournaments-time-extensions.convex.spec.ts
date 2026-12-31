@@ -15,6 +15,7 @@ import {
   playOutCurrentRound,
   playerIdentity,
   seedTournamentWithPlayers,
+  pressedClock,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -184,7 +185,10 @@ test("a first grant while paused in overtime credits the overtime run", async ()
   const { tournamentId, matchId } = await seedLiveMatch(t);
   const organizer = t.withIdentity(organizerIdentity);
   await organizer.mutation(api.tournaments.timer.startTimer, { tournamentId });
-  await organizer.mutation(api.tournaments.timer.pauseTimer, { tournamentId });
+  await organizer.mutation(
+    api.tournaments.timer.pauseTimer,
+    await pressedClock(t, tournamentId),
+  );
   await t.run(async (ctx) => {
     const tournament = await ctx.db.get("tournaments", tournamentId);
     const timer = tournament?.roundTimer;
@@ -304,7 +308,10 @@ test("extensions can be granted before the timer starts and while it is paused",
   expect((await storedExtension(t, matchId))?.overtimeCreditMs).toBe(0);
 
   await organizer.mutation(api.tournaments.timer.startTimer, { tournamentId });
-  await organizer.mutation(api.tournaments.timer.pauseTimer, { tournamentId });
+  await organizer.mutation(
+    api.tournaments.timer.pauseTimer,
+    await pressedClock(t, tournamentId),
+  );
   await organizer.mutation(api.tournaments.timer.setMatchTimeExtension, {
     matchId,
     minutes: 4,

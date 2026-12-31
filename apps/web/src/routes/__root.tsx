@@ -5,7 +5,7 @@ import {
   createRootRouteWithContext,
   useRouteContext,
 } from '@tanstack/react-router'
-import { ClerkProvider, useAuth } from '@clerk/tanstack-react-start'
+import { ClerkProvider } from '@clerk/tanstack-react-start'
 import { shadcn } from '@clerk/themes'
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
 import { createServerFn } from '@tanstack/react-start'
@@ -22,6 +22,7 @@ import { SafeAreaProvider } from '@/components/shared/safe-area'
 import { AccountSetup } from '@/components/account-setup'
 import { ThemeProvider } from '@/components/theme-provider'
 import { EnsureUserRowProvider } from '@/hooks/use-ensure-user-row'
+import { useConvexClerkAuth } from '@/lib/use-convex-clerk-auth'
 import appCss from '@/styles/app.css?url'
 
 const fetchClerkAuth = createServerFn({ method: 'GET' }).handler(async () => {
@@ -131,7 +132,10 @@ function RootComponent() {
     // The shadcn theme reads this app's CSS tokens, so Clerk's widgets follow
     // the light/dark toggle along with everything else.
     <ClerkProvider appearance={{ theme: shadcn }}>
-      <ConvexClerkAuthProvider client={context.convexClient} useAuth={useAuth}>
+      <ConvexClerkAuthProvider
+        client={context.convexClient}
+        useAuth={useConvexClerkAuth}
+      >
         {/* The app's sign-in runs here, once Convex verifies the viewer, so
             every signed-in page — player pages included — starts with the
             users row in place and the viewer's enrolled entries claimed. */}

@@ -48,25 +48,29 @@ export const startTimer = mutation({
 });
 
 export const pauseTimer = mutation({
-  args: { tournamentId: v.id("tournaments") },
+  args: { tournamentId: v.id("tournaments"), startedAt: v.number() },
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
-    return await timer.pauseTimer(ctx, access);
+    return await timer.pauseTimer(ctx, access, args);
   },
 });
 
 export const resumeTimer = mutation({
-  args: { tournamentId: v.id("tournaments") },
+  args: { tournamentId: v.id("tournaments"), startedAt: v.number() },
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
-    return await timer.resumeTimer(ctx, access);
+    return await timer.resumeTimer(ctx, access, args);
   },
 });
 
 export const adjustTimer = mutation({
-  args: { tournamentId: v.id("tournaments"), deltaMs: v.number() },
+  args: {
+    tournamentId: v.id("tournaments"),
+    startedAt: v.number(),
+    deltaMs: v.number(),
+  },
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);

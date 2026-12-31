@@ -221,7 +221,8 @@ old one had not sent.
 - If the deciding game went to the wrong player, correct the wins with the plus
   and minus buttons, then press **Drawn game** to start the next one.
 - If the desk loses its connection it says so and its buttons stop working until
-  the connection returns.
+  the connection returns. The page and anything half typed stay, however long that
+  takes, unless you were signed out meanwhile.
 - The desk never writes a match result. Once the match has an official one, the
   overlay shows its games, and the desk says so if they differ.
 - If a rewind or a pairing change removes the match, the overlay keeps its frame

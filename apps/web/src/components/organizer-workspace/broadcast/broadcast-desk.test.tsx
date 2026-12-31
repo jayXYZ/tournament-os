@@ -335,6 +335,31 @@ test('commentators are saved for the event the desk is on', async () => {
   ])
 })
 
+test('commentators cannot be typed while they save', async () => {
+  let fail = (_: Error) => {}
+  db.pending = new Promise((_, reject) => {
+    fail = reject
+  })
+  await show(table())
+  await type('Commentator 1', 'Ada')
+  await click('Save commentators')
+  const locked = () =>
+    ['Commentator 1', 'Commentator 1 second line', 'Commentator 2'].map(
+      (label) => field(label).readOnly,
+    )
+  expect(locked()).toEqual([true, true, true])
+  await act(() => {
+    fail(new Error('offline'))
+    return Promise.resolve()
+  })
+  expect(locked()).toEqual([false, false, false])
+  expect(field('Commentator 1').value).toBe('Ada')
+  // The saved names replace the form, which can be typed in again.
+  await show(table(), { commentators: [{ name: 'Ada' }] })
+  await type('Commentator 2', 'Grace')
+  expect(button('Save commentators').disabled).toBe(false)
+})
+
 test('the desk turns pages by number and says what is not released', async () => {
   vi.useFakeTimers()
   vi.setSystemTime(100_000)
@@ -1012,9 +1037,12 @@ test('something another producer types in closes what would discard or change it
 
   // Typed players have the same ids in every match, so a held press would
   // otherwise land on the next one.
-  const held = button('Player ada: lose 1 life')
+  const controls = ['Player ada: lose 1 life', 'Swap sides', 'Drawn game']
+  const held = controls.map(button)
   await show(table({ assignmentRevision: 8 }), used, typedEvent())
-  expect(button('Player ada: lose 1 life')).not.toBe(held)
+  controls.forEach((label, index) =>
+    expect(button(label)).not.toBe(held[index]),
+  )
 })
 
 test('without an event the card and commentators still work', async () => {

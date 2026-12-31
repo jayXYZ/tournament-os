@@ -224,6 +224,7 @@ the same action becomes available again.
 A shared informational clock for a round. Staff can generate pairings,
 publish them so players can find their tables, then start the round by
 starting the clock. Resuming or restarting it does not start a new round.
+Pausing, resuming or adjusting counts only for the clock it was pressed for.
 Rounds can run without a timer. Expiry never changes a result or blocks
 reporting. During Deck Building the same clock counts down to its end, with
 the same controls, and belongs to no round.

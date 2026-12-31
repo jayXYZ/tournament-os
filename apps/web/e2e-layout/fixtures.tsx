@@ -14,6 +14,7 @@ export const AuthLoading = () => null
 export const TanStackRouterDevtools = () => null
 export const useAuth = () => ({ isLoaded: true, isSignedIn: signedIn })
 export const useClerk = () => ({})
+export const isClerkAPIResponseError = () => false
 export const useUser = () => ({
   user: {
     id: 'fixture-player',

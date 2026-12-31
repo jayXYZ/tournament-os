@@ -21,7 +21,9 @@ const filledRows = (rows: ManagedBroadcast['commentators']) =>
     }))
     .filter(({ detail, name }) => name || detail)
 
-// Always one empty row to type the next name in.
+// Always one empty row to type the next name in. The desk remounts this when the
+// saved names change, so the fields are locked while saving: anything typed then
+// would be lost.
 export function Commentators({
   broadcastId,
   saved,
@@ -66,6 +68,7 @@ export function Commentators({
           <Input
             aria-label={`Commentator ${index + 1}`}
             placeholder="Name"
+            readOnly={busy}
             value={row.name}
             onChange={(event) => change(index, 'name', event.target.value)}
             maxLength={60}
@@ -73,6 +76,7 @@ export function Commentators({
           <Input
             aria-label={`Commentator ${index + 1} second line`}
             placeholder="Handle or pronouns"
+            readOnly={busy}
             value={row.detail ?? ''}
             onChange={(event) => change(index, 'detail', event.target.value)}
             maxLength={60}

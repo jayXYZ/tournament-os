@@ -10,6 +10,7 @@ import {
   playerIdentity,
   playOutCurrentRound,
   seedTournamentWithPlayers,
+  pressedClock,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -131,13 +132,10 @@ test("publication is the only pairing consumer, five minutes before the first cl
   expect(
     (await t.query(jobs.diagnostics, { now: now + 60_000 })).oldestPageAgeMs,
   ).toBeNull();
-  for (const fn of [
-    timer.pauseTimer,
-    timer.resumeTimer,
-    timer.startTimer,
-    timer.clearTimer,
-    timer.startTimer,
-  ])
+  const clock = await pressedClock(t, tournamentId);
+  await organizer.mutation(timer.pauseTimer, clock);
+  await organizer.mutation(timer.resumeTimer, clock);
+  for (const fn of [timer.startTimer, timer.clearTimer, timer.startTimer])
     await organizer.mutation(fn, { tournamentId });
   const facts = await events();
   const kinds = facts.map((e) => e.fact.kind);
@@ -532,14 +530,20 @@ test("capture records one adjusted deadline, never a reminder after a report or 
     reason: "private",
   });
   vi.setSystemTime(Date.now() + 1000);
-  await organizer.mutation(timer.pauseTimer, { tournamentId });
+  await organizer.mutation(
+    timer.pauseTimer,
+    await pressedClock(t, tournamentId),
+  );
   vi.setSystemTime(Date.now() + 60_000);
   await t.mutation(jobs.checkDeadline, { matchId });
   expect((await events()).some((e) => e.fact.kind === "reminder_due")).toBe(
     false,
   );
   vi.setSystemTime(Date.now() + 1000);
-  await organizer.mutation(timer.resumeTimer, { tournamentId });
+  await organizer.mutation(
+    timer.resumeTimer,
+    await pressedClock(t, tournamentId),
+  );
   await organizer.mutation(rounds.recordMatchResult, {
     matchId: other.match._id,
     playerOneRegistrationId: other.players[0].playerId,

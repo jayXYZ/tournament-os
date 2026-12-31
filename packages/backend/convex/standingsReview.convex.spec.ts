@@ -10,6 +10,7 @@ import {
   playerIdentity,
   playOutCurrentRound,
   seedTournamentWithPlayers,
+  pressedClock,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -563,7 +564,10 @@ test("timer actions on the next round keep an unchanged standings review valid",
   await f.staff.mutation(rounds.publishPairings, { roundId });
   const review = (await f.preview(f.first))!;
   await f.staff.mutation(api.tournaments.timer.startTimer, f.args);
-  await f.staff.mutation(api.tournaments.timer.pauseTimer, f.args);
+  await f.staff.mutation(
+    api.tournaments.timer.pauseTimer,
+    await pressedClock(f.t, f.args.tournamentId),
+  );
   expect(await f.preview(f.first)).toEqual(review);
   await f.release(f.first, review.token);
   expect((await f.standings())?.rows).toEqual(review.rows);

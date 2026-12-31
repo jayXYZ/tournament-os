@@ -5,6 +5,7 @@ import { ConvexError } from 'convex/values'
 import { getFunctionName } from 'convex/server'
 import { expect, test, vi } from 'vitest'
 import { FixedTableNotices } from './fixed-table-notices'
+import type { Root } from 'react-dom/client'
 import type { FunctionReference } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { unmountDialogRoot } from '@/test/unmount-dialog-root'
@@ -34,6 +35,42 @@ vi.mock('./live-status-band', () => ({}))
 const { TournamentProgressBar } = await import('./tournament-progress-bar')
 const { RoundTimerView } = await import('./round-timer-view')
 
+const timedEvent = 'event' as Id<'tournaments'>
+// Round 1 under way, with a clock once it has started.
+function showTimer(root: Root, startedAt?: number) {
+  state.board = {
+    tournament: {
+      _id: timedEvent,
+      name: 'Friday Cup',
+      roundTimer: startedAt
+        ? {
+            kind: 'running',
+            startedAt,
+            roundId: 'r1',
+            durationMs: 60000,
+            endsAt: Date.now() + 60000,
+          }
+        : undefined,
+    },
+    phases: [
+      {
+        phase: { _id: 'p1', phaseType: 'swiss' },
+        timeline: { startRoundNumber: 1, plannedRoundCount: 3 },
+        rounds: [
+          {
+            _id: 'r1',
+            tournamentPhaseId: 'p1',
+            roundNumber: 1,
+            roundStatus: 'in_progress',
+            pairingsPublishedAt: 1,
+          },
+        ],
+      },
+    ],
+  }
+  act(() => root.render(<RoundTimerView tournamentId={timedEvent} />))
+}
+
 test('a remote timer reset while reviewing focuses the new timer status', async () => {
   vi.useFakeTimers()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -41,48 +78,15 @@ test('a remote timer reset while reviewing focuses the new timer status', async 
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  const tournamentId = 'event' as Id<'tournaments'>
-  const render = (running: boolean) => {
-    state.board = {
-      tournament: {
-        _id: tournamentId,
-        name: 'Friday Cup',
-        roundTimer: running
-          ? {
-              kind: 'running',
-              roundId: 'r1',
-              durationMs: 60000,
-              endsAt: Date.now() + 60000,
-            }
-          : undefined,
-      },
-      phases: [
-        {
-          phase: { _id: 'p1', phaseType: 'swiss' },
-          timeline: { startRoundNumber: 1, plannedRoundCount: 3 },
-          rounds: [
-            {
-              _id: 'r1',
-              tournamentPhaseId: 'p1',
-              roundNumber: 1,
-              roundStatus: 'in_progress',
-              pairingsPublishedAt: 1,
-            },
-          ],
-        },
-      ],
-    }
-    act(() => root.render(<RoundTimerView tournamentId={tournamentId} />))
-  }
   try {
-    render(true)
+    showTimer(root, 1)
     act(() =>
       host
         .querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!
         .click(),
     )
     expect(document.querySelector('[role="alertdialog"]')).not.toBeNull()
-    render(false)
+    showTimer(root)
     await act(() => vi.advanceTimersByTimeAsync(5))
     expect(document.querySelector('[role="alertdialog"]')).toBeNull()
     expect(document.activeElement?.textContent).toBe('Timer not started')
@@ -91,6 +95,34 @@ test('a remote timer reset while reviewing focuses the new timer status', async 
     await unmountDialogRoot(root)
     host.remove()
     vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('timer controls name their clock and are replaced with it', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  state.send.mockReset().mockResolvedValue(null)
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const button = (label: string) =>
+    [...host.querySelectorAll('button')].find(
+      (node) => node.textContent === label,
+    )!
+  try {
+    showTimer(root, 1)
+    await act(() => button('Pause').click())
+    await act(() => button('5 min').click())
+    const clock = { tournamentId: timedEvent, startedAt: 1 }
+    expect(state.send.mock.calls).toEqual([
+      ['tournaments/timer:pauseTimer', clock],
+      ['tournaments/timer:adjustTimer', { ...clock, deltaMs: 300_000 }],
+    ])
+    // A press held while the next clock starts must not count for it.
+    const held = button('5 min')
+    showTimer(root, 2)
+    expect(button('5 min')).not.toBe(held)
+  } finally {
+    await act(() => root.unmount())
     vi.unstubAllGlobals()
   }
 })

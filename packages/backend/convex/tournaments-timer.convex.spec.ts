@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { TestConvex } from "convex-test";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import {
   DEFAULT_ROUND_DURATION_MS,
@@ -19,6 +19,7 @@ import {
   playOutCurrentRound,
   playerIdentity,
   seedTournamentWithPlayers,
+  pressedClock,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -125,25 +126,40 @@ test("pause freezes the remainder and resume re-anchors it", async () => {
   const organizer = t.withIdentity(organizerIdentity);
 
   await expect(
-    organizer.mutation(api.tournaments.timer.pauseTimer, { tournamentId }),
+    organizer.mutation(
+      api.tournaments.timer.pauseTimer,
+      await pressedClock(t, tournamentId),
+    ),
   ).rejects.toThrow("Timer is not running");
   await expect(
-    organizer.mutation(api.tournaments.timer.resumeTimer, { tournamentId }),
+    organizer.mutation(
+      api.tournaments.timer.resumeTimer,
+      await pressedClock(t, tournamentId),
+    ),
   ).rejects.toThrow("Timer is not paused");
 
   await organizer.mutation(api.tournaments.timer.startTimer, { tournamentId });
   await expect(
-    organizer.mutation(api.tournaments.timer.resumeTimer, { tournamentId }),
+    organizer.mutation(
+      api.tournaments.timer.resumeTimer,
+      await pressedClock(t, tournamentId),
+    ),
   ).rejects.toThrow("Timer is not paused");
 
-  await organizer.mutation(api.tournaments.timer.pauseTimer, { tournamentId });
+  await organizer.mutation(
+    api.tournaments.timer.pauseTimer,
+    await pressedClock(t, tournamentId),
+  );
   const paused = await storedTimer(t, tournamentId);
   if (paused?.kind !== "paused") throw new Error("expected paused timer");
   expect(paused.remainingMs).toBeGreaterThan(DEFAULT_ROUND_DURATION_MS - 5_000);
   expect(paused.remainingMs).toBeLessThanOrEqual(DEFAULT_ROUND_DURATION_MS);
 
   const before = Date.now();
-  await organizer.mutation(api.tournaments.timer.resumeTimer, { tournamentId });
+  await organizer.mutation(
+    api.tournaments.timer.resumeTimer,
+    await pressedClock(t, tournamentId),
+  );
   const resumed = await storedTimer(t, tournamentId);
   if (resumed?.kind !== "running") throw new Error("expected running timer");
   expect(resumed.endsAt).toBeGreaterThanOrEqual(before + paused.remainingMs);
@@ -158,7 +174,10 @@ test("pausing in overtime keeps the negative remainder", async () => {
   await organizer.mutation(api.tournaments.timer.startTimer, { tournamentId });
   await forceTimerIntoOvertime(t, tournamentId, 10_000);
 
-  await organizer.mutation(api.tournaments.timer.pauseTimer, { tournamentId });
+  await organizer.mutation(
+    api.tournaments.timer.pauseTimer,
+    await pressedClock(t, tournamentId),
+  );
   const paused = await storedTimer(t, tournamentId);
   if (paused?.kind !== "paused") throw new Error("expected paused timer");
   expect(paused.remainingMs).toBeLessThanOrEqual(-10_000);
@@ -171,7 +190,7 @@ test("adjustTimer shifts the anchor and the recorded duration", async () => {
 
   await expect(
     organizer.mutation(api.tournaments.timer.adjustTimer, {
-      tournamentId,
+      ...(await pressedClock(t, tournamentId)),
       deltaMs: 60_000,
     }),
   ).rejects.toThrow("No timer to adjust");
@@ -181,7 +200,7 @@ test("adjustTimer shifts the anchor and the recorded duration", async () => {
   if (started?.kind !== "running") throw new Error("expected running timer");
 
   await organizer.mutation(api.tournaments.timer.adjustTimer, {
-    tournamentId,
+    ...(await pressedClock(t, tournamentId)),
     deltaMs: 5 * 60_000,
   });
   const extended = await storedTimer(t, tournamentId);
@@ -189,11 +208,14 @@ test("adjustTimer shifts the anchor and the recorded duration", async () => {
   expect(extended.endsAt).toBe(started.endsAt + 5 * 60_000);
   expect(extended.durationMs).toBe(started.durationMs + 5 * 60_000);
 
-  await organizer.mutation(api.tournaments.timer.pauseTimer, { tournamentId });
+  await organizer.mutation(
+    api.tournaments.timer.pauseTimer,
+    await pressedClock(t, tournamentId),
+  );
   const paused = await storedTimer(t, tournamentId);
   if (paused?.kind !== "paused") throw new Error("expected paused timer");
   await organizer.mutation(api.tournaments.timer.adjustTimer, {
-    tournamentId,
+    ...(await pressedClock(t, tournamentId)),
     deltaMs: -60_000,
   });
   const reduced = await storedTimer(t, tournamentId);
@@ -204,10 +226,53 @@ test("adjustTimer shifts the anchor and the recorded duration", async () => {
   for (const deltaMs of [0, 1.5, MAX_TIMER_ADJUST_MS + 1]) {
     await expect(
       organizer.mutation(api.tournaments.timer.adjustTimer, {
-        tournamentId,
+        ...(await pressedClock(t, tournamentId)),
         deltaMs,
       }),
     ).rejects.toThrow("Invalid timer adjustment");
+  }
+});
+
+test("a press made for an earlier clock never changes the current one", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = createConvexTest();
+    const { tournamentId } = await seedStartedTournament(t, 4);
+    const organizer = t.withIdentity(organizerIdentity);
+    const { timer } = api.tournaments;
+    await organizer.mutation(timer.startTimer, { tournamentId });
+    const late = await pressedClock(t, tournamentId);
+
+    // The same round's clock, reset and started again.
+    vi.advanceTimersByTime(60_000);
+    await organizer.mutation(timer.clearTimer, { tournamentId });
+    await organizer.mutation(timer.startTimer, { tournamentId });
+    const current = await pressedClock(t, tournamentId);
+    const running = await storedTimer(t, tournamentId);
+    const refused = "The timer changed";
+    await expect(organizer.mutation(timer.pauseTimer, late)).rejects.toThrow(
+      refused,
+    );
+    await expect(
+      organizer.mutation(timer.adjustTimer, { ...late, deltaMs: 60_000 }),
+    ).rejects.toThrow(refused);
+    expect(await storedTimer(t, tournamentId)).toEqual(running);
+
+    // Pausing and adjusting keep it the same clock.
+    await organizer.mutation(timer.pauseTimer, current);
+    await organizer.mutation(timer.adjustTimer, {
+      ...current,
+      deltaMs: 60_000,
+    });
+    const paused = await storedTimer(t, tournamentId);
+    await expect(organizer.mutation(timer.resumeTimer, late)).rejects.toThrow(
+      refused,
+    );
+    expect(await storedTimer(t, tournamentId)).toEqual(paused);
+    await organizer.mutation(timer.resumeTimer, current);
+    expect((await storedTimer(t, tournamentId))?.kind).toBe("running");
+  } finally {
+    vi.useRealTimers();
   }
 });
 
@@ -288,6 +353,7 @@ test("setRoundDuration validates bounds and rejects cancelled events", async () 
 test("timer mutations reject non-organizers", async () => {
   const t = createConvexTest();
   const { tournamentId } = await seedStartedTournament(t, 4);
+  const clock = await pressedClock(t, tournamentId);
 
   const calls = [
     () =>
@@ -297,16 +363,16 @@ test("timer mutations reject non-organizers", async () => {
     () =>
       t
         .withIdentity(outsiderIdentity)
-        .mutation(api.tournaments.timer.pauseTimer, { tournamentId }),
+        .mutation(api.tournaments.timer.pauseTimer, clock),
     () =>
       t
         .withIdentity(outsiderIdentity)
-        .mutation(api.tournaments.timer.resumeTimer, { tournamentId }),
+        .mutation(api.tournaments.timer.resumeTimer, clock),
     () =>
       t
         .withIdentity(outsiderIdentity)
         .mutation(api.tournaments.timer.adjustTimer, {
-          tournamentId,
+          ...clock,
           deltaMs: 60_000,
         }),
     () =>
