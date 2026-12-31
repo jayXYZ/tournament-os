@@ -31,12 +31,12 @@ export function readSaved(route: OutputRoute): Opened | null {
   }
 }
 
-export function writeSaved(route: OutputRoute, opened: Opened | null) {
+function writeSaved(route: OutputRoute, opened: Opened | null, at: number) {
   try {
     if (opened)
       localStorage.setItem(
         storageKey(route),
-        JSON.stringify({ at: Date.now(), ...opened }),
+        JSON.stringify({ at, ...opened }),
       );
     else localStorage.removeItem(storageKey(route));
   } catch {
@@ -56,6 +56,9 @@ export function openOutput(
   if (saved) onUpdate(saved);
 
   let live: OutputData | null | undefined;
+  // When the data was last known to be current. A design that finishes loading
+  // without internet must not make an old match look recent.
+  let liveAt = 0;
   let look = saved?.look;
   // A new design is drawn once its files are here. Until then, a refresh
   // without internet goes back to the one that is up.
@@ -64,7 +67,7 @@ export function openOutput(
   const opened = () => (live && look ? { data: live, look } : null);
   const save = () => {
     const next = opened();
-    writeSaved(route, next && { ...next, look: drawn });
+    writeSaved(route, next && { ...next, look: drawn }, liveAt);
   };
   const changed = () => {
     const next = opened();
@@ -74,6 +77,7 @@ export function openOutput(
   };
   const update = (data: OutputData | null) => {
     live = data;
+    liveAt = Date.now();
     changed();
   };
   const { code, kind } = route;
@@ -110,7 +114,9 @@ export function openOutput(
   // An unchanged overlay hears nothing new, so its saved copy would age out
   // during a long match without this.
   const renew = setInterval(() => {
-    if (live && look && connected()) save();
+    if (!live || !look || !connected()) return;
+    liveAt = Date.now();
+    save();
   }, RENEW_INTERVAL_MS);
 
   // Only OBS counts as connected, not a producer looking in a browser tab.

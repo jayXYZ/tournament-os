@@ -99,6 +99,20 @@ test("a saved picture expires, but not while an unchanged overlay stays connecte
   expect(open().shown).toEqual([]);
 });
 
+test("a design that arrives without internet does not renew an old match", () => {
+  const first = open();
+  first.push(match);
+  first.look(template);
+  first.connect(false);
+  vi.advanceTimersByTime(SAVED_DATA_LIMIT_MS - 1000);
+  first.keepLook(template);
+  expect(open().shown).toEqual([{ data: match, look: template }]);
+  vi.advanceTimersByTime(1000);
+  first.keepLook(template);
+  first.close();
+  expect(open().shown).toEqual([]);
+});
+
 test("a replaced link goes blank and leaves nothing saved", () => {
   const first = open();
   first.push(match);
