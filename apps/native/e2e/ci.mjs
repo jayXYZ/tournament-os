@@ -168,17 +168,47 @@ function configure() {
 
 // --- Results ---------------------------------------------------------------
 
+// The fixed text the flows look for, longest first. Text built from a code or
+// a link is left out.
+function flowTexts() {
+  const dir = path.join(e2eDir, "flows");
+  const texts = readdirSync(dir, { recursive: true })
+    .filter((name) => name.endsWith(".yaml"))
+    .flatMap((name) =>
+      readFileSync(path.join(dir, name), "utf8")
+        .replace(/^\s*#.*$/gm, "")
+        .match(/"(?:[^"\\\n]|\\.)+"/g),
+    )
+    // Text of a few letters would match by chance.
+    .filter((text) => text?.length > 5 && !text.includes("${"))
+    .map((text) => JSON.parse(text));
+  return [...new Set(texts)].sort((a, b) => b.length - a.length);
+}
+
+const unescapeXml = (text) =>
+  text
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+
 // Reads only file names, statuses and times from Maestro's JUnit report.
 // Failure messages stay out: they quote what a flow looked for, which can
-// include a code or a link.
-export function flowResults(junit, flows) {
+// include a code or a link. `at` is instead the matching text from the flow
+// files, which are public.
+export function flowResults(junit, flows, texts = flowTexts()) {
   const found = new Map();
-  for (const [, attributes] of junit.matchAll(/<testcase\s([^>]*)>/g)) {
+  for (const [, attributes, body = ""] of junit.matchAll(
+    /<testcase\s([^>]*[^>/])(?:\/>|>([\s\S]*?)<\/testcase>)/g,
+  )) {
+    const message = unescapeXml(body);
     const attribute = (name) =>
       new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(attributes)?.[1] ?? "";
     found.set(path.basename(attribute("file")), {
       passed: attribute("status") === "SUCCESS",
       seconds: Math.round(Number(attribute("time")) || 0),
+      at: texts.find((text) => message.includes(text)),
     });
   }
   return flows.map((flow) => {
@@ -187,6 +217,7 @@ export function flowResults(junit, flows) {
       flow,
       outcome: !result ? "not reported" : result.passed ? "passed" : "failed",
       seconds: result?.seconds ?? 0,
+      ...(result?.at && !result.passed ? { at: result.at } : {}),
     };
   });
 }
@@ -220,9 +251,9 @@ export function suiteVerdict({ exitCode, timedOut, results, output }) {
 function report(results, verdict) {
   const count = results.filter((result) => result.outcome === "passed").length;
   const heading = `${count} of ${results.length} flows passed.`;
-  for (const { flow, outcome, seconds } of results) {
+  for (const { flow, outcome, seconds, at } of results) {
     console.log(
-      `${outcome.padEnd(12)}  ${String(seconds).padStart(4)}s  ${flow}`,
+      `${outcome.padEnd(12)}  ${String(seconds).padStart(4)}s  ${flow}${at ? `  at ${JSON.stringify(at)}` : ""}`,
     );
   }
   console.log(heading);
@@ -436,6 +467,13 @@ async function suite() {
         throw new PublicError("Metro could not serve the iOS bundle.");
       }
     });
+
+    // Earlier runs' data may not fit this revision's schema, and Convex then
+    // refuses the push. This runs the last pushed revision's function, which
+    // knows every table that revision could fill.
+    await stage("Clear the CI deployment", () =>
+      convexRun(convexEnv, "maintenance:wipeAll", CONVEX_WRITE_MS),
+    );
 
     await stage("Push this revision's Convex functions", () =>
       convex(

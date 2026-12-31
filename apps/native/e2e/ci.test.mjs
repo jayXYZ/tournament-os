@@ -106,17 +106,27 @@ const junit = `<?xml version='1.0' encoding='UTF-8'?>
   <testsuite name="Test Suite" tests="2" failures="1" time="6.44">
     <testcase id="Free &gt; one" name="Free" classname="Free" file="/x/flows/01-free.yaml" time="4.441" status="SUCCESS"/>
     <testcase id="Paid" name="Paid" classname="Paid" file="/x/flows/03-paid.yaml" time="1.976" status="ERROR">
-      <failure>Element not found: INVITECODE</failure>
+      <failure>Assertion is false: &quot;Your tournaments&quot; is visible INVITECODE</failure>
     </testcase>
   </testsuite>
 </testsuites>`;
 
-test("reports only file names, outcomes and times", () => {
+test("reports only file names, outcomes, times and the flows' own text", () => {
   const flows = ["01-free.yaml", "03-paid.yaml", "22-deck.yaml"];
   assert.deepEqual(flowResults(junit, flows), [
     { flow: "01-free.yaml", outcome: "passed", seconds: 4 },
-    { flow: "03-paid.yaml", outcome: "failed", seconds: 2 },
+    {
+      flow: "03-paid.yaml",
+      outcome: "failed",
+      seconds: 2,
+      at: "Your tournaments",
+    },
     { flow: "22-deck.yaml", outcome: "not reported", seconds: 0 },
+  ]);
+  // A failure that matches none of that text says nothing more.
+  const secret = junit.replace("Your tournaments", "INVITECODE");
+  assert.deepEqual(flowResults(secret, ["03-paid.yaml"]), [
+    { flow: "03-paid.yaml", outcome: "failed", seconds: 2 },
   ]);
 });
 
@@ -219,6 +229,9 @@ if (args[0] === "env") {
   const [name, input] = args.slice(-2);
   const { code, name: title, tournamentId } = JSON.parse(input);
   if (mode === "seed" && name.endsWith("createOrganizerOrganization")) {
+    console.error("PRIVATEROW"); process.exit(1);
+  }
+  if (mode === "wipe" && name === "maintenance:wipeAll") {
     console.error("PRIVATEROW"); process.exit(1);
   }
   if (mode === "catalog" && name === "catalogRefresh:refresh") {
@@ -423,7 +436,7 @@ describe("fixture runs", { concurrency: 4 }, () => {
     );
     assert.deepEqual(
       [...new Set(order)],
-      ["env", "expo", "bundle", "dev", "run", "maestro"],
+      ["env", "expo", "bundle", "run", "dev", "maestro"],
     );
     for (const { tool, env } of result.recorded) {
       const held = Object.entries(env)
@@ -475,6 +488,7 @@ describe("fixture runs", { concurrency: 4 }, () => {
     ["bundle", /\| TypeError: fetch failed[\s\S]*process: SIGKILL/, {}],
     ["issuer", /CLERK_JWT_ISSUER_DOMAIN is not/, {}],
     ["bare issuer", /CLERK_JWT_ISSUER_DOMAIN is not/, {}],
+    ["wipe", /Clear the CI deployment: failed/, {}],
     ["push", /Push this revision's Convex functions: failed/, { push: true }],
     [
       "catalog",
