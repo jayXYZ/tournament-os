@@ -234,21 +234,46 @@ test.each([
       registrationId: registrationIds[i],
     }));
     const history: { table: Table; own: Map<number, Own> }[] = [];
-    // The organizer's rows say who holds which place, with staff review as
-    // approved. The entrant's own reads must agree with them.
+    // Who holds each place by registration, straight from the stored rows.
+    // With staff review it is taken when staff approve the round.
+    const storedPlaces = async (roundNumber: number) => {
+      const rows = await t.run(async (ctx) => {
+        const round = (
+          await ctx.db.query("tournamentRounds").order("desc").take(20)
+        ).find((r) => r.roundNumber === roundNumber)!;
+        return await ctx.db
+          .query("roundStandings")
+          .withIndex("by_tournamentRoundId_and_playerId", (q) =>
+            q.eq("tournamentRoundId", round._id),
+          )
+          .take(20);
+      });
+      return new Map(rows.map((row) => [row.playerId, row.rank]));
+    };
+    const approved = new Map<
+      number,
+      Awaited<ReturnType<typeof storedPlaces>>
+    >();
     const check = async (out: number[] = []) => {
       const table = (await t.query(publicResults.getPublicStandings, page))!
         .standings;
       const own = new Map<number, Own>();
       const places: number[] = [];
-      for (const { number, name } of people) {
+      const expected =
+        table &&
+        (reviewStandings
+          ? approved.get(table.roundNumber)
+          : await storedPlaces(table.roundNumber));
+      for (const { number, name, registrationId } of people) {
         const viewer = t.withIdentity(playerIdentity(number));
         own.set(number, await viewer.query(player.getMyStanding, args));
         const marked =
           (await playerStandings(viewer, args))?.rows.filter((r) => r.isMe) ??
           [];
-        expect(marked.map((row) => row.name)).toEqual(
-          table && !out.includes(number) ? [name] : [],
+        expect(marked.map((row) => [row.name, row.rank])).toEqual(
+          expected && !out.includes(number)
+            ? [[name, expected.get(registrationId)]]
+            : [],
         );
         places.push(...marked.map((row) => row.rank));
       }
@@ -266,6 +291,10 @@ test.each([
         roundId,
         expectedToken: preview!.token,
       });
+      approved.set(
+        preview!.roundNumber,
+        await storedPlaces(preview!.roundNumber),
+      );
     };
     const first = await staff.mutation(rounds.startTournament, args);
     expect(await check()).toBeNull();
