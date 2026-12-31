@@ -149,6 +149,9 @@ WOFF2, WOFF, TTF or OTF, up to 5 MB. Use only fonts whose license covers
 streaming and web use, because overlays download the file. An organization can
 keep 60 files, 20 themes and 40 templates.
 
+A developer can go further and draw an overlay on
+[a web page of your own](broadcast-own-page.md) with the same live data.
+
 ### Count life on a tablet
 
 The life tracker in the native app can count for a feature table. Put an iPad,
@@ -214,7 +217,8 @@ one saves it. Refresh every source twice before the show.
 
 OBS can keep a page open for days, so an old overlay may talk to a newer backend.
 Add output fields before removing any, deploy the backend first, and deploy
-neither during a show.
+neither during a show. The same goes for the fields and functions that
+[other people's pages](broadcast-own-page.md#fields) use.
 
 A backend that has never stored card pictures shows names in their place, and
 **Find a card** never finishes loading. Run the
@@ -231,4 +235,8 @@ A backend that has never stored card pictures shows names in their place, and
   screenshots.
 - Every overlay is drawn by `packages/broadcast-renderer`, which the web app's
   design editor also uses. `apps/broadcast` connects it to live data.
+- The same check opens the example page with the script that
+  [an organization's own page](broadcast-own-page.md) loads. A test compares that
+  guide's field tables with what the backend sends. If it fails because a field was
+  removed or changed, keep the old field. Pages outside this repository read it.
 - `pnpm dev:broadcast` serves it at `http://localhost:3001`.

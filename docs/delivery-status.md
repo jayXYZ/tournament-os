@@ -19,6 +19,22 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F31 your own page, 2026-12-30
+
+**Passed in Chromium** with the example page on a separate local website, the built
+overlay site and a local Convex backend.
+
+- A life change reached the page in under a tenth of a second.
+- The page kept its picture while offline, then caught up by itself.
+- With OBS's own marker in the page, the desk's connection time was updated.
+- The bar went away when the link was replaced.
+- The website serving the page never received the output link.
+- The example also opened on the overlay site itself after its service worker was
+  installed.
+
+This ran at `b12cdb87`. Not run: OBS, a deployed overlay site or a real website on
+another domain.
+
 ## F31 themes and templates, 2026-12-30
 
 **Passed in Chromium** against a local Convex backend, in the web app and in the

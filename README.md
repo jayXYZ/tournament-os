@@ -87,7 +87,7 @@ deployment readiness.
   and [organization archival](docs/organization-archive.md)
 - [Qualifier registration fields and deletion](docs/registration-fields.md)
 - [Visiting tournament staff](docs/event-staff.md)
-- [Running a broadcast in OBS](docs/broadcast.md) and the [OBS trial](docs/obs-trial.md)
+- [Running a broadcast in OBS](docs/broadcast.md), [your own overlay page](docs/broadcast-own-page.md) and the [OBS trial](docs/obs-trial.md)
 - [Pairing alerts and delivery capture](docs/outbox.md) and [invitation email](docs/invitation-email.md)
 - [Web design conventions](docs/design/README.md), [architecture decisions](docs/adr/)
   and [refactor records](docs/refactors/README.md)

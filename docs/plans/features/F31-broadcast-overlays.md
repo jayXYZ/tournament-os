@@ -573,6 +573,9 @@ color, from its PNG files and without a code change.
 
 ### Phase 6: bring your own page
 
+Built. See the [developer guide](../../broadcast-own-page.md) and
+[delivery record](../../delivery-status.md#f31-your-own-page-2026-12-30).
+
 Publish the script, field reference and one example page. After this, output
 fields are a public contract. Adding one is safe. Removing one needs notice.
 

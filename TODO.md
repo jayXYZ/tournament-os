@@ -567,6 +567,8 @@ This does not block the pilot. See the
         Built. Still to do: run them in OBS and against a deployed backend,
         and use the editor on a real tablet.
   - [ ] Phase 6: a data feed for custom pages.
+        Built. Still to do: open the example in OBS from another website,
+        against the deployed overlay site.
 
 ### Deferred integrations
 

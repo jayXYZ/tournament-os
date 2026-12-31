@@ -582,6 +582,10 @@ Node 26.13.1.
 | Entry CSS           |              194,033 → 194,704 / 195,000 |    31,569 → 31,673 / 32,000 |                    1 → 1 / 3 |
 | All client JS + CSS |        2,724,980 → 2,777,225 / 2,830,000 | 856,205 → 875,649 / 890,000 |              182 → 187 / 195 |
 
+The overlay site also builds `overlay.js` for
+[an organization's own page](broadcast-own-page.md): 67,872 bytes of 72,000, and
+19,048 of 20,500 gzipped. OBS sources with built-in overlays do not load it.
+
 The limits for all client code rose from 2,780,000 to 2,830,000 raw and from
 875,000 to 890,000 gzip, about 2% over these measurements. No other limit
 changed.

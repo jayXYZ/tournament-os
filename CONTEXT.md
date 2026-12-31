@@ -816,8 +816,8 @@ Rewind invalidates open export previews.
 See [running a broadcast](docs/broadcast.md) and
 [ADR 0005](docs/adr/0005-broadcast-app-reads-live-data.md). Match, clock,
 commentary, standings, bracket, deck and card outputs exist, with themes and
-templates. A feed for custom pages is
-[planned](docs/plans/features/F31-broadcast-overlays.md).
+templates. A developer's own page can
+[read the same data](docs/broadcast-own-page.md).
 
 **Broadcast**:
 An organization's stream setup. It holds Outputs, Feature Tables and
