@@ -220,6 +220,8 @@ async function expire() {
 }
 
 test('an account that signs back in during a waiting refresh is connected', async () => {
+  const reload = vi.fn()
+  vi.stubGlobal('location', { reload })
   const convex = await expire()
   Object.assign(clerk, { user: null, isSignedIn: false })
   await render(convex)
@@ -229,18 +231,29 @@ test('an account that signs back in during a waiting refresh is connected', asyn
   await act(() => wait(5000))
   expect(Server.verified.at(-1)).toBe('ada')
   expect(Server.writes).toEqual(['users:save'])
+  expect(reload).not.toHaveBeenCalled()
 })
 
-test('another account gets a fresh page and none of the waiting writes', async () => {
-  const reload = vi.fn()
-  vi.stubGlobal('location', { reload })
-  const convex = await expire()
-  expect(reload).not.toHaveBeenCalled()
-  clerk.user = { id: 'bo' }
-  clerk.getToken.mockImplementation(() => Promise.resolve(jwt('bo')))
-  await render(convex)
-  expect(reload).toHaveBeenCalled()
-  await act(() => wait(5000))
-  expect(Server.verified).toEqual([])
-  expect(Server.writes).toEqual([])
-})
+test.each([
+  ['directly', false],
+  ['after a sign-out', true],
+])(
+  'another account that takes over %s gets a fresh page and none of the waiting writes',
+  async (_, signOut) => {
+    const reload = vi.fn()
+    vi.stubGlobal('location', { reload })
+    const convex = await expire()
+    expect(reload).not.toHaveBeenCalled()
+    if (signOut) {
+      Object.assign(clerk, { user: null, isSignedIn: false })
+      await render(convex)
+    }
+    Object.assign(clerk, { user: { id: 'bo' }, isSignedIn: true })
+    clerk.getToken.mockImplementation(() => Promise.resolve(jwt('bo')))
+    await render(convex)
+    expect(reload).toHaveBeenCalled()
+    await act(() => wait(5000))
+    expect(Server.verified).toEqual([])
+    expect(Server.writes).toEqual([])
+  },
+)
