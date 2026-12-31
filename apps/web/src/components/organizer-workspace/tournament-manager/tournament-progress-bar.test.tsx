@@ -108,10 +108,15 @@ test('timer controls name their clock and are replaced with it', async () => {
     [...host.querySelectorAll('button')].find(
       (node) => node.textContent === label,
     )!
+  const press = (label: string) =>
+    act(() => {
+      button(label).click()
+      return Promise.resolve()
+    })
   try {
     showTimer(root, 1)
-    await act(() => button('Pause').click())
-    await act(() => button('5 min').click())
+    await press('Pause')
+    await press('5 min')
     const clock = { tournamentId: timedEvent, startedAt: 1 }
     expect(state.send.mock.calls).toEqual([
       ['tournaments/timer:pauseTimer', clock],

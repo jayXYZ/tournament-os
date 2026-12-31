@@ -11,13 +11,14 @@ import type { Root } from 'react-dom/client'
 // provider, and `refresh` is what convex-react does before a token expires.
 const clerk = vi.hoisted(() => ({
   user: null as { id: string } | null,
+  isSignedIn: true,
   getToken: vi.fn<() => Promise<string | null>>(),
 }))
 vi.mock('@clerk/tanstack-react-start', () => ({
   useClerk: () => clerk,
   useAuth: () => ({
     isLoaded: true,
-    isSignedIn: clerk.user !== null,
+    isSignedIn: clerk.isSignedIn,
     userId: clerk.user?.id ?? null,
     getToken: clerk.getToken,
   }),
@@ -36,12 +37,19 @@ const client: Client = {
   clearAuth: vi.fn(),
 }
 
+// A page that writes as the player, outside Convex's own refreshes.
+let getToken: ReturnType<typeof useConvexClerkAuth>['getToken']
+function Write() {
+  getToken = useConvexClerkAuth().getToken
+  return null
+}
+
 let root: Root
 const render = () =>
   act(() =>
     root.render(
       <ConvexClerkAuthProvider client={client} useAuth={useConvexClerkAuth}>
-        <p />
+        <Write />
       </ConvexClerkAuthProvider>,
     ),
   )
@@ -60,6 +68,7 @@ beforeEach(async () => {
   vi.useFakeTimers()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   clerk.user = { id: 'ada' }
+  clerk.isSignedIn = true
   clerk.getToken.mockReset().mockResolvedValue('first')
   root = createRoot(document.createElement('div'))
   await render()
@@ -74,6 +83,7 @@ test.each([
   ['answers null', () => Promise.resolve(null)],
   ['throws', () => Promise.reject(new Error('network'))],
   ['is down', () => Promise.reject(refused(503))],
+  ['limits the rate', () => Promise.reject(refused(429))],
 ])('a refresh waits while Clerk %s', async (_, answer) => {
   await fetchToken({ forceRefreshToken: false })
   clerk.getToken.mockImplementation(answer)
@@ -85,18 +95,48 @@ test.each([
   expect(result).toEqual({ token: 'second' })
 })
 
-test('a session that was ended or signed out is not waited for', async () => {
+test('a session that was ended or revoked is not waited for', async () => {
   await fetchToken({ forceRefreshToken: false })
+  clerk.getToken.mockRejectedValue(refused(401))
+  const result = refresh()
+  await wait(0)
+  expect(result).toEqual({ token: null })
+})
+
+test.each([
+  ['signs out', { user: null, isSignedIn: false }],
+  ['has sign-in steps left', { isSignedIn: false }],
+  ['switches', { user: { id: 'bo' } }],
+])('no token is used once the account %s', async (_, change) => {
+  await fetchToken({ forceRefreshToken: false })
+  // One refresh Clerk is still answering, and one waiting to ask again.
+  let answer = (_token: string) => {}
+  clerk.getToken.mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = resolve
+    }),
+  )
+  const answered = refresh()
   clerk.getToken.mockRejectedValue(new Error('network'))
-  const revoked = refresh()
-  const signedOut = refresh()
-  await wait(4000)
-  expect(revoked).toEqual({})
-  clerk.getToken.mockRejectedValueOnce(refused(401)).mockResolvedValue(null)
-  clerk.user = null
+  const waiting = refresh()
+  await wait(0)
+  Object.assign(clerk, change)
+  answer('late')
   await wait(2000)
-  expect(revoked).toEqual({ token: null })
-  expect(signedOut).toEqual({ token: null })
+  expect(answered).toEqual({ token: null })
+  expect(waiting).toEqual({ token: null })
+  const asked = clerk.getToken.mock.calls.length
+  await wait(10_000)
+  expect(clerk.getToken).toHaveBeenCalledTimes(asked)
+})
+
+test("a player's own write does not wait", async () => {
+  const playerToken = () => getToken({ skipCache: false })
+  expect(await playerToken()).toBe('first')
+  clerk.getToken.mockRejectedValue(new Error('network'))
+  await expect(playerToken()).rejects.toThrow('network')
+  clerk.getToken.mockResolvedValue(null)
+  expect(await playerToken()).toBeNull()
 })
 
 test('a first load without a token settles, for each account', async () => {
