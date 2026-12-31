@@ -18,7 +18,10 @@ export function AdminViewsLayout({
   return (
     <div
       data-slot="admin-view"
-      className="min-h-0 min-w-0 flex-1 scroll-py-2 overflow-y-auto"
+      // Focusable, so a dialog whose opener is gone can return here. It has to
+      // be the scroller: focus on anything outside it stops Page Down.
+      tabIndex={-1}
+      className="min-h-0 min-w-0 flex-1 scroll-py-2 overflow-y-auto outline-none"
     >
       <div
         className={cn(

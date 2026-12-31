@@ -110,6 +110,20 @@ async function exercise(page, mobile, open) {
     )
   }
 
+  // Clicking blank space must leave the page scrollable by keyboard. A
+  // focusable ancestor outside the scroller takes those keys and drops them.
+  await open('/admin/tournaments/LOCAL/standings')
+  const view = page.locator('[data-slot=admin-view]')
+  await page.getByRole('searchbox').waitFor()
+  assert(await view.evaluate((el) => el.scrollHeight > el.clientHeight))
+  // The middle: the sidebar's own handle overlaps the edge.
+  const { x, y, width } = await view.boundingBox()
+  await page.mouse.click(x + width / 2, y + 4)
+  await press('PageDown')
+  await page
+    .waitForFunction((el) => el.scrollTop > 0, await view.elementHandle())
+    .catch(() => assert.fail('Page Down did not scroll the page'))
+
   await open('/admin')
   const rail = page.locator('[data-slot=sidebar-header] [data-sidebar=trigger]')
   if (mobile) {

@@ -92,7 +92,7 @@ export function PlayerDialogProvider({
             // The change made here can take the name off its list, such as a
             // player approved from a filtered roster. Stay on the page.
             document
-              .querySelector<HTMLElement>('[data-slot=sidebar-inset]')
+              .querySelector<HTMLElement>('[data-slot=admin-view]')
               ?.focus({ preventScroll: true })
           }}
         />
