@@ -217,6 +217,8 @@ test('an upload keeps what was changed while it ran', async () => {
   // Saving or leaving now would publish the template without it.
   expect(button('Save')).toBeUndefined()
   expect(button('Uploading…').disabled).toBe(true)
+  // Going back could take the place it was given.
+  expect(button('Undo all changes').disabled).toBe(true)
   await finish()
   // The layer being worked on stays selected.
   expect(left()?.value).toBe('21')

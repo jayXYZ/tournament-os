@@ -167,7 +167,7 @@ function Editor({ template }: { template: Template }) {
         <Button
           type="button"
           variant="outline"
-          disabled={busy || !dirty}
+          disabled={busy || uploading || !dirty}
           onClick={() => {
             setDraft(draftOf(base))
             setSelected(null)
