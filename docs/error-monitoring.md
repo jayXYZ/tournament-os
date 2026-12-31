@@ -100,9 +100,16 @@ Enabled by `EXPO_PUBLIC_SENTRY_DSN`.
   default config) so bundles carry the debug IDs symbolication needs.
 - `app.config.ts` — the `@sentry/react-native` config plugin handles native-build
   source-map/dSYM upload, reading `SENTRY_ORG` / `SENTRY_PROJECT` /
-  `SENTRY_AUTH_TOKEN` from the build environment. Verify JS and native-crash
-  capture in a development or EAS build. This app requires Clerk's native
-  modules as well and cannot run in Expo Go; see the
+  `SENTRY_AUTH_TOKEN` from the build environment. Prebuild disables automatic
+  uploads when `SENTRY_PROJECT` is absent. Set the org and project as plain
+  text in EAS. With `SENTRY_PROJECT` set, a missing token fails release
+  builds. Regenerate local native projects after changing whether
+  `SENTRY_PROJECT` is set. [EAS updates](testflight.md#update-an-installed-beta)
+  don't upload source maps. After publishing one, run
+  `pnpm exec sentry-expo-upload-sourcemaps dist` from `apps/native` with all
+  three variables in `.env.local`. Verify JS and native-crash capture in a
+  development or EAS build. This app requires Clerk's native modules as well
+  and cannot run in Expo Go; see the
   [native README](../apps/native/README.md).
 
 ## Convex (`packages/backend`) — dashboard integration

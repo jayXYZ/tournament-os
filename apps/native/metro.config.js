@@ -4,6 +4,10 @@
 // workspace package and resolves from the app's node_modules, then the root's.
 const { getSentryExpoConfig } = require("@sentry/react-native/metro");
 
+// Set by scripts/testflight.mjs. By now `eas update` has loaded its variables.
+if (process.env.TESTFLIGHT_UPDATE)
+  require("./scripts/build-environment.ts").validateBuildEnvironment();
+
 module.exports = getSentryExpoConfig(__dirname, {
   includeWebReplay: false,
   includeWebFeedback: false,

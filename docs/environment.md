@@ -71,7 +71,11 @@ or empty pages while **Load more events** is available.
 ## Native app (`apps/native`)
 
 Local: copy `apps/native/.env.example` to `apps/native/.env.local`.
-Release builds: set in the EAS build environment.
+Release builds: set in the EAS build environment. [TestFlight](testflight.md)
+uses the **preview** environment with production APNs signing. The release
+project is linked in `apps/native/app.json`. Set `EXPO_PUBLIC_EAS_PROJECT_ID`
+only to select a separate development project. The EAS worker supplies
+`EAS_BUILD_PROJECT_ID` automatically.
 
 | Variable                                            | Required | Purpose                                                                                                                                                                 |
 | --------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

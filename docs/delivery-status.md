@@ -5766,3 +5766,70 @@ packages.
 
 No native binary or deployment was tested. The weekly job has not run on
 main with this lockfile.
+
+## TestFlight beta backend, 2026-12-29
+
+Deployed the backend at `242273298f741f18e0bcd9500a0981e80a8ef4f7` to
+[dev/testflight](https://dashboard.convex.dev/t/jayxyz/paper-pairings/outgoing-corgi-286)
+at `https://outgoing-corgi-286.convex.cloud`. This separate, non-default
+development deployment uses the existing development Clerk issuer.
+It has no Stripe, email or push provider credentials. The workspace backend
+type check passed separately after Convex could not locate the hoisted
+TypeScript binary. The subsequent push installed the rate limiter and
+exposed 305 function definitions.
+
+Read-only checks found no users, organizations, registrations or tournaments.
+A signed-out request for `users:viewerSubject` returned null. The manual
+card refresh published `scryfall-1798582007020-b31e25dfe92a3a44` with
+all six format counts present.
+
+On `t3/native-app-beta-distribution` with the local [TestFlight configuration](testflight.md),
+an iOS export using the EAS preview environment and the testflight profile's
+push setting contained the beta URL and development Clerk publishable key.
+Neither of the existing Convex deployment URLs appeared in the Hermes bundle.
+There was no signed build or device in this check. Apple signing, real
+sign-in, account recovery and the [pilot device checks](pilot-device-checks.md)
+remain open.
+
+## Signed iOS beta 0.1.0 (1), 2026-12-29 Eastern
+
+[EAS build ad516198-3868-4537-8c5a-4a4fe52b3b44](https://expo.dev/accounts/raegash/projects/paper-pairings-native/builds/ad516198-3868-4537-8c5a-4a4fe52b3b44)
+finished with store distribution on the `testflight` profile. It used
+`242273298f741f18e0bcd9500a0981e80a8ef4f7` plus local release configuration
+on `t3/native-app-beta-distribution`. The IPA SHA-256 was
+`6f95e269e45770ca76c68f787b001541011ba75456df39477da66d41aca2bf9a`.
+Expo Doctor flagged five available SDK patch updates. The archive completed
+with the checked-out versions.
+
+Local signature verification passed. The bundle ID was `com.paperpairings.app`,
+minimum iOS was 17.0, and the signed entitlements matched the embedded profile
+for Sign in with Apple, production APNs and disabled debugging. The Hermes
+bundle contained the isolated beta URL and the development Clerk publishable
+key. The personal dev and production Convex URLs were absent.
+
+This check ended at the signed archive. The build leaves the encryption
+declaration to App Store Connect. Installation, authentication and recovery
+on a physical phone remain open in the [pilot checks](pilot-device-checks.md).
+
+## TestFlight upload of 0.1.0 (1), 2026-12-30 Eastern
+
+Uploaded the signed IPA from the 29 December verification to
+[Paper Pairings in App Store Connect](https://appstoreconnect.apple.com/apps/6853895634/testflight/ios)
+with Xcode's local `altool`. The file matched the recorded SHA-256 before
+upload. Apple accepted the 36,746,788-byte package under delivery ID
+`0b82d167-948d-44cb-b1b0-a3380b262482`. No App Store Connect key went to Expo.
+
+App Store Connect finished processing with state `VALID`. Both internal and
+external testing showed `MISSING_EXPORT_COMPLIANCE`. The new **Internal Testing**
+group had manual distribution, zero testers and zero assigned builds.
+No invitations went out during upload.
+
+## TestFlight internal invitation for 0.1.0 (1), 2026-12-30 Eastern
+
+After the account holder saved the export compliance answer, Apple cleared
+the hold. The **Internal Testing** group has manual distribution and one
+assigned build, 0.1.0 (1). App Store Connect reported `IN_BETA_TESTING`
+and showed the account holder as the only tester, with email status
+`INVITED`. External testing remained at `READY_FOR_BETA_SUBMISSION`.
+Invitation acceptance, installation and the [physical device checks](pilot-device-checks.md)
+remain unverified.
