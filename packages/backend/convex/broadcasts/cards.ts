@@ -40,7 +40,7 @@ export const decks = query({
 export const set = mutation({
   args: {
     outputId: v.id("broadcastOutputs"),
-    tournamentId: v.id("tournaments"),
+    tournamentId: v.union(v.id("tournaments"), v.null()),
     card: v.union(
       v.null(),
       v.object({

@@ -23,6 +23,7 @@ import { JoinQrDialog, JoinQrTrigger } from './join-qr-dialog'
 import { fieldIsSet, inProgressRound, liveDraft } from './pairings-board'
 import { phaseLabel } from './phase-label'
 import { useManagedTournament } from './tournament-manager-context'
+import { TournamentBroadcast } from './tournament-broadcast'
 import { TournamentProgressBar } from './tournament-progress-bar'
 import type { ReactNode } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -84,7 +85,8 @@ export function TournamentOverviewView({
             <TournamentVisibilityBadge visibility={tournament.visibility} />
           </div>
         </div>
-        <div className="flex shrink-0 flex-wrap gap-2">
+        <div className="flex min-w-0 flex-wrap gap-2">
+          <TournamentBroadcast />
           <CopyTournamentDialog
             key={tournamentId}
             tournamentId={tournamentId}

@@ -7,12 +7,12 @@ import {
   maxGameWinsGiven,
   requiredGameWins,
 } from '@paper-pairings/shared/match-structure'
-import { useManagedTournament } from '../tournament-manager/tournament-manager-context'
 import { MatchPicker } from './match-picker'
 import { TrackerStatus } from './output-status'
 import { PlayerTextDialog } from './player-text-dialog'
 import { playerLabel, shownText, withLifeChange } from './desk'
 import type { Match, Player, Table } from './desk'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { FunctionReturnType } from 'convex/server'
 import type { ReactNode } from 'react'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
@@ -33,21 +33,25 @@ const heldForDoubleTap = (press: Promise<unknown>) =>
 // Dialogs render outside the desk's disabled fieldset, so they close themselves
 // while it is offline.
 export function FeatureTable({
+  decklistRequired,
   decks = [],
   offline,
   table,
+  tournamentId,
   trackerSeenAt,
 }: {
+  /** Whether the event collects lists, so a missing one is worth saying. */
+  decklistRequired: boolean
   /** What the deck overlays for this table show. */
   decks?: FunctionReturnType<typeof api.broadcasts.cards.decks>
   offline: boolean
   table: Table
+  tournamentId: Id<'tournaments'>
   /** When the life tracker at this table last reported, if one is connected. */
   trackerSeenAt?: number
 }) {
   const { assignmentRevision, featureTableId, label, match, state } = table
   const target = { featureTableId, assignmentRevision }
-  const { tournament } = useManagedTournament()
   const withoutPicture = [
     ...new Set(decks.flatMap((deck) => deck.withoutPicture)),
   ]
@@ -77,7 +81,7 @@ export function FeatureTable({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold">{label}</h3>
+          <h2 className="text-sm font-semibold">{label}</h2>
           <p className="text-sm text-muted-foreground">
             {match
               ? [
@@ -150,7 +154,7 @@ export function FeatureTable({
           player to type one.
         </Notice>
       )}
-      {tournament.decklistRequired &&
+      {decklistRequired &&
         decks.map(
           ({ hasList, side }) =>
             !hasList && (
@@ -222,6 +226,7 @@ export function FeatureTable({
         open={!offline && picking === assignmentRevision}
         onOpenChange={() => setPicking(null)}
         table={table}
+        tournamentId={tournamentId}
       />
     </article>
   )

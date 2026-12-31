@@ -8,7 +8,6 @@ import { useQuery } from 'convex/react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { AdminViewsLayout } from '@/components/organizer-workspace/admin-views-layout'
-import { useBroadcastTab } from '@/components/organizer-workspace/broadcast/use-broadcast-access'
 import { FixedTableNotices } from '@/components/organizer-workspace/tournament-manager/fixed-table-notices'
 import { PrintedRounds } from '@/components/organizer-workspace/tournament-manager/printing/printed-rounds'
 import { ManagedTournamentProvider } from '@/components/organizer-workspace/tournament-manager/tournament-manager-context'
@@ -36,7 +35,6 @@ function TournamentManagerLayout() {
           '/admin/tournaments/$tournamentId/pairings',
           '/admin/tournaments/$tournamentId/timer',
           '/admin/tournaments/$tournamentId/standings',
-          '/admin/tournaments/$tournamentId/broadcast',
         ].includes(match.routeId),
       ),
   })
@@ -47,16 +45,11 @@ function TournamentManagerLayout() {
       ),
   })
 
-  const broadcastTab = useBroadcastTab(
-    registrationOnly ? undefined : managed?.tournament.organizationId,
-  )
-
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <FixedTableNotices key={managed?.tournament._id}>
         {managed && (
           <TournamentManagerSubnav
-            broadcast={broadcastTab}
             registrationOnly={registrationOnly}
             publicCode={publicCode}
             tournamentId={managed.tournament._id}

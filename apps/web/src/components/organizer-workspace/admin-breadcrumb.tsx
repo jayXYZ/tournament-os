@@ -26,7 +26,6 @@ const tournamentPageLabels: Record<string, string> = {
   pairings: 'Pairings',
   timer: 'Timer',
   standings: 'Standings',
-  broadcast: 'Broadcast',
   log: 'Activity',
   settings: 'Settings',
 }
@@ -37,6 +36,8 @@ const conventionPageLabels: Record<string, string> = {
   settings: 'Settings',
   log: 'Log',
 }
+
+const broadcastPageLabels: Record<string, string> = { setup: 'Setup' }
 
 export function viewFromPathname(pathname: string): AdminView {
   if (pathname.startsWith('/admin/conventions')) {
@@ -82,6 +83,19 @@ export function AdminBreadcrumb() {
     )
   }
 
+  const broadcastMatch = pathname.match(
+    /^\/admin\/broadcasts\/(?!templates\/)([^/]+)(?:\/([^/]+))?/,
+  )
+
+  if (broadcastMatch) {
+    return (
+      <BroadcastBreadcrumb
+        broadcastId={broadcastMatch[1]}
+        segment={broadcastMatch[2]}
+      />
+    )
+  }
+
   return (
     <Breadcrumb>
       <BreadcrumbList>
@@ -106,7 +120,7 @@ function TournamentBreadcrumb({
     publicCode,
   })
   return (
-    <ManagedEventBreadcrumb
+    <ManagedBreadcrumb
       listTo="/admin"
       listLabel="Tournaments"
       loading={managed === undefined}
@@ -128,7 +142,7 @@ function ConventionBreadcrumb({
     publicCode,
   })
   return (
-    <ManagedEventBreadcrumb
+    <ManagedBreadcrumb
       listTo="/admin/conventions"
       listLabel="Conventions"
       loading={managed === undefined}
@@ -139,10 +153,30 @@ function ConventionBreadcrumb({
   )
 }
 
-// The trail both managed-event breadcrumbs share: list link, then
-// the event name (skeleton while loading, "Not found", a link when a page
+function BroadcastBreadcrumb({
+  broadcastId,
+  segment,
+}: {
+  broadcastId: string
+  segment?: string
+}) {
+  const broadcast = useQuery(api.broadcasts.setup.get, { broadcastId })
+  return (
+    <ManagedBreadcrumb
+      listTo="/admin/broadcasts"
+      listLabel="Broadcasts"
+      loading={broadcast === undefined}
+      name={broadcast?.name}
+      base={`/admin/broadcasts/${broadcastId}`}
+      pageLabel={segment ? broadcastPageLabels[segment] : undefined}
+    />
+  )
+}
+
+// The trail the managed breadcrumbs share: list link, then
+// the name (skeleton while loading, "Not found", a link when a page
 // label follows, or the current page), then the optional page label.
-function ManagedEventBreadcrumb({
+function ManagedBreadcrumb({
   listTo,
   listLabel,
   loading,

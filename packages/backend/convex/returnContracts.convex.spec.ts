@@ -17,6 +17,7 @@ import { createConvexTest } from "./specHelpers.runtime";
 // and optional properties absent from fixtures.
 const managedReads = new Set([
   "./broadcasts/looks.ts:template",
+  "./broadcasts/setup.ts:get",
   "./tournaments/registrationFields.ts:mine",
   "./tournaments/registrationFields.ts:shared",
   "./venues.ts:list",

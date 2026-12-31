@@ -45,6 +45,8 @@ export function canRunBroadcast(role: OrganizerRole) {
   return role === "owner" || role === "admin" || role === "staff";
 }
 
+export const MAX_BROADCASTS_PER_ORGANIZATION = 3;
+
 export function canArchiveOrganization(role: OrganizerRole) {
   return role === "owner";
 }

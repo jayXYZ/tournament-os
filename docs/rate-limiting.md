@@ -90,7 +90,7 @@ already saved from the last week cost nothing.
   returns the existing row, regenerating rewrites it), so there is no write
   amplification to meter.
 - **Broadcasts.** Only organization members can create one, and an organization
-  can have ten. An overlay page has no account, so `outputs.reportConnected`
+  can have three. An overlay page has no account, so `outputs.reportConnected`
   needs its secret code. It writes one row per output, at most once every 45
   seconds. A connected life tracker needs the same membership as the desk. It
   sends one change at a time, grouping taps made meanwhile.

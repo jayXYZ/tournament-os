@@ -47,9 +47,9 @@ async function stream(options: SeedOptions = {}) {
     expectedTournamentId: null,
   });
   const sources = async () => {
-    const [row] = await owner.query(setup.list, { organizationId });
+    const row = await owner.query(setup.get, { broadcastId });
     const labelled = (label: string) =>
-      row.outputs.find((output) => output.label === label)!;
+      row!.outputs.find((output) => output.label === label)!;
     return {
       a: labelled("Table A match"),
       clock: labelled("Round clock"),
@@ -58,8 +58,8 @@ async function stream(options: SeedOptions = {}) {
   };
   const { a, clock } = await sources();
   const table = async (index = 0) => {
-    const [row] = await owner.query(desk.get, event);
-    const found = row.tables[index];
+    const { tables } = await owner.query(desk.get, { broadcastId });
+    const found = tables[index];
     const { featureTableId, assignmentRevision } = found;
     return { ...found, args: { featureTableId, assignmentRevision } };
   };
@@ -570,8 +570,8 @@ test("moving to another event, a reset and a deletion all clear the tables", asy
   });
   const putOnTable = async () => {
     const choices = await owner.query(desk.matchChoices, practice);
-    const [row] = await owner.query(desk.get, practice);
-    const { assignmentRevision, featureTableId } = row.tables[0];
+    const { tables } = await owner.query(desk.get, { broadcastId });
+    const { assignmentRevision, featureTableId } = tables[0];
     await owner.mutation(desk.assign, {
       featureTableId,
       assignmentRevision,
@@ -598,14 +598,14 @@ test("moving to another event, a reset and a deletion all clear the tables", asy
       tournamentId: null,
       expectedTournamentId: following,
     }),
-  ).rejects.toThrow("just moved to another event");
+  ).rejects.toThrow("event just changed");
   await expect(
     owner.mutation(desk.setCommentators, {
       broadcastId,
       tournamentId: following,
       commentators: [{ name: "Ada" }],
     }),
-  ).rejects.toThrow("just moved to another event");
+  ).rejects.toThrow("event just changed");
   await owner.mutation(setup.follow, {
     broadcastId,
     tournamentId,
@@ -626,6 +626,60 @@ test("moving to another event, a reset and a deletion all clear the tables", asy
   // OBS keeps its URLs.
   expect(await sources()).toEqual(before);
   expect(await onAir()).toMatchObject({ event: null, match: null });
+});
+
+test("a broadcast works without an event and several can share one", async () => {
+  const { t, owner, event, organizationId, broadcastId, sources, table } =
+    await stream();
+  await owner.mutation(rounds.startTournament, event);
+  await owner.mutation(setup.follow, {
+    broadcastId,
+    tournamentId: null,
+    expectedTournamentId: event.tournamentId,
+  });
+  expect(await table()).toMatchObject({ state: "empty", match: null });
+  const save = (tournamentId: typeof event.tournamentId | null) =>
+    owner.mutation(desk.setCommentators, {
+      broadcastId,
+      tournamentId,
+      commentators: [{ name: "Ada" }],
+    });
+  await expect(save(event.tournamentId)).rejects.toThrow("event just changed");
+  await save(null);
+  const outputs = (await owner.query(setup.get, { broadcastId }))!.outputs;
+  const { code } = outputs.find(({ kind }) => kind === "commentary")!;
+  expect(
+    await t.query(api.broadcasts.outputs.commentary, { code }),
+  ).toMatchObject({
+    event: null,
+    round: null,
+    commentators: [{ name: "Ada" }],
+  });
+
+  const side = await owner.mutation(setup.create, {
+    organizationId,
+    name: "Side stream",
+  });
+  for (const id of [broadcastId, side])
+    await owner.mutation(setup.follow, {
+      broadcastId: id,
+      ...event,
+      expectedTournamentId: null,
+    });
+  const list = await owner.query(setup.list, { organizationId });
+  expect(list.map(({ name, tournament }) => [name, tournament?.name])).toEqual([
+    ["Main stream", "Regional"],
+    ["Side stream", "Regional"],
+  ]);
+  const { a } = await sources();
+  const theirs = (await owner.query(setup.get, { broadcastId: side }))!;
+  expect(theirs.outputs.map((output) => output.code)).not.toContain(a.code);
+
+  await owner.mutation(setup.create, { organizationId, name: "Third" });
+  await expect(
+    owner.mutation(setup.create, { organizationId, name: "Fourth" }),
+  ).rejects.toThrow("can have 3 broadcasts");
+  expect(await owner.query(setup.get, { broadcastId: "nonsense" })).toBeNull();
 });
 
 test("every member role runs a broadcast and nobody else can", async () => {
@@ -656,7 +710,7 @@ test("every member role runs a broadcast and nobody else can", async () => {
   const attempts = (client: Pick<typeof owner, "query" | "mutation">) => [
     () => client.query(setup.list, { organizationId }),
     () => client.query(setup.connections, { broadcastId }),
-    () => client.query(desk.get, event),
+    () => client.query(desk.get, { broadcastId }),
     () => client.query(desk.matchChoices, event),
     () => client.query(desk.trackers, { broadcastId }),
     () => client.query(desk.listScreens, { broadcastId }),
@@ -707,7 +761,11 @@ test("every member role runs a broadcast and nobody else can", async () => {
         outputId: a.outputId,
         code: a.code,
       }),
-    () => client.mutation(setup.remove, { broadcastId }),
+    () =>
+      client.mutation(setup.remove, {
+        broadcastId,
+        expectedTournamentId: null,
+      }),
     () => client.mutation(tracker.disconnect, { trackerId }),
     () =>
       client.mutation(tracker.connect, {
@@ -757,6 +815,7 @@ test("every member role runs a broadcast and nobody else can", async () => {
     });
     await member.mutation(api.users.upsertMe, {});
     for (const attempt of attempts(member)) await attempt();
+    expect(await member.query(setup.get, { broadcastId })).not.toBeNull();
     expect(await member.query(tracker.tables, {})).toHaveLength(1);
   }
   await rawSeed(t, "no public function ends a membership yet", async (ctx) => {
@@ -788,8 +847,11 @@ test("every member role runs a broadcast and nobody else can", async () => {
     await expect(
       client.action(cards.printings, { broadcastId, name: "Island" }),
     ).rejects.toThrow("Unauthorized");
-  for (const client of [...refused, t])
+  for (const client of [...refused, t]) {
     expect(await client.query(tracker.tables, {})).toEqual([]);
+    // Closes the page rather than breaking it.
+    expect(await client.query(setup.get, { broadcastId })).toBeNull();
+  }
   for (const client of refused)
     for (const attempt of [...attempts(client), ...destructive(client)])
       await expect(attempt()).rejects.toThrow("Unauthorized");
@@ -908,7 +970,14 @@ test("deleting a broadcast removes everything it owned", async () => {
     featureTableId: (await table()).featureTableId,
     replacing: null,
   });
-  await owner.mutation(setup.remove, { broadcastId });
+  // Someone who opened the dialog before the event was chosen.
+  await expect(
+    owner.mutation(setup.remove, { broadcastId, expectedTournamentId: null }),
+  ).rejects.toThrow("event just changed");
+  await owner.mutation(setup.remove, {
+    broadcastId,
+    expectedTournamentId: event.tournamentId,
+  });
   const left = await t.run(async (ctx) => {
     const counts: Record<string, number> = {};
     for (const table of [

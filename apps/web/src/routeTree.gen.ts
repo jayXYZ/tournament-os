@@ -14,7 +14,6 @@ import { Route as AdminRouteImport } from './routes/admin'
 import { Route as InvitationRouteImport } from './routes/invitation'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
-import { Route as AdminBroadcastsRouteImport } from './routes/admin.broadcasts'
 import { Route as AdminOrganizationRouteImport } from './routes/admin.organization'
 import { Route as AdminStaffRouteImport } from './routes/admin.staff'
 import { Route as AdminStripeReturnRouteImport } from './routes/admin.stripe-return'
@@ -24,6 +23,8 @@ import { Route as SignInSplatRouteImport } from './routes/sign-in.$'
 import { Route as SignUpSplatRouteImport } from './routes/sign-up.$'
 import { Route as StaffLinkRouteImport } from './routes/staff.$link'
 import { Route as UsersPublicCodeRouteImport } from './routes/users.$publicCode'
+import { Route as AdminBroadcastsIndexRouteImport } from './routes/admin.broadcasts.index'
+import { Route as AdminBroadcastsBroadcastIdRouteImport } from './routes/admin.broadcasts.$broadcastId'
 import { Route as AdminConventionsIndexRouteImport } from './routes/admin.conventions.index'
 import { Route as AdminConventionsConventionIdRouteImport } from './routes/admin.conventions.$conventionId'
 import { Route as AdminTournamentsTournamentIdRouteImport } from './routes/admin.tournaments.$tournamentId'
@@ -33,14 +34,15 @@ import { Route as TournamentsTournamentIdIndexRouteImport } from './routes/tourn
 import { Route as TournamentsTournamentIdDecklistRouteImport } from './routes/tournaments.$tournamentId.decklist'
 import { Route as TournamentsTournamentIdPaymentRouteImport } from './routes/tournaments.$tournamentId.payment'
 import { Route as TournamentsTournamentIdPlayRouteImport } from './routes/tournaments.$tournamentId.play'
-import { Route as AdminBroadcastsTemplatesTemplateIdRouteImport } from './routes/admin.broadcasts_.templates.$templateId'
+import { Route as AdminBroadcastsBroadcastIdIndexRouteImport } from './routes/admin.broadcasts.$broadcastId.index'
+import { Route as AdminBroadcastsBroadcastIdSetupRouteImport } from './routes/admin.broadcasts.$broadcastId.setup'
+import { Route as AdminBroadcastsTemplatesTemplateIdRouteImport } from './routes/admin.broadcasts.templates.$templateId'
 import { Route as AdminConventionsConventionIdIndexRouteImport } from './routes/admin.conventions.$conventionId.index'
 import { Route as AdminConventionsConventionIdEventsRouteImport } from './routes/admin.conventions.$conventionId.events'
 import { Route as AdminConventionsConventionIdLogRouteImport } from './routes/admin.conventions.$conventionId.log'
 import { Route as AdminConventionsConventionIdRegistrationsRouteImport } from './routes/admin.conventions.$conventionId.registrations'
 import { Route as AdminConventionsConventionIdSettingsRouteImport } from './routes/admin.conventions.$conventionId.settings'
 import { Route as AdminTournamentsTournamentIdIndexRouteImport } from './routes/admin.tournaments.$tournamentId.index'
-import { Route as AdminTournamentsTournamentIdBroadcastRouteImport } from './routes/admin.tournaments.$tournamentId.broadcast'
 import { Route as AdminTournamentsTournamentIdLogRouteImport } from './routes/admin.tournaments.$tournamentId.log'
 import { Route as AdminTournamentsTournamentIdPairingsRouteImport } from './routes/admin.tournaments.$tournamentId.pairings'
 import { Route as AdminTournamentsTournamentIdRegistrationsRouteImport } from './routes/admin.tournaments.$tournamentId.registrations'
@@ -71,11 +73,6 @@ const SettingsRoute = SettingsRouteImport.update({
 const AdminIndexRoute = AdminIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => AdminRoute,
-} as any)
-const AdminBroadcastsRoute = AdminBroadcastsRouteImport.update({
-  id: '/broadcasts',
-  path: '/broadcasts',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminOrganizationRoute = AdminOrganizationRouteImport.update({
@@ -123,6 +120,17 @@ const UsersPublicCodeRoute = UsersPublicCodeRouteImport.update({
   path: '/users/$publicCode',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminBroadcastsIndexRoute = AdminBroadcastsIndexRouteImport.update({
+  id: '/broadcasts/',
+  path: '/broadcasts/',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminBroadcastsBroadcastIdRoute =
+  AdminBroadcastsBroadcastIdRouteImport.update({
+    id: '/broadcasts/$broadcastId',
+    path: '/broadcasts/$broadcastId',
+    getParentRoute: () => AdminRoute,
+  } as any)
 const AdminConventionsIndexRoute = AdminConventionsIndexRouteImport.update({
   id: '/conventions/',
   path: '/conventions/',
@@ -176,9 +184,21 @@ const TournamentsTournamentIdPlayRoute =
     path: '/tournaments/$tournamentId/play',
     getParentRoute: () => rootRouteImport,
   } as any)
+const AdminBroadcastsBroadcastIdIndexRoute =
+  AdminBroadcastsBroadcastIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AdminBroadcastsBroadcastIdRoute,
+  } as any)
+const AdminBroadcastsBroadcastIdSetupRoute =
+  AdminBroadcastsBroadcastIdSetupRouteImport.update({
+    id: '/setup',
+    path: '/setup',
+    getParentRoute: () => AdminBroadcastsBroadcastIdRoute,
+  } as any)
 const AdminBroadcastsTemplatesTemplateIdRoute =
   AdminBroadcastsTemplatesTemplateIdRouteImport.update({
-    id: '/broadcasts_/templates/$templateId',
+    id: '/broadcasts/templates/$templateId',
     path: '/broadcasts/templates/$templateId',
     getParentRoute: () => AdminRoute,
   } as any)
@@ -216,12 +236,6 @@ const AdminTournamentsTournamentIdIndexRoute =
   AdminTournamentsTournamentIdIndexRouteImport.update({
     id: '/',
     path: '/',
-    getParentRoute: () => AdminTournamentsTournamentIdRoute,
-  } as any)
-const AdminTournamentsTournamentIdBroadcastRoute =
-  AdminTournamentsTournamentIdBroadcastRouteImport.update({
-    id: '/broadcast',
-    path: '/broadcast',
     getParentRoute: () => AdminTournamentsTournamentIdRoute,
   } as any)
 const AdminTournamentsTournamentIdLogRoute =
@@ -266,7 +280,6 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRouteWithChildren
   '/invitation': typeof InvitationRoute
   '/settings': typeof SettingsRoute
-  '/admin/broadcasts': typeof AdminBroadcastsRoute
   '/admin/organization': typeof AdminOrganizationRoute
   '/admin/staff': typeof AdminStaffRoute
   '/admin/stripe-return': typeof AdminStripeReturnRoute
@@ -277,27 +290,30 @@ export interface FileRoutesByFullPath {
   '/staff/$link': typeof StaffLinkRoute
   '/users/$publicCode': typeof UsersPublicCodeRoute
   '/admin/': typeof AdminIndexRoute
+  '/admin/broadcasts/$broadcastId': typeof AdminBroadcastsBroadcastIdRouteWithChildren
   '/admin/conventions/$conventionId': typeof AdminConventionsConventionIdRouteWithChildren
   '/admin/tournaments/$tournamentId': typeof AdminTournamentsTournamentIdRouteWithChildren
   '/conventions/$conventionId/payment': typeof ConventionsConventionIdPaymentRoute
   '/tournaments/$tournamentId/decklist': typeof TournamentsTournamentIdDecklistRoute
   '/tournaments/$tournamentId/payment': typeof TournamentsTournamentIdPaymentRoute
   '/tournaments/$tournamentId/play': typeof TournamentsTournamentIdPlayRoute
+  '/admin/broadcasts/': typeof AdminBroadcastsIndexRoute
   '/admin/conventions/': typeof AdminConventionsIndexRoute
   '/conventions/$conventionId/': typeof ConventionsConventionIdIndexRoute
   '/tournaments/$tournamentId/': typeof TournamentsTournamentIdIndexRoute
+  '/admin/broadcasts/$broadcastId/setup': typeof AdminBroadcastsBroadcastIdSetupRoute
   '/admin/broadcasts/templates/$templateId': typeof AdminBroadcastsTemplatesTemplateIdRoute
   '/admin/conventions/$conventionId/events': typeof AdminConventionsConventionIdEventsRoute
   '/admin/conventions/$conventionId/log': typeof AdminConventionsConventionIdLogRoute
   '/admin/conventions/$conventionId/registrations': typeof AdminConventionsConventionIdRegistrationsRoute
   '/admin/conventions/$conventionId/settings': typeof AdminConventionsConventionIdSettingsRoute
-  '/admin/tournaments/$tournamentId/broadcast': typeof AdminTournamentsTournamentIdBroadcastRoute
   '/admin/tournaments/$tournamentId/log': typeof AdminTournamentsTournamentIdLogRoute
   '/admin/tournaments/$tournamentId/pairings': typeof AdminTournamentsTournamentIdPairingsRoute
   '/admin/tournaments/$tournamentId/registrations': typeof AdminTournamentsTournamentIdRegistrationsRoute
   '/admin/tournaments/$tournamentId/settings': typeof AdminTournamentsTournamentIdSettingsRoute
   '/admin/tournaments/$tournamentId/standings': typeof AdminTournamentsTournamentIdStandingsRoute
   '/admin/tournaments/$tournamentId/timer': typeof AdminTournamentsTournamentIdTimerRoute
+  '/admin/broadcasts/$broadcastId/': typeof AdminBroadcastsBroadcastIdIndexRoute
   '/admin/conventions/$conventionId/': typeof AdminConventionsConventionIdIndexRoute
   '/admin/tournaments/$tournamentId/': typeof AdminTournamentsTournamentIdIndexRoute
 }
@@ -305,7 +321,6 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/invitation': typeof InvitationRoute
   '/settings': typeof SettingsRoute
-  '/admin/broadcasts': typeof AdminBroadcastsRoute
   '/admin/organization': typeof AdminOrganizationRoute
   '/admin/staff': typeof AdminStaffRoute
   '/admin/stripe-return': typeof AdminStripeReturnRoute
@@ -320,21 +335,23 @@ export interface FileRoutesByTo {
   '/tournaments/$tournamentId/decklist': typeof TournamentsTournamentIdDecklistRoute
   '/tournaments/$tournamentId/payment': typeof TournamentsTournamentIdPaymentRoute
   '/tournaments/$tournamentId/play': typeof TournamentsTournamentIdPlayRoute
+  '/admin/broadcasts': typeof AdminBroadcastsIndexRoute
   '/admin/conventions': typeof AdminConventionsIndexRoute
   '/conventions/$conventionId': typeof ConventionsConventionIdIndexRoute
   '/tournaments/$tournamentId': typeof TournamentsTournamentIdIndexRoute
+  '/admin/broadcasts/$broadcastId/setup': typeof AdminBroadcastsBroadcastIdSetupRoute
   '/admin/broadcasts/templates/$templateId': typeof AdminBroadcastsTemplatesTemplateIdRoute
   '/admin/conventions/$conventionId/events': typeof AdminConventionsConventionIdEventsRoute
   '/admin/conventions/$conventionId/log': typeof AdminConventionsConventionIdLogRoute
   '/admin/conventions/$conventionId/registrations': typeof AdminConventionsConventionIdRegistrationsRoute
   '/admin/conventions/$conventionId/settings': typeof AdminConventionsConventionIdSettingsRoute
-  '/admin/tournaments/$tournamentId/broadcast': typeof AdminTournamentsTournamentIdBroadcastRoute
   '/admin/tournaments/$tournamentId/log': typeof AdminTournamentsTournamentIdLogRoute
   '/admin/tournaments/$tournamentId/pairings': typeof AdminTournamentsTournamentIdPairingsRoute
   '/admin/tournaments/$tournamentId/registrations': typeof AdminTournamentsTournamentIdRegistrationsRoute
   '/admin/tournaments/$tournamentId/settings': typeof AdminTournamentsTournamentIdSettingsRoute
   '/admin/tournaments/$tournamentId/standings': typeof AdminTournamentsTournamentIdStandingsRoute
   '/admin/tournaments/$tournamentId/timer': typeof AdminTournamentsTournamentIdTimerRoute
+  '/admin/broadcasts/$broadcastId': typeof AdminBroadcastsBroadcastIdIndexRoute
   '/admin/conventions/$conventionId': typeof AdminConventionsConventionIdIndexRoute
   '/admin/tournaments/$tournamentId': typeof AdminTournamentsTournamentIdIndexRoute
 }
@@ -344,7 +361,6 @@ export interface FileRoutesById {
   '/admin': typeof AdminRouteWithChildren
   '/invitation': typeof InvitationRoute
   '/settings': typeof SettingsRoute
-  '/admin/broadcasts': typeof AdminBroadcastsRoute
   '/admin/organization': typeof AdminOrganizationRoute
   '/admin/staff': typeof AdminStaffRoute
   '/admin/stripe-return': typeof AdminStripeReturnRoute
@@ -355,27 +371,30 @@ export interface FileRoutesById {
   '/staff/$link': typeof StaffLinkRoute
   '/users/$publicCode': typeof UsersPublicCodeRoute
   '/admin/': typeof AdminIndexRoute
+  '/admin/broadcasts/$broadcastId': typeof AdminBroadcastsBroadcastIdRouteWithChildren
   '/admin/conventions/$conventionId': typeof AdminConventionsConventionIdRouteWithChildren
   '/admin/tournaments/$tournamentId': typeof AdminTournamentsTournamentIdRouteWithChildren
   '/conventions/$conventionId/payment': typeof ConventionsConventionIdPaymentRoute
   '/tournaments/$tournamentId/decklist': typeof TournamentsTournamentIdDecklistRoute
   '/tournaments/$tournamentId/payment': typeof TournamentsTournamentIdPaymentRoute
   '/tournaments/$tournamentId/play': typeof TournamentsTournamentIdPlayRoute
+  '/admin/broadcasts/': typeof AdminBroadcastsIndexRoute
   '/admin/conventions/': typeof AdminConventionsIndexRoute
   '/conventions/$conventionId/': typeof ConventionsConventionIdIndexRoute
   '/tournaments/$tournamentId/': typeof TournamentsTournamentIdIndexRoute
-  '/admin/broadcasts_/templates/$templateId': typeof AdminBroadcastsTemplatesTemplateIdRoute
+  '/admin/broadcasts/$broadcastId/setup': typeof AdminBroadcastsBroadcastIdSetupRoute
+  '/admin/broadcasts/templates/$templateId': typeof AdminBroadcastsTemplatesTemplateIdRoute
   '/admin/conventions/$conventionId/events': typeof AdminConventionsConventionIdEventsRoute
   '/admin/conventions/$conventionId/log': typeof AdminConventionsConventionIdLogRoute
   '/admin/conventions/$conventionId/registrations': typeof AdminConventionsConventionIdRegistrationsRoute
   '/admin/conventions/$conventionId/settings': typeof AdminConventionsConventionIdSettingsRoute
-  '/admin/tournaments/$tournamentId/broadcast': typeof AdminTournamentsTournamentIdBroadcastRoute
   '/admin/tournaments/$tournamentId/log': typeof AdminTournamentsTournamentIdLogRoute
   '/admin/tournaments/$tournamentId/pairings': typeof AdminTournamentsTournamentIdPairingsRoute
   '/admin/tournaments/$tournamentId/registrations': typeof AdminTournamentsTournamentIdRegistrationsRoute
   '/admin/tournaments/$tournamentId/settings': typeof AdminTournamentsTournamentIdSettingsRoute
   '/admin/tournaments/$tournamentId/standings': typeof AdminTournamentsTournamentIdStandingsRoute
   '/admin/tournaments/$tournamentId/timer': typeof AdminTournamentsTournamentIdTimerRoute
+  '/admin/broadcasts/$broadcastId/': typeof AdminBroadcastsBroadcastIdIndexRoute
   '/admin/conventions/$conventionId/': typeof AdminConventionsConventionIdIndexRoute
   '/admin/tournaments/$tournamentId/': typeof AdminTournamentsTournamentIdIndexRoute
 }
@@ -386,7 +405,6 @@ export interface FileRouteTypes {
     | '/admin'
     | '/invitation'
     | '/settings'
-    | '/admin/broadcasts'
     | '/admin/organization'
     | '/admin/staff'
     | '/admin/stripe-return'
@@ -397,27 +415,30 @@ export interface FileRouteTypes {
     | '/staff/$link'
     | '/users/$publicCode'
     | '/admin/'
+    | '/admin/broadcasts/$broadcastId'
     | '/admin/conventions/$conventionId'
     | '/admin/tournaments/$tournamentId'
     | '/conventions/$conventionId/payment'
     | '/tournaments/$tournamentId/decklist'
     | '/tournaments/$tournamentId/payment'
     | '/tournaments/$tournamentId/play'
+    | '/admin/broadcasts/'
     | '/admin/conventions/'
     | '/conventions/$conventionId/'
     | '/tournaments/$tournamentId/'
+    | '/admin/broadcasts/$broadcastId/setup'
     | '/admin/broadcasts/templates/$templateId'
     | '/admin/conventions/$conventionId/events'
     | '/admin/conventions/$conventionId/log'
     | '/admin/conventions/$conventionId/registrations'
     | '/admin/conventions/$conventionId/settings'
-    | '/admin/tournaments/$tournamentId/broadcast'
     | '/admin/tournaments/$tournamentId/log'
     | '/admin/tournaments/$tournamentId/pairings'
     | '/admin/tournaments/$tournamentId/registrations'
     | '/admin/tournaments/$tournamentId/settings'
     | '/admin/tournaments/$tournamentId/standings'
     | '/admin/tournaments/$tournamentId/timer'
+    | '/admin/broadcasts/$broadcastId/'
     | '/admin/conventions/$conventionId/'
     | '/admin/tournaments/$tournamentId/'
   fileRoutesByTo: FileRoutesByTo
@@ -425,7 +446,6 @@ export interface FileRouteTypes {
     | '/'
     | '/invitation'
     | '/settings'
-    | '/admin/broadcasts'
     | '/admin/organization'
     | '/admin/staff'
     | '/admin/stripe-return'
@@ -440,21 +460,23 @@ export interface FileRouteTypes {
     | '/tournaments/$tournamentId/decklist'
     | '/tournaments/$tournamentId/payment'
     | '/tournaments/$tournamentId/play'
+    | '/admin/broadcasts'
     | '/admin/conventions'
     | '/conventions/$conventionId'
     | '/tournaments/$tournamentId'
+    | '/admin/broadcasts/$broadcastId/setup'
     | '/admin/broadcasts/templates/$templateId'
     | '/admin/conventions/$conventionId/events'
     | '/admin/conventions/$conventionId/log'
     | '/admin/conventions/$conventionId/registrations'
     | '/admin/conventions/$conventionId/settings'
-    | '/admin/tournaments/$tournamentId/broadcast'
     | '/admin/tournaments/$tournamentId/log'
     | '/admin/tournaments/$tournamentId/pairings'
     | '/admin/tournaments/$tournamentId/registrations'
     | '/admin/tournaments/$tournamentId/settings'
     | '/admin/tournaments/$tournamentId/standings'
     | '/admin/tournaments/$tournamentId/timer'
+    | '/admin/broadcasts/$broadcastId'
     | '/admin/conventions/$conventionId'
     | '/admin/tournaments/$tournamentId'
   id:
@@ -463,7 +485,6 @@ export interface FileRouteTypes {
     | '/admin'
     | '/invitation'
     | '/settings'
-    | '/admin/broadcasts'
     | '/admin/organization'
     | '/admin/staff'
     | '/admin/stripe-return'
@@ -474,27 +495,30 @@ export interface FileRouteTypes {
     | '/staff/$link'
     | '/users/$publicCode'
     | '/admin/'
+    | '/admin/broadcasts/$broadcastId'
     | '/admin/conventions/$conventionId'
     | '/admin/tournaments/$tournamentId'
     | '/conventions/$conventionId/payment'
     | '/tournaments/$tournamentId/decklist'
     | '/tournaments/$tournamentId/payment'
     | '/tournaments/$tournamentId/play'
+    | '/admin/broadcasts/'
     | '/admin/conventions/'
     | '/conventions/$conventionId/'
     | '/tournaments/$tournamentId/'
-    | '/admin/broadcasts_/templates/$templateId'
+    | '/admin/broadcasts/$broadcastId/setup'
+    | '/admin/broadcasts/templates/$templateId'
     | '/admin/conventions/$conventionId/events'
     | '/admin/conventions/$conventionId/log'
     | '/admin/conventions/$conventionId/registrations'
     | '/admin/conventions/$conventionId/settings'
-    | '/admin/tournaments/$tournamentId/broadcast'
     | '/admin/tournaments/$tournamentId/log'
     | '/admin/tournaments/$tournamentId/pairings'
     | '/admin/tournaments/$tournamentId/registrations'
     | '/admin/tournaments/$tournamentId/settings'
     | '/admin/tournaments/$tournamentId/standings'
     | '/admin/tournaments/$tournamentId/timer'
+    | '/admin/broadcasts/$broadcastId/'
     | '/admin/conventions/$conventionId/'
     | '/admin/tournaments/$tournamentId/'
   fileRoutesById: FileRoutesById
@@ -553,13 +577,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/admin/'
       preLoaderRoute: typeof AdminIndexRouteImport
-      parentRoute: typeof AdminRoute
-    }
-    '/admin/broadcasts': {
-      id: '/admin/broadcasts'
-      path: '/broadcasts'
-      fullPath: '/admin/broadcasts'
-      preLoaderRoute: typeof AdminBroadcastsRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/organization': {
@@ -625,6 +642,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UsersPublicCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/broadcasts/': {
+      id: '/admin/broadcasts/'
+      path: '/broadcasts'
+      fullPath: '/admin/broadcasts/'
+      preLoaderRoute: typeof AdminBroadcastsIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/broadcasts/$broadcastId': {
+      id: '/admin/broadcasts/$broadcastId'
+      path: '/broadcasts/$broadcastId'
+      fullPath: '/admin/broadcasts/$broadcastId'
+      preLoaderRoute: typeof AdminBroadcastsBroadcastIdRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/conventions/': {
       id: '/admin/conventions/'
       path: '/conventions'
@@ -688,8 +719,22 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TournamentsTournamentIdPlayRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/admin/broadcasts_/templates/$templateId': {
-      id: '/admin/broadcasts_/templates/$templateId'
+    '/admin/broadcasts/$broadcastId/': {
+      id: '/admin/broadcasts/$broadcastId/'
+      path: '/'
+      fullPath: '/admin/broadcasts/$broadcastId/'
+      preLoaderRoute: typeof AdminBroadcastsBroadcastIdIndexRouteImport
+      parentRoute: typeof AdminBroadcastsBroadcastIdRoute
+    }
+    '/admin/broadcasts/$broadcastId/setup': {
+      id: '/admin/broadcasts/$broadcastId/setup'
+      path: '/setup'
+      fullPath: '/admin/broadcasts/$broadcastId/setup'
+      preLoaderRoute: typeof AdminBroadcastsBroadcastIdSetupRouteImport
+      parentRoute: typeof AdminBroadcastsBroadcastIdRoute
+    }
+    '/admin/broadcasts/templates/$templateId': {
+      id: '/admin/broadcasts/templates/$templateId'
       path: '/broadcasts/templates/$templateId'
       fullPath: '/admin/broadcasts/templates/$templateId'
       preLoaderRoute: typeof AdminBroadcastsTemplatesTemplateIdRouteImport
@@ -737,13 +782,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminTournamentsTournamentIdIndexRouteImport
       parentRoute: typeof AdminTournamentsTournamentIdRoute
     }
-    '/admin/tournaments/$tournamentId/broadcast': {
-      id: '/admin/tournaments/$tournamentId/broadcast'
-      path: '/broadcast'
-      fullPath: '/admin/tournaments/$tournamentId/broadcast'
-      preLoaderRoute: typeof AdminTournamentsTournamentIdBroadcastRouteImport
-      parentRoute: typeof AdminTournamentsTournamentIdRoute
-    }
     '/admin/tournaments/$tournamentId/log': {
       id: '/admin/tournaments/$tournamentId/log'
       path: '/log'
@@ -789,6 +827,22 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AdminBroadcastsBroadcastIdRouteChildren {
+  AdminBroadcastsBroadcastIdSetupRoute: typeof AdminBroadcastsBroadcastIdSetupRoute
+  AdminBroadcastsBroadcastIdIndexRoute: typeof AdminBroadcastsBroadcastIdIndexRoute
+}
+
+const AdminBroadcastsBroadcastIdRouteChildren: AdminBroadcastsBroadcastIdRouteChildren =
+  {
+    AdminBroadcastsBroadcastIdSetupRoute: AdminBroadcastsBroadcastIdSetupRoute,
+    AdminBroadcastsBroadcastIdIndexRoute: AdminBroadcastsBroadcastIdIndexRoute,
+  }
+
+const AdminBroadcastsBroadcastIdRouteWithChildren =
+  AdminBroadcastsBroadcastIdRoute._addFileChildren(
+    AdminBroadcastsBroadcastIdRouteChildren,
+  )
+
 interface AdminConventionsConventionIdRouteChildren {
   AdminConventionsConventionIdEventsRoute: typeof AdminConventionsConventionIdEventsRoute
   AdminConventionsConventionIdLogRoute: typeof AdminConventionsConventionIdLogRoute
@@ -816,7 +870,6 @@ const AdminConventionsConventionIdRouteWithChildren =
   )
 
 interface AdminTournamentsTournamentIdRouteChildren {
-  AdminTournamentsTournamentIdBroadcastRoute: typeof AdminTournamentsTournamentIdBroadcastRoute
   AdminTournamentsTournamentIdLogRoute: typeof AdminTournamentsTournamentIdLogRoute
   AdminTournamentsTournamentIdPairingsRoute: typeof AdminTournamentsTournamentIdPairingsRoute
   AdminTournamentsTournamentIdRegistrationsRoute: typeof AdminTournamentsTournamentIdRegistrationsRoute
@@ -828,8 +881,6 @@ interface AdminTournamentsTournamentIdRouteChildren {
 
 const AdminTournamentsTournamentIdRouteChildren: AdminTournamentsTournamentIdRouteChildren =
   {
-    AdminTournamentsTournamentIdBroadcastRoute:
-      AdminTournamentsTournamentIdBroadcastRoute,
     AdminTournamentsTournamentIdLogRoute: AdminTournamentsTournamentIdLogRoute,
     AdminTournamentsTournamentIdPairingsRoute:
       AdminTournamentsTournamentIdPairingsRoute,
@@ -851,27 +902,29 @@ const AdminTournamentsTournamentIdRouteWithChildren =
   )
 
 interface AdminRouteChildren {
-  AdminBroadcastsRoute: typeof AdminBroadcastsRoute
   AdminOrganizationRoute: typeof AdminOrganizationRoute
   AdminStaffRoute: typeof AdminStaffRoute
   AdminStripeReturnRoute: typeof AdminStripeReturnRoute
   AdminIndexRoute: typeof AdminIndexRoute
+  AdminBroadcastsBroadcastIdRoute: typeof AdminBroadcastsBroadcastIdRouteWithChildren
   AdminConventionsConventionIdRoute: typeof AdminConventionsConventionIdRouteWithChildren
   AdminTournamentsTournamentIdRoute: typeof AdminTournamentsTournamentIdRouteWithChildren
+  AdminBroadcastsIndexRoute: typeof AdminBroadcastsIndexRoute
   AdminConventionsIndexRoute: typeof AdminConventionsIndexRoute
   AdminBroadcastsTemplatesTemplateIdRoute: typeof AdminBroadcastsTemplatesTemplateIdRoute
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
-  AdminBroadcastsRoute: AdminBroadcastsRoute,
   AdminOrganizationRoute: AdminOrganizationRoute,
   AdminStaffRoute: AdminStaffRoute,
   AdminStripeReturnRoute: AdminStripeReturnRoute,
   AdminIndexRoute: AdminIndexRoute,
+  AdminBroadcastsBroadcastIdRoute: AdminBroadcastsBroadcastIdRouteWithChildren,
   AdminConventionsConventionIdRoute:
     AdminConventionsConventionIdRouteWithChildren,
   AdminTournamentsTournamentIdRoute:
     AdminTournamentsTournamentIdRouteWithChildren,
+  AdminBroadcastsIndexRoute: AdminBroadcastsIndexRoute,
   AdminConventionsIndexRoute: AdminConventionsIndexRoute,
   AdminBroadcastsTemplatesTemplateIdRoute:
     AdminBroadcastsTemplatesTemplateIdRoute,

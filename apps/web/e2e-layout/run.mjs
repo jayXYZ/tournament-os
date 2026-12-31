@@ -30,7 +30,10 @@ const cases = {
   '/admin': 'Create new tournament',
   '/admin/staff': 'Invite staff',
   '/admin/organization': 'Organization profile',
-  '/admin/broadcasts': 'Add a link to OBS',
+  '/admin/broadcasts': 'New broadcast',
+  '/admin/broadcasts/LOCAL': 'Swap sides',
+  '/admin/broadcasts/LOCAL?noevent': 'No event chosen',
+  '/admin/broadcasts/LOCAL/setup': 'Add a link to OBS',
   '/admin/broadcasts/templates/LOCAL': 'Undo all changes',
   '/admin/stripe-return': 'Back to organization',
   '/admin/conventions': 'Create new convention',
@@ -49,7 +52,6 @@ const cases = {
   '/admin/tournaments/LOCAL/standings?review': 'Review standings',
   '/admin/tournaments/LOCAL/registrations?roster': 'Waitlist ticket 9',
   '/admin/tournaments/LOCAL/timer': 'Pause',
-  '/admin/tournaments/LOCAL/broadcast': 'Swap sides',
   '/tournaments/LOCAL/play?draft=drafting': 'Pod 1 · Seat 3',
   '/tournaments/LOCAL/play?draft=building': 'Deck building',
   '/admin/tournaments/LOCAL?draft=drafting': 'Players are drafting',
@@ -78,8 +80,6 @@ for (const file of files.filter(
     name
       .split('.')
       .filter((x) => x !== 'index' && x !== '$')
-      // "broadcasts_" only keeps the page out of its parent's layout.
-      .map((x) => x.replace(/_$/, ''))
       .map((x) =>
         x === '$publicCode' ? 'PLAYER' : x.startsWith('$') ? 'LOCAL' : x,
       )
@@ -187,9 +187,7 @@ function checkLayout([width, height, top, right, bottom, left]) {
       row.right <= group.left + 1 || row.bottom <= group.top,
       'controls overlap tabs',
     )
-    // The extra Broadcast tab does not fit beside the controls at 1280px.
-    if (width >= 1280 && !location.pathname.endsWith('/broadcast'))
-      check(group.top < row.bottom, 'unnecessary second row')
+    if (width >= 1280) check(group.top < row.bottom, 'unnecessary second row')
     if (width <= 390) check(group.top >= row.bottom, 'controls must wrap')
     const advance = controls.querySelector('button[data-phase]')
     const timer = controls.querySelector('a[aria-label*=" timer:"]')

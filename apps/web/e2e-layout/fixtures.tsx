@@ -97,6 +97,17 @@ const broadcastFiles = [
     url: 'data:font/woff2,',
   },
 ]
+const mainStream = {
+  broadcastId: 'broadcast',
+  name: 'Main stream',
+  tournament: params.has('noevent')
+    ? null
+    : {
+        tournamentId: 'cup',
+        publicCode: 'LOCAL',
+        name: 'Friday Night Championship',
+      },
+}
 const startDate = Date.now() + 86400000
 // The states of a convention that approves badges.
 const badges = params.get('badges')
@@ -571,39 +582,29 @@ const answers: Record<string, unknown> = {
     ],
   },
 
-  'broadcasts/setup:list': !location.pathname.includes('broadcast')
-    ? []
-    : [
-        {
-          broadcastId: 'broadcast',
-          name: 'Main stream',
-          commentators: [{ name: 'Avery Player', detail: 'she/her' }],
-          tournament: {
-            tournamentId: 'cup',
-            publicCode: 'LOCAL',
-            name: tournament.name,
-          },
-          outputs: [
-            ['match', 'Table A match'],
-            ['timer', 'Round clock'],
-            ['commentary', 'Commentary nameplates'],
-            ['standings', 'Standings'],
-            ['bracket', 'Bracket'],
-            ['deck', 'Table A left deck'],
-            ['card', 'Card'],
-          ].map(([kind, label]) => ({
-            outputId: kind,
-            label,
-            kind,
-            code: 'LOCALLOCALLOCALLOCAL',
-            palette: 'dark',
-            look:
-              kind === 'match'
-                ? { kind: 'template', templateId: 'template' }
-                : null,
-          })),
-        },
-      ],
+  'broadcasts/setup:list': [mainStream],
+  'broadcasts/setup:get': {
+    ...mainStream,
+    organizationId: 'org',
+    commentators: [{ name: 'Avery Player', detail: 'she/her' }],
+    outputs: [
+      ['match', 'Table A match'],
+      ['timer', 'Round clock'],
+      ['commentary', 'Commentary nameplates'],
+      ['standings', 'Standings'],
+      ['bracket', 'Bracket'],
+      ['deck', 'Table A left deck'],
+      ['card', 'Card'],
+    ].map(([kind, label]) => ({
+      outputId: kind,
+      label,
+      kind,
+      code: 'LOCALLOCALLOCALLOCAL',
+      palette: 'dark',
+      look:
+        kind === 'match' ? { kind: 'template', templateId: 'template' } : null,
+    })),
+  },
   'broadcasts/looks:list': {
     files: broadcastFiles,
     themes: [
@@ -696,39 +697,35 @@ const answers: Record<string, unknown> = {
     withoutPicture: side === 'left' ? ['Asmoranomardicadaistinaculdacar'] : [],
   })),
   'broadcasts/desk:trackers': [{ featureTableId: 'Table A', seenAt: 0 }],
-  'broadcasts/desk:get': [
-    {
-      broadcastId: 'broadcast',
-      name: 'Main stream',
-      commentators: [{ name: 'Avery Player', detail: 'she/her' }],
-      tables: ['Table A', 'Table B'].map((label) => ({
-        featureTableId: label,
-        label,
-        assignmentRevision: 1,
-        state: 'assigned',
-        match: {
-          roundName: round.roundName,
-          isCurrentRound: false,
-          held: true,
-          recordsHeld: true,
-          tableNumber: 12,
-          bestOf: 3,
-          decksOutdated: true,
-          gameNumber: 1,
-          players: ['Casey', 'Alexandra Morgan Stephenson Ramirez'].map(
-            (name) => ({
-              registrationId: name,
-              live: { name, deck: null, record: '10-10-10' },
-              display: {},
-              life: -99,
-              gamesWon: 1,
-              officialGamesWon: 2,
-            }),
-          ),
-        },
-      })),
-    },
-  ],
+  'broadcasts/desk:get': {
+    decklistRequired: true,
+    tables: ['Table A', 'Table B'].map((label) => ({
+      featureTableId: label,
+      label,
+      assignmentRevision: 1,
+      state: 'assigned',
+      match: {
+        roundName: round.roundName,
+        isCurrentRound: false,
+        held: true,
+        recordsHeld: true,
+        tableNumber: 12,
+        bestOf: 3,
+        decksOutdated: true,
+        gameNumber: 1,
+        players: ['Casey', 'Alexandra Morgan Stephenson Ramirez'].map(
+          (name) => ({
+            registrationId: name,
+            live: { name, deck: null, record: '10-10-10' },
+            display: {},
+            life: -99,
+            gamesWon: 1,
+            officialGamesWon: 2,
+          }),
+        ),
+      },
+    })),
+  },
   'tournaments/registrations:roundFavorites': tournament.reviewStandings
     ? rows.filter((row) => row.rank % 2 === 0).map((row) => row.playerId)
     : ['reg0'],

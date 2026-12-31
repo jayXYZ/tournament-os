@@ -74,10 +74,14 @@ async function requireActiveOrganization(
 export async function canOpenWorkspace(
   ctx: QueryCtx,
   organizationId: Id<"organizations">,
+  hasPermission: (
+    role: Doc<"organizationMemberships">["role"],
+  ) => boolean = () => true,
 ) {
   const user = await currentUserOrNull(ctx);
-  if (!user || !(await getActiveMembership(ctx, organizationId, user._id)))
-    return false;
+  const membership =
+    user && (await getActiveMembership(ctx, organizationId, user._id));
+  if (!membership || !hasPermission(membership.role)) return false;
   return (
     (await ctx.db.get("organizations", organizationId))?.status === "active"
   );

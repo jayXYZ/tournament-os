@@ -16,15 +16,14 @@ import {
   playerDisplayChangesValidator,
 } from "../validators";
 
-// The desk that runs one event's broadcasts.
+// The desk that runs one broadcast.
 
 export const get = query({
-  args: { tournamentId: v.id("tournaments") },
+  args: { broadcastId: v.id("broadcasts") },
   returns: tables.deskValidator,
-  handler: async (ctx, { tournamentId }) => {
-    const tournament = await requireTournament(ctx, tournamentId);
-    await requireBroadcastPermission(ctx, tournament.organizationId);
-    return await tables.broadcastDesk(ctx, tournamentId);
+  handler: async (ctx, { broadcastId }) => {
+    const broadcast = await requireBroadcast(ctx, broadcastId);
+    return await tables.broadcastDesk(ctx, broadcast);
   },
 });
 
@@ -95,7 +94,7 @@ export const setShowDecks = mutation({
 export const setCommentators = mutation({
   args: {
     broadcastId: v.id("broadcasts"),
-    tournamentId: v.id("tournaments"),
+    tournamentId: v.union(v.id("tournaments"), v.null()),
     commentators: v.array(broadcastCommentatorValidator),
   },
   returns: v.null(),

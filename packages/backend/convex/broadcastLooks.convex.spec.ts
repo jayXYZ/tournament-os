@@ -48,7 +48,7 @@ async function studio() {
     ...org,
     name: "Main stream",
   });
-  const [{ outputs: sources }] = await owner.query(setup.list, org);
+  const { outputs: sources } = (await owner.query(setup.get, { broadcastId }))!;
   const source = (label: string) => sources.find((row) => row.label === label)!;
   const store = (type: string, size = 8) =>
     rawSeed(t, "convex-test has no upload route", async (ctx) => {
@@ -127,7 +127,7 @@ test("a theme restyles every overlay and OBS gets addresses, not ids", async () 
     look: { kind: "palette", palette: "maroon" },
   });
   expect(await look("Card")).toEqual({ kind: "palette" });
-  const [{ outputs: sources }] = await owner.query(setup.list, org);
+  const { outputs: sources } = (await owner.query(setup.get, { broadcastId }))!;
   expect(sources.find(({ label }) => label === "Card")).toMatchObject({
     palette: "maroon",
     look: null,
@@ -370,7 +370,10 @@ test("nothing on air can be deleted from under it", async () => {
     [],
   );
   // A deleted broadcast uses nothing.
-  await owner.mutation(setup.remove, { broadcastId });
+  await owner.mutation(setup.remove, {
+    broadcastId,
+    expectedTournamentId: null,
+  });
   await owner.mutation(looks.removeTemplate, { templateId });
   expect(await owner.query(looks.list, org)).toEqual({
     files: [],
@@ -443,8 +446,13 @@ test("only members change looks, and never with another organization's", async (
     { name: "Rival" },
   );
   const rivalOrg = { organizationId: theirs.organizationId };
-  await rival.mutation(setup.create, { ...rivalOrg, name: "Rival stream" });
-  const [{ outputs: sources }] = await rival.query(setup.list, rivalOrg);
+  const rivalId = await rival.mutation(setup.create, {
+    ...rivalOrg,
+    name: "Rival stream",
+  });
+  const { outputs: sources } = (await rival.query(setup.get, {
+    broadcastId: rivalId,
+  }))!;
   const [match] = sources;
   for (const look of [
     { kind: "theme" as const, themeId },

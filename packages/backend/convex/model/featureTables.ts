@@ -11,12 +11,10 @@ import { type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
-  broadcastCommentatorValidator,
   tournamentPhaseBestOfValidator,
   type playerDisplayChangesValidator,
 } from "../validators";
 import {
-  broadcastsForTournament,
   broadcastTables,
   clearTable,
   liveGameFor,
@@ -463,98 +461,86 @@ export async function matchChoices(
   };
 }
 
-export const deskValidator = v.array(
-  v.object({
-    broadcastId: v.id("broadcasts"),
-    name: v.string(),
-    commentators: v.array(broadcastCommentatorValidator),
-    tables: v.array(
-      v.object({
-        featureTableId: v.id("featureTables"),
-        label: v.string(),
-        assignmentRevision: v.number(),
-        // "gone" when a rewind or a manual edit took the assigned match away.
-        state: v.union(
-          v.literal("empty"),
-          v.literal("gone"),
-          v.literal("assigned"),
-        ),
-        match: v.union(
-          v.null(),
-          v.object({
-            roundName: v.string(),
-            isCurrentRound: v.boolean(),
-            held: v.boolean(),
-            recordsHeld: v.boolean(),
-            tableNumber: v.union(v.number(), v.null()),
-            bestOf: tournamentPhaseBestOfValidator,
-            decksOutdated: v.boolean(),
-            gameNumber: v.number(),
-            players: v.array(
-              v.object({
-                registrationId: v.id("tournamentRegistrations"),
-                live: v.object({
-                  name: nullableText,
-                  deck: nullableText,
-                  record: nullableText,
-                }),
-                display: v.object({
-                  name: v.optional(v.string()),
-                  deck: v.optional(v.string()),
-                  record: v.optional(v.string()),
-                }),
-                life: v.number(),
-                gamesWon: v.number(),
-                officialGamesWon: v.union(v.number(), v.null()),
+export const deskValidator = v.object({
+  decklistRequired: v.boolean(),
+  tables: v.array(
+    v.object({
+      featureTableId: v.id("featureTables"),
+      label: v.string(),
+      assignmentRevision: v.number(),
+      // "gone" when a rewind or a manual edit took the assigned match away.
+      state: v.union(
+        v.literal("empty"),
+        v.literal("gone"),
+        v.literal("assigned"),
+      ),
+      match: v.union(
+        v.null(),
+        v.object({
+          roundName: v.string(),
+          isCurrentRound: v.boolean(),
+          held: v.boolean(),
+          recordsHeld: v.boolean(),
+          tableNumber: v.union(v.number(), v.null()),
+          bestOf: tournamentPhaseBestOfValidator,
+          decksOutdated: v.boolean(),
+          gameNumber: v.number(),
+          players: v.array(
+            v.object({
+              registrationId: v.id("tournamentRegistrations"),
+              live: v.object({
+                name: nullableText,
+                deck: nullableText,
+                record: nullableText,
               }),
-            ),
-          }),
-        ),
-      }),
-    ),
-  }),
-);
+              display: v.object({
+                name: v.optional(v.string()),
+                deck: v.optional(v.string()),
+                record: v.optional(v.string()),
+              }),
+              life: v.number(),
+              gamesWon: v.number(),
+              officialGamesWon: v.union(v.number(), v.null()),
+            }),
+          ),
+        }),
+      ),
+    }),
+  ),
+});
 
 export async function broadcastDesk(
   ctx: QueryCtx,
-  tournamentId: Id<"tournaments">,
+  broadcast: Doc<"broadcasts">,
 ): Promise<Infer<typeof deskValidator>> {
-  const current = await currentRound(ctx, tournamentId);
-  const tournament = await ctx.db.get("tournaments", tournamentId);
-  const desks = [];
-  for (const broadcast of await broadcastsForTournament(ctx, tournamentId)) {
-    const tables = [];
-    for (const table of await broadcastTables(ctx, broadcast._id)) {
-      const feature = await featureMatch(ctx, broadcast, table);
-      tables.push({
-        featureTableId: table._id,
-        label: table.label,
-        assignmentRevision: table.assignmentRevision,
-        state: feature
-          ? ("assigned" as const)
-          : table.assignment
-            ? ("gone" as const)
-            : ("empty" as const),
-        match: feature && {
-          roundName: feature.round.roundName,
-          isCurrentRound: feature.round._id === current?._id,
-          held: !isPairingsVisibleToPlayers(feature.round),
-          recordsHeld:
-            !!tournament?.reviewStandings && feature.recordUnreleased,
-          tableNumber: feature.match.tableNumber ?? null,
-          bestOf: feature.phase.bestOf,
-          decksOutdated: feature.decksOutdated,
-          gameNumber: feature.gameNumber,
-          players: feature.players,
-        },
-      });
-    }
-    desks.push({
-      broadcastId: broadcast._id,
-      name: broadcast.name,
-      commentators: broadcast.commentators,
-      tables,
+  const { tournamentId } = broadcast;
+  const tournament =
+    tournamentId && (await ctx.db.get("tournaments", tournamentId));
+  const current = tournament && (await currentRound(ctx, tournament._id));
+  const tables = [];
+  for (const table of await broadcastTables(ctx, broadcast._id)) {
+    const feature = await featureMatch(ctx, broadcast, table);
+    tables.push({
+      featureTableId: table._id,
+      label: table.label,
+      assignmentRevision: table.assignmentRevision,
+      state: feature
+        ? ("assigned" as const)
+        : table.assignment
+          ? ("gone" as const)
+          : ("empty" as const),
+      match: feature && {
+        roundName: feature.round.roundName,
+        isCurrentRound: feature.round._id === current?._id,
+        held: !isPairingsVisibleToPlayers(feature.round),
+        recordsHeld: !!tournament?.reviewStandings && feature.recordUnreleased,
+        tableNumber: feature.match.tableNumber ?? null,
+        bestOf: feature.phase.bestOf,
+        decksOutdated: feature.decksOutdated,
+        gameNumber: feature.gameNumber,
+        players: feature.players,
+      },
     });
   }
-  return desks;
+  return { decklistRequired: !!tournament?.decklistRequired, tables };
 }

@@ -1,6 +1,7 @@
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { api } from '@paper-pairings/backend/convex/_generated/api'
-import type { FunctionArgs, FunctionReturnType } from 'convex/server'
+import type { FunctionArgs } from 'convex/server'
+import type { ManagedBroadcast } from '../managed-broadcast'
 import type { Looks } from './files'
 import {
   Select,
@@ -12,9 +13,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
-type Output = FunctionReturnType<
-  typeof api.broadcasts.setup.list
->[number]['outputs'][number]
+type Output = ManagedBroadcast['outputs'][number]
 export type ChosenLook = FunctionArgs<
   typeof api.broadcasts.looks.setLook
 >['look']

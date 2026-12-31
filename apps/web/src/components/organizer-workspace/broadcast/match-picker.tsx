@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery } from 'convex/react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { useManagedTournament } from '../tournament-manager/tournament-manager-context'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { FunctionReturnType } from 'convex/server'
 import type { Table } from './desk'
 import {
@@ -25,15 +25,21 @@ export function MatchPicker({
   open,
   onOpenChange,
   table,
+  tournamentId,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   table: Table
+  tournamentId: Id<'tournaments'>
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
-        <PickerContent table={table} onDone={() => onOpenChange(false)} />
+        <PickerContent
+          table={table}
+          tournamentId={tournamentId}
+          onDone={() => onOpenChange(false)}
+        />
       </DialogContent>
     </Dialog>
   )
@@ -44,11 +50,12 @@ export function MatchPicker({
 function PickerContent({
   onDone,
   table,
+  tournamentId,
 }: {
   onDone: () => void
   table: Table
+  tournamentId: Id<'tournaments'>
 }) {
-  const { tournamentId } = useManagedTournament()
   const choices = useQuery(api.broadcasts.desk.matchChoices, { tournamentId })
   const assign = useMutation(api.broadcasts.desk.assign)
   const [search, setSearch] = useState('')

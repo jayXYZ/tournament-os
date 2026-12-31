@@ -57,9 +57,9 @@ async function stream(options: Partial<SeedOptions> = {}) {
     ...event,
     expectedTournamentId: null,
   });
-  const [{ outputs: sources }] = await owner.query(setup.list, {
-    organizationId,
-  });
+  const { outputs: sources } = (await owner.query(setup.get, {
+    broadcastId,
+  }))!;
   const source = (label: string) => {
     const { code, outputId } = sources.find((row) => row.label === label)!;
     return { code, args: { outputId, ...event } };
@@ -599,7 +599,7 @@ test("screen controls refuse a late press and values that do not fit", async () 
   });
   expect(
     await refused(owner.mutation(desk.setPage, { ...args, page: 2 })),
-  ).toContain("moved to another event");
+  ).toContain("event just changed");
   // The next event starts on its first page and stays there.
   const saved = await t.run((ctx) =>
     ctx.db.get("broadcastOutputs", args.outputId),
