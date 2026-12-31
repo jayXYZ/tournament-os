@@ -6,7 +6,7 @@ import plugins, { type ConfigPlugin } from "expo/config-plugins";
 // privacy bundles). Lifts every pod target to React Native's 15.1 floor in
 // the generated Podfile's post_install; targets already above it keep theirs.
 const POD_DEPLOYMENT_FLOOR = "15.1";
-const podDeploymentFloorMarker = "# app.config.ts: pod deployment floor";
+const podDeploymentFloorMarker = "# Paper Pairings pod deployment floor";
 export const withPodDeploymentFloor: ConfigPlugin = (config) =>
   plugins.withPodfile(config, (podfile) => {
     const anchor = "post_install do |installer|";

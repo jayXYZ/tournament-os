@@ -12,6 +12,7 @@
     "eas": "pnpm dlx eas-cli@28.5.0",
     "testflight": "node ./scripts/testflight.mjs build",
     "testflight:fingerprint": "node ./scripts/testflight.mjs fingerprint",
+    "testflight:rollback": "node ./scripts/testflight.mjs rollback",
     "testflight:update": "node ./scripts/testflight.mjs update",
     "reset-project": "node ./scripts/reset-project.js",
     "test": "vitest run",

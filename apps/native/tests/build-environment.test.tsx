@@ -36,6 +36,7 @@ beforeEach(() => {
   vi.stubEnv("EXPO_PUBLIC_EAS_PROJECT_ID", undefined);
   vi.stubEnv("EXPO_PUBLIC_CONVEX_URL", "https://beta.convex.cloud");
   vi.stubEnv("EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY", clerkKey);
+  vi.stubEnv("EXPO_PUBLIC_PUSH_ENVIRONMENT", "production");
   vi.stubEnv("SENTRY_PROJECT", undefined);
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -47,7 +48,7 @@ test("TestFlight embeds the selected project and rejects a conflicting push proj
 });
 
 test("standalone builds reject missing or invalid settings before compilation", () => {
-  for (const key of ["", "pk_test_example", clerkKey.replace("pk", "sk")]) {
+  for (const key of ["", "pk_test_example", `${clerkKey}==junk`]) {
     vi.stubEnv("EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY", key);
     expect(resolveConfig).toThrow(/EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY/);
   }
@@ -81,7 +82,7 @@ test("an over-the-air update resolves the same native config as its build", () =
   ]);
 
   // `eas update` runs on a developer's machine, outside the worker.
-  const update = easEnv("update", {
+  const update = easEnv({
     EAS_BUILD_PROFILE: "development",
     EXPO_PUBLIC_EAS_PROJECT_ID: projectId,
     EXPO_PUBLIC_PUSH_ENVIRONMENT: "development",
@@ -100,30 +101,43 @@ test("an over-the-air update resolves the same native config as its build", () =
 }, 30_000);
 
 test("EAS commands drop local settings and keep the login", () => {
-  const shell = {
+  expect(
+    easEnv({
+      PATH: "/bin",
+      EXPO_TOKEN: "login",
+      EXPO_PUBLIC_WEB_ORIGIN: "http://localhost:3000",
+      EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT: "sandbox",
+      SENTRY_AUTH_TOKEN: "local",
+    }),
+  ).toEqual({
     PATH: "/bin",
     EXPO_TOKEN: "login",
-    EXPO_PUBLIC_WEB_ORIGIN: "http://localhost:3000",
-    EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT: "sandbox",
-    SENTRY_AUTH_TOKEN: "local",
-  };
-  const clean = { PATH: "/bin", EXPO_TOKEN: "login", EXPO_NO_DOTENV: "1" };
-  expect(easEnv("build", shell)).toEqual(clean);
-  expect(easEnv("update", shell)).toEqual({
-    ...clean,
+    EXPO_NO_DOTENV: "1",
     EXPO_PUBLIC_PUSH_ENVIRONMENT: "production",
     TESTFLIGHT_UPDATE: "1",
   });
 });
 
-test("an update with missing settings stops at bundling", () => {
+test("an update with bad settings stops at bundling", () => {
   const load = (env: Record<string, string>) =>
     spawnSync(process.execPath, ["-e", "require('./metro.config.js')"], {
-      env: { ...process.env, TESTFLIGHT_UPDATE: "1", ...env },
+      env: {
+        ...process.env,
+        TESTFLIGHT_UPDATE: "1",
+        EAS_BUILD_PROJECT_ID: undefined,
+        ...env,
+      },
       encoding: "utf8",
     });
   expect(load({}).stderr).toBe("");
-  const missing = load({ EXPO_PUBLIC_CONVEX_URL: "" });
-  expect(missing.status).not.toBe(0);
-  expect(missing.stderr).toContain("EXPO_PUBLIC_CONVEX_URL");
+  for (const [name, value] of [
+    ["EXPO_PUBLIC_CONVEX_URL", ""],
+    ["EXPO_PUBLIC_PUSH_ENVIRONMENT", "development"],
+    ["EXPO_PUBLIC_EAS_PROJECT_ID", projectId],
+    ["EXPO_NO_CLIENT_ENV_VARS", "1"],
+  ]) {
+    const { status, stderr } = load({ [name]: value });
+    expect(status).not.toBe(0);
+    expect(stderr).toContain(name);
+  }
 }, 30_000);

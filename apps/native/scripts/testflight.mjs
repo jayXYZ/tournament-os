@@ -22,25 +22,28 @@ const commands = {
     "--environment",
     build[profile].environment,
   ],
+  rollback: ["update:rollback"],
 };
 
 /**
  * EAS merges its own variables over the local ones, so a local value for
  * anything unset in EAS could ship in an update or change the fingerprint.
  * Drop the app's settings from the shell and ignore `.env` files. Updates
- * don't read `env` from eas.json either, so pass that along for them.
+ * don't read `env` from eas.json either, so pass that along.
  */
-export function easEnv(command, shell) {
+export function easEnv(shell) {
   const env = Object.fromEntries(
     Object.entries(shell).filter(
       ([key]) =>
         !/^(EXPO_PUBLIC_|SENTRY_|EAS_BUILD|GOOGLE_SERVICES_FILE$)/.test(key),
     ),
   );
-  env.EXPO_NO_DOTENV = "1";
-  if (command === "update")
-    Object.assign(env, profileEnv(profile), { TESTFLIGHT_UPDATE: "1" });
-  return env;
+  return {
+    ...env,
+    ...profileEnv(profile),
+    EXPO_NO_DOTENV: "1",
+    TESTFLIGHT_UPDATE: "1",
+  };
 }
 
 if (import.meta.main) {
@@ -50,7 +53,7 @@ if (import.meta.main) {
   const { status, error } = spawnSync(
     "pnpm",
     ["run", "eas", ...commands[command], "--platform", "ios", ...rest],
-    { cwd: root, env: easEnv(command, process.env), stdio: "inherit" },
+    { cwd: root, env: easEnv(process.env), stdio: "inherit" },
   );
   if (error) throw error;
   process.exitCode = status ?? 1;

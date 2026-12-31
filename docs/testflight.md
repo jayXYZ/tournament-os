@@ -52,6 +52,7 @@ Use the same values for TestFlight and the organizer web app.
 | `EXPO_PUBLIC_CONVEX_URL`            | `https://outgoing-corgi-286.convex.cloud`                    |
 | `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` | Development web app's `VITE_CLERK_PUBLISHABLE_KEY`           |
 | `EXPO_PUBLIC_WEB_ORIGIN`            | Leave unset until a hosted web app serves this beta database |
+| `EXPO_PUBLIC_PUSH_ENVIRONMENT`      | Leave unset, because `eas.json` sets it                      |
 
 Deploy the matching backend first. Check the [Clerk token configuration](../apps/native/README.md#setup).
 For a [production Clerk instance](https://clerk.com/docs/guides/development/deployment/expo),
@@ -130,9 +131,9 @@ The TestFlight scripts use the **preview** environment and the profile's
 `env` in `eas.json`. They ignore local `.env` files and any app settings
 exported in your shell. Give `EXPO_PUBLIC_*` variables **Plain text** or
 **Sensitive** visibility in EAS, because updates cannot read secrets.
-An update with a missing Convex URL or Clerk key stops before publishing.
+Bad settings stop an update before publishing.
 
-To undo an update, run `pnpm run eas update:rollback`.
+To undo an update, run `pnpm run testflight:rollback`.
 
 Each build expires after 90 days. Public App Store release is separate.
 
