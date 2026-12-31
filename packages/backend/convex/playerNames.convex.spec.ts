@@ -5,6 +5,7 @@ import type { FunctionArgs } from "convex/server";
 import { api } from "./_generated/api";
 import { USERNAME_TAKEN } from "./model/users";
 import {
+  labeledPairings,
   organizerIdentity,
   playerIdentity,
   playOutCurrentRound,
@@ -180,9 +181,16 @@ test("pairings and standings show the listed name while organizers also see the 
   expect(profile?.name).toBe("Nightfall");
   expect(JSON.stringify(profile)).not.toContain("Jane");
 
-  const pairings = await owner.query(rounds.listRoundPairings, {
+  // The pairing itself carries the name other players see.
+  const stored = await owner.query(rounds.listRoundPairings, {
     roundId: round._id,
   });
+  expect(JSON.stringify(stored)).toContain("Nightfall");
+  expect(JSON.stringify(stored)).not.toContain("Jane");
+  await expect(
+    opponent.query(rounds.listRoundPlayerLabels, { tournamentId }),
+  ).rejects.toThrow("Unauthorized");
+  const pairings = await labeledPairings(owner, tournamentId, round._id);
   const players = pairings[0].players;
   expect(players.map((p) => p.playerName)).toContain(label);
   const roundId = round._id;
@@ -256,7 +264,7 @@ test("pairings and standings show the listed name while organizers also see the 
     api.users.savePlayerNames,
     names({ listedAs: "realName" }),
   );
-  const updated = await owner.query(rounds.listRoundPairings, { roundId });
+  const updated = await labeledPairings(owner, tournamentId, roundId);
   expect(updated[0].players.map((p) => p.playerName)).toContain("Jane Doe");
   expect(
     await owner.query(rounds.getStandingsCsv, {
@@ -584,9 +592,7 @@ test.each([
         .flatMap((match) => match.players.map((p) => p.name))
         .sort(),
     ).toEqual([when === "after" ? "Jane D" : "Nightfall", ...others]);
-    const pairings = await owner.query(rounds.listRoundPairings, {
-      roundId: round._id,
-    });
+    const pairings = await labeledPairings(owner, tournamentId, round._id);
     expect(
       pairings.flatMap((row) => row.players.map((p) => p.playerName)).sort(),
     ).toEqual([label, ...others]);

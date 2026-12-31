@@ -233,9 +233,13 @@ export async function prepare(env) {
     const { dropToken } = (await rosterPage()).find(
       (r) => r.registration._id === registrationId,
     );
-    await admin.mutation(roster.dropRegistration, {
+    const review = await admin.query(roster.getDropReview, {
       registrationId,
       expectedDropToken: dropToken,
+    });
+    await admin.mutation(roster.dropRegistration, {
+      registrationId,
+      expectedDropToken: review.dropToken,
     });
     assert.equal(await status(15), "dropped");
   };

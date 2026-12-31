@@ -1,6 +1,7 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+import * as registrationModel from "./model/registrations";
 import {
   organizerReinstate,
   organizerDrop,
@@ -224,6 +225,42 @@ test("disable keeps decisions, disallow stale undo even after an ABA change, inv
   await record(id, include, 5);
   await owner.mutation(lifecycle.cancelTournament, args);
   await expect(record(id, null, 6)).rejects.toThrow("closed");
+});
+
+test("totals read the roster only where staff can see them", async () => {
+  const { t, args, ids, record, configure, summary, start } = await event();
+  const scans = async () => {
+    const reads = vi.spyOn(registrationModel, "activeRegistrations");
+    try {
+      const totals = await summary();
+      return { totals, scans: reads.mock.calls.length };
+    } finally {
+      reads.mockRestore();
+    }
+  };
+  const off = { checkInEnabled: false, checkedIn: 0, awaiting: 0 };
+
+  // Check-in was never turned on.
+  expect(await scans()).toMatchObject({ totals: off, scans: 0 });
+  await configure(true);
+  await record(ids[0]);
+  expect(await scans()).toMatchObject({
+    totals: { checkInEnabled: true, checkedIn: 1, awaiting: 1 },
+    scans: 1,
+  });
+  // Turned off again: the kept decisions stay visible until play starts.
+  await configure(false, true);
+  expect(await scans()).toMatchObject({
+    totals: { ...off, checkedIn: 1, awaiting: 1, canConfigure: true },
+    scans: 1,
+  });
+  await start();
+  expect(await scans()).toMatchObject({
+    totals: { ...off, canConfigure: false },
+    scans: 0,
+  });
+  await playOutCurrentRound(t, args.tournamentId);
+  expect((await scans()).scans).toBe(0);
 });
 
 test("bracket-first rewind reviews current seats only", async () => {

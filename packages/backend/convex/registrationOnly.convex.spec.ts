@@ -1063,7 +1063,6 @@ test("a cancellation needs a fresh review and cannot remove a replacement entry 
     });
     expect(row).toMatchObject({
       dropEffect: "cancel",
-      dropWouldConcede: false,
       canSetFixedTable: false,
       disqualifyEffect: null,
     });
@@ -1071,11 +1070,8 @@ test("a cancellation needs a fresh review and cannot remove a replacement entry 
     await expect(
       owner.mutation(registrations.dropRegistration, args),
     ).rejects.toThrow("Review");
-    const result = await owner.query(
-      registrations.getDropCancellationReview,
-      args,
-    );
-    expect(result?.refundCount).toBe(0);
+    const result = await owner.query(registrations.getDropReview, args);
+    expect(result).toMatchObject({ concedes: false, refundCount: 0 });
     return { registrationId, expectedDropToken: result!.dropToken };
   };
   const first = await review();

@@ -115,9 +115,8 @@ type RegistrationRow = {
   // action is unavailable; the client never re-derives the lifecycle rules.
   dropEffect: 'cancel' | 'drop' | null
   disqualifyEffect: 'disqualify' | null
-  // Whether that drop would concede the row's unfinished match in the open
-  // round — the same predicate the drop applies, never re-derived here.
-  dropWouldConcede: boolean
+  // Identifies the entry for the drop dialog, which loads whether the drop
+  // concedes a match.
   dropToken: string | null
   canReinstate: boolean
   reinstateVersion?: number
@@ -1409,13 +1408,7 @@ function ManagePlayerMenu({
           name={name}
           dropToken={reviewedDrop}
           action={
-            registrationOnly
-              ? 'remove'
-              : cancelsEntry
-                ? 'cancel'
-                : row.dropWouldConcede
-                  ? 'concede'
-                  : 'drop'
+            registrationOnly ? 'remove' : cancelsEntry ? 'cancel' : 'drop'
           }
           close={() =>
             setReviewedDrop((current) =>

@@ -438,6 +438,9 @@ const managedMatchPlayer = storedDoc("tournamentMatchPlayers").pick(
   "updatedAt",
 );
 
+// Players are named as they were when the round was paired. The organizer's
+// labels come from listRoundPlayerLabels: they need the whole roster, which a
+// reported result never changes.
 export const listRoundPairings = query({
   args: { roundId: v.id("tournamentRounds") },
   returns: v.array(
@@ -449,17 +452,31 @@ export const listRoundPairings = query({
   handler: async (ctx, args) => {
     const round = await requireRound(ctx, args.roundId);
     await requireOrganizerAccess(ctx, round.tournamentId);
-    const [pairings, entries] = await Promise.all([
-      roundMatchesWithPlayers(ctx, args.roundId),
-      organizerRoundEntries(ctx, round.tournamentId),
-    ]);
+    const pairings = await roundMatchesWithPlayers(ctx, args.roundId);
     return pairings.map(({ match, players }) => ({
       match: project(managedMatch, match),
-      players: players.map((p) => ({
-        ...project(managedMatchPlayer, p),
-        playerName: organizerPlayerName(entries.get(p.playerId), p.playerName),
-      })),
+      players: players.map((p) => project(managedMatchPlayer, p)),
     }));
+  },
+});
+
+// Organizer-only names for the players of any round (organizerPlayerName).
+// A player without one here keeps the name on the pairing.
+export const listRoundPlayerLabels = query({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.array(
+    v.object({
+      registrationId: v.id("tournamentRegistrations"),
+      label: v.string(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    await requireOrganizerAccess(ctx, args.tournamentId);
+    const entries = await organizerRoundEntries(ctx, args.tournamentId);
+    return [...entries.values()].flatMap((entry) => {
+      const label = entry.accountRealName && organizerPlayerName(entry);
+      return label ? [{ registrationId: entry._id, label }] : [];
+    });
   },
 });
 

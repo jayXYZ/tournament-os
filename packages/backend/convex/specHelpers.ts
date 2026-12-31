@@ -4,6 +4,7 @@
 import type { TestConvex } from "convex-test";
 import type { FunctionArgs } from "convex/server";
 
+import { orderAt } from "@paper-pairings/shared/cancel-outcome";
 import { requiredGameWins } from "@paper-pairings/shared/match-structure";
 
 import { api, internal } from "./_generated/api";
@@ -494,6 +495,27 @@ export async function organizerReinstate(
   );
 }
 
+// A round's pairings under the organizer's names, joined as the app joins
+// them (use-round-pairings.ts).
+export async function labeledPairings(
+  staff: Pick<TestConvex<typeof schema>, "query">,
+  tournamentId: Id<"tournaments">,
+  roundId: Id<"tournamentRounds">,
+) {
+  const [pairings, labels] = await Promise.all([
+    staff.query(api.tournaments.rounds.listRoundPairings, { roundId }),
+    staff.query(api.tournaments.rounds.listRoundPlayerLabels, { tournamentId }),
+  ]);
+  const names = new Map(labels.map((row) => [row.registrationId, row.label]));
+  return pairings.map(({ match, players }) => ({
+    match,
+    players: players.map((player) => ({
+      ...player,
+      playerName: names.get(player.playerId) ?? player.playerName,
+    })),
+  }));
+}
+
 export async function reviewOrganizerDrop(
   organizer: Pick<TestConvex<typeof schema>, "query">,
   registrationId: Id<"tournamentRegistrations">,
@@ -501,12 +523,11 @@ export async function reviewOrganizerDrop(
   const row = await reviewRosterRow(organizer, registrationId);
   if (row.dropToken) {
     const args = { registrationId, expectedDropToken: row.dropToken };
-    if (row.dropEffect === "drop") return args;
     const review = await organizer.query(
-      api.tournaments.registrations.getDropCancellationReview,
+      api.tournaments.registrations.getDropReview,
       args,
     );
-    if (!review) throw new Error("Organizer cancellation unavailable");
+    if (!review) throw new Error("Organizer drop review unavailable");
     return { registrationId, expectedDropToken: review.dropToken };
   }
   throw new Error("Organizer drop unavailable");
@@ -536,15 +557,26 @@ export async function reviewAndDrop(
   });
 }
 
+// The player's order as the apps show it at `now`, with the outcome picked
+// from the two sides of the refund cutoff.
+export async function orderNow(
+  player: Pick<TestConvex<typeof schema>, "query">,
+  event: PaymentEvent,
+  now = Date.now(),
+) {
+  const order =
+    "tournamentId" in event
+      ? await player.query(api.payments.queries.getMyEntryOrder, event)
+      : await player.query(api.payments.queries.getMyBadgeOrder, event);
+  return order && orderAt(order, now);
+}
+
 // Exercise the same quote → confirmation protocol as the payment panels.
 export async function cancelRegistrationAsPlayer(
   player: ReturnType<TestConvex<typeof schema>["withIdentity"]>,
   tournamentId: Id<"tournaments">,
 ) {
-  const order = await player.query(api.payments.queries.getMyEntryOrder, {
-    tournamentId,
-    now: Date.now(),
-  });
+  const order = await orderNow(player, { tournamentId });
   const entry = await player.query(
     api.tournaments.registrations.getMyRegistration,
     { tournamentId },
@@ -565,10 +597,7 @@ export async function cancelBadgeAsPlayer(
   player: ReturnType<TestConvex<typeof schema>["withIdentity"]>,
   conventionId: Id<"conventions">,
 ) {
-  const order = await player.query(api.payments.queries.getMyBadgeOrder, {
-    conventionId,
-    now: Date.now(),
-  });
+  const order = await orderNow(player, { conventionId });
   const badge = await player.query(api.conventions.registrations.getMyBadge, {
     conventionId,
   });
@@ -622,10 +651,7 @@ export async function paymentReturnForPlayer(
         api.tournaments.registrations.getMyRegistration,
         event,
       ),
-      order: await player.query(api.payments.queries.getMyEntryOrder, {
-        ...event,
-        now,
-      }),
+      order: await orderNow(player, event, now),
     };
   }
   const page = await player.query(
@@ -635,10 +661,7 @@ export async function paymentReturnForPlayer(
   if (page?.convention._id !== id) throw new Error("Convention unavailable");
   return {
     entry: await player.query(api.conventions.registrations.getMyBadge, event),
-    order: await player.query(api.payments.queries.getMyBadgeOrder, {
-      ...event,
-      now,
-    }),
+    order: await orderNow(player, event, now),
   };
 }
 

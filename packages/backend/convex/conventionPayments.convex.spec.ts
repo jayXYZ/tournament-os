@@ -13,6 +13,7 @@ import {
   refundFeesFirst,
   registrationOf,
   seedOrganizer,
+  orderNow,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 import type { TestConvex } from "convex-test";
@@ -677,22 +678,16 @@ test("the badge refund default anchors to the convention start: the panel promis
   const player = t.withIdentity(playerIdentity(1));
 
   // Before the start, the window (refundDeadline ?? startDate) is open.
-  expect(
-    (await player.query(api.payments.queries.getMyBadgeOrder, {
-      conventionId,
-      now: Date.now(),
-    }))!.cancelOutcome,
-  ).toBe("full_refund");
+  expect((await orderNow(player, { conventionId }))!.cancelOutcome).toBe(
+    "full_refund",
+  );
 
   // Mid-con, the panel and the cancel mutation agree: no refund.
   const purchase = await latestBadgeOrder(t, conventionId, 1);
   vi.setSystemTime(START + 60 * 60 * 1000);
-  expect(
-    (await player.query(api.payments.queries.getMyBadgeOrder, {
-      conventionId,
-      now: Date.now(),
-    }))!.cancelOutcome,
-  ).toBe("no_refund");
+  expect((await orderNow(player, { conventionId }))!.cancelOutcome).toBe(
+    "no_refund",
+  );
   await cancelBadgeAsPlayer(player, conventionId);
   await drainScheduler(t);
   expect(gatewayState.refunds).toHaveLength(0);
@@ -1601,10 +1596,11 @@ test.each([0, 1])(
     await buyBadge(t, conventionId, ticketTypeId, 1, "late");
     const player = t.withIdentity(playerIdentity(1));
     vi.setSystemTime(START - 1000);
-    const quote = await player.query(api.payments.queries.getMyBadgeOrder, {
-      conventionId,
-      now: Math.ceil(Date.now() / 60000) * 60000,
-    });
+    const quote = await orderNow(
+      player,
+      { conventionId },
+      Math.ceil(Date.now() / 60000) * 60000,
+    );
     expect(quote?.cancelOutcome).toBe("full_refund");
     vi.setSystemTime(START + offset);
     await expect(
@@ -1694,10 +1690,7 @@ test.each(["paid", "free"])(
       );
     }
     await update(null);
-    const quote = await player.query(api.payments.queries.getMyBadgeOrder, {
-      conventionId,
-      now: Date.now(),
-    });
+    const quote = await orderNow(player, { conventionId });
     if (replacement === "free") expect(quote).toBeNull();
     await cancelBadgeAsPlayer(player, conventionId);
     await drainScheduler(t);

@@ -182,6 +182,7 @@ function OverviewBody({
         <TableClock value={board.tournament.roundTimer ?? null}>
           <OverviewLedger
             key={liveRound._id}
+            tournamentId={tournamentId}
             roundId={liveRound._id}
             roundLabel={describeCurrentRound(board)}
             bestOf={bestOf}

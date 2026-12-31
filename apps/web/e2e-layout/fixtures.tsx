@@ -508,6 +508,11 @@ const answers: Record<string, unknown> = {
   },
   'tournaments/registrations:getPendingReviewCount': { count: 2 },
   'tournaments/registrations:getMyRegistration': registration,
+  'tournaments/registrations:getDropReview': {
+    dropToken: 'local-review',
+    concedes: true,
+    refundCount: 0,
+  },
   'tournaments/registrations:getAttendance': {
     checkInEnabled: false,
     canConfigure: false,
@@ -541,6 +546,11 @@ const answers: Record<string, unknown> = {
   },
   'tournaments/player:getLatestStandings': { roundNumber: 1, rows },
   'tournaments/player:getMyMatchHistory': [],
+  'tournaments/decklists:getMyDecklistStatus': {
+    registrationId: 'reg',
+    decklist: null,
+    submissionOpen: !location.search.includes('closed'),
+  },
   'tournaments/decklists:getMyDecklist': {
     registrationId: 'reg',
     decklist: null,
@@ -625,6 +635,8 @@ const answers: Record<string, unknown> = {
         },
   },
   'tournaments/rounds:listRoundPairings': [{ match, players }],
+  'tournaments/rounds:listRoundPlayerLabels': [],
+  'tournaments/auditLog:listRecentAuditEvents': [],
   'tournaments/publicResults:listPublicDecklists': rows.map((row) => ({
     code: row.playerId,
     name: row.name,

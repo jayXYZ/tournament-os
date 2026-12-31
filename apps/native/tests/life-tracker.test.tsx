@@ -52,10 +52,15 @@ const mocks = vi.hoisted(() => ({
   tournaments: vi.fn(),
   access: vi.fn(),
   current: vi.fn(),
+  connections: vi.fn(),
 }));
 vi.mock("convex/react", async (original) => ({
   ...(await original<typeof import("convex/react")>()),
   useQuery: () => null,
+  useConvexConnectionState: () => ({
+    isWebSocketConnected: true,
+    connectionCount: mocks.connections(),
+  }),
 }));
 vi.mock("@/app/(tabs)/(home)/tournaments/[code]", () => ({
   EventScreen: () => null,
@@ -291,6 +296,7 @@ beforeEach(() => {
   mocks.params.mockReturnValue({});
   mocks.ready.mockReturnValue(true);
   mocks.focused.mockReturnValue(true);
+  mocks.connections.mockReturnValue(1);
   mocks.tournaments.mockReturnValue({ results: [] });
 });
 afterEach(() => {
@@ -961,7 +967,7 @@ test("Home looks past an idle first page and stops at the first active clock", (
   mocks.access.mockReturnValue({ state: "notRegistered" });
   mocks.current.mockReturnValue(undefined);
   render();
-  expect(mocks.current).toHaveBeenLastCalledWith(null);
+  expect(mocks.current).toHaveBeenLastCalledWith(null, 1);
   expect(document.body.textContent).not.toContain("6:00");
   expect(document.body.textContent).toContain("19");
 });
@@ -991,6 +997,43 @@ test("Match follows its specific event and updates through overtime", () => {
     vi.advanceTimersByTime(3000);
   });
   expect(document.body.textContent).toContain("+0:01");
+});
+
+test("the clock shares the match screen's subscription and stays up while a reconnect reloads it", () => {
+  mocks.params.mockReturnValue({ code: "SECOND" });
+  const seat = (id: string) => ({
+    state: "ready",
+    registration: { _id: id },
+    event: {
+      tournament: {
+        _id: "event",
+        roundTimer: { kind: "running", endsAt: Date.now() + 90_000 },
+      },
+    },
+  });
+  const match = {
+    myRegistrationId: "seat",
+    myRegistrationStatus: "active",
+    kind: "player_meeting",
+  };
+  mocks.access.mockReturnValue(seat("seat"));
+  mocks.current.mockReturnValue(match);
+  render();
+  // The match screen passes the same event and observation
+  // (tournaments/[code].tsx), so Convex keeps one subscription for both.
+  expect(mocks.current).toHaveBeenLastCalledWith("event", 1);
+  expect(document.body.textContent).toContain("1:30");
+
+  mocks.connections.mockReturnValue(2);
+  mocks.current.mockReturnValue(undefined);
+  visit("/life-tracker");
+  expect(mocks.current).toHaveBeenLastCalledWith("event", 2);
+  expect(document.body.textContent).toContain("1:30");
+
+  // The fresh match decides: a player who has left loses the clock.
+  mocks.current.mockReturnValue({ ...match, myRegistrationStatus: "dropped" });
+  visit("/life-tracker");
+  expect(document.body.textContent).not.toContain("1:30");
 });
 
 test("a correction restarts the two-second window and survives a reload as one change", () => {

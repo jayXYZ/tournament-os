@@ -360,6 +360,59 @@ test("getMyDecklist is null for signed-out, unregistered, and cancelled callers"
   ).toBeNull();
 });
 
+test("the player controller's status agrees with the full deck view without returning cards", async () => {
+  const t = createConvexTest();
+  const { tournamentId } = await seedOpenTournament(t, 1);
+  const { getMyDecklist, getMyDecklistStatus, submitMyDecklist } =
+    api.tournaments.decklists;
+  const player = t.withIdentity(playerIdentity(1));
+  const status = () => player.query(getMyDecklistStatus, { tournamentId });
+
+  expect(await t.query(getMyDecklistStatus, { tournamentId })).toBeNull();
+  expect(
+    await t
+      .withIdentity(playerIdentity(99))
+      .query(getMyDecklistStatus, { tournamentId }),
+  ).toBeNull();
+  expect(await status()).toMatchObject({
+    decklist: null,
+    submissionOpen: true,
+  });
+
+  await player.mutation(submitMyDecklist, {
+    tournamentId,
+    expectedRevision: 0,
+    deckName: "Blue",
+    maindeck: [
+      { name: "Island", quantity: 56 },
+      { name: "Opt", quantity: 4 },
+    ],
+    sideboard: [{ name: "Negate", quantity: 3 }],
+  });
+  const full = await player.query(getMyDecklist, {
+    tournamentId,
+    now: Date.now(),
+  });
+  const light = await status();
+  expect(light).toEqual({
+    registrationId: full!.registrationId,
+    submissionOpen: full!.submissionOpen,
+    timeZone: full!.timeZone,
+    decklist: {
+      deckName: "Blue",
+      corrected: full!.decklist!.corrected,
+      mainCount: 60,
+      sideCount: 3,
+    },
+  });
+  expect(JSON.stringify(light)).not.toContain("Island");
+
+  await player.mutation(api.tournaments.registrations.cancelMyRegistration, {
+    tournamentId,
+  });
+  expect(await status()).toBeNull();
+});
+
 test("events that don't collect decklists refuse submissions until the flag turns on", async () => {
   const t = createConvexTest();
   const { tournamentId } = await seedOpenTournament(t, 1, false);

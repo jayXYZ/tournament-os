@@ -1,9 +1,11 @@
 import {
   myMatchTimeExtension,
+  useMatchDuringReconnect,
   useMyCurrentMatch,
   useMyTournaments,
   usePlayerTournamentAccess,
 } from "@paper-pairings/core";
+import { useConvexConnectionState } from "convex/react";
 import { useEffect, type ReactNode } from "react";
 
 import { RoundTimerPill } from "@/components/round-timer-pill";
@@ -46,7 +48,18 @@ export function EventTimer({
 }) {
   const access = usePlayerTournamentAccess(codes[0], useAppAuth());
   const event = access.state === "ready" ? access.event.tournament : null;
-  const current = useMyCurrentMatch(event?.roundTimer ? event._id : null);
+  // The match screen stays mounted under this tab. Pass the observation it
+  // passes, so both share one subscription. It changes on a reconnect, and the
+  // last match then holds the clock up until the fresh one loads.
+  const { connectionCount } = useConvexConnectionState();
+  const current = useMatchDuringReconnect(
+    useMyCurrentMatch(
+      event?.roundTimer ? event._id : null,
+      Math.max(1, connectionCount),
+    ),
+    access.state === "ready" ? access.registration._id : null,
+    connectionCount,
+  );
   if (access.state === "loading") return null;
   if (!event?.roundTimer) {
     return codes.length > 1 ? (

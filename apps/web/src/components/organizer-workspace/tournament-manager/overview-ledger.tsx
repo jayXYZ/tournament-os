@@ -1,13 +1,12 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { useQuery } from 'convex/react'
 import { ClipboardCheck } from 'lucide-react'
 
-import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
 import { EnterResultDialog } from './pairings/enter-result-dialog'
 import { TableDetails } from './pairings/table-details'
 import { toScoreSlip } from './pairings/pairing-row'
+import { useRoundPairings } from './pairings/use-round-pairings'
 import type { ReactNode } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
@@ -34,6 +33,7 @@ type EditResult = (id: Id<'tournamentMatches'>) => void
 // A report moves the match between lists. Keep the editor and its draft
 // mounted against the full pairing while the round remains open.
 export function OverviewLedger({
+  tournamentId,
   roundId,
   roundLabel,
   bestOf,
@@ -41,6 +41,7 @@ export function OverviewLedger({
   publicCode,
   children,
 }: {
+  tournamentId: Id<'tournaments'>
   roundId: Id<'tournamentRounds'>
   roundLabel: string
   bestOf: BestOf
@@ -48,9 +49,7 @@ export function OverviewLedger({
   publicCode: string
   children: ReactNode
 }) {
-  const pairings = useQuery(api.tournaments.rounds.listRoundPairings, {
-    roundId,
-  })
+  const pairings = useRoundPairings(tournamentId, roundId)
   const [editing, setEditing] = useState<Id<'tournamentMatches'> | null>(null)
   const active = pairings?.find((row) => row.match._id === editing)
 

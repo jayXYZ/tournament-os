@@ -278,6 +278,31 @@ async function decklistView(
   };
 }
 
+// What the player controller shows: whether a list is in and how large it is,
+// never a legality verdict, so it reads no card data. It takes no clock
+// either. `submissionOpen` leaves out the deadline, which the client applies
+// from its own clock (useMyDecklistStatus). Writes check server time.
+export async function decklistStatusView(
+  ctx: QueryCtx,
+  tournament: Tournament,
+  registration: Registration,
+) {
+  const list = await decklistForRegistration(ctx, registration._id);
+  return {
+    registrationId: registration._id,
+    decklist: list && {
+      deckName: list.deckName,
+      corrected: list.corrected,
+      mainCount: boardCardCount(list.maindeck),
+      sideCount: boardCardCount(list.sideboard),
+    },
+    submissionOpen: submissionOpen(tournament, registration, -Infinity),
+    exception: registration.decklistException,
+    deadline: tournament.decklistDeadline,
+    timeZone: tournament.timeZone,
+  };
+}
+
 function originalForRegistration(
   ctx: QueryCtx,
   registrationId: Registration["_id"],

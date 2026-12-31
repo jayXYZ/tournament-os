@@ -125,7 +125,7 @@ export function usePairingAlert(
 // A different seat, an access gap or a resolved replacement clears the card.
 export function useMatchDuringReconnect(
   view: MyCurrentMatch | undefined,
-  registrationId: MyCurrentMatch["myRegistrationId"],
+  registrationId: MyCurrentMatch["myRegistrationId"] | null,
   connectionCount: number,
   reconnecting = false,
 ) {

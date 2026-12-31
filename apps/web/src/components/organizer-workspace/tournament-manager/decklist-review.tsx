@@ -42,6 +42,11 @@ function entryLabel(name: string | undefined, id: RegistrationId) {
   return `${displayPlayerName(name)} · ${decklistTag(id)}`
 }
 
+// Both lists below read every entry, and again on each change to the event, so
+// they load only while staff have them open. A closed panel says so: silence
+// would read as nothing to review.
+const unchecked = '· Open to check'
+
 export function MissingDecklists({
   tournament,
   inspect,
@@ -49,18 +54,24 @@ export function MissingDecklists({
   tournament: Doc<'tournaments'>
   inspect: (id: RegistrationId) => void
 }) {
-  const missing = useQuery(api.tournaments.decklists.listMissingDecklists, {
-    tournamentId: tournament._id,
-  })
+  const [open, setOpen] = useState(false)
+  const missing = useQuery(
+    api.tournaments.decklists.listMissingDecklists,
+    open ? { tournamentId: tournament._id } : 'skip',
+  )
   const deadline = tournament.decklistDeadline
   const now = useClientClock({ enabled: deadline !== undefined })
   const closed =
     tournament.lifecycle !== 'registration' ||
     (deadline !== undefined && now >= deadline)
   return (
-    <details className="rounded-lg border p-3 text-sm">
+    <details
+      className="rounded-lg border p-3 text-sm"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
       <summary className="cursor-pointer font-medium">
-        Missing decklists {missing ? `(${missing.length})` : '…'}
+        Missing decklists{' '}
+        {!open ? unchecked : missing ? `(${missing.length})` : '…'}
         <span className="ml-2 font-normal text-muted-foreground">
           {tournament.lifecycle === 'setup'
             ? 'Opens with registration.'
@@ -265,10 +276,11 @@ export function FlaggedDecklists({
   tournamentId: Id<'tournaments'>
   inspect: (id: RegistrationId) => void
 }) {
-  const now = useCatalogClock(useDeckClock())
+  const [open, setOpen] = useState(false)
+  const now = useCatalogClock(useDeckClock({ enabled: open }), open)
   const { results, status, loadMore } = usePaginatedQuery(
     api.tournaments.decklists.listDecklistsForReview,
-    now === undefined ? 'skip' : { tournamentId, now },
+    !open || now === undefined ? 'skip' : { tournamentId, now },
     { initialNumItems: 8 },
   )
   // A page may contain only legal lists. Continue through empty pages too.
@@ -276,17 +288,24 @@ export function FlaggedDecklists({
     if (status === 'CanLoadMore') loadMore(8)
   }, [status, loadMore])
   const complete = status === 'Exhausted'
-  if (complete && !results.length) return null
   return (
-    <details className="rounded-lg border p-3 text-sm">
+    <details
+      className="rounded-lg border p-3 text-sm"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
       <summary className="cursor-pointer font-medium">
         Submitted lists needing review{' '}
-        {complete ? `(${results.length})` : '· Checking submissions…'}
+        {!open
+          ? unchecked
+          : complete
+            ? `(${results.length})`
+            : '· Checking submissions…'}
       </summary>
       <p className="my-2 text-muted-foreground">
         Current format checks include staff corrections. Previously accepted
         lists stay on file.
       </p>
+      {complete && !results.length && <p>No submitted lists need review.</p>}
       <ul className="-mx-1 max-h-64 scroll-py-1 divide-y overflow-y-auto px-1">
         {[...results]
           .sort(

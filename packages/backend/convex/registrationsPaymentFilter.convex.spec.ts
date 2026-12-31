@@ -586,10 +586,10 @@ test("an older failed refund changes the organizer review on a reused seat", asy
   });
   expect(row.paymentStatus).toBeNull();
   const selection = { registrationId, expectedDropToken: row.dropToken! };
-  const review = () => staff.query(roster.getDropCancellationReview, selection);
-  await expect(
-    player.query(roster.getDropCancellationReview, selection),
-  ).rejects.toThrow("Unauthorized");
+  const review = () => staff.query(roster.getDropReview, selection);
+  await expect(player.query(roster.getDropReview, selection)).rejects.toThrow(
+    "Unauthorized",
+  );
   await expect(
     staff.mutation(roster.dropRegistration, selection),
   ).rejects.toThrow("changed");

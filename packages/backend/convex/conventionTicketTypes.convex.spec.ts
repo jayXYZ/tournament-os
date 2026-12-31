@@ -7,6 +7,7 @@ import {
   organizerIdentity,
   playerIdentity,
   seedOrganizer,
+  orderNow,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 import type { TestConvex } from "convex-test";
@@ -412,12 +413,9 @@ test("a badge admits its holder to a paid child event but never covers the fee",
   await player.action(api.payments.checkout.createEntryCheckout, {
     tournamentId,
   });
-  expect(
-    await player.query(api.payments.queries.getMyEntryOrder, {
-      tournamentId,
-      now: Date.now(),
-    }),
-  ).toMatchObject({ status: "awaiting_payment" });
+  expect(await orderNow(player, { tournamentId })).toMatchObject({
+    status: "awaiting_payment",
+  });
 });
 
 test("a paid type stays editable when Stripe readiness regresses; a price change re-checks", async () => {

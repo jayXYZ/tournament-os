@@ -302,6 +302,7 @@ test.each(['Enter result', 'Edit result'])(
       await act(() =>
         root.render(
           <OverviewLedger
+            tournamentId={'event' as Id<'tournaments'>}
             roundId={'round' as Id<'tournamentRounds'>}
             bestOf={3}
             allowDraws

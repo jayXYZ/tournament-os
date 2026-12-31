@@ -1,8 +1,6 @@
 import { useMemo } from 'react'
-import { useQuery } from 'convex/react'
 import { Swords } from 'lucide-react'
 
-import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
 import {
   FavoriteMark,
@@ -16,6 +14,7 @@ import { ManageMatchMenu } from './manage-match-menu'
 import { MatchResultCell } from './match-result-cell'
 import { TableDetails } from './table-details'
 import { toScoreSlip } from './pairing-row'
+import { useRoundPairings } from './use-round-pairings'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
 import type { PairingRow } from './pairing-row'
@@ -117,6 +116,7 @@ function buildPairingColumns(
 }
 
 export function PairingsTable({
+  tournamentId,
   roundId,
   heldRevision,
   bestOf,
@@ -125,6 +125,7 @@ export function PairingsTable({
   canEnterResults,
   isPublishedLiveRound,
 }: {
+  tournamentId: Id<'tournaments'>
   roundId: Id<'tournamentRounds'>
   heldRevision?: number
   bestOf: BestOf
@@ -133,9 +134,7 @@ export function PairingsTable({
   canEnterResults: boolean
   isPublishedLiveRound: boolean
 }) {
-  const pairings = useQuery(api.tournaments.rounds.listRoundPairings, {
-    roundId,
-  })
+  const pairings = useRoundPairings(tournamentId, roundId)
   const columns = useMemo(
     () =>
       buildPairingColumns(

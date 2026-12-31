@@ -215,6 +215,7 @@ type Scenario = {
   badgeGate?: BadgeGate
   series?: Core.PlayerTournamentEvent['series']
   onDemand?: Doc<'tournaments'>['onDemand']
+  details?: string
 }
 
 function tournament(scenario: Scenario): Doc<'tournaments'> {
@@ -238,6 +239,7 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
     decklistRequired: false,
     enforceDecklistLegality: true,
     registrationFields: scenario.fields,
+    detailsMarkdown: scenario.details,
     registrationRequiresApproval: scenario.approval ?? false,
     automaticWaitlist: scenario.automaticWaitlist,
     inviteOnly: scenario.inviteOnly,
@@ -391,6 +393,26 @@ async function click(label: string) {
     await Promise.resolve()
   })
 }
+
+test('the page waits for the Markdown renderer only when there is a description', async () => {
+  render({ details: '**Bring** a decklist.\n\n- Sleeves\n- Dice' })
+  // Nothing is shown and then pushed down.
+  expect(container.textContent).toContain('Loading tournament')
+  expect(container.querySelector('article')).toBeNull()
+  await act(async () => {
+    await import('@/components/shared/markdown-content')
+  })
+  expect(container.querySelector('article strong')?.textContent).toBe('Bring')
+  expect(container.querySelectorAll('article li')).toHaveLength(2)
+  expect(container.textContent).not.toContain('Loading tournament')
+  expect(panel().join()).toContain('button: ')
+})
+
+test('an event without a description shows at once', () => {
+  render({})
+  expect(container.querySelector('article')).not.toBeNull()
+  expect(container.textContent).not.toContain('Loading tournament')
+})
 
 test('a session with others links to all of them', () => {
   const link = () =>

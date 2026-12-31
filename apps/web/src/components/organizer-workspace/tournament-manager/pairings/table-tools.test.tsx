@@ -10,7 +10,10 @@ import { OverviewLedger } from '../overview-ledger'
 import { PairingsTable } from './pairings-table'
 import { ReminderOffset, TableClock, TableDetails } from './table-details'
 import { TableStatusDialog } from './table-status-dialog'
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type {
+  Doc,
+  Id,
+} from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { ReactNode } from 'react'
 import type { RoundTimerState } from '@paper-pairings/shared/timer-utils'
 import type { PairingRow } from './pairing-row'
@@ -18,6 +21,7 @@ import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const db = vi.hoisted(() => ({
   rows: [] as Array<PairingRow>,
+  labels: [] as Array<{ registrationId: string; label: string }> | undefined,
   board: undefined as { nextStartingTable: number } | undefined,
   save: vi.fn().mockResolvedValue('match'),
 }))
@@ -25,7 +29,9 @@ vi.mock('convex/react', () => ({
   useQuery: (query: Parameters<typeof getFunctionName>[0]) =>
     getFunctionName(query) === 'tournaments/rounds:getPairingsBoard'
       ? db.board
-      : db.rows,
+      : getFunctionName(query) === 'tournaments/rounds:listRoundPlayerLabels'
+        ? db.labels
+        : db.rows,
   useMutation: () => db.save,
 }))
 vi.mock('@tanstack/react-router', () => ({
@@ -33,6 +39,7 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
+const tournamentId = 'event' as PairingRow['match']['tournamentId']
 const roundId = 'round' as PairingRow['match']['tournamentRoundId']
 function pairing(number: number) {
   return {
@@ -77,7 +84,7 @@ function input(element: HTMLInputElement, value: string) {
 }
 
 function renderTables(timer: RoundTimerState | null) {
-  const props = { roundId, bestOf: 3 as const, allowDraws: true }
+  const props = { tournamentId, roundId, bestOf: 3 as const, allowDraws: true }
   return act(() =>
     root.render(
       <TableClock value={timer}>
@@ -94,6 +101,24 @@ function renderTables(timer: RoundTimerState | null) {
     ),
   )
 }
+
+test('staff see and search the organizer label once both reads load', async () => {
+  const match = pairing(1)
+  match.players[0].playerId = 'reg-1' as Id<'tournamentRegistrations'>
+  db.rows = [match]
+  db.labels = undefined
+  await renderTables(null)
+  expect(container.textContent).not.toContain('North 1')
+  db.labels = [{ registrationId: 'reg-1', label: 'Jane Doe (Nightfall)' }]
+  await renderTables(null)
+  const table = container.querySelector('tbody')!
+  expect(table.textContent).toContain('Jane Doe (Nightfall)')
+  expect(table.textContent).toContain('South 1')
+  expect(container.textContent).not.toContain('North 1')
+  await input(container.querySelector('input[type=search]')!, 'jane')
+  expect(table.rows).toHaveLength(1)
+  db.labels = []
+})
 
 test('search covers the whole round and preserves page and filter across live updates', async () => {
   db.rows = Array.from({ length: 30 }, (_, i) => pairing(i + 1))
@@ -411,6 +436,7 @@ function held(revision: number, swiss = true) {
   return act(() =>
     root.render(
       <PairingsTable
+        tournamentId={tournamentId}
         roundId={roundId}
         bestOf={3}
         allowDraws={swiss}

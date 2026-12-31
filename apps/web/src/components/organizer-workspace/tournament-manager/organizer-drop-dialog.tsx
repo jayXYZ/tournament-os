@@ -16,35 +16,37 @@ export function OrganizerDropDialog({
   registrationId: Id<'tournamentRegistrations'>
   name: string
   dropToken: string
-  action: 'remove' | 'cancel' | 'drop' | 'concede'
+  action: 'remove' | 'cancel' | 'drop'
   close: () => void
 }) {
   const drop = useMutation(api.tournaments.registrations.dropRegistration)
   const remove = action === 'remove'
   const cancels = remove || action === 'cancel'
-  // A reused seat can have older refundable payments. Subscribe only while
-  // reviewing this cancellation and pin the first complete refund review.
-  const review = useQuery(
-    api.tournaments.registrations.getDropCancellationReview,
-    cancels ? { registrationId, expectedDropToken: dropToken } : 'skip',
-  )
+  // Whether the drop concedes a match, and which payments it refunds (a
+  // reused seat can have older ones). Subscribe only while reviewing this
+  // entry and pin the first complete review.
+  const review = useQuery(api.tournaments.registrations.getDropReview, {
+    registrationId,
+    expectedDropToken: dropToken,
+  })
   const [reviewedToken, setReviewedToken] = useState<string>()
   if (review && !reviewedToken) setReviewedToken(review.dropToken)
   const changed =
-    cancels &&
-    (review === null ||
-      (reviewedToken !== undefined && reviewedToken !== review?.dropToken))
+    review === null ||
+    (reviewedToken !== undefined && reviewedToken !== review?.dropToken)
   useEffect(() => {
     if (changed) close()
   }, [changed, close])
   if (changed) return null
 
-  const expectedDropToken = cancels ? reviewedToken : dropToken
+  const expectedDropToken = reviewedToken
   const description = cancels
-    ? cancellationDescription(review ?? undefined, remove)
-    : action === 'concede'
-      ? 'This player will be removed from future pairings, and their unfinished match this round will be conceded to their opponent.'
-      : 'This player will be removed from future pairings. An elimination already on record is kept.'
+    ? cancellationDescription(review, remove)
+    : !review
+      ? 'Checking their current match…'
+      : review.concedes
+        ? 'This player will be removed from future pairings, and their unfinished match this round will be conceded to their opponent.'
+        : 'This player will be removed from future pairings. An elimination already on record is kept.'
   return (
     <ConfirmActionDialog
       open

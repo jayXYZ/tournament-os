@@ -15,6 +15,7 @@ import {
   paymentReturnForPlayer,
   playerIdentity,
   seedOrganizer,
+  orderNow,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 import type { TestConvex } from "convex-test";
@@ -314,10 +315,7 @@ test("first player cancel refunds in full with the organizer absorbing the fee; 
     tournamentId,
   });
   expect(flag.repeatDropFeesKept).toBe(false);
-  const beforeCancel = await asPlayer.query(
-    api.payments.queries.getMyEntryOrder,
-    { tournamentId, now: Date.now() },
-  );
+  const beforeCancel = await orderNow(asPlayer, { tournamentId });
   expect(beforeCancel?.cancelOutcome).toBe("full_refund");
 
   await cancelRegistrationAsPlayer(asPlayer, tournamentId);
@@ -346,10 +344,7 @@ test("first player cancel refunds in full with the organizer absorbing the fee; 
   expect(flag.repeatDropFeesKept).toBe(true);
 
   const secondOrderId = await payForEntry(t, tournamentId, "two");
-  const beforeSecondCancel = await asPlayer.query(
-    api.payments.queries.getMyEntryOrder,
-    { tournamentId, now: Date.now() },
-  );
+  const beforeSecondCancel = await orderNow(asPlayer, { tournamentId });
   expect(beforeSecondCancel?.cancelOutcome).toBe("entry_only_refund");
   // Even the correct consequence cannot authorize a different purchase.
   await expect(
@@ -417,12 +412,10 @@ test("a re-application after a refunded entry reads the refunded order while und
       tournamentId,
     }),
   ).toMatchObject({ entryStatus: "pending", awaitingReview: true });
-  expect(
-    await asPlayer.query(api.payments.queries.getMyEntryOrder, {
-      tournamentId,
-      now: Date.now(),
-    }),
-  ).toMatchObject({ status: "refunded", purpose: "registration" });
+  expect(await orderNow(asPlayer, { tournamentId })).toMatchObject({
+    status: "refunded",
+    purpose: "registration",
+  });
 });
 
 test("a new application can be withdrawn while the previous seat's refund is pending", async () => {
@@ -441,12 +434,10 @@ test("a new application can be withdrawn while the previous seat's refund is pen
   await player.mutation(api.tournaments.registrations.registerSelf, {
     tournamentId,
   });
-  expect(
-    await player.query(api.payments.queries.getMyEntryOrder, {
-      tournamentId,
-      now: Date.now(),
-    }),
-  ).toMatchObject({ orderId, cancelOutcome: null });
+  expect(await orderNow(player, { tournamentId })).toMatchObject({
+    orderId,
+    cancelOutcome: null,
+  });
   await cancelRegistrationAsPlayer(player, tournamentId);
   expect(await refundsFor(t, orderId)).toHaveLength(1);
 });
@@ -581,15 +572,16 @@ test("a cancel past the refund deadline refunds nothing and the order stays paid
   // The verdict follows the client's clock: a client still inside the
   // window sees the full refund, one past the deadline sees none — same
   // rows, no write between the two reads.
-  const insideWindow = await asPlayer.query(
-    api.payments.queries.getMyEntryOrder,
-    { tournamentId, now: refundDeadline - 60_000 },
-  );
-  expect(insideWindow?.cancelOutcome).toBe("full_refund");
-  const beforeCancel = await asPlayer.query(
-    api.payments.queries.getMyEntryOrder,
-    { tournamentId, now: Date.now() },
-  );
+  // The deadline itself is still inside.
+  for (const [now, outcome] of [
+    [refundDeadline - 1, "full_refund"],
+    [refundDeadline, "full_refund"],
+    [refundDeadline + 1, "no_refund"],
+  ] as const) {
+    const order = await orderNow(asPlayer, { tournamentId }, now);
+    expect(order?.cancelOutcome).toBe(outcome);
+  }
+  const beforeCancel = await orderNow(asPlayer, { tournamentId });
   expect(beforeCancel?.cancelOutcome).toBe("no_refund");
 
   await cancelRegistrationAsPlayer(asPlayer, tournamentId);
@@ -800,12 +792,10 @@ test("restoring an entry whose order is still paid and unrefunded reseats direct
     async (ctx) =>
       (await ctx.db.get("tournamentRegistrations", registrationId))!,
   );
-  expect(
-    await asPlayer.query(api.payments.queries.getMyEntryOrder, {
-      tournamentId,
-      now: Date.now(),
-    }),
-  ).toMatchObject({ orderId, cancelOutcome: "no_refund" });
+  expect(await orderNow(asPlayer, { tournamentId })).toMatchObject({
+    orderId,
+    cancelOutcome: "no_refund",
+  });
   await expect(
     asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
       tournamentId,
@@ -2892,10 +2882,11 @@ test.each([0, 1])(
     vi.useFakeTimers();
     try {
       vi.setSystemTime(START_DATE - 61000);
-      const quote = await player.query(api.payments.queries.getMyEntryOrder, {
-        tournamentId,
-        now: Math.ceil(Date.now() / 60000) * 60000,
-      });
+      const quote = await orderNow(
+        player,
+        { tournamentId },
+        Math.ceil(Date.now() / 60000) * 60000,
+      );
       expect(quote?.cancelOutcome).toBe("full_refund");
       vi.setSystemTime(START_DATE - 60000 + offset);
       await expect(
