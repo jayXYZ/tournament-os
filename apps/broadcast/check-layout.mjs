@@ -581,13 +581,22 @@ async function checkOwnPage() {
     "999",
     "-99",
   ]);
-  const lives = await page.locator(".life").evaluateAll((nodes) =>
-    nodes.map((node) => {
-      const { left, right } = node.getBoundingClientRect();
-      return left >= 0 && right <= 1920;
-    }),
+  // Long names and rounds are cut off. Everything else stays whole.
+  const outside = await bar.evaluate((node) =>
+    [...node.querySelectorAll("*")]
+      .filter((inner) => {
+        const box = inner.getBoundingClientRect();
+        const parent = inner.parentElement.getBoundingClientRect();
+        return (
+          box.left < parent.left - 1 ||
+          box.right > parent.right + 1 ||
+          box.top < parent.top - 1 ||
+          box.bottom > parent.bottom + 1
+        );
+      })
+      .map((inner) => inner.id || inner.className),
   );
-  assert.deepEqual(lives, [true, true], "example: a long name moves the life");
+  assert.deepEqual(outside, [], "example: something leaves its box");
   const image = PNG.sync.read(await page.screenshot({ omitBackground: true }));
   assert.equal(
     image.data[(600 * image.width + 960) * 4 + 3],

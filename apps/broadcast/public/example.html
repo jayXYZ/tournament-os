@@ -32,6 +32,7 @@
         display: grid;
         grid-template-columns: 1fr 320px 1fr;
         align-items: center;
+        gap: 24px;
         box-sizing: border-box;
         width: 1920px;
         height: 120px;
@@ -58,17 +59,31 @@
       }
       /* Names have no limit you can rely on. */
       .name,
-      .deck {
+      .deck,
+      #round {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
       .deck,
+      .wins,
       #round {
         font-size: 24px;
         font-weight: 400;
       }
+      /* Beside the deck, so a long one never hides the score. */
+      .details {
+        display: flex;
+        gap: 16px;
+      }
+      .player:last-child .details {
+        justify-content: flex-end;
+      }
+      .wins {
+        flex: none;
+      }
       #middle {
+        min-width: 0;
         text-align: center;
       }
     </style>
@@ -79,7 +94,10 @@
         <div class="life"></div>
         <div class="who">
           <div class="name"></div>
-          <div class="deck"></div>
+          <div class="details">
+            <div class="deck"></div>
+            <div class="wins"></div>
+          </div>
         </div>
       </div>
       <div id="middle">
@@ -90,7 +108,10 @@
         <div class="life"></div>
         <div class="who">
           <div class="name"></div>
-          <div class="deck"></div>
+          <div class="details">
+            <div class="deck"></div>
+            <div class="wins"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -114,10 +135,9 @@
           write(".name", player.name);
           write(
             ".deck",
-            [player.deck, player.record, `${player.gamesWon} won`]
-              .filter(Boolean)
-              .join(" · "),
+            [player.record, player.deck].filter(Boolean).join(" · "),
           );
+          write(".wins", `${player.gamesWon} won`);
         });
         drawClock();
       }
@@ -125,6 +145,9 @@
       const drawClock = () =>
         (find("#clock").textContent = match ? clockText(match.clock) : "");
       setInterval(drawClock, 250);
+
+      // A new link after the # does not reload a page by itself.
+      addEventListener("hashchange", () => location.reload());
 
       // What follows the # never reaches the server this page is on, so the link
       // stays between you and OBS.

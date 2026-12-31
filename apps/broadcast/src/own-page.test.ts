@@ -44,7 +44,12 @@ test("a page follows an output link", async () => {
   await Promise.resolve();
   // The palette is for the built-in looks, and is not part of the contract.
   expect(onChange.mock.calls).toEqual([[{ card: null }], [null]]);
+  // Not even with what was already on its way.
+  convex.push({ palette: "dark", card: null });
   stop();
+  stop();
+  await Promise.resolve();
+  expect(onChange).toHaveBeenCalledTimes(2);
   expect(convex.stop).toHaveBeenCalledOnce();
 });
 
@@ -54,13 +59,17 @@ test("clocks and pages follow the time", () => {
   expect(clockText({ kind: "running", endsAt: 85_000 })).toBe("+0:15");
   expect(clockText({ kind: "paused", remainingMs: 90_000 })).toBe("1:30");
   expect(pageIndex(null, 1)).toBe(0);
+  expect(pageIndex({ seconds: 10, startedAt: 0 }, 0)).toBe(0);
   expect(pageIndex({ seconds: 10, startedAt: 75_000 }, 2)).toBe(0);
   expect(pageIndex({ seconds: 10, startedAt: 85_000 }, 2)).toBe(1);
 });
 
 // A Convex validator as its function exports it.
 type Shape =
-  | { type: "object"; value: Record<string, { fieldType: Shape }> }
+  | {
+      type: "object";
+      value: Record<string, { fieldType: Shape; optional: boolean }>;
+    }
   | { type: "array"; value: Shape }
   | { type: "union"; value: Array<Shape> }
   | { type: "literal"; value: unknown }
@@ -86,8 +95,13 @@ function fieldsOf(shape: Shape, path = ""): Array<[string, string]> {
     .flatMap((variant): Array<[string, string]> => {
       if (variant.type === "array") return fieldsOf(variant.value, `${path}[]`);
       if (variant.type === "object")
-        for (const [name, { fieldType }] of Object.entries(variant.value))
+        for (const [name, { fieldType, optional }] of Object.entries(
+          variant.value,
+        )) {
+          // The guide promises null, never a field that is missing.
+          expect(optional, name).toBe(false);
           fields.set(name, [...(fields.get(name) ?? []), fieldType]);
+        }
       return [];
     })
     .concat(
@@ -106,6 +120,15 @@ const guide = readFileSync(
   "utf8",
 );
 const { look: _look, reportConnected: _report, ...kinds } = outputs;
+
+test("the guide has a table for every kind of output", () => {
+  const fields = guide.split("\n## Fields\n")[1];
+  const tables = fields
+    .split("\n### ")
+    .filter((section) => section.includes("| Field "))
+    .map((section) => section.split("\n")[0]);
+  expect(tables.sort()).toEqual(Object.keys(kinds).sort());
+});
 
 // Pages outside this repository read these fields. If this fails because one
 // was removed or changed, bring it back: the guide promises notice first.

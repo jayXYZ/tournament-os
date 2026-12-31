@@ -27,16 +27,23 @@ export function followOutput(
   client ??= new ConvexClient(import.meta.env.VITE_CONVEX_URL, {
     unsavedChangesWarning: false,
   });
-  return followData(client, route, {
+  let stopped = false;
+  const stop = followData(client, route, {
     data: (data) => {
       // Which built-in look the link has says nothing about someone's own page.
       const { palette: _, ...fields } = data ?? { palette: null };
       const shown = data && (fields as OwnPageData);
       // On its own, so a mistake in the page cannot stop the connection.
-      queueMicrotask(() => onChange(shown));
+      queueMicrotask(() => {
+        if (!stopped) onChange(shown);
+      });
     },
     error: console.error,
   });
+  return () => {
+    if (!stopped) stop();
+    stopped = true;
+  };
 }
 
 type Clock = NonNullable<MatchData["match"]>["clock"];
@@ -55,4 +62,4 @@ export const clockText = (clock: Clock) =>
 export const pageIndex = (
   timer: Parameters<typeof timedPage>[0] | null,
   pageCount: number,
-) => (timer ? timedPage(timer, pageCount, Date.now()) : 0);
+) => (timer && pageCount > 0 ? timedPage(timer, pageCount, Date.now()) : 0);
