@@ -8,12 +8,12 @@ import { DarkTheme, Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { BootScreen } from "@/components/boot-screen";
 import { SessionSetup } from "@/components/session-setup";
 
-import { BootingProvider } from "@/lib/booting";
+import { BootingProvider, useBoot } from "@/lib/booting";
 import { convex } from "@/lib/convex";
 import { palette } from "@/lib/palette";
 import { useNumeralFont } from "@/lib/typography";
@@ -70,8 +70,7 @@ setTimeout(SplashScreen.hide, 8000);
 
 function RootLayout() {
   const [covered, setCovered] = useState(false);
-  const [booting, setBooting] = useState(true);
-  const finishBoot = useCallback(() => setBooting(false), []);
+  const boot = useBoot();
   // Starts the scoreboard's numeral face loading at launch (see
   // lib/typography.ts). Nothing here waits on it: auth, Convex, and the
   // first screen mount right away under BootScreen. The scoreboard picks the
@@ -98,14 +97,14 @@ function RootLayout() {
           <View
             collapsable={false}
             style={{ flex: 1 }}
-            accessibilityElementsHidden={booting}
+            accessibilityElementsHidden={boot.booting}
             importantForAccessibility={
-              covered || booting ? "no-hide-descendants" : "auto"
+              covered || boot.booting ? "no-hide-descendants" : "auto"
             }
           >
             <ThemeProvider value={navigationTheme}>
               <StatusBar style="light" />
-              <BootingProvider value={booting}>
+              <BootingProvider value={boot.booting}>
                 <Stack screenOptions={{ headerShown: false }}>
                   <Stack.Screen name="(tabs)" />
                 </Stack>
@@ -113,7 +112,7 @@ function RootLayout() {
               <NotificationBridge />
             </ThemeProvider>
           </View>
-          <BootScreen onDone={finishBoot} />
+          {boot.needed && <BootScreen onDone={boot.finish} />}
           <SessionSetup onCover={setCovered} />
         </PlayerConnectionProvider>
       </ConvexClerkAuthProvider>

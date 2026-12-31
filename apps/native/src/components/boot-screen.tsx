@@ -22,7 +22,8 @@ import { usePlayerConnection } from "@/lib/player-connection";
 const MARK = 120;
 const SLOW_MS = 3000;
 // A ConnectionStatus mounted at launch waits the same eight seconds, so it
-// explains what is wrong by the time this screen gives up.
+// normally explains what is wrong by the time this screen gives up. A socket
+// drop restarts its wait.
 const LIMIT_MS = 8000;
 
 // Covers the navigator from launch until the first connection attempt
@@ -57,11 +58,11 @@ export function BootScreen({ onDone }: { onDone: () => void }) {
   }, [booting]);
 
   useEffect(() => {
-    if (slow && Platform.OS === "ios")
+    if (booting && slow && Platform.OS === "ios")
       AccessibilityInfo.announceForAccessibility(
         "Still connecting. You can use Life Tracker while you wait.",
       );
-  }, [slow]);
+  }, [booting, slow]);
 
   // Android's Back would otherwise pop the hidden screen a link opened. Leave
   // the app instead, as from the splash. The navigator's own listener is

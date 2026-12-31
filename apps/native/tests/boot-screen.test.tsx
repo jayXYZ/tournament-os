@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { BootScreen } from "@/components/boot-screen";
 import { ConnectionStatus } from "@/components/connection-status";
-import { BootingProvider } from "@/lib/booting";
+import { BootingProvider, useBoot } from "@/lib/booting";
 
 const mocks = vi.hoisted(() => ({
   status: "connecting",
@@ -182,3 +182,28 @@ test.each(["ios", "android"] as const)(
       expect(mocks.announce).toHaveBeenCalledTimes(os === "ios" ? 2 : 1);
     }),
 );
+
+test("a remounted root layout does not boot again", () => {
+  function Layout() {
+    const boot = useBoot();
+    return (
+      <>
+        {String(boot.booting)}
+        {boot.needed && <BootScreen onDone={boot.finish} />}
+      </>
+    );
+  }
+  const show = (layout: boolean) =>
+    act(() => root.render(layout ? <Layout /> : null));
+  show(true);
+  expect(mark()).toBeTruthy();
+  expect(document.body.textContent).toBe("true");
+  mocks.status = "live";
+  show(true);
+  expect(document.body.textContent).toBe("false");
+  show(false);
+  mocks.status = "connecting";
+  show(true);
+  expect(mark()).toBeNull();
+  expect(document.body.textContent).toBe("false");
+});

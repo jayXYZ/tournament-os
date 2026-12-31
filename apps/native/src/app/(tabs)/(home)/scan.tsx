@@ -38,6 +38,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { RetryBoundary } from "@/components/player/controls";
 import { Button } from "@/components/button";
 import { Toast, useToast } from "@/components/toast";
+import { useBooting } from "@/lib/booting";
 import { palette } from "@/lib/palette";
 
 // /scan: the player's QR scanner, presented full screen over home
@@ -92,10 +93,12 @@ export default function ScanScreen() {
   // Pushing the join screen leaves this screen mounted underneath, and a
   // mounted CameraView keeps the camera session (and the torch) running, so
   // the camera is rendered only while this screen is focused and the app is
-  // in front, as Expo's camera docs require.
+  // in front, as Expo's camera docs require. A cold link here also waits for
+  // the boot screen, or a code could be scanned before the player sees this.
   const focused = useIsFocused();
   const appActive = useSyncExternalStore(subscribeToAppState, appIsActive);
-  const active = focused && appActive;
+  const booting = useBooting();
+  const active = focused && appActive && !booting;
   const cameraLive =
     active && permission !== "failed" && permission?.granted === true;
 
