@@ -195,7 +195,12 @@ test("a template draws only its own kind, and a save reaches open overlays", asy
     { type: "box", box: BOX, fill: null, border: null },
     { type: "box", box: BOX, fill: "#00000000", border: null },
     { ...NAME, font, field: "text", text: " " },
-    { ...NAME, font, color: "#ffffff00" },
+    {
+      ...NAME,
+      font,
+      color: "#ffffff00",
+      shadow: { color: "#000000", offset: 3 },
+    },
   ];
   await save(unseen, 1);
   expect(await look("Table A match")).toEqual({ kind: "palette" });

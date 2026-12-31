@@ -376,7 +376,8 @@ function isDrawn(layer: Layer<FileId>) {
     case "text":
       return (
         (layer.field !== "text" || layer.text.trim() !== "") &&
-        isSeen(layer.color, layer.shadow?.color)
+        // Its shadow is cast by what is drawn, so it goes with the color.
+        isSeen(layer.color)
       );
     case "box":
       return isSeen(layer.fill, layer.border?.color);
