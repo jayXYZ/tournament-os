@@ -132,17 +132,34 @@ test("reports only file names, outcomes, times and the flows' own text", () => {
       ),
       ["03-paid.yaml"],
     )[0].at;
-  assert.equal(
-    at("Element not found: Text matching regex: Scan a QR code"),
-    "Scan a QR code",
-  );
-  assert.equal(
-    at("Assertion is false: &quot;8 spots left&quot; is not visible"),
-    "8 spots left",
-  );
+  for (const [message, text] of [
+    [
+      "Element not found: Text matching regex: Scan a QR code",
+      "Scan a QR code",
+    ],
+    [
+      "Element not found: Id matching regex: scan-code-input",
+      "scan-code-input",
+    ],
+    [
+      "No visible element found: &quot;Submit decklist&quot;",
+      "Submit decklist",
+    ],
+    [
+      "Assertion is false: &quot;8 spots left&quot; is not visible",
+      "8 spots left",
+    ],
+    [
+      "Assertion is false: &quot;8 spots left&quot;, enabled is visible",
+      "8 spots left",
+    ],
+  ]) {
+    assert.equal(at(message), text);
+  }
   // Text built from a value, or merely contained in the message, says nothing.
   for (const message of [
     "Assertion is false: &quot;INVITECODE&quot; is visible",
+    "No visible element found: &quot;INVITECODE&quot;",
     "Assertion is false: &quot;E2E Paid Event|Turn on flashlight&quot; is not visible",
     "ensureOpen() failed: HomeScreen Connection Closed",
     "Unable to open link paperpairings://join/INVITECODE",
@@ -310,6 +327,7 @@ const value = (name) => args.find((arg) => arg.startsWith(name + "=")).slice(nam
   const { ticket } = await response.json();
   console.log("Open paperpairings://dev/sign-in?ticket=" + ticket);
   console.log("Open paperpairings://join/" + value("INVITE_PRIVATE"));
+  if (value("CODE_PAID") !== "CODEpaid") throw new Error("The leak check looks for CODEpaid");
   if (mode === "cancel") { record("waiting"); return setInterval(() => {}, 1000); }
   const paths = args.slice(args.findLastIndex((arg) => arg === "-e") + 2);
   const files = paths.flatMap((file) => file.endsWith(".yaml") ? [file]
@@ -317,7 +335,7 @@ const value = (name) => args.find((arg) => arg.startsWith(name + "=")).slice(nam
   writeFileSync(args[args.indexOf("--output") + 1], files.map((file) => {
     const failed = mode === "flow" && basename(file) === "03-paid.yaml";
     return '<testcase id="x" file="' + file + '" time="1.2" status="' + (failed ? "ERROR" : "SUCCESS") + '">'
-      + (failed ? "<failure>Assertion is false: &quot;8 spots left&quot; is visible\\nINVITECODE " + ticket + "</failure>" : "") + "</testcase>";
+      + (failed ? "<failure>Assertion is false: &quot;8 spots left&quot; is visible\\nINVITECODE " + value("CODE_PAID") + " " + ticket + "</failure>" : "") + "</testcase>";
   }).join("\\n"));
   process.exit(mode === "flow" ? 1 : 0);
 })();
@@ -408,7 +426,7 @@ async function runFixture(mode, flows = "") {
   // Whatever happened, nothing private is visible or left on disk.
   assert.doesNotMatch(
     visible,
-    /SECRET|SIGNINTICKET|INVITECODE|PRIVATEROW|user_fixture|paperpairings:/,
+    /SECRET|SIGNINTICKET|INVITECODE|CODEpaid|PRIVATEROW|user_fixture|paperpairings:/,
   );
   assert.deepEqual(readdirSync(temp), []);
   const recorded = readFileSync(callsFile, "utf8")

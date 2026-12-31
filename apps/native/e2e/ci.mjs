@@ -185,10 +185,10 @@ function flowTexts() {
   return new Set(texts);
 }
 
-// Where Maestro 2.12.1 names what it looked for. Any other failure, such as a
-// crashed driver, names nothing.
+// Where Maestro 2.12.1 names what it looked for, when waiting, scrolling and
+// tapping. Any other failure, such as a crashed driver, names nothing.
 const LOOKED_FOR =
-  /Assertion is false: "(.+)" is (?:not )?visible|(?:Element not found|No visible element found): (?:(?:Text|Id) matching regex: )?(.+)/;
+  /Assertion is false: "(.+)"(?:, (?:enabled|disabled))? is (?:not )?visible|No visible element found: "(.+)"|Element not found: (?:Text|Id) matching regex: (.+)/;
 
 const unescapeXml = (text) =>
   text
@@ -209,8 +209,7 @@ export function flowResults(junit, flows, texts = flowTexts()) {
   )) {
     // Drop the tags first, while any "<" in the message is still escaped.
     const message = unescapeXml(body.replace(/<[^>]*>/g, ""));
-    const [, asserted, element] = LOOKED_FOR.exec(message) ?? [];
-    const lookedFor = asserted ?? element?.trim();
+    const lookedFor = LOOKED_FOR.exec(message)?.slice(1).find(Boolean)?.trim();
     const attribute = (name) =>
       new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(attributes)?.[1] ?? "";
     found.set(path.basename(attribute("file")), {
