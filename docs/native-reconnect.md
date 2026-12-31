@@ -17,6 +17,11 @@ have reached the server even when the phone lost its response.
 | Join and payment           | Wait for current access, registration and order data. No offline registration, withdrawal, Claim or payment handoff. Checkout remains on the web.                                                                                                                                             |
 | Settings                   | Hide account details, device records and notification controls. Keep mounted notification drafts for the same account or event registration. Device permissions remain in system settings.                                                                                                    |
 
+On launch, a boot screen covers the app until the session is verified or
+refused, for at most eight seconds. After three seconds it offers Life
+Tracker. A link straight to Life Tracker skips it. It never returns while
+the app is running, so later gaps show the connection status above.
+
 A cold link keeps its tournament code until the app verifies a session.
 A system prompt that briefly makes iOS inactive leaves the current view
 alone. On return from the background, an open iOS Clerk profile can continue

@@ -2,6 +2,7 @@ import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import ScanScreen from "@/app/(tabs)/(home)/scan";
+import { BootingProvider } from "@/lib/booting";
 
 const mocks = vi.hoisted(() => ({
   check: vi.fn(),
@@ -158,4 +159,20 @@ test("manual entry can return to scanning after a camera failure without submitt
   await tap("Retry camera");
   expect(document.body.textContent).toContain("Fail camera");
   expect(mocks.push).not.toHaveBeenCalled();
+});
+
+test("the camera waits for the boot screen to go", async () => {
+  mocks.check.mockResolvedValue({ granted: true });
+  const show = (booting: boolean) =>
+    act(async () =>
+      root.render(
+        <BootingProvider value={booting}>
+          <ScanScreen />
+        </BootingProvider>,
+      ),
+    );
+  await show(true);
+  expect(mocks.camera).not.toHaveBeenCalled();
+  await show(false);
+  expect(mocks.camera).toHaveBeenCalled();
 });
