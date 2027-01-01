@@ -26,7 +26,6 @@
     "@clerk/ui": "^1.48.0",
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
-    "@js-temporal/polyfill": "^0.5.1",
     "@paper-pairings/backend": "workspace:*",
     "@paper-pairings/core": "workspace:*",
     "@paper-pairings/shared": "workspace:*",
@@ -63,6 +62,7 @@
   },
   "devDependencies": {
     "@convex-dev/eslint-plugin": "^6.0.1",
+    "@js-temporal/polyfill": "^0.5.1",
     "@playwright/test": "^1.66.1",
     "@sentry/browser-utils": "^11.29.0",
     "@tailwindcss/typography": "^0.5.20",
