@@ -56,7 +56,7 @@ export function RegistrationStatusBar({
               ? 'Registration is open'
               : 'Registration is closed'}
         </p>
-        {isOpen ? null : (
+        {isOpen || hoursOver ? null : (
           <p className="text-muted-foreground">
             Players can’t sign up. You can still add players and decide
             applications
