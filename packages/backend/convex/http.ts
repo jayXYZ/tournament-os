@@ -88,7 +88,7 @@ http.route({
                 ...completed,
                 stripePaymentIntentId,
                 stripeChargeId: chargeId,
-                held: state === "held" ? { day: holdDay } : undefined,
+                held: state === "held" ? { opensAt: holdDay } : undefined,
               },
             );
           break;

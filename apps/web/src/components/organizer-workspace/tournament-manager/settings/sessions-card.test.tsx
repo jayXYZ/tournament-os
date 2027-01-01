@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
     publicCode: 'PDS234',
     repeats: false,
     newest: {},
-    repeatDay: null as { opensAt: number; closesAt: number } | null,
+    repeatHours: null as { opensAt: number; closesAt: number } | null,
     upcoming: [] as Array<object>,
   },
   setRepeats: vi.fn(() => Promise.resolve()),
@@ -53,7 +53,7 @@ function render(
   state.series = {
     ...state.series,
     repeats,
-    repeatDay: onDemand,
+    repeatHours: onDemand,
     newest: { lifecycle },
   }
   act(() =>
@@ -129,7 +129,7 @@ test('a scheduled event lists its other start times and offers more', async () =
     ...state.series,
     repeats: false,
     newest: { lifecycle: 'setup' },
-    repeatDay: null,
+    repeatHours: null,
     upcoming: [
       scheduled,
       {
@@ -189,7 +189,7 @@ test('a scheduled session can stop a series whose day is over', () => {
     ...state.series,
     repeats: true,
     newest: { lifecycle: 'cancelled' },
-    repeatDay: { opensAt: 1, closesAt: 2 },
+    repeatHours: { opensAt: 1, closesAt: 2 },
     upcoming: [],
   }
   renderScheduled({ seriesId: 'series' })
@@ -203,7 +203,7 @@ test('a scheduled session offers no times while an on-demand one waits', () => {
     ...state.series,
     repeats: false,
     newest: { lifecycle: 'registration' },
-    repeatDay: day,
+    repeatHours: day,
     upcoming: [scheduled, { ...scheduled, _id: 'waiting', onDemand: day }],
   }
   renderScheduled({ seriesId: 'series' })

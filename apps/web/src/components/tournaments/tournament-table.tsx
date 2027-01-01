@@ -11,11 +11,11 @@ import {
   UserRound,
 } from 'lucide-react'
 import {
-  onDemandDay,
+  onDemandHours,
   onDemandRegistration,
   onDemandStartLabel,
   startsWithin,
-  unstartedOnDemandDay,
+  unstartedOnDemandHours,
 } from '@paper-pairings/shared/event-start'
 import { tournamentFormats } from '@paper-pairings/shared/tournament-creation-utils'
 import {
@@ -141,8 +141,10 @@ export type TournamentTableConvention = {
 }
 
 type EventFields = TournamentTableItem & {
-  // On demand, and its day has begun.
+  // On demand, and open.
   startsAnyTime?: boolean
+  // Where a public list's clock stands in an on-demand event's hours.
+  hoursState?: ReturnType<typeof onDemandRegistration>
 }
 type TournamentRow = { kind: 'tournament' } & EventFields
 // Several sessions of one Series. The row carries the details of the one a
@@ -188,7 +190,7 @@ export function TournamentTable({
   // loading windows, including while a debounced search has focus.
   paging?: EventPaging
   publicView?: 'upcoming' | 'open'
-  // The public list's clock: on-demand events whose day has begun go first,
+  // The public list's clock: on-demand events that are open go first,
   // and a series is shown by its next session.
   now?: number
   // Set while `items` is the loaded prefix of a paginated list with pages
@@ -482,11 +484,12 @@ function groupSessions(
   const rows: Array<EventRow> = []
   const bySeries = new Map<string, Array<TournamentRow>>()
   for (const item of items) {
+    const hoursState = onDemandRegistration(item.tournament, now)
     const row: TournamentRow = {
       kind: 'tournament',
       startsAnyTime:
-        onDemandDay(item.tournament) !== null &&
-        onDemandRegistration(item.tournament, now) === 'open',
+        onDemandHours(item.tournament) !== null && hoursState === 'open',
+      hoursState,
       ...item,
     }
     const code = item.series?.publicCode
@@ -532,8 +535,8 @@ function nextSession(sessions: Array<TournamentRow>, now: number) {
   })
 }
 
-// An on-demand event can start at any point in its day, so it leads that day,
-// and on the day itself it leads a public list.
+// An on-demand event can start from the moment it opens, so it is listed at that
+// time, and once open it leads a public list.
 function compareStarts(left: TournamentTableRow, right: TournamentTableRow) {
   return (
     Number(startsAnyTime(right)) - Number(startsAnyTime(left)) ||
@@ -569,7 +572,7 @@ function storedStart(row: TournamentTableRow) {
 function rowStartDate(row: TournamentTableRow) {
   return row.kind === 'convention'
     ? row.convention.startDate
-    : (unstartedOnDemandDay(row.tournament)?.opensAt ?? storedStart(row))
+    : (unstartedOnDemandHours(row.tournament)?.opensAt ?? storedStart(row))
 }
 
 // Each variant's default heading. The public and manage tables usually sit
@@ -845,6 +848,9 @@ function buildTournamentColumns(
             draftStarted={
               item.kind !== 'convention' && item.tournament.draftStarted
             }
+            registration={
+              item.kind === 'convention' ? undefined : item.hoursState
+            }
             suspended={row.original.suspended}
           />
         )
@@ -909,18 +915,26 @@ function TournamentStartCell({
   tournament: TournamentTableTournament
 }) {
   const { startDate, timeZone } = tournament
-  const onDemand = onDemandStartLabel(tournament, 'short')
-  if (onDemand) return onDemand
-  const venue = formatTournamentDateShort(startDate, timeZone)
-  const local = formatTournamentDateShort(startDate)
-  if (venue === local) return venue
+  const venue =
+    onDemandStartLabel(tournament, 'short') ??
+    formatTournamentDateShort(startDate, timeZone)
+  const local =
+    onDemandStartLabel({ ...tournament, timeZone: undefined }, 'short') ??
+    formatTournamentDateShort(startDate)
+  // Hours that cross midnight name two days, so they wrap.
   return (
-    <>
-      <span>Venue · {venue}</span>
-      <span className="block text-xs text-muted-foreground">
-        Your time · {local}
-      </span>
-    </>
+    <div className={cn(tournament.onDemand && 'max-w-64 whitespace-normal')}>
+      {venue === local ? (
+        venue
+      ) : (
+        <>
+          <span>Venue · {venue}</span>
+          <span className="block text-xs text-muted-foreground">
+            Your time · {local}
+          </span>
+        </>
+      )}
+    </div>
   )
 }
 

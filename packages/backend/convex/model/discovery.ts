@@ -1,6 +1,6 @@
 import {
   LONGEST_DAY_MS,
-  onDemandDay,
+  onDemandHours,
   onDemandRegistration,
   startsWithin,
 } from "@paper-pairings/shared/event-start";
@@ -233,9 +233,9 @@ export async function publicTournaments(
   return { ...result, page: await publicRows(ctx, result.page, args) };
 }
 
-// Every event still waiting for its on-demand day to fill or end. The dated
-// list holds these too, but under the end of their day, behind everything else
-// that day. This one lets a schedule put them first.
+// Every on-demand event still waiting to fill or end. The dated list holds
+// these too, but under their last start, behind everything else before it. This
+// one lets a schedule put them first.
 export async function publicOnDemand(
   ctx: QueryCtx,
   args: Search & PublicWindow,
@@ -244,8 +244,8 @@ export async function publicOnDemand(
     args,
     args.view === "upcoming" ? args.now : undefined,
   );
-  // A day that is over is no longer waiting, whatever dates were asked for.
-  // One that is open now ends within a day, so later ones needn't be read.
+  // One past its last start is no longer waiting, whatever dates were asked
+  // for. One that is open now ends within a day, so later ones needn't be read.
   const first = Math.max(from, args.now);
   const last =
     Math.min(to, args.view === "open" ? args.now : Infinity) + LONGEST_DAY_MS;
@@ -279,7 +279,7 @@ export async function publicOnDemand(
       ctx,
       result.page.filter(
         (event) =>
-          onDemandDay(event) !== null && startsWithin(event, { from, to }),
+          onDemandHours(event) !== null && startsWithin(event, { from, to }),
       ),
       args,
     ),
@@ -349,7 +349,7 @@ export async function publicListing(
 const MAX_CONVENTION_ON_DEMAND = 100;
 
 // As publicOnDemand, for one convention's page. Any past the limit are still
-// in the page's own list, under the end of their day.
+// in the page's own list, under their last start.
 export async function conventionOnDemand(
   ctx: QueryCtx,
   conventionId: Id<"conventions">,
@@ -364,7 +364,7 @@ export async function conventionOnDemand(
         .gte("onDemand.closesAt", now),
     )
     .take(MAX_CONVENTION_ON_DEMAND);
-  return events.filter((event) => onDemandDay(event) !== null);
+  return events.filter((event) => onDemandHours(event) !== null);
 }
 
 export async function publicConventions(

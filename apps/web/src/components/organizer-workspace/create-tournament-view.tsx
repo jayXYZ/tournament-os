@@ -60,12 +60,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { cn } from '@/lib/utils'
-import {
-  editedTimestamp,
-  venueDay,
-  venueDayTimestamp,
-  venueInput,
-} from '@/lib/venue-time'
+import { editedHours, editedTimestamp, venueInput } from '@/lib/venue-time'
 
 const swissOnly = tournamentStructures.find(({ id }) => id === 'swiss')!
 const initialSettings = {
@@ -146,18 +141,21 @@ function CreateTournamentForm({
 
   // Only edited fields are recorded. The rest follow a live convention.
   const [draft, setDraft] = useState<Partial<TournamentBasicsValue>>({})
+  const conventionStart = convention
+    ? venueInput(convention.startDate, convention.timeZone)
+    : ''
+  // A start the organizer typed already names the day and opening time.
+  const [day, opens = ''] = (draft.startDateTime || conventionStart).split('T')
   const defaults: TournamentBasicsValue = {
     name: '',
     playerCapacity: settings.playerCapacity,
     ...initialVenue(convention),
-    startDateTime: convention
-      ? venueInput(convention.startDate, convention.timeZone)
-      : '',
+    startDateTime: conventionStart,
     onDemand: false,
-    // A start the organizer typed already names the day.
-    day:
-      draft.startDateTime?.slice(0, 10) ||
-      (convention ? venueDay(convention.startDate, convention.timeZone) : ''),
+    day,
+    opens,
+    // Only the organizer knows when it is too late to start another.
+    lastStart: '',
   }
   const basics = { ...defaults, ...draft }
   const current =
@@ -267,16 +265,27 @@ function CreateTournamentForm({
     await run(async () => {
       const shared = {
         name: basics.name,
-        startDate: basics.onDemand
-          ? venueDayTimestamp(basics.day, basics.timeZone)
-          : editedTimestamp(
-              basics.startDateTime,
-              basics.timeZone,
-              draft.startDateTime === undefined
-                ? convention?.startDate
-                : undefined,
-            ),
-        ...(basics.onDemand && { onDemand: true, repeats }),
+        ...(basics.onDemand
+          ? {
+              // Opening with the convention keeps its exact instant, unless
+              // the organizer typed a time of their own.
+              onDemand: editedHours(basics, basics.timeZone, {
+                opensAt:
+                  draft.day || draft.opens || draft.startDateTime
+                    ? undefined
+                    : convention?.startDate,
+              }),
+              repeats,
+            }
+          : {
+              startDate: editedTimestamp(
+                basics.startDateTime,
+                basics.timeZone,
+                draft.startDateTime === undefined
+                  ? convention?.startDate
+                  : undefined,
+              ),
+            }),
         timeZone: basics.timeZone,
         venue: basics.venue,
         playerCapacity: Number.parseInt(basics.playerCapacity, 10),
@@ -361,7 +370,6 @@ function CreateTournamentForm({
                   />
                 )}
                 <TournamentDetailsFields
-                  allowOnDemand
                   disabled={disabled}
                   capacityDisabled={capacityDisabled}
                   idPrefix="tournament"
@@ -396,7 +404,7 @@ function CreateTournamentForm({
             >
               <FieldGroup className="grid grid-cols-1 sm:grid-cols-2">
                 <TournamentScheduleFields
-                  allowOnDemand
+                  creating
                   organizationId={organizationId}
                   current={current}
                   defaultTimeZone={defaults.timeZone}

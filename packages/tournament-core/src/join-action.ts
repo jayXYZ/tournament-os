@@ -1,7 +1,7 @@
 import {
-  onDemandDay,
+  onDemandHours,
   onDemandRegistration,
-  type OnDemandDay,
+  type OnDemandHours,
 } from "@paper-pairings/shared/event-start";
 
 import type { ViewerAuthGate } from "./auth-readiness";
@@ -65,17 +65,17 @@ export type RegistrationAction =
   | { kind: "rejected" }
   | { kind: "full" }
   | { kind: "closed" }
-  // An on-demand event takes players only on its day (model/onDemand.ts
+  // An on-demand event takes players only within its hours (model/onDemand.ts
   // requireOnDemandOpen). `canWithdraw` when the viewer already holds a
-  // pending entry that owes payment, after a move to a later day.
-  | { kind: "opensLater"; day: OnDemandDay; canWithdraw: boolean }
+  // pending entry that owes payment, after its opening time moved.
+  | { kind: "opensLater"; hours: OnDemandHours; canWithdraw: boolean }
   // A badge-gated convention child event the viewer's badge doesn't admit.
   | { kind: "badgeBlocked"; reason: Exclude<BadgeGate, null> };
 
 // Why a pending entry's payable order can't be paid now, or null when it
 // can. One reason is reported, in this order:
-// - "closed": registration closed, or an on-demand event's day ended, before
-//   they paid, so nothing is left to do, withdrawal included.
+// - "closed": registration closed, or an on-demand event's last start passed,
+//   before they paid, so nothing is left to do, withdrawal included.
 // - "full": the event filled before they paid. Checkout refuses a payment
 //   at capacity in either mode (payments/checkout.ts): the approval's own
 //   check counted the seats as they stood then, and a payment that still
@@ -145,10 +145,10 @@ export type JoinAction =
   // event now stops them from paying for (PaymentBlock "full").
   | { kind: "full"; canWithdraw: boolean }
   | { kind: "closed" }
-  // An on-demand event takes players only on its day (model/onDemand.ts
+  // An on-demand event takes players only within its hours (model/onDemand.ts
   // requireOnDemandOpen). `canWithdraw` when the viewer already holds a
-  // pending entry that owes payment, after a move to a later day.
-  | { kind: "opensLater"; day: OnDemandDay; canWithdraw: boolean }
+  // pending entry that owes payment, after its opening time moved.
+  | { kind: "opensLater"; hours: OnDemandHours; canWithdraw: boolean }
   // A badge-gated convention child event the viewer's badge doesn't admit.
   // `canWithdraw` when the viewer already holds a pending entry (an approved
   // application or unfinished checkout) that the gate now stops them from
@@ -304,7 +304,7 @@ function deriveForViewer(
   // A first draft closes registration before play starts: the pods are set.
   const open =
     tournament.lifecycle === "registration" && !tournament.draftStarted;
-  const day = onDemandDay(tournament);
+  const hours = onDemandHours(tournament);
   const window = onDemandRegistration(tournament, now);
   const standalone = tournament.format === "registration only";
   const isPaid = (tournament.entryFeeCents ?? 0) > 0;
@@ -314,8 +314,8 @@ function deriveForViewer(
     if (standalone && tournament.lifecycle === "completed")
       return { kind: "signInToCheck" };
     if (!open || window === "over") return { kind: "closed" };
-    return day && window === "early"
-      ? { kind: "opensLater", day, canWithdraw: false }
+    return hours && window === "early"
+      ? { kind: "opensLater", hours, canWithdraw: false }
       : { kind: "signIn" };
   }
   if (registration === undefined) {
@@ -363,10 +363,10 @@ function deriveForViewer(
         order?.status === "awaiting_payment"
       ) {
         if (suspended) return { kind: "suspended", canWithdraw: open };
-        if (open && day && window === "early") {
+        if (open && hours && window === "early") {
           return {
             kind: "opensLater",
-            day,
+            hours,
             canWithdraw: true,
           };
         }
@@ -412,8 +412,8 @@ function deriveForViewer(
   if (!open || window === "over") {
     return { kind: "closed" };
   }
-  if (day && window === "early") {
-    return { kind: "opensLater", day, canWithdraw: false };
+  if (hours && window === "early") {
+    return { kind: "opensLater", hours, canWithdraw: false };
   }
   if (tournament.inviteOnly && !personalInvitation)
     return { kind: "personalInvitationRequired" };

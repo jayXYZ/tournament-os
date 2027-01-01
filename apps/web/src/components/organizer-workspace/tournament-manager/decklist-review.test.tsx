@@ -314,50 +314,55 @@ const onDemand = {
   closesAt: Date.UTC(2027, 0, 3, 5) - 1,
 }
 
-test('switching a scheduled event to on demand keeps its day, and an unrelated save leaves on demand alone', async () => {
+test('an on-demand event edits its hours, and an unrelated save leaves them alone', async () => {
   const submit = () =>
     act(() => {
       container
         .querySelector('form')!
         .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
-  const click = (id: string) =>
-    act(() => container.querySelector<HTMLButtonElement>(id)!.click())
+  const input = (id: string) =>
+    container.querySelector<HTMLInputElement>(`#settings-${id}`)!
+  const change = (id: string, value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(input(id), value)
+      input(id).dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  // Neither kind of event turns into the other.
   act(() => root.render(<TournamentSettingsCard tournament={tournament} />))
-  click('#settings-on-demand')
-  expect(container.querySelector('#settings-start')).toBeNull()
-  await submit()
-  expect(mutate.mock.calls[0][0]).toMatchObject({
-    startDate: expect.any(Number),
-    onDemand: true,
-  })
-
+  expect(input('on-demand')).toBeNull()
+  // Milliseconds the form can't show survive an edit of the other bound.
+  const hours = {
+    opensAt: Date.UTC(2027, 0, 2, 15),
+    closesAt: Date.UTC(2027, 0, 3, 1) + 500,
+  }
   act(() =>
     root.render(
       <TournamentSettingsCard
-        tournament={{ ...tournament, startDate: onDemand.closesAt, onDemand }}
+        tournament={{
+          ...tournament,
+          startDate: hours.closesAt,
+          onDemand: hours,
+        }}
       />,
     ),
   )
-  click('#settings-registration-approval')
+  expect(input('on-demand')).toBeNull()
+  expect(input('start')).toBeNull()
+  expect(input('day').value).toBe('2027-01-02')
+  act(() => input('registration-approval').click())
   await submit()
+  expect(mutate.mock.calls[0][0]).not.toHaveProperty('startDate')
+  expect(mutate.mock.calls[0][0]).not.toHaveProperty('onDemand')
+  change('opens', '09:00')
+  await submit()
+  expect(mutate.mock.calls[1][0]).toMatchObject({
+    onDemand: { opensAt: Date.UTC(2027, 0, 2, 14), closesAt: hours.closesAt },
+  })
   expect(mutate.mock.calls[1][0]).not.toHaveProperty('startDate')
-  click('#settings-on-demand')
-  const start = container.querySelector<HTMLInputElement>('#settings-start')!
-  expect(start.value).toBe('')
-  expect(start.required).toBe(true)
-  act(() => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      'value',
-    )!.set!.call(start, '2027-01-02T10:00')
-    start.dispatchEvent(new Event('input', { bubbles: true }))
-  })
-  await submit()
-  expect(mutate.mock.calls[2][0]).toMatchObject({
-    onDemand: false,
-    startDate: Date.UTC(2027, 0, 2, 15),
-  })
 })
 
 test('an untouched deadline is omitted, clearing sends null and disabling collection omits the cutoff', async () => {
@@ -603,6 +608,49 @@ test('choosing a saved venue locks the zone and saves its local start', async ()
     timeZone: 'America/Los_Angeles',
     startDate: Date.UTC(2027, 0, 2, 3),
   })
+})
+
+test('a venue in the same zone leaves on-demand hours alone', async () => {
+  paginate.mockReturnValue({
+    results: [
+      {
+        _id: 'hall',
+        timeZone: 'America/New_York',
+        address: {
+          name: 'East Hall',
+          street: '4 Elm',
+          city: 'Rye',
+          region: 'NY',
+          postalCode: '',
+          country: 'US',
+        },
+      },
+    ],
+  })
+  // From 1:45 to the second 1:15 as clocks go back, which wall times can't say.
+  const fold = {
+    opensAt: Date.parse('2027-11-07T05:45Z'),
+    closesAt: Date.parse('2027-11-07T06:15Z'),
+  }
+  act(() =>
+    root.render(
+      <TournamentSettingsCard
+        tournament={{ ...tournament, startDate: fold.closesAt, onDemand: fold }}
+      />,
+    ),
+  )
+  const venue = container.querySelector<HTMLSelectElement>('#settings-venue')!
+  act(() => {
+    venue.value = 'hall'
+    venue.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await act(() => {
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  expect(mutate.mock.calls[0][0]).toMatchObject({ venue: 'hall' })
+  expect(mutate.mock.calls[0][0]).not.toHaveProperty('onDemand')
 })
 
 test('a same-zone venue draft saves the start shown after another organizer moves the event across zones', async () => {

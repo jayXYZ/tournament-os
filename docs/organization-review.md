@@ -102,8 +102,8 @@ Run `organizationReviews:suspend`. Every member sees the `reason`.
   waitlists stop moving. An unpaid waitlist offer still lapses, and that player
   must join the waitlist again.
 - On-demand events don't start and a series opens no more sessions, so no held
-  card is charged. An event that hasn't filled is still cancelled when its day
-  ends, which releases its card holds. A full one keeps them until its players
+  card is charged. An event that hasn't filled is still cancelled after its last
+  start, which releases its card holds. A full one keeps them until its players
   withdraw or their banks drop the hold. An event that started before the
   suspension still charges its cards, but the money can't be paid out.
 - Players who entered still see the event, marked **Suspended** without the
@@ -117,7 +117,7 @@ decklists, and pairing alerts and reminders stop. To refund everyone, reinstate 
 organization and have an Owner cancel its events.
 
 `organizationReviews:reinstate` takes `organizationId` and `reviewer` and
-lifts all of this. On the same day, a full on-demand event starts and a series
+lifts all of this. Within its hours, a full on-demand event starts and a series
 that keeps running opens its next session. An Owner or Admin must retry any blocked payout and resend
 any invitation email that was still waiting to go out. Alerts and reminders
 missed during the suspension are not sent later. Both decisions are kept in the

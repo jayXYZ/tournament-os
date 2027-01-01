@@ -74,7 +74,7 @@ payment offer ends that filing. A new attempt collects fresh answers.
   against an organizer enrollment.
 - Tell players to check the event page. **No automatic email follows.**
   Pay on the web within 24 hours of an offer and before registration closes, or by
-  the end of the day for an on-demand event.
+  the last start of an on-demand event.
   Unpaid checkout expiry or failure ends the offer early. The next ticket
   advances. Only a successful payment that still qualifies can take a seat.
   Late or excess payments follow the existing [refund rules](payments.md).

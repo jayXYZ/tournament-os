@@ -194,7 +194,7 @@ test('a session prints its series’ code and name, even once it has started', (
   const sheet = document.querySelector('[data-print-sheet]')!.textContent
   expect(sheet).toContain('Friday Pod')
   expect(sheet).not.toContain('#3')
-  expect(sheet).toContain('On demand · Thursday, January 1, 1970')
+  expect(sheet).toContain('On demand · Wednesday, December 31, 1969, 7:00 PM')
 })
 
 const session = {
@@ -217,7 +217,7 @@ test('a private series’ invite can be replaced after its newest session is can
   const url = 'https://events.example.test/join/ABCDEFGHJK'
   expect(encodedValues().map(([, value]) => value)).toEqual([url, url, url])
   expect(document.querySelector('[data-print-sheet]')!.textContent).toContain(
-    'On demand · Thursday, January 1, 1970',
+    'On demand · Wednesday, December 31, 1969, 7:00 PM',
   )
 })
 

@@ -102,7 +102,7 @@ export interface StripeGateway {
     productName: string;
     totalCents: number;
     // Authorize the card and charge it later (captureHold). The value is the
-    // end of the on-demand day the session is for, and stays with it.
+    // opening time of the on-demand event the session is for, and stays with it.
     holdDay?: number;
     transferGroup: string;
     successUrl: string;

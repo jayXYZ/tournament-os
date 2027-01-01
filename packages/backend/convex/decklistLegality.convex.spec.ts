@@ -397,7 +397,7 @@ test("reuse lists only the caller's other confirmed submissions and checks both 
   });
   expect(
     (await player.query(lists.listMyPreviousDecklists, args)).page,
-  ).toMatchObject([{ onDemandDay: onDemand }]);
+  ).toMatchObject([{ onDemandHours: onDemand }]);
   await setSource({
     lifecycle: source.lifecycle,
     onDemand: undefined,

@@ -12,6 +12,7 @@ import {
   rawSeed,
   seedOrganizer,
   orderNow,
+  wholeDay,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -104,6 +105,8 @@ vi.mock("./stripe/client", () => {
 });
 
 const dayEnd = Date.parse("2027-03-08T00:00Z");
+const today = wholeDay(dayEnd - 1);
+const tomorrow = wholeDay(dayEnd);
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(Date.parse("2027-03-07T15:30Z"));
@@ -143,8 +146,9 @@ async function setup(options: { onDemand?: boolean; draft?: boolean } = {}) {
     {
       organizationId,
       name: "Draft",
-      startDate: Date.now(),
-      onDemand: options.onDemand ?? true,
+      ...((options.onDemand ?? true)
+        ? { onDemand: today }
+        : { startDate: Date.now() }),
       playerCapacity: 2,
       format: options.draft ? "draft" : "standard",
       phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
@@ -339,7 +343,7 @@ test("an organizer's removal releases the hold the review described", async () =
   expect(stripe.refunds).toEqual([]);
 });
 
-test("a day that ends unfilled releases every card, and settles the event", async () => {
+test("an event that never fills releases every card, and settles", async () => {
   const { t, pay, order, read, settle } = await setup();
   const { orderId, paymentIntent } = await pay(1);
   stripe.outage = 1;
@@ -590,53 +594,46 @@ test("a checkout keeps to the terms its player saw", async () => {
         expectedHoldDay,
       });
   await expect(start(null)).rejects.toThrow("This event's start changed");
-  await start(dayEnd - 1);
+  await start(today.opensAt);
+  // A later or earlier last start changes nothing the player agreed to.
+  const closesAt = today.closesAt - 60 * 60 * 1000;
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
-    onDemand: false,
-    startDate: dayEnd + 60 * 60 * 1000,
+    onDemand: { ...today, closesAt },
   });
-  await expect(start(dayEnd - 1)).rejects.toThrow("This event's start changed");
-  expect(stripe.sessions).toHaveLength(1);
-  await start(null);
+  await start(today.opensAt);
+  const opensAt = today.opensAt + 60 * 60 * 1000;
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    onDemand: { opensAt, closesAt },
+  });
+  await expect(start(today.opensAt)).rejects.toThrow(
+    "This event's start changed",
+  );
   expect(stripe.sessions).toHaveLength(2);
+  await start(opensAt);
+  expect(stripe.sessions).toHaveLength(3);
 });
 
-test("a kept-fees warning waits until the event charges at signup again", async () => {
-  const { t, owner, event, pay, settle } = await setup();
-  await pay(1);
-  await pay(2);
-  await settle();
-  await owner.mutation(rounds.rewindLatestRound, event);
-  const player = t.withIdentity(playerIdentity(1));
-  await cancelRegistrationAsPlayer(player, event.tournamentId);
-  await settle();
-  const warned = async () =>
-    (await player.query(api.payments.queries.getMyRefundFlag, event))
-      .repeatDropFeesKept;
-  expect(await warned()).toBe(true);
-  await owner.mutation(lifecycle.updateTournamentSetup, {
-    ...event,
-    onDemand: true,
-    startDate: Date.now(),
-  });
-  expect(await warned()).toBe(false);
-});
-
-test("held cards pin the event to its day", async () => {
-  const { t, owner, event, pay, settle } = await setup();
-  await pay(1);
-  for (const change of [
-    { startDate: dayEnd + 1 },
-    { onDemand: false, startDate: dayEnd + 1 },
-    { timeZone: "America/New_York" },
+test("held cards pin the opening time, and the last start can still move", async () => {
+  const { t, owner, event, pay, order, settle } = await setup();
+  const { orderId } = await pay(1);
+  for (const onDemand of [
+    tomorrow,
+    { ...today, opensAt: today.opensAt + 60_000 },
   ])
     await expect(
-      owner.mutation(lifecycle.updateTournamentSetup, { ...event, ...change }),
+      owner.mutation(lifecycle.updateTournamentSetup, { ...event, onDemand }),
     ).rejects.toThrow("cards are on hold");
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
     name: "Evening draft",
+    onDemand: { ...today, closesAt: today.closesAt - 60 * 60 * 1000 },
+  });
+  await settle();
+  expect(await order(orderId)).toMatchObject({
+    status: "authorized",
+    hold: "held",
   });
   await cancelRegistrationAsPlayer(
     t.withIdentity(playerIdentity(1)),
@@ -645,89 +642,21 @@ test("held cards pin the event to its day", async () => {
   await settle();
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
-    startDate: dayEnd + 1,
+    onDemand: tomorrow,
   });
   await expect(
     t
       .withIdentity(playerIdentity(1))
       .action(api.payments.checkout.createEntryCheckout, event),
-  ).rejects.toThrow("Registration opens on Monday, March 8.");
+  ).rejects.toThrow("Registration opens on Monday, March 8 at 12:00 AM UTC.");
 });
 
-test("switching to on demand holds the card of a player who had yet to pay", async () => {
-  const { owner, event, checkout, order, settle } = await setup({
-    onDemand: false,
-  });
-  const before = await checkout(1);
-  expect(stripe.sessions[0].holdDay).toBeUndefined();
-  await owner.mutation(lifecycle.updateTournamentSetup, {
-    ...event,
-    onDemand: true,
-    startDate: Date.now(),
-  });
-  await settle();
-  // The checkout still open would have charged at once.
-  expect(stripe.expired).toEqual(["cs_1"]);
-  const { orderId, complete } = await checkout(1);
-  expect(orderId).toBe(before.orderId);
-  expect(stripe.sessions[1].holdDay).toBe(dayEnd - 1);
-  await complete();
-  expect(await order(orderId)).toMatchObject({
-    status: "authorized",
-    hold: "held",
-  });
-});
-
-test("a charge finishing after the switch to on demand is refunded", async () => {
-  const { owner, event, checkout, order, read, settle } = await setup({
-    onDemand: false,
-  });
-  const { orderId, paymentIntent, complete } = await checkout(1);
-  await owner.mutation(lifecycle.updateTournamentSetup, {
-    ...event,
-    onDemand: true,
-    startDate: Date.now(),
-  });
-  // Paid before the switch could close the checkout.
-  await complete();
-  expect((await read()).confirmedRegistrationCount).toBe(0);
-  await settle();
-  expect(await order(orderId)).toMatchObject({
-    status: "refunded",
-    entryStatus: "cancelled",
-  });
-  expect(stripe.refunds).toEqual([`ch_${paymentIntent}`]);
-});
-
-test("a player who paid before the switch to on demand still leaves for free", async () => {
-  const { t, owner, event, pay, settle } = await setup({ onDemand: false });
-  const player = t.withIdentity(playerIdentity(1));
-  await pay(1);
-  await cancelRegistrationAsPlayer(player, event.tournamentId);
-  await settle();
-  await pay(1);
-  const outcome = async () =>
-    (await orderNow(player, { ...event }))?.cancelOutcome;
-  expect(await outcome()).toBe("entry_only_refund");
-  await owner.mutation(lifecycle.updateTournamentSetup, {
-    ...event,
-    onDemand: true,
-    startDate: Date.now(),
-  });
-  expect(await outcome()).toBe("full_refund");
-  await cancelRegistrationAsPlayer(player, event.tournamentId);
-  await settle();
-  const refunds = await t.run((ctx) => ctx.db.query("paymentRefunds").take(5));
-  expect(refunds.map((refund) => refund.kind)).toEqual(["full", "full"]);
-});
-
-test("a hold finishing after the event took a set start is released", async () => {
+test("a hold finishing after the event moved is released", async () => {
   const { owner, event, checkout, order, settle } = await setup();
   const { orderId, paymentIntent, complete } = await checkout(1);
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
-    onDemand: false,
-    startDate: dayEnd + 1,
+    onDemand: tomorrow,
   });
   await complete();
   await settle();
@@ -807,14 +736,14 @@ test("a hold that lapses as the event is cancelled reads canceled", async () => 
   });
 });
 
-test("a checkout belongs to the day it was opened for", async () => {
+test("a checkout belongs to the opening time it was made for", async () => {
   const { owner, event, checkout, order, settle } = await setup();
   const open = await checkout(1);
   // Player two's session is still being created when the event moves.
   stripe.duringCheckout = () =>
     owner.mutation(lifecycle.updateTournamentSetup, {
       ...event,
-      startDate: dayEnd + 1,
+      onDemand: tomorrow,
     });
   await expect(checkout(2)).rejects.toThrow("try again");
   await settle();
@@ -831,10 +760,8 @@ test("a checkout belongs to the day it was opened for", async () => {
   expect(stripe.intents[open.paymentIntent]).toBe("released");
 });
 
-test("every open checkout closes when the event changes, and newer ones stay", async () => {
-  const { t, owner, event, checkout, settle } = await setup({
-    onDemand: false,
-  });
+test("every open checkout closes when the event moves, and newer ones stay", async () => {
+  const { t, owner, event, checkout, settle } = await setup();
   const { orderId } = await checkout(1);
   await rawSeed(t, "more open checkouts than one batch", async (ctx) => {
     const first = (await ctx.db.get("paymentOrders", orderId))!;
@@ -855,26 +782,31 @@ test("every open checkout closes when the event changes, and newer ones stay", a
         { status: "awaiting_payment", ...patch },
       );
     for (let n = 2; n <= 150; n++)
-      await seed({ stripeCheckoutSessionId: `cs_old_${n}` });
-    await seed({ stripeCheckoutSessionId: "cs_new", holdDay: dayEnd - 1 });
+      await seed({
+        stripeCheckoutSessionId: `cs_old_${n}`,
+        holdDay: today.opensAt,
+      });
+    await seed({
+      stripeCheckoutSessionId: "cs_new",
+      holdDay: tomorrow.opensAt,
+    });
   });
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
-    onDemand: true,
-    startDate: Date.now(),
+    onDemand: tomorrow,
   });
   await settle();
   expect(new Set(stripe.expired).size).toBe(150);
   expect(stripe.expired).not.toContain("cs_new");
 });
 
-test("a replaced hold takes no seat once the event has a set start", async () => {
+test("a replaced hold takes no seat once the event has moved", async () => {
   const { owner, event, checkout, order, settle } = await setup();
   const { orderId, paymentIntent, complete } = await checkout(1);
+  const opensAt = today.opensAt + 60_000;
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
-    onDemand: false,
-    startDate: dayEnd + 1,
+    onDemand: { ...today, opensAt },
   });
   // The player retries on the new terms while the first session completes.
   stripe.duringCheckout = complete;
@@ -888,12 +820,12 @@ test("a replaced hold takes no seat once the event has a set start", async () =>
   expect(stripe.intents[paymentIntent]).toBe("released");
 });
 
-test("a retry on the event's new day can't be paid with the old day's hold", async () => {
+test("a retry once the event has moved can't be paid with the old hold", async () => {
   const { owner, event, checkout, order, pay, read, settle } = await setup();
   const old = await checkout(1);
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
-    startDate: dayEnd + 1,
+    onDemand: tomorrow,
   });
   vi.setSystemTime(dayEnd + 60_000);
   // The order now names the new day, but this hold was for the old one.
@@ -925,7 +857,7 @@ test("a moved event closes the session a failed retry left behind", async () => 
   stripe.expired = [];
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
-    startDate: dayEnd + 1,
+    onDemand: tomorrow,
   });
   await settle();
   expect(stripe.expired).toEqual(["cs_1"]);
@@ -944,7 +876,7 @@ test("an approved player keeps their approval when a moved event drops their hol
   const { orderId, paymentIntent, complete } = await checkout(1);
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
-    startDate: dayEnd + 1,
+    onDemand: tomorrow,
   });
   await complete();
   await settle();
@@ -957,7 +889,7 @@ test("an approved player keeps their approval when a moved event drops their hol
   expect(stripe.intents[paymentIntent]).toBe("released");
 });
 
-test("a seat offer lapses with the event's day", async () => {
+test("a seat offer lapses at the event's last start", async () => {
   const { t, owner, event, settle } = await setup();
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
@@ -977,7 +909,7 @@ test("a moved event keeps trying to free a card it can no longer charge", async 
   const { orderId, paymentIntent, complete } = await checkout(1);
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
-    startDate: dayEnd + 1,
+    onDemand: tomorrow,
   });
   stripe.outage = 1;
   await complete();
@@ -1013,17 +945,17 @@ test("a moved event keeps trying to free a card it can no longer charge", async 
 test("a retry already on the new terms still leaves no old session open", async () => {
   const { owner, event, checkout, order, settle } = await setup();
   const { orderId } = await checkout(1);
+  const opensAt = today.opensAt + 60_000;
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
-    onDemand: false,
-    startDate: dayEnd + 1,
+    onDemand: { ...today, opensAt },
   });
   // Fails before the closing job runs, once the order has the new terms.
   stripe.duringCheckout = () => Promise.reject(new Error("Stripe is down"));
   await expect(checkout(1)).rejects.toThrow();
   const parked = await order(orderId);
   expect(parked.supersededSessionId).toBe("cs_1");
-  expect(parked.holdDay).toBeUndefined();
+  expect(parked.holdDay).toBe(opensAt);
   stripe.expired = [];
   await settle();
   expect(stripe.expired).toEqual(["cs_1"]);

@@ -6,7 +6,7 @@ import {
   parseDecklist,
   MAX_RAW_TEXT_LENGTH,
 } from "@paper-pairings/shared/decklist";
-import { unstartedOnDemandDay } from "@paper-pairings/shared/event-start";
+import { unstartedOnDemandHours } from "@paper-pairings/shared/event-start";
 import { isConstructed } from "@paper-pairings/shared/decklist-coverage";
 import { checkDecklist } from "@paper-pairings/shared/decklist-legality";
 import { catalogFor } from "../cardCatalog";
@@ -198,7 +198,7 @@ export async function previousDecklists(
       tournamentName: event.name,
       format: event.format,
       startDate: event.startDate,
-      onDemandDay: unstartedOnDemandDay(event) ?? undefined,
+      onDemandHours: unstartedOnDemandHours(event) ?? undefined,
       timeZone: event.timeZone,
     });
   }

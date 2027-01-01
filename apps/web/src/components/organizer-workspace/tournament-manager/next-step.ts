@@ -3,8 +3,8 @@ import {
   podSizes,
 } from '@paper-pairings/shared/draft'
 import {
-  formatOnDemandDay,
-  onDemandDay,
+  formatOnDemandOpening,
+  onDemandHours,
   onDemandRegistration,
 } from '@paper-pairings/shared/event-start'
 import {
@@ -297,17 +297,17 @@ export function describeCurrentRound(board: PairingsBoard) {
 }
 
 // The board has no clock, so it can call the start ready outside an on-demand
-// event's day. The server refuses it, and this says so first. A full event can
-// still start once its day is over, and so can one whose player meeting began.
-export function untilOnDemandDay(
+// event's hours. The server refuses it, and this says so first. A full event can
+// still start after its last start, and so can one whose player meeting began.
+export function withinOnDemandHours(
   board: PairingsBoard,
   now: number,
 ): PairingsBoard {
   const { nextStep, tournament } = board
-  const day = onDemandDay(tournament)
+  const hours = onDemandHours(tournament)
   const window = onDemandRegistration(tournament, now)
   if (
-    !day ||
+    !hours ||
     window === 'open' ||
     (window === 'over' &&
       (tournament.confirmedRegistrationCount >= tournament.playerCapacity ||
@@ -324,8 +324,8 @@ export function untilOnDemandDay(
       ready: false,
       reason:
         window === 'early'
-          ? `Can’t start before ${formatOnDemandDay(day, tournament.timeZone, 'short')}`
-          : 'The day ended before this event filled',
+          ? `Can’t start before it opens on ${formatOnDemandOpening(hours, tournament.timeZone)}`
+          : 'The last start passed before this event filled',
     },
   }
 }

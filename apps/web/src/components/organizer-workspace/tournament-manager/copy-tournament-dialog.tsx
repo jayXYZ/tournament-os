@@ -7,9 +7,11 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { formatVenue } from '@paper-pairings/shared'
+import { formatOnDemandHours } from '@paper-pairings/shared/event-start'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { FunctionReturnType } from 'convex/server'
 import type { FormEvent } from 'react'
+import { OnDemandHoursFields } from '@/components/tournaments'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -26,13 +28,15 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { formatCents } from '@/lib/money'
+import { hoursWallTimes, venueHours } from '@/lib/venue-time'
 
 const lifecycle = api.tournaments.lifecycle
 type Preview = FunctionReturnType<typeof lifecycle.previewTournamentCopy>
 type Props = { tournamentId: Id<'tournaments'> }
 type CopyArgs = {
   revision: string
-  date: string
+  date?: string
+  hours?: { opensAt: string; closesAt: string }
   decklistDeadline: string | null
   refundDeadline: string | null
 }
@@ -176,43 +180,53 @@ function SourceSummary({ source, when }: { source: Preview; when: string }) {
   )
 }
 
-// Only the day moves: the copy waits for its own field and has no deadlines.
+// The copy waits for its own field on another day, or later the same one, and
+// has no deadlines.
 function OnDemandCopyForm({ preview, busy, onSubmit }: CopyFormProps) {
   const [source] = useState(preview)
-  const original = Temporal.PlainDateTime.from(source.start).toPlainDate()
-  const [date, setDate] = useState(() => original.add({ days: 7 }).toString())
+  const { timeZone } = source
+  // The next day of a convention, or the same day next week.
+  const [hours, setHours] = useState(() => {
+    const original = venueHours(source.onDemand!, timeZone)
+    const day = Temporal.PlainDate.from(original.day)
+      .add({ days: source.conventionId ? 1 : 7 })
+      .toString()
+    return { ...original, day }
+  })
   const stale = source.revision !== preview.revision
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault()
         if (busy || stale || !event.currentTarget.reportValidity()) return
+        const wall = hoursWallTimes(hours)
+        if (!wall) return
         void onSubmit({
           revision: source.revision,
-          date,
+          hours: {
+            opensAt: `${wall.opensAt}:00.000`,
+            closesAt: `${wall.closesAt}:00.000`,
+          },
           decklistDeadline: null,
           refundDeadline: null,
         })
       }}
       className="flex flex-col gap-4"
     >
-      <SourceSummary source={source} when={`On demand · ${original}`} />
-      <Field>
-        <FieldLabel htmlFor="copy-date">Day</FieldLabel>
-        <Input
-          id="copy-date"
-          type="date"
-          required
-          max="9999-12-31"
-          disabled={busy}
-          value={date}
-          onChange={(event) => setDate(event.target.value)}
-        />
-        <FieldDescription>
-          In {source.timeZone}. The copy also starts when it fills. It has no
-          decklist deadline.
-        </FieldDescription>
-      </Field>
+      <SourceSummary
+        source={source}
+        when={`On demand · ${formatOnDemandHours(source.onDemand!, timeZone, 'short')}`}
+      />
+      <OnDemandHoursFields
+        idPrefix="copy"
+        disabled={busy}
+        value={hours}
+        onChange={setHours}
+      />
+      <FieldDescription id="copy-zone-note">
+        In {timeZone}. The copy also starts when it fills. It has no decklist
+        deadline.
+      </FieldDescription>
       <CopyFooter busy={busy} stale={stale} disabled={busy || stale} />
     </form>
   )

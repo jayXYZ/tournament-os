@@ -35,7 +35,7 @@ const blocked = {
   full: "This tournament is full. Check the event for available places.",
   closed: "Registration is closed.",
   over: "Registration is closed.",
-  early: "Registration isn’t open yet. Check the event for its day.",
+  early: "Registration isn’t open yet. Check the event for its opening time.",
   badge: "Check your convention badge before paying.",
   review: "Review your registration at the event before paying.",
   expired:
@@ -198,9 +198,9 @@ function Order({ code, subject }: { code: string; subject: string }) {
   );
   const order = event?.order;
   const state = paymentReturnState(order, event?.confirmed);
-  const now = useClientClock({ enabled: !!event?.onDemandDay });
+  const now = useClientClock({ enabled: !!event?.onDemandHours });
   const window = onDemandRegistration(
-    { lifecycle: "registration", onDemand: event?.onDemandDay },
+    { lifecycle: "registration", onDemand: event?.onDemandHours },
     now,
   );
   const block = useOfferExpired(order?.offerExpiresAt)
@@ -271,7 +271,7 @@ function Order({ code, subject }: { code: string; subject: string }) {
           )}
           {/* The event may have changed since the player first paid. */}
           <Text style={styles.text}>
-            {event.onDemandDay
+            {event.onDemandHours
               ? "Your card is held now and charged when play starts. Cancel on the web before then and you won’t be charged."
               : "Your card is charged when you pay."}
           </Text>
@@ -284,7 +284,7 @@ function Order({ code, subject }: { code: string; subject: string }) {
                 tournamentId: event.tournamentId,
                 expectedOrderId: order.orderId,
                 expectedRevision: event.admissionRevision,
-                expectedHoldDay: event.onDemandDay?.closesAt ?? null,
+                expectedHoldDay: event.onDemandHours?.opensAt ?? null,
               })
             }
           />

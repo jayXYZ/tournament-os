@@ -5,6 +5,7 @@ export {
 export type { RoundSelection } from './round-navigation'
 export {
   KeepRunningDescription,
+  OnDemandHoursFields,
   RoundConfigurationFields,
   TournamentBasicsFields,
   TournamentDetailsFields,

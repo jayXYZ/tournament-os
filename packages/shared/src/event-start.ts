@@ -1,23 +1,23 @@
-// An on-demand event (CONTEXT.md "On-demand Event") runs on one day but starts
-// whenever it fills. The bounds are that day in the event's time zone, both
-// inclusive. While the event waits, its startDate is closesAt: the latest it
-// could begin, which keeps "upcoming" searches and date filters honest. The
-// real start replaces it when play begins.
-export type OnDemandDay = {
+// An on-demand event (CONTEXT.md "On-demand Event") starts whenever it fills
+// within the hours its organizer set, both inclusive: when registration opens,
+// and the last start. While the event waits, its startDate is closesAt, which
+// keeps "upcoming" searches and date filters honest. The real start replaces it
+// when play begins.
+export type OnDemandHours = {
   opensAt: number;
   closesAt: number;
 };
 
 type MaybeWaiting = {
   lifecycle: string;
-  onDemand?: OnDemandDay;
+  onDemand?: OnDemandHours;
   draftStarted?: boolean;
 };
 
-// The day an on-demand event is still waiting on, or null once it has started,
+// The hours an on-demand event is still waiting on, or null once it has started,
 // ended or never waited at all. Seating the first draft starts a draft event,
 // before its lifecycle leaves registration.
-export function onDemandDay(event: MaybeWaiting): OnDemandDay | null {
+export function onDemandHours(event: MaybeWaiting): OnDemandHours | null {
   return !event.draftStarted &&
     (event.lifecycle === "setup" || event.lifecycle === "registration")
     ? (event.onDemand ?? null)
@@ -25,18 +25,18 @@ export function onDemandDay(event: MaybeWaiting): OnDemandDay | null {
 }
 
 export function awaitsOnDemandStart(event: MaybeWaiting) {
-  return onDemandDay(event) !== null;
+  return onDemandHours(event) !== null;
 }
 
-// Players register on the day itself, so a card hold never outlives its bank's
+// Players register within these hours, so a card hold never outlives its bank's
 // limit and a convention pass is checked against a real date.
 export function onDemandRegistration(
   event: MaybeWaiting,
   now: number,
 ): "early" | "open" | "over" {
-  const day = onDemandDay(event);
-  if (!day) return "open";
-  return now < day.opensAt ? "early" : now > day.closesAt ? "over" : "open";
+  const hours = onDemandHours(event);
+  if (!hours) return "open";
+  return now < hours.opensAt ? "early" : now > hours.closesAt ? "over" : "open";
 }
 
 // Whether a player could take a seat right now.
@@ -53,15 +53,33 @@ export function hasOpenSeat(
   );
 }
 
-// An instant to show the day from. Midnight can fall on the day before where
-// the device's time zone rules differ from the server's.
-export function onDemandMidday({ opensAt, closesAt }: OnDemandDay) {
-  return Math.trunc((opensAt + closesAt) / 2);
+// Both styles name the day once, or both days when the hours cross midnight. The
+// long one also names the zone. Built from parts because Hermes has no
+// formatRange. Without a zone, the times are the viewer's own.
+export function formatOnDemandHours(
+  { opensAt, closesAt }: OnDemandHours,
+  timeZone: string | undefined,
+  style: "short" | "long",
+) {
+  const day = (instant: number) => formatDay(instant, timeZone, style);
+  const opens = `${day(opensAt)}, ${formatTime(opensAt, timeZone)}`;
+  const last = formatTime(closesAt, timeZone, style === "long");
+  return day(opensAt) === day(closesAt)
+    ? `${opens}–${last}`
+    : `${opens} – ${day(closesAt)}, ${last}`;
 }
 
-export function formatOnDemandDay(
-  day: OnDemandDay,
+// When registration for an on-demand event opens, in full.
+export function formatOnDemandOpening(
+  { opensAt }: OnDemandHours,
   timeZone: string,
+) {
+  return `${formatDay(opensAt, timeZone, "long")} at ${formatTime(opensAt, timeZone, true)}`;
+}
+
+function formatDay(
+  instant: number,
+  timeZone: string | undefined,
   style: "short" | "long",
 ) {
   return new Intl.DateTimeFormat("en-US", {
@@ -70,15 +88,28 @@ export function formatOnDemandDay(
     month: style,
     day: "numeric",
     ...(style === "long" && { year: "numeric" }),
-  }).format(onDemandMidday(day));
+  }).format(instant);
 }
 
-// The day of an on-demand event that never started, or null once startDate is
-// a real start. One cancelled while waiting keeps its day, so it never reads
-// as due at 11:59 PM.
-export function unstartedOnDemandDay(event: {
+function formatTime(
+  instant: number,
+  timeZone: string | undefined,
+  named = false,
+) {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hour: "numeric",
+    minute: "2-digit",
+    ...(named && { timeZoneName: "short" }),
+  }).format(instant);
+}
+
+// The hours of an on-demand event that never started, or null once startDate is
+// a real start. One cancelled while waiting keeps its hours, so its last start
+// never reads as a start time.
+export function unstartedOnDemandHours(event: {
   startDate: number;
-  onDemand?: OnDemandDay;
+  onDemand?: OnDemandHours;
 }) {
   return event.onDemand && event.startDate === event.onDemand.closesAt
     ? event.onDemand
@@ -87,27 +118,29 @@ export function unstartedOnDemandDay(event: {
 
 // What stands in for a start time until an on-demand event starts.
 export function onDemandStartLabel(
-  event: { startDate: number; onDemand?: OnDemandDay; timeZone: string },
+  event: { startDate: number; onDemand?: OnDemandHours; timeZone?: string },
   style: "short" | "long",
 ) {
-  const day = unstartedOnDemandDay(event);
-  return day && `On demand · ${formatOnDemandDay(day, event.timeZone, style)}`;
+  const hours = unstartedOnDemandHours(event);
+  return (
+    hours && `On demand · ${formatOnDemandHours(hours, event.timeZone, style)}`
+  );
 }
 
-// No calendar day is longer: a clock change adds an hour, or two at Troll
-// station in Antarctica.
+// No event's hours are longer (model/onDemand.ts): they end by the same time the
+// next day. A clock change adds an hour, or two at Troll station in Antarctica.
 export const LONGEST_DAY_MS = 26 * 60 * 60 * 1000;
 
 // Whether an event could start within a searched range, both ends inclusive.
-// An on-demand event could start at any point in its day, so a viewer in
+// An on-demand event could start at any point in its hours, so a viewer in
 // another time zone finds it under each of their own days that it touches.
 export function startsWithin(
-  event: { startDate: number; onDemand?: OnDemandDay },
+  event: { startDate: number; onDemand?: OnDemandHours },
   { from = -Infinity, to = Infinity }: { from?: number; to?: number },
 ) {
-  const day = unstartedOnDemandDay(event);
+  const hours = unstartedOnDemandHours(event);
   return (
-    (day?.opensAt ?? event.startDate) <= to &&
-    (day?.closesAt ?? event.startDate) >= from
+    (hours?.opensAt ?? event.startDate) <= to &&
+    (hours?.closesAt ?? event.startDate) >= from
   );
 }

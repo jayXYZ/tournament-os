@@ -4,10 +4,7 @@ import { useMutation } from 'convex/react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import {
-  onDemandMidday,
-  unstartedOnDemandDay,
-} from '@paper-pairings/shared/event-start'
+import { unstartedOnDemandHours } from '@paper-pairings/shared/event-start'
 import { DecklistPolicyField } from '../../decklist-policy'
 import { isPreStartLocked } from './is-pre-start-locked'
 import { PublicationFields } from './publication-fields'
@@ -43,9 +40,9 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import {
+  editedHours,
   editedTimestamp,
-  venueDay,
-  venueDayTimestamp,
+  venueHours,
   venueInput,
   venueTimestamp,
 } from '@/lib/venue-time'
@@ -83,7 +80,7 @@ function SettingsForm({
   // A wall time and its zone are one edit. Untouched fields follow the
   // subscription and never overwrite another organizer's changes on save.
   const [draft, setDraft] = useState<Partial<TournamentBasicsValue>>({})
-  const waiting = unstartedOnDemandDay(tournament)
+  const waiting = unstartedOnDemandHours(tournament)
   const saved = {
     name: tournament.name,
     playerCapacity: String(tournament.playerCapacity),
@@ -91,7 +88,9 @@ function SettingsForm({
       ? ''
       : venueInput(tournament.startDate, tournament.timeZone),
     onDemand: waiting !== null,
-    day: waiting ? venueDay(onDemandMidday(waiting), tournament.timeZone) : '',
+    ...(waiting
+      ? venueHours(waiting, tournament.timeZone)
+      : { day: '', opens: '', lastStart: '' }),
     timeZone: tournament.timeZone,
     venue: tournament.venueId ?? null,
   }
@@ -111,12 +110,16 @@ function SettingsForm({
         playerCapacity: next.playerCapacity,
       }),
       ...((next.timeZone !== saved.timeZone ||
-        (!startIsFact && next.startDateTime !== saved.startDateTime)) && {
+        (!startIsFact && next.startDateTime !== saved.startDateTime) ||
+        next.day !== saved.day ||
+        next.opens !== saved.opens ||
+        next.lastStart !== saved.lastStart) && {
         timeZone: next.timeZone,
         startDateTime: next.startDateTime,
+        day: next.day,
+        opens: next.opens,
+        lastStart: next.lastStart,
       }),
-      ...(next.onDemand !== saved.onDemand && { onDemand: next.onDemand }),
-      ...(next.day !== saved.day && { day: next.day }),
     })
   }
   // Someone may attach the event to a convention while this form holds a new
@@ -174,23 +177,27 @@ function SettingsForm({
           venue: draft.venue,
           timeZone: basics.timeZone,
         }),
-        // An on-demand event keeps its calendar day when only the zone moves,
-        // so just the switch and the day itself are edits.
-        ...(basics.onDemand
-          ? (draft.onDemand || draft.day !== undefined) && {
-              onDemand: true,
-              startDate: venueDayTimestamp(basics.day, basics.timeZone),
-            }
-          : !startIsFact &&
-            (draft.timeZone !== undefined || draft.onDemand !== undefined) && {
-              ...(waiting && { onDemand: false }),
-              startDate: editedTimestamp(
-                basics.startDateTime,
-                basics.timeZone,
-                waiting ? undefined : tournament.startDate,
-                tournament.timeZone,
-              ),
-            }),
+        ...(draft.timeZone !== undefined &&
+          !startIsFact &&
+          (waiting
+            ? // A venue in the same zone leaves the hours out.
+              (draft.day !== undefined ||
+                basics.timeZone !== tournament.timeZone) && {
+                onDemand: editedHours(
+                  basics,
+                  basics.timeZone,
+                  waiting,
+                  tournament.timeZone,
+                ),
+              }
+            : {
+                startDate: editedTimestamp(
+                  basics.startDateTime,
+                  basics.timeZone,
+                  tournament.startDate,
+                  tournament.timeZone,
+                ),
+              })),
         playerCapacity:
           draft.playerCapacity === undefined
             ? undefined
@@ -274,11 +281,6 @@ function SettingsForm({
           <FieldGroup>
             <TournamentBasicsFields
               organizationId={tournament.organizationId}
-              allowOnDemand={
-                !registrationOnly &&
-                !tournament.draftStarted &&
-                (!!waiting || !locked)
-              }
               current={tournament.venue}
               defaultTimeZone={tournament.timeZone}
               zoneLock={tournament.conventionId && conventionZoneLock}
@@ -306,15 +308,13 @@ function SettingsForm({
             )}
             {!registrationOnly && (
               <>
-                {basics.timeZone !== tournament.timeZone &&
-                  !basics.onDemand &&
-                  !startIsFact && (
-                    <FieldDescription role="status">
-                      The start stays at the time shown in the new zone. Saved
-                      decklist and refund deadlines keep their original instants
-                      unless you edit them.
-                    </FieldDescription>
-                  )}
+                {basics.timeZone !== tournament.timeZone && !startIsFact && (
+                  <FieldDescription role="status">
+                    {waiting
+                      ? 'The opening time and last start stay at the times shown in the new zone. A saved decklist deadline keeps its original instant unless you edit it.'
+                      : 'The start stays at the time shown in the new zone. Saved decklist and refund deadlines keep their original instants unless you edit them.'}
+                  </FieldDescription>
+                )}
 
                 <Field orientation="horizontal" data-disabled={disabled}>
                   <FieldContent>
@@ -419,7 +419,7 @@ function SettingsForm({
                     entry.
                     {!registrationOnly &&
                       (basics.onDemand
-                        ? ' Payment offers last until the day ends.'
+                        ? ' Payment offers last until the last start.'
                         : ' Payment offers last 24 hours.')}
                   </FieldDescription>
                 </FieldContent>

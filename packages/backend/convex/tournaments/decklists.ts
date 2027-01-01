@@ -45,7 +45,7 @@ import {
   decklistStatus,
   tournamentFormatValidator,
   decklistExceptionValidator,
-  onDemandDayValidator,
+  onDemandHoursValidator,
 } from "../validators";
 
 const boards = {
@@ -186,7 +186,7 @@ export const listMyPreviousDecklists = query({
       format: tournamentFormatValidator,
       startDate: v.number(),
       // Set for an on-demand event that never started, so has no start time.
-      onDemandDay: v.optional(onDemandDayValidator),
+      onDemandHours: v.optional(onDemandHoursValidator),
       timeZone: v.string(),
     }),
   ),

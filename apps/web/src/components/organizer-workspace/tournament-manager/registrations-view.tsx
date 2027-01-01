@@ -344,7 +344,7 @@ export function RegistrationsView({
           waitlist approves automatic admission when a spot opens.
           {!!tournament.entryFeeCents &&
             (awaitsOnDemandStart(tournament)
-              ? ' Unpaid offers expire when the day ends.'
+              ? ' Unpaid offers expire at the last start.'
               : ' Unpaid offers expire after 24 hours.')}
         </p>
       ) : null}

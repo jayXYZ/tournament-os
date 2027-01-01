@@ -584,9 +584,11 @@ Personal Invitations, event-specific access, registrations, fixed table
 requests, rounds, table moves, counters, lists, payments, results and clocks
 stay with the original. Organization roles still apply.
 
-A copy of an On-demand Event is also on demand. It takes a day, which can be
-the original's, and starts without a decklist deadline. It begins a Series of
-its own, which keeps running if the original's does.
+A copy of an On-demand Event is also on demand. It takes its own hours, which can
+be the original's, and starts without a decklist deadline. It begins a Series of
+its own, which keeps running if the original's does. An event that runs on
+several days of a convention is copied once for each, so every day has its own
+hours, list entry and join code.
 
 A Registration-only Event copy stays free and standalone. It keeps only
 the name, local time and zone, venue, capacity, visibility, approval,
@@ -603,7 +605,8 @@ and start in the tournament's IANA time zone, or “Several start times” while
 more than one session it opens is waiting to start. A public or unlisted event's QR code encodes its Public Code; a private
 event's encodes its Invite Link. A session of a Series uses the Series' code
 or Invite Link instead, following the newest session's settings, so one poster
-serves every session. An event gets one only while registration is open, for
+serves every session. It describes the soonest to open that has room, passing over
+one whose Player Meeting is under way. An event gets one only while registration is open, for
 itself or another session of its Series: before publication its code opens
 nothing, and once registration closes there is nothing left to join.
 Revoking one depends on which code it carries: going private revokes a
@@ -866,7 +869,7 @@ apply to both; everything competitive belongs to tournaments alone.
 _Avoid_: event as a synonym for tournament specifically
 
 **On-demand Event**:
-A tournament with a day but no set start. It starts itself once confirmed
+A tournament with hours but no set start. It starts itself once confirmed
 entries fill its player capacity: registration closes and round one is paired
 in one step, recorded in the audit log as automatic. Applications, waitlist
 entries and unpaid orders hold no seat and never count. Only the start is
@@ -874,18 +877,24 @@ automatic. The organizer still runs the clock, results and later rounds.
 A draft event starts by seating its first Draft instead, which also closes
 registration. The organizer then runs Deck Building and pairs round one.
 
-Its day is one calendar date in the event's time zone. Every seat is taken on
-that day, by a player or by staff, so there is no pre-registration. An event
-that hasn't filled when the day ends is cancelled. A full one that something
-still holds back stays for the organizer to start or cancel, and so does one
-whose Player Meeting is under way.
+Its **hours** run from an opening time to a **last start**, both set in the
+event's time zone. The last start comes no later than the same time the next
+day, so an event can run through the night but never for several days. It is the
+last moment play can begin, not when it ends, so organizers leave time for a
+session before the venue closes.
 
-An event starts itself only on its day, and an organizer can't start one
-before then. A full event left past its day ends if it loses a seat, and can't
-be started short. An automatic waitlist promotes players only on the day, and
-its payment offers lapse when the day ends.
+Every seat is taken within the hours, by a player or by staff, so there is no
+pre-registration. An event that hasn't filled by its last start is cancelled. A
+full one that something still holds back stays for the organizer to start or
+cancel, and so does one whose Player Meeting is under way.
 
-Once play starts, the ordinary Late Entry rules apply, after the day as well.
+An event starts itself only within its hours, and an organizer can't start one
+before it opens. A full event left past its last start ends if it loses a seat,
+and can't be started short. An automatic waitlist promotes players only within
+the hours, and its payment offers lapse at the last start.
+
+Once play starts, the ordinary Late Entry rules apply, after the last start as
+well.
 
 The start obeys the ordinary rules. Unfinished check-in, or an entry Awaiting
 Player Details, holds a full event until the last one is resolved. An event
@@ -894,27 +903,25 @@ fixed table conflict. The organizer can start early with two or more players.
 New on-demand events release pairings automatically unless that setting is
 turned off.
 
-The event shows “On demand” and its day in place of a start time. Starting
-gives it that moment as its start date. An organizer can switch between a
-start time and on demand before play. Switching a full event starts it if its
-day has begun. Rewinding round one, or undoing the first Draft, makes it an
-ordinary dated event, so it never restarts by itself. A badge admits to an on-demand Child Event when the
-Ticket Type's admission window overlaps the event's day.
+The event shows “On demand” and its hours in place of a start time. Starting
+gives it that moment as its start date. An event is on demand or scheduled from
+its creation, and no setting turns one into the other. Only rewinding round one,
+or undoing the first Draft, makes it an ordinary dated event, so it never
+restarts by itself. A badge admits to an on-demand Child Event when the Ticket
+Type's admission window overlaps the event's hours.
 
 A paid On-demand Event takes a **Card Hold** at signup and charges it when
 play starts, which for a draft event is when the pods are seated. It has no
-refund deadline, and switching to on demand removes one: anyone who leaves
-before the start pays nothing, even if they paid while the event still had a
-start time. The day cannot change while cards are on hold. Changing the day,
-or switching to or from on demand, closes checkouts already open, and has to
-wait while a waitlisted player holds a payment offer. A payment that lands
-after the switch to on demand is refunded and takes no seat. A player who reviewed
-the old terms has to review the new ones before Checkout opens.
+refund deadline: anyone who leaves before the start pays nothing. The opening
+time cannot change while cards are on hold, though the last start can. Changing
+the opening time closes checkouts already open, and a player who reviewed the
+old one has to review the new one before Checkout opens. Changing either has to
+wait while a waitlisted player holds a payment offer.
 _Avoid_: queue, pickup event, side event
 
 **Series**:
 The parent of an event that runs more than once. Every On-demand Event gets
-one when it goes on demand and keeps it, even if it later takes a set start. A
+one when it is created and keeps it, even if undoing its start dates it. A
 scheduled event gets one when its organizer adds start times.
 Each run is a **Session**: an ordinary tournament with its own players,
 rounds, payments and Public Code. The Series holds a Public Code, an Invite
@@ -924,7 +931,7 @@ the open session changes the ones after it.
 
 A Series' code always opens the page that lists its sessions: the viewer's
 own seats, those with room, then the rest. Within each, sessions run soonest
-first, then those already over. On-demand ones waiting on one day run newest first. A session's code always opens that
+first, then those already over. On-demand ones with the same last start run newest first. A session's code always opens that
 session. Neither forwards to another. The page lists only sessions the viewer
 could open.
 
@@ -932,10 +939,10 @@ A public list shows a Series once, however many of its sessions it holds, as
 its next session: the soonest still to come, with room for anyone if any has, or
 else the latest to start that wasn't cancelled. All those listed twirl down beneath it.
 A list of a player's own seats, or of an organizer's events, shows every
-session. On-demand events lead their day, and once it begins they lead a public
-list, or their convention's events where the list shows the convention. A
-player's date filter finds one that hasn't started on every day of theirs that
-its own day touches; an organizer's, on the day its own ends.
+session. A waiting on-demand event is listed at its opening time, and once it opens
+it leads a public list, or its convention's events where the list shows the
+convention. A player's date filter finds one that hasn't started on every day of
+theirs that its hours touch; an organizer's, on the day of its last start.
 
 An organizer repeats a scheduled event by picking its other start times. Each
 time copies the settings of the session it was added from and takes the next
@@ -946,23 +953,20 @@ session publishes every one, and a time added to a published event opens for
 registration at once. Each starts by hand, takes payment at signup and keeps
 its own settings from then on. A Series waits on demand or runs to a
 timetable: it takes no start times while it keeps running or an on-demand
-session waits, and it can't keep running, nor a session go on demand, while
-others wait at set times. Nor can one take a set start while another waits on
-demand, unless undoing its start gives it one.
+session waits, and it can't keep running while others wait at set times.
 
-While a Series **keeps running**, another session opens on the same day whenever
+While a Series **keeps running**, another session opens with the same hours whenever
 the last one with room fills or starts, even if check-in still holds the full
 one. It copies the newest on-demand session, whatever start times were added
 since, and takes the next number (“Pod #2”). Players can enter more than one. It
-stops when the day ends. An organizer who turns it off, cancels or deletes the
-only session with room on its day, gives an on-demand session a set start in its
-settings, or undoes the start of the newest one, stops it until they turn it on
-again. Cancelling a full session leaves it on. Moving the newest on-demand
-session to another day moves the Series there. A Series that keeps running can't
+opens none after the last start. An organizer who turns it off, cancels or deletes
+the only session with room, or undoes the start of the newest one, stops it until
+they turn it on again. Cancelling a full session leaves it on. Changing the
+newest on-demand session's hours changes them for the ones after it. A Series that keeps running can't
 use an automatic waitlist or Invite Only. It opens nothing for an archived or
 suspended organization, one whose name was rejected or a finished convention, or
 a paid session while the organization can't be paid. Reinstating the
-organization resumes it that day. After the other blocks clear, turning the
+organization within its hours resumes it. After the other blocks clear, turning the
 setting off and on opens the next one.
 _Avoid_: run, recurring event, Child Event (a tournament at a convention)
 

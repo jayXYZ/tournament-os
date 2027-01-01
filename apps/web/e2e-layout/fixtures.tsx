@@ -88,6 +88,11 @@ const organization = {
     : { reviewStatus: 'approved' }),
 }
 const startDate = Date.now() + 86400000
+// An on-demand event that opened an hour ago.
+const openHours = {
+  opensAt: Date.now() - 3600000,
+  closesAt: Date.now() + 36000000,
+}
 // The states of a convention that approves badges.
 const badges = params.get('badges')
 const convention = {
@@ -152,7 +157,8 @@ if (params.has('series'))
   Object.assign(tournament, {
     seriesId: 'series',
     lifecycle: 'registration',
-    onDemand: { opensAt: startDate - 90000000, closesAt: startDate },
+    startDate: openHours.closesAt,
+    onDemand: openHours,
   })
 const session = {
   _id: 'session-3',
@@ -160,8 +166,8 @@ const session = {
   publicCode: 'LOCAL',
   format: 'draft',
   lifecycle: 'registration',
-  startDate,
-  onDemand: { opensAt: startDate - 90000000, closesAt: startDate },
+  startDate: openHours.closesAt,
+  onDemand: openHours,
   timeZone: 'America/New_York',
   playerCapacity: 8,
   registeredCount: 3,
@@ -319,7 +325,7 @@ const answers: Record<string, unknown> = {
     name: 'Friday Pod',
     publicCode: 'LOCAL',
     repeats: !params.has('times'),
-    repeatDay: params.has('times') ? null : session.onDemand,
+    repeatHours: params.has('times') ? null : session.onDemand,
     newest: tournament,
     registering: tournament,
     upcoming: [0, 1, 2].map((later) => ({

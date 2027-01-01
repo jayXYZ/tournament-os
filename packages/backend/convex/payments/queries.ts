@@ -1,4 +1,4 @@
-import { onDemandDay } from "@paper-pairings/shared/event-start";
+import { onDemandHours } from "@paper-pairings/shared/event-start";
 import {
   paginationOptsValidator,
   paginationResultValidator,
@@ -36,7 +36,7 @@ import { registrationForUser } from "../model/registrations";
 import { feeConfigFromEnv } from "../stripe/config";
 import { project } from "../model/views";
 import {
-  onDemandDayValidator,
+  onDemandHoursValidator,
   orderAmountBreakdownValidator,
   paymentOrderPurposeValidator,
   paymentOrderStatusValidator,
@@ -171,9 +171,9 @@ export const getMyEntryPayment = query({
       confirmed: v.boolean(),
       admissionRevision: v.optional(v.string()),
       retryBlocked: retryBlock,
-      // An on-demand event takes payment only on this day. The client holds
-      // the clock.
-      onDemandDay: v.optional(onDemandDayValidator),
+      // An on-demand event takes payment only within these hours. The client
+      // holds the clock.
+      onDemandHours: v.optional(onDemandHoursValidator),
       scheduleWarning: scheduleWarningValidator,
       repeatDropFeesKept: v.optional(v.boolean()),
       order: v.union(
@@ -213,12 +213,12 @@ export const getMyEntryPayment = query({
         payable && registration
           ? paymentRetryBlock(tournament, registration, order, details)
           : undefined,
-      onDemandDay: onDemandDay(tournament) ?? undefined,
+      onDemandHours: onDemandHours(tournament) ?? undefined,
       admissionRevision: registration?.admissionRevision,
       scheduleWarning: details?.convention?.scheduleWarning,
       // A card hold costs nothing to leave, however often.
       repeatDropFeesKept:
-        payable && registration && !onDemandDay(tournament)
+        payable && registration && !onDemandHours(tournament)
           ? await hasPriorPlayerCancelFullRefund(
               ctx,
               { kind: "tournament", event: tournament },
@@ -281,7 +281,7 @@ export const getMyRefundFlag = query({
       ? await ctx.db.get("tournaments", args.tournamentId)
       : null;
     // A card hold costs nothing to leave, however often.
-    if (!registration || !tournament || onDemandDay(tournament)) {
+    if (!registration || !tournament || onDemandHours(tournament)) {
       return { repeatDropFeesKept: false };
     }
     return {

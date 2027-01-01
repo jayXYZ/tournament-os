@@ -86,7 +86,7 @@ export async function isEntrySeatable(
 ) {
   if (
     !admissionOpen(owner.event) ||
-    // Checkout can finish after an on-demand event's day has ended.
+    // Checkout can finish after an on-demand event's last start.
     (owner.kind === "tournament" &&
       onDemandRegistration(owner.event, Date.now()) !== "open") ||
     (owner.kind === "tournament" &&

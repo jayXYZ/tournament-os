@@ -7,6 +7,7 @@ import {
   playerIdentity,
   rawSeed,
   seedOrganizer,
+  wholeDay,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -48,8 +49,9 @@ async function setup(
       organizationId,
       name: options.name ?? "Pod",
       isTestEvent: options.isTestEvent,
-      startDate: options.startDate ?? Date.now(),
-      onDemand,
+      ...(onDemand
+        ? { onDemand: wholeDay(options.startDate ?? Date.now()) }
+        : { startDate: options.startDate ?? Date.now() }),
       repeats: onDemand ? (options.repeats ?? true) : undefined,
       playerCapacity: 2,
       format: options.draft ? "draft" : "standard",
@@ -60,7 +62,7 @@ async function setup(
   if (options.publish !== false)
     await owner.mutation(lifecycle.publishTournament, event);
   const as = (n: number) => t.withIdentity(playerIdentity(n));
-  // Runs the work due now without reaching the end of the event's day.
+  // Runs the work due now without reaching the event's last start.
   const settle = async () => {
     for (let i = 0; i < 30; i++) {
       vi.advanceTimersByTime(1);
@@ -295,8 +297,7 @@ describe("a series that keeps running", () => {
     const second = (await sessions())[1]._id;
     await owner.mutation(lifecycle.updateTournamentSetup, {
       tournamentId: second,
-      startDate: nextWeek,
-      onDemand: true,
+      onDemand: wholeDay(nextWeek),
     });
     await owner.mutation(lifecycle.cancelTournament, event);
     await settle();
@@ -336,8 +337,7 @@ describe("a series that keeps running", () => {
     const ids = (await sessions()).map((row) => row._id);
     await owner.mutation(lifecycle.updateTournamentSetup, {
       tournamentId: ids[moved],
-      startDate: nextWeek,
-      onDemand: true,
+      onDemand: wholeDay(nextWeek),
     });
     await settle();
     await owner.mutation(lifecycle.cancelTournament, {
@@ -427,23 +427,18 @@ describe("a series that keeps running", () => {
     });
   });
 
-  test("another day's session with room doesn't hold back the next", async () => {
-    const { t, owner, event, tournamentId, as, join, sessions } = await setup();
+  test("a session moved to another day doesn't hold back the next", async () => {
+    const { owner, event, tournamentId, as, join, sessions } = await setup();
     await owner.mutation(registrations.setCheckInEnabled, {
       ...event,
       enabled: true,
     });
     await join(tournamentId, 1, 2);
     await as(1).mutation(registrations.cancelMyRegistration, event);
-    // The first runs on the same date further west, which is another day.
-    await rawSeed(t, "a session in another time zone", (ctx) =>
-      ctx.db.patch("tournaments", tournamentId, {
-        onDemand: {
-          opensAt: today.opensAt - 3_600_000,
-          closesAt: today.closesAt,
-        },
-      }),
-    );
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      onDemand: wholeDay(nextWeek),
+    });
     await join((await sessions())[1]._id, 3, 4);
     expect((await sessions()).map((row) => row.name)).toEqual([
       "Pod",
@@ -484,6 +479,44 @@ describe("a series that keeps running", () => {
         lifecycle: "cancelled",
       }),
     );
+    // One already open is described ahead of a newer one that ends first.
+    await rawSeed(t, "a newer session opening later the same day", (ctx) =>
+      ctx.db.patch("tournaments", next.tournamentId, {
+        lifecycle: "registration",
+        confirmedRegistrationCount: 0,
+        startDate: today.closesAt - 3_600_000,
+        onDemand: {
+          opensAt: today.closesAt - 7_200_000,
+          closesAt: today.closesAt - 3_600_000,
+        },
+      }),
+    );
+    expect(await owner.query(api.series.forTournament, next)).toMatchObject({
+      registering: { _id: tournamentId },
+    });
+    // Unless its Player Meeting is under way, so the next one is a better bet.
+    const inMeeting = (playerMeetingStatus: "in_progress" | undefined) =>
+      rawSeed(t, "the earlier session's meeting", async (ctx) => {
+        const phase = await ctx.db
+          .query("tournamentPhases")
+          .withIndex("by_tournamentId_and_phaseOrder", (q) =>
+            q.eq("tournamentId", tournamentId),
+          )
+          .first();
+        await ctx.db.patch("tournamentPhases", phase!._id, {
+          playerMeetingStatus,
+        });
+      });
+    await inMeeting("in_progress");
+    expect(await owner.query(api.series.forTournament, next)).toMatchObject({
+      registering: { _id: next.tournamentId },
+    });
+    await inMeeting(undefined);
+    await rawSeed(t, "the newest cancelled once more", (ctx) =>
+      ctx.db.patch("tournaments", next.tournamentId, {
+        lifecycle: "cancelled",
+      }),
+    );
     // The public code of the newest session opens no private one.
     await owner.mutation(lifecycle.updateTournamentVisibility, {
       ...event,
@@ -494,7 +527,7 @@ describe("a series that keeps running", () => {
     });
   });
 
-  test("turned on for a later day, it opens a session as that day begins", async () => {
+  test("turned on ahead of time, it opens a session as its hours begin", async () => {
     const { t, owner, event, series, sessions, settle } = await setup({
       startDate: Date.parse("2027-03-08T12:00Z"),
     });
@@ -542,7 +575,7 @@ describe("a series that keeps running", () => {
     expect((await series())!.repeats).toBe(true);
   });
 
-  test("the last session ends with the day and none follows", async () => {
+  test("the last session ends after its last start and none follows", async () => {
     const { t, tournamentId, join, sessions, series, settle } = await setup();
     await join(tournamentId, 1, 2);
     vi.advanceTimersByTime(today.closesAt + 1000 - Date.now());
@@ -558,7 +591,7 @@ describe("a series that keeps running", () => {
     expect(await sessions()).toHaveLength(2);
   });
 
-  test("a session filled before its day opens the next as the day begins", async () => {
+  test("a session filled before it opens is followed as its hours begin", async () => {
     const { t, owner, event, sessions, read, settle } = await setup({
       startDate: Date.parse("2027-03-08T12:00Z"),
       isTestEvent: true,
@@ -580,9 +613,8 @@ describe("a series that keeps running", () => {
     expect(await sessions()).toHaveLength(2);
   });
 
-  test("a queue, personal invitations or a set date rule it out", async () => {
-    const { owner, event, tournamentId, join, series, sessions } =
-      await setup();
+  test("a queue or personal invitations rule it out", async () => {
+    const { owner, event, tournamentId, join, sessions } = await setup();
     for (const conflict of [{ inviteOnly: true }, { automaticWaitlist: true }])
       await expect(
         owner.mutation(lifecycle.updateTournamentSetup, {
@@ -590,20 +622,9 @@ describe("a series that keeps running", () => {
           ...conflict,
         }),
       ).rejects.toThrow("Turn off Keep running first");
+    await owner.mutation(api.series.setRepeats, { ...event, repeats: false });
     await owner.mutation(lifecycle.updateTournamentSetup, {
       ...event,
-      onDemand: false,
-      startDate: nextWeek,
-    });
-    expect((await series())!.repeats).toBe(false);
-    await expect(
-      owner.mutation(api.series.setRepeats, { ...event, repeats: true }),
-    ).rejects.toThrow("Pod isn't on demand");
-
-    await owner.mutation(lifecycle.updateTournamentSetup, {
-      ...event,
-      onDemand: true,
-      startDate: Date.now(),
       inviteOnly: true,
     });
     await expect(
@@ -618,7 +639,7 @@ describe("a series that keeps running", () => {
   });
 
   test("the newest session decides, whichever one the organizer is on", async () => {
-    const { owner, event, tournamentId, join, series, sessions, settle } =
+    const { owner, event, tournamentId, join, sessions, settle } =
       await setup();
     await join(tournamentId, 1, 2);
     const next = { tournamentId: (await sessions())[1]._id };
@@ -637,15 +658,7 @@ describe("a series that keeps running", () => {
       });
     }
 
-    // A dated session is never skipped to copy an older one again.
     await setRepeats(true);
-    await owner.mutation(lifecycle.updateTournamentSetup, {
-      ...next,
-      onDemand: false,
-      startDate: nextWeek,
-    });
-    expect((await series())!.repeats).toBe(false);
-    await expect(setRepeats(true)).rejects.toThrow("scheduled sessions");
     await settle();
     expect(await sessions()).toHaveLength(2);
 
@@ -664,14 +677,67 @@ describe("a series that keeps running", () => {
     });
   });
 
-  test("a series moves to another day with its newest session", async () => {
+  test("a session ending before the others leaves the series one with room", async () => {
+    const { t, owner, event, tournamentId, as, join, sessions, settle } =
+      await setup();
+    await owner.mutation(registrations.setCheckInEnabled, {
+      ...event,
+      enabled: true,
+    });
+    await join(tournamentId, 1, 2);
+    await as(1).mutation(registrations.cancelMyRegistration, event);
+    const closesAt = Date.now() + 3_600_000;
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      onDemand: { opensAt: today.opensAt, closesAt },
+    });
+    // The seat left in the first is why none follows the second yet.
+    await join((await sessions())[1]._id, 3, 4);
+    expect(await sessions()).toHaveLength(2);
+    vi.advanceTimersByTime(closesAt + 1 - Date.now());
+    await t.finishInProgressScheduledFunctions();
+    await settle();
+    expect(
+      (await sessions()).map((row) => [row.name, row.lifecycle]),
+    ).toMatchObject([
+      ["Pod", "cancelled"],
+      ["Pod #2", expect.any(String)],
+      ["Pod #3", "registration"],
+    ]);
+  });
+
+  test("a later last start reopens a series that check-in was holding", async () => {
+    const { t, owner, event, tournamentId, join, sessions, settle } =
+      await setup({ repeats: false });
+    await owner.mutation(registrations.setCheckInEnabled, {
+      ...event,
+      enabled: true,
+    });
+    await join(tournamentId, 1, 2);
+    await owner.mutation(api.series.setRepeats, { ...event, repeats: true });
+    vi.setSystemTime(today.closesAt + 1);
+    await t.finishInProgressScheduledFunctions();
+    await settle();
+    expect(await sessions()).toHaveLength(1);
+    const onDemand = {
+      opensAt: Date.now() - 3_600_000,
+      closesAt: Date.now() + 3_600_000,
+    };
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      onDemand,
+    });
+    await settle();
+    expect((await sessions())[1]).toMatchObject({ name: "Pod #2", onDemand });
+  });
+
+  test("a series moves with its newest session", async () => {
     const { t, owner, event, tournamentId, join, series, sessions, settle } =
       await setup();
     await join(tournamentId, 1, 2);
     await owner.mutation(lifecycle.updateTournamentSetup, {
       tournamentId: (await sessions())[1]._id,
-      startDate: nextWeek,
-      onDemand: true,
+      onDemand: wholeDay(nextWeek),
     });
     await owner.mutation(api.series.setRepeats, { ...event, repeats: true });
     await settle();
@@ -748,21 +814,6 @@ describe("a series that keeps running", () => {
     expect(await sessions()).toHaveLength(3);
   });
 
-  test("moving the open session to a set date keeps another one running", async () => {
-    const { owner, event, tournamentId, join, series, sessions, settle } =
-      await setup();
-    await join(tournamentId, 1, 2);
-    await owner.mutation(rounds.rewindLatestRound, event);
-    await owner.mutation(lifecycle.updateTournamentSetup, {
-      ...event,
-      onDemand: false,
-      startDate: nextWeek,
-    });
-    await settle();
-    expect((await series())!.repeats).toBe(true);
-    expect(await sessions()).toHaveLength(2);
-  });
-
   test("an inactive organization opens nothing", async () => {
     const { t, organizationId, tournamentId, join, series, sessions } =
       await setup({ repeats: false });
@@ -800,7 +851,7 @@ describe("a series that keeps running", () => {
       {
         conventionId,
         name: "Draft #7",
-        onDemand: true,
+        onDemand: today,
         repeats: true,
         playerCapacity: 2,
         format: "standard",
@@ -1075,35 +1126,6 @@ describe("a series' own link", () => {
     await owner.mutation(invites.disableInviteLink, event);
     expect(await owner.query(invites.getInviteLink, next)).toBeNull();
   });
-
-  test("an event that goes on demand keeps its invite link", async () => {
-    const { t, owner, event, series } = await setup({
-      onDemand: false,
-      startDate: nextWeek,
-    });
-    expect(await series()).toBeNull();
-    const code = await owner.mutation(invites.createInviteLink, event);
-    await owner.mutation(lifecycle.updateTournamentSetup, {
-      ...event,
-      onDemand: true,
-      startDate: Date.now(),
-    });
-    const parent = (await series())!;
-    expect(parent.repeats).toBe(false);
-    expect(await owner.query(invites.getInviteLink, event)).toEqual({ code });
-    expect(await t.query(invites.resolveJoinCode, { code })).toEqual({
-      seriesCode: parent.publicCode,
-      inviteCode: code,
-    });
-    // A set start again changes nothing about the link.
-    await owner.mutation(lifecycle.updateTournamentSetup, {
-      ...event,
-      onDemand: false,
-      startDate: nextWeek,
-    });
-    expect((await series())!._id).toBe(parent._id);
-    expect(await owner.query(invites.getInviteLink, event)).toEqual({ code });
-  });
 });
 
 test("a copy starts its own series that repeats like the original", async () => {
@@ -1117,7 +1139,10 @@ test("a copy starts its own series that repeats like the original", async () => 
   const { publicCode } = await owner.mutation(lifecycle.cloneTournament, {
     ...event,
     revision,
-    date: "2027-03-14",
+    hours: {
+      opensAt: "2027-03-14T10:00:00.000",
+      closesAt: "2027-03-14T20:00:00.000",
+    },
     decklistDeadline: null,
     refundDeadline: null,
   });
@@ -1233,7 +1258,7 @@ describe("organizer review and suspension", () => {
     });
   });
 
-  test("an unfilled session still ends with its day during a suspension", async () => {
+  test("an unfilled session still ends after its last start during a suspension", async () => {
     const context = await decided();
     const { tournamentId, join, read, settle } = context;
     await join(tournamentId, 1);

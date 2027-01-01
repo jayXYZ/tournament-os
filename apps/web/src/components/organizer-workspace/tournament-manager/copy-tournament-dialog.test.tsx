@@ -110,24 +110,35 @@ test('reviews a week later in event time, edits a deadline, clears the other and
 test('copies an on-demand event to another day without asking for deadlines', async () => {
   query.mockReturnValue({
     ...preview,
-    onDemand: true,
+    onDemand: {
+      opensAt: Date.parse('2027-03-05T15:00Z'),
+      closesAt: Date.parse('2027-03-06T01:00Z'),
+    },
     repeats: true,
-    start: '2027-03-05T00:00:00',
+    start: '2027-03-05T20:00:00',
+    conventionId: 'con',
     decklistDeadline: null,
     refundDeadline: null,
   })
   await render()
   expect(document.body.textContent).toContain(
-    'On demand · 2027-03-05 · private',
+    'On demand · Fri, Mar 5, 10:00 AM–8:00 PM · private',
   )
   expect(document.body.textContent).toContain('Keeps running')
-  expect(input('date').value).toBe('2027-03-12')
-  change('date', '2027-03-05')
+  // The convention's next day, with the same hours.
+  expect(input('day').value).toBe('2027-03-06')
+  expect(input('opens').value).toBe('10:00')
+  expect(input('lastStart').value).toBe('20:00')
+  change('opens', '11:00')
+  change('lastStart', '01:00')
   await act(() => submit().click())
   expect(clone).toHaveBeenCalledWith({
     tournamentId: 'source',
     revision: 'reviewed',
-    date: '2027-03-05',
+    hours: {
+      opensAt: '2027-03-06T11:00:00.000',
+      closesAt: '2027-03-07T01:00:00.000',
+    },
     decklistDeadline: null,
     refundDeadline: null,
   })

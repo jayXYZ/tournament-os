@@ -20,14 +20,14 @@ import {
 import { publishRefusal, visibilityOnCancel } from "./organizationReview";
 import { deleteInvite } from "./invites";
 import {
-  onDemandDay,
+  onDemandHours,
   onDemandRegistration,
 } from "@paper-pairings/shared/event-start";
 import {
   onDemandFieldComplete,
   requestOnDemandStart,
-  requireDayAhead,
-  scheduleOnDemandDay,
+  requireHoursAhead,
+  scheduleOnDemandHours,
 } from "./onDemand";
 import { mayActAlone } from "./access";
 import { recordFact, recordPairing } from "./outbox";
@@ -1011,8 +1011,8 @@ async function publishOne(
   if (tournament.format !== "registration only")
     await requireCurrentPhase(ctx, tournament._id);
   if (tournament.onDemand) {
-    requireDayAhead(tournament.onDemand);
-    await scheduleOnDemandDay(ctx, tournament._id, tournament.onDemand);
+    requireHoursAhead(tournament.onDemand);
+    await scheduleOnDemandHours(ctx, tournament._id, tournament.onDemand);
   }
   await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "registration",
@@ -1054,8 +1054,8 @@ export async function startOnDemand(
   if (
     !tournament ||
     !onDemandFieldComplete(tournament) ||
-    // Test players can fill an event before its day, and one full past its day
-    // is the organizer's to start.
+    // Test players can fill an event before it opens, and one full past its last
+    // start is the organizer's to start.
     onDemandRegistration(tournament, Date.now()) !== "open" ||
     !(await mayActAlone(ctx, tournament))
   )
@@ -1094,51 +1094,53 @@ async function copyStartToEntries(
   );
 }
 
-// Ends an on-demand event that did not fill on its day, which releases its
-// players' card holds. A full one (check-in held it, or it filled in the day's
+// Ends an on-demand event that didn't fill by its last start, which releases its
+// players' card holds. A full one (check-in held it, or it filled at the
 // last moment) stays for the organizer to start or cancel, and so does one
 // whose Player Meeting is under way. This never starts an event: an organizer
-// can clear what held it just after midnight, before this runs.
-export async function closeOnDemandDay(
+// can clear what held it just after the last start, before this runs.
+export async function closeOnDemand(
   ctx: MutationCtx,
   tournamentId: Id<"tournaments">,
 ): Promise<void> {
   const tournament = await ctx.db.get("tournaments", tournamentId);
-  const day = tournament && onDemandDay(tournament);
+  const hours = tournament && onDemandHours(tournament);
   if (
-    !day ||
+    !hours ||
     tournament.lifecycle !== "registration" ||
     tournament.pendingCleanup !== undefined ||
-    // The day may have moved since this was scheduled.
-    day.closesAt >= Date.now() ||
+    // The hours may have changed since this was scheduled.
+    hours.closesAt >= Date.now() ||
     onDemandFieldComplete(tournament)
   )
     return;
+  // Its series can have later hours, and counted on the room left here.
+  await requestNextSession(ctx, tournament);
   const phase = await swissPhaseByOrder(ctx, tournamentId, 1);
   if (phase?.playerMeetingStatus === "in_progress") return;
   await cancelTournament(ctx, { tournament, user: null });
 }
 
 // Every path into play checks this. The board can't: it is a query, so it has
-// no clock. A full event can still start once its day is over, and so can one
+// no clock. A full event can still start after its last start, and so can one
 // whose Player Meeting began in time. Any other is about to end
-// (closeOnDemandDay).
-function requireDayAllowsStart(
+// (closeOnDemand).
+function requireHoursAllowStart(
   tournament: Doc<"tournaments">,
   // Unknown when the start is refused for another reason too.
   phase: Doc<"tournamentPhases"> | undefined,
 ) {
-  const day = onDemandRegistration(tournament, Date.now());
-  if (day === "early")
+  const registration = onDemandRegistration(tournament, Date.now());
+  if (registration === "early")
     throw userError(
-      "This event can't start before its day. Change its day to start sooner.",
+      "This event can't start before it opens. Change its opening time to start sooner.",
     );
   if (
-    day === "over" &&
+    registration === "over" &&
     !onDemandFieldComplete(tournament) &&
     phase?.playerMeetingStatus !== "in_progress"
   )
-    throw userError("This event's day ended before it filled.");
+    throw userError("This event's last start passed before it filled.");
 }
 
 // `user` is null when an on-demand event starts itself.
@@ -1150,7 +1152,7 @@ async function executeStartTournament(
   }: { tournament: Doc<"tournaments">; user: Doc<"users"> | null },
   step: ProgressionActions["startTournament"],
 ) {
-  requireDayAllowsStart(tournament, step.allowed ? step.phase : undefined);
+  requireHoursAllowStart(tournament, step.allowed ? step.phase : undefined);
   requireAllowed(step);
   const { phase, registrations, startingTable } = step;
 
@@ -1293,7 +1295,7 @@ export async function pairFirstRoundOfTournament(
   await closeWaiting(ctx, tournament);
   const now = Date.now();
   // Seating a draft already started this event.
-  const waited = onDemandDay(tournament) !== null;
+  const waited = onDemandHours(tournament) !== null;
   await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "in_progress",
     // An on-demand event gets its start date by starting, whether it filled
@@ -1771,7 +1773,7 @@ async function executeCompleteTournament(
 // with it (part of this event, not a timer row), and a paid event makes
 // every player whole: open checkouts close (withdrawing the pending entries
 // behind them) and every payment refunds (payments/refunds.ts sweeps).
-// `user` is null when an on-demand event's day ends.
+// `user` is null when an on-demand event didn't fill in time.
 export async function cancelTournament(
   ctx: MutationCtx,
   {
@@ -2129,7 +2131,7 @@ async function openingField(
     if (tournament.lifecycle !== "registration") {
       throw userError("Tournament must be published before play starts");
     }
-    requireDayAllowsStart(tournament, phase);
+    requireHoursAllowStart(tournament, phase);
     registrations = await activeRegistrations(ctx, tournament._id);
   } else {
     if (tournament.lifecycle !== "in_progress") {
@@ -2221,7 +2223,7 @@ export async function startDraft(
     await requestNextSession(ctx, tournament);
   }
   const now = Date.now();
-  const waited = onDemandDay(tournament) !== null;
+  const waited = onDemandHours(tournament) !== null;
   await ctx.db.patch("tournaments", tournament._id, {
     ...(phase.phaseOrder === 1 && {
       checkInLocked: true as const,

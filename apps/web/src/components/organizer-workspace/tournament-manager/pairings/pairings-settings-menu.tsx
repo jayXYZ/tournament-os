@@ -108,7 +108,7 @@ export function PairingsSettingsMenu({
               : `These pairings will be permanently removed so you can correct round ${board?.rewind.reopenedRoundNumber} and recalculate its standings.`}{' '}
             {board?.rewind.reopenedRoundNumber === null &&
               board.tournament.onDemand &&
-              'The event no longer starts by itself when it fills, or ends with its day. '}
+              'The event no longer starts by itself when it fills, or ends after its last start. '}
             The round timer will stop. Tell players that updated pairings are
             coming before generating them again. Replace printed copies for any
             affected rounds.

@@ -412,12 +412,15 @@ test('an on-demand event trades its start for a day and the players it needs', a
   await open(convention)
   act(() => input('on-demand').click())
   expect(input('start')).toBeNull()
-  // The convention's day, until the organizer picks another.
+  // The convention's day and start, until the organizer picks others.
   expect(input('day').value).toBe('2027-11-07')
-  const note = input('day').getAttribute('aria-describedby')!
-  expect(document.getElementById(note)?.textContent).toContain(
-    'Times are in America/New_York, the convention’s time zone.',
-  )
+  expect(input('opens').value).toBe('01:30')
+  expect(input('lastStart').value).toBe('')
+  expect(input('lastStart').required).toBe(true)
+  const notes = input('day').getAttribute('aria-describedby')!.split(' ')
+  expect(
+    notes.map((id) => document.getElementById(id)?.textContent).join(' '),
+  ).toContain('Times are in America/New_York, the convention’s time zone.')
   await render({ ...convention, startDate: Date.parse('2027-11-08T15:00Z') })
   expect(input('day').value).toBe('2027-11-08')
   change('day', '2027-11-06')
@@ -425,22 +428,82 @@ test('an on-demand event trades its start for a day and the players it needs', a
   expect(input('day').value).toBe('2027-11-06')
   expect(document.body.textContent).toContain('Players needed to start')
   change('capacity', '8')
+  change('opens', '10:00')
+  change('lastStart', '20:00')
   await submit()
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({
       conventionId: 'con',
-      startDate: Date.parse('2027-11-06T16:00Z'),
-      onDemand: true,
+      onDemand: {
+        opensAt: Date.parse('2027-11-06T14:00Z'),
+        closesAt: Date.parse('2027-11-07T00:00Z'),
+      },
       playerCapacity: 8,
+    }),
+  )
+  expect(create.mock.lastCall![0]).not.toHaveProperty('startDate')
+})
+
+test('opening with the convention keeps its exact start', async () => {
+  await open(convention)
+  act(() => input('on-demand').click())
+  change('lastStart', '20:00')
+  await submit()
+  // 1:30 AM happens twice that day, so only the convention can say which.
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      onDemand: {
+        opensAt: convention.startDate,
+        closesAt: Date.parse('2027-11-08T01:00Z'),
+      },
     }),
   )
 })
 
-test('switching to on demand keeps the date typed as the start', async () => {
+test('a typed opening time stays exact when the convention moves to it', async () => {
   await open(convention)
-  change('start', '2027-11-06T10:00')
+  act(() => input('on-demand').click())
+  change('opens', '10:00')
+  change('lastStart', '20:00')
+  await render({
+    ...convention,
+    startDate: Date.parse('2027-11-07T15:00:50Z'),
+  })
+  await submit()
+  expect(create.mock.lastCall![0].onDemand.opensAt).toBe(
+    Date.parse('2027-11-07T15:00Z'),
+  )
+})
+
+test('a last start before the opening time is the next day, and says so', async () => {
+  await open(convention)
+  act(() => input('on-demand').click())
+  change('day', '2027-11-06')
+  change('opens', '18:00')
+  change('lastStart', '23:00')
+  expect(document.body.textContent).not.toContain('the next day')
+  change('lastStart', '02:30')
+  expect(document.body.textContent).toContain(
+    'The last start is the next day, Sunday, November 7.',
+  )
+  await submit()
+  // Clocks go back at 2 AM that night, so 2:30 AM is in standard time.
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      onDemand: {
+        opensAt: Date.parse('2027-11-06T22:00Z'),
+        closesAt: Date.parse('2027-11-07T07:30Z'),
+      },
+    }),
+  )
+})
+
+test('choosing on demand keeps the date and time typed as the start', async () => {
+  await open(convention)
+  change('start', '2027-11-06T09:15')
   act(() => input('on-demand').click())
   expect(input('day').value).toBe('2027-11-06')
+  expect(input('opens').value).toBe('09:15')
   // A cleared start falls back to the convention's day.
   act(() => input('on-demand').click())
   change('start', '')
@@ -454,17 +517,20 @@ test('an on-demand event keeps running unless the organizer turns it off', async
   change('start', '2027-05-10T10:00')
   act(() => input('on-demand').click())
   expect(input('day').value).toBe('2027-05-10')
+  change('lastStart', '20:00')
   await submit()
   expect(create).toHaveBeenLastCalledWith(
-    expect.objectContaining({ onDemand: true, repeats: true }),
+    expect.objectContaining({ onDemand: expect.anything(), repeats: true }),
   )
   await act(() => root.render(<span />))
   await open(convention)
   act(() => input('on-demand').click())
   act(() => input('keep-running').click())
+  change('opens', '10:00')
+  change('lastStart', '20:00')
   await submit()
   expect(create).toHaveBeenLastCalledWith(
-    expect.objectContaining({ onDemand: true, repeats: false }),
+    expect.objectContaining({ onDemand: expect.anything(), repeats: false }),
   )
 })
 
@@ -659,8 +725,10 @@ test('a Draft can start on demand from Simple, and keeps that in Advanced', asyn
   expect(container.textContent).toContain('Players needed to start')
   expect(input('capacity').disabled).toBe(true)
   act(() => input('keep-running').click())
+  change('lastStart', '20:00')
   press('Advanced')
   expect(input('day').value).toBe('2027-05-10')
+  expect(input('lastStart').value).toBe('20:00')
   press('Simple')
   expect(picked()).toBe('Draft')
   await submit()
@@ -668,7 +736,7 @@ test('a Draft can start on demand from Simple, and keeps that in Advanced', asyn
     expect.objectContaining({
       format: 'draft',
       playerCapacity: 8,
-      onDemand: true,
+      onDemand: expect.anything(),
       repeats: false,
     }),
   )

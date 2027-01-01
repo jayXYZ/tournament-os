@@ -82,7 +82,7 @@ import {
   requireNoDraft,
   rosterLifecycle,
 } from "./registrations";
-import { requestOnDemandStart, requireOnDemandOpen } from "./onDemand";
+import { requireOnDemandOpen } from "./onDemand";
 import { tiebreakRandom } from "./random";
 import {
   claimEmail,
@@ -398,8 +398,6 @@ export async function reinstatePlayer(
       player: auditPlayerRef(registration),
     },
   });
-  // The seat was never given up, so no count changes to announce a full field.
-  await requestOnDemandStart(ctx, tournament);
 }
 
 // Cancels an entry before play. For a confirmed seat the entry is cancelled
@@ -1444,7 +1442,7 @@ export async function canReenrollByEmail(
 // further input. Events that collect registration details or take sign-ups
 // only re-admit by email instead (canReenrollByEmail), which files fresh
 // answers. Like the roster's other seat-taking actions, it leaves an on-demand
-// event's day to the verb (requireOnDemandOpen), whose refusal names the day:
+// event's hours to the verb (requireOnDemandOpen), whose refusal names them:
 // a query cannot read the clock.
 export function canRestoreEntry(
   tournament: Doc<"tournaments">,

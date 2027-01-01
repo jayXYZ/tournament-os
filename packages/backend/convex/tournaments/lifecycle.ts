@@ -1,4 +1,7 @@
-import { onDemandRegistration } from "@paper-pairings/shared/event-start";
+import {
+  onDemandRegistration,
+  type OnDemandHours,
+} from "@paper-pairings/shared/event-start";
 import { registrationFields } from "../registrationValues";
 import { eraseAnswers } from "../model/registrationFields";
 import {
@@ -12,7 +15,11 @@ import {
   cloneTournament as cloneTournamentModel,
   previewClone,
 } from "../model/cloneTournament";
-import { scheduleWarningValidator, venueChoice } from "../validators";
+import {
+  onDemandHoursValidator,
+  scheduleWarningValidator,
+  venueChoice,
+} from "../validators";
 import { venuePatch } from "../model/venues";
 import { v } from "convex/values";
 
@@ -44,12 +51,11 @@ import {
 } from "../model/publication";
 import { decklistSettingsPatch } from "../model/decklists";
 import {
-  dayInZone,
   onDemandFieldComplete,
   onDemandStart,
-  onDemandStartInZone,
   requestOnDemandStart,
-  scheduleOnDemandDay,
+  requireWithinDay,
+  scheduleOnDemandHours,
 } from "../model/onDemand";
 import {
   deleteTournamentOperationalDataBatch,
@@ -84,12 +90,12 @@ import {
   cancelTournament as cancelTournamentTransition,
   completeTournament as completeTournamentTransition,
   publishTournament as publishTournamentTransition,
-  closeOnDemandDay as closeOnDemandDayTransition,
+  closeOnDemand as closeOnDemandTransition,
   startOnDemand as startOnDemandTransition,
 } from "../model/progression";
 import {
   deleteEmptySeries,
-  editedSeries,
+  checkSeriesEdit,
   sessionTakenAway,
 } from "../model/series";
 import { linkToSeries, seriesLink } from "../model/seriesSessions";
@@ -403,9 +409,8 @@ export const updateTournamentSetup = mutation({
     tournamentId: v.id("tournaments"),
     name: v.optional(v.string()),
     startDate: v.optional(v.number()),
-    // True makes the event on demand, on startDate's day. False needs a
-    // startDate to schedule it again.
-    onDemand: v.optional(v.boolean()),
+    // New hours for an on-demand event. A scheduled one never takes any.
+    onDemand: v.optional(onDemandHoursValidator),
     timeZone: v.optional(v.string()),
     venue: v.optional(venueChoice),
     playerCapacity: v.optional(v.number()),
@@ -473,31 +478,32 @@ export const updateTournamentSetup = mutation({
     }
 
     const start = editedStart(tournament, args, patch.timeZone);
+    // Later sessions copy the hours, even those of a draft that has started.
+    if (tournament.onDemand && !start && patch.timeZone)
+      requireWithinDay(tournament.onDemand, patch.timeZone);
     if (start) {
       const { onDemand, startDate } = start;
       if (
         onDemand?.opensAt !== tournament.onDemand?.opensAt ||
         onDemand?.closesAt !== tournament.onDemand?.closesAt
       ) {
-        if (onDemand) requireCompetition(tournament);
-        await requireNoCardHolds(ctx, tournament._id);
+        // Cards are held from the opening time (payments/checkout.ts). A new
+        // last start stays within a day of it, so those holds still stand.
+        const reopens = onDemand?.opensAt !== tournament.onDemand?.opensAt;
+        if (reopens) await requireNoCardHolds(ctx, tournament._id);
         if (tournament.openOffers)
           throw userError(
             "Waitlisted players have open payment offers. Try again once they pay or their offers expire.",
           );
-        if (tournament.entryFeeCents)
+        if (reopens && tournament.entryFeeCents)
           await ctx.scheduler.runAfter(
             0,
             internal.payments.checkout.expireStaleCheckouts,
             { tournamentId: tournament._id },
           );
         patch.onDemand = onDemand;
-        // Nobody is charged before the start, so a deadline has nothing to
-        // limit. Players who paid under one only gain from losing it.
-        if (onDemand) patch.refundDeadline = undefined;
-        if (!onDemand) await requestPromotion(ctx, tournament);
         if (onDemand && tournament.lifecycle === "registration")
-          await scheduleOnDemandDay(ctx, tournament._id, onDemand);
+          await scheduleOnDemandHours(ctx, tournament._id, onDemand);
       }
       if (startDate !== tournament.startDate) {
         patch.startDate = startDate;
@@ -524,13 +530,6 @@ export const updateTournamentSetup = mutation({
         }
       }
     }
-    // Once the draft is seated only a copy uses the day.
-    if (tournament.draftStarted && tournament.onDemand && patch.timeZone)
-      patch.onDemand = dayInZone(
-        tournament.onDemand,
-        tournament.timeZone,
-        patch.timeZone,
-      );
     if (args.playerCapacity !== undefined) {
       const playerCapacity = validCapacity(args.playerCapacity);
       if (playerCapacity < tournament.confirmedRegistrationCount) {
@@ -545,7 +544,7 @@ export const updateTournamentSetup = mutation({
         onDemandRegistration({ ...tournament, ...patch }, now) === "over"
       )
         throw userError(
-          "This event's day is over, so its player count can't change.",
+          "This event's last start has passed, so its player count can't change.",
         );
       patch.playerCapacity = playerCapacity;
       if (playerCapacity > tournament.playerCapacity)
@@ -664,20 +663,16 @@ export const updateTournamentSetup = mutation({
       });
     }
 
-    patch.seriesId = await editedSeries(ctx, tournament, {
-      ...tournament,
-      ...patch,
-    });
+    await checkSeriesEdit(ctx, tournament, { ...tournament, ...patch });
     await ctx.db.patch("tournaments", args.tournamentId, patch);
-    // Lowering the count or switching a full event to on demand completes
-    // its field.
+    // Lowering the count completes its field.
     await requestOnDemandStart(ctx, { ...tournament, ...patch });
     return args.tournamentId;
   },
 });
 
-// Only its meeting keeps an unfilled event alive past its day, and another
-// can't begin.
+// Only its meeting keeps an unfilled event alive past its last start, and
+// another can't begin.
 async function requireMeetingKept(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
@@ -690,15 +685,15 @@ async function requireMeetingKept(
       "in_progress"
   )
     throw userError(
-      "This event's day is over, so its player meeting has to stay. Start or cancel the event.",
+      "This event's last start has passed, so its player meeting has to stay. Start or cancel the event.",
     );
 }
 
-// The start fields this edit leaves the event with, or null when it touches
-// none of them.
+// The start fields this edit leaves the event with, or null when it changes
+// none of them. An event is on demand or scheduled from its creation.
 function editedStart(
   tournament: Doc<"tournaments">,
-  args: { startDate?: number; onDemand?: boolean },
+  args: { startDate?: number; onDemand?: OnDemandHours },
   timeZone = tournament.timeZone,
 ): Pick<Doc<"tournaments">, "startDate" | "onDemand"> | null {
   // Validated here, before any unchanged-date comparison: NaN !== NaN, so a
@@ -706,37 +701,40 @@ function editedStart(
   // tournament document and the registration fan-out.
   const startDate =
     args.startDate === undefined ? undefined : validStartDate(args.startDate);
-  // Seating the first draft started the event, so its start is a real time.
-  if (args.onDemand !== undefined)
-    requireNoDraft(tournament, "changing how this event starts");
-  if (tournament.draftStarted) {
-    if (startDate === undefined || startDate === tournament.startDate)
-      return null;
-    if (tournament.onDemand)
+  const { onDemand } = tournament;
+  if (args.onDemand) {
+    if (!onDemand)
       throw userError(
-        "This event started when its draft was seated, so its start can't change.",
+        "A scheduled event can't go on demand. Create an on-demand event instead.",
       );
-    return { startDate };
+    if (startDate !== undefined)
+      throw userError("Choose either a start time or on-demand hours.");
+    if (
+      args.onDemand.opensAt === onDemand.opensAt &&
+      args.onDemand.closesAt === onDemand.closesAt
+    )
+      return null;
+    // Seating the first draft started the event, so its start is a real time.
+    requireNoDraft(tournament, "changing this event's hours");
+    return onDemandStart(args.onDemand, timeZone);
   }
-  const waiting = tournament.onDemand;
-  if (args.onDemand ?? waiting !== undefined) {
-    if (startDate !== undefined || !waiting)
-      return onDemandStart(startDate ?? tournament.startDate, timeZone);
-    return timeZone === tournament.timeZone
-      ? null
-      : onDemandStartInZone(waiting, tournament.timeZone, timeZone);
-  }
-  if (startDate !== undefined) return { startDate };
-  if (waiting) throw userError("Choose a start date and time.");
-  return null;
+  if (startDate === undefined || startDate === tournament.startDate)
+    return null;
+  if (onDemand)
+    throw userError(
+      tournament.draftStarted
+        ? "This event started when its draft was seated, so its start can't change."
+        : "An on-demand event starts when it fills, so it can't take a start time.",
+    );
+  return { startDate };
 }
 
-// Cancels an on-demand event its day ended without filling.
-export const closeOnDemandDay = internalMutation({
+// Cancels an on-demand event that didn't fill by its last start.
+export const closeOnDemand = internalMutation({
   args: { tournamentId: v.id("tournaments") },
   returns: v.null(),
   handler: async (ctx, { tournamentId }) => {
-    await closeOnDemandDayTransition(ctx, tournamentId);
+    await closeOnDemandTransition(ctx, tournamentId);
     return null;
   },
 });

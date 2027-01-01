@@ -1,8 +1,9 @@
 import {
   awaitsOnDemandStart,
-  formatOnDemandDay,
+  formatOnDemandOpening,
   formatVenue,
-  onDemandDay,
+  onDemandHours,
+  onDemandRegistration,
 } from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
 import { Suspense, lazy, useDeferredValue, useState } from 'react'
@@ -262,6 +263,7 @@ function TournamentDetails({
     viewer,
   )
   const spotsLeft = Math.max(tournament.playerCapacity - registeredCount, 0)
+  const now = useClientClock({ enabled: awaitsOnDemandStart(tournament) })
 
   return (
     <article className="flex flex-col gap-4">
@@ -273,6 +275,7 @@ function TournamentDetails({
           <TournamentLifecycleBadge
             lifecycle={tournament.lifecycle}
             draftStarted={tournament.draftStarted}
+            registration={onDemandRegistration(tournament, now)}
             suspended={suspended}
           />
           {viewer !== 'pending' && (
@@ -605,7 +608,7 @@ function RegistrationPanel({
   const [checkoutPending, setCheckoutPending] = useState(false)
   const pending = busy || checkoutPending
 
-  // Registration for an on-demand event opens and closes with its day.
+  // Registration for an on-demand event opens and closes with its hours.
   const waiting = awaitsOnDemandStart(tournament)
   const now = useClientClock({ enabled: waiting })
 
@@ -712,7 +715,7 @@ function RegistrationPanel({
       const outcome = await createEntryCheckout({
         expectedCancelledFiling,
         expectedRevision: registration?.admissionRevision,
-        expectedHoldDay: onDemandDay(tournament)?.closesAt ?? null,
+        expectedHoldDay: onDemandHours(tournament)?.opensAt ?? null,
         tournamentId: tournament._id,
         inviteCode,
         personalInvitation,
@@ -975,7 +978,7 @@ function RegistrationPanel({
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm text-muted-foreground">
             Registration opens on{' '}
-            {formatOnDemandDay(action.day, tournament.timeZone, 'long')}.
+            {formatOnDemandOpening(action.hours, tournament.timeZone)}.
           </p>
           {action.canWithdraw ? withdrawButton : null}
         </div>
@@ -1095,7 +1098,7 @@ function RegistrationPanel({
               promotion
               {isPaid
                 ? waiting
-                  ? ' and pay before the day ends'
+                  ? ' and pay before the last start'
                   : ' and pay within 24 hours of an offer'
                 : ''}
               . No email is sent.

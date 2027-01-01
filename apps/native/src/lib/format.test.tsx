@@ -9,7 +9,7 @@ test("the join screen labels venue time across daylight saving changes", () => {
   }
 });
 
-test("an on-demand event shows its day, never the time it could start by", () => {
+test("an on-demand event shows its hours until it starts", () => {
   const event = {
     startDate: Date.parse("2027-03-07T04:59:59.999Z"),
     timeZone: "America/New_York",
@@ -22,8 +22,8 @@ test("an on-demand event shows its day, never the time it could start by", () =>
         closesAt: event.startDate,
       },
     }),
-  ).toBe("On demand · Saturday, March 6, 2027");
-  // Starting replaces the start date and leaves the day on the event.
+  ).toMatch(/^On demand · Saturday, March 6, 2027, 12:00\sAM–11:59\sPM EST$/);
+  // Starting replaces the start date and leaves the hours on the event.
   expect(
     formatEventStart({
       ...event,

@@ -12,10 +12,7 @@ import {
 } from "../model/paidEvents";
 import { isOpenOrderStatus, patchOrder } from "../model/payments";
 import { internal } from "../_generated/api";
-import {
-  awaitsOnDemandStart,
-  onDemandDay,
-} from "@paper-pairings/shared/event-start";
+import { onDemandHours } from "@paper-pairings/shared/event-start";
 import { recordRelease, releaseHold, scheduleSettlement } from "./holds";
 import { excludeOrderFromPayout } from "./payouts";
 import { queueRefund } from "./refunds";
@@ -144,14 +141,15 @@ async function releaseStrayHold(
   });
 }
 
-async function waitsOnDay(
+async function waitsSince(
   ctx: MutationCtx,
   order: Doc<"paymentOrders">,
-  day: number,
+  opensAt: number,
 ) {
   const owner = await paidEventForOrder(ctx, order);
   return (
-    owner?.kind === "tournament" && onDemandDay(owner.event)?.closesAt === day
+    owner?.kind === "tournament" &&
+    onDemandHours(owner.event)?.opensAt === opensAt
   );
 }
 
@@ -162,9 +160,9 @@ export const handleCheckoutCompleted = internalMutation({
     sessionId: v.string(),
     stripePaymentIntentId: v.union(v.string(), v.null()),
     stripeChargeId: v.union(v.string(), v.null()),
-    // The card was authorized for an event on this day, given by its end, and is
+    // The card was authorized for an event with this opening time, and is
     // not yet charged (payments/holds.ts).
-    held: v.optional(v.object({ day: v.number() })),
+    held: v.optional(v.object({ opensAt: v.number() })),
   },
   handler: async (ctx, args) => {
     if (
@@ -196,9 +194,9 @@ export const handleCheckoutCompleted = internalMutation({
         await closeUnpaidOrder(ctx, order, args.sessionId, LOST_HOLD);
         return null;
       }
-      // The event has since moved to another day or no longer waits to start.
-      // The player agreed to be charged only if it filled that day.
-      if (!(await waitsOnDay(ctx, order, args.held.day))) {
+      // The event has since moved or no longer waits to start. The player agreed
+      // to be charged only if it filled within a day of that opening time.
+      if (!(await waitsSince(ctx, order, args.held.opensAt))) {
         await closeUnpaidOrder(ctx, order, args.sessionId, {
           closedStatus: "failed",
           auditType: "hold_released",
@@ -278,12 +276,6 @@ export const handleCheckoutCompleted = internalMutation({
     // type selling out counts the same as the whole convention).
     if (
       !lateSuccess &&
-      // A checkout from before the event was on demand charged at once, and
-      // nobody pays until such an event starts. The player is refunded and can
-      // sign up again on the new terms.
-      (args.held ||
-        owner.kind !== "tournament" ||
-        !awaitsOnDemandStart(owner.event)) &&
       (order.offerExpiresAt === undefined ||
         (order.offerExpiresAt > now &&
           owner.kind === "tournament" &&
