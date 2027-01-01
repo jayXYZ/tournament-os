@@ -4,9 +4,16 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, test, vi } from 'vitest'
 import type { ReactNode } from 'react'
+import type * as Core from '@paper-pairings/core'
 
 const update = vi.hoisted(() => vi.fn())
-vi.mock('convex/react', () => ({ useMutation: () => update }))
+vi.mock('@paper-pairings/core', async (original) => ({
+  ...(await original<typeof Core>()),
+  useLivePlayerWrite: () => (_: unknown, args: object) => update(args),
+}))
+vi.mock('@/lib/use-app-auth', () => ({
+  useAppAuth: () => ({ userId: 'jane' }),
+}))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children?: ReactNode }) => <a>{children}</a>,
 }))

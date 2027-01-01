@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useLivePlayerWrite, usePlayerNamesForm } from '@paper-pairings/core'
+import { tidyName } from '@paper-pairings/shared/player-name'
 import { toast } from 'sonner'
 import type {
   PlayerNames,
@@ -10,11 +11,11 @@ import { SettingsSection } from '@/components/settings/settings-section'
 import { Button } from '@/components/ui/button'
 import { useAppAuth } from '@/lib/use-app-auth'
 
-// Spaces around a name are dropped on save, so they aren't an edit.
+// Saving drops extra spaces, so they aren't an edit.
 const same = (draft: PlayerNamesDraft, names: PlayerNames) =>
-  draft.username.trim() === names.username &&
-  draft.firstName.trim() === names.firstName &&
-  draft.lastName.trim() === names.lastName &&
+  tidyName(draft.username) === names.username &&
+  tidyName(draft.firstName) === names.firstName &&
+  tidyName(draft.lastName) === names.lastName &&
   draft.listedAs === names.listedAs
 
 export function PlayerNamesCard({ names }: { names: PlayerNames }) {

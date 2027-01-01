@@ -45,7 +45,7 @@ export function usernameKey(username: string) {
   return username.trim().toLowerCase();
 }
 
-function tidy(name: string) {
+export function tidyName(name: string) {
   return name.trim().replace(/ +/g, " ");
 }
 
@@ -77,8 +77,8 @@ export function parsePlayerNames(
   draft: PlayerNamesDraft,
 ): { names: PlayerNames } | { errors: PlayerNamesErrors } {
   const username = draft.username.trim();
-  const firstName = tidy(draft.firstName);
-  const lastName = tidy(draft.lastName);
+  const firstName = tidyName(draft.firstName);
+  const lastName = tidyName(draft.lastName);
   const { listedAs } = draft;
   const found: PlayerNamesErrors = {
     username: usernameError(username),
@@ -94,7 +94,7 @@ export function parsePlayerNames(
 }
 
 export function realName(names: Pick<PlayerNames, "firstName" | "lastName">) {
-  return tidy(`${names.firstName} ${names.lastName}`);
+  return tidyName(`${names.firstName} ${names.lastName}`);
 }
 
 // The name pairings, standings and the public profile show.
