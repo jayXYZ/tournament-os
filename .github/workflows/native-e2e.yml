@@ -34,7 +34,10 @@ jobs:
     # Xcode 26 and the simulator the suite was verified on.
     runs-on: macos-26
     timeout-minutes: 210
-    environment: native-e2e
+    environment:
+      name: native-e2e
+      # A test run ships nothing, so keep it out of the deployment history.
+      deployment: false
     env:
       EXPO_NO_TELEMETRY: "1"
       # The development build uploads nothing to Sentry.

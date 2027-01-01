@@ -19,7 +19,11 @@ been reviewed. A run from another branch is skipped.
 
 That check lives in the workflow file, which anyone with write access can
 edit on a branch. The `native-e2e` environment is what protects the
-credentials, so set its branch policy before adding them.
+credentials, so set its branch policy before adding them. The job sets
+`deployment: false`, so runs leave no entry in the repository's deployment
+history. GitHub [documents this option](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/control-deployments#using-environments-without-deployments)
+for use with branch policies, and required reviewers still apply. A custom
+protection rule from a GitHub App would fail the job.
 
 The repository is public, and so are its Actions logs and artifacts. Maestro's
 output includes sign-in links and invite codes. The workflow uploads no
@@ -198,6 +202,8 @@ and the simulator setup worked in every run that got a Mac:
   looking for. It now does when it can.
 - The deployment was wiped by hand after the refused push. Each run now clears it
   first, which has not run on GitHub.
+- `deployment: false` was added after these runs and has not run on GitHub. After
+  the next run, check that the repository's deployment history has no new entry.
 
 Record a passing run in [delivery status](delivery-status.md) before relying on
 this workflow or closing its [roadmap item](../TODO.md#8-event-day-outputs-and-client-parity).
