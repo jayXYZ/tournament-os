@@ -1,10 +1,17 @@
 import { act } from "react";
-import { Platform } from "react-native";
+import { Animated, Platform } from "react-native";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { BootScreen } from "@/components/boot-screen";
 import { ConnectionStatus } from "@/components/connection-status";
-import { BootingProvider, useBoot } from "@/lib/booting";
+import { Arriving, BrandLockup } from "@/components/brand-lockup";
+import {
+  ArrivalProvider,
+  BootingProvider,
+  createArrival,
+  useBoot,
+  type Arrival,
+} from "@/lib/booting";
 
 const mocks = vi.hoisted(() => ({
   status: "connecting",
@@ -16,6 +23,10 @@ const mocks = vi.hoisted(() => ({
   removeBack: vi.fn(),
   exit: vi.fn(),
   announce: vi.fn(),
+  reduceMotion: false as boolean | undefined,
+}));
+vi.mock("@/lib/reduced-motion", () => ({
+  useReducedMotion: () => mocks.reduceMotion,
 }));
 vi.mock("@/lib/player-connection", () => ({
   usePlayerConnection: () => ({ status: mocks.status, retry: vi.fn() }),
@@ -50,7 +61,9 @@ vi.mock("expo-image", () => ({
 }));
 
 let root: Root;
-const render = () => act(() => root.render(<BootScreen onDone={mocks.done} />));
+let arrival: Arrival;
+const render = () =>
+  act(() => root.render(<BootScreen arrival={arrival} onDone={mocks.done} />));
 const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 function onPlatform(os: "ios" | "android", run: () => void) {
   const original = Platform.OS;
@@ -70,6 +83,8 @@ beforeEach(() => {
   mocks.back.mockReturnValue({ remove: mocks.removeBack });
   mocks.status = "connecting";
   mocks.path = "/";
+  mocks.reduceMotion = false;
+  arrival = createArrival(0);
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(() => {
@@ -189,7 +204,9 @@ test("a remounted root layout does not boot again", () => {
     return (
       <>
         {String(boot.booting)}
-        {boot.needed && <BootScreen onDone={boot.finish} />}
+        {boot.needed && (
+          <BootScreen arrival={boot.arrival} onDone={boot.finish} />
+        )}
       </>
     );
   }
@@ -206,4 +223,159 @@ test("a remounted root layout does not boot again", () => {
   show(true);
   expect(mark()).toBeNull();
   expect(document.body.textContent).toBe("false");
+});
+
+describe("leaving for the signed-out home screen", () => {
+  const show = () =>
+    act(() =>
+      root.render(
+        <>
+          <ArrivalProvider value={arrival}>
+            {mocks.status === "live" && (
+              <>
+                <BrandLockup />
+                <Arriving from={0.8} to={1} y={16}>
+                  <p>Sign in</p>
+                </Arriving>
+              </>
+            )}
+          </ArrivalProvider>
+          <BootScreen arrival={arrival} onDone={mocks.done} />
+        </>,
+      ),
+    );
+  const marks = () => [
+    ...document.querySelectorAll<HTMLElement>("[data-testid=mark]"),
+  ];
+  const opacity = (node: HTMLElement) =>
+    Number(node.parentElement!.style.opacity);
+  const button = () =>
+    [...document.querySelectorAll("p")].find(
+      (node) => node.textContent === "Sign in",
+    )!;
+
+  // Under test react-native-web finishes animations at once. Step through
+  // this one by hand.
+  const at = (progress: number) =>
+    act(() => arrival.progress.setValue(progress));
+  let end: (finished: boolean) => void;
+  const stop = vi.fn();
+  beforeEach(() => {
+    vi.spyOn(Animated, "timing").mockImplementation((value, { toValue }) => {
+      return {
+        start: (done: (result: { finished: boolean }) => void) => {
+          end = (finished) =>
+            act(() => {
+              if (finished)
+                (value as Animated.Value).setValue(toValue as number);
+              done({ finished });
+            });
+        },
+        stop,
+        reset: () => {},
+      } as Animated.CompositeAnimation;
+    });
+    // The boot mark is the last one: 120 points centred at (200, 400). The
+    // lockup's is 72 points centred at (100, 350).
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: Element) {
+        const boot = this.contains(marks().at(-1)!);
+        return boot
+          ? new DOMRect(140, 340, 120, 120)
+          : new DOMRect(64, 314, 72, 72);
+      },
+    );
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  // Boots, then connects. Measuring takes a tick on the web.
+  const leave = () => {
+    show();
+    mocks.status = "live";
+    show();
+    wait(10);
+    expect(marks()).toHaveLength(2);
+  };
+  const expectHome = () => {
+    expect(marks()).toHaveLength(1);
+    expect(opacity(marks()[0])).toBe(1);
+    expect(opacity(button())).toBe(1);
+  };
+
+  test("the mark flies onto the lockup before the button eases in", () => {
+    leave();
+    at(0.7);
+    expect(opacity(marks()[0])).toBe(0);
+    expect(opacity(button())).toBe(0);
+    at(0.9);
+    expect(opacity(button())).toBeCloseTo(0.5);
+    at(0.99);
+    expect(opacity(marks()[0])).toBe(0);
+    const flying = marks()[1].parentElement!.style.transform;
+    const [x, y, scale] = flying.match(/-?[\d.]+/g)!.map(Number);
+    expect(x).toBeCloseTo(-99);
+    expect(y).toBeCloseTo(-49.5);
+    expect(scale).toBeCloseTo(0.604);
+    end(true);
+    expectHome();
+  });
+
+  test.each([
+    ["reduced motion", () => (mocks.reduceMotion = true)],
+    ["an unread motion setting", () => (mocks.reduceMotion = undefined)],
+    ["a linked screen in front", () => (mocks.path = "/join/ABCD")],
+  ])("%s fades out over a finished screen instead", (_, given) => {
+    given();
+    leave();
+    expect(marks()[1].parentElement!.style.transform).toBe("");
+    expect(opacity(marks()[0])).toBe(1);
+    expect(opacity(button())).toBe(1);
+    end(true);
+    expectHome();
+  });
+
+  test("an animation cut short still leaves the screen visible", () => {
+    leave();
+    at(0.5);
+    end(false);
+    expectHome();
+  });
+
+  test.each([
+    ["a link", "before", () => (mocks.path = "/join/ABCD")],
+    ["a link", "after", () => (mocks.path = "/join/ABCD")],
+    ["a dropped connection", "before", () => (mocks.status = "offline")],
+    ["a dropped connection", "after", () => (mocks.status = "offline")],
+  ])(
+    "%s hides the flight without stopping it, and home returns %s it ends",
+    (_, when, interrupt) => {
+      leave();
+      at(0.5);
+      interrupt();
+      show();
+      const screen = marks().at(-1)!.parentElement!.parentElement!;
+      expect(screen.style.opacity).toBe("0");
+      expect(stop).not.toHaveBeenCalled();
+      if (when === "after") end(true);
+      mocks.path = "/";
+      mocks.status = "live";
+      show();
+      if (when === "before") {
+        expect(screen.style.opacity).toBe("1");
+        end(true);
+      }
+      expectHome();
+    },
+  );
+
+  test("a mark that can't be measured fades instead", () => {
+    vi.mocked(Element.prototype.getBoundingClientRect).mockReturnValue(
+      new DOMRect(0, 0, 0, 0),
+    );
+    leave();
+    expect(marks()[1].parentElement!.style.transform).toBe("");
+    expect(opacity(button())).toBe(1);
+    end(true);
+    expectHome();
+  });
 });

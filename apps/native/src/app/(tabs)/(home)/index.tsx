@@ -18,6 +18,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Badge } from "@/components/badge";
+import { Arriving, BrandLockup } from "@/components/brand-lockup";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/button";
 import { SignInButton } from "@/components/sign-in-button";
@@ -67,12 +68,13 @@ function HomeContent() {
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.signedOut, { paddingBottom: tabInset }]}
       >
-        <BrandMark size={72} />
-        <Text style={styles.brand}>Paper Pairings</Text>
-        <Text style={styles.tagline}>
-          Sign in to follow your matches and standings live.
-        </Text>
-        <SignInButton />
+        {/* As wide as the lockup, so the button lines up with its edges. */}
+        <View style={styles.signIn}>
+          <BrandLockup />
+          <Arriving from={0.8} to={1} y={16}>
+            <SignInButton />
+          </Arriving>
+        </View>
       </ScrollView>
     );
   }
@@ -85,8 +87,7 @@ function HomeContent() {
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.signedOut, { paddingBottom: tabInset }]}
       >
-        <BrandMark size={72} />
-        <Text style={styles.brand}>Paper Pairings</Text>
+        <BrandLockup />
         <Text style={styles.unverifiedTitle}>
           {"We couldn't verify your account"}
         </Text>
@@ -267,20 +268,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     gap: 12,
   },
-  brand: {
-    color: palette.foreground,
-    fontSize: 34,
-    fontWeight: "800",
-  },
   tagline: {
     color: palette.mutedForeground,
     fontSize: 16,
+    textAlign: "center",
     marginBottom: 12,
+  },
+  signIn: {
+    alignSelf: "center",
+    gap: 12,
   },
   unverifiedTitle: {
     color: palette.foreground,
     fontSize: 22,
     fontWeight: "700",
+    textAlign: "center",
   },
   pressed: { opacity: 0.8 },
   header: {

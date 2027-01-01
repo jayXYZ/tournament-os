@@ -20,7 +20,9 @@ have reached the server even when the phone lost its response.
 On launch, a boot screen covers the app until the session is verified or
 refused, for at most eight seconds. After three seconds it offers Life
 Tracker. A link straight to Life Tracker skips it. It never returns while
-the app is running, so later gaps show the connection status above.
+the app is running, so later gaps show the connection status above. On the
+signed-out home screen its logo moves into place beside the name. Anywhere
+else, or with reduced motion on, it fades out.
 
 A cold link keeps its tournament code until the app verifies a session.
 A system prompt that briefly makes iOS inactive leaves the current view

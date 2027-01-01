@@ -7,5 +7,7 @@ appId: com.paperpairings.app
     env:
       LINK: paperpairings://dev/sign-out
 - extendedWaitUntil:
-    visible: "Sign in to follow your matches and standings live\\."
+    visible: "Sign in"
     timeout: 30000
+# Other signed-out screens have the button. Only home has the name.
+- assertVisible: "Paper Pairings"
