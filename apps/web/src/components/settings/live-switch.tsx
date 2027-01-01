@@ -1,7 +1,8 @@
 import { useId, useRef, useState } from 'react'
 import { ConvexError } from 'convex/values'
 import { toast } from 'sonner'
-import { mutationErrorMessage, useLivePlayerWrite } from '@paper-pairings/core'
+import { mutationErrorMessage } from '@paper-pairings/core'
+import { useSettingsWrite } from '@/components/settings/use-settings-write'
 import {
   Field,
   FieldContent,
@@ -9,7 +10,6 @@ import {
   FieldLabel,
 } from '@/components/ui/field'
 import { Switch } from '@/components/ui/switch'
-import { useAppAuth } from '@/lib/use-app-auth'
 
 // A setting that saves as it is switched. It stays focusable while it saves,
 // and goes back if the save fails. Offline that is at once: a queued change
@@ -28,13 +28,12 @@ export function LiveSwitch({
   disabled?: boolean
   failure: string
   save: (
-    write: ReturnType<typeof useLivePlayerWrite>,
+    write: ReturnType<typeof useSettingsWrite>,
     next: boolean,
   ) => Promise<unknown>
 }) {
   const id = useId()
-  const { userId } = useAppAuth()
-  const write = useLivePlayerWrite(userId ?? null)
+  const write = useSettingsWrite()
   const saving = useRef(false)
   const [pending, setPending] = useState<boolean | null>(null)
 

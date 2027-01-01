@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { useLivePlayerWrite, usePlayerNamesForm } from '@paper-pairings/core'
+import { usePlayerNamesForm } from '@paper-pairings/core'
 import { tidyName } from '@paper-pairings/shared/player-name'
 import { toast } from 'sonner'
 import type {
@@ -8,8 +8,8 @@ import type {
 } from '@paper-pairings/shared/player-name'
 import { PlayerNamesForm } from '@/components/settings/player-names-form'
 import { SettingsSection } from '@/components/settings/settings-section'
+import { useSettingsWrite } from '@/components/settings/use-settings-write'
 import { Button } from '@/components/ui/button'
-import { useAppAuth } from '@/lib/use-app-auth'
 
 // Saving drops extra spaces, so they aren't an edit.
 const same = (draft: PlayerNamesDraft, names: PlayerNames) =>
@@ -19,7 +19,6 @@ const same = (draft: PlayerNamesDraft, names: PlayerNames) =>
   draft.listedAs === names.listedAs
 
 export function PlayerNamesCard({ names }: { names: PlayerNames }) {
-  const { userId } = useAppAuth()
   // Save and Cancel leave with the edit, so hand their focus to the form,
   // unless the user has already moved on to something else.
   const container = useRef<HTMLDivElement>(null)
@@ -33,7 +32,7 @@ export function PlayerNamesCard({ names }: { names: PlayerNames }) {
       container.current?.focus({ preventScroll: true })
   }
   const form = usePlayerNamesForm({
-    write: useLivePlayerWrite(userId ?? null),
+    write: useSettingsWrite(),
     initial: names,
     onSaved: () => {
       toast.success('Your player name is saved.')

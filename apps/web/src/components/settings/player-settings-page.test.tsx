@@ -18,6 +18,7 @@ vi.mock('@paper-pairings/core', async (original) => ({
   ...(await original<typeof Core>()),
   useLivePlayerWrite: () => mocks.write,
 }))
+vi.mock('@tanstack/react-router', () => ({ useBlocker: vi.fn() }))
 vi.mock('@/lib/use-app-auth', () => ({
   useAppAuth: () => ({ userId: 'jane' }),
 }))
@@ -60,14 +61,14 @@ test('names saved in account setup fill the form on a settings page already open
     _id: 'user',
     playerNames: {
       username: 'Nightfall',
-      firstName: 'Jane',
+      firstName: 'Mary Jane',
       lastName: 'Doe',
       listedAs: 'username',
     },
   })
   expect(
     [...document.querySelectorAll('input')].map(({ value }) => value),
-  ).toEqual(expect.arrayContaining(['Nightfall', 'Jane', 'Doe']))
+  ).toEqual(expect.arrayContaining(['Nightfall', 'Mary Jane', 'Doe']))
   expect(
     document.querySelector('[role=radio][data-state=checked]'),
   ).toHaveProperty('value', 'username')
@@ -88,9 +89,7 @@ test('names saved in account setup fill the form on a settings page already open
   expect(labels()).toEqual([])
   type('Nightfall ')
   expect(labels()).toEqual([])
-  type('Mary  Jane', firstName)
-  expect(labels()).toEqual(['Save player name', 'Cancel'])
-  type(' Jane  ', firstName)
+  type(' Mary  Jane ', firstName)
   expect(labels()).toEqual([])
   type('Daybreak')
   expect(labels()).toEqual(['Save player name', 'Cancel'])
@@ -108,7 +107,7 @@ test('names saved in account setup fill the form on a settings page already open
       _id: 'user',
       playerNames: {
         username: name,
-        firstName: 'Jane',
+        firstName: 'Mary Jane',
         lastName: 'Doe',
         listedAs: 'username',
       },

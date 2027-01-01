@@ -2,19 +2,23 @@
 
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { getFunctionName } from 'convex/server'
 import { expect, test, vi } from 'vitest'
 import type { ReactNode } from 'react'
+import type { FunctionReference } from 'convex/server'
 import type * as Core from '@paper-pairings/core'
 
 const update = vi.hoisted(() => vi.fn())
 vi.mock('@paper-pairings/core', async (original) => ({
   ...(await original<typeof Core>()),
-  useLivePlayerWrite: () => (_: unknown, args: object) => update(args),
+  useLivePlayerWrite: () => (fn: FunctionReference<'mutation'>, args: object) =>
+    update(getFunctionName(fn), args),
 }))
 vi.mock('@/lib/use-app-auth', () => ({
   useAppAuth: () => ({ userId: 'jane' }),
 }))
 vi.mock('@tanstack/react-router', () => ({
+  useBlocker: vi.fn(),
   Link: ({ children }: { children?: ReactNode }) => <a>{children}</a>,
 }))
 
@@ -57,8 +61,8 @@ test('one privacy switch saving does not hold up the other', async () => {
   act(() => history.click())
   act(() => profile.click())
   expect(update.mock.calls).toEqual([
-    [{ historyVisibility: 'private' }],
-    [{ profileVisibility: 'private' }],
+    ['users:updateMyProfileSettings', { historyVisibility: 'private' }],
+    ['users:updateMyProfileSettings', { profileVisibility: 'private' }],
   ])
   // A refused save puts that switch back and leaves the other one saving.
   await act(() => {

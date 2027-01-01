@@ -18,6 +18,7 @@ vi.mock('@paper-pairings/core', async (original) => ({
   useLivePlayerWrite: () => (fn: FunctionReference<'mutation'>, args: object) =>
     mocks.write(getFunctionName(fn), args),
 }))
+vi.mock('@tanstack/react-router', () => ({ useBlocker: vi.fn() }))
 vi.mock('@/lib/use-app-auth', () => ({
   useAppAuth: () => ({ userId: 'jane' }),
 }))
