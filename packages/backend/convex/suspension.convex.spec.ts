@@ -19,7 +19,7 @@ import {
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
-const { lifecycle, registrations, invites, eventStaff } = api.tournaments;
+const { lifecycle, registrations, invites } = api.tournaments;
 const conventions = api.conventions;
 const reviews = internal.organizationReviews;
 const paginationOpts = { cursor: null, numItems: 10 };
@@ -282,28 +282,6 @@ test("a staff invitation outlives a suspension", async () => {
   expect(await signIn()).toEqual([]);
   await reinstate();
   expect(await signIn()).toMatchObject([{ membership: { role: "staff" } }]);
-});
-
-test("visiting staff lose a suspended event and get it back", async () => {
-  const context = await setup();
-  const { t, owner, suspend, reinstate } = context;
-  const { tournamentId } = await openTournament(context);
-  const judge = t.withIdentity(playerIdentity(10));
-  await judge.mutation(api.users.upsertMe, {});
-  await owner.mutation(eventStaff.assign, {
-    tournamentId,
-    code: await judge.mutation(eventStaff.issueCode, {}),
-    role: "judge",
-  });
-  const {
-    page: [{ link }],
-  } = await judge.query(eventStaff.mine, { paginationOpts });
-  const board = () => judge.query(eventStaff.board, { link });
-  expect(await board()).toMatchObject({ role: "judge" });
-  await suspend();
-  expect(await board()).toBeNull();
-  await reinstate();
-  expect(await board()).toMatchObject({ role: "judge" });
 });
 
 test("every event is swept, and overlapping decisions settle on the last one", async () => {

@@ -195,7 +195,7 @@ test('standalone drafts offer deletion without cancellation', async () => {
   expect(document.body.textContent).not.toContain('Cancel this event')
 })
 
-test('standalone settings never load visiting staff, payment or competition controls', async () => {
+test('standalone settings never load payment or competition controls', async () => {
   await act(() =>
     root.render(<TournamentSettingsView tournamentId={tournament._id} />),
   )
@@ -207,6 +207,6 @@ test('standalone settings never load visiting staff, payment or competition cont
   ])
     expect(document.body.textContent).toContain(label)
   expect(document.body.textContent).not.toMatch(
-    /Event staff|entry fee|payout|pairings|decklists|phase settings|reminders|starting table/i,
+    /entry fee|payout|pairings|decklists|phase settings|reminders|starting table/i,
   )
 })

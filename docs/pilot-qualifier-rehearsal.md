@@ -3,7 +3,7 @@
 Use this exercise to check [entrant import](entrant-import.md), [private
 registration fields](registration-fields.md) and [standings release and
 export](rehearsals.md#standings-review) together. An organizer prepares the
-Swiss cut and final prize sheets. The visiting scorekeeper enters scores.
+Swiss cut and final prize sheets and enters scores.
 
 ## Run locally
 
@@ -25,13 +25,13 @@ the Letter and A4 confirmation, one cleanup message and exit zero.
 The [runner](../scripts/pilot/qualifier.mjs)
 uses a temporary database and a web bundle served in memory at
 `127.0.0.1:49723`. Separate Chromium contexts subscribe to local Convex
-as owner, applicant, visiting scorekeeper and signed-out spectator. A second
+as owner, applicant and signed-out spectator. A second
 owner context keeps a preview open. Playwright supplies the file input from
 memory and discards downloads when the contexts close.
 
-The browser handles import, application, approval, staff assignment, scoring,
+The browser handles import, application, approval,
 standings release, export and print. The runner uses normal Convex APIs for
-setup, claim on sign-in, progression, pairing publication, rewind and
+setup, claim on sign-in, scoring, progression, pairing publication, rewind and
 additional access checks. The [output checks](../scripts/pilot/prize-sheet.mjs)
 derive expected rows from the four entrants and the scores entered at the
 tables. Python reads the downloads and Poppler extracts the PDF text.
@@ -39,7 +39,8 @@ tables. Python reads the downloads and Poppler extracts the PDF text.
 ## Local result on 2026-12-19
 
 Revision `010e5ea1b9e3bffe34665b5d8e2ec3bdb5e738ba` passed on top of
-`dev/pilot-readiness` at `43f92ad6`. The run used macOS 27.2.1 arm64,
+`dev/pilot-readiness` at `43f92ad6`, when a visiting scorekeeper role still
+existed and entered the scores. The run used macOS 27.2.1 arm64,
 Node 24.24.0, pnpm 11.9.0, Chromium 151.0.7922.34,
 Python 3.15.2, Poppler 26.11.0 and the backend above.
 

@@ -41,7 +41,7 @@ exercise these boundaries. Removal tests simulate loss of membership.
 Creation gives the organization one Owner. Handover replaces that Owner.
 Require exactly one active Owner membership before and after each team
 change. Archive and restoration preserve that membership. Pending offers,
-invitations, inactive rows, Admins and event assignments never count.
+invitations, inactive rows and Admins never count.
 If the count is wrong or the Owner cannot sign in, stop team changes and
 escalate to the platform operator for review. This proposal grants no
 override or automatic succession.
@@ -146,27 +146,6 @@ for removal, voluntary departure and departure at acceptance.
   actor attribution intact. Losing team access ends membership-based
   private history access. Never rewrite earlier actions as the successor's.
 
-### Dependency on event staff (F22)
-
-At the checked base, `feat/pilot-event-staff` was unmerged. Its guide,
-model and tests at `8fb89ec9` give Owners and Admins control of single
-tournament assignments. A visiting Judge can grant a first extension,
-a Scorekeeper can enter a first score and Coverage can read the board.
-An active team member cannot be assigned, but a visitor can later join the
-team and keep an independent grant. Revoking one grant leaves the other.
-
-If F22 lands, reconcile with its merged rules before shipping offboarding.
-We propose one exception to independent grants. A full departure, whether
-voluntary or initiated by the Owner, should also end visiting access so an
-old assignment cannot reopen private tables. Show and invalidate **all**
-that person's visiting assignments in this organization, including suspended
-ones. Check a revision specific to the account and organization on each
-grant so the cutoff takes effect immediately. If cleanup needs batches,
-write each grant removal and its event journal entry together. Reject stale
-assignment forms and require a new code issued after departure. Leave other
-organizations and other visitors alone. A single event revocation must
-still leave team access intact. Staying as Admin is not a departure.
-
 ## Proposed audit and verification
 
 Keep a separate organization access log, visible to active Owners in the
@@ -202,5 +181,3 @@ for these future acceptance tests.
   In a separate settled, archived fixture, simulate a late payment.
   Verify recovery access for the successor and no revival of removed
   members or offers.
-- With F22, test a visitor who joined the team, a suspended grant, sibling
-  tournaments and an old score form after removal and reassignment.

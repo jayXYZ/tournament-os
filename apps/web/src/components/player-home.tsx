@@ -1,10 +1,9 @@
 import { useState } from 'react'
-import { Link } from '@tanstack/react-router'
 import { useEventPages, useMyTournaments } from '@paper-pairings/core'
-import { LogIn, Settings, ShieldCheck } from 'lucide-react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 
 import type { TournamentTableSearchParams } from '@/components/tournaments'
+import { AccountMenu } from '@/components/shared/account-menu'
 import { SiteShell } from '@/components/shared/site-shell'
 import { eventPaging } from '@/components/tournaments/event-paging'
 import {
@@ -12,8 +11,6 @@ import {
   eventFilters,
   publicItems,
 } from '@/components/tournaments'
-import { Button } from '@/components/ui/button'
-import { Spinner } from '@/components/ui/spinner'
 import { useClientClock } from '@/hooks/use-client-clock'
 import { useAppAuth } from '@/lib/use-app-auth'
 
@@ -26,7 +23,7 @@ export function PlayerHome({
   scheduleSearch: TournamentTableSearchParams
   onScheduleSearchChange: (next: TournamentTableSearchParams) => void
 }) {
-  const { user, loading, refreshAuth, signOut } = useAppAuth()
+  const { user } = useAppAuth()
   const [mySearch, setMySearch] = useState<TournamentTableSearchParams>({})
   const mine = eventFilters(mySearch, 'registered')
   // The schedule's buttons follow every entry, whatever the toolbar hides, so
@@ -78,22 +75,8 @@ export function PlayerHome({
     <SiteShell
       subtitle="Player tournament finder"
       contentClassName="gap-8"
-      actions={
-        <>
-          <Button asChild type="button" variant="outline">
-            <Link to="/admin">
-              <ShieldCheck data-icon="inline-start" />
-              Admin
-            </Link>
-          </Button>
-          <AuthControls
-            loading={loading}
-            email={user?.email}
-            onSignIn={() => void refreshAuth({ ensureSignedIn: true })}
-            onSignOut={() => void signOut()}
-          />
-        </>
-      }
+      account={<AccountMenu />}
+      toaster
     >
       {user ? (
         <TournamentTable
@@ -152,51 +135,5 @@ export function PlayerHome({
         />
       </section>
     </SiteShell>
-  )
-}
-
-function AuthControls({
-  loading,
-  email,
-  onSignIn,
-  onSignOut,
-}: {
-  loading: boolean
-  email?: string
-  onSignIn: () => void
-  onSignOut: () => void
-}) {
-  if (loading) {
-    return (
-      <Button type="button" variant="outline" size="icon" disabled>
-        <Spinner />
-        <span className="sr-only">Loading authentication</span>
-      </Button>
-    )
-  }
-
-  if (email) {
-    return (
-      <div className="flex items-center gap-2">
-        <span className="hidden max-w-48 truncate text-sm text-muted-foreground lg:inline">
-          {email}
-        </span>
-        <Button asChild type="button" variant="outline" size="icon">
-          <Link to="/settings" aria-label="Account settings">
-            <Settings />
-          </Link>
-        </Button>
-        <Button type="button" variant="outline" onClick={onSignOut}>
-          Sign out
-        </Button>
-      </div>
-    )
-  }
-
-  return (
-    <Button type="button" variant="outline" onClick={onSignIn}>
-      <LogIn data-icon="inline-start" />
-      Sign in
-    </Button>
   )
 }

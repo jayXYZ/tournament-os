@@ -47,8 +47,7 @@ You can keep searching while the filter is on.
 A favorite belongs to one signed-in organizer in one organization. Regulars
 can be easy to find at the next event without sharing a personal list with
 coworkers or carrying it into another organization's workspace. Owners,
-admins and staff each have their own list. Visiting assignments grant no
-access. Stars never appear in public results, player views, round sheets
+admins and staff each have their own list. Stars never appear in public results, player views, round sheets
 or the shared audit log.
 
 Reads and writes require active membership in the event's active

@@ -13,7 +13,7 @@ import type { FunctionReturnType } from 'convex/server'
 import type { MyCurrentMatch } from '@paper-pairings/core'
 
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
-import { Notifications } from '@/components/settings/notifications'
+import { EventNotifications } from '@/components/settings/notifications'
 import {
   decklistExceptionText,
   decklistTag,
@@ -57,7 +57,7 @@ export function MoreTab({
         data={myDecklist}
       />
       <MatchHistoryCard tournamentId={tournamentId} />
-      <Notifications ownerId={tournamentId} />
+      <EventNotifications ownerId={tournamentId} />
       <DropCard tournamentId={tournamentId} currentMatch={currentMatch} />
     </>
   )

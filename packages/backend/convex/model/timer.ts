@@ -382,10 +382,6 @@ type ExtensionReview = {
   expectedDeckCheck?: Infer<typeof expectedDeckCheck>;
 };
 
-type ExtensionAccess =
-  | TournamentAccess
-  | (Pick<TournamentAccess, "user" | "tournament"> & { actorRole: "judge" });
-
 // Grants or changes one match's Match Time Extension (see CONTEXT.md). Only
 // a match of the live, published round still awaiting its result can be
 // extended: the extension rides the round timer, which exists for that round
@@ -393,7 +389,7 @@ type ExtensionAccess =
 // minutes and reason is a no-op that writes and logs nothing.
 export async function setMatchTimeExtension(
   ctx: MutationCtx,
-  access: ExtensionAccess,
+  access: TournamentAccess,
   match: Doc<"tournamentMatches">,
   args: ExtensionReview & { minutes: number; reason?: string },
 ) {
@@ -522,7 +518,7 @@ function requireUnchangedExtension(
 
 async function logExtensionChange(
   ctx: MutationCtx,
-  access: ExtensionAccess,
+  access: TournamentAccess,
   round: Doc<"tournamentRounds">,
   match: Doc<"tournamentMatches">,
   players: Doc<"tournamentMatchPlayers">[],
@@ -542,7 +538,7 @@ async function logExtensionChange(
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,
-    actorRole: "actorRole" in access ? access.actorRole : "organizer",
+    actorRole: "organizer",
     event: {
       type: "match_time_extension_changed",
       roundId: round._id,
