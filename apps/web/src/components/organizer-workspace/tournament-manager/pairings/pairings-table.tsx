@@ -16,6 +16,7 @@ import { MatchResultCell } from './match-result-cell'
 import { TableDetails } from './table-details'
 import { pairingPlayerName, toScoreSlip } from './pairing-row'
 import { useRoundPairings } from './use-round-pairings'
+import type { ManagedMatch } from './manage-match-menu'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
 import type { PairingRow } from './pairing-row'
@@ -43,7 +44,7 @@ function buildPairingColumns(
   canEditPairings: boolean,
   canEnterResults: boolean,
   isPublishedLiveRound: boolean,
-  onManage: (matchId: Id<'tournamentMatches'> | null) => void,
+  onManage: (managed: ManagedMatch | null) => void,
 ): Array<DataTableColumnDef<PairingRow>> {
   return [
     {
@@ -151,7 +152,7 @@ export function PairingsTable({
     null,
   )
   const outstandingOnly = isPublishedLiveRound && outstandingIn === roundId
-  const [managing, setManaging] = useState<Id<'tournamentMatches'> | null>(null)
+  const [managing, setManaging] = useState<ManagedMatch | null>(null)
   const columns = useMemo(
     () =>
       buildPairingColumns(
@@ -192,10 +193,10 @@ export function PairingsTable({
     matchId: Id<'tournamentMatches'>
     listed: Set<Id<'tournamentMatches'>>
   } | null>(null)
-  if (managing !== (held?.matchId ?? null))
+  if (managing?.matchId !== held?.matchId)
     setHeld(
       managing && {
-        matchId: managing,
+        matchId: managing.matchId,
         listed: new Set(matching?.map((row) => row.match._id)),
       },
     )
@@ -206,20 +207,21 @@ export function PairingsTable({
         : matching,
     [pairings, matching, held],
   )
-  // Settling a table drops its row along with the button focus returns to.
-  // Leave focus alone if staff have already moved elsewhere.
+  // Once the list catches up, the table's row can be gone or on another page,
+  // along with the button focus returns to. Leave focus alone if staff have
+  // already moved elsewhere, and keep their place in the list.
   const outstandingFilter = useRef<HTMLButtonElement>(null)
-  const lastManaged = useRef<Id<'tournamentMatches'> | null>(null)
+  const lastTrigger = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
-    const closed = managing ? null : lastManaged.current
-    lastManaged.current = managing
+    const closed = managing ? null : lastTrigger.current
+    lastTrigger.current = managing?.trigger ?? null
     if (
       closed &&
-      !rows?.some((row) => row.match._id === closed) &&
+      !closed.isConnected &&
       document.activeElement === document.body
     )
-      outstandingFilter.current?.focus()
-  }, [managing, rows])
+      outstandingFilter.current?.focus({ preventScroll: true })
+  }, [managing])
 
   if (pairings === undefined) {
     return <TableLoadingSkeleton />

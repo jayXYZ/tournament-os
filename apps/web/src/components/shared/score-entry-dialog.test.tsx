@@ -398,6 +398,9 @@ test('a result on an earlier page leaves the open entry in place', async () => {
     expect(document.querySelector('[role=dialog]')).toBeNull(),
   )
   expect(document.querySelector('[aria-label="Manage table 26"]')).toBeNull()
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(button('Waiting on 29 tables')),
+  )
   expect(
     document.querySelector('[aria-label="Manage table 27"]'),
   ).not.toBeNull()

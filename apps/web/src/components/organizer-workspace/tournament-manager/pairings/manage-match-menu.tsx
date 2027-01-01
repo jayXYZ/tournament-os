@@ -33,6 +33,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 
+export type ManagedMatch = {
+  matchId: PairingRow['match']['_id']
+  trigger: HTMLButtonElement | null
+}
+
 export function ManageMatchMenu({
   row,
   bestOf,
@@ -50,7 +55,7 @@ export function ManageMatchMenu({
   /** Whether this is the live, published round the round timer runs for. */
   isPublishedLiveRound: boolean
   /** Told which match has its menu or a dialog open, then null. */
-  onManage: (matchId: PairingRow['match']['_id'] | null) => void
+  onManage: (managed: ManagedMatch | null) => void
 }) {
   const isBye = row.players.some((player) => player.isBye)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -62,7 +67,7 @@ export function ManageMatchMenu({
   const managing = menuOpen || dialog !== null
   useEffect(() => {
     if (!managing) return
-    onManage(matchId)
+    onManage({ matchId, trigger: trigger.current })
     return () => onManage(null)
   }, [managing, matchId, onManage])
   const canChangeStatus =

@@ -552,8 +552,8 @@ The fixes and what they affect:
 - Ordinary red text and solid red fills use red-11. The large timers and
   confirmation icons keep red-9. Soft destructive buttons use red-12 text
   when hovered, pressed or expanded.
-- Small amber text uses `--round-pairings-text`. Bars and dots keep the
-  brighter signal color.
+- Small amber text used a darker amber than bars and dots. That text and its
+  token went with the tournament Overview page.
 
 Read-only and disabled inputs look the same: muted text (5.71 / 8.91 on the
 wash) and a lighter hairline. Both differ from an active input. Only the
