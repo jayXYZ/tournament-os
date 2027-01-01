@@ -60,7 +60,6 @@ export const activity = internalQuery({
     for (const table of [
       "tournamentRegistrations",
       "registrationAnswers",
-      "eventStaff",
       "personalInvitations",
       "paymentOrders",
       "tournamentDecklists",

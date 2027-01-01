@@ -87,8 +87,8 @@ can opt in. **Stop sharing** revokes owner reads. **Delete answers** erases
 the record permanently. Neither action changes the seat or payment.
 
 Owners can open **Registrations → Manage → View shared registration details**.
-The server checks membership and role on each read. Staff and visiting
-roles confer no access. The person entering a value necessarily sees their
+The server checks membership and role on each read. The Staff role
+confers no access. The person entering a value necessarily sees their
 own input. Once submitted, even an owner needs player consent to read it.
 For a guest's deletion request, an owner can use **Delete staff-entered
 answers** here without seeing values. This also works after a claim.

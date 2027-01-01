@@ -4114,7 +4114,8 @@ extensions. These covered two live sibling events, private links, player
 rights, archived workspaces, venue isolation, stale edits and journal
 attribution. A mounted web component test used simulated query updates
 to check removal of unsaved inputs and table data. See the
-[role matrix and operating steps](event-staff.md).
+role matrix and operating steps recorded at that revision. The feature
+was later removed.
 
 After integrating pilot base `489c36aa`, `pnpm check` (2,166 tests) and
 `pnpm build:web` passed at `6cdbc19b`. The 32 focused backend and 13 web
@@ -4318,8 +4319,8 @@ assumes only the stated access at a public event.
 | Confirmed entrant         | Stored display names, including email-shaped text, and a self marker. No management access.                                 | Can read registered-only results. Names still redacted, no self marker. |
 | Signed-out spectator      | Neither management nor entrant access.                                                                                      | Event audience only. Held round IDs fall back to the prior release.     |
 
-The [visiting staff tests](../packages/backend/convex/eventStaff.convex.spec.ts)
-also cover Scorekeeper and Coverage. The contact fallback removed in #39
+The visiting staff tests (since removed with the feature)
+also covered Scorekeeper and Coverage. The contact fallback removed in #39
 and the public name filter in #52 address different cases. No contact
 field supplies a missing name. An address entered **as a display name**
 can still be seen by other entrants, including when it matches an enrollment

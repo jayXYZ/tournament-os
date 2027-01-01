@@ -6,13 +6,12 @@ import {
 } from 'convex/react'
 import { LogIn, RotateCcw } from 'lucide-react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { EventAssignments } from './event-assignments'
-import { Notifications } from '@/components/settings/notifications'
-
+import { AccountNotifications } from '@/components/settings/notifications'
 import { PlayerNamesCard } from '@/components/settings/player-names-card'
 import { ProfilePrivacyCard } from '@/components/settings/profile-privacy-card'
 import { LoadingCard } from '@/components/shared/loading-card'
 import { SectionHeader } from '@/components/shared/section-header'
+import { SectionStack } from '@/components/shared/section-stack'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { Button } from '@/components/ui/button'
 import { useEnsureUserRow } from '@/hooks/use-ensure-user-row'
@@ -61,13 +60,12 @@ function SettingsContent() {
   }
 
   return (
-    <div key={me._id} className="grid gap-8">
+    <SectionStack key={me._id} className="[&>*]:py-8">
       {/* Its draft starts from the saved names, so wait for account setup. */}
       {me.playerNames && <PlayerNamesCard names={me.playerNames} />}
       <ProfilePrivacyCard me={me} />
-      <EventAssignments />
-      <Notifications />
-    </div>
+      <AccountNotifications />
+    </SectionStack>
   )
 }
 

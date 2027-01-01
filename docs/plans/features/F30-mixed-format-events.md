@@ -210,8 +210,7 @@ and lists with unrecognized names stay out.
 - The app cannot tell when a game is in progress. A link on Match does not
   mean players may read a list during a game. Organizers set that rule.
 - Confirmed players always see their own lists in both slots. Active
-  organization members see both. [Visiting staff](../../event-staff.md)
-  gain no access.
+  organization members see both.
 
 ### Corrections
 
@@ -293,8 +292,7 @@ top four are listed alphabetically.
 ### Who can read the lists
 
 Each player can always read their own two lists, and active organization
-members can always read all of them. Visiting coverage, judge and
-scorekeeper roles add no list access at any step. The tables show everyone
+members can always read all of them. The tables show everyone
 else. "Entrants" are confirmed players, including those who were cut.
 
 | Step              | Standard directory, anyone who can open the event | Opponent's Standard list on Match |
@@ -349,8 +347,8 @@ eight-player example unless noted.
    correction leaves the check and an open time form unchanged. A Draft
    correction updates the boards and refuses the stale time form.
 10. **No early leak.** Through steps 1 to 5, Standard directory, search,
-    direct-link and opponent reads return nothing to visitors, visiting
-    staff and other entrants. Draft pairings and standings still show names.
+    direct-link and opponent reads return nothing to visitors and
+    other entrants. Draft pairings and standings still show names.
     Repeat with the Standard slot created before the Draft slot.
 11. **Held cut.** At step 5, reads of other players' Standard lists are
     identical for a cut player, a qualifier and a visitor.

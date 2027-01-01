@@ -121,7 +121,7 @@ The free, standalone draft keeps the name, local start time and time zone,
 venue, capacity, visibility, approval, invitation, waitlist and registration
 field settings. Review event details before publishing. It has a fresh public
 code and no entries, tickets, answers, sharing choices, description, links,
-invitations, activity, visiting roles, payments, deadlines, tables or phases. The
+invitations, activity, payments, deadlines, tables or phases. The
 original event and its downloads are unchanged.
 
 ## Roster downloads
@@ -174,8 +174,6 @@ when signed out. When a link might be private or missing, both clients
 offer sign-in without disclosing the event. Native stays on the
 registration screen for standalone events.
 
-- Visiting judge, scorekeeper and coverage roles are unavailable in this
-  mode. A staff link grants no access to the roster, tables or scores.
 - A live mobile join link can open the same registration screen in the app.
   Confirmed participants stay on that screen even with a stale deck link.
 - Reset pre-production fixtures created with the earlier single-address

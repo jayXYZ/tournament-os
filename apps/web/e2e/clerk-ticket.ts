@@ -104,7 +104,7 @@ async function finishAccountSetup(
 ) {
   await page.goto('/settings')
   const setup = page.getByRole('dialog', { name: 'Choose your player name' })
-  const saved = page.getByRole('button', { name: 'Save player name' })
+  const saved = page.getByRole('heading', { name: 'Player name', exact: true })
   await setup.or(saved).waitFor({ timeout: 30_000 })
   if (await setup.isVisible()) {
     const suffix = createHash('sha256').update(clerkUserId).digest('hex')

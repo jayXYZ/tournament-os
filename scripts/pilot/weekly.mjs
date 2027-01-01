@@ -11,7 +11,6 @@ const {
   rounds,
   decklists,
   invites,
-  eventStaff,
 } = api.tournaments;
 const zone = "America/Los_Angeles";
 const address = "Weekly Hall, 1 Sample Way, Los Angeles, CA 90001, US";
@@ -114,10 +113,6 @@ async function createSources(page, owner, organizationId) {
 }
 
 async function play(owner, actor, event) {
-  const judge = actor("Judge");
-  await judge.mutation(api.users.upsertMe, {});
-  const code = await judge.mutation(eventStaff.issueCode, {});
-  await owner.mutation(eventStaff.assign, { ...event, code, role: "judge" });
   for (let i = 1; i <= 4; i++) {
     const player = actor("Player" + i);
     const registrationId = await player.mutation(registrations.registerSelf, {

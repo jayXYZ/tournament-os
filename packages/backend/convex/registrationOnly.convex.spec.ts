@@ -32,7 +32,6 @@ async function expectNoCompetitionOrPayments(
       "tournamentMatches",
       "roundStandings",
       "tournamentDecklists",
-      "eventStaff",
       "paymentOrders",
       "paymentRefunds",
       "eventPayouts",
@@ -1230,61 +1229,17 @@ test("copying a closed list keeps scheduling and admission settings only", async
   await expectNoCompetitionOrPayments(t);
 });
 
-test("no visiting staff assignment or competition access, even with a stale staff link", async () => {
+test("no competition access for outside accounts, players or organizers", async () => {
   const { owner, player, event, t, code, basics } = await setup();
-  const staff = api.tournaments.eventStaff;
   const visitor = t.withIdentity(playerIdentity(22));
-  const userId = await visitor.mutation(api.users.upsertMe, {});
-  const staffCode = await visitor.mutation(staff.issueCode, {});
-  expect(await owner.query(staff.manage, event)).toBeNull();
+  await visitor.mutation(api.users.upsertMe, {});
   await owner.mutation(lifecycle.publishTournament, event);
-  for (const role of ["judge", "scorekeeper", "coverage"] as const)
-    await expect(
-      owner.mutation(staff.assign, { ...event, code: staffCode, role }),
-    ).rejects.toThrow("Unauthorized");
-  const link = "stale-staff-link";
-  await rawSeed(
-    t,
-    "An obsolete assignment must not authorize reads or edits",
-    (ctx) =>
-      ctx.db.insert("eventStaff", {
-        ...event,
-        userId,
-        link,
-        role: "scorekeeper",
-      }),
-  );
-  expect(await visitor.query(staff.board, { link })).toBeNull();
-  expect((await visitor.query(staff.mine, { paginationOpts })).page).toEqual(
-    [],
-  );
   await expect(
     visitor.mutation(registrations.exportRoster, event),
   ).rejects.toThrow("Unauthorized");
   await expect(
     visitor.query(lifecycle.previewTournamentCopy, event),
   ).rejects.toThrow("Unauthorized");
-  const { revision } = await owner.query(
-    lifecycle.previewTournamentCopy,
-    event,
-  );
-  const copy = await owner.mutation(lifecycle.cloneTournament, {
-    ...event,
-    revision,
-    date: "2031-05-24",
-    decklistDeadline: null,
-    refundDeadline: null,
-  });
-  expect(
-    await t.run((ctx) =>
-      ctx.db
-        .query("eventStaff")
-        .withIndex("by_tournamentId_and_userId", (q) =>
-          q.eq("tournamentId", copy.tournamentId),
-        )
-        .first(),
-    ),
-  ).toBeNull();
   const registrationId = await player.mutation(
     registrations.registerSelf,
     event,
@@ -1350,8 +1305,8 @@ test("no visiting staff assignment or competition access, even with a stale staf
       autoPublishPairings: true,
     }),
   ).rejects.toThrow("registration only");
-  // Use a real match id from a different, competitive event. A stale roster
-  // grant cannot authorize a score, a deck read or a printable pairing sheet.
+  // Use a real match id from a different, competitive event. It cannot
+  // authorize a deck read or a printable pairing sheet.
   const tournamentId = await owner.mutation(lifecycle.createTournament, {
     ...basics,
     format: "standard",
@@ -1362,16 +1317,6 @@ test("no visiting staff assignment or competition access, even with a stale staf
     tournamentId,
   });
   const match = await matchForPlayer(t, tournamentId, 1, ids[0]);
-  await expect(
-    visitor.mutation(staff.recordScore, {
-      link,
-      matchId: match._id,
-      expected: "old",
-      first: 2,
-      second: 0,
-      draws: 0,
-    }),
-  ).rejects.toThrow("Unauthorized");
   expect(
     await visitor.query(api.tournaments.player.getOpponentDecklist, {
       matchId: match._id,

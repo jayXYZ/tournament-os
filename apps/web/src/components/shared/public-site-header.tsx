@@ -7,9 +7,12 @@ import { cn } from '@/lib/utils'
 
 export function PublicSiteHeader({
   actions,
+  account = <ModeToggle />,
   subtitle,
 }: {
   actions?: ReactNode
+  // The header's last control. An account menu carries the theme choice itself.
+  account?: ReactNode
   subtitle: string
 }) {
   return (
@@ -31,7 +34,7 @@ export function PublicSiteHeader({
         </div>
         <div className="flex items-center gap-2">
           {actions}
-          <ModeToggle />
+          {account}
         </div>
       </div>
     </header>

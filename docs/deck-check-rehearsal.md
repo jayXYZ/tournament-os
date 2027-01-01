@@ -1,10 +1,13 @@
-# Rehearse a web deck check with a visiting judge
+# Rehearse a web deck check
 
-Use an organization member for the [private check](decklist-legality.md#check-a-table-on-the-web).
-A [visiting judge](event-staff.md) can grant initial time without seeing
-either deck. Agree who will grant time before approaching the table. If
-someone else grants it first, load the current minutes and reason before
-deciding whether to change the total.
+Use organization members for the [private check](decklist-legality.md#check-a-table-on-the-web).
+Agree who will grant time before approaching the table. If someone else
+grants it first, load the current minutes and reason before deciding whether
+to change the total.
+
+The results below predate the removal of visiting judges. Where they mention
+a visitor or a judge assignment, the runner now uses a Staff member and an
+account outside the organization.
 
 ## Repeat locally
 
@@ -16,8 +19,8 @@ two unused consecutive loopback ports. Leave provider configuration unset.
 git rev-parse HEAD
 export FIELD_BACKEND="$HOME/.cache/convex/binaries/precompiled-2026-12-17-eff3605/convex-local-backend"
 FIELD_PORT=49831 RAYON_NUM_THREADS=2 GOMAXPROCS=2 pnpm exec node scripts/pilot/deck-check.mjs
-VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test deckChecks decklistLegality eventStaff
-VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/web test deck-check-dialog time-extension-dialog event-staff-board decklist-review
+VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test deckChecks decklistLegality
+VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/web test deck-check-dialog time-extension-dialog decklist-review
 ```
 
 The [focused runner](../scripts/pilot/deck-check.mjs) uses the
@@ -26,15 +29,16 @@ crons on 49831 and 49832. The [browser helper](../scripts/pilot/browser.mjs)
 serves the route tree and CSS in memory at 127.0.0.1:49723 in separate
 Chromium contexts. It substitutes local Clerk and Start adapters. Keep the
 tabs connected throughout. Require exit zero, all four clock checks,
-`revocation and audit passed` and the cleanup line. Cleanup also runs on
+`outside access and audit passed` and the cleanup line. Cleanup also runs on
 failure.
 
 The runner creates a free Modern event through authenticated application
 calls. The [fixture](../scripts/pilot/fixture.ts) fixes the seed and
 tiebreak order for 16 synthetic accounts and supplies catalog `test-1`.
 Setup uses normal submissions, a paper exception, a held table swap,
-publication and a 50-minute timer. Assignment, deck inspection, correction,
-time changes and revocation use browser controls. Independent queries check
+publication and a 50-minute timer. Deck inspection, correction and the
+Owner's time changes use browser controls. The competing Staff grant is an
+API call. Independent queries check
 the returned data and journal.
 
 ## Observed on 2026-12-19
@@ -151,8 +155,7 @@ visitor board nor player match responses exposed private list data or notes.
 
 ## Before a floor pilot
 
-Use the web handoff for table lookup, member-only inspection and correction,
-the visitor's first grant and organizer follow-up. Treat a pending save or
+Use the web handoff for table lookup, inspection, correction and time grants. Treat a pending save or
 cached board as unconfirmed. After an interruption, reopen the check, verify
 the players and latest lists, and confirm the current minutes with the
 organizer before retrying. Keep a disconnected screen private.

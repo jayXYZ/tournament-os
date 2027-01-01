@@ -8,8 +8,7 @@ behavior is the intended behavior.
 
 This glossary defines the intended competitive rules. For payment mechanics,
 organization permissions and decklist validation, see [payments](docs/payments.md),
-[organization roles](TODO.md#5-judge-operations-and-player-conduct),
-[visiting staff permissions](docs/event-staff.md) and
+[organization roles](TODO.md#5-judge-operations-and-player-conduct) and
 [decklist legality](docs/decklist-legality.md). See [delivery records](docs/delivery-status.md)
 for checks on specific builds.
 
@@ -65,7 +64,7 @@ may repeat a pairing from an earlier one.
 (Our rule — the MTR is silent on rematches.)
 
 **Reported Result**:
-A match result entered by a player, organizer or assigned scorekeeper. It
+A match result entered by a player or organizer. It
 counts immediately toward standings and round completion. Organizers can correct it while the round
 is open. During entry, the three numbers show each side’s game wins followed
 by games drawn. A played result requires at least one game. An unreported
@@ -160,7 +159,7 @@ are numbered within their pod.
 Requests survive pairing edits, cuts and Rewind. A change can move held
 matches and invalidate printed sheets. Organization members may erase a
 private request even after the event ends. Only organization members see
-the request. Visiting event staff, players and spectators see only released
+the request. Players and spectators see only released
 assignments. Printed sheets show the ordinary match assignment.
 
 **Table numbering and moves**:
@@ -384,8 +383,7 @@ other players look: pairings, standings, rosters and the public profile.
 Private organizer views and CSV downloads show the current real name
 first, followed by a distinct listed name, as in “Jane Doe (Nightfall)”.
 Journals keep the organizer label at the time of each action. Public
-results, player views, round printouts and visiting
-staff use only the listed name. Usernames are unique whatever their
+results, player views and round printouts use only the listed name. Usernames are unique whatever their
 capitalization, and a changed one is free for anyone. The apps file a new
 account and run its first Claim when setup is saved, so the provider's name
 is never listed ahead of the player's choice. A change reaches the account's
@@ -609,7 +607,7 @@ calendar days, so a change in UTC offset does not shift the wall clock.
 
 A copy begins in setup with a new Public Code. It keeps the standings
 review setting and starts with no approvals or standings. Invite Links,
-Personal Invitations, event-specific access, registrations, fixed table
+Personal Invitations, registrations, fixed table
 requests, rounds, table moves, counters, lists, payments, results and clocks
 stay with the original. Organization roles still apply.
 
@@ -624,7 +622,7 @@ the name, local time and zone, venue, capacity, visibility, approval,
 invitation and waitlist settings and registration field rules. The organizer
 chooses the new date and writes a fresh description. Private answers,
 sharing choices and tickets stay with the original.
-The draft has no entries, invitations, visiting staff, deadlines or phases.
+The draft has no entries, invitations, deadlines or phases.
 
 **Join QR**:
 The QR form of a tournament's join URL, `/join/<code>`, which an organizer
@@ -827,8 +825,7 @@ ranks or a player is disqualified. Staff can release a revised table for the
 same round. A drop, reinstatement or cut leaves nothing to revise. Names
 still follow the account.
 Organization members use live standings for pairing, adjudication and
-printing. A visiting event assignment grants no permission to preview,
-print, export or release standings.
+printing.
 
 Closing the event in review mode leaves final standings pending until
 staff release them, including any champion. An earlier release stays
@@ -1027,8 +1024,7 @@ appears under Completed. Confirmed entries stay on file, even those still
 Awaiting Player Details. A later Claim can update the name without changing
 admission. Cancellation also ends admission and disables downloads.
 CSV import uses ordinary staff Enrollment while the event is Upcoming. Closing
-or cancelling invalidates unconfirmed previews. Visiting tournament staff
-roles cannot be assigned to these events.
+or cancelling invalidates unconfirmed previews.
 See [roster access and closure](docs/registration-only.md).
 
 **Public Code**:

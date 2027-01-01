@@ -13,6 +13,9 @@ vi.mock('@paper-pairings/core', async (importOriginal) => ({
   useDropSelf: () => drop,
   useMyMatchHistory: () => [],
 }))
+vi.mock('@/components/settings/notifications', () => ({
+  EventNotifications: () => null,
+}))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 test('a replacement held pairing closes the web confirmation and requires a fresh review', async () => {

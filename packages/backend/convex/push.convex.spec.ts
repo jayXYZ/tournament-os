@@ -910,6 +910,60 @@ test("clock observation precedes first-time settings opt-in", async () => {
   });
 });
 
+test("one web alert changes alone, whatever the phone saved since", async () => {
+  const { player, t, event } = await fixture();
+  const zone = "Europe/Paris";
+  const account = async () => (await player.query(push.settings, {}))!.settings;
+  // A browser zone the server doesn't know cannot block the first save.
+  await player.mutation(push.setAlert, {
+    alert: "round",
+    on: true,
+    zone: "Etc/Unknown",
+  });
+  expect(await account()).toEqual({
+    ...defaults,
+    inApp: { ...defaults.inApp, round: true },
+  });
+  const phone = {
+    ...settings,
+    detailed: true,
+    zone: "America/New_York",
+    quiet: { from: "22:00", to: "08:00" },
+  };
+  await player.mutation(push.save, { settings: phone });
+  await player.mutation(push.setAlert, { alert: "pairing", on: false, zone });
+  expect(await account()).toEqual({
+    ...phone,
+    inApp: { ...all, pairing: false },
+  });
+
+  const ownerId = event.tournamentId;
+  const limits = async () =>
+    (await player.query(push.settings, { ownerId }))?.limits;
+  const setAlert = (on: boolean) =>
+    player.mutation(push.setAlert, { ownerId, alert: "round", on, zone });
+  await setAlert(false);
+  expect(await limits()).toEqual({
+    inApp: { ...all, round: false },
+    push: all,
+  });
+  await setAlert(true);
+  expect(await limits()).toBeUndefined();
+  const muted = { ...all, pairing: false };
+  await player.mutation(push.override, {
+    ownerId,
+    channels: { inApp: all, push: muted },
+  });
+  await setAlert(false);
+  await setAlert(true);
+  expect(await limits()).toEqual({ inApp: all, push: muted });
+  await expect(
+    t
+      .withIdentity(playerIdentity(9))
+      .mutation(push.setAlert, { ownerId, alert: "round", on: false, zone }),
+  ).rejects.toThrow();
+});
+
 test("late accepted tickets recover the receipt without resending, and device choice respects the environment", async () => {
   vi.stubEnv("EXPO_ACCESS_TOKEN", "fixture");
   vi.stubEnv("PUSH_ENVIRONMENT", "development");

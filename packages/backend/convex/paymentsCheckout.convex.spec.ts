@@ -1412,11 +1412,11 @@ async function orderCount(t: TestConvex<typeof schema>): Promise<number> {
   );
 }
 
-test("a visiting judge needs independent admission and Claim retries preserve the reviewed seat", async () => {
+test("a private event needs admission and Claim retries preserve the reviewed seat", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const tournamentId = await seedPaidTournament(t, organizationId);
-  const { eventStaff, lifecycle, registrations } = api.tournaments;
+  const { lifecycle, registrations } = api.tournaments;
   const owner = t.withIdentity(organizerIdentity);
   const player = t.withIdentity(playerIdentity(1));
   const event = { tournamentId };
@@ -1425,8 +1425,6 @@ test("a visiting judge needs independent admission and Claim retries preserve th
     visibility: "private",
   });
   await player.mutation(api.users.upsertMe, {});
-  const code = await player.mutation(eventStaff.issueCode, {});
-  await owner.mutation(eventStaff.assign, { ...event, role: "judge", code });
   const checkout = () =>
     player.action(api.payments.checkout.createEntryCheckout, event);
   await expect(checkout()).rejects.toThrow(
@@ -2560,7 +2558,6 @@ test.each([false, true])(
       entrantImport,
       lifecycle,
       registrationFields: privacy,
-      eventStaff,
     } = api.tournaments;
     const checkout = api.payments.checkout.createEntryCheckout;
     await owner.mutation(lifecycle.updateTournamentVisibility, {
@@ -2569,12 +2566,6 @@ test.each([false, true])(
     });
     const visitor = t.withIdentity(playerIdentity(2));
     await visitor.mutation(api.users.upsertMe, {});
-    const code = await visitor.mutation(eventStaff.issueCode, {});
-    await owner.mutation(eventStaff.assign, {
-      ...event,
-      role: "scorekeeper",
-      code,
-    });
     const answers = { publisherId: "SYN-PAID", eligible: true };
     await expect(
       visitor.action(checkout, { ...event, answers }),
