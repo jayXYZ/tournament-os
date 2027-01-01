@@ -313,6 +313,11 @@ await local(async (env) => {
     await held(manager, 1);
     await release(manager);
     await published(region, swiss);
+    // The replay restores the table under a new version, so no place read
+    // before the rewind can match it.
+    const replayed = await publicTable();
+    assert.notEqual(replayed.version, approved.version);
+    assert.deepEqual({ ...replayed, version: approved.version }, approved);
     // Even an identical replacement needs a fresh export preview.
     await button(stale, "Download CSV").click();
     await expect(stale.getByRole("alert")).toContainText("Standings changed");
@@ -328,7 +333,7 @@ await local(async (env) => {
     ]);
     await complete(last);
     await unavailable(last, "round");
-    assert.deepEqual(await publicTable(), approved);
+    assert.deepEqual(await publicTable(), replayed);
     await manager.goto(standings);
     await held(manager, 2);
     await published(region, swiss);

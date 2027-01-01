@@ -16,15 +16,14 @@ Convex-only sender, receipt and sign-in configuration.
 Local: copy `apps/web/.env.example` to `apps/web/.env.local`.
 Production: set in the Vercel project (except `VITE_CONVEX_URL`, see below).
 
-| Variable                                                                                                                                   | Required    | Purpose                                                                                                                                                                                                                                 |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `VITE_CONVEX_URL`                                                                                                                          | yes         | Convex deployment URL. Local: from `packages/backend/.env.local` after `pnpm dev:backend`. Production: injected by `convex deploy --cmd-url-env-var-name VITE_CONVEX_URL` in `apps/web/vercel.json` — do not set it manually in Vercel. |
-| `VITE_WEB_APP_ORIGIN`                                                                                                                      | for sharing | Stable HTTPS origin for join links and QR codes, e.g. `https://events.example.com`. Use the same site as Convex `WEB_APP_ORIGIN` for that database.                                                                                     |
-| `VITE_CLERK_PUBLISHABLE_KEY`                                                                                                               | yes         | Clerk publishable key, read implicitly by the Clerk SDK. Same Clerk app as native.                                                                                                                                                      |
-| `CLERK_SECRET_KEY`                                                                                                                         | yes         | Clerk secret key for SSR/server functions. Server-only; never expose with a `VITE_` prefix.                                                                                                                                             |
-| `VITE_CLERK_SIGN_IN_URL`, `VITE_CLERK_SIGN_UP_URL`, `VITE_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL`, `VITE_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL` | no          | Clerk routing, read implicitly by the Clerk SDK (`/sign-in`, `/sign-up`, `/`, `/`).                                                                                                                                                     |
-| `VITE_SENTRY_DSN`                                                                                                                          | no          | Web error reporting. Production builds do not start it yet; see [error-monitoring.md](./error-monitoring.md).                                                                                                                           |
-| `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN`                                                                                        | no          | Build-time source-map upload; upload activates only when `SENTRY_AUTH_TOKEN` is set. Org/project are the Sentry URL slugs (not the DSN or token); the build fails fast on other values.                                                 |
+| Variable                                            | Required    | Purpose                                                                                                                                                                                                                                 |
+| --------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_CONVEX_URL`                                   | yes         | Convex deployment URL. Local: from `packages/backend/.env.local` after `pnpm dev:backend`. Production: injected by `convex deploy --cmd-url-env-var-name VITE_CONVEX_URL` in `apps/web/vercel.json` — do not set it manually in Vercel. |
+| `VITE_WEB_APP_ORIGIN`                               | for sharing | Stable HTTPS origin for join links and QR codes, e.g. `https://events.example.com`. Use the same site as Convex `WEB_APP_ORIGIN` for that database.                                                                                     |
+| `VITE_CLERK_PUBLISHABLE_KEY`                        | yes         | Clerk publishable key, read implicitly by the Clerk SDK. Same Clerk app as native.                                                                                                                                                      |
+| `CLERK_SECRET_KEY`                                  | yes         | Clerk secret key for SSR/server functions. Server-only; never expose with a `VITE_` prefix.                                                                                                                                             |
+| `VITE_SENTRY_DSN`                                   | no          | Web error reporting. Production builds do not start it yet; see [error-monitoring.md](./error-monitoring.md).                                                                                                                           |
+| `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN` | no          | Build-time source-map upload; upload activates only when `SENTRY_AUTH_TOKEN` is set. Org/project are the Sentry URL slugs (not the DSN or token); the build fails fast on other values.                                                 |
 
 Set the join origin at build time, including for preview builds. The target
 must serve the same events. Omit paths, credentials, query strings and
@@ -125,7 +124,7 @@ With Vercel's system environment variables enabled, `VERCEL=1` activates
 Nitro. Run `VERCEL=1 pnpm build:web` from the repository root to build the
 function and static assets in `apps/web/.vercel/output` without deploying
 Convex. A regular `pnpm build:web` keeps the `dist` layout used by `pnpm start`
-and the performance checks. Verify sign-in and data access on the deployed URL.
+and the performance checks. Verify sign-in and data access on the production domain.
 
 ### Clerk on a `vercel.app` domain
 
@@ -143,6 +142,10 @@ host. Production also needs:
 - Google OAuth credentials in the production Clerk instance. Clerk's shared
   credentials only work in development. Copy the redirect URI from Clerk's
   Google connection settings into the Google OAuth client.
+
+Test sign-in at `https://<project>.vercel.app`. Clerk rejects the separate
+address Vercel gives each production deployment, because only the production
+domain is registered with it.
 
 Adding a custom domain in Vercel can make it the project's production URL. Pages
 then stop loading Clerk's script from `/__clerk`. Plan to switch everything
