@@ -31,7 +31,8 @@ test('organizer edits and pasted links survive saving, reopening and public rend
   async function openDetails(detailsMarkdown: string) {
     const tournament = {
       _id: 'event',
-      lifecycle: 'registration',
+      lifecycle: 'upcoming',
+      registration: 'open',
       detailsMarkdown,
     } as Doc<'tournaments'>
     await act(() => {

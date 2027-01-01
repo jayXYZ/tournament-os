@@ -467,8 +467,8 @@ function CreateTournamentForm({
                       </FieldLabel>
                       {decklistRequired && (
                         <FieldDescription>
-                          Missing lists won’t block play. Submissions close at
-                          the start of play. Visitors can see lists after the
+                          Missing lists won’t block play. Submissions close when
+                          round one is paired. Visitors can see lists after the
                           event. Change sharing and deadlines in Settings.
                         </FieldDescription>
                       )}

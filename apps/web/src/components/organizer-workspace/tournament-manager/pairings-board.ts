@@ -8,25 +8,11 @@ export type PairingsBoard = FunctionReturnType<
 // The phase whose players are drafting or building their decks right now.
 // Cancelling or completing an event ends its draft.
 export function liveDraft(board: PairingsBoard) {
-  const { lifecycle } = board.tournament
-  if (lifecycle !== 'registration' && lifecycle !== 'in_progress')
-    return undefined
+  if (board.tournament.lifecycle !== 'in_progress') return undefined
   return board.phases.find(
     ({ phase }) =>
       phase.draftStatus === 'drafting' || phase.draftStatus === 'building',
   )?.phase
-}
-
-// Whether the players are fixed, so counts say who is still in rather than
-// who registered. Seating the first draft fixes them before round one does.
-export function fieldIsSet({
-  lifecycle,
-  draftStarted,
-}: Pick<PairingsBoard['tournament'], 'lifecycle' | 'draftStarted'>) {
-  return (
-    lifecycle === 'in_progress' ||
-    (lifecycle === 'registration' && draftStarted === true)
-  )
 }
 
 // The round currently being played, across all phases. At most one round is

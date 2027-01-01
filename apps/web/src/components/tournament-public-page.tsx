@@ -1,9 +1,8 @@
 import {
   awaitsOnDemandStart,
-  formatOnDemandOpening,
+  formatOpening,
   formatVenue,
   onDemandHours,
-  onDemandRegistration,
 } from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
 import { Suspense, lazy, useDeferredValue, useState } from 'react'
@@ -54,7 +53,7 @@ import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { PublicDecklists } from '@/components/public-decklists'
 import { TournamentPublicResults } from '@/components/tournament-public-results'
 import {
-  TournamentLifecycleBadge,
+  TournamentStatusBadge,
   formatTournamentDateLong,
   formatTournamentStartLong,
 } from '@/components/tournaments'
@@ -262,7 +261,6 @@ function TournamentDetails({
     viewer,
   )
   const spotsLeft = Math.max(tournament.playerCapacity - registeredCount, 0)
-  const now = useClientClock({ enabled: awaitsOnDemandStart(tournament) })
 
   return (
     <article className="flex flex-col gap-4">
@@ -271,10 +269,8 @@ function TournamentDetails({
           <h1 className="text-2xl font-semibold tracking-tight">
             {tournament.name}
           </h1>
-          <TournamentLifecycleBadge
-            lifecycle={tournament.lifecycle}
-            draftStarted={tournament.draftStarted}
-            registration={onDemandRegistration(tournament, now)}
+          <TournamentStatusBadge
+            tournament={tournament}
             suspended={suspended}
           />
           {viewer !== 'pending' && (
@@ -305,7 +301,6 @@ function TournamentDetails({
         <SuspendedEventNotice
           suspended={suspended}
           lifecycle={tournament.lifecycle}
-          draftStarted={tournament.draftStarted}
         />
         {series && (
           <Link
@@ -394,8 +389,7 @@ function TournamentDetails({
             notice waits for a settled gate, as the panel does. */}
         {badgeGate !== null &&
         !joinAccess.canClaim &&
-        tournament.lifecycle === 'registration' &&
-        !tournament.draftStarted &&
+        tournament.lifecycle === 'upcoming' &&
         (viewer === 'ready' || viewer === 'signedOut') ? (
           <p className="rounded-md border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
             {convention === null ? (
@@ -668,6 +662,15 @@ function RegistrationPanel({
       Registration is closed for this event.
     </p>
   )
+  const signInButton = (label: string) => (
+    <Button
+      type="button"
+      onClick={() => void refreshAuth({ ensureSignedIn: true })}
+    >
+      <LogIn data-icon="inline-start" />
+      {label}
+    </Button>
+  )
   const badgeGateButton = (reason: Exclude<BadgeGate, null>) => (
     <Button type="button" variant="outline" disabled className="w-fit">
       {reason === 'wrong_day'
@@ -769,19 +772,18 @@ function RegistrationPanel({
       )
 
     case 'signInToCheck':
+      return (
+        <div className="flex flex-wrap items-center gap-3">
+          {closedNote}
+          {signInButton('Sign in to check your registration')}
+        </div>
+      )
+
     case 'signIn':
       return (
         <div className="flex flex-wrap items-center gap-3">
-          <Button
-            type="button"
-            onClick={() => void refreshAuth({ ensureSignedIn: true })}
-          >
-            <LogIn data-icon="inline-start" />
-            {action.kind === 'signInToCheck'
-              ? 'Sign in to check your registration'
-              : 'Sign in to register'}
-          </Button>
-          {action.kind === 'signIn' ? spotsLeftNote : null}
+          {signInButton('Sign in to register')}
+          {spotsLeftNote}
         </div>
       )
 
@@ -857,8 +859,8 @@ function RegistrationPanel({
     // A pending entry with a payable order is past review: an approved
     // application awaiting its payment, or the player's own unfinished
     // direct checkout. Payment takes the seat. While something blocks the
-    // payment (PaymentBlock), the entry stays withdrawable until
-    // registration closes.
+    // payment (PaymentBlock), the entry stays withdrawable until the
+    // event starts.
     case 'completePayment':
       return (
         <div className="flex flex-wrap items-center gap-3">
@@ -976,10 +978,13 @@ function RegistrationPanel({
       return (
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm text-muted-foreground">
-            Registration opens on{' '}
-            {formatOnDemandOpening(action.hours, tournament.timeZone)}.
+            Registration opens{' '}
+            {formatOpening(action.opensAt, tournament.timeZone)}.
           </p>
           {action.canWithdraw ? withdrawButton : null}
+          {action.signIn
+            ? signInButton('Sign in to check your registration')
+            : null}
         </div>
       )
 

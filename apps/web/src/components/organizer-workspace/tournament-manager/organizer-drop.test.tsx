@@ -100,7 +100,7 @@ async function render(
             _id: 'event',
             registrationFields,
             format: registrationOnly ? 'registration only' : 'standard',
-            lifecycle: registrationOnly ? 'registration' : 'in_progress',
+            lifecycle: registrationOnly ? 'upcoming' : 'in_progress',
           } as Doc<'tournaments'>
         }
         filter={undefined}

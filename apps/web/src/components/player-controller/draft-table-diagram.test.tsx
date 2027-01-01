@@ -17,7 +17,7 @@ function render(stage: 'drafting' | 'building', seatNumber: number) {
         {
           kind: 'draft',
           myRegistrationStatus: 'active',
-          tournament: { lifecycle: 'registration' },
+          tournament: { lifecycle: 'upcoming', registration: 'open' },
           draft: {
             stage,
             phaseName: 'Phase 1',

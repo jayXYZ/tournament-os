@@ -22,7 +22,8 @@ import { requireEnrollmentName } from "./nameStamps";
 import {
   currentOffer,
   offerPayment,
-  nextWaiting,
+  queueMoving,
+  canQueue,
   queueBusy,
   requestPromotion,
   requireRevision,
@@ -79,8 +80,7 @@ import {
   requireCapacityAvailable,
   restampRegistrationRow,
   admissionOpen,
-  requireNoDraft,
-  rosterLifecycle,
+  registrationOpen,
 } from "./registrations";
 import { requireOnDemandOpen } from "./onDemand";
 import { tiebreakRandom } from "./random";
@@ -141,10 +141,7 @@ export async function organizerCancellationReview(
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
 ) {
-  if (
-    registrationDropEffect(rosterLifecycle(tournament), registration) !==
-    "cancel"
-  )
+  if (registrationDropEffect(tournament.lifecycle, registration) !== "cancel")
     return null;
   const orders = await refundableOrdersOnExit(ctx, registration, "organizer");
   const held = await heldOrderForRegistration(ctx, registration._id);
@@ -171,10 +168,7 @@ export async function organizerDropReview(
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
 ) {
-  const effect = registrationDropEffect(
-    rosterLifecycle(tournament),
-    registration,
-  );
+  const effect = registrationDropEffect(tournament.lifecycle, registration);
   if (effect !== "drop") {
     const review = await organizerCancellationReview(
       ctx,
@@ -207,15 +201,12 @@ export async function dropReviewedRegistration(
 ) {
   const { tournament, registration } = args;
   if (
-    tournament.lifecycle !== "registration" &&
+    tournament.lifecycle !== "upcoming" &&
     tournament.lifecycle !== "in_progress"
   ) {
     throw userError("Tournament is no longer accepting roster changes");
   }
-  const effect = registrationDropEffect(
-    rosterLifecycle(tournament),
-    registration,
-  );
+  const effect = registrationDropEffect(tournament.lifecycle, registration);
   if (!effect) {
     throw userError("Registration cannot be dropped in its current state");
   }
@@ -249,7 +240,7 @@ export async function dropPlayer(
     ),
 ) {
   const { tournament, registration, actorRole } = args;
-  if (rosterLifecycle(tournament) !== "in_progress") {
+  if (tournament.lifecycle !== "in_progress") {
     throw userError("Tournament is not in progress");
   }
   if (actorRole === "player") {
@@ -266,7 +257,7 @@ export async function dropPlayer(
       );
     }
   } else if (
-    registrationDropEffect(rosterLifecycle(tournament), registration) !== "drop"
+    registrationDropEffect(tournament.lifecycle, registration) !== "drop"
   ) {
     throw userError("Registration cannot be dropped in its current state");
   }
@@ -333,7 +324,7 @@ export async function reinstateRefusals(
 ): Promise<(string | null)[]> {
   const returning = registrations.map(
     (registration) =>
-      registrationReinstateEffect(rosterLifecycle(tournament), registration) ===
+      registrationReinstateEffect(tournament.lifecycle, registration) ===
         "reinstate" &&
       eliminationOnReturn(tournament, registration) === undefined,
   );
@@ -361,7 +352,7 @@ export async function reinstatePlayer(
   { tournament, registration, actor, actorRole }: RosterTransitionArgs,
 ) {
   if (
-    registrationReinstateEffect(rosterLifecycle(tournament), registration) !==
+    registrationReinstateEffect(tournament.lifecycle, registration) !==
     "reinstate"
   ) {
     throw userError("Registration cannot be reinstated in its current state");
@@ -413,18 +404,16 @@ export async function cancelEntry(
   ctx: MutationCtx,
   { tournament, registration, actor, actorRole }: RosterTransitionArgs,
 ) {
-  if (tournament.draftStarted) {
+  if (tournament.lifecycle !== "upcoming") {
     throw userError(
-      registration.entryStatus === "confirmed"
-        ? "The draft has started. Drop from the event instead."
-        : "The draft has started, so registration is closed.",
+      tournament.lifecycle === "in_progress" &&
+        registration.entryStatus === "confirmed"
+        ? "The event has started. Drop from it instead."
+        : "Tournament is not open for registration",
     );
   }
-  if (tournament.lifecycle !== "registration") {
-    throw userError("Tournament is not open for registration");
-  }
   const cancelEffect = registrationCancelEffect(
-    rosterLifecycle(tournament),
+    tournament.lifecycle,
     registration,
   );
   if (cancelEffect === null) {
@@ -493,7 +482,7 @@ export async function restoreEntry(
   }: RosterTransitionArgs,
 ) {
   if (
-    registrationReinstateEffect(rosterLifecycle(tournament), registration) !==
+    registrationReinstateEffect(tournament.lifecycle, registration) !==
     "restore"
   ) {
     throw userError("Registration cannot be reinstated in its current state");
@@ -592,7 +581,7 @@ export async function approveEntry(
     throw new Error("Only an organizer can approve a registration");
   }
   const approveEffect = registrationApproveEffect(
-    rosterLifecycle(tournament),
+    tournament.lifecycle,
     registration,
   );
   if (approveEffect === null) {
@@ -721,7 +710,7 @@ export async function rejectEntry(
     throw new Error("Only an organizer can reject a registration");
   }
   const rejectEffect = registrationRejectEffect(
-    rosterLifecycle(tournament),
+    tournament.lifecycle,
     registration,
   );
   // The entryStatus clause restates a refusal the effect already makes (a
@@ -774,14 +763,14 @@ export async function waitlistEntry(
     throw new Error("Only an organizer can waitlist a registration");
   }
   if (
-    registrationWaitlistEffect(rosterLifecycle(tournament), registration) !==
+    registrationWaitlistEffect(tournament.lifecycle, registration) !==
     "waitlist"
   ) {
     throw userError("Registration cannot be waitlisted in its current state");
   }
   if (
     tournament.automaticWaitlist &&
-    (!registration.awaitingReview || !(await queueBusy(ctx, tournament)))
+    (!registration.awaitingReview || !(await canQueue(ctx, tournament)))
   )
     throw userError(
       "Only reviewed applications at capacity can join the automatic waitlist.",
@@ -1050,7 +1039,7 @@ export async function registerEntry(
   // for a private event. A cancelled entry still grants re-entry. The
   // ordinary entry decisions, badge and payment rules apply to all three.
   if (
-    !admissionOpen(tournament) ||
+    !registrationOpen(tournament) ||
     (tournament.visibility === "private" &&
       existing === null &&
       personalInvitation === undefined &&
@@ -1262,19 +1251,19 @@ async function enrollmentRowFor(
 }
 
 // The gates every organizer enrollment keeps (CONTEXT.md "Enrollment"):
-// registration must be open, and the seat it takes must exist. Checked
-// before any identity is resolved or minted.
+// the event must be upcoming, and the seat it takes must exist. Closing
+// registration stops players, not staff. Checked before any identity is
+// resolved or minted.
 async function requireEnrollmentOpen(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,
 ) {
-  if (tournament.lifecycle !== "registration") {
+  if (tournament.lifecycle !== "upcoming") {
     throw userError("Tournament is not open for registration");
   }
   requireOnDemandOpen(tournament);
-  requireNoDraft(tournament, "adding a player");
   requireCapacityAvailable(tournament);
-  if (tournament.automaticWaitlist && (await nextWaiting(ctx, tournament)))
+  if (await queueMoving(ctx, tournament))
     throw userError("Players are waiting. Allow the queue to advance first.");
 }
 
@@ -1453,7 +1442,7 @@ export function canRestoreEntry(
     !requiresEmailReview(tournament) &&
     !queueBlocked &&
     hasCapacityAvailable(tournament) &&
-    registrationReinstateEffect(rosterLifecycle(tournament), registration) ===
+    registrationReinstateEffect(tournament.lifecycle, registration) ===
       "restore"
   );
 }
@@ -1676,7 +1665,7 @@ export async function exportRoster(
 ) {
   if (
     tournament.format !== "registration only" ||
-    (tournament.lifecycle !== "registration" &&
+    (tournament.lifecycle !== "upcoming" &&
       tournament.lifecycle !== "completed")
   )
     throw userError(

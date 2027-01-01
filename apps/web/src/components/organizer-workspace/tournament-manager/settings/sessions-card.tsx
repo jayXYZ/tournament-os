@@ -10,7 +10,7 @@ import type { EventSeries } from '../use-event-series'
 import { SectionHeader } from '@/components/shared/section-header'
 import {
   KeepRunningDescription,
-  TournamentLifecycleBadge,
+  TournamentStatusBadge,
 } from '@/components/tournaments'
 import { formatTournamentStartShort } from '@/components/tournaments/tournament-display'
 import { Field, FieldContent, FieldLabel } from '@/components/ui/field'
@@ -120,7 +120,7 @@ function UpcomingSessions({
             {session._id === current ? (
               <span className="text-muted-foreground">This session</span>
             ) : (
-              <TournamentLifecycleBadge lifecycle={session.lifecycle} />
+              <TournamentStatusBadge tournament={session} />
             )}
             <ChevronRight
               className="size-4 shrink-0 text-muted-foreground"

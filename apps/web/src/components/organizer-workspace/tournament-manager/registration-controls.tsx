@@ -18,6 +18,10 @@ export function RegistrationControls({
 }) {
   const close = useMutation(api.tournaments.lifecycle.closeRegistration)
   const { lifecycle, _id: tournamentId } = tournament
+  const isOpen = tournament.registration === 'open'
+  // Closing a registration-only event completes it. One that isn't taking
+  // players yet can be completed just the same.
+  const closeLabel = isOpen ? 'Close registration' : 'Complete event'
   return (
     <section className="flex flex-col gap-3">
       <SectionHeader
@@ -25,8 +29,8 @@ export function RegistrationControls({
         description={
           lifecycle === 'setup'
             ? 'Review visibility and approval in Settings before publishing.'
-            : lifecycle === 'registration'
-              ? 'Registration stays open until you close it. Review pending and waitlisted entries first.'
+            : lifecycle === 'upcoming'
+              ? `${isOpen ? 'Registration stays open until you close it, which completes the event.' : 'Complete the event when the roster is final.'} Review pending and waitlisted entries first.`
               : lifecycle === 'completed'
                 ? 'Registration is closed. The confirmed roster is available for download.'
                 : 'Event cancelled. The roster is read-only and downloads are disabled.'
@@ -34,25 +38,35 @@ export function RegistrationControls({
       />
       <div className="flex flex-wrap gap-2">
         <PublishTournamentButton tournament={tournament} />
-        {lifecycle === 'registration' && (
+        {lifecycle === 'upcoming' && (
           <ConfirmActionDialog
             key={tournament.confirmedRegistrationCount}
             trigger={
               <Button>
                 <Lock />
-                Close registration
+                {closeLabel}
               </Button>
             }
-            title={`Close registration for ${tournament.name}?`}
+            title={
+              isOpen
+                ? `Close registration for ${tournament.name}?`
+                : `Complete ${tournament.name}?`
+            }
             description={`Confirmed entries will stay on the roster (${tournament.confirmedRegistrationCount} total). This permanently stops sign-ups, withdrawals and staff changes to admission. Entries without a display name will appear as Name withheld in downloads.`}
-            actionLabel="Close registration"
-            failureMessage="Could not close registration."
+            actionLabel={closeLabel}
+            failureMessage={
+              isOpen
+                ? 'Could not close registration.'
+                : 'Could not complete the event.'
+            }
             onConfirm={async () => {
               await close({
                 tournamentId,
                 expectedCount: tournament.confirmedRegistrationCount,
               })
-              toast.success('Registration closed.')
+              toast.success(
+                isOpen ? 'Registration closed.' : 'Event completed.',
+              )
             }}
           />
         )}
@@ -67,7 +81,7 @@ function RosterDownload({ tournament }: { tournament: Doc<'tournaments'> }) {
   const { busy, run } = useBusyAction()
   if (
     tournament.format !== 'registration only' ||
-    (tournament.lifecycle !== 'registration' &&
+    (tournament.lifecycle !== 'upcoming' &&
       tournament.lifecycle !== 'completed')
   )
     return null

@@ -5,7 +5,8 @@ export function decklistTag(registrationId: string) {
 }
 
 export function decklistWindow(deadline: number | undefined, timeZone: string) {
-  if (deadline === undefined) return 'Submissions close when play starts.'
+  if (deadline === undefined)
+    return 'Submissions close when round one is paired.'
   const cutoff = new Date(deadline).toLocaleString(undefined, {
     timeZone,
     year: 'numeric',
@@ -15,7 +16,7 @@ export function decklistWindow(deadline: number | undefined, timeZone: string) {
     minute: '2-digit',
     timeZoneName: 'short',
   })
-  return `Submissions close at ${cutoff} (${timeZone}) or when play starts, whichever comes first.`
+  return `Submissions close at ${cutoff} (${timeZone}) or when round one is paired, whichever comes first.`
 }
 
 export function decklistExceptionText(exception: 'guest' | 'paper') {

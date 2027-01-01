@@ -2,20 +2,16 @@ import { expect, test } from 'vitest'
 import { landingPage } from './landing-page'
 
 test.each([
-  ['standard', 'setup', undefined, 'settings'],
-  ['standard', 'registration', undefined, 'registrations'],
-  ['draft', 'registration', true, 'pairings'],
-  ['standard', 'in_progress', undefined, 'pairings'],
-  ['standard', 'completed', undefined, 'standings'],
-  ['standard', 'cancelled', undefined, 'registrations'],
-  ['registration only', 'setup', undefined, 'settings'],
-  ['registration only', 'registration', undefined, 'registrations'],
-  ['registration only', 'completed', undefined, 'registrations'],
-] as const)(
-  'a %s event in %s (draft started: %s) opens on %s',
-  (format, lifecycle, draftStarted, page) => {
-    expect(landingPage({ format, lifecycle, draftStarted })).toBe(
-      `/admin/tournaments/$tournamentId/${page}`,
-    )
-  },
-)
+  ['standard', 'setup', 'settings'],
+  ['standard', 'upcoming', 'registrations'],
+  ['standard', 'in_progress', 'pairings'],
+  ['standard', 'completed', 'standings'],
+  ['standard', 'cancelled', 'registrations'],
+  ['registration only', 'setup', 'settings'],
+  ['registration only', 'upcoming', 'registrations'],
+  ['registration only', 'completed', 'registrations'],
+] as const)('a %s event in %s opens on %s', (format, lifecycle, page) => {
+  expect(landingPage({ format, lifecycle })).toBe(
+    `/admin/tournaments/$tournamentId/${page}`,
+  )
+})

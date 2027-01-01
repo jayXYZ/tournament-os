@@ -21,6 +21,7 @@ import { AwaitingLink } from './attendance'
 import { describeNextStep, withinOnDemandHours } from './next-step'
 import { advanceAction, describeAdvanceTarget } from './progression-timeline'
 import { RoundTimerChip } from './round-timer-chip'
+import { PublishTournamentButton } from './settings/publish-tournament-button'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { PairingsBoard } from './pairings-board'
 import type { AdvanceStep } from './progression-timeline'
@@ -145,6 +146,41 @@ function AdvanceStepButton({
   const StepIcon = icons[step.kind]
   const { resetsRoundSelection } = action
 
+  const className = cn(
+    'h-auto min-h-8 w-full whitespace-normal py-1.5 text-balance disabled:text-muted-foreground max-[29rem]:min-h-13 max-[24rem]:px-2',
+    !step.ready && step.kind !== 'completeRound' && 'py-0.5 text-xs/3.5',
+  )
+  const content = (
+    <>
+      <StepIcon className="max-[24rem]:hidden" />
+      {action.label}
+    </>
+  )
+
+  // Publishing asks when players can register, so it is never a hold.
+  if (step.kind === 'publishTournament')
+    return (
+      <div
+        className={cn(slot, step.ready && 'advance-step-attention')}
+        data-attention={step.ready || undefined}
+      >
+        <PublishTournamentButton
+          tournament={board.tournament}
+          trigger={
+            <Button
+              type="button"
+              variant="brand"
+              className={className}
+              disabled={!step.ready}
+              title={action.title}
+            >
+              {content}
+            </Button>
+          }
+        />
+      </div>
+    )
+
   // Keep a refused draw visible across tabs so staff can resolve conflicts.
   // Rethrow so the button skips its success state on failure.
   async function handleAdvance() {
@@ -193,10 +229,7 @@ function AdvanceStepButton({
           .filter(Boolean)
           .join(' · ')}
         holdTarget={board.advanceTarget}
-        className={cn(
-          'h-auto min-h-8 w-full whitespace-normal py-1.5 text-balance disabled:text-muted-foreground max-[29rem]:min-h-13 max-[24rem]:px-2',
-          !step.ready && step.kind !== 'completeRound' && 'py-0.5 text-xs/3.5',
-        )}
+        className={className}
         variant="brand"
         disabled={!step.ready}
         onConfirm={handleAdvance}
@@ -206,8 +239,7 @@ function AdvanceStepButton({
           (step.ready ? 'Click to review or hold to confirm' : undefined)
         }
       >
-        <StepIcon className="max-[24rem]:hidden" />
-        {action.label}
+        {content}
       </HoldButton>
     </div>
   )

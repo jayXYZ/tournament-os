@@ -195,7 +195,7 @@ export async function organizationArchiveBlocker(
       message: `Payments for “${event.name}” must settle before archiving. Check refunds and payouts in event settings or contact support about disputes.`,
     };
   }
-  for (const lifecycle of ["registration", "in_progress", "setup"] as const) {
+  for (const lifecycle of ["upcoming", "in_progress", "setup"] as const) {
     const tournament = await ctx.db
       .query("tournaments")
       .withIndex("by_organizationId_and_lifecycle_and_startDate", (q) =>

@@ -137,8 +137,6 @@ type ScheduleProps = BasicsProps & {
   current?: Doc<'venues'>['address']
   defaultTimeZone: string
   zoneLock?: string
-  // The start already happened, so only it is fixed.
-  startDisabled?: boolean
   // An event is on demand or scheduled from its creation.
   creating?: boolean
 }
@@ -236,13 +234,11 @@ export function TournamentScheduleFields({
   defaultTimeZone,
   zoneLock,
   disabled,
-  startDisabled,
   idPrefix,
   onChange,
   value,
 }: ScheduleProps) {
   const { onDemand } = value
-  const startLocked = disabled || startDisabled
   return (
     <>
       <div className="flex flex-col gap-2">
@@ -254,7 +250,7 @@ export function TournamentScheduleFields({
             onChange={(hours) => onChange({ ...value, ...hours })}
           />
         ) : (
-          <Field data-disabled={startLocked || undefined}>
+          <Field data-disabled={disabled || undefined}>
             <FieldLabel htmlFor={`${idPrefix}-start`}>
               Start date and time
             </FieldLabel>
@@ -266,7 +262,7 @@ export function TournamentScheduleFields({
               }
               type="datetime-local"
               aria-describedby={`${idPrefix}-zone-note`}
-              disabled={startLocked}
+              disabled={disabled}
               required
             />
           </Field>

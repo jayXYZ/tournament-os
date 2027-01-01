@@ -122,7 +122,7 @@ export async function liveDraftPhase(
   tournament: Doc<"tournaments">,
 ) {
   if (
-    tournament.lifecycle !== "registration" &&
+    tournament.lifecycle !== "upcoming" &&
     tournament.lifecycle !== "in_progress"
   )
     return null;

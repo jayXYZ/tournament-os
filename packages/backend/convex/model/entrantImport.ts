@@ -1,4 +1,4 @@
-import { nextWaiting } from "./waitlist";
+import { queueMoving } from "./waitlist";
 import { v, type Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -19,11 +19,7 @@ import {
 } from "./lateEntry";
 import { recipient } from "./invitationMail";
 import { requireOnDemandOpen } from "./onDemand";
-import {
-  registrationKnownNames,
-  requireNoDraft,
-  requireRegistration,
-} from "./registrations";
+import { registrationKnownNames, requireRegistration } from "./registrations";
 import {
   addGuest,
   continueAsGuest,
@@ -111,24 +107,20 @@ export async function reviewImport(
   if (tournament.pendingCleanup)
     throw userError("Wait for tournament cleanup to finish.");
   if (
-    tournament.lifecycle !== "registration" &&
+    tournament.lifecycle !== "upcoming" &&
     tournament.lifecycle !== "in_progress"
   )
     throw userError("CSV import is closed for this tournament.");
-  if (tournament.lifecycle === "registration")
-    requireNoDraft(tournament, "importing players");
   const { records, columns } = parseEntrants(
     csv,
     tournament.registrationFields,
   );
   const window =
-    tournament.lifecycle === "registration"
+    tournament.lifecycle === "upcoming"
       ? null
       : await requireLateWindow(ctx, tournament);
   const seatsRemaining =
-    !window &&
-    tournament.automaticWaitlist &&
-    (await nextWaiting(ctx, tournament))
+    !window && (await queueMoving(ctx, tournament))
       ? 0
       : tournament.playerCapacity - tournament.confirmedRegistrationCount;
   // Include cancelled and review rows. Never let a partial scan admit a

@@ -97,7 +97,7 @@ export function PairingsView({
           key={activePhase._id}
           phase={activePhase}
           ended={ended}
-          reopensRegistration={activePhase.phaseOrder === 1}
+          undoesStart={activePhase.phaseOrder === 1}
           onDemand={
             activePhase.phaseOrder === 1 && !!board?.tournament.onDemand
           }

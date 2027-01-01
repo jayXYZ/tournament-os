@@ -8,7 +8,8 @@ const session: SeriesSession = {
   name: "Pod #2",
   publicCode: "7KQ2MX",
   format: "draft",
-  lifecycle: "registration",
+  lifecycle: "upcoming",
+  registration: "open",
   startDate: day.closesAt,
   onDemand: day,
   timeZone: "UTC",
@@ -28,7 +29,26 @@ describe("describeSession", () => {
     ["is full", { registeredCount: 8 }, 1500, "other", "Full"],
     ["is for a later day", {}, 500, "other", "Not open yet"],
     ["is past its day", {}, 2500, "other", "Registration closed"],
-    ["is drafting", { draftStarted: true }, 1500, "other", null],
+    [
+      "its organizer closed",
+      { registration: "closed" },
+      1500,
+      "other",
+      "Registration closed",
+    ],
+    [
+      "opens at a set time",
+      {
+        registration: "closed",
+        registrationOpensAt: Date.parse("2099-03-06T23:00Z"),
+        timeZone: "America/New_York",
+      },
+      1500,
+      "other",
+      expect.stringMatching(
+        /^Registration opens Friday, March 6, 2099 at 6:00\sPM EST$/,
+      ) as string,
+    ],
     ["is under way", { lifecycle: "in_progress" }, 1500, "other", null],
     [
       "holds the viewer's seat",

@@ -114,7 +114,10 @@ export function describeCurrentMatch(
       kind: "status",
       icon: "hourglass",
       title: "Waiting for round one",
-      body: "Pairings will appear here as soon as the organizer starts the tournament.",
+      body:
+        currentMatch.tournament.lifecycle === "in_progress"
+          ? "The organizer is preparing pairings. They will appear here once published."
+          : "Pairings will appear here as soon as the organizer starts the tournament.",
     };
   }
 
@@ -296,7 +299,10 @@ export function describeHeaderBadge(
     return { label: "Completed", tone: "secondary" };
   }
   if (currentMatch.kind === "not_started") {
-    return { label: "Not started", tone: "outline" };
+    // Round one was rewound, but its draft still stands.
+    return currentMatch.tournament.lifecycle === "in_progress"
+      ? { label: "Waiting for round one", tone: "secondary" }
+      : { label: "Not started", tone: "outline" };
   }
   if (currentMatch.kind === "draft") {
     return {

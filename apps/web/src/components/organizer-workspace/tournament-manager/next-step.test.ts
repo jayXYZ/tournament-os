@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest'
 import { describeNextStep, withinOnDemandHours } from './next-step'
-import { fieldIsSet } from './pairings-board'
 import type { PairingsBoard } from './pairings-board'
 
 // Only the slice of the board describeNextStep reads: the step, the
@@ -127,7 +126,8 @@ test('the start waits for an on-demand event’s hours', () => {
     ...base,
     tournament: {
       ...base.tournament,
-      lifecycle: 'registration' as const,
+      lifecycle: 'upcoming' as const,
+      registration: 'open' as const,
       timeZone: 'America/New_York',
       confirmedRegistrationCount: 4,
       onDemand: { opensAt, closesAt: opensAt + 86_400_000 - 1 },
@@ -181,7 +181,7 @@ test('a draft event walks through seating, drafting and deck building', () => {
   const drafting = (
     nextStep: PairingsBoard['nextStep'],
     draftStatus?: 'drafting' | 'building',
-    draftStarted = draftStatus !== undefined,
+    lifecycle: 'upcoming' | 'in_progress' = 'in_progress',
   ) => {
     const base = board(nextStep)
     return describeNextStep({
@@ -189,9 +189,9 @@ test('a draft event walks through seating, drafting and deck building', () => {
       tournament: {
         ...base.tournament,
         format: 'draft',
-        lifecycle: 'registration',
+        lifecycle,
+        registration: lifecycle === 'upcoming' ? 'open' : 'closed',
         playerCapacity: 16,
-        draftStarted: draftStarted || undefined,
       },
       field: { ...base.field, active: 14, confirmed: 14 },
       phases: [
@@ -204,7 +204,9 @@ test('a draft event walks through seating, drafting and deck building', () => {
     })
   }
   const ready = { ready: true, reason: null }
-  expect(drafting({ kind: 'startDraft', phaseId, ...ready })).toMatchObject({
+  expect(
+    drafting({ kind: 'startDraft', phaseId, ...ready }, undefined, 'upcoming'),
+  ).toMatchObject({
     actionLabel: 'Seat the draft',
     hint: 'Seats 14 players at random in 2 pods (8, 6) and closes registration.',
   })
@@ -218,16 +220,7 @@ test('a draft event walks through seating, drafting and deck building', () => {
     'Ends deck building and pairs each player with the one across their draft table.',
   )
   // After a rewind the seats remain but nobody is building.
-  expect(
-    drafting({ kind: 'startTournament', ...ready }, undefined, true).hint,
-  ).toBe('Pairs round 1 for 14 players and starts the event.')
-})
-
-test('the field counts who is still in from the first draft, not round one', () => {
-  expect(fieldIsSet({ lifecycle: 'registration' })).toBe(false)
-  expect(fieldIsSet({ lifecycle: 'registration', draftStarted: true })).toBe(
-    true,
+  expect(drafting({ kind: 'startTournament', ...ready }).hint).toBe(
+    'Pairs round 1 for 14 players.',
   )
-  expect(fieldIsSet({ lifecycle: 'in_progress' })).toBe(true)
-  expect(fieldIsSet({ lifecycle: 'cancelled', draftStarted: true })).toBe(false)
 })

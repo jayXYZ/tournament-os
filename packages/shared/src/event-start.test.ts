@@ -1,5 +1,11 @@
 import { expect, test } from "vitest";
-import { formatOnDemandHours, startsWithin } from "./event-start";
+import {
+  formatOnDemandHours,
+  formatOpening,
+  registrationOpening,
+  registrationStatus,
+  startsWithin,
+} from "./event-start";
 
 // Saturday, March 6 2027 in Los Angeles, and that day and the next in London.
 const losAngelesSaturday = {
@@ -56,4 +62,34 @@ test("hours name one day, or both when they cross midnight", () => {
   expect(plain(formatOnDemandHours(daytime, "Europe/London", "short"))).toBe(
     "Sat, Mar 6, 6:00 PM – Sun, Mar 7, 4:00 AM",
   );
+});
+
+test("registration opens by hand, at a scheduled time, or with an on-demand event's hours", () => {
+  const event = { lifecycle: "upcoming", registration: "open" as const };
+  const closed = { ...event, registration: "closed" as const };
+  const scheduled = { ...closed, registrationOpensAt: 2000 };
+  const onDemand = { opensAt: 2000, closesAt: 3000 };
+  for (const [input, now, status, opensAt] of [
+    [event, 1000, "open", null],
+    [closed, 1000, "closed", null],
+    [scheduled, 1000, "early", 2000],
+    [{ ...event, onDemand }, 1000, "early", 2000],
+    [{ ...event, onDemand }, 2500, "open", null],
+    [{ ...event, onDemand }, 3001, "closed", null],
+    // Closed by hand, whatever its hours say.
+    [{ ...closed, onDemand }, 1000, "closed", null],
+    [{ ...scheduled, lifecycle: "in_progress" }, 1000, "closed", null],
+  ] as const) {
+    expect(registrationStatus(input, now)).toBe(status);
+    expect(registrationOpening(input, now)).toBe(opensAt);
+  }
+});
+
+test("an opening time names its day and zone", () => {
+  expect(
+    formatOpening(
+      Date.parse("2027-03-06T02:00Z"),
+      "America/Los_Angeles",
+    ).replaceAll("\u202f", " "),
+  ).toBe("Friday, March 5, 2027 at 6:00 PM PST");
 });

@@ -26,7 +26,7 @@ export function decklistSharingLabel(
     return "This cancelled tournament has no shared decklists available to you.";
   }
   const notice =
-    lifecycle === "setup" || lifecycle === "registration"
+    lifecycle === "setup" || lifecycle === "upcoming"
       ? " Organizers can change sharing before play starts."
       : "";
   if (policy.timing === "private")

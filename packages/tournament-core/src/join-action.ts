@@ -1,7 +1,6 @@
 import {
-  onDemandHours,
   onDemandRegistration,
-  type OnDemandHours,
+  registrationOpening,
 } from "@paper-pairings/shared/event-start";
 
 import type { ViewerAuthGate } from "./auth-readiness";
@@ -50,8 +49,8 @@ export type RegistrationAction =
     }
   // A pending entry that owes payment while the organizer is suspended.
   | { kind: "suspended"; canWithdraw: boolean }
-  // An application waiting on the organizer. `canWithdraw` while
-  // registration is open (cancelMyRegistration).
+  // An application waiting on the organizer. `canWithdraw` until the event
+  // starts (cancelMyRegistration).
   | { kind: "pendingReview"; canWithdraw: boolean }
   | { kind: "waitlisted"; canWithdraw: boolean }
   // A confirmed seat. `participation` is where the player stands since;
@@ -65,17 +64,25 @@ export type RegistrationAction =
   | { kind: "rejected" }
   | { kind: "full" }
   | { kind: "closed" }
-  // An on-demand event takes players only within its hours (model/onDemand.ts
+  // Registration opens at `opensAt`: a time the organizer scheduled, or the
+  // start of an on-demand event's hours (model/onDemand.ts
   // requireOnDemandOpen). `canWithdraw` when the viewer already holds a
-  // pending entry that owes payment, after its opening time moved.
-  | { kind: "opensLater"; hours: OnDemandHours; canWithdraw: boolean }
+  // pending entry that owes payment, after those hours moved.
+  | {
+      kind: "opensLater";
+      opensAt: number;
+      canWithdraw: boolean;
+      // Signed out, so the viewer may already have an entry to look up.
+      signIn: boolean;
+    }
   // A badge-gated convention child event the viewer's badge doesn't admit.
   | { kind: "badgeBlocked"; reason: Exclude<BadgeGate, null> };
 
 // Why a pending entry's payable order can't be paid now, or null when it
 // can. One reason is reported, in this order:
-// - "closed": registration closed, or an on-demand event's last start passed,
-//   before they paid, so nothing is left to do, withdrawal included.
+// - "closed": the event started, or an on-demand event's last start passed,
+//   before they paid, so nothing is left to do, withdrawal included. Closing
+//   registration alone lets them finish.
 // - "full": the event filled before they paid. Checkout refuses a payment
 //   at capacity in either mode (payments/checkout.ts): the approval's own
 //   check counted the seats as they stood then, and a payment that still
@@ -84,12 +91,12 @@ export type RegistrationAction =
 //   this outranks the gate.
 // - a badge gate reason: the badge stopped admitting the event after the
 //   entry existed (a cancelled badge, a rescheduled event).
-// The server still lets the viewer withdraw while registration is open.
+// The server still lets the viewer withdraw until the event starts.
 export type PaymentBlock = "closed" | "full" | Exclude<BadgeGate, null> | null;
 
 // What a confirmed seat allows next.
 export type SeatAction =
-  // Registration is open and the seat is active or dropped: releasing it is
+  // The event is upcoming and the seat is active or dropped: releasing it is
   // the one self-service change (rejoining after a drop is an organizer
   // reinstatement). The server's cancel rule takes exactly those two
   // statuses (model/registrations.ts registrationDropEffect), so no other
@@ -98,14 +105,13 @@ export type SeatAction =
   // (useMyEntryOrder); null on a free event, while the order loads, or when
   // there is nothing to refund.
   | { kind: "cancel"; cancelOutcome: CancelOutcome }
-  // The event is running, or its first draft is. The player controller admits every confirmed
-  // seat, whatever its participation, so it stays the way to live
-  // standings and match history.
+  // The event is running. The player controller admits every confirmed seat,
+  // whatever its participation, so it stays the way to live standings and
+  // match history.
   | { kind: "openPlayerView" }
   // Registration changes are over: the event finished or was cancelled.
   // An eliminated or disqualified seat outside play lands here too: both
-  // only happen in play, and a round-one rewind that reopens registration
-  // keeps them as they are.
+  // only happen in play, and undoing the start keeps them as they are.
   | { kind: "locked" };
 
 // The one primary action the native join screen offers (docs/plans/qr-join.md
@@ -134,8 +140,8 @@ export type JoinAction =
   | { kind: "completePayment"; purpose: EntryOrderPurpose }
   // A pending entry that owes payment while the organizer is suspended.
   | { kind: "suspended"; canWithdraw: boolean }
-  // An application waiting on the organizer. `canWithdraw` while
-  // registration is open (cancelMyRegistration).
+  // An application waiting on the organizer. `canWithdraw` until the event
+  // starts (cancelMyRegistration).
   | { kind: "pendingReview"; canWithdraw: boolean }
   | { kind: "waitlisted"; canWithdraw: boolean }
   // A confirmed seat, whatever the player's participation since.
@@ -145,10 +151,17 @@ export type JoinAction =
   // event now stops them from paying for (PaymentBlock "full").
   | { kind: "full"; canWithdraw: boolean }
   | { kind: "closed" }
-  // An on-demand event takes players only within its hours (model/onDemand.ts
+  // Registration opens at `opensAt`: a time the organizer scheduled, or the
+  // start of an on-demand event's hours (model/onDemand.ts
   // requireOnDemandOpen). `canWithdraw` when the viewer already holds a
-  // pending entry that owes payment, after its opening time moved.
-  | { kind: "opensLater"; hours: OnDemandHours; canWithdraw: boolean }
+  // pending entry that owes payment, after those hours moved.
+  | {
+      kind: "opensLater";
+      opensAt: number;
+      canWithdraw: boolean;
+      // Signed out, so the viewer may already have an entry to look up.
+      signIn: boolean;
+    }
   // A badge-gated convention child event the viewer's badge doesn't admit.
   // `canWithdraw` when the viewer already holds a pending entry (an approved
   // application or unfinished checkout) that the gate now stops them from
@@ -184,7 +197,8 @@ export type RegistrationActionInput = {
     | "automaticWaitlist"
     | "queueBusy"
     | "onDemand"
-    | "draftStarted"
+    | "registration"
+    | "registrationOpensAt"
   >;
   // The client's clock, rounded down so an on-demand event never offers
   // registration before the server takes it.
@@ -301,22 +315,24 @@ function deriveForViewer(
   }: Omit<RegistrationActionInput, "viewer">,
   signedIn: boolean,
 ): Exclude<RegistrationAction, { kind: "unverified" }> {
-  // A first draft closes registration before play starts: the pods are set.
-  const open =
-    tournament.lifecycle === "registration" && !tournament.draftStarted;
-  const hours = onDemandHours(tournament);
+  const upcoming = tournament.lifecycle === "upcoming";
+  const open = upcoming && tournament.registration === "open";
+  const opensAt = registrationOpening(tournament, now);
   const window = onDemandRegistration(tournament, now);
   const standalone = tournament.format === "registration only";
   const isPaid = (tournament.entryFeeCents ?? 0) > 0;
 
   if (!signedIn) {
-    // A closed roster still allows a participant to check or Claim a seat.
-    if (standalone && tournament.lifecycle === "completed")
+    if (opensAt !== null)
+      return { kind: "opensLater", opensAt, canWithdraw: false, signIn: true };
+    // Closed registration still lets a participant check, pay for, leave or
+    // Claim a seat.
+    if (
+      (upcoming && !open) ||
+      (standalone && tournament.lifecycle === "completed")
+    )
       return { kind: "signInToCheck" };
-    if (!open || window === "over") return { kind: "closed" };
-    return hours && window === "early"
-      ? { kind: "opensLater", hours, canWithdraw: false }
-      : { kind: "signIn" };
+    return !open || window === "over" ? { kind: "closed" } : { kind: "signIn" };
   }
   if (registration === undefined) {
     return { kind: "loading" };
@@ -338,10 +354,9 @@ function deriveForViewer(
         kind: "registered",
         participation,
         next:
-          tournament.lifecycle === "in_progress" ||
-          (tournament.lifecycle === "registration" && tournament.draftStarted)
+          tournament.lifecycle === "in_progress"
             ? { kind: "openPlayerView" }
-            : open &&
+            : upcoming &&
                 (participation === "active" || participation === "dropped")
               ? { kind: "cancel", cancelOutcome: order?.cancelOutcome ?? null }
               : { kind: "locked" },
@@ -353,7 +368,7 @@ function deriveForViewer(
       // loads, say nothing, so an approved player never sees "pending
       // approval" flash before "Complete payment".
       if (!isPaid) {
-        return { kind: "pendingReview", canWithdraw: open };
+        return { kind: "pendingReview", canWithdraw: upcoming };
       }
       if (order === undefined) {
         return { kind: "loading" };
@@ -362,17 +377,18 @@ function deriveForViewer(
         order?.status === "requires_payment" ||
         order?.status === "awaiting_payment"
       ) {
-        if (suspended) return { kind: "suspended", canWithdraw: open };
-        if (open && hours && window === "early") {
+        if (suspended) return { kind: "suspended", canWithdraw: upcoming };
+        if (upcoming && window === "early" && tournament.onDemand) {
           return {
             kind: "opensLater",
-            hours,
+            opensAt: tournament.onDemand.opensAt,
             canWithdraw: true,
+            signIn: false,
           };
         }
         // A full event seats no one (PaymentBlock).
         const blocked: PaymentBlock =
-          !open || window === "over"
+          !upcoming || window === "over"
             ? "closed"
             : spotsLeft === 0
               ? "full"
@@ -388,10 +404,10 @@ function deriveForViewer(
       // (payments/refunds.ts closeOpenOrdersSweep) covers only the current
       // payment attempt, and runs only when the event starts or is
       // cancelled (the convention sweep closes badge orders, not entries).
-      return { kind: "pendingReview", canWithdraw: open };
+      return { kind: "pendingReview", canWithdraw: upcoming };
     }
     case "waitlisted":
-      return { kind: "waitlisted", canWithdraw: open };
+      return { kind: "waitlisted", canWithdraw: upcoming };
     case "rejected":
       // An organizer decision; the way back is organizer approval.
       return { kind: "rejected" };
@@ -409,11 +425,11 @@ function deriveForViewer(
   // A Claim links a seat the organizer already admitted. No account
   // row may be overwritten, even a cancelled one.
   if (registration === null && joinAccess.canClaim) return { kind: "claim" };
+  if (opensAt !== null) {
+    return { kind: "opensLater", opensAt, canWithdraw: false, signIn: false };
+  }
   if (!open || window === "over") {
     return { kind: "closed" };
-  }
-  if (hours && window === "early") {
-    return { kind: "opensLater", hours, canWithdraw: false };
   }
   if (tournament.inviteOnly && !personalInvitation)
     return { kind: "personalInvitationRequired" };

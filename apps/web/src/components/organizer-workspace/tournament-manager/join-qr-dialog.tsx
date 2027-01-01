@@ -85,14 +85,14 @@ function JoinQrBody({ tournament: event }: { tournament: Doc<'tournaments'> }) {
         visibility: series.newest.visibility,
       }
     : event
-  // Only an event open for registration gets a code to print. Before
-  // publication the code opens nothing, so a printed one would scan as "Code
-  // not found" and look broken; once registration closes, registerSelf
-  // refuses everyone, so a fresh print would scan to a closed page.
+  // Only an upcoming event gets a code to print. Before publication the code
+  // opens nothing, so a printed one would scan as "Code not found" and look
+  // broken; once the event starts, nobody can register again. An organizer can
+  // print it before registration opens, and the page says when it will.
   if (tournament.lifecycle === 'setup') {
     return <JoinQrNote>Publish the event to get a QR code.</JoinQrNote>
   }
-  if (tournament.lifecycle !== 'registration' || tournament.draftStarted) {
+  if (tournament.lifecycle !== 'upcoming') {
     return (
       <JoinQrNote>
         Registration is closed, so there&apos;s nothing to scan.
@@ -105,7 +105,7 @@ function JoinQrBody({ tournament: event }: { tournament: Doc<'tournaments'> }) {
     !tournament.onDemand &&
     series.upcoming.filter(
       ({ lifecycle, visibility }) =>
-        lifecycle === 'registration' &&
+        lifecycle === 'upcoming' &&
         (visibility !== 'private' || tournament.visibility === 'private'),
     ).length > 1
       ? 'Several start times'

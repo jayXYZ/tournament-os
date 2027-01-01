@@ -2,6 +2,7 @@ import { registrationAnswers } from "../registrationValues";
 import {
   advanceWaitlist as advance,
   expireOffer as expire,
+  canQueue,
   queueBusy,
   requireRevision,
 } from "../model/waitlist";
@@ -72,7 +73,6 @@ import {
   registrationNameEffect,
   registrationOrganizerLabel,
   registrationReinstateEffect,
-  rosterLifecycle,
   reinstatementReview,
   requireRegistration,
   searchRegistrationHistory,
@@ -210,6 +210,7 @@ async function registrationRows(
     ? null
     : new Set(await favoriteIds(ctx, access, registrations));
   const busy = await queueBusy(ctx, tournament);
+  const queues = busy || (await canQueue(ctx, tournament));
   const dropTokens = await Promise.all(
     registrations.map((registration) =>
       organizerDropToken(tournament, registration),
@@ -251,10 +252,7 @@ async function registrationRows(
       tournament.lifecycle,
       registration,
     ),
-    dropEffect: registrationDropEffect(
-      rosterLifecycle(tournament),
-      registration,
-    ),
+    dropEffect: registrationDropEffect(tournament.lifecycle, registration),
     // Identifies the entry as listed. The drop dialog trades it for a review
     // (getDropReview), which alone knows whether the drop concedes a match.
     // Every reported result can change that, so no row carries it.
@@ -270,16 +268,12 @@ async function registrationRows(
     ...(canRestoreEntry(tournament, registration, busy)
       ? { canRestore: true }
       : {}),
-    ...reinstatementReview(
-      rosterLifecycle(tournament),
-      registration,
-      refusals[index],
-    ),
+    ...reinstatementReview(tournament.lifecycle, registration, refusals[index]),
     // The entry-review actions available on this row (null when
     // unavailable), from the same projections and capacity rule the verbs
     // enforce, so the approve/reject/waitlist menu items and their wording
     // always match what confirming them will do.
-    ...entryReviewActions(tournament, registration, busy),
+    ...entryReviewActions(tournament, registration, busy, queues),
     // The row's payment state on paid events: the newest order's status,
     // read from the mirror every order write maintains (schema.ts
     // tournamentRegistrations.paymentStatus) rather than a per-row order
@@ -791,7 +785,7 @@ export const reinstateRegistration = mutation({
     // old restore request undo a later withdrawal on the same row.
     requireCompetition(tournament);
     const reinstateEffect = registrationReinstateEffect(
-      rosterLifecycle(tournament),
+      tournament.lifecycle,
       registration,
     );
     if (
@@ -805,8 +799,7 @@ export const reinstateRegistration = mutation({
     requireRevision(registration, args.expectedRevision);
     if (
       args.expectedReinstateVersion !==
-      reinstatementReview(rosterLifecycle(tournament), registration)
-        .reinstateVersion
+      reinstatementReview(tournament.lifecycle, registration).reinstateVersion
     ) {
       throw userError(
         "Registration changed. Review the current drop before reinstating.",
@@ -856,7 +849,7 @@ export const getAttendance = query({
     return {
       checkInEnabled,
       canConfigure,
-      canRecord: checkInEnabled && tournament.lifecycle === "registration",
+      canRecord: checkInEnabled && tournament.lifecycle === "upcoming",
       frozenAtStart: !!tournament.attendanceAtStart,
       ...(tournament.attendanceAtStart ??
         attendanceTotals(

@@ -346,7 +346,7 @@ function CopyForm({ preview, busy, onSubmit }: CopyFormProps) {
                 }}
               />
               <FieldDescription>
-                Leave blank to accept lists until play starts.
+                Leave blank to accept lists until round one is paired.
               </FieldDescription>
             </Field>
           )}

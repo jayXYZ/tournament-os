@@ -8,6 +8,7 @@ import type { FunctionReturnType } from 'convex/server'
 import type { api } from '@paper-pairings/backend/convex/_generated/api'
 import { decklistTag } from '@/components/shared/decklist-window'
 import { formatCents } from '@/lib/money'
+import { formatTournamentDateShort } from '@/components/tournaments/tournament-display'
 
 export type AuditEventRow = FunctionReturnType<
   typeof api.tournaments.auditLog.listAuditEvents
@@ -75,7 +76,7 @@ export function describeAuditEvent(row: AuditEventRow): string {
         !enabled
           ? 'collection off'
           : deadline === null
-            ? 'start of play'
+            ? 'start of round one'
             : new Date(deadline).toLocaleString()
       return `Changed the decklist cutoff from ${cutoff(event.wasEnabled, event.previous)} to ${cutoff(event.enabled, event.deadline)}${event.enabled ? ` (${event.format}, ${event.enforced ? 'enforced' : 'manual review'})` : ''}`
     }
@@ -134,11 +135,11 @@ export function describeAuditEvent(row: AuditEventRow): string {
     case 'player_reinstated':
       return `Reinstated ${displayPlayerName(event.player.playerName)}`
     case 'tournament_published':
-      return 'Published the tournament and opened registration'
+      return 'Published the tournament'
     case 'player_meeting_started':
       return `Started the phase ${event.phaseOrder} player meeting with ${event.playerCount} players seated`
     case 'draft_started':
-      return `Seated the phase ${event.phaseOrder} draft with ${event.playerCount} players in ${event.podCount} ${event.podCount === 1 ? 'pod' : 'pods'}`
+      return `${event.phaseOrder === 1 ? 'Started the tournament and seated' : 'Seated'} the phase ${event.phaseOrder} draft with ${event.playerCount} players in ${event.podCount} ${event.podCount === 1 ? 'pod' : 'pods'}`
     case 'deck_building_started':
       return `Started phase ${event.phaseOrder} deck building (${formatTimer(event.durationMs)})`
     case 'draft_undone':
@@ -191,10 +192,16 @@ export function describeAuditEvent(row: AuditEventRow): string {
         : `Released standings after round ${event.roundNumber}`
     case 'round_rewound':
       return event.reopenedRoundNumber === null
-        ? `Unpublished round ${event.removedRoundNumber} pairings and reopened registration`
+        ? `Unpublished round ${event.removedRoundNumber} pairings`
         : `Unpublished round ${event.removedRoundNumber} pairings and reopened round ${event.reopenedRoundNumber}`
     case 'registration_closed':
       return 'Closed registration'
+    case 'registration_changed':
+      return event.opensAt !== undefined
+        ? `Set registration to open ${formatTournamentDateShort(event.opensAt)}`
+        : event.registration === 'open'
+          ? 'Opened registration'
+          : 'Closed registration'
     case 'roster_exported':
       return `Exported roster (${event.count} confirmed)`
     case 'tournament_completed':

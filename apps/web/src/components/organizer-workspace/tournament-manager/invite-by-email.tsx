@@ -19,9 +19,9 @@ import { Input } from '@/components/ui/input'
 import { LoadMoreButton } from '@/components/shared/load-more-button'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
-type Props = { tournamentId: Id<'tournaments'> }
+type Props = { tournamentId: Id<'tournaments'>; registrationOpen: boolean }
 
-export function InviteByEmail({ tournamentId }: Props) {
+export function InviteByEmail(props: Props) {
   return (
     <Dialog>
       <DialogTrigger asChild>
@@ -42,13 +42,13 @@ export function InviteByEmail({ tournamentId }: Props) {
             Guest immediately.
           </DialogDescription>
         </DialogHeader>
-        <Invitations tournamentId={tournamentId} />
+        <Invitations {...props} />
       </DialogContent>
     </Dialog>
   )
 }
 
-function Invitations({ tournamentId }: Props) {
+function Invitations({ tournamentId, registrationOpen }: Props) {
   const [email, setEmail] = useState('')
   const [listName, setListName] = useState('')
   const [inviteeName, setInviteeName] = useState('')
@@ -71,8 +71,10 @@ function Invitations({ tournamentId }: Props) {
       {canSend === false ? (
         <div className="flex flex-col gap-2">
           <p role="status">
-            Invitation email is unavailable. You can still prepare lists and
-            revoke existing links.
+            {registrationOpen
+              ? 'Invitation email is unavailable.'
+              : 'Open registration to send invitations. Links already sent are paused until then.'}{' '}
+            You can still prepare lists and revoke existing links.
           </p>
           {!prepare ? (
             <Button variant="outline" onClick={() => setPrepare(true)}>
@@ -157,10 +159,10 @@ function Invitations({ tournamentId }: Props) {
         </form>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        Links expire after seven days or when registration closes. Resending
-        replaces the link and keeps its acceptance. A new invitation after
-        expiry or revocation starts with no acceptance. Check Registrations for
-        existing entries and payments.
+        Links expire after seven days or when play starts, and pause while
+        registration is closed. Resending replaces the link and keeps its
+        acceptance. A new invitation after expiry or revocation starts with no
+        acceptance. Check Registrations for existing entries and payments.
       </p>
       <section className="min-w-0 divide-y divide-border">
         <h3 className="pb-2 font-medium">Invitations</h3>

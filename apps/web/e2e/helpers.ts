@@ -48,6 +48,17 @@ export async function advanceStep(page: Page, label: string) {
   await holdToConfirm(page, button)
 }
 
+// Publishes the event, leaving registration to open right away.
+export async function publishEvent(page: Page) {
+  await advanceButton(page, 'Publish').click()
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Publish' })
+    .click()
+  await expect(page.getByRole('alertdialog')).toBeHidden()
+  await expect(advanceButton(page, 'Publish')).toBeHidden()
+}
+
 /**
  * Radix menu items are divs, so a disabled one still accepts the click and
  * silently drops onSelect. Wait out the aria-disabled window (queries the

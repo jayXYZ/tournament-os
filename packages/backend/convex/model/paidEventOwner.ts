@@ -100,19 +100,13 @@ export function ownerOrdersQuery(
   ctx: QueryCtx,
   owner: MoneyRowOwner,
   status?: Doc<"paymentOrders">["status"],
-  // Only a tournament's orders of one status, created no later than this.
-  createdBy?: number,
 ) {
   return owner.kind === "tournament"
     ? ctx.db
         .query("paymentOrders")
         .withIndex("by_tournamentId_and_status", (q) => {
           const byOwner = q.eq("tournamentId", owner.tournamentId);
-          if (status === undefined) return byOwner;
-          const byStatus = byOwner.eq("status", status);
-          return createdBy === undefined
-            ? byStatus
-            : byStatus.lte("_creationTime", createdBy);
+          return status === undefined ? byOwner : byOwner.eq("status", status);
         })
     : ctx.db
         .query("paymentOrders")

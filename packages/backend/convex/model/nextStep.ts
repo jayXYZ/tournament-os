@@ -74,7 +74,8 @@ export function pairingsNextStep(
     return { kind: "publishTournament", ready: reason === null, reason };
   }
 
-  if (tournament.lifecycle !== "in_progress") {
+  // Before the start, or after a first draft that has no round yet.
+  if (!phase || !round) {
     if (!phase) {
       return {
         kind: "startTournament",
@@ -106,14 +107,6 @@ export function pairingsNextStep(
       kind: "startTournament",
       ready: actions.startTournament.allowed,
       reason: actions.startTournament.reason,
-    };
-  }
-
-  if (!phase || !round) {
-    return {
-      kind: "startTournament",
-      ready: false,
-      reason: "Current round not found",
     };
   }
 

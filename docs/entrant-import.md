@@ -3,7 +3,7 @@
 Organization owners, admins and staff can import entrants.
 
 For a [registration-only event](registration-only.md), import is available
-only while registration is open. The pre-start rules below apply. A confirmed
+once the event is published, until it is completed or cancelled. The pre-start rules below apply. A confirmed
 import immediately admits the ready entries, even when self-registration
 requires approval. Closing or cancelling the event invalidates pending
 previews. There are no fees, check-ins, table assignments or late losses.

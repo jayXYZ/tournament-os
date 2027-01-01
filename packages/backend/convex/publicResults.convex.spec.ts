@@ -658,13 +658,14 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
 
   // Compare the complete public responses, even when the caller could use
   // a more privileged endpoint. Only registration appears on the schedule.
-  async function snapshot(lifecycle: "registration" | "in_progress") {
+  async function snapshot(lifecycle: "upcoming" | "in_progress") {
     const summary = {
       _id: tournamentId,
       name: "Held Cut",
       publicCode,
       format: "standard",
       lifecycle,
+      registration: lifecycle === "upcoming" ? "open" : "closed",
       startDate,
       timeZone: "UTC",
       playerCapacity: 16,
@@ -705,7 +706,7 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
     });
     const anonymous = await read(t);
     expect(anonymous.schedule).toEqual(
-      lifecycle === "registration" ? [listing] : [],
+      lifecycle === "upcoming" ? [listing] : [],
     );
     expect(anonymous.children).toEqual([listing]);
     expect(anonymous.detail).toEqual({
@@ -778,7 +779,7 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
     return anonymous;
   }
 
-  expect((await snapshot("registration")).standings).toBeNull();
+  expect((await snapshot("upcoming")).standings).toBeNull();
   await start(t, tournamentId);
   const { round: swiss } = await playOutCurrentRound(t, tournamentId);
   const before = await snapshot("in_progress");

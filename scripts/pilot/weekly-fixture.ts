@@ -43,7 +43,8 @@ export const seed = internalMutation({
         phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
       });
       await ctx.db.patch("tournaments", event.tournamentId, {
-        lifecycle: "registration",
+        lifecycle: "upcoming",
+        registration: "open",
       });
     }
     return reference;

@@ -73,7 +73,7 @@ export function TournamentPublicResults({
     : !standings
       ? 'Only registered players can see standings.'
       : null
-  if (lifecycle === 'setup' || lifecycle === 'registration') {
+  if (lifecycle === 'setup' || lifecycle === 'upcoming') {
     return (
       <TableEmptyState
         icon={Swords}

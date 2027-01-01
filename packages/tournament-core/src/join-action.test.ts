@@ -15,28 +15,32 @@ const tournaments: Record<Setup, JoinActionInput["tournament"]> = {
   free: {
     format: "standard",
     visibility: "public",
-    lifecycle: "registration",
+    lifecycle: "upcoming",
+    registration: "open",
     entryFeeCents: undefined,
     registrationRequiresApproval: false,
   },
   approval: {
     format: "standard",
     visibility: "public",
-    lifecycle: "registration",
+    lifecycle: "upcoming",
+    registration: "open",
     entryFeeCents: undefined,
     registrationRequiresApproval: true,
   },
   paid: {
     format: "standard",
     visibility: "public",
-    lifecycle: "registration",
+    lifecycle: "upcoming",
+    registration: "open",
     entryFeeCents: 1500,
     registrationRequiresApproval: false,
   },
   paidApproval: {
     format: "standard",
     visibility: "public",
-    lifecycle: "registration",
+    lifecycle: "upcoming",
+    registration: "open",
     entryFeeCents: 1500,
     registrationRequiresApproval: true,
   },
@@ -113,8 +117,9 @@ describe("viewer-specific admission", () => {
     both({ ...owing, now: 1000 }, "completePayment");
     expect(deriveJoinAction({ ...owing, now: 999, signedIn: true })).toEqual({
       kind: "opensLater",
-      hours: onDemand,
+      opensAt: onDemand.opensAt,
       canWithdraw: true,
+      signIn: false,
     });
     expect(deriveJoinAction({ ...owing, now: 2000, signedIn: true }).kind).toBe(
       "closed",
@@ -755,19 +760,16 @@ describe("deriveRegistrationAction", () => {
     ] as const;
     const nextByLifecycle: Record<
       (typeof participations)[number],
-      Record<
-        "registration" | "in_progress" | "completed" | "cancelled",
-        SeatAction
-      >
+      Record<"upcoming" | "in_progress" | "completed" | "cancelled", SeatAction>
     > = {
       active: {
-        registration: cancel,
+        upcoming: cancel,
         in_progress: playerView,
         completed: locked,
         cancelled: locked,
       },
       dropped: {
-        registration: cancel,
+        upcoming: cancel,
         in_progress: playerView,
         completed: locked,
         cancelled: locked,
@@ -776,14 +778,14 @@ describe("deriveRegistrationAction", () => {
       // active or dropped seat, so a disqualified one gets no cancel offer
       // it would refuse.
       disqualified: {
-        registration: locked,
+        upcoming: locked,
         in_progress: playerView,
         completed: locked,
         cancelled: locked,
       },
       // Elimination only happens in play, so there is no cancel offer.
       eliminated: {
-        registration: locked,
+        upcoming: locked,
         in_progress: playerView,
         completed: locked,
         cancelled: locked,
@@ -1117,44 +1119,73 @@ it("offers only withdrawal while the organizer is suspended", () => {
   ).toEqual({ kind: "waitlisted", canWithdraw: true });
 });
 
-describe("a seated first draft", () => {
-  const drafted = (
-    registration: RegistrationActionInput["registration"],
-    lifecycle: "registration" | "completed" | "cancelled" = "registration",
+describe("an upcoming event with registration closed", () => {
+  const closed = (
+    tournament: Partial<JoinActionInput["tournament"]>,
+    scenario: Scenario = {},
   ) =>
-    deriveRegistrationAction({
+    deriveJoinAction({
       tournament: {
-        ...tournaments.free,
-        format: "draft",
-        draftStarted: true,
-        lifecycle,
+        ...tournaments.paid,
+        registration: "closed",
+        ...tournament,
       },
-      viewer: "ready",
-      refundFlag: null,
-      registration,
+      signedIn: true,
+      registration: null,
       order: null,
       badgeGate: null,
       now: 0,
       joinAccess: { invited: false, canClaim: false },
       spotsLeft: 10,
       suspended: false,
+      ...scenario,
     });
+  const order = {
+    purpose: "registration",
+    status: "awaiting_payment",
+  } as const;
 
-  it("closes registration and sends its players to their seats", () => {
-    expect(drafted(null).kind).toBe("closed");
-    expect(drafted(row("confirmed"))).toMatchObject({
-      kind: "registered",
-      next: { kind: "openPlayerView" },
+  it("takes no new players, and says when it will", () => {
+    const opensLater = {
+      kind: "opensLater",
+      opensAt: 5000,
+      canWithdraw: false,
+      signIn: false,
+    };
+    expect(closed({})).toEqual({ kind: "closed" });
+    expect(closed({ registrationOpensAt: 5000 })).toEqual(opensLater);
+    // Signed out, the viewer may have a seat to claim, pay for or leave.
+    expect(closed({}, { signedIn: false })).toEqual({ kind: "signInToCheck" });
+    expect(closed({ registrationOpensAt: 5000 }, { signedIn: false })).toEqual({
+      ...opensLater,
+      signIn: true,
     });
+    expect(
+      closed({ registrationOpensAt: 5000 }, { registration: row("cancelled") }),
+    ).toEqual(opensLater);
+    // A started event never opens again.
+    expect(
+      closed({ registrationOpensAt: 5000, lifecycle: "in_progress" }),
+    ).toEqual({ kind: "closed" });
   });
 
-  it.each(["completed", "cancelled"] as const)(
-    "offers no seats once the event is %s",
-    (lifecycle) => {
-      expect(drafted(row("confirmed"), lifecycle)).toMatchObject({
-        kind: "registered",
-        next: { kind: "locked" },
-      });
-    },
-  );
+  it("still lets a seat be claimed, a checkout finish and an entry be withdrawn", () => {
+    expect(
+      closed({}, { joinAccess: { invited: false, canClaim: true } }),
+    ).toEqual({ kind: "claim" });
+    expect(
+      closed(
+        { registrationOpensAt: 5000 },
+        { registration: row("pending"), order },
+      ),
+    ).toEqual({ kind: "completePayment", purpose: "registration" });
+    expect(closed({}, { registration: row("pending") })).toEqual({
+      kind: "pendingReview",
+      canWithdraw: true,
+    });
+    expect(closed({}, { registration: row("waitlisted") })).toEqual({
+      kind: "waitlisted",
+      canWithdraw: true,
+    });
+  });
 });

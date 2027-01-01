@@ -59,7 +59,7 @@ export async function newestSession(
   if (!latest || latest.onDemand || !isOver(latest)) return latest;
   // Looked up by state, so a long history is never read through.
   const live = await Promise.all(
-    (["setup", "registration", "in_progress"] as const).map((lifecycle) =>
+    (["setup", "upcoming", "in_progress"] as const).map((lifecycle) =>
       firstKept(
         ctx.db
           .query("tournaments")
@@ -110,9 +110,8 @@ export function isOver({ lifecycle }: Tournament) {
 
 export function waitsToStart(event: Doc<"tournaments">) {
   return (
-    (event.lifecycle === "setup" || event.lifecycle === "registration") &&
-    event.pendingCleanup === undefined &&
-    !event.draftStarted
+    (event.lifecycle === "setup" || event.lifecycle === "upcoming") &&
+    event.pendingCleanup === undefined
   );
 }
 
@@ -122,7 +121,7 @@ export async function upcomingSessions(
   seriesId: Id<"eventSeries">,
 ) {
   const upcoming = await Promise.all(
-    (["setup", "registration"] as const).map((lifecycle) =>
+    (["setup", "upcoming"] as const).map((lifecycle) =>
       ctx.db
         .query("tournaments")
         .withIndex("by_seriesId_and_lifecycle", (q) =>
@@ -147,14 +146,15 @@ export function splitSessionName(name: string) {
 }
 
 // Whether anyone could take a seat in this on-demand session while a series
-// with these hours runs: right now, or once it opens.
+// with these hours runs: right now, or once it opens. One the organizer closed
+// by hand still counts, so the series never opens another around their choice.
 function takesPlayers(event: Tournament, { opensAt }: OnDemandHours) {
   return (
     event.pendingCleanup === undefined &&
     event.onDemand !== undefined &&
     !event.inviteOnly &&
     hasOpenSeat(
-      event,
+      { ...event, registration: "open" },
       event.confirmedRegistrationCount,
       Math.max(Date.now(), opensAt),
     )
@@ -170,7 +170,7 @@ async function listRegistering(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
   return await ctx.db
     .query("tournaments")
     .withIndex("by_seriesId_and_lifecycle", (q) =>
-      q.eq("seriesId", seriesId).eq("lifecycle", "registration"),
+      q.eq("seriesId", seriesId).eq("lifecycle", "upcoming"),
     )
     .order("desc")
     .take(MAX_REGISTERING);
@@ -189,7 +189,8 @@ export async function openSession(
 }
 
 // The session a printed code describes: the soonest it could bring players to,
-// with room if any has. Those that open together tie, and the newest leads. One
+// with room if any has, and not one whose registration the organizer closed if
+// another is open. Those that open together tie, and the newest leads. One
 // already holding its Player Meeting, perhaps past its last start, comes last.
 // While the newest is public the code is the Public Code, which opens no private
 // session.
@@ -199,15 +200,18 @@ export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
   const opened = (await listRegistering(ctx, seriesId)).filter(
     (event) =>
       event.pendingCleanup === undefined &&
-      !event.draftStarted &&
       (newest.visibility === "private" || event.visibility !== "private"),
   );
   const from = (event: Tournament) =>
     unstartedOnDemandHours(event)?.opensAt ?? event.startDate;
   opened.sort((a, b) => from(a) - from(b));
-  const roomy = opened.filter(
+  const room = opened.filter(
     (event) => event.confirmedRegistrationCount < event.playerCapacity,
   );
+  const roomy = [
+    ...room.filter((event) => event.registration === "open"),
+    ...room.filter((event) => event.registration === "closed"),
+  ];
   for (const event of roomy) {
     const phase = await swissPhaseByOrder(ctx, event._id, 1);
     if (phase?.playerMeetingStatus !== "in_progress") return event;

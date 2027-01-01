@@ -453,7 +453,8 @@ export function tournamentSummary(tournament: Doc<"tournaments">) {
     publicCode: tournament.publicCode,
     format: tournament.format,
     lifecycle: tournament.lifecycle,
-    draftStarted: tournament.draftStarted,
+    registration: tournament.registration,
+    registrationOpensAt: tournament.registrationOpensAt,
     startDate: tournament.startDate,
     onDemand: tournament.onDemand,
     timeZone: tournament.timeZone,
@@ -506,6 +507,7 @@ export async function createTournament(
     createdBy: user._id,
     visibility: args.visibility ?? "public",
     lifecycle: "setup",
+    registration: "closed",
     ...(args.onDemand
       ? { ...onDemandStart(args.onDemand, venue.timeZone), seriesId }
       : { startDate: validStartDate(args.startDate!) }),
@@ -553,10 +555,7 @@ export function requireSetupEditable(tournament: Doc<"tournaments">) {
 }
 
 export function requirePreStartEditable(tournament: Doc<"tournaments">) {
-  if (
-    tournament.lifecycle !== "setup" &&
-    tournament.lifecycle !== "registration"
-  ) {
+  if (tournament.lifecycle !== "setup" && tournament.lifecycle !== "upcoming") {
     throw userError("Tournament setup is locked after play begins");
   }
 }

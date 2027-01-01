@@ -254,7 +254,7 @@ export async function patchOrder(
         await ctx.db.patch("tournaments", t._id, {
           openOffers: Math.max(0, (t.openOffers ?? 0) - 1),
         });
-        if (t.lifecycle === "registration")
+        if (t.lifecycle === "upcoming")
           await ctx.scheduler.runAfter(
             0,
             internal.tournaments.registrations.advanceWaitlist,

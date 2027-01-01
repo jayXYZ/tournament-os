@@ -200,7 +200,7 @@ function Order({ code, subject }: { code: string; subject: string }) {
   const state = paymentReturnState(order, event?.confirmed);
   const now = useClientClock({ enabled: !!event?.onDemandHours });
   const window = onDemandRegistration(
-    { lifecycle: "registration", onDemand: event?.onDemandHours },
+    { lifecycle: "upcoming", onDemand: event?.onDemandHours },
     now,
   );
   const block = useOfferExpired(order?.offerExpiresAt)

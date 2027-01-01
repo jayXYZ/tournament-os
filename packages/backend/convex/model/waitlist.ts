@@ -18,7 +18,7 @@ import {
 } from "./payments";
 import {
   adjustConfirmedRegistrationCount,
-  admissionOpen,
+  registrationOpen,
 } from "./registrations";
 
 type Tournament = Doc<"tournaments">;
@@ -87,9 +87,28 @@ export function nextWaiting(ctx: QueryCtx, t: Tournament) {
     )
     .first();
 }
+// Whether the next free seat belongs to a waiting player. The queue keeps its
+// order but stops moving while registration is closed, so it doesn't hold seats
+// back from staff then.
+export async function queueMoving(ctx: QueryCtx, t: Tournament) {
+  return (
+    !!t.automaticWaitlist &&
+    registrationOpen(t) &&
+    (await nextWaiting(ctx, t)) !== null
+  );
+}
+// As queueMoving, or the seats left are already offered for payment.
 export async function queueBusy(ctx: QueryCtx, t: Tournament) {
   return (
-    !!t.automaticWaitlist && (!roomForOffer(t) || !!(await nextWaiting(ctx, t)))
+    !!t.automaticWaitlist && (!roomForOffer(t) || (await queueMoving(ctx, t)))
+  );
+}
+// Whether a reviewed application can wait in line: the event is full, or others
+// already wait, even in a paused queue.
+export async function canQueue(ctx: QueryCtx, t: Tournament) {
+  return (
+    !!t.automaticWaitlist &&
+    (!roomForOffer(t) || (await nextWaiting(ctx, t)) !== null)
   );
 }
 export async function takeTicket(ctx: MutationCtx, t: Tournament) {
@@ -98,7 +117,7 @@ export async function takeTicket(ctx: MutationCtx, t: Tournament) {
   return ticket;
 }
 export async function requestPromotion(ctx: MutationCtx, t: Tournament) {
-  if (t.automaticWaitlist && t.lifecycle === "registration")
+  if (t.automaticWaitlist && t.lifecycle === "upcoming")
     await ctx.scheduler.runAfter(
       0,
       internal.tournaments.registrations.advanceWaitlist,
@@ -146,7 +165,8 @@ export async function advanceWaitlist(
     await expireWaiting(ctx, row);
   } else {
     if (
-      !admissionOpen(t) ||
+      // Paused until registration opens again.
+      !registrationOpen(t) ||
       // An on-demand event's seats are taken within its hours.
       onDemandRegistration(t, Date.now()) !== "open" ||
       !roomForOffer(t) ||

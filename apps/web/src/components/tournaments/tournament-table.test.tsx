@@ -30,7 +30,8 @@ function item(
       name,
       publicCode: '7K3M9Q',
       format,
-      lifecycle: 'registration',
+      lifecycle: 'upcoming',
+      registration: 'open',
       startDate,
       timeZone: 'UTC',
       playerCapacity: 16,
@@ -137,19 +138,45 @@ test('the start filter uses the labeled viewer date when the venue is across mid
 })
 
 test('a convention’s events are open for registration only within their hours', () => {
+  vi.useFakeTimers()
   const status = (now: number) => {
+    vi.setSystemTime(now)
+    render({ items: [] })
     render({ now, items: [session(3, waiting, 2)] })
     return container.querySelector('td[data-column="status"]')?.textContent
   }
   expect(status(DAY.opensAt - 1)).toBe('Registration not open yet')
   expect(status(DAY.opensAt)).toBe('Open for registration')
-  expect(status(DAY.closesAt + 1)).toBe('Registration closed')
+  expect(status(DAY.closesAt + 60_000)).toBe('Registration closed')
+  vi.useRealTimers()
+})
+
+test('a public schedule says when registration is closed or opens', () => {
+  const status = (
+    fields: Partial<(typeof items)[number]['tournament']>,
+  ): string | null | undefined => {
+    const [event] = items
+    render({
+      publicView: 'upcoming',
+      items: [{ ...event, tournament: { ...event.tournament, ...fields } }],
+    })
+    return container.querySelector('td[data-column="status"]')?.textContent
+  }
+  expect(status({})).toBe('Upcoming')
+  expect(status({ registration: 'closed' })).toBe('Registration closed')
+  expect(
+    status({
+      registration: 'closed',
+      registrationOpensAt: Date.parse('2027-03-05T18:00Z'),
+      timeZone: 'UTC',
+    })?.replaceAll('\u202f', ' '),
+  ).toBe('Registration opens Mar 5, 2027, 6:00 PM UTC')
 })
 
 test('on-demand hours show in the viewer’s time too when the venue’s differ', () => {
   const opensAt = Date.parse('2027-01-01T15:30Z')
   const event = item('Remote Pod', 'draft', opensAt + 14_400_000)
-  event.tournament.lifecycle = 'registration'
+  event.tournament.lifecycle = 'upcoming'
   event.tournament.onDemand = {
     opensAt,
     closesAt: event.tournament.startDate,
@@ -292,6 +319,29 @@ test('paged empty states distinguish a new player, filtered history and a partia
   expect(container.textContent).toContain('Only loaded events are sorted')
 })
 
+test('a published convention with no events stays in the organizer’s default list', () => {
+  render({
+    items: [],
+    variant: 'manage',
+    conventions: [convention('con' as Id<'conventions'>)],
+  })
+  expect(container.textContent).toContain('Con')
+  expect(
+    container.querySelector('a[href*="CONCON"], tbody')?.textContent,
+  ).toContain('Con')
+})
+
+test('a convention’s schedule says when a closed event opens', () => {
+  const event = item('Later', 'modern', 0)
+  event.tournament.registration = 'closed'
+  event.tournament.registrationOpensAt = Date.parse('2099-03-06T23:00Z')
+  event.tournament.timeZone = 'America/New_York'
+  render({ items: [event], variant: 'public' })
+  expect(container.textContent).toMatch(
+    /Registration opens Mar 6, 2099, 6:00\sPM EST/,
+  )
+})
+
 test('a city search carries date and format through a sparse page', () => {
   vi.useFakeTimers()
   try {
@@ -336,13 +386,17 @@ test('sends a player to their seat once the first draft is under way', () => {
   const drafting = {
     ...event,
     registration: { entryStatus: 'confirmed' as const },
-    tournament: { ...event.tournament, draftStarted: true as const },
+    tournament: {
+      ...event.tournament,
+      lifecycle: 'in_progress' as const,
+      registration: 'closed' as const,
+    },
   }
   render({ variant: 'registered', items: [event] })
   expect(container.textContent).toContain('Open for registration')
   expect(container.textContent).toContain('View event')
   render({ variant: 'registered', items: [drafting] })
-  expect(container.textContent).toContain('Draft underway')
+  expect(container.textContent).toContain('In progress')
   expect(container.textContent).toContain('Open my player view')
   render({
     variant: 'registered',

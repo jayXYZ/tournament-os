@@ -270,8 +270,7 @@ test("seating an on-demand draft charges its cards, and one that fails keeps the
   const second = await pay(2);
   await settle();
   expect(await read()).toMatchObject({
-    lifecycle: "registration",
-    draftStarted: true,
+    lifecycle: "in_progress",
     confirmedRegistrationCount: 2,
   });
   expect(await order(second.orderId)).toMatchObject({
@@ -717,7 +716,7 @@ test("a hold cancelled before its checkout is recorded takes no seat", async () 
     entryStatus: "cancelled",
   });
   expect(await read()).toMatchObject({
-    lifecycle: "registration",
+    lifecycle: "upcoming",
     confirmedRegistrationCount: 1,
   });
 });
@@ -979,7 +978,7 @@ test("a suspension charges no held card, and lets players take theirs back", asy
     status: "canceled",
     entryStatus: "cancelled",
   });
-  expect(await read()).toMatchObject({ lifecycle: "registration" });
+  expect(await read()).toMatchObject({ lifecycle: "upcoming" });
 
   await cancelRegistrationAsPlayer(
     t.withIdentity(playerIdentity(1)),

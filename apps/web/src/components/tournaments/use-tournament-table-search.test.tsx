@@ -88,11 +88,7 @@ function filterValue(id: string) {
 
 test('a chip changed while the previous write is still in flight keeps both', () => {
   deliverUrl({})
-  expect(filterValue('status')).toEqual([
-    'setup',
-    'registration',
-    'in_progress',
-  ])
+  expect(filterValue('status')).toEqual(['setup', 'upcoming', 'in_progress'])
 
   change(setChip('format', ['modern']))
   // The URL has not caught up with the Format write yet.
@@ -115,11 +111,7 @@ test('a chip changed while the previous write is still in flight keeps both', ()
   // The back button is not an echo: the table adopts it.
   deliverUrl({ format: 'draft' })
   expect(filterValue('format')).toEqual(['draft'])
-  expect(filterValue('status')).toEqual([
-    'setup',
-    'registration',
-    'in_progress',
-  ])
+  expect(filterValue('status')).toEqual(['setup', 'upcoming', 'in_progress'])
 })
 
 test('the router may skip a superseded write; the newer echo still settles', () => {

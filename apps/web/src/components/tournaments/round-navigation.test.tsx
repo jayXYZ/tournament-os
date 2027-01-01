@@ -57,6 +57,12 @@ test.each([
     'Phase 1, Round 1',
   ],
   [
+    'a draft whose first round was rewound',
+    [phase(1, { draftStatus: 'completed' })],
+    false,
+    'Phase 1, draft',
+  ],
+  [
     'an ended event with nothing but its draft',
     [phase(1, { draftStatus: 'drafting' })],
     true,

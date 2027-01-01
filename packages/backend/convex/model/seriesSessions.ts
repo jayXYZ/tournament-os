@@ -30,6 +30,11 @@ import { requireTournamentFee } from "./payments";
 import { writePhases } from "./phases";
 import { mintUniquePublicCode } from "./publicCodes";
 import { registrationForUser } from "./registrations";
+import {
+  logRegistration,
+  requireOpensBeforeStart,
+  scheduleOpening,
+} from "./registrationState";
 import { guestJoinAccess } from "./roster";
 import {
   createSeries,
@@ -117,7 +122,8 @@ export async function openNextSession(
   const number = (await lastNumber(ctx, seriesId, [source])) + 1;
   await copySession(ctx, source, number, {
     seriesId,
-    lifecycle: "registration",
+    lifecycle: "upcoming",
+    registration: "open",
     startDate: source.onDemand.closesAt,
     onDemand: source.onDemand,
   });
@@ -150,7 +156,9 @@ async function copySession(
     | "onDemand"
     | "decklistDeadline"
     | "refundDeadline"
-  > & { lifecycle: "setup" | "registration" },
+    | "registration"
+    | "registrationOpensAt"
+  > & { lifecycle: "setup" | "upcoming" },
   organizer?: Doc<"users">,
 ) {
   const now = Date.now();
@@ -177,6 +185,7 @@ async function copySession(
   });
   if (run.onDemand)
     await scheduleOnDemandHours(ctx, tournamentId, run.onDemand);
+  await scheduleOpening(ctx, tournamentId, run);
   const phases = await copiedPhases(ctx, source._id);
   await restorePhaseOverrides(
     ctx,
@@ -211,12 +220,18 @@ async function copySession(
         deadline: run.decklistDeadline,
       },
     });
-  if (run.lifecycle === "registration")
+  if (run.lifecycle === "upcoming")
     await logAuditEvent(ctx, {
       tournamentId,
       ...actor,
       event: { type: "tournament_published" },
     });
+  if (
+    organizer &&
+    run.lifecycle === "upcoming" &&
+    run.registration === "closed"
+  )
+    await logRegistration(ctx, tournamentId, run, organizer);
   if (source.conventionId)
     await logConventionAuditEvent(ctx, {
       conventionId: source.conventionId,
@@ -246,7 +261,8 @@ export async function unpublishedTimes(
 }
 
 // Repeats a scheduled event at more times (CONTEXT.md "Series"). Each copy has
-// its own players and rounds, and is published if the event it copies is.
+// its own players and rounds, and is published if the event it copies is, with
+// registration as that one's stands.
 export async function addSessionTimes(
   ctx: MutationCtx,
   source: Doc<"tournaments">,
@@ -293,6 +309,7 @@ export async function addSessionTimes(
     if (taken.has(startDate))
       throw userError("Two sessions can't start at the same time.");
     taken.add(startDate);
+    requireOpensBeforeStart({ ...source, startDate });
   }
 
   let seriesId = series ? series._id : undefined;
@@ -313,8 +330,15 @@ export async function addSessionTimes(
       ++number,
       {
         seriesId,
-        lifecycle: source.lifecycle === "setup" ? "setup" : "registration",
+        lifecycle: source.lifecycle === "setup" ? "setup" : "upcoming",
         startDate,
+        registration:
+          source.lifecycle === "setup"
+            ? "closed"
+            : source.lifecycle === "upcoming"
+              ? source.registration
+              : "open",
+        registrationOpensAt: source.registrationOpensAt,
         ...shiftedDeadlines(source, startDate, now),
       },
       organizer,
@@ -350,7 +374,8 @@ const session = storedDoc("tournaments")
     "publicCode",
     "format",
     "lifecycle",
-    "draftStarted",
+    "registration",
+    "registrationOpensAt",
     "startDate",
     "onDemand",
     "timeZone",
@@ -419,7 +444,7 @@ async function visibleSessions(
   const listed = await Promise.all(
     (
       [
-        ["registration", MAX_REGISTERING],
+        ["upcoming", MAX_REGISTERING],
         ["in_progress", MAX_LIVE],
         ["completed", MAX_FINISHED_READ],
         ["cancelled", MAX_FINISHED_READ],
@@ -492,7 +517,7 @@ async function ownSessions(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
   return events.filter(
     (event) =>
       event?.seriesId === seriesId &&
-      (event.lifecycle === "registration" || event.lifecycle === "in_progress"),
+      (event.lifecycle === "upcoming" || event.lifecycle === "in_progress"),
   ) as Doc<"tournaments">[];
 }
 
@@ -576,10 +601,10 @@ export async function viewSeries(
           canClaim:
             !entry &&
             (event.lifecycle === "in_progress" ||
-              event.lifecycle === "registration") &&
+              event.lifecycle === "upcoming") &&
             (await guestJoinAccess(ctx, event, viewer)).canClaim,
           queueBusy:
-            event.lifecycle === "registration" && (await queueBusy(ctx, event)),
+            event.lifecycle === "upcoming" && (await queueBusy(ctx, event)),
         };
       }),
     ),

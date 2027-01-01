@@ -175,7 +175,8 @@ test('an empty live page advances, and the count clears an unrelated search', as
         {
           _id: tournamentId,
           format: 'standard',
-          lifecycle: 'registration',
+          lifecycle: 'upcoming',
+          registration: 'open',
         } as Doc<'tournaments'>
       }
       filter="awaiting_check_in"
@@ -205,7 +206,7 @@ test('registrations list the unnamed entries holding the start', async () => {
   const event = {
     _id: tournamentId,
     format: 'standard',
-    lifecycle: 'registration',
+    lifecycle: 'upcoming',
     confirmedRegistrationCount: 12,
     playerCapacity: 32,
   } as Doc<'tournaments'>

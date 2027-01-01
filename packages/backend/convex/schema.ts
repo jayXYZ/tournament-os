@@ -44,6 +44,7 @@ import {
   tournamentFormatValidator,
   tournamentVisibilityValidator,
   tournamentLifecycleValidator,
+  registrationState,
   tournamentEntryStatusValidator,
   tournamentParticipationStatusValidator,
   tournamentPhaseStatusValidator,
@@ -1000,6 +1001,11 @@ export default defineSchema({
     // independent axes; see validators.ts for the semantics of each value.
     visibility: tournamentVisibilityValidator,
     lifecycle: tournamentLifecycleValidator,
+    // Whether players can register themselves. Open only while "upcoming".
+    registration: registrationState,
+    // When a closed "upcoming" event opens by itself. Cleared by opening or
+    // closing registration by hand, and by starting play.
+    registrationOpensAt: v.optional(v.number()),
     // Set while the organization is suspended (model/suspension.ts). Kept here
     // so every visibility and entry check sees it without another read.
     suspended: v.optional(v.literal(true)),
@@ -1008,7 +1014,7 @@ export default defineSchema({
     startDate: v.number(),
     // Play begins once confirmed entries fill playerCapacity (CONTEXT.md
     // "On-demand Event"). Kept after the start so a copy waits for players
-    // too. Rewinding round one clears it: the organizer then runs the start.
+    // too. Undoing the start clears it: the organizer then runs the next one.
     // Holds the hours it takes players and can start in, chosen at creation.
     onDemand: v.optional(onDemandHoursValidator),
     // Set when an on-demand event is created or a scheduled one gets more start
@@ -1046,13 +1052,13 @@ export default defineSchema({
     // A rewind reopens attendance review, but the first meeting or pairing
     // permanently closes configuration until a test event is reset.
     checkInLocked: v.optional(v.literal(true)),
-    // Frozen when play starts so later drops and cuts cannot change the
-    // organizer's record of the field that cleared check-in.
+    // Frozen when play starts (a first draft included) so later drops and cuts
+    // cannot change the organizer's record of the field that cleared check-in.
     attendanceAtStart: v.optional(attendanceTotalsValidator),
     // Historical field name: collection only. Missing lists never block play.
     decklistRequired: v.boolean(),
     enforceDecklistLegality: v.boolean(),
-    // Players submit before this optional cutoff and before actual start.
+    // Players submit before this optional cutoff and before round one.
     decklistDeadline: v.optional(v.number()),
     // When enabled, registerSelf files a "pending" application instead of a
     // confirmed seat, and an organizer decides it through the entry-review
@@ -1105,9 +1111,6 @@ export default defineSchema({
     roundDurationMs: v.optional(v.number()),
     // Deck building length after a draft. Absent means the app default.
     buildDurationMs: v.optional(v.number()),
-    // Set while the first phase's draft is seated. The event is still in its
-    // "registration" lifecycle then, but nobody can join a draft underway.
-    draftStarted: v.optional(v.literal(true)),
     // How often a draft has been seated, any phase's. Seating one ends the
     // Personal Invitations sent before it, even once undone, and an
     // organizer's drop review from before it.

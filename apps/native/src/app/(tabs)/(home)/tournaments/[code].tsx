@@ -194,7 +194,7 @@ function EventBody({
       access.event.tournament.format === "registration only" ||
       access.event.publication.decklists?.canView ||
       // Chosen from a series' list, which anyone can read before signing in.
-      access.event.tournament.lifecycle === "registration"
+      access.event.tournament.lifecycle === "upcoming"
     ) {
       return (
         <JoinEventView
@@ -385,12 +385,11 @@ function TournamentContent({
       {!live && <ConnectionStatus />}
       {event.suspended &&
         (event.tournament.lifecycle === "in_progress" ||
-          event.tournament.lifecycle === "registration") && (
+          event.tournament.lifecycle === "upcoming") && (
           <Text style={[ui.muted, { padding: 8 }]}>
-            {event.tournament.lifecycle === "in_progress" ||
-            event.tournament.draftStarted
+            {event.tournament.lifecycle === "in_progress"
               ? "This event is suspended. Results cannot be reported."
-              : "This event is suspended. To withdraw while registration is open, open it on the web."}
+              : "This event is suspended. To withdraw before it starts, open it on the web."}
           </Text>
         )}
       {tabBar}
@@ -599,7 +598,7 @@ function Play({
       >
         <View style={tab === "Match" ? ui.fill : styles.hidden}>
           <ScrollView contentContainerStyle={styles.content}>
-            {event.tournament.lifecycle === "registration" && (
+            {event.tournament.lifecycle === "upcoming" && (
               <View>
                 <Text style={ui.muted}>
                   Starts · {formatEventStart(event.tournament)}

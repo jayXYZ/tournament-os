@@ -5,7 +5,7 @@ import { RegistrationInputs, RegistrationPrivacy } from "./registration-fields";
 import type { Doc } from "@paper-pairings/backend/convex/_generated/dataModel";
 import {
   awaitsOnDemandStart,
-  formatOnDemandOpening,
+  formatOpening,
   onDemandHours,
   formatVenue,
 } from "@paper-pairings/shared";
@@ -391,14 +391,10 @@ function LiveJoin({
             </Text>
           ) : null}
           <Text style={styles.title}>{tournament.name}</Text>
-          {suspended && tournament.lifecycle === "registration" ? (
+          {suspended && tournament.lifecycle === "upcoming" ? (
             <Detail
               label="Suspended"
-              value={
-                tournament.draftStarted
-                  ? "No new entries."
-                  : "No new entries. You can still withdraw while registration is open."
-              }
+              value="No new entries. You can still withdraw until it starts."
             />
           ) : null}
           <Detail label="Starts" value={formatEventStart(tournament)} />
@@ -448,7 +444,7 @@ function LiveJoin({
             </Text>
           )}
           {tournament.registrationRequiresApproval &&
-          (!registrationOnly || tournament.lifecycle === "registration") ? (
+          (!registrationOnly || tournament.lifecycle === "upcoming") ? (
             <Text style={styles.muted}>
               The organizer approves each registration.
             </Text>
@@ -482,7 +478,7 @@ function LiveJoin({
         )}
         {registrationOnly &&
           action.kind === "registered" &&
-          tournament.lifecycle === "registration" && (
+          tournament.lifecycle === "upcoming" && (
             <CancelRegistration
               key={JSON.stringify([
                 registration?._id,
@@ -741,7 +737,12 @@ function ActionSection({
         </View>
       );
     case "signInToCheck":
-      return <SignInButton label="Sign in to check your registration" />;
+      return (
+        <View style={styles.section}>
+          {closedNote}
+          <SignInButton label="Sign in to check your registration" />
+        </View>
+      );
     case "signIn":
       return (
         <View style={styles.section}>
@@ -901,10 +902,12 @@ function ActionSection({
       return (
         <View style={styles.section}>
           <Text style={styles.muted}>
-            Registration opens on{" "}
-            {formatOnDemandOpening(action.hours, timeZone)}.
+            Registration opens {formatOpening(action.opensAt, timeZone)}.
           </Text>
           {action.canWithdraw ? withdrawButton : null}
+          {action.signIn ? (
+            <SignInButton label="Sign in to check your registration" />
+          ) : null}
         </View>
       );
     // A parent the viewer may not open (conventionName null) is neither

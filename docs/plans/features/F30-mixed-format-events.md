@@ -141,9 +141,9 @@ allows more, but a second draft needs a deadline staff can set during play.
   publication and after later setup edits. Recommend one before the draft
   begins. Pairing the first Standard round still closes submissions if the
   deadline is later.
-- The Draft slot keeps today's behavior. Players draft and build while the
-  event is still in registration, then submit. Pairing round one closes it.
-- Seating the first draft closes registration and fixes the field, so nobody
+- The Draft slot keeps today's behavior. Seating the first draft
+  starts the event. Players draft, build and submit until round one is paired.
+- Seating it also closes registration and fixes the field, so nobody
   joins or comes off the waitlist while the pods draft. A player who leaves
   is dropped and keeps their seat.
 - Deadlines are absolute and never move on rewind. If the Standard deadline

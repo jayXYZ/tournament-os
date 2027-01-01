@@ -276,7 +276,7 @@ test("a drop concession does not block rewinding the round", async () => {
   }));
   // Round one rewinds back to registration; the un-paired match and its
   // concession revision are gone, but the drop itself stands.
-  expect(after.tournament?.lifecycle).toBe("registration");
+  expect(after.tournament?.lifecycle).toBe("upcoming");
   expect(after.match).toBeNull();
   expect(after.revisions).toEqual([]);
   expect(after.registration?.participationStatus).toBe("dropped");

@@ -14,7 +14,7 @@ import { dropConcedesMatch, storedOutcomeForPlayer } from "./matchResults";
 import { listsOutdated, draftIsLive, draftSeatFor, podSeats } from "./draft";
 import { publicIdentityForRegistration } from "./participants";
 import { currentUserOrNull } from "./access";
-import { registrationForUser, rosterLifecycle } from "./registrations";
+import { registrationForUser } from "./registrations";
 import { listsReleased } from "./publication";
 import { decklistPlayer, publishedDecklist } from "./publicResults";
 import { isMatchFinished } from "./timer";
@@ -178,7 +178,7 @@ export async function currentMatchForPlayer(
     wouldConcede = false,
   ) {
     if (
-      rosterLifecycle(tournament) !== "in_progress" ||
+      tournament.lifecycle !== "in_progress" ||
       registration.entryStatus !== "confirmed" ||
       registration.participationStatus !== "active"
     )
@@ -204,7 +204,7 @@ export async function currentMatchForPlayer(
 
   // A live player meeting takes over the play surface: until the phase's
   // first round is paired, the player's "match" is their alphabetical seat.
-  // Covers a phase-1 meeting (lifecycle "setup"/"registration", matching
+  // Covers a phase-1 meeting (lifecycle "setup"/"upcoming", matching
   // where startPlayerMeeting allows one) and a later-phase meeting held
   // between phases (lifecycle "in_progress").
   const meetingPhase =
@@ -268,7 +268,7 @@ export async function currentMatchForPlayer(
   // player sits decides who they play. Someone without a seat missed the cut
   // and stays on the last round, as does a player who has left.
   const draftPhase =
-    (tournament.lifecycle === "registration" ||
+    (tournament.lifecycle === "upcoming" ||
       tournament.lifecycle === "in_progress") &&
     registration.entryStatus === "confirmed" &&
     registration.participationStatus === "active"
@@ -311,7 +311,7 @@ export async function currentMatchForPlayer(
 
   if (
     tournament.lifecycle === "setup" ||
-    tournament.lifecycle === "registration" ||
+    tournament.lifecycle === "upcoming" ||
     !phase?.phaseCurrentRound
   ) {
     return {

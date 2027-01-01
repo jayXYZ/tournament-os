@@ -289,7 +289,7 @@ test('a standalone roster imports without competition controls and discards an o
   expect(document.body.textContent).not.toMatch(
     /Import CSV|Download confirmed roster/,
   )
-  await show('registration')
+  await show('upcoming')
   await click('Import CSV')
   expect(document.body.textContent).toContain('Roster downloads omit emails')
   query.mockResolvedValue({

@@ -166,7 +166,7 @@ afterEach(() => {
 })
 
 function render(
-  lifecycle: 'registration' | 'in_progress' | 'completed' | 'cancelled',
+  lifecycle: 'upcoming' | 'in_progress' | 'completed' | 'cancelled',
   publication = { pairings: true, standings: true, standingsOpen: true },
 ) {
   act(() => {
@@ -200,7 +200,7 @@ function button(label: string) {
 
 describe('before the event starts', () => {
   test('says where results will appear and asks the server for nothing', () => {
-    render('registration')
+    render('upcoming')
     expect(text()).toContain(
       'Pairings and standings appear here when released.',
     )

@@ -129,7 +129,10 @@ async function enqueue(
     notice === "pairing" &&
     round.roundNumber === 1 &&
     event.fact.kind === "pairings_published" &&
-    event.fact.release === "automatic";
+    event.fact.release === "automatic" &&
+    // A drafted event started when its first draft was seated.
+    (await ctx.db.get("tournamentPhases", round.tournamentPhaseId))
+      ?.draftStatus === undefined;
   const route = capture ?? (await preferred(ctx, userId, event._creationTime));
   if (!route) return;
   if (capture) {

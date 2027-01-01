@@ -40,7 +40,7 @@ export function DangerZoneCard({
               <p className="font-medium">Cancel this event</p>
               <p className="text-muted-foreground">
                 {tournament.format === 'registration only'
-                  ? 'Ends registration and disables roster downloads. To keep downloads available, close registration from Registrations instead.'
+                  ? `Ends registration and disables roster downloads. To keep downloads available, ${tournament.registration === 'open' ? 'close registration' : 'complete the event'} from Registrations instead.`
                   : 'Ends the event immediately. Players keep their results, but no further rounds can be played.'}
               </p>
             </div>
