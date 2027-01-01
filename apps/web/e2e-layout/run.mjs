@@ -52,7 +52,7 @@ const cases = {
   '/admin/conventions/LOCAL/registrations': 'Badge registrations',
   '/admin/conventions/LOCAL/registrations?badges': 'pending review',
   '/admin/tournaments/new': '4 Swiss rounds',
-  '/admin/tournaments/LOCAL': 'QR code',
+  '/admin/tournaments/LOCAL': 'Avery Player',
   '/admin/tournaments/LOCAL/settings': 'Phase settings',
   '/admin/tournaments/LOCAL/settings?series': 'Keep running',
   '/admin/tournaments/LOCAL/settings?times': 'Add start times',
@@ -65,8 +65,6 @@ const cases = {
   '/admin/tournaments/LOCAL/timer': 'Pause',
   '/tournaments/LOCAL/play?draft=drafting': 'Pod 1 · Seat 3',
   '/tournaments/LOCAL/play?draft=building': 'Deck building',
-  '/admin/tournaments/LOCAL?draft=drafting': 'Players are drafting',
-  '/admin/tournaments/LOCAL?draft=building': 'Players are building decks',
   '/admin/tournaments/LOCAL/pairings?draft=drafting': 'Draft seats',
   '/admin/tournaments/LOCAL/timer?draft=building': 'Deck building length',
   '/?guest': 'Sign in',
@@ -138,7 +136,7 @@ function checkLayout([width, height, top, right, bottom, left]) {
     'body insets',
   )
   const selectors =
-    'html,body,body>main,[data-slot=sidebar-inset],[data-slot=admin-view],[data-slot=card],[data-site-sticky],[data-site-footer],body>main>header,nav[aria-label="Tournament sections"],[aria-label="Tournament progress"],[aria-label="Live status"]'
+    'html,body,body>main,[data-slot=sidebar-inset],[data-slot=admin-view],[data-slot=card],[data-site-sticky],[data-site-footer],body>main>header,nav[aria-label="Tournament sections"],[aria-label="Tournament progress"]'
   for (const el of document.querySelectorAll(selectors)) {
     check(
       el.scrollWidth <= el.clientWidth + 1,
@@ -164,23 +162,6 @@ function checkLayout([width, height, top, right, bottom, left]) {
       check(
         rect.height > 40 && rect.bottom <= height - bottom + 1,
         'workspace height ' + el.dataset.slot,
-      )
-  }
-  if (
-    width >= 1024 &&
-    !left &&
-    !right &&
-    location.pathname === '/admin/tournaments/LOCAL'
-  ) {
-    const band = document.querySelector('[aria-label="Live status"]')
-    check(
-      band && getComputedStyle(band).flexDirection === 'row',
-      'stacked desktop status',
-    )
-    for (const cell of band?.children ?? [])
-      check(
-        cell.scrollWidth <= cell.clientWidth + 1,
-        'desktop status cell overflow',
       )
   }
   const controls = document.querySelector('[aria-label="Tournament progress"]')
@@ -711,7 +692,7 @@ async function run(engine) {
               const sections = page.getByRole('navigation', {
                 name: 'Tournament sections',
               })
-              assert.equal(await sections.getByRole('link').count(), 4)
+              assert.equal(await sections.getByRole('link').count(), 3)
               assert.equal(
                 await sections
                   .getByLabel('2 registrations awaiting review')

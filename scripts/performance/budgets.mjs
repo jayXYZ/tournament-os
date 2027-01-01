@@ -12,7 +12,7 @@ export const routes = [
   ["/tournaments/demo", "tournaments.$tournamentId.index", "Tournament details", 160000, 62000, 60, 23000],
   ["/tournaments/demo/play", "tournaments.$tournamentId.play", "Player controller", 168000, 67000, 57, 24000],
   ["/tournaments/demo/decklist", "tournaments.$tournamentId.decklist", ">Decklist<", 160000, 61500, 44, 24000],
-  ["/admin/tournaments/demo", "admin.tournaments.$tournamentId.index", admin, 457000, 158500, 82, 23000],
+  ["/admin/tournaments/demo", "admin.tournaments.$tournamentId.index", admin, 200000, 77000, 60, 23000],
   ["/admin/tournaments/demo/pairings", "admin.tournaments.$tournamentId.pairings", admin, 464000, 166000, 93, 25000],
   ["/admin/tournaments/demo/registrations", "admin.tournaments.$tournamentId.registrations", admin, 473000, 168000, 93, 25000],
   ["/admin/tournaments/demo/settings", "admin.tournaments.$tournamentId.settings", admin, 488000, 168000, 88, 24000],

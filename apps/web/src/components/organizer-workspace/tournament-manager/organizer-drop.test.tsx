@@ -333,7 +333,6 @@ test('the unnamed-entry shortcut drops a stale removal review and requires fresh
     act(() =>
       root.render(
         <AwaitingPlayerDetailsCard
-          publicCode="event"
           entrants={[{ registrationId, label, dropToken }]}
         />,
       ),

@@ -34,7 +34,7 @@ create one, call `tournaments.lifecycle.createRegistrationEvent`.
    confirm. Reinstatement applies only to competitive events.
    If a promotion, withdrawal or re-entry changes the decision, review
    the current entry before retrying.
-5. In **Overview**, select **Close registration**, review the confirmed count
+5. In **Registrations**, select **Close registration**, review the confirmed count
    and confirm. A count change requires another review. Resolve pending
    and waitlisted entries first. Even an empty roster can close. Closing is
    permanent and stops sign-ups, withdrawals, enrollments and admission
@@ -113,7 +113,7 @@ duplicate detection keys. Its two columns cannot be used as an import template.
 
 ## Copying an event
 
-Choose **Copy event** in Overview, review the date and select **Create draft**.
+Choose **Copy event** in Settings, review the date and select **Create draft**.
 The free, standalone draft keeps the name, local start time and time zone,
 venue, capacity, visibility, approval, invitation, waitlist and registration
 field settings. Review event details before publishing. It has a fresh public
@@ -123,7 +123,7 @@ original event and its downloads are unchanged.
 
 ## Roster downloads
 
-Use **Download confirmed roster (CSV)** on Overview or Registrations. Each
+Use **Download confirmed roster (CSV)** in Registrations. Each
 request checks the current account, active membership and active organization
 on the server. The CSV covers every confirmed entry in this event, regardless
 of table filters, search or pagination. The server records the actor, time
@@ -165,7 +165,7 @@ rules and the terminal `completed` lifecycle. It has no phases, results,
 profile placements, decklists, check-in or conduct lookup. There is no
 entry fee, checkout or payout. Closing writes `registration_closed` and
 schedules the normal removal from active lists. Staff competition links
-return to Overview. Participant play, payment and decklist links on the web
+return to Registrations, or to Settings before publication. Participant play, payment and decklist links on the web
 return to event details. A public standalone payment link redirects even
 when signed out. When a link might be private or missing, both clients
 offer sign-in without disclosing the event. Native stays on the

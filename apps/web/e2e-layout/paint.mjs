@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { expect } from '@playwright/test'
 
 // Compare rendered pixels instead of reconstructing layers. Chromium applies
 // the alpha, gradients, dots, opacity and CSS filters. A probe stylesheet
@@ -152,7 +151,7 @@ async function compareInk(shots) {
 export async function ring(
   page,
   target,
-  { surface = target, pseudo, tooltip, focused, hide: decor } = {},
+  { surface = target, pseudo, focused, hide: decor } = {},
 ) {
   // Programmatic focus stays visible after keyboard input. Leave a control
   // that the keyboard already reached or holds where it is.
@@ -167,17 +166,6 @@ export async function ring(
     ),
     'Missing keyboard focus',
   )
-  // The arrow of an open tooltip touches the outline. Escape dismisses it.
-  if (tooltip) {
-    // Focus can also scroll the page, which closes the tooltip by itself.
-    await page.evaluate(
-      () =>
-        new Promise((done) => requestAnimationFrame(() => setTimeout(done))),
-    )
-    if (await page.getByRole('tooltip').count())
-      await page.keyboard.press('Escape')
-    await expect(page.getByRole('tooltip')).toHaveCount(0)
-  }
   const shape = await surface.evaluate((el, name) => {
     const style = getComputedStyle(el, name)
     let { x, y, width, height } = el.getBoundingClientRect()

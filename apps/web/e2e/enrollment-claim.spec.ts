@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { signInWithTicket } from './clerk-ticket'
 import {
+  advanceButton,
+  advanceStep,
   createTestTournament,
   ensureOrganization,
-  holdToConfirm,
 } from './helpers'
 
 // A player has the event page open, signed in and unregistered; an organizer
@@ -27,12 +28,8 @@ test('an email-enrolled player is claimed while their event page is open', async
     roundCount: 1,
   })
   const publicCode = managerUrl.split('/').at(-1)!
-  // The advance action sits in the live status band on this branch.
-  await holdToConfirm(
-    page,
-    page.getByRole('button', { name: 'Publish & open registration' }),
-  )
-  await expect(page.getByText('Open for registration').first()).toBeVisible()
+  await advanceStep(page, 'Publish & open registration')
+  await expect(advanceButton(page, 'Publish & open registration')).toBeHidden()
 
   // -- The player opens the event page signed in, before any enrollment ----
   // browser.newContext() inherits the organizer storageState; reset it so

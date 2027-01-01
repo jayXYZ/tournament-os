@@ -5,13 +5,13 @@ import { createRoot } from 'react-dom/client'
 import { getFunctionName } from 'convex/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import { DraftSeatingCard } from '../draft-seating-card'
-import { OverviewLedger } from '../overview-ledger'
+import { PairingsTable } from '../pairings/pairings-table'
 import { PlayerDialogProvider } from './player-dialog'
 import type { FunctionReference } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 
-// Names that sit outside a table row still open their own player's dialog:
-// the bye, the reporter and the winner on the overview, and every draft seat.
+// Every name opens its own player's dialog: both seats of a pairing, a bye,
+// and every draft seat.
 
 const opened = vi.hoisted((): Array<unknown> => [])
 
@@ -56,6 +56,8 @@ vi.mock('convex/react', () => ({
       // Bo has a name only staff see. It still opens Bo's own dialog.
       case 'tournaments/rounds:listRoundPlayerLabels':
         return [{ registrationId: 'bye-one', label: 'Bo Ray (Bo)' }]
+      case 'tournaments/registrations:roundFavorites':
+        return []
       case 'tournaments/draft:listDraftSeats':
         return { seats: [seat(1, 'Flo'), seat(2, 'Gus')] }
     }
@@ -92,23 +94,18 @@ async function open(name: string) {
   return opened.at(-1)
 }
 
-test('byes, result reporters and winners on the overview open their own dialog', async () => {
+test('byes and both seats of a pairing open their own dialog', async () => {
   await mount(
-    <OverviewLedger
+    <PairingsTable
       tournamentId={'tournament-1' as Id<'tournaments'>}
       roundId={'round-1' as Id<'tournamentRounds'>}
-      roundLabel="Round 1"
       bestOf={3}
       allowDraws
-      publicCode="7K3M9Q"
-    >
-      {null}
-    </OverviewLedger>,
+      canEditPairings={false}
+      canEnterResults
+      isPublishedLiveRound
+    />,
   )
-  expect(host.textContent).toContain(
-    'Byes this round: Bo Ray (Bo), Cy. Awarded',
-  )
-  expect(host.textContent).toContain('Reported by Di.')
   expect(await open('Bo Ray (Bo)')).toBe('bye-one')
   expect(await open('Cy')).toBe('bye-two')
   expect(await open('Di')).toBe('reporter')
