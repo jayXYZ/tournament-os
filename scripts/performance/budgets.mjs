@@ -15,7 +15,7 @@ export const routes = [
   ["/admin/tournaments/demo", "admin.tournaments.$tournamentId.index", admin, 200000, 77000, 60, 23000],
   ["/admin/tournaments/demo/pairings", "admin.tournaments.$tournamentId.pairings", admin, 464000, 166000, 93, 25000],
   ["/admin/tournaments/demo/registrations", "admin.tournaments.$tournamentId.registrations", admin, 473000, 168000, 93, 25000],
-  ["/admin/tournaments/demo/settings", "admin.tournaments.$tournamentId.settings", admin, 488000, 168000, 88, 24000],
+  ["/admin/tournaments/demo/settings", "admin.tournaments.$tournamentId.settings", admin, 340000, 127000, 88, 24000],
 ];
 
 // Organizer code that must stay out of the entry bundle: lazy route component,

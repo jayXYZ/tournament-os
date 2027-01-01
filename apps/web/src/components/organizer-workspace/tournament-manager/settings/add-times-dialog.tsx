@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Temporal } from '@js-temporal/polyfill'
 import { useMutation } from 'convex/react'
 import { CalendarPlus, Plus, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -21,22 +20,20 @@ import { FieldLegend, FieldSet } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
-import { venueInput, venueTimestamp } from '@/lib/venue-time'
+import {
+  formatWallTime,
+  parseWallTime,
+  venueInput,
+  venueTimestamp,
+} from '@/lib/venue-time'
 
 // The time that keeps the gap between the last two, or none to keep.
 export function followingTime(times: Array<string>) {
-  const [previous, last] = times.slice(-2)
-  if (!previous || !last) return ''
-  try {
-    const from = Temporal.PlainDateTime.from(previous)
-    const to = Temporal.PlainDateTime.from(last)
-    return Temporal.PlainDateTime.compare(from, to) < 0
-      ? to.add(from.until(to)).toString({ smallestUnit: 'minute' })
-      : ''
-  } catch {
-    // A year still being typed can be out of range.
+  // Undefined while a field is empty or its year is still being typed.
+  const [previous, last] = times.slice(-2).map(parseWallTime)
+  if (previous === undefined || last === undefined || previous >= last)
     return ''
-  }
+  return formatWallTime(last + (last - previous))
 }
 
 export function AddTimesDialog({
