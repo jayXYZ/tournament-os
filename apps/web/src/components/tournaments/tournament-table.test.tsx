@@ -331,6 +331,17 @@ test('a published convention with no events stays in the organizer’s default l
   ).toContain('Con')
 })
 
+test('a convention’s schedule says when a closed event opens', () => {
+  const event = item('Later', 'modern', 0)
+  event.tournament.registration = 'closed'
+  event.tournament.registrationOpensAt = Date.parse('2099-03-06T23:00Z')
+  event.tournament.timeZone = 'America/New_York'
+  render({ items: [event], variant: 'public' })
+  expect(container.textContent).toMatch(
+    /Registration opens Mar 6, 2099, 6:00\sPM EST/,
+  )
+})
+
 test('a city search carries date and format through a sparse page', () => {
   vi.useFakeTimers()
   try {

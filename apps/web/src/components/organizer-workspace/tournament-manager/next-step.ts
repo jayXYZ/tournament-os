@@ -236,13 +236,17 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
 }
 
 function describeRegistration({ field, tournament }: PairingsBoard) {
+  const count = `${field.confirmed} of ${tournament.playerCapacity}`
+  // Its hours decide, and the registration bar above follows their clock.
+  if (tournament.onDemand && tournament.registration === 'open')
+    return `${count} registered`
   const state =
     tournament.registration === 'open'
       ? 'open'
       : tournament.registrationOpensAt === undefined
         ? 'closed'
         : 'not open yet'
-  return `Registration ${state}, ${field.confirmed} of ${tournament.playerCapacity}`
+  return `Registration ${state}, ${count}`
 }
 
 function describePods(playerCount: number) {

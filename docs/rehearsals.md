@@ -552,8 +552,8 @@ done
   and refusal of the discarded round's release confirmation.
 - `--automatic` has one entrant per table drop with a reviewed self-drop
   token. Concessions and any bye complete round one. Rewind held round
-  two and then round one without recompleting. Registration must reopen
-  with the drops intact and empty histories.
+  two and then round one without recompleting. The event must return
+  to Upcoming, registration still closed, with the drops intact and empty histories.
 - `--automatic-third` plays two rounds before the concessions. Rewind
   round four and then round three. Check the first round's promoted
   standings, including an account rename while the old snapshot is waiting

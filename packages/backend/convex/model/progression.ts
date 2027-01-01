@@ -1189,10 +1189,14 @@ async function executeStartTournament(
     ...(user
       ? { actor: user, actorRole: "organizer" as const }
       : { actorRole: "system" as const }),
-    event: {
-      type: "tournament_started",
-      playerCount: registrations.length,
-    },
+    event: starting
+      ? { type: "tournament_started", playerCount: registrations.length }
+      : {
+          type: "round_started",
+          roundId,
+          roundNumber: 1,
+          playerCount: registrations.length,
+        },
   });
   if (starting) {
     await lapseOpenCheckouts(ctx, tournament);
@@ -1372,15 +1376,15 @@ export async function pairFirstRoundOfTournament(
           startingTable,
           registrations,
         });
-  if (tournament.lifecycle !== "in_progress")
-    await beginPlay(ctx, tournament, registrations);
+  const starting = tournament.lifecycle !== "in_progress";
+  if (starting) await beginPlay(ctx, tournament, registrations);
   await ctx.db.patch("tournaments", tournament._id, {
     // Pairing round one ends deck building, whatever its clock says.
     roundTimer: undefined,
     updatedAt: Date.now(),
   });
   await startPhase(ctx, phase, roundId);
-  await recordPairing(ctx, tournament, roundId, true);
+  await recordPairing(ctx, tournament, roundId, starting);
   return roundId;
 }
 

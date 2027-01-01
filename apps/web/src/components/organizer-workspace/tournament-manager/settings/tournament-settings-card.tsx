@@ -352,9 +352,9 @@ function SettingsForm({
                     />
                     <FieldDescription>
                       Use the venue time. Player submissions close at this time
-                      or when play starts, whichever comes first. Leave blank to
-                      close at the start of play. Rewinding round one reopens
-                      submissions unless the deadline has passed.
+                      or when round one is paired, whichever comes first. Leave
+                      blank to close when round one is paired. Rewinding round
+                      one reopens submissions unless the deadline has passed.
                     </FieldDescription>
                   </Field>
                 ) : null}

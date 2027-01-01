@@ -103,6 +103,14 @@ export async function queueBusy(ctx: QueryCtx, t: Tournament) {
     !!t.automaticWaitlist && (!roomForOffer(t) || (await queueMoving(ctx, t)))
   );
 }
+// Whether a reviewed application can wait in line: the event is full, or others
+// already wait, even in a paused queue.
+export async function canQueue(ctx: QueryCtx, t: Tournament) {
+  return (
+    !!t.automaticWaitlist &&
+    (!roomForOffer(t) || (await nextWaiting(ctx, t)) !== null)
+  );
+}
 export async function takeTicket(ctx: MutationCtx, t: Tournament) {
   const ticket = (t.lastTicket ?? 0) + 1;
   await ctx.db.patch("tournaments", t._id, { lastTicket: ticket });

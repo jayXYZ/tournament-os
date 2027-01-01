@@ -52,8 +52,8 @@ event**. The date defaults to one week later. A warning flags past starts
 in the event zone and still allows a draft. Choose a different day
 if the local start would be skipped or repeated. Changing the date resets
 deadline suggestions. Review, edit or clear each one before choosing
-**Create draft**. A blank decklist deadline accepts submissions until play
-starts. A blank refund deadline uses the normal start cutoff. If the source
+**Create draft**. A blank decklist deadline accepts submissions until round
+one is paired. A blank refund deadline uses the normal start cutoff. If the source
 settings change during review, reopen the dialog.
 
 Check the new draft's details for old dates or pasted links before

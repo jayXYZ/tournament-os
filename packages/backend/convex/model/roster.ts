@@ -23,6 +23,7 @@ import {
   currentOffer,
   offerPayment,
   queueMoving,
+  canQueue,
   queueBusy,
   requestPromotion,
   requireRevision,
@@ -769,7 +770,7 @@ export async function waitlistEntry(
   }
   if (
     tournament.automaticWaitlist &&
-    (!registration.awaitingReview || !(await queueBusy(ctx, tournament)))
+    (!registration.awaitingReview || !(await canQueue(ctx, tournament)))
   )
     throw userError(
       "Only reviewed applications at capacity can join the automatic waitlist.",

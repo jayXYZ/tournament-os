@@ -72,7 +72,7 @@ function Sessions({
   onOpen,
 }: {
   title: string;
-  rows: { session: SeriesSession; note: string | null }[];
+  rows: ({ session: SeriesSession } & ReturnType<typeof describeSession>)[];
   onOpen: (publicCode: string) => void;
 }) {
   if (rows.length === 0) return null;
@@ -81,7 +81,7 @@ function Sessions({
       <Text accessibilityRole="header" style={styles.heading}>
         {title}
       </Text>
-      {rows.map(({ session, note }) => (
+      {rows.map(({ session, group, note }) => (
         <Pressable
           key={session._id}
           accessibilityRole="button"
@@ -96,9 +96,12 @@ function Sessions({
               ? ` · ${formatCents(session.entryFeeCents)} entry`
               : ""}
           </Text>
-          <Text style={styles.status}>
-            {note ?? lifecycles[session.lifecycle]}
-          </Text>
+          {/* "Open now" says it all for a session with room. */}
+          {note === null && group === "open" ? null : (
+            <Text style={styles.status}>
+              {note ?? lifecycles[session.lifecycle]}
+            </Text>
+          )}
         </Pressable>
       ))}
     </View>

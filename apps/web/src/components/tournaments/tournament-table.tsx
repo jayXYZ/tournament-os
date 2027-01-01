@@ -843,8 +843,18 @@ function buildTournamentColumns(
       ),
       cell: ({ row }) => {
         const item = row.original
-        return publicView ? (
-          <Badge variant="outline">{publicStatus(item, publicView)}</Badge>
+        // A player's list names a scheduled opening. Staff see it in the event.
+        const view =
+          publicView ??
+          (variant === 'public' &&
+          !item.suspended &&
+          item.kind !== 'convention' &&
+          item.tournament.registration === 'closed' &&
+          item.tournament.registrationOpensAt !== undefined
+            ? 'upcoming'
+            : undefined)
+        return view ? (
+          <Badge variant="outline">{publicStatus(item, view)}</Badge>
         ) : item.kind === 'convention' ? (
           <TournamentLifecycleBadge
             lifecycle={item.convention.lifecycle}

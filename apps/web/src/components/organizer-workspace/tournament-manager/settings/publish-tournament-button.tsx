@@ -75,7 +75,7 @@ export function PublishTournamentButton({
           ? `Publish ${sessions} sessions of ${series.name}?`
           : `Publish ${tournament.name}?`
       }
-      description={`Who can see the event is controlled by its visibility setting: public events appear in listings, unlisted events are reachable by link, and private events stay hidden. Choose when players can register${sessions > 1 ? ' for every session' : ''}. You can change this later.`}
+      description={`Who can see the event is controlled by its visibility setting: public events appear in listings, unlisted events are reachable by link, and private events stay hidden. Choose when players can register${sessions > 1 ? ' for every session' : ''}. ${roster ? 'Once registration opens, closing it completes the event for good.' : 'You can change this later.'}`}
       actionLabel="Publish"
       actionDisabled={series === undefined || !isComplete(registration)}
       failureMessage={

@@ -472,6 +472,41 @@ describe("an upcoming event with registration closed", () => {
     ]);
   });
 
+  test("an application can join or pass the paused queue", async () => {
+    const { owner, player, event, join, set, status } = await setup({
+      playerCapacity: 2,
+      settings: { registrationRequiresApproval: true, automaticWaitlist: true },
+    });
+    const ids: Id<"tournamentRegistrations">[] = [];
+    for (let n = 1; n <= 5; n++) ids.push(await join(n));
+    const review = async (
+      verb: "approveRegistration" | "waitlistRegistration",
+      n: number,
+    ) => {
+      const row = await reviewRosterRow(owner, ids[n - 1]);
+      await owner.mutation(registrations[verb], {
+        registrationId: ids[n - 1],
+        expectedRevision: row.registration.admissionRevision,
+      });
+    };
+    await review("approveRegistration", 1);
+    await review("approveRegistration", 2);
+    await review("waitlistRegistration", 3);
+    await set("closed");
+    await cancelRegistrationAsPlayer(player(1), event.tournamentId);
+    expect(await reviewRosterRow(owner, ids[3])).toMatchObject({
+      approveEffect: "pending",
+      waitlistEffect: "waitlist",
+    });
+    await review("waitlistRegistration", 4);
+    await review("approveRegistration", 5);
+    expect([await status(3), await status(4), await status(5)]).toEqual([
+      "waitlisted",
+      "waitlisted",
+      "confirmed",
+    ]);
+  });
+
   test("leaving is a cancellation, including after the start is undone", async () => {
     const { t, player, event, set, advance, rewind, status } = await setup({
       players: 5,
@@ -575,6 +610,19 @@ describe("staff work before round one", () => {
     ).flatMap(({ players }) => players.map(({ playerId }) => playerId));
     expect(paired).toHaveLength(7);
     expect(paired).not.toContain(removed);
+
+    // Seating started the event, so pairing round one logs only a round.
+    const starts = await t.run(async (ctx) =>
+      (await ctx.db.query("tournamentAuditEvents").take(100)).flatMap(
+        ({ event: { type } }) =>
+          ["draft_started", "tournament_started", "round_started"].includes(
+            type,
+          )
+            ? [type]
+            : [],
+      ),
+    );
+    expect(starts).toEqual(["draft_started", "round_started"]);
 
     // The disqualification outlives undoing the draft it was given in.
     await owner.mutation(rounds.rewindLatestRound, event);

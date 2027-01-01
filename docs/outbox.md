@@ -100,7 +100,9 @@ Local quiet hours use an IANA zone and suppress alerts without replay.
 Keep the backend time zone database dependency up to date.
 
 A held first round gives active entrants a generic start notice. Automatic
-first publication combines start and assignment. Only the first clock
+first publication combines start and assignment. A draft event starts when its
+first draft is seated, which sends no push. Its first round sends only the
+pairing. Only the first clock
 start produces a round notice. The Player View subscription owns in-app
 announcements. A focused Player View suppresses a matching foreground
 banner when its in-app category is on. Other screens and push-only

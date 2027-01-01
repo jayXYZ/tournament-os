@@ -11,6 +11,7 @@ import {
   organizerDrop,
   organizerIdentity,
   playerIdentity,
+  rawSeed,
   seedTournamentWithPlayers,
 } from "./specHelpers";
 
@@ -981,6 +982,21 @@ test.each([true, false])(
     });
   },
 );
+
+test("a drafted event's first round announces only the pairing", async () => {
+  const { t, staff, event, optIn, start, claim } = await fixture();
+  await optIn();
+  await rawSeed(t, "a draft event", (ctx) =>
+    ctx.db.patch("tournaments", event.tournamentId, { format: "draft" }),
+  );
+  const { phases } = await staff.query(rounds.getPairingsBoard, event);
+  const phaseId = phases[0].phase._id;
+  await staff.mutation(api.tournaments.draft.startDraft, { phaseId });
+  await staff.mutation(api.tournaments.draft.startDeckBuilding, { phaseId });
+  await start();
+  const request = await t.mutation(jobs.begin, await claim());
+  expect(request?.preview?.body).toBe("Your pairing is ready.");
+});
 
 test("publishing held pairings before fanout preserves a start-only subscription", async () => {
   const { t, staff, player, optIn, start, claim, deliveries } =

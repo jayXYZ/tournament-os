@@ -17,7 +17,8 @@ create one, call `tournaments.lifecycle.createRegistrationEvent`.
    Use the event page, invite link or join QR. Private events need an
    invitation for initial access. **Invite only** also requires a personal
    invitation for a new application. Web and native participants can see
-   their own status and withdraw during registration.
+   their own status and withdraw until the event is
+   completed or cancelled.
 3. In **Registrations**, review applications, promote or decline waitlisted
    entries, enroll by email or add guests by name. Staff enrollment takes a
    confirmed place immediately, subject to capacity. For an unnamed entry,
@@ -85,7 +86,7 @@ an existing seat without resubmitting answers, even after the invitation
 expires or the event closes. On a closed event, choose **Sign in to check
 your registration** to check a place or Claim an existing seat.
 
-During registration the holder can see the original answers and optionally
+Until the event is completed or cancelled, the holder can see the original answers and optionally
 share them with current active organization Owners. Sharing starts off.
 Admin and Staff roles confer no access to saved answers.
 Closing or cancelling immediately ends reads and
@@ -94,7 +95,7 @@ schedules deletion. A later Claim cannot restore answers.
 ## Importing a roster
 
 Active organization Owners, Admins and Staff can use **Registrations →
-Import CSV** until the event is completed or cancelled. Follow the [CSV import guide](entrant-import.md)
+Import CSV** once the event is published, until it is completed or cancelled. Follow the [CSV import guide](entrant-import.md)
 and download the event template. It starts with `name,email` and adds
 `publisher_id` or `eligibility` for enabled fields. Check the mapping before
 confirming. The preview hides private answers. Check names, email

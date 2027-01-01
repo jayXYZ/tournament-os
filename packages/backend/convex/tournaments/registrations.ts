@@ -2,6 +2,7 @@ import { registrationAnswers } from "../registrationValues";
 import {
   advanceWaitlist as advance,
   expireOffer as expire,
+  canQueue,
   queueBusy,
   requireRevision,
 } from "../model/waitlist";
@@ -209,6 +210,7 @@ async function registrationRows(
     ? null
     : new Set(await favoriteIds(ctx, access, registrations));
   const busy = await queueBusy(ctx, tournament);
+  const queues = busy || (await canQueue(ctx, tournament));
   const dropTokens = await Promise.all(
     registrations.map((registration) =>
       organizerDropToken(tournament, registration),
@@ -271,7 +273,7 @@ async function registrationRows(
     // unavailable), from the same projections and capacity rule the verbs
     // enforce, so the approve/reject/waitlist menu items and their wording
     // always match what confirming them will do.
-    ...entryReviewActions(tournament, registration, busy),
+    ...entryReviewActions(tournament, registration, busy, queues),
     // The row's payment state on paid events: the newest order's status,
     // read from the mirror every order write maintains (schema.ts
     // tournamentRegistrations.paymentStatus) rather than a per-row order

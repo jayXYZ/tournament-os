@@ -237,7 +237,7 @@ function DeckBody({
           {collects && (
             <Text style={ui.muted}>
               {saved.deadline === undefined
-                ? "Deadline is the start of play."
+                ? "Submissions close when round one is paired."
                 : "Deadline · " +
                   formatEventDate(saved.deadline, saved.timeZone)}
             </Text>

@@ -81,7 +81,7 @@ export function describeAuditEvent(row: AuditEventRow): string {
         !enabled
           ? 'collection off'
           : deadline === null
-            ? 'start of play'
+            ? 'start of round one'
             : new Date(deadline).toLocaleString()
       return `Changed the decklist cutoff from ${cutoff(event.wasEnabled, event.previous)} to ${cutoff(event.enabled, event.deadline)}${event.enabled ? ` (${event.format}, ${event.enforced ? 'enforced' : 'manual review'})` : ''}`
     }
@@ -144,7 +144,7 @@ export function describeAuditEvent(row: AuditEventRow): string {
     case 'player_meeting_started':
       return `Started the phase ${event.phaseOrder} player meeting with ${event.playerCount} players seated`
     case 'draft_started':
-      return `Seated the phase ${event.phaseOrder} draft with ${event.playerCount} players in ${event.podCount} ${event.podCount === 1 ? 'pod' : 'pods'}`
+      return `${event.phaseOrder === 1 ? 'Started the tournament and seated' : 'Seated'} the phase ${event.phaseOrder} draft with ${event.playerCount} players in ${event.podCount} ${event.podCount === 1 ? 'pod' : 'pods'}`
     case 'deck_building_started':
       return `Started phase ${event.phaseOrder} deck building (${formatTimer(event.durationMs)})`
     case 'draft_undone':

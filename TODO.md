@@ -1099,7 +1099,7 @@ claimed by one.
       during registration (#82). Only the matching verified address can use
       it. Opening the link reserves no seat and leaves approval, capacity,
       badge, Guest Claim and payment rules intact. Links expire after seven
-      days or when registration closes, whichever comes first. Resending
+      days or when play starts, whichever comes first. Resending
       replaces the link. Rewinding round one never restores it.
 - [ ] Revisit pay-later enrollment separately. Named lists, invitation
       acceptance tracking and ordered waitlist promotion remain in F19.

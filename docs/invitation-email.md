@@ -19,7 +19,7 @@ Copies inherit these two settings. Lists, entries and queue positions stay
 with the original event. With both off, full tournaments refuse new entries
 and organizers promote waitlisted players manually.
 
-Before the event starts, go to **Registrations → Invite by email**. Enter an
+Once the event is published and until it starts, go to **Registrations → Invite by email**. Enter an
 address, optional player name and a list name such as “Finalists”. Choose
 **Save to list without sending** to prepare a draft, then **Send invitation**
 on a specific row. You can also send immediately. Sending needs registration to be open.

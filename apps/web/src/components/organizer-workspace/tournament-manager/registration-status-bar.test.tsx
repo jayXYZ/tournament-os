@@ -166,3 +166,22 @@ test('publishing asks when players can register', async () => {
     registration: { opensAt: friday },
   })
 })
+
+test('publishing a registration-only event warns that closing is permanent', async () => {
+  act(() =>
+    root.render(
+      <PublishTournamentButton
+        tournament={{
+          ...tournament,
+          lifecycle: 'setup',
+          format: 'registration only',
+        }}
+      />,
+    ),
+  )
+  await click('Publish')
+  expect(document.body.textContent).toContain(
+    'closing it completes the event for good',
+  )
+  expect(document.body.textContent).not.toContain('You can change this later')
+})

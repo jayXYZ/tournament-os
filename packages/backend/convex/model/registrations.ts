@@ -489,7 +489,9 @@ export function registrationWaitlistEffect(
 export function entryReviewActions(
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
+  // queueBusy and canQueue in model/waitlist.ts.
   busy = false,
+  queues = false,
 ) {
   const lifecycle = tournament.lifecycle;
   const approveEffect = registrationApproveEffect(lifecycle, registration);
@@ -503,7 +505,7 @@ export function entryReviewActions(
         : null,
     rejectEffect: registrationRejectEffect(lifecycle, registration),
     waitlistEffect:
-      tournament.automaticWaitlist && (!busy || !registration.awaitingReview)
+      tournament.automaticWaitlist && (!queues || !registration.awaitingReview)
         ? null
         : registrationWaitlistEffect(lifecycle, registration),
   };
