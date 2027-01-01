@@ -14,7 +14,8 @@ import { cn } from '@/lib/utils'
 // The score slip is the one piece of paper every organizer already knows:
 // a table number, two names, and a result box that is empty until someone
 // writes in it. These pieces are that slip's vocabulary, shared by the
-// organizer's Pairings table and the public event page's matches, so a match reads the same everywhere.
+// organizer's Pairings table and the public event page's matches, so a match
+// reads the same everywhere.
 //
 // The slip's shape is the public match projection (getPublicMatches): only
 // what anyone may see of a match. Organizer rows convert into it
@@ -117,13 +118,10 @@ export function ScoreSlipResult({
   row,
   className,
   pendingLabel = 'Awaiting',
-  renderName,
 }: {
   row: ScoreSlip
   className?: string
   pendingLabel?: string
-  // As on ScoreSlipPlayers, for a row that names the winner only here.
-  renderName?: (name: string, index: number) => ReactNode
 }) {
   const playerOne = row.players.at(0)
   const playerTwo = row.players.at(1)
@@ -153,7 +151,7 @@ export function ScoreSlipResult({
   const gameDraws = playerOne?.gameDraws ?? 0
   const kindLabel = matchResultKindLabel(row.resultKind)
 
-  let summary: ReactNode
+  let summary: string
   if (
     row.resultKind === 'no_show' &&
     playerOneWins === 0 &&
@@ -164,19 +162,12 @@ export function ScoreSlipResult({
     summary = `Draw ${formatGameScoreline(playerOneWins, playerTwoWins, gameDraws)}`
   } else {
     const playerOneWon = playerOneWins > playerTwoWins
-    const winner = playerOneWon ? 0 : 1
-    const winnerName = displayPlayerName(row.players.at(winner)?.name)
+    const winnerName = displayPlayerName(
+      (playerOneWon ? playerOne : playerTwo)?.name,
+    )
     const winnerWins = playerOneWon ? playerOneWins : playerTwoWins
     const loserWins = playerOneWon ? playerTwoWins : playerOneWins
-    const outcome = ` wins ${formatGameScoreline(winnerWins, loserWins, gameDraws)}`
-    summary = renderName ? (
-      <>
-        {renderName(winnerName, winner)}
-        {outcome}
-      </>
-    ) : (
-      winnerName + outcome
-    )
+    summary = `${winnerName} wins ${formatGameScoreline(winnerWins, loserWins, gameDraws)}`
   }
 
   return (

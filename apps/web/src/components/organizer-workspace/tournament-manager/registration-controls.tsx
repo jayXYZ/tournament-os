@@ -62,11 +62,7 @@ export function RegistrationControls({
   )
 }
 
-export function RosterDownload({
-  tournament,
-}: {
-  tournament: Doc<'tournaments'>
-}) {
+function RosterDownload({ tournament }: { tournament: Doc<'tournaments'> }) {
   const download = useMutation(api.tournaments.registrations.exportRoster)
   const { busy, run } = useBusyAction()
   if (

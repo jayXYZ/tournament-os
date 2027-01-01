@@ -15,7 +15,7 @@ action's icon and mutation. Conventions for further timeline work:
 
 - Round numbering and progression readiness stay with the backend
   (`model/phases.ts` `phaseTimelines`, `model/nextStep.ts`). The module only
-  shapes the board's projection into nodes; do not re-derive either rule
+  shapes the board's projection; do not re-derive either rule
   client-side.
 - The advance control's copy comes from `describeNextStep` (`next-step.ts`)
   through `advanceAction`. A second advance surface should call

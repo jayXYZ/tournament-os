@@ -165,7 +165,7 @@ rules and the terminal `completed` lifecycle. It has no phases, results,
 profile placements, decklists, check-in or conduct lookup. There is no
 entry fee, checkout or payout. Closing writes `registration_closed` and
 schedules the normal removal from active lists. Staff competition links
-return to Registrations. Participant play, payment and decklist links on the web
+return to Registrations, or to Settings before publication. Participant play, payment and decklist links on the web
 return to event details. A public standalone payment link redirects even
 when signed out. When a link might be private or missing, both clients
 offer sign-in without disclosing the event. Native stays on the

@@ -173,6 +173,8 @@ function AdvanceStepButton({
     <div
       className={cn(slot, step.ready && 'advance-step-attention')}
       data-attention={step.ready || undefined}
+      // A disabled button ignores the pointer, so its slot shows why it waits.
+      title={step.ready ? undefined : action.title}
     >
       <HoldButton
         fallbackFocusRef={terminalStatus}

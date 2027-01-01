@@ -91,7 +91,6 @@
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
-  --color-round-ready: var(--round-ready);
   --color-round-live: var(--round-live);
   --color-round-pairings: var(--round-pairings);
   --color-accent-brand: var(--accent-brand);
@@ -347,10 +346,7 @@
   /* Three semantic signals, dot-sized: amber means waiting on the organizer,
      green means live, and the accent means in play. */
   --round-pairings: oklch(0.62 0.15 70);
-  /* The amber signal is too light for small text on white. */
-  --round-pairings-text: oklch(0.52 0.12 70);
   --round-live: oklch(0.55 0.15 155);
-  --round-ready: var(--accent-brand);
   --sidebar: var(--gray-2);
   --sidebar-foreground: var(--gray-12);
   --sidebar-primary: var(--gray-12);
@@ -425,9 +421,7 @@
   --chart-4: var(--gray-10);
   --chart-5: var(--gray-11);
   --round-pairings: oklch(0.78 0.14 75);
-  --round-pairings-text: var(--round-pairings);
   --round-live: oklch(0.74 0.13 155);
-  --round-ready: var(--accent-brand);
   --sidebar: var(--gray-2);
   --sidebar-foreground: var(--gray-12);
   --sidebar-primary: var(--gray-12);

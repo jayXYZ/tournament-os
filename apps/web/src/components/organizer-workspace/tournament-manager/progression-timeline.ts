@@ -18,11 +18,8 @@ export type AdvanceStep = Exclude<
 // What a phase holds before its first round is paired: a player meeting, or
 // the draft that replaces it.
 export type PhaseOpening = {
-  label: 'Meeting' | 'Draft'
   name: 'Player meeting' | 'Draft'
   state: 'pending' | 'live' | 'done'
-  // The live or finished state in words.
-  status: string
 }
 
 export function phaseOpening(
@@ -30,35 +27,25 @@ export function phaseOpening(
   phase: PhaseBoard['phase'],
 ): PhaseOpening | null {
   if (phase.draftStatus || phaseDrafts(board.tournament, phase)) {
-    const names = { label: 'Draft', name: 'Draft' } as const
+    const name = 'Draft'
+    if (phase.draftStatus === undefined) return { name, state: 'pending' }
     // Ending the event mid-draft leaves the phase's draft status as it was.
     const { lifecycle } = board.tournament
-    if (
-      (lifecycle === 'completed' || lifecycle === 'cancelled') &&
-      phase.draftStatus &&
-      phase.draftStatus !== 'completed'
-    )
-      return { ...names, state: 'done', status: 'Ended' }
-    switch (phase.draftStatus) {
-      case undefined:
-        return { ...names, state: 'pending', status: 'Not started' }
-      case 'drafting':
-        return { ...names, state: 'live', status: 'In progress' }
-      case 'building':
-        return { ...names, state: 'live', status: 'Deck building' }
-      default:
-        return { ...names, state: 'done', status: 'Completed' }
-    }
+    const over =
+      phase.draftStatus === 'completed' ||
+      lifecycle === 'completed' ||
+      lifecycle === 'cancelled'
+    return { name, state: over ? 'done' : 'live' }
   }
   if (!phase.playerMeeting) return null
-  const names = { label: 'Meeting', name: 'Player meeting' } as const
+  const name = 'Player meeting'
+  if (phase.playerMeetingStatus === undefined) return { name, state: 'pending' }
   // "superseded" (the phase's first round was rewound after the meeting)
   // reads as completed: the meeting itself did finish.
-  return phase.playerMeetingStatus === undefined
-    ? { ...names, state: 'pending', status: 'Not started' }
-    : phase.playerMeetingStatus === 'in_progress'
-      ? { ...names, state: 'live', status: 'In progress' }
-      : { ...names, state: 'done', status: 'Completed' }
+  return {
+    name,
+    state: phase.playerMeetingStatus === 'in_progress' ? 'live' : 'done',
+  }
 }
 
 export type BetweenRoundTarget = {

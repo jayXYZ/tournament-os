@@ -31,6 +31,7 @@ test('mid-round drop: an unreported match is conceded to the opponent', async ({
 
   await advanceStep(page, 'Generate pairings')
   await advanceStep(page, 'Publish pairings')
+  await advanceStep(page, 'Start round timer')
   await page.goto(`${managerUrl}/pairings`)
   await expect(page.getByLabel('Unreported')).toHaveCount(2)
 
@@ -72,7 +73,8 @@ test('mid-round drop: an unreported match is conceded to the opponent', async ({
   await search.fill('')
   await expect(page.locator('tbody tr')).toHaveCount(2)
   await page
-    .getByRole('button', { name: 'Waiting on 1 table', pressed: false })
+    .locator('button[aria-pressed]')
+    .filter({ hasText: 'Waiting on 1 table' })
     .click()
   await expect(page.locator('tbody tr')).toHaveCount(1)
   await expect(tableTwoRow).toBeVisible()

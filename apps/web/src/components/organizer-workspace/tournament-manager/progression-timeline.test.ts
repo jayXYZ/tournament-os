@@ -363,11 +363,11 @@ describe('phaseOpening', () => {
   }
   test.each([
     ['standard', {}, null],
-    ['standard', { playerMeeting: true }, ['Meeting', 'pending']],
+    ['standard', { playerMeeting: true }, ['Player meeting', 'pending']],
     [
       'standard',
       { playerMeeting: true, playerMeetingStatus: 'superseded' },
-      ['Meeting', 'done'],
+      ['Player meeting', 'done'],
     ],
     ['draft', {}, ['Draft', 'pending']],
     ['draft', { playerMeeting: true }, ['Draft', 'pending']],
@@ -376,29 +376,23 @@ describe('phaseOpening', () => {
     ['draft', { phaseOrder: 2, keepDecks: true }, null],
   ] as const)('%s with %o opens with %o', (format, fields, expected) => {
     const result = opening(format, fields)
-    expect(result && [result.label, result.state]).toEqual(expected)
+    expect(result && [result.name, result.state]).toEqual(expected)
   })
-  test.each([
-    ['building', 'Ended'],
-    ['completed', 'Completed'],
-  ] as const)(
-    'a %s draft on a finished event reads %s',
-    (draftStatus, status) => {
-      const base = board({ kind: 'tournamentCompleted' })
-      const target = phase({ startRoundNumber: 1, plannedRoundCount: 3 }).phase
-      expect(
-        phaseOpening(
-          {
-            ...base,
-            tournament: {
-              ...base.tournament,
-              format: 'draft',
-              lifecycle: 'completed',
-            },
+  test('a finished event ends a draft it stopped midway', () => {
+    const base = board({ kind: 'tournamentCompleted' })
+    const target = phase({ startRoundNumber: 1, plannedRoundCount: 3 }).phase
+    expect(
+      phaseOpening(
+        {
+          ...base,
+          tournament: {
+            ...base.tournament,
+            format: 'draft',
+            lifecycle: 'completed',
           },
-          { ...target, draftStatus },
-        ),
-      ).toMatchObject({ state: 'done', status })
-    },
-  )
+        },
+        { ...target, draftStatus: 'building' },
+      ),
+    ).toEqual({ name: 'Draft', state: 'done' })
+  })
 })

@@ -241,6 +241,9 @@ test('a public event shares its join link and QR code until it goes private', as
   await anonPage.context().close()
 
   // -- Closed: registration is over, so there is no code to scan -----------
+  await page.getByLabel('Tournament visibility').click()
+  await page.getByRole('option', { name: /^Public/ }).click()
+  await expect(page.getByLabel('Join link')).toBeVisible()
   await page.getByRole('button', { name: 'Cancel event' }).click()
   await page
     .getByRole('alertdialog')

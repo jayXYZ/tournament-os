@@ -173,7 +173,7 @@ export function PairingsTable({
 
   const favorites = useRoundFavorites(roundId)
 
-  const rows = useMemo(
+  const matching = useMemo(
     () =>
       pairings?.filter(
         (row) =>
@@ -181,31 +181,43 @@ export function PairingsTable({
             row.players.some((player) =>
               favorites.seats.has(player.playerId),
             )) &&
-          // A player's report can land while staff are working on the same
-          // table. Its dialogs live in its row, so keep the row until they
-          // close.
-          (!outstandingOnly ||
-            isOutstanding(row) ||
-            row.match._id === managing),
+          (!outstandingOnly || isOutstanding(row)),
       ),
-    [pairings, favorites.only, favorites.seats, outstandingOnly, managing],
+    [pairings, favorites.only, favorites.seats, outstandingOnly],
+  )
+  // A match's dialogs live in its row, and results keep arriving while staff
+  // use them. Hold the list as it was when they opened: dropping any settled
+  // table could take the row away or move it to another page.
+  const [held, setHeld] = useState<{
+    matchId: Id<'tournamentMatches'>
+    listed: Set<Id<'tournamentMatches'>>
+  } | null>(null)
+  if (managing !== (held?.matchId ?? null))
+    setHeld(
+      managing && {
+        matchId: managing,
+        listed: new Set(matching?.map((row) => row.match._id)),
+      },
+    )
+  const rows = useMemo(
+    () =>
+      held
+        ? pairings?.filter((row) => held.listed.has(row.match._id))
+        : matching,
+    [pairings, matching, held],
   )
   // Settling a table drops its row along with the button focus returns to.
   // Leave focus alone if staff have already moved elsewhere.
   const outstandingFilter = useRef<HTMLButtonElement>(null)
   const lastManaged = useRef<Id<'tournamentMatches'> | null>(null)
   useEffect(() => {
-    if (managing) {
-      lastManaged.current = managing
-      return
-    }
+    const closed = managing ? null : lastManaged.current
+    lastManaged.current = managing
     if (
-      !lastManaged.current ||
-      rows?.some((row) => row.match._id === lastManaged.current)
+      closed &&
+      !rows?.some((row) => row.match._id === closed) &&
+      document.activeElement === document.body
     )
-      return
-    lastManaged.current = null
-    if (document.activeElement === document.body)
       outstandingFilter.current?.focus()
   }, [managing, rows])
 

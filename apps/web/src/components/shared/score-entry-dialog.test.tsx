@@ -294,32 +294,28 @@ test('a player report preserves the staff draft and requires explicit review bef
   )
 })
 
-test('the outstanding filter keeps a table until its open result is settled', async () => {
-  async function renderTable(row: PairingRow) {
-    // One mock answers every query. The favorites and the name list read
-    // these rows as entries that match no player.
-    pairings.mockReturnValue([row])
-    await act(() =>
-      root.render(
-        <PairingsTable
-          tournamentId={'event' as Id<'tournaments'>}
-          roundId={'round' as Id<'tournamentRounds'>}
-          bestOf={3}
-          allowDraws
-          canEditPairings={false}
-          canEnterResults
-          isPublishedLiveRound
-        />,
-      ),
-    )
-  }
-  const manage = () =>
-    document.querySelector('[aria-label="Manage table 7"]') !== null
+async function renderTable(rows: Array<PairingRow>) {
+  // One mock answers every query. The favorites and the name list read
+  // these rows as entries that match no player.
+  pairings.mockReturnValue(rows)
+  await act(() =>
+    root.render(
+      <PairingsTable
+        tournamentId={'event' as Id<'tournaments'>}
+        roundId={'round' as Id<'tournamentRounds'>}
+        bestOf={3}
+        allowDraws
+        canEditPairings={false}
+        canEnterResults
+        isPublishedLiveRound
+      />,
+    ),
+  )
+}
 
-  await renderTable(pairing())
-  await click('Waiting on 1 table')
+async function openMenu(table: number) {
   await act(() => {
-    button('Manage table 7').dispatchEvent(
+    button(`Manage table ${table}`).dispatchEvent(
       new KeyboardEvent('keydown', {
         key: 'Enter',
         bubbles: true,
@@ -327,15 +323,38 @@ test('the outstanding filter keeps a table until its open result is settled', as
       }),
     )
   })
+}
+
+async function openResult(table: number) {
+  await openMenu(table)
   await act(() =>
     Array.from(document.querySelectorAll<HTMLElement>('[role=menuitem]'))
       .find((node) => node.textContent === 'Enter result')!
       .click(),
   )
+}
+
+// Tables 1 to `count`, with results in at the given tables.
+function round(count: number, settled: Array<number> = []) {
+  return Array.from({ length: count }, (_, i) => {
+    const row = pairing(settled.includes(i + 1) ? [2, 0, 0] : undefined)
+    row.match._id = `match-${i + 1}` as Id<'tournamentMatches'>
+    row.match.tableNumber = i + 1
+    return row
+  })
+}
+
+test('the outstanding filter keeps a table until its open result is settled', async () => {
+  const manage = () =>
+    document.querySelector('[aria-label="Manage table 7"]') !== null
+
+  await renderTable([pairing()])
+  await click('Waiting on 1 table')
+  await openResult(7)
   await fill(1, '2')
   await fill(2, '1')
   await fill(4, 'Paper slip')
-  await renderTable(pairing([2, 0, 0], true))
+  await renderTable([pairing([2, 0, 0], true)])
   expect(document.body.textContent).toContain('The saved score is 2–0–0')
   expect(button('Save result').disabled).toBe(true)
   await click('Keep my edits')
@@ -353,6 +372,53 @@ test('the outstanding filter keeps a table until its open result is settled', as
   await vi.waitFor(() =>
     expect(document.activeElement).toBe(button('Waiting on 0 tables')),
   )
+})
+
+test('a result on an earlier page leaves the open entry in place', async () => {
+  await renderTable(round(30))
+  await click('Waiting on 30 tables')
+  await click('Next')
+  await openResult(26)
+  await fill(1, '2')
+  await renderTable(round(30, [3]))
+  expect(document.querySelector('[role=dialog]')?.textContent).toContain(
+    'table 26',
+  )
+  await fill(2, '1')
+  await click('Save result')
+  expect(save).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      matchId: 'match-26',
+      playerOneGameWins: 2,
+      playerTwoGameWins: 1,
+    }),
+  )
+  // Closing it lets the list catch up, which moves table 26 back a page.
+  await vi.waitFor(() =>
+    expect(document.querySelector('[role=dialog]')).toBeNull(),
+  )
+  expect(document.querySelector('[aria-label="Manage table 26"]')).toBeNull()
+  expect(
+    document.querySelector('[aria-label="Manage table 27"]'),
+  ).not.toBeNull()
+})
+
+test('a table that settles after staff leave its menu does not take focus', async () => {
+  await renderTable(round(3))
+  await click('Waiting on 3 tables')
+  await openMenu(2)
+  await act(() => {
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    )
+  })
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(button('Manage table 2')),
+  )
+  act(() => (document.activeElement as HTMLElement).blur())
+  await renderTable(round(3, [2]))
+  expect(document.querySelector('[aria-label="Manage table 2"]')).toBeNull()
+  expect(document.activeElement).toBe(document.body)
 })
 
 test('correction explains that a no-show drop stands even if the award arrived while editing', async () => {

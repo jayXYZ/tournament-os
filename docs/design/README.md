@@ -19,8 +19,8 @@ colors, shadows, or control styles.
 
 Focus outlines use step 11 through `--ring`, or red-11 for invalid and
 destructive controls. Use red-11 for ordinary red text and solid red fills.
-Red-9 is for icons, bars and text of at least 24px. Small amber text uses
-`--round-pairings-text`. Use `focus-ring-inset` for controls that fill
+Red-9 is for icons, bars and text of at least 24px. `--round-pairings` amber
+is too light for small text. Use `focus-ring-inset` for controls that fill
 a container that scrolls or clips. The [state checks](web-accessibility.md#focus-outlines-danger-text-and-interactive-states)
 measure these.
 
