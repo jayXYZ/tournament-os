@@ -91,7 +91,7 @@ export function CopyTournamentDialog({ tournamentId }: Props) {
           <DialogDescription>
             {preview?.format === 'registration only'
               ? 'Create a free registration-only draft with the same name, local time, venue, capacity, visibility, invitation, waitlist and registration settings. The roster, event description, invitations and activity stay with the original.'
-              : 'Create an unpublished draft with the same settings and phases. Players, staff assignments, payments and results stay with the original.'}
+              : 'Create an unpublished draft with the same settings and phases. Players, payments and results stay with the original.'}
           </DialogDescription>
         </DialogHeader>
         {preview && !asWallTime(preview.start) ? (

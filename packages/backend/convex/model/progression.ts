@@ -836,7 +836,7 @@ export function advanceTarget({
       ? generate.nextPhase._id
       : null,
     // Future numbering belongs to the draw or seating review only. The shared
-    // progression revision also protects live score and judge forms.
+    // progression revision also protects live score forms.
     nextStep.kind === "startTournament" || nextStep.kind === "generateNextRound"
       ? [facts.tournament.autoPublishPairings, facts.nextStartingTable]
       : nextStep.kind === "startPlayerMeeting"

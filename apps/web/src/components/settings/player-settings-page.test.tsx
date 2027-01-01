@@ -72,27 +72,50 @@ test('names saved in account setup fill the form on a settings page already open
     document.querySelector('[role=radio][data-state=checked]'),
   ).toHaveProperty('value', 'username')
   // Nothing to save until a name changes, and Cancel puts the saved one back.
-  const buttons = () =>
-    [...document.querySelectorAll('button:not([role])')].map(
-      (el) => el.textContent,
-    )
-  expect(buttons()).toEqual([])
+  const buttons = () => [
+    ...document.querySelectorAll<HTMLButtonElement>('button:not([role])'),
+  ]
+  const labels = () => buttons().map((el) => el.textContent)
   const username = document.querySelector('input')!
+  const type = (value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(username, value)
+      username.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  expect(labels()).toEqual([])
+  type('Nightfall ')
+  expect(labels()).toEqual([])
+  type('Daybreak')
+  expect(labels()).toEqual(['Save player name', 'Cancel'])
   act(() => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      'value',
-    )!.set!.call(username, 'Daybreak')
-    username.dispatchEvent(new Event('input', { bubbles: true }))
+    buttons()[1].focus()
+    buttons()[1].click()
   })
-  expect(buttons()).toEqual(['Save player name', 'Cancel'])
-  act(() =>
-    document
-      .querySelector<HTMLButtonElement>('button[type=button]:not([role])')!
-      .click(),
-  )
   expect(username.value).toBe('Nightfall')
-  expect(buttons()).toEqual([])
+  expect(labels()).toEqual([])
+  expect(document.activeElement).not.toBe(document.body)
+
+  // A rename on another device fills an untouched form and spares an edit.
+  const renamed = (name: string) =>
+    show({
+      _id: 'user',
+      playerNames: {
+        username: name,
+        firstName: 'Jane',
+        lastName: 'Doe',
+        listedAs: 'username',
+      },
+    })
+  renamed('Starlight')
+  expect(username.value).toBe('Starlight')
+  expect(labels()).toEqual([])
+  type('Daybreak')
+  renamed('Moonrise')
+  expect(username.value).toBe('Daybreak')
+  expect(labels()).toEqual(['Save player name', 'Cancel'])
   act(() => root.unmount())
   vi.unstubAllGlobals()
 })

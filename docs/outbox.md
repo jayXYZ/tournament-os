@@ -98,7 +98,8 @@ The website offers in-app alerts only, in account settings and per event
 under **More**. Device permission remains
 independent. Choose a preferred phone there. An event override can mute an
 account category, and a convention override never flows into tournaments.
-Local quiet hours use an IANA zone and suppress alerts without replay.
+Local quiet hours use an IANA zone and suppress alerts without replay,
+including in-app alerts on the website.
 Keep the backend time zone database dependency up to date.
 
 A held first round gives active entrants a generic start notice. Automatic

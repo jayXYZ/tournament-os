@@ -17,7 +17,7 @@ treated as a scarcity gate because any account can mint its own organization.
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `upsertMe`                            | `users.upsertMe` (runs on every sign-in)                                                                       |
 | `pushDevice`                          | `push.register` and `push.prefer`                                                                              |
-| `notifications`                       | `push.save` and `push.override`                                                                                |
+| `notifications`                       | `push.save`, `push.override` and `push.setAlert`                                                               |
 | `updateProfileSettings`               | `users.updateMyProfileSettings`                                                                                |
 | `savePlayerNames`                     | `users.savePlayerNames` (10 burst, 20/hour)                                                                    |
 | `registerSelf` / `cancelRegistration` | Tournament and badge entries and requests share these two budgets                                              |

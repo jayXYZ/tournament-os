@@ -1,5 +1,8 @@
-import { useId } from 'react'
-import { useMutation, useQuery } from 'convex/react'
+import { useId, useRef, useState } from 'react'
+import { useQuery } from 'convex/react'
+import { ConvexError } from 'convex/values'
+import { toast } from 'sonner'
+import { mutationErrorMessage, useLivePlayerWrite } from '@paper-pairings/core'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { NotificationOwner } from '@paper-pairings/core'
 import { SettingsSection } from '@/components/settings/settings-section'
@@ -11,7 +14,7 @@ import {
   FieldLabel,
 } from '@/components/ui/field'
 import { Switch } from '@/components/ui/switch'
-import { useBusyAction } from '@/hooks/use-busy-action'
+import { useAppAuth } from '@/lib/use-app-auth'
 
 const alerts = [
   ['tournament', 'Tournament start', 'The organizer starts the event.'],
@@ -23,11 +26,10 @@ const alerts = [
     'Your match still needs a result. Only at events where the organizer turns on reminders.',
   ],
 ] as const
-const allOn = { tournament: true, pairing: true, round: true, reminder: true }
 
-// The website only shows alerts inside an open event page. Push, its lock
-// screen preview and quiet hours belong to the phone, so the mobile app is
-// the only place to change them.
+// The website only shows alerts inside an open event page. Push and its lock
+// screen preview belong to the phone. Quiet hours silence these alerts too but
+// are also set there, so here they are only mentioned.
 export function AccountNotifications() {
   return (
     <SettingsSection
@@ -48,7 +50,7 @@ export function EventNotifications({
     <section className="grid w-full gap-4">
       <SectionHeader
         title="Notifications"
-        description="Turn off alerts for this event only."
+        description="Alerts shown while you have this event open. Turning one off here leaves your other events alone."
       />
       <AlertSwitches key={ownerId} ownerId={ownerId} />
     </section>
@@ -56,70 +58,105 @@ export function EventNotifications({
 }
 
 function AlertSwitches({ ownerId }: { ownerId?: NotificationOwner }) {
-  const id = useId()
   const data = useQuery(api.push.settings, { ownerId })
-  const save = useMutation(api.push.save)
-  const override = useMutation(api.push.override)
-  const { busy, run } = useBusyAction()
-
   if (!data)
     return (
       <p role="status" className="text-sm text-muted-foreground">
         {data === null ? 'Notifications are unavailable.' : 'Loading…'}
       </p>
     )
-
-  const { settings, configured } = data
-  const limits = data.limits ?? { inApp: allOn, push: allOn }
-
-  // Push choices are sent back as they were.
-  function toggle(alert: keyof typeof allOn, on: boolean) {
-    void run(
-      () =>
-        ownerId
-          ? override({
-              ownerId,
-              channels: { ...limits, inApp: { ...limits.inApp, [alert]: on } },
-            })
-          : save({
-              settings: {
-                ...settings,
-                // A first save also fixes the zone quiet hours will use.
-                zone: configured
-                  ? settings.zone
-                  : Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-                inApp: { ...settings.inApp, [alert]: on },
-              },
-            }),
-      'Could not update notifications.',
-    )
-  }
-
+  const { settings, limits } = data
   return (
     <>
       {alerts.map(([alert, label, description]) => {
         const blocked = !!ownerId && !settings.inApp[alert]
-        const disabled = busy || blocked
         return (
-          <Field key={alert} orientation="horizontal" data-disabled={disabled}>
-            <FieldContent>
-              <FieldLabel htmlFor={`${id}-${alert}`}>{label}</FieldLabel>
-              <FieldDescription id={`${id}-${alert}-note`}>
-                {blocked ? 'Off in your account settings.' : description}
-              </FieldDescription>
-            </FieldContent>
-            <Switch
-              id={`${id}-${alert}`}
-              aria-describedby={`${id}-${alert}-note`}
-              checked={
-                settings.inApp[alert] && (!ownerId || limits.inApp[alert])
-              }
-              disabled={disabled}
-              onCheckedChange={(on) => toggle(alert, on)}
-            />
-          </Field>
+          <AlertSwitch
+            key={alert}
+            alert={alert}
+            ownerId={ownerId}
+            label={label}
+            description={
+              blocked ? 'Off in your account settings.' : description
+            }
+            on={settings.inApp[alert] && (limits?.inApp[alert] ?? true)}
+            blocked={blocked}
+          />
         )
       })}
+      {settings.quiet && (
+        <p className="text-sm text-muted-foreground">
+          Quiet hours from {settings.quiet.from} to {settings.quiet.to} (
+          {settings.zone}) silence these too. Change them in the mobile app.
+        </p>
+      )}
     </>
+  )
+}
+
+// Each switch saves on its own and stays focusable while it does.
+function AlertSwitch({
+  alert,
+  ownerId,
+  label,
+  description,
+  on,
+  blocked,
+}: {
+  alert: (typeof alerts)[number][0]
+  ownerId?: NotificationOwner
+  label: string
+  description: string
+  on: boolean
+  blocked: boolean
+}) {
+  const id = useId()
+  const { userId } = useAppAuth()
+  const write = useLivePlayerWrite(userId ?? null)
+  const saving = useRef(false)
+  const [pending, setPending] = useState<boolean | null>(null)
+
+  async function toggle(next: boolean) {
+    if (saving.current) return
+    saving.current = true
+    setPending(next)
+    try {
+      await write(api.push.setAlert, {
+        ownerId,
+        alert,
+        on: next,
+        zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      })
+    } catch (error) {
+      // Only the server's own refusals: a live write's transport errors talk
+      // about the event.
+      const fallback =
+        'Could not update notifications. Check your connection and try again.'
+      toast.error(
+        error instanceof ConvexError
+          ? mutationErrorMessage(error, fallback)
+          : fallback,
+      )
+    } finally {
+      saving.current = false
+      setPending(null)
+    }
+  }
+
+  return (
+    <Field orientation="horizontal" data-disabled={blocked}>
+      <FieldContent>
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
+        <FieldDescription id={`${id}-note`}>{description}</FieldDescription>
+      </FieldContent>
+      <Switch
+        id={id}
+        aria-describedby={`${id}-note`}
+        aria-busy={pending !== null}
+        checked={pending ?? on}
+        disabled={blocked}
+        onCheckedChange={(next) => void toggle(next)}
+      />
+    </Field>
   )
 }

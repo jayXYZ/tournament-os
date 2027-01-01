@@ -578,7 +578,7 @@ calendar days, so a change in UTC offset does not shift the wall clock.
 
 A copy begins in setup with a new Public Code. It keeps the standings
 review setting and starts with no approvals or standings. Invite Links,
-Personal Invitations, event-specific access, registrations, fixed table
+Personal Invitations, registrations, fixed table
 requests, rounds, table moves, counters, lists, payments, results and clocks
 stay with the original. Organization roles still apply.
 

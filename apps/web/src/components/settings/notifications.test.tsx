@@ -2,18 +2,26 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { getFunctionName } from 'convex/server'
+import { ConvexError } from 'convex/values'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { AccountNotifications, EventNotifications } from './notifications'
 import type { Root } from 'react-dom/client'
 import type { FunctionReference } from 'convex/server'
+import type * as Core from '@paper-pairings/core'
 import type { NotificationOwner } from '@paper-pairings/core'
 
 const mocks = vi.hoisted(() => ({ data: vi.fn(), write: vi.fn() }))
-vi.mock('convex/react', () => ({
-  useQuery: mocks.data,
-  useMutation: (fn: FunctionReference<'mutation'>) => (args: object) =>
+vi.mock('convex/react', () => ({ useQuery: mocks.data }))
+vi.mock('@paper-pairings/core', async (original) => ({
+  ...(await original<typeof Core>()),
+  useLivePlayerWrite: () => (fn: FunctionReference<'mutation'>, args: object) =>
     mocks.write(getFunctionName(fn), args),
 }))
+vi.mock('@/lib/use-app-auth', () => ({
+  useAppAuth: () => ({ userId: 'jane' }),
+}))
+vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
 
 const inApp = { tournament: true, pairing: true, round: false, reminder: false }
 const push = { tournament: true, pairing: false, round: true, reminder: false }
@@ -49,24 +57,55 @@ const click = (index: number) =>
     return Promise.resolve()
   })
 
-test('account alerts save on click and leave the phone settings alone', async () => {
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+
+test('each account alert saves alone on click and keeps its focus', async () => {
   mocks.data.mockReturnValue({ configured: true, settings })
+  const saves: Array<() => void> = []
+  mocks.write.mockImplementation(
+    () => new Promise<void>((resolve) => saves.push(resolve)),
+  )
   act(() => root.render(<AccountNotifications />))
   expect(states()).toEqual([true, true, false, false])
+  expect(document.body.textContent).toContain('from 22:00 to 08:00')
+  switches()[2].focus()
   await click(2)
-  expect(mocks.write).toHaveBeenCalledExactlyOnceWith('push:save', {
-    settings: { ...settings, inApp: { ...inApp, round: true } },
+  // A second click waits for the first. Another switch does not.
+  await click(2)
+  await click(0)
+  expect(mocks.write.mock.calls).toEqual([
+    ['push:setAlert', { alert: 'round', on: true, zone }],
+    ['push:setAlert', { alert: 'tournament', on: false, zone }],
+  ])
+  expect(states()).toEqual([false, true, true, false])
+  expect(document.activeElement).toBe(switches()[2])
+  expect(switches().some((el) => el.disabled)).toBe(false)
+  await act(() => {
+    for (const done of saves) done()
+    return Promise.resolve()
   })
+  // The stored values show again once a save settles.
+  expect(states()).toEqual([true, true, false, false])
 })
 
-test('an event can only mute what the account allows, keeping its push choices', async () => {
-  const limits = {
-    inApp: { tournament: false, pairing: true, round: true, reminder: true },
-    push,
-  }
-  mocks.data.mockReturnValue({ configured: true, settings, limits })
+test('a failed save puts the switch back and says why', async () => {
+  mocks.data.mockReturnValue({ configured: false, settings })
+  act(() => root.render(<AccountNotifications />))
+  mocks.write.mockRejectedValueOnce(new Error('Event disconnected.'))
+  await click(1)
+  expect(toast.error).toHaveBeenLastCalledWith(
+    'Could not update notifications. Check your connection and try again.',
+  )
+  mocks.write.mockRejectedValueOnce(new ConvexError('Your session changed.'))
+  await click(1)
+  expect(toast.error).toHaveBeenLastCalledWith('Your session changed.')
+  expect(states()).toEqual([true, true, false, false])
+})
+
+test('an event can only mute what the account allows', async () => {
+  mocks.data.mockReturnValue({ configured: true, settings })
   act(() => root.render(<EventNotifications ownerId={ownerId} />))
-  expect(states()).toEqual([false, true, false, false])
+  expect(states()).toEqual([true, true, false, false])
   expect(switches().map((el) => el.disabled)).toEqual([
     false,
     false,
@@ -74,8 +113,14 @@ test('an event can only mute what the account allows, keeping its push choices',
     true,
   ])
   await click(1)
-  expect(mocks.write).toHaveBeenCalledExactlyOnceWith('push:override', {
+  expect(mocks.write).toHaveBeenCalledExactlyOnceWith('push:setAlert', {
     ownerId,
-    channels: { push, inApp: { ...limits.inApp, pairing: false } },
+    alert: 'pairing',
+    on: false,
+    zone,
   })
+  const limits = { inApp: { ...inApp, tournament: false }, push }
+  mocks.data.mockReturnValue({ configured: true, settings, limits })
+  act(() => root.render(<EventNotifications ownerId={ownerId} />))
+  expect(states()).toEqual([false, true, false, false])
 })

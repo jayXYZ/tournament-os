@@ -33,6 +33,8 @@ export function ProfilePrivacyCard({
   const historyVisible = me.historyVisibility !== 'private'
 
   async function handleProfileVisibility(checked: boolean) {
+    // Ignored rather than disabled, which would drop keyboard focus.
+    if (busy) return
     await run(async () => {
       await updateSettings({
         profileVisibility: checked ? 'public' : 'private',
@@ -46,6 +48,7 @@ export function ProfilePrivacyCard({
   }
 
   async function handleHistoryVisibility(checked: boolean) {
+    if (busy) return
     await run(async () => {
       await updateSettings({
         historyVisibility: checked ? 'public' : 'private',
@@ -58,14 +61,12 @@ export function ProfilePrivacyCard({
     }, 'Could not update history visibility.')
   }
 
-  const historyDisabled = busy || !profileVisible
-
   return (
     <SettingsSection
       title="Profile privacy"
       description="What other players see when they open your profile."
     >
-      <Field orientation="horizontal" data-disabled={busy}>
+      <Field orientation="horizontal">
         <FieldContent>
           <FieldLabel htmlFor="settings-profile-visible">
             Public profile
@@ -78,12 +79,11 @@ export function ProfilePrivacyCard({
         <Switch
           id="settings-profile-visible"
           checked={profileVisible}
-          disabled={busy}
           onCheckedChange={(checked) => void handleProfileVisibility(checked)}
           aria-label="Public profile"
         />
       </Field>
-      <Field orientation="horizontal" data-disabled={historyDisabled}>
+      <Field orientation="horizontal" data-disabled={!profileVisible}>
         <FieldContent>
           <FieldLabel htmlFor="settings-history-visible">
             Show tournament history
@@ -99,7 +99,7 @@ export function ProfilePrivacyCard({
         <Switch
           id="settings-history-visible"
           checked={historyVisible}
-          disabled={historyDisabled}
+          disabled={!profileVisible}
           onCheckedChange={(checked) => void handleHistoryVisibility(checked)}
           aria-label="Show tournament history"
         />
