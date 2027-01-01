@@ -27,9 +27,7 @@ test('an email-enrolled player is claimed while their event page is open', async
     roundCount: 1,
   })
   const publicCode = managerUrl.split('/').at(-1)!
-  // The advance action sits in the live status band on this branch.
   await publishEvent(page)
-  await expect(page.getByText('Open for registration').first()).toBeVisible()
 
   // -- The player opens the event page signed in, before any enrollment ----
   // browser.newContext() inherits the organizer storageState; reset it so

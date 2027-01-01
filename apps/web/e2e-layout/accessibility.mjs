@@ -25,6 +25,12 @@ const deckTabs = [
   ['Sideboard ·', '0'],
 ]
 const rosterActions = [
+  [
+    'Close registration',
+    'Close registration for Friday Night Championship?',
+    'Cancel',
+    'alertdialog',
+  ],
   ['Import CSV', 'Import entrants', 'Entrant CSV'],
   ['Invite by email', 'Invite by email', 'Prepare list'],
   ['Enroll player', 'Enroll a player', 'Email'],
@@ -36,7 +42,13 @@ const browseRanks = [
   'Rank 2 Player 2 1–0–0 3',
 ]
 const cases = [
-  [organizer, 'QR code', 'button', 'Enter result for table 7', popups.overview],
+  [
+    organizer + '/pairings',
+    'Avery Player',
+    'button',
+    'Manage table 7',
+    popups.pairings,
+  ],
   [
     organizer + '/registrations',
     'Casey Player',
@@ -74,7 +86,7 @@ const cases = [
     'End round & post standings',
     'button',
     'End round & post standings',
-    popups.ready,
+    popups.pairings,
   ],
   [
     organizer + '/settings',
@@ -113,12 +125,12 @@ const cases = [
 // Keep the known manual checks visible. New types, surfaces or higher
 // totals need investigation before updating the recorded limits.
 const remaining = new Map([
-  ['aria-valid-attr-value', 52],
+  ['aria-valid-attr-value', 56],
   ['color-contrast', 64],
 ])
 
-// Three closed popup triggers in each of the eight additional timer scans.
-const timerRemaining = new Map([['aria-valid-attr-value', 24]])
+// Four closed popup triggers in each of the eight additional timer scans.
+const timerRemaining = new Map([['aria-valid-attr-value', 32]])
 
 // Each extra favorites scan can only report its own named closed dialogs.
 // Existing pages and timer checks keep their original budgets.
@@ -298,13 +310,7 @@ async function exercise(page, session, [path, , role, name, controls], id) {
     await tabTo(page, button('Enroll player'), button('Add guest'))
   } else if (path.startsWith(organizer)) {
     ax('link', /^Round timer: open timer controls.*\d+:\d\d/)
-    if (path === organizer) {
-      ax('StaticText', 'Swiss, Round 3, Not started')
-      const round = page.getByRole('link', {
-        name: /^Swiss, Round 2: .*view pairings$/,
-      })
-      ratios.push(await round.evaluate(sample))
-    } else if (path.includes('/pairings') || path.includes('/standings')) {
+    if (path.includes('/pairings') || path.includes('/standings')) {
       const label = path.includes('/pairings')
         ? 'Select round, Round 2'
         : 'Select round, Round 1'

@@ -399,5 +399,5 @@ export function ContinueAsGuestDialog({
   )
 }
 
-// The icon the roster menu and the overview list share for the action.
+// The icon the roster menu and the awaiting-details list share for the action.
 export const ContinueAsGuestIcon = UserPen

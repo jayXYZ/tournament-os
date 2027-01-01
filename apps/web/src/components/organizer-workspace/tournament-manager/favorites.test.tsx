@@ -36,6 +36,14 @@ vi.mock('convex/react', () => ({
       case 'getPairingsBoard':
         return {
           tournament: { lifecycle: 'in_progress', reviewStandings: true },
+          field: {
+            active: 1,
+            confirmed: 1,
+            dropped: 0,
+            eliminated: 0,
+            disqualified: 0,
+          },
+          playersAwaitingDetails: [],
           phases: [
             {
               phase: { phaseOrder: 1 },

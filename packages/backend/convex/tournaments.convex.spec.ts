@@ -364,8 +364,8 @@ test("getPublicTournament keeps private events resolvable for registered players
       publicCode: specPublicCode(100_001),
     }),
   ).toBeNull();
-  // Organizing-team members resolve private events too: the admin Overview
-  // previews the public page even before publish.
+  // Organizing-team members resolve private events too: Settings
+  // links to the public page even before publish.
   const asOrganizer = await t
     .withIdentity(organizerIdentity)
     .query(api.tournaments.lifecycle.getPublicTournament, {

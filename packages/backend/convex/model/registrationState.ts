@@ -88,7 +88,7 @@ export async function setRegistration(
     tournament.registration === "open"
   )
     throw userError(
-      "Closing registration completes this event. Use Close registration on its overview.",
+      "Closing registration completes this event. Use Close registration in Registrations.",
     );
   await writeRegistration(ctx, tournament, fields, user);
 }

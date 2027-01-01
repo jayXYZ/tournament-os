@@ -17,18 +17,27 @@ vi.mock('convex/react', () => ({
   useMutation: () => mutate,
   useConvex: () => ({}),
   usePaginatedQuery: () => ({ status: 'CanLoadMore', results: [], loadMore }),
-  useQuery: (ref: Parameters<typeof getFunctionName>[0]) =>
-    getFunctionName(ref).endsWith('getAttendance')
-      ? {
-          frozenAtStart: false,
-          checkInEnabled: true,
-          canRecord: true,
-          canConfigure: true,
-          checkedIn: 100,
-          included: 0,
-          awaiting: 2,
-        }
-      : undefined,
+  useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
+    if (args === 'skip') return undefined
+    const name = getFunctionName(ref)
+    if (name.endsWith('getAttendance'))
+      return {
+        frozenAtStart: false,
+        checkInEnabled: true,
+        canRecord: true,
+        canConfigure: true,
+        checkedIn: 100,
+        included: 0,
+        awaiting: 2,
+      }
+    if (name.endsWith('getPairingsBoard'))
+      return {
+        playersAwaitingDetails: [
+          { registrationId: 'unnamed', label: 'new@example.test' },
+        ],
+      }
+    return undefined
+  },
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
@@ -127,6 +136,7 @@ test('announces all three totals and confirms disabling saved decisions', async 
   await mount(
     <AttendanceSummary
       tournamentId={tournamentId}
+      onShowAwaiting={vi.fn()}
       summary={{
         frozenAtStart: false,
         checkInEnabled: true,
@@ -192,6 +202,28 @@ test('an empty live page advances, and the count clears an unrelated search', as
   expect(search.value).toBe('')
 })
 
+test('registrations list the unnamed entries holding the start', async () => {
+  const event = {
+    _id: tournamentId,
+    format: 'standard',
+    lifecycle: 'upcoming',
+    confirmedRegistrationCount: 12,
+    playerCapacity: 32,
+  } as Doc<'tournaments'>
+  await mount(
+    <RegistrationsView
+      tournament={event}
+      filter={undefined}
+      setFilter={vi.fn()}
+    />,
+  )
+  expect(document.body.textContent).toContain('12 of 32 registered')
+  expect(document.body.textContent).toContain(
+    '1 player is awaiting player details',
+  )
+  expect(document.body.textContent).toContain('new@example.test')
+})
+
 test('a reactive decision change returns focus to the same registration', async () => {
   await mount(
     <AttendanceControl
@@ -232,7 +264,11 @@ test('off-mode shows the setting without suggesting outstanding work', async () 
     awaiting: 17,
   }
   await mount(
-    <AttendanceSummary tournamentId={tournamentId} summary={summary} />,
+    <AttendanceSummary
+      tournamentId={tournamentId}
+      onShowAwaiting={vi.fn()}
+      summary={summary}
+    />,
   )
   expect(button('Enable check-in')).toBeDefined()
   expect(document.body.textContent).not.toContain('awaiting check-in')
@@ -240,6 +276,7 @@ test('off-mode shows the setting without suggesting outstanding work', async () 
     root.render(
       <AttendanceSummary
         tournamentId={tournamentId}
+        onShowAwaiting={vi.fn()}
         summary={{ ...summary, canConfigure: false }}
       />,
     ),

@@ -231,9 +231,7 @@ const event = {
   series: null,
   joinAccess: { invited: false, canClaim: false },
 }
-const late = params.has('late')
-const currentRound = late ? 13 : 2
-const plannedRounds = late || location.search.includes('ready') ? 15 : 5
+const plannedRounds = location.search.includes('ready') ? 15 : 5
 const meetings = params.has('meetings')
 const phase = {
   _id: 'phase',
@@ -252,8 +250,8 @@ const manualPairing = location.search.includes('unpaired')
 const round = {
   _id: 'r2',
   tournamentPhaseId: 'phase',
-  roundNumber: currentRound,
-  roundName: 'Round ' + currentRound,
+  roundNumber: 2,
+  roundName: 'Round 2',
   roundStatus: 'in_progress',
   pairingsPublishedAt: manualPairing ? undefined : 1,
 }
@@ -591,8 +589,6 @@ const answers: Record<string, unknown> = {
           tableCount: 12,
           resultsIn: location.search.includes('ready') ? 12 : 11,
           activeTableCount: 1,
-          byeCount: 0,
-          playerReportedCount: 0,
         },
     phases: [
       {
@@ -604,13 +600,13 @@ const answers: Record<string, unknown> = {
         rounds: draftStage
           ? []
           : [
-              ...Array.from({ length: currentRound - 1 }, (_, i) => ({
+              {
                 ...round,
-                _id: 'r' + (late ? 'past' : '') + (i + 1),
-                roundNumber: i + 1,
-                roundName: 'Round ' + (i + 1),
+                _id: 'r1',
+                roundNumber: 1,
+                roundName: 'Round 1',
                 roundStatus: 'completed',
-              })),
+              },
               round,
             ],
       },
@@ -649,7 +645,6 @@ const answers: Record<string, unknown> = {
   },
   'tournaments/rounds:listRoundPairings': [{ match, players }],
   'tournaments/rounds:listRoundPlayerLabels': [],
-  'tournaments/auditLog:listRecentAuditEvents': [],
   'tournaments/publicResults:listPublicDecklists': rows.map((row) => ({
     code: row.playerId,
     name: row.name,

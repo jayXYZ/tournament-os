@@ -15,13 +15,13 @@ import {
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
-// The organizer overview's live band reads result progress and the field's
-// participation counts off the pairings board. Five players pair to two
+// The organizer's advance button and roster read result progress and the
+// field's participation counts off the pairings board. Five players pair to two
 // tables and a bye, which exercises every counter at once.
 test("the board carries live round result progress and field counts", async () => {
   const t = createConvexTest();
   const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
-    name: "Overview counts",
+    name: "Board counts",
     playerCount: 5,
     tiebreak: "descending",
   });
@@ -49,9 +49,7 @@ test("the board carries live round result progress and field counts", async () =
   expect(board.liveRound).toMatchObject({
     roundNumber: 1,
     tableCount: 2,
-    byeCount: 1,
     resultsIn: 0,
-    playerReportedCount: 0,
   });
 
   // A player's own report counts toward completion immediately.
@@ -74,12 +72,11 @@ test("the board carries live round result progress and field counts", async () =
   expect(board.liveRound).toMatchObject({
     tableCount: 2,
     resultsIn: 1,
-    playerReportedCount: 1,
   });
   // One table remains, so the round cannot complete yet.
   expect(board.nextStep).toMatchObject({ kind: "startTimer", ready: true });
 
-  // The organizer overriding it clears the player attribution.
+  // The organizer overriding it does not count the table twice.
   const opponent = await opponentNumber(
     t,
     playerOneMatch._id,
@@ -96,10 +93,7 @@ test("the board carries live round result progress and field counts", async () =
   board = await organizer.query(api.tournaments.rounds.getPairingsBoard, {
     tournamentId,
   });
-  expect(board.liveRound).toMatchObject({
-    resultsIn: 1,
-    playerReportedCount: 0,
-  });
+  expect(board.liveRound).toMatchObject({ tableCount: 2, resultsIn: 1 });
 
   // A drop moves one player out of the active count.
   await organizerDrop(organizer, registrationIds[4]);
@@ -122,7 +116,7 @@ test("the board carries live round result progress and field counts", async () =
 test("the field counts follow drops, reinstates, a cut, and its rewind", async () => {
   const t = createConvexTest();
   const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
-    name: "Overview field tally",
+    name: "Board field tally",
     playerCount: 5,
     tiebreak: "descending",
     phases: [

@@ -171,7 +171,7 @@ async function play(owner, actor, event) {
 }
 
 async function copy(page, source, week) {
-  await page.goto("/admin/tournaments/" + source.publicCode);
+  await page.goto("/admin/tournaments/" + source.publicCode + "/settings");
   await button(page, "Copy event").click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText(address);

@@ -169,7 +169,7 @@ a second organization for access checks.
    losses and check that players cannot see the held round.
 2. Publish. Answer a rules question at the table without touching the app.
    Have Staff grant time from Pairings. Compare the adjusted deadline in
-   Overview and Player View. Confirm no score or conduct record was created.
+   Pairings and Player View. Confirm no score or conduct record was created.
 3. Issue a formal warning from Pairings and review it in Registrations.
    Flag an empty table with a missing score. Verify completion waits, then
    enter the recovered score. At another table record a no-show, correct

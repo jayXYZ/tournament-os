@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import { Swords } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Hourglass, Swords, X } from 'lucide-react'
 
 import { displayPlayerName } from '@paper-pairings/core'
 import {
@@ -9,12 +9,14 @@ import {
   RoundFavoritesProvider,
   useRoundFavorites,
 } from '../favorites'
+import { waitingOnTables } from '../progression-timeline'
 import { ChangeTableDialog } from './change-table-dialog'
 import { ManageMatchMenu } from './manage-match-menu'
 import { MatchResultCell } from './match-result-cell'
 import { TableDetails } from './table-details'
 import { pairingPlayerName, toScoreSlip } from './pairing-row'
 import { useRoundPairings } from './use-round-pairings'
+import type { ManagedMatch } from './manage-match-menu'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
 import type { PairingRow } from './pairing-row'
@@ -25,6 +27,7 @@ import {
 } from '@/components/shared/score-slip'
 import { TableEmptyState } from '@/components/shared/table-empty-state'
 import { TableLoadingSkeleton } from '@/components/shared/table-loading-skeleton'
+import { Button } from '@/components/ui/button'
 import { DataTable, DataTableColumnHeader } from '@/components/ui/data-table'
 import {
   DataTableToolbar,
@@ -41,6 +44,7 @@ function buildPairingColumns(
   canEditPairings: boolean,
   canEnterResults: boolean,
   isPublishedLiveRound: boolean,
+  onManage: (managed: ManagedMatch | null) => void,
 ): Array<DataTableColumnDef<PairingRow>> {
   return [
     {
@@ -110,10 +114,17 @@ function buildPairingColumns(
           canEditPairings={canEditPairings}
           canEnterResults={canEnterResults}
           isPublishedLiveRound={isPublishedLiveRound}
+          onManage={onManage}
         />
       ),
     },
   ]
+}
+
+function isOutstanding({ match, players }: PairingRow) {
+  return (
+    match.matchStatus !== 'completed' && !players.some((player) => player.isBye)
+  )
 }
 
 export function PairingsTable({
@@ -136,6 +147,12 @@ export function PairingsTable({
   isPublishedLiveRound: boolean
 }) {
   const pairings = useRoundPairings(tournamentId, roundId)
+  // Holds the round rather than a flag, so the next round opens unfiltered.
+  const [outstandingIn, setOutstandingIn] = useState<typeof roundId | null>(
+    null,
+  )
+  const outstandingOnly = isPublishedLiveRound && outstandingIn === roundId
+  const [managing, setManaging] = useState<ManagedMatch | null>(null)
   const columns = useMemo(
     () =>
       buildPairingColumns(
@@ -144,6 +161,7 @@ export function PairingsTable({
         canEditPairings,
         canEnterResults,
         isPublishedLiveRound,
+        setManaging,
       ),
     [
       bestOf,
@@ -155,6 +173,55 @@ export function PairingsTable({
   )
 
   const favorites = useRoundFavorites(roundId)
+
+  const matching = useMemo(
+    () =>
+      pairings?.filter(
+        (row) =>
+          (!favorites.only ||
+            row.players.some((player) =>
+              favorites.seats.has(player.playerId),
+            )) &&
+          (!outstandingOnly || isOutstanding(row)),
+      ),
+    [pairings, favorites.only, favorites.seats, outstandingOnly],
+  )
+  // A match's dialogs live in its row, and results keep arriving while staff
+  // use them. Hold the list as it was when they opened: dropping any settled
+  // table could take the row away or move it to another page.
+  const [held, setHeld] = useState<{
+    matchId: Id<'tournamentMatches'>
+    listed: Set<Id<'tournamentMatches'>>
+  } | null>(null)
+  if (managing?.matchId !== held?.matchId)
+    setHeld(
+      managing && {
+        matchId: managing.matchId,
+        listed: new Set(matching?.map((row) => row.match._id)),
+      },
+    )
+  const rows = useMemo(
+    () =>
+      held
+        ? pairings?.filter((row) => held.listed.has(row.match._id))
+        : matching,
+    [pairings, matching, held],
+  )
+  // Once the list catches up, the table's row can be gone or on another page,
+  // along with the button focus returns to. Leave focus alone if staff have
+  // already moved elsewhere, and keep their place in the list.
+  const outstandingFilter = useRef<HTMLButtonElement>(null)
+  const lastTrigger = useRef<HTMLButtonElement | null>(null)
+  useEffect(() => {
+    const closed = managing ? null : lastTrigger.current
+    lastTrigger.current = managing?.trigger ?? null
+    if (
+      closed &&
+      !closed.isConnected &&
+      document.activeElement === document.body
+    )
+      outstandingFilter.current?.focus({ preventScroll: true })
+  }, [managing])
 
   if (pairings === undefined) {
     return <TableLoadingSkeleton />
@@ -170,21 +237,15 @@ export function PairingsTable({
     )
   }
 
+  const outstanding = pairings.filter(isOutstanding).length
+
   // On narrow screens the result sits below the players so the table
   // number and the Manage button both stay in reach.
   return (
     <RoundFavoritesProvider value={favorites.seats}>
       <DataTable
         columns={columns}
-        data={
-          favorites.only
-            ? pairings.filter((row) =>
-                row.players.some((player) =>
-                  favorites.seats.has(player.playerId),
-                ),
-              )
-            : pairings
-        }
+        data={rows ?? pairings}
         getRowId={(row) => row.match._id}
         className="sm:min-w-[640px] max-sm:[&_tr]:grid max-sm:[&_tr]:grid-cols-[5rem_minmax(0,1fr)_4.5rem] max-sm:[&_td[colspan]]:col-span-full max-sm:[&_th]:flex max-sm:[&_th]:items-center max-sm:[&_th:last-child]:justify-end max-sm:[&_td]:h-auto"
         noResultsLabel={
@@ -194,6 +255,8 @@ export function PairingsTable({
             ) : (
               <NoFavorites />
             )
+          ) : outstanding === 0 && outstandingOnly ? (
+            'Every result is in.'
           ) : (
             'No matches match your search.'
           )
@@ -219,6 +282,27 @@ export function PairingsTable({
               'Search players or table number',
             )}
           >
+            {isPublishedLiveRound ? (
+              <Button
+                ref={outstandingFilter}
+                type="button"
+                variant={outstandingOnly ? 'default' : 'outline'}
+                aria-pressed={outstandingOnly}
+                title={
+                  outstandingOnly
+                    ? 'Show every table'
+                    : 'Show only tables without a result'
+                }
+                onClick={() => {
+                  table.setPageIndex(0)
+                  setOutstandingIn(outstandingOnly ? null : roundId)
+                }}
+              >
+                <Hourglass aria-hidden data-icon="inline-start" />
+                {waitingOnTables(outstanding)}
+                {outstandingOnly && <X aria-hidden data-icon="inline-end" />}
+              </Button>
+            ) : null}
             <FavoritesFilter
               active={favorites.only}
               onChange={(next) => {

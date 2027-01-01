@@ -16,42 +16,19 @@ import { inProgressRound, liveDraft } from './pairings-board'
 import { phaseLabel } from './phase-label'
 import type { PairingsBoard } from './pairings-board'
 
-// What the overview's body lists for the tournament's current state.
-export type OverviewBody =
-  | 'setup'
-  | 'registration'
-  // Players are drafting or building decks; the next round is not paired.
-  | 'draft'
-  | 'unpublished-pairings'
-  | 'live'
-  | 'between-rounds'
-  // The last round is complete and only completing the event remains, so
-  // the body must not send the organizer to generate another round.
-  | 'final-round-complete'
-  | 'finished'
-  | 'cancelled'
-
 export type NextStepDescription = {
-  // The state the live band leads with: "Round 3 of 5", "Not published".
-  headline: string
   // The confirmation can spell out both effects of a short button label.
   actionLabel: string
   reviewLabel?: string
   successLabel: string
-  // What the action will do, or what is holding it back. Shown beneath the
-  // button in the expanded band; the compact strip folds it into a title.
+  // What the action will do, or what is holding it back.
   hint: string | null
-  body: OverviewBody
 }
 
-// The board's nextStep is the one value that may speak for the tournament's
-// state: the advance button already reads it, and the overview's headline,
-// hint, and body read this same projection, so the page can never contradict
-// itself (a running timer beside "the event has not begun"). Presentation
-// only — nothing here re-derives readiness.
+// What the board's nextStep does, in words. Presentation only: nothing here
+// re-derives readiness.
 export function describeNextStep(board: PairingsBoard): NextStepDescription {
   const { nextStep: step, tournament, field, liveRound } = board
-  const roundHeadline = describeCurrentRound(board)
   const generation = tournament.autoPublishPairings
     ? {
         actionLabel: 'Generate & publish pairings',
@@ -70,22 +47,18 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
     (step.kind === 'startTournament' || step.kind === 'generateNextRound')
   ) {
     return {
-      headline:
-        drafted.draftStatus === 'building' ? 'Deck building' : 'Drafting',
       ...generation,
       hint: step.ready
         ? drafted.phaseType === 'swiss'
           ? 'Ends deck building and pairs each player with the one across their draft table.'
           : 'Ends deck building and pairs the bracket.'
         : step.reason,
-      body: 'draft',
     }
   }
 
   switch (step.kind) {
     case 'publishTournament':
       return {
-        headline: 'Not published',
         actionLabel: 'Publish',
         successLabel: 'Published',
         hint: step.ready
@@ -93,32 +66,17 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
             ? 'Publishes every start time of this event.'
             : 'Nobody can register until the event is published.'
           : step.reason,
-        body: 'setup',
       }
     case 'startPlayerMeeting':
-      // A meeting is pending before the event (the first phase's) or between
-      // phases (a cut's), and the headline follows the lifecycle like the body.
       return {
-        headline:
-          tournament.lifecycle === 'in_progress'
-            ? `${roundHeadline} complete`
-            : describeRegistration(board),
         actionLabel: 'Start player meeting',
         successLabel: 'Meeting started',
         hint: step.ready
           ? 'Seats the field alphabetically. Players see their seat while the meeting is live.'
           : step.reason,
-        body:
-          tournament.lifecycle === 'in_progress'
-            ? 'between-rounds'
-            : 'registration',
       }
     case 'startDraft':
       return {
-        headline:
-          tournament.lifecycle === 'in_progress'
-            ? `${roundHeadline} complete`
-            : describeRegistration(board),
         actionLabel: 'Seat the draft',
         successLabel: 'Draft seated',
         hint: step.ready
@@ -126,37 +84,24 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
             ? 'Seats everyone who advances in new pods, grouped by their standing.'
             : `Seats ${field.active} players at random in ${describePods(field.active)}${tournament.registration === 'open' ? ' and closes registration' : ''}.${describeEnded(tournament)}`
           : step.reason,
-        body:
-          tournament.lifecycle === 'in_progress'
-            ? 'between-rounds'
-            : 'registration',
       }
     case 'startDeckBuilding':
       return {
-        headline: 'Drafting',
         actionLabel: 'Start deck building',
         successLabel: 'Deck building started',
         hint: step.ready
           ? `Starts a ${formatTimer(tournament.buildDurationMs ?? DEFAULT_BUILD_DURATION_MS)} clock. Do this when every pod has finished drafting.`
           : step.reason,
-        body: 'draft',
       }
     case 'startTournament':
       return {
-        headline:
-          tournament.lifecycle === 'upcoming'
-            ? describeRegistration(board)
-            : 'Ready to pair round 1',
         ...generation,
         hint: step.ready
           ? `Pairs round 1 for ${field.active} ${field.active === 1 ? 'player' : 'players'}${tournament.lifecycle === 'upcoming' ? ' and starts the event' : ''}.`
           : step.reason,
-        // Under way with no round: its draft stands and round one was rewound.
-        body: tournament.lifecycle === 'upcoming' ? 'registration' : 'draft',
       }
     case 'publishPairings':
       return {
-        headline: `${roundHeadline} paired`,
         actionLabel: 'Publish pairings',
         successLabel: 'Pairings published',
         // Blocked when a broken pairing left players unpaired; the reason
@@ -164,19 +109,15 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
         hint: step.ready
           ? 'Players cannot see their tables until pairings are published.'
           : step.reason,
-        body: 'unpublished-pairings',
       }
     case 'startTimer':
       return {
-        headline: roundHeadline,
         actionLabel: 'Start round timer',
         successLabel: 'Timer started',
         hint: `${formatTimer(tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS)} round. Results can be entered before the timer starts.`,
-        body: 'live',
       }
     case 'completeRound':
       return {
-        headline: roundHeadline,
         actionLabel: tournament.reviewStandings
           ? 'End round'
           : 'End round & post standings',
@@ -189,24 +130,20 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
             ? 'Completes the round and holds standings for review.'
             : 'All results are in. Posts standings and readies the next round.'
           : liveRound
-            ? `Available once all ${liveRound.tableCount} results are in.`
+            ? `${liveRound.resultsIn} of ${liveRound.tableCount} results in, ${liveRound.activeTableCount} ${liveRound.activeTableCount === 1 ? 'table' : 'tables'} still playing.`
             : step.reason,
-        body: 'live',
       }
     case 'generateNextRound':
       return {
-        headline: `${roundHeadline} complete`,
         ...generation,
         hint: step.ready
           ? tournament.reviewStandings
             ? 'Pairs the next round without releasing standings.'
             : 'Pairs the next round from the posted standings.'
           : step.reason,
-        body: 'between-rounds',
       }
     case 'completeTournament':
       return {
-        headline: 'Final round complete',
         actionLabel: 'Complete tournament',
         successLabel: 'Tournament completed',
         hint: step.ready
@@ -214,39 +151,20 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
             ? 'Closes the event. Release final standings separately.'
             : 'Posts final standings and closes the event.'
           : step.reason,
-        body: 'final-round-complete',
       }
     case 'tournamentCompleted':
       return {
-        headline: 'Finished',
         actionLabel: 'Tournament complete',
         successLabel: 'Tournament complete',
         hint: null,
-        body: 'finished',
       }
     case 'tournamentCancelled':
       return {
-        headline: 'Cancelled',
         actionLabel: 'Tournament cancelled',
         successLabel: 'Tournament cancelled',
         hint: null,
-        body: 'cancelled',
       }
   }
-}
-
-function describeRegistration({ field, tournament }: PairingsBoard) {
-  const count = `${field.confirmed} of ${tournament.playerCapacity}`
-  // Its hours decide, and the registration bar above follows their clock.
-  if (tournament.onDemand && tournament.registration === 'open')
-    return `${count} registered`
-  const state =
-    tournament.registration === 'open'
-      ? 'open'
-      : tournament.registrationOpensAt === undefined
-        ? 'closed'
-        : 'not open yet'
-  return `Registration ${state}, ${count}`
 }
 
 function describePods(playerCount: number) {
@@ -254,39 +172,6 @@ function describePods(playerCount: number) {
   return sizes.length === 1
     ? 'one pod'
     : `${sizes.length} pods (${sizes.join(', ')})`
-}
-
-export type RoundPosition = {
-  // The phase's name as the timeline shows it.
-  phaseName: string
-  // 1-based within the phase. Round numbers are global across the
-  // tournament, so this counts from the phase's timeline start
-  // (model/phases.ts).
-  roundInPhase: number
-  // null while the phase's length is still unresolved.
-  planned: number | null
-}
-
-// Where a round sits in its phase. The one derivation the headline and the
-// live band's Round cell both read, so "Round 3 of 5" can never disagree with
-// the "3 of 5" figure beside it.
-export function roundPosition(
-  board: PairingsBoard,
-  round: PairingsBoard['phases'][number]['rounds'][number],
-): RoundPosition {
-  const phaseIndex = board.phases.findIndex(
-    (phaseBoard) => phaseBoard.phase._id === round.tournamentPhaseId,
-  )
-  const phaseBoard = board.phases[phaseIndex]
-  const start = phaseBoard.timeline.startRoundNumber ?? round.roundNumber
-  return {
-    phaseName: phaseLabel(
-      phaseBoard.phase,
-      phaseIndex > 0 ? board.phases[phaseIndex - 1].phase : undefined,
-    ),
-    roundInPhase: round.roundNumber - start + 1,
-    planned: phaseBoard.timeline.plannedRoundCount,
-  }
 }
 
 // "Round 3 of 5" for a single-phase event; "Swiss, round 3 of 5" once phases
@@ -299,7 +184,16 @@ export function describeCurrentRound(board: PairingsBoard) {
   if (!round) {
     return 'Round 1'
   }
-  const { phaseName, roundInPhase, planned } = roundPosition(board, round)
+  const phaseIndex = board.phases.findIndex(
+    (phaseBoard) => phaseBoard.phase._id === round.tournamentPhaseId,
+  )
+  const { phase, timeline } = board.phases[phaseIndex]
+  // Round numbers are global across the tournament, so count from the phase's
+  // timeline start (model/phases.ts). `planned` is null while the phase's
+  // length is still unresolved.
+  const roundInPhase =
+    round.roundNumber - (timeline.startRoundNumber ?? round.roundNumber) + 1
+  const planned = timeline.plannedRoundCount
   const position =
     planned === null
       ? `round ${roundInPhase}`
@@ -307,7 +201,7 @@ export function describeCurrentRound(board: PairingsBoard) {
   if (board.phases.length === 1) {
     return position.replace('round', 'Round')
   }
-  return `${phaseName}, ${position}`
+  return `${phaseLabel(phase, board.phases[phaseIndex - 1]?.phase)}, ${position}`
 }
 
 // The board has no clock, so it can call the start ready outside an on-demand

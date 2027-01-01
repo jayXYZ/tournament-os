@@ -130,7 +130,7 @@ export async function live(env, open, fixture) {
   await expect(alpha.locator("body")).toContainText(
     "Staff corrected this list — 60 main · 1 side",
   );
-  await manager.goto(base);
+  await manager.goto(base + "/pairings");
   await expect(manager.locator("body")).toContainText("+5");
   const { endsAt } = (await owner.query(rounds.getPairingsBoard, event))
     .tournament.roundTimer;
