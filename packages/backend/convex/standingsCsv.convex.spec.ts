@@ -301,13 +301,6 @@ test("access is checked again on download, including cross-event round ids and r
   } as const;
   const visitor = f.t.withIdentity(playerIdentity(99));
   await visitor.mutation(api.users.upsertMe, {});
-  const staff = api.tournaments.eventStaff;
-  const code = await visitor.mutation(staff.issueCode, {});
-  await f.owner.mutation(staff.assign, {
-    ...f.args,
-    role: "scorekeeper",
-    code,
-  });
   for (const viewer of [f.t, f.t.withIdentity(playerIdentity(1)), visitor])
     await expect(
       viewer.query(rounds.getStandingsCsv, request),

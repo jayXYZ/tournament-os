@@ -300,25 +300,6 @@ const answers: Record<string, unknown> = {
   'payments/payouts:getTournamentPayout': failedPayout,
   'payments/payouts:getConventionPayout': failedPayout,
   'cardCatalog:latest': null,
-  'tournaments/eventStaff:manage': [],
-  'tournaments/eventStaff:board': {
-    name: tournament.name,
-    role: 'scorekeeper',
-    round: {
-      name: round.roundName,
-      bestOf: 3,
-      allowDraws: true,
-      tables: [
-        {
-          table: 9,
-          players: players.map(({ name }) => ({ name })),
-          pending: true,
-          minutes: 0,
-          edit: { matchId: 'match', expected: 'local' },
-        },
-      ],
-    },
-  },
   'tournaments/invites:resolveJoinCode': null,
   'tournaments/invites:getInviteLink': { code: 'ABCDEFGHJK' },
   'series:forTournament': {
@@ -410,6 +391,17 @@ const answers: Record<string, unknown> = {
     : [],
   'users:hasUnclaimedGuest': false,
   'users:me': player,
+  'push:settings': {
+    configured: true,
+    settings: {
+      enabled: false,
+      detailed: false,
+      zone: 'America/New_York',
+      quiet: null,
+      inApp: { tournament: true, pairing: true, round: false, reminder: false },
+      push: { tournament: true, pairing: true, round: false, reminder: false },
+    },
+  },
   'users:needsPlayerNames': location.search.includes('setup'),
   'users:viewerSubject': signedIn ? 'fixture-player' : null,
   'users:getPublicPlayer': player,

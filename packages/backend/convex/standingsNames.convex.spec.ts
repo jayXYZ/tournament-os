@@ -9,7 +9,7 @@ import {
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
-const { eventStaff, lifecycle, publicResults, rounds } = api.tournaments;
+const { lifecycle, publicResults, rounds } = api.tournaments;
 
 test.each(["event", "registered"] as const)(
   "%s results redact display names even for staff and confirmed viewers",
@@ -43,16 +43,6 @@ test.each(["event", "registered"] as const)(
     await member.mutation(api.users.upsertMe, {});
     const visitor = t.withIdentity(playerIdentity(11));
     await visitor.mutation(api.users.upsertMe, {});
-    await owner.mutation(eventStaff.assign, {
-      ...event,
-      role: "judge",
-      code: await visitor.mutation(eventStaff.issueCode, {}),
-    });
-    const {
-      page: [{ link }],
-    } = await visitor.query(eventStaff.mine, {
-      paginationOpts: { cursor: null, numItems: 1 },
-    });
     const entrant = t.withIdentity(playerIdentity(1));
     const first = await owner.mutation(rounds.startTournament, event);
     await playOutCurrentRound(t, tournamentId);
@@ -81,7 +71,6 @@ test.each(["event", "registered"] as const)(
     for (const viewer of [owner, member, visitor, t]) {
       await expect(playerStandings(viewer, event)).rejects.toThrow();
     }
-    expect((await visitor.query(eventStaff.board, { link }))?.round).toBeNull();
     for (const released of [false, true]) {
       if (released) await owner.mutation(rounds.publishPairings, { roundId });
       const registered = await playerStandings(entrant, event);
@@ -122,12 +111,6 @@ test.each(["event", "registered"] as const)(
         );
       }
     }
-    const board = await visitor.query(eventStaff.board, { link });
-    expect(
-      board?.round?.tables
-        .flatMap((row) => row.players.map((p) => p.name))
-        .sort(),
-    ).toEqual(["@handle", "Fourth", "Unnamed player", "Unnamed player"]);
   },
 );
 

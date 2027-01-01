@@ -199,54 +199,37 @@ await local(async (env) => {
     ).toBeVisible();
     // The app files a new account only once setup is done.
     await visitor.mutation(api.users.upsertMe, {});
-    const desk = await open("Visitor", "/settings");
-    await button(desk, "Create staff code").click();
-    await manager.goto(base + "/settings");
-    await manager.getByRole("radio", { name: /Scorekeepers/ }).check();
-    await manager
-      .getByLabel("Staff code")
-      .fill(await desk.locator("output").innerText());
-    await button(manager, "Assign scorekeeper").click();
-    await desk
-      .getByRole("link", { name: /Local Qualifier · scorekeeper/ })
-      .click();
-    await expect(desk.getByText(/Waiting for published/)).toBeVisible();
     await checkFiling(ace, names[0], "000721");
     await checkFiling(env.actor("Sky"), "Sky", "000724");
     await assert.rejects(
       visitor.query(entrantImport.preview, { ...event, csv }),
       /Unauthorized/,
     );
-    await expect(
-      desk.getByRole("button", {
-        name: /Import CSV|Print|Export CSV|Review standings/,
-      }),
-    ).toHaveCount(0);
     const first = await owner.mutation(rounds.startTournament, event);
     await owner.mutation(rounds.publishPairings, { roundId: first });
-    await expect(desk.getByText("Awaiting result")).toHaveCount(2);
     async function score(table, winner, loserGames, draws = 0) {
-      const row = desk
-        .getByRole("listitem")
-        .filter({ hasText: "Table " + table });
-      await row.locator("summary").click();
-      const fields = row.getByRole("spinbutton");
-      const players = await row
-        .locator("label")
-        .evaluateAll((labels) =>
-          labels
-            .slice(0, 2)
-            .map((l) => l.innerText.trim().replace(/ wins$/, "")),
-        );
+      const { _id: roundId } = await owner.query(rounds.getCurrentRound, event);
+      const rows = await owner.query(rounds.listRoundPairings, { roundId });
+      const { match, players } = rows.find(
+        (row) => row.match.tableNumber === table,
+      );
       assert.equal(players.length, 2);
-      const index = winner ? players.indexOf(winner) : 0;
+      const index = winner
+        ? players.findIndex((p) => p.playerName === winner)
+        : 0;
       assert(index >= 0);
-      await fields.nth(index).fill("2");
-      await fields.nth(1 - index).fill(String(loserGames));
-      await row.getByLabel("Drawn games").fill(String(draws));
-      await button(row, "Record score").click();
-      await expect(row.getByText(draws + " drawn games")).toBeVisible();
-      return [players[index], players[1 - index]];
+      const wins = [loserGames, loserGames];
+      wins[index] = 2;
+      await owner.mutation(rounds.recordMatchResult, {
+        matchId: match._id,
+        playerOneRegistrationId: players[0].playerId,
+        playerTwoRegistrationId: players[1].playerId,
+        playerOneGameWins: wins[0],
+        playerTwoGameWins: wins[1],
+        gameDraws: draws,
+        expectedResultRevisionId: null,
+      });
+      return [players[index].playerName, players[1 - index].playerName];
     }
     const { swiss, final } = expected(
       await score(1, null, 1),
@@ -339,7 +322,6 @@ await local(async (env) => {
     await paper(manager, 1, swiss);
     const last = await cut();
     await owner.mutation(rounds.publishPairings, { roundId: last });
-    await expect(desk.getByText("Awaiting result")).toHaveCount(1);
     assert.deepEqual(await score(1, final[0][0], 0), [
       final[0][0],
       final[1][0],
@@ -356,7 +338,6 @@ await local(async (env) => {
     await published(region, final);
     await download(manager, 2, "round", final);
     await owner.mutation(lifecycle.completeTournament, event);
-    await expect(desk.getByText(/assignment is unavailable/)).toBeVisible();
     await expect(button(manager, "Review standings")).toBeVisible();
     await unavailable(last, "final");
     assert.equal((await publicTable()).final, false);

@@ -48,7 +48,6 @@ export async function deleteResultRevisionsForMatch(
 // off this one choice: the match-status precondition, who the result is
 // attributed to, and how (or whether) the audit log records it.
 export type MatchResultPolicy =
-  | { kind: "scorekeeper"; actor: Doc<"users"> }
   | {
       // Organizer entry: may overwrite an existing result — this is also the
       // resolution path when players disagree — and supersedes any player
@@ -107,9 +106,7 @@ export async function applyMatchResult(
   const { match, phase, players, policy } = args;
 
   if (
-    (policy.kind === "player" ||
-      policy.kind === "concession" ||
-      policy.kind === "scorekeeper") &&
+    (policy.kind === "player" || policy.kind === "concession") &&
     match.matchStatus !== "upcoming"
   ) {
     throw userError("Match already has a result");
@@ -242,7 +239,7 @@ export async function applyMatchResult(
             ...eventBase,
             player: auditPlayerRef(policy.concededBy),
           }
-        : policy.kind === "organizer" || policy.kind === "scorekeeper"
+        : policy.kind === "organizer"
           ? { type: "match_result_recorded", ...eventBase, previousResult }
           : { type: "match_result_reported", ...eventBase },
   });
@@ -389,7 +386,7 @@ async function recordCurrentResult(
     // test simulation.
     actor?: {
       actorUserId: Id<"users">;
-      actorRole: AuditActorRole | "scorekeeper";
+      actorRole: AuditActorRole;
     };
     note?: string;
     reportedByRegistrationId?: Id<"tournamentRegistrations">;

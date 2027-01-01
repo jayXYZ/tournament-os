@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
-import { SectionHeader } from '@/components/shared/section-header'
+import { SettingsSection } from '@/components/settings/settings-section'
 import { Button } from '@/components/ui/button'
 import {
   Field,
@@ -13,7 +13,6 @@ import {
   FieldDescription,
   FieldLabel,
 } from '@/components/ui/field'
-import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
@@ -62,53 +61,49 @@ export function ProfilePrivacyCard({
   const historyDisabled = busy || !profileVisible
 
   return (
-    <section className="flex flex-col gap-4">
-      <SectionHeader
-        title="Profile privacy"
-        description="Control what other players see when they open your public profile page."
-      />
-      <div className="grid gap-4">
-        <Field orientation="horizontal" data-disabled={busy}>
-          <FieldContent>
-            <FieldLabel htmlFor="settings-profile-visible">
-              Public profile
-            </FieldLabel>
-            <FieldDescription>
-              When off, your profile page looks like it does not exist to
-              everyone but you.
-            </FieldDescription>
-          </FieldContent>
-          <Switch
-            id="settings-profile-visible"
-            checked={profileVisible}
-            disabled={busy}
-            onCheckedChange={(checked) => void handleProfileVisibility(checked)}
-            aria-label="Public profile"
-          />
-        </Field>
-        <Separator />
-        <Field orientation="horizontal" data-disabled={historyDisabled}>
-          <FieldContent>
-            <FieldLabel htmlFor="settings-history-visible">
-              Show tournament history
-            </FieldLabel>
-            <FieldDescription>
-              When off, your profile stays visible but your past tournament
-              results are hidden from everyone but you.
-              {profileVisible
-                ? ''
-                : ' Unavailable while your profile is private.'}
-            </FieldDescription>
-          </FieldContent>
-          <Switch
-            id="settings-history-visible"
-            checked={historyVisible}
-            disabled={historyDisabled}
-            onCheckedChange={(checked) => void handleHistoryVisibility(checked)}
-            aria-label="Show tournament history"
-          />
-        </Field>
-      </div>
+    <SettingsSection
+      title="Profile privacy"
+      description="What other players see when they open your profile."
+    >
+      <Field orientation="horizontal" data-disabled={busy}>
+        <FieldContent>
+          <FieldLabel htmlFor="settings-profile-visible">
+            Public profile
+          </FieldLabel>
+          <FieldDescription>
+            When off, your profile page looks like it does not exist to everyone
+            but you.
+          </FieldDescription>
+        </FieldContent>
+        <Switch
+          id="settings-profile-visible"
+          checked={profileVisible}
+          disabled={busy}
+          onCheckedChange={(checked) => void handleProfileVisibility(checked)}
+          aria-label="Public profile"
+        />
+      </Field>
+      <Field orientation="horizontal" data-disabled={historyDisabled}>
+        <FieldContent>
+          <FieldLabel htmlFor="settings-history-visible">
+            Show tournament history
+          </FieldLabel>
+          <FieldDescription>
+            When off, your profile stays visible but your past tournament
+            results are hidden from everyone but you.
+            {profileVisible
+              ? ''
+              : ' Unavailable while your profile is private.'}
+          </FieldDescription>
+        </FieldContent>
+        <Switch
+          id="settings-history-visible"
+          checked={historyVisible}
+          disabled={historyDisabled}
+          onCheckedChange={(checked) => void handleHistoryVisibility(checked)}
+          aria-label="Show tournament history"
+        />
+      </Field>
       <div>
         <Button asChild type="button" variant="outline">
           <Link
@@ -120,6 +115,6 @@ export function ProfilePrivacyCard({
           </Link>
         </Button>
       </div>
-    </section>
+    </SettingsSection>
   )
 }

@@ -1,7 +1,6 @@
 import { useQuery } from 'convex/react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { EventStaff } from './event-staff'
 import { ResultReminders } from './result-reminders'
 import { DangerZoneCard } from './danger-zone-card'
 import { EntryFeeCard } from './entry-fee-card'
@@ -91,9 +90,6 @@ export function TournamentSettingsView({
                 key={`${setup.tournament._id}-details`}
                 tournament={setup.tournament}
               />
-              {!registrationOnly && (
-                <EventStaff key={tournamentId} tournamentId={tournamentId} />
-              )}
             </SectionStack>
             {!registrationOnly && (
               <>

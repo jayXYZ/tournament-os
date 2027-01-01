@@ -1,171 +1,125 @@
-import { useNotificationSettings } from '@paper-pairings/core'
-import { useState } from 'react'
+import { useId } from 'react'
+import { useMutation, useQuery } from 'convex/react'
+import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { NotificationOwner } from '@paper-pairings/core'
+import { SettingsSection } from '@/components/settings/settings-section'
 import { SectionHeader } from '@/components/shared/section-header'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldLabel,
+} from '@/components/ui/field'
 import { Switch } from '@/components/ui/switch'
+import { useBusyAction } from '@/hooks/use-busy-action'
 
-export function Notifications({
+const alerts = [
+  ['tournament', 'Tournament start', 'The organizer starts the event.'],
+  ['pairing', 'New pairings', 'Your table for the next round is posted.'],
+  ['round', 'Round clock', 'The clock starts for your round.'],
+  [
+    'reminder',
+    'Missing result',
+    'Your match still needs a result. Only at events where the organizer turns on reminders.',
+  ],
+] as const
+const allOn = { tournament: true, pairing: true, round: true, reminder: true }
+
+// The website only shows alerts inside an open event page. Push, its lock
+// screen preview and quiet hours belong to the phone, so the mobile app is
+// the only place to change them.
+export function AccountNotifications() {
+  return (
+    <SettingsSection
+      title="Notifications"
+      description="Alerts shown while you have an event open, here or in the mobile app. Set up push notifications in the mobile app."
+    >
+      <AlertSwitches />
+    </SettingsSection>
+  )
+}
+
+export function EventNotifications({
   ownerId,
-  convention = false,
 }: {
-  ownerId?: NotificationOwner
-  convention?: boolean
+  ownerId: NotificationOwner
 }) {
-  const [open, setOpen] = useState(false)
   return (
     <section className="grid w-full gap-4">
       <SectionHeader
         title="Notifications"
-        description={
-          convention
-            ? 'Conventions have no optional alerts yet. These choices are saved for this convention only. Each tournament has separate settings.'
-            : ownerId
-              ? 'Turn off account alerts for this event. Match and reporting controls stay available.'
-              : 'Set defaults for all events. Enable this phone in the mobile app to receive push alerts.'
-        }
+        description="Turn off alerts for this event only."
       />
-      <Button
-        variant="outline"
-        className="w-fit"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        {open ? 'Close settings' : 'Manage notifications'}
-      </Button>
-      {open && <Editor key={ownerId} ownerId={ownerId} />}
+      <AlertSwitches key={ownerId} ownerId={ownerId} />
     </section>
   )
 }
-function Editor({ ownerId }: { ownerId?: NotificationOwner }) {
-  const form = useNotificationSettings(ownerId)
-  if (!form)
+
+function AlertSwitches({ ownerId }: { ownerId?: NotificationOwner }) {
+  const id = useId()
+  const data = useQuery(api.push.settings, { ownerId })
+  const save = useMutation(api.push.save)
+  const override = useMutation(api.push.override)
+  const { busy, run } = useBusyAction()
+
+  if (!data)
     return (
-      <p role="status">
-        {form === null ? 'Settings unavailable.' : 'Loading settings…'}
+      <p role="status" className="text-sm text-muted-foreground">
+        {data === null ? 'Notifications are unavailable.' : 'Loading…'}
       </p>
     )
-  const { settings, change, groups, message, submit, dirty, busy, overridden } =
-    form
-  const { quiet } = settings
+
+  const { settings, configured } = data
+  const limits = data.limits ?? { inApp: allOn, push: allOn }
+
+  // Push choices are sent back as they were.
+  function toggle(alert: keyof typeof allOn, on: boolean) {
+    void run(
+      () =>
+        ownerId
+          ? override({
+              ownerId,
+              channels: { ...limits, inApp: { ...limits.inApp, [alert]: on } },
+            })
+          : save({
+              settings: {
+                ...settings,
+                // A first save also fixes the zone quiet hours will use.
+                zone: configured
+                  ? settings.zone
+                  : Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+                inApp: { ...settings.inApp, [alert]: on },
+              },
+            }),
+      'Could not update notifications.',
+    )
+  }
+
   return (
-    <fieldset className="grid gap-4 text-sm" disabled={busy}>
-      {!ownerId && (
-        <>
-          <Toggle
-            label="Allow push notifications"
-            checked={settings.enabled}
-            onChange={(enabled) => change({ enabled })}
-          />
-          <Toggle
-            label="Show table and opponent’s first name on the lock screen"
-            checked={settings.detailed}
-            onChange={(detailed) => change({ detailed })}
-          />
-          <label>
-            Time zone (IANA)
-            <Input
-              value={settings.zone}
-              onChange={(e) => change({ zone: e.target.value })}
+    <>
+      {alerts.map(([alert, label, description]) => {
+        const blocked = !!ownerId && !settings.inApp[alert]
+        const disabled = busy || blocked
+        return (
+          <Field key={alert} orientation="horizontal" data-disabled={disabled}>
+            <FieldContent>
+              <FieldLabel htmlFor={`${id}-${alert}`}>{label}</FieldLabel>
+              <FieldDescription id={`${id}-${alert}-note`}>
+                {blocked ? 'Off in your account settings.' : description}
+              </FieldDescription>
+            </FieldContent>
+            <Switch
+              id={`${id}-${alert}`}
+              aria-describedby={`${id}-${alert}-note`}
+              checked={
+                settings.inApp[alert] && (!ownerId || limits.inApp[alert])
+              }
+              disabled={disabled}
+              onCheckedChange={(on) => toggle(alert, on)}
             />
-          </label>
-          <Toggle
-            label="Quiet hours"
-            checked={!!quiet}
-            onChange={(on) =>
-              change({ quiet: on ? { from: '22:00', to: '08:00' } : null })
-            }
-          />
-          {quiet && (
-            <div className="flex flex-wrap gap-3">
-              {(['from', 'to'] as const).map((k) => (
-                <label key={k}>
-                  {k === 'from' ? 'From' : 'Until'}
-                  <Input
-                    type="time"
-                    value={quiet[k]}
-                    onChange={(e) =>
-                      change({ quiet: { ...quiet, [k]: e.target.value } })
-                    }
-                  />
-                </label>
-              ))}
-            </div>
-          )}
-        </>
-      )}
-      {ownerId && (
-        <p className="text-muted-foreground">
-          Account time zone · {settings.zone}
-          {quiet && ` · Quiet from ${quiet.from} to ${quiet.to}`}
-        </p>
-      )}
-      {groups.map((group) => (
-        <div key={group.label} className="grid gap-3">
-          <h3 className="font-semibold">{group.label}</h3>
-          {group.rows.map((row) => (
-            <Toggle
-              key={row.label}
-              label={row.label}
-              description={row.source}
-              checked={row.on}
-              disabled={row.blocked}
-              onChange={row.change}
-            />
-          ))}
-        </div>
-      ))}
-      <p className="text-muted-foreground">
-        Result reminders also need an organizer schedule. These settings never
-        change email, admission or payment updates.
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={!dirty} onClick={() => void submit()}>
-          Save notifications
-        </Button>
-        {ownerId && (
-          <Button
-            variant="outline"
-            disabled={!dirty && !overridden}
-            onClick={() => void submit(true)}
-          >
-            Use account defaults
-          </Button>
-        )}
-      </div>
-      <p role="status">{message}</p>
-    </fieldset>
-  )
-}
-function Toggle({
-  label,
-  description,
-  checked,
-  disabled,
-  onChange,
-}: {
-  label: string
-  description?: string
-  checked: boolean
-  disabled?: boolean
-  onChange: (checked: boolean) => void
-}) {
-  return (
-    <label className="flex items-center justify-between gap-3">
-      <span>
-        {label}
-        {description && (
-          <span className="block text-xs text-muted-foreground">
-            {description}
-          </span>
-        )}
-      </span>
-      <Switch
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={onChange}
-      />
-    </label>
+          </Field>
+        )
+      })}
+    </>
   )
 }

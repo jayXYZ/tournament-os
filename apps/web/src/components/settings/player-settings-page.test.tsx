@@ -28,9 +28,8 @@ vi.mock('@/components/shared/site-shell', () => ({
   SiteShell: pass,
   SiteShellBackLink: () => null,
 }))
-vi.mock('./event-assignments', () => ({ EventAssignments: () => null }))
 vi.mock('@/components/settings/notifications', () => ({
-  Notifications: () => null,
+  AccountNotifications: () => null,
 }))
 vi.mock('@/components/settings/profile-privacy-card', () => ({
   ProfilePrivacyCard: () => null,
@@ -72,6 +71,28 @@ test('names saved in account setup fill the form on a settings page already open
   expect(
     document.querySelector('[role=radio][data-state=checked]'),
   ).toHaveProperty('value', 'username')
+  // Nothing to save until a name changes, and Cancel puts the saved one back.
+  const buttons = () =>
+    [...document.querySelectorAll('button:not([role])')].map(
+      (el) => el.textContent,
+    )
+  expect(buttons()).toEqual([])
+  const username = document.querySelector('input')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(username, 'Daybreak')
+    username.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(buttons()).toEqual(['Save player name', 'Cancel'])
+  act(() =>
+    document
+      .querySelector<HTMLButtonElement>('button[type=button]:not([role])')!
+      .click(),
+  )
+  expect(username.value).toBe('Nightfall')
+  expect(buttons()).toEqual([])
   act(() => root.unmount())
   vi.unstubAllGlobals()
 })

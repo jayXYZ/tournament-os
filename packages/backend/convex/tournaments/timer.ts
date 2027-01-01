@@ -86,9 +86,6 @@ export const clearTimer = mutation({
   },
 });
 
-// Organization members manage extensions here. Visiting judges have a
-// separate first-grant-only operation in tournaments/eventStaff.
-//
 // expectedRevision is the match's timeExtensionRevision as the caller last
 // saw it (0 when absent); when given, a write against a since-changed
 // extension is refused.

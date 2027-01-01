@@ -272,8 +272,7 @@ finalist.
   team revision shown on screen. The save is refused if any of them changed. It
   is also refused if either team's participation or the round changed. Awards
   check participation today. Score corrections need that check added.
-- An assigned scorekeeper may enter a missing position score. Corrections and
-  team awards stay with organizers.
+- Corrections and team awards stay with organizers.
 - A forfeit can apply to one position or the whole team. The form names the
   scope and shows the resulting team score before saving.
 

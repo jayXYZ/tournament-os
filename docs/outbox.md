@@ -93,7 +93,9 @@ pairings authoritative and reduce the supported field if alerts expire.
 
 Use [the environment contract](environment.md#native-push-f16) for builds
 and server settings. Push starts off. Allow it under Notifications,
-enable the phone and save the account defaults. Device permission remains
+enable the phone and save the account defaults. These are in the mobile app.
+The website offers in-app alerts only, in account settings and per event
+under **More**. Device permission remains
 independent. Choose a preferred phone there. An event override can mute an
 account category, and a convention override never flows into tournaments.
 Local quiet hours use an IANA zone and suppress alerts without replay.

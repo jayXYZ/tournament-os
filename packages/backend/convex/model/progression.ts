@@ -1,5 +1,4 @@
 import { closeWaiting } from "./waitlist";
-import { expireStaff } from "./eventStaff";
 import { LAST_TABLE, heldTablesValid } from "./fixedTables";
 import {
   NO_AUTOMATIC_TABLE,
@@ -1740,7 +1739,6 @@ async function executeCompleteTournament(
     updatedAt: Date.now(),
   });
   await recordFact(ctx, tournament._id, { kind: "tournament_completed" });
-  await expireStaff(ctx, tournament._id);
   await closeConductHistory(ctx, tournament._id);
   await ctx.scheduler.runAfter(
     0,
@@ -1825,7 +1823,6 @@ export async function cancelTournament(
   });
   if (tournament.lifecycle === "setup")
     await deleteEmptySeries(ctx, tournament.seriesId);
-  await expireStaff(ctx, tournament._id);
   await closeConductHistory(ctx, tournament._id);
   await ctx.scheduler.runAfter(
     0,

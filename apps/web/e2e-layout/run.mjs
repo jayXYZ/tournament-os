@@ -8,10 +8,8 @@ const motion = process.argv.includes('--motion')
 
 const cases = {
   '/': 'Event schedule',
-  '/settings': 'Profile privacy',
+  '/settings': 'Missing result',
   '/?setup': 'Choose your player name',
-  '/staff/LOCAL': 'Record score',
-  '/staff/LOCAL?guest': 'Sign in to open assignment',
   '/invitation': 'Reopen the link',
   '/users/PLAYER': 'Casey Player',
   '/join/LOCAL': 'Code not found',

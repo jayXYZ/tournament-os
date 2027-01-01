@@ -20,7 +20,6 @@ import type { FunctionReturnType } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { SuspendedEventNotice } from '@/components/suspended-event-notice'
 import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
-import { Notifications } from '@/components/settings/notifications'
 import {
   formatAdmissionWindow,
   formatConventionDateRange,
@@ -441,7 +440,6 @@ function BadgePanel({
             ? `You're registered — ${heldTicketName}`
             : "You're registered for the convention"}
         </Badge>
-        <Notifications convention ownerId={convention._id} />
         {registrationOpen ? (
           <CancelRegistrationButton
             order={myOrder}

@@ -21,7 +21,6 @@ const {
   entrantImport: imports,
   registrationFields: privacy,
   registrations: roster,
-  eventStaff,
   rounds,
 } = api.tournaments;
 const required = { publisher: "required", eligibility: "required" } as const;
@@ -141,16 +140,6 @@ test("only the holder can share, revoke and erase, and only current owners can s
   await player.mutation(privacy.decide, { ...version, decision: "share" });
   expect(await owner.query(privacy.shared, target)).toEqual(answers);
   expect(await other.query(privacy.shared, target)).toBeNull();
-  for (const [index, role] of (
-    ["judge", "scorekeeper", "coverage"] as const
-  ).entries()) {
-    const visitor = t.withIdentity(playerIdentity(index + 3));
-    await visitor.mutation(api.users.upsertMe, {});
-    const code = await visitor.mutation(eventStaff.issueCode, {});
-    await owner.mutation(eventStaff.assign, { ...event, code, role });
-    expect(await visitor.query(privacy.shared, target)).toBeNull();
-    expect(await visitor.query(privacy.mine, target)).toBeNull();
-  }
   const paginationOpts = { numItems: 10, cursor: null };
   const results = [
     await t.query(lifecycle.getPublicTournament, {

@@ -4,19 +4,11 @@ import { api } from "../../packages/backend/convex/_generated/api.js";
 import { browse } from "./browser.mjs";
 import { local } from "./local.mjs";
 
-const {
-  lifecycle,
-  registrations,
-  rounds,
-  decklists,
-  timer,
-  eventStaff,
-  player,
-  auditLog,
-} = api.tournaments;
+const { lifecycle, registrations, rounds, decklists, timer, player, auditLog } =
+  api.tournaments;
 const keruga = "Keruga, the Macrosage";
 const gyruda = "Gyruda, Doom of Depths";
-const judgeReason = "Private judge call";
+const staffReason = "Private staff call";
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const body = (page) => page.locator("body");
 const paginationOpts = { cursor: null, numItems: 50 };
@@ -34,32 +26,16 @@ async function setup({ actor, approve, seed }) {
     role: "staff",
   });
   await actor("Reviewer").mutation(api.users.upsertMe, {});
-  const create = async (name) => ({
+  const event = {
     tournamentId: await owner.mutation(lifecycle.createTournament, {
       organizationId,
-      name,
+      name: "Deck review",
       format: "modern",
       startDate: Date.now() + 3600000,
       playerCapacity: 16,
       decklistRequired: true,
     }),
-  });
-  const sibling = await create("Sibling");
-  const other = actor("Other");
-  await other.mutation(api.users.upsertMe, {});
-  await owner.mutation(eventStaff.assign, {
-    ...sibling,
-    role: "judge",
-    code: await other.mutation(eventStaff.issueCode, {}),
-  });
-  const {
-    page: [{ link: siblingLink }],
-  } = await other.query(eventStaff.mine, { paginationOpts });
-  assert.equal(
-    (await other.query(eventStaff.board, { link: siblingLink })).name,
-    "Sibling",
-  );
-  const event = await create("Deck review");
+  };
   await owner.mutation(lifecycle.updatePairingsAutoPublish, {
     ...event,
     autoPublishPairings: false,
@@ -111,7 +87,6 @@ async function setup({ actor, approve, seed }) {
     owner,
     event,
     publicCode,
-    siblingLink,
     control: names[ids.indexOf(paper)],
     pairing: {
       roundId,
@@ -137,20 +112,21 @@ const privateData =
   /Private|Island|Forest|Keruga|Gyruda|maindeck|sideboard|companion|restriction|correctionReason/i;
 
 async function checkClocks(
-  { read, players, control, actor, event, pairing, occupant, endsAt },
+  { players, control, actor, event, pairing, occupant, endsAt },
   extra,
 ) {
   const { matchId } = pairing;
-  const board = await read();
-  assert.doesNotMatch(JSON.stringify(board), privateData);
-  assert.partialDeepStrictEqual(
-    board.round.tables.find((t) => t.table === 1),
-    { minutes: extra, edit: null },
-  );
   for (const { page, name } of players) {
     const affected = name !== control;
     const add = affected ? extra : 0;
     const client = actor(name);
+    // The change that led here may still be saving.
+    await expect
+      .poll(async () => {
+        const { match } = await client.query(player.getMyCurrentMatch, event);
+        return (match.timeExtension?.extensionMs ?? 0) / 60000;
+      })
+      .toBe(add);
     const current = await client.query(player.getMyCurrentMatch, event);
     assert.equal(current.match._id, affected ? matchId : occupant);
     assert.equal(current.match.tableNumber, affected ? 1 : 2);
@@ -189,29 +165,15 @@ async function checkClocks(
 }
 
 await local(async (env) => {
-  const { owner, event, publicCode, siblingLink, control, pairing, occupant } =
+  const { owner, event, publicCode, control, pairing, occupant } =
     await setup(env);
   const { roundId, matchId } = pairing;
-  const judge = env.actor("Visitor");
-  const judgeId = await judge.mutation(api.users.upsertMe, {});
+  const reviewer = env.actor("Reviewer");
+  const { _id: reviewerId } = await reviewer.query(api.users.me, {});
+  const outsider = env.actor("Visitor");
+  await outsider.mutation(api.users.upsertMe, {});
   const base = "/admin/tournaments/" + publicCode;
   await browse(env, async (open) => {
-    const settings = await open("Owner", base + "/settings");
-    const visitor = await open("Visitor", "/settings");
-    await button(visitor, "Create staff code").click();
-    await settings.getByLabel(/Judges can also/).check();
-    await settings
-      .getByLabel("Staff code", { exact: true })
-      .fill(await visitor.locator("output").innerText());
-    await button(settings, "Assign judge").click();
-    await visitor.getByRole("link", { name: "Deck review · judge" }).click();
-    await expect(body(visitor)).toContainText("Waiting for published pairings");
-    const {
-      page: [{ link }],
-    } = await judge.query(eventStaff.mine, { paginationOpts });
-    const sibling = await open("Visitor", "/staff/" + siblingLink);
-    await expect(body(sibling)).toContainText("This assignment is unavailable");
-    await sibling.close();
     const players = [];
     for (const name of ["Alpha", "Bravo", control]) {
       const page = await open(name, "/tournaments/" + publicCode + "/play");
@@ -226,7 +188,6 @@ await local(async (env) => {
       expectedOccupant: occupant,
       expectedRevision: 0,
     });
-    assert.equal((await judge.query(eventStaff.board, { link })).round, null);
     await owner.mutation(rounds.publishPairings, { roundId });
     await owner.mutation(timer.startTimer, { ...event, durationMs: 3000000 });
     const manager = await open("Owner", base + "/pairings");
@@ -256,9 +217,7 @@ await local(async (env) => {
         "1" + gyruda,
       ]);
     }
-    console.log(
-      "held, sibling, moved seats, paper, missing and both Companions passed",
-    );
+    console.log("held, moved seats, paper, missing and both Companions passed");
     await button(review, "Add time extension").click();
     await manager.getByLabel("Minutes", { exact: true }).fill("9");
     const staff = await open("Reviewer", base + "/registrations");
@@ -288,28 +247,25 @@ await local(async (env) => {
     await expect(manager.getByLabel("Minutes", { exact: true })).toHaveCount(0);
     await expect(review).not.toContainText("Private");
     await staff.close();
-    const read = () => judge.query(eventStaff.board, { link });
-
-    assert.equal(await judge.query(decklists.getTableDeckCheck, pairing), null);
     assert.equal(
-      await judge.query(lifecycle.getManagedTournament, { publicCode }),
+      await outsider.query(decklists.getTableDeckCheck, pairing),
       null,
     );
-    const search = visitor.getByRole("searchbox");
-    await search.fill("Alpha");
-    await expect(body(visitor)).toContainText("Alpha");
-    await expect(body(visitor)).toContainText("Bravo");
-    await expect(body(visitor)).not.toContainText(/decklist/i);
-    assert.doesNotMatch(await body(visitor).innerText(), privateData);
+    assert.equal(
+      await outsider.query(lifecycle.getManagedTournament, { publicCode }),
+      null,
+    );
+    await assert.rejects(
+      outsider.mutation(timer.setMatchTimeExtension, { matchId, minutes: 3 }),
+    );
     await button(review, "Add time extension").click();
     const minutes = manager.getByLabel("Minutes", { exact: true });
     await expect(minutes).toHaveValue("5");
-    await visitor.locator("summary").filter({ hasText: "Grant time" }).click();
-    await visitor.getByLabel("Extra minutes").fill("7");
-    await visitor.getByLabel("Private reason").fill(judgeReason);
-    await button(visitor, "Grant time").click();
-    await expect(body(visitor)).toContainText("+7 min");
-    await expect(body(visitor)).not.toContainText(/Grant time|Private/);
+    await reviewer.mutation(timer.setMatchTimeExtension, {
+      matchId,
+      minutes: 7,
+      reason: staffReason,
+    });
     await expect(
       manager.getByRole("alert").filter({ hasText: "This match changed" }),
     ).toBeVisible();
@@ -317,15 +273,14 @@ await local(async (env) => {
     await button(manager, "Load current").click();
     await expect(minutes).toHaveValue("7");
     await expect(manager.getByLabel("Reason (optional)")).toHaveValue(
-      judgeReason,
+      staffReason,
     );
-    console.log("correction and competing judge grant passed");
+    console.log("correction and competing staff grant passed");
     const { endsAt } = (await owner.query(rounds.getPairingsBoard, event))
       .tournament.roundTimer;
     const clocks = (extra) =>
       checkClocks(
         {
-          read,
           players,
           control,
           actor: env.actor,
@@ -339,39 +294,14 @@ await local(async (env) => {
     await clocks(7);
     await minutes.fill("8");
     await button(manager, "Save extension").click();
-    await expect(body(visitor)).toContainText("+8 min");
     await clocks(8);
     await button(review, "Edit time extension").click();
     await button(manager, "Remove extension").click();
-    await expect(body(visitor)).not.toContainText("+8 min");
     await clocks(0);
-    await expect(body(visitor)).not.toContainText("Grant time");
     await button(review, "Add time extension").click();
     await button(manager, "Add extension").click();
-    await expect(body(visitor)).toContainText("+5 min");
     await clocks(5);
-    await search.fill(control);
-    await visitor.locator("summary").filter({ hasText: "Grant time" }).click();
-    await visitor.getByLabel("Extra minutes").fill("3");
-    const edit = (await read()).round.tables.find((t) => t.table === 2).edit;
-    assert.equal(edit.matchId, occupant);
-    await button(settings, "Revoke access").click();
-    await expect(body(visitor)).toContainText("This assignment is unavailable");
-    await expect(visitor.locator("form")).toHaveCount(0);
-    await expect(body(visitor)).not.toContainText(control);
-    assert.equal(await read(), null);
-    await assert.rejects(
-      judge.mutation(eventStaff.grantTime, {
-        link,
-        ...edit,
-        minutes: 3,
-        reason: judgeReason,
-      }),
-      /Unauthorized/,
-    );
     await expect(review).toContainText("Revision 2");
-    await visitor.reload();
-    await expect(body(visitor)).toContainText("This assignment is unavailable");
     const { page } = await owner.query(auditLog.listAuditEvents, {
       ...event,
       paginationOpts,
@@ -379,8 +309,8 @@ await local(async (env) => {
     const changes = page
       .filter((r) => r.event.type === "match_time_extension_changed")
       .reverse();
-    assert.equal(changes[0].actorUserId, judgeId);
-    assert.equal(changes[0].event.reason, judgeReason);
+    assert.equal(changes[0].actorUserId, reviewerId);
+    assert.equal(changes[0].event.reason, staffReason);
     assert.deepEqual(
       changes.map((r) => [
         r.actorRole,
@@ -388,12 +318,12 @@ await local(async (env) => {
         r.event.extensionMs,
       ]),
       [
-        ["judge", 1, 420000],
+        ["organizer", 1, 420000],
         ["organizer", 1, 480000],
         ["organizer", 1, null],
         ["organizer", 1, 300000],
       ],
     );
-    console.log("revocation and audit passed");
+    console.log("outside access and audit passed");
   });
 });

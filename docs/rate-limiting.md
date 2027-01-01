@@ -27,8 +27,6 @@ treated as a scarcity gate because any account can mint its own organization.
 | `submitDecklist`                      | `tournaments.decklists.submitMyDecklist`                                                                       |
 | `createOrganization`                  | `organizations.createOrganizerOrganization` (strictest: 3 burst, 12/day)                                       |
 | `renameOrganization`                  | `organizations.updateProfile` (5 burst, 12/day). Each new name needs operator [review](organization-review.md) |
-| `eventStaffCode`                      | `tournaments.eventStaff.issueCode` (10 burst, 30/hour)                                                         |
-| `assignEventStaff`                    | `tournaments.eventStaff.assign` (32 burst, 120/hour)                                                           |
 | `inviteMember`                        | All sends and resends, plus staff invitation edits and revocations                                             |
 | `profileImageUpload`                  | upload-URL minting + image swap (storage abuse)                                                                |
 | `createTournament`                    | `createTournament`, `createTournamentWithPhases`, `createTestTournament`                                       |
@@ -76,10 +74,6 @@ See [Testing](#testing) for repeat Stripe sandbox runs.
 - **Organizer event-day operations** (pairing, timers, result entry, round
   completion, roster changes other than the enrollment operations above): they run in bursts on event day and their
   blast radius is confined to the organizer's own events.
-- **Visiting staff operations.** Each successful `eventStaff.revoke` consumes
-  a previously metered assignment. Organizers can always remove access.
-  `eventStaff.grantTime` and `eventStaff.recordScore` each succeed at most
-  once per match, even across assignments.
 - **Invite-link management** (`createInviteLink`, `regenerateInviteLink`,
   `disableInviteLink`): organizer-gated and bounded at one `tournamentInvites`
   row per tournament or `conventionInvites` row per convention (creating

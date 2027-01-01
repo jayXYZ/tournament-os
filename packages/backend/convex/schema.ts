@@ -20,8 +20,6 @@ import {
   attendanceDecisionValidator,
   attendanceTotalsValidator,
   auditActorRoleValidator,
-  eventStaffRole,
-  tournamentActorRole,
   conventionAuditEventValidator,
   conventionLifecycleValidator,
   eventPayoutStatusValidator,
@@ -974,24 +972,6 @@ export default defineSchema({
     event: conventionAuditEventValidator,
   }).index("by_conventionId", ["conventionId"]),
 
-  eventStaffCodes: defineTable({
-    userId: v.id("users"),
-    code: v.string(),
-    expiresAt: v.number(),
-  })
-    .index("by_code", ["code"])
-    .index("by_userId", ["userId"]),
-
-  eventStaff: defineTable({
-    tournamentId: v.id("tournaments"),
-    userId: v.id("users"),
-    role: eventStaffRole,
-    link: v.string(),
-  })
-    .index("by_tournamentId_and_userId", ["tournamentId", "userId"])
-    .index("by_userId", ["userId"])
-    .index("by_link", ["link"]),
-
   // The parent of an event that runs more than once (model/series.ts). Its
   // name and sharing are those of its newest session, a tournament.
   eventSeries: defineTable({
@@ -1730,7 +1710,7 @@ export default defineSchema({
     // Who entered the result. Absent for system-written revisions: byes at
     // pairing time and seeded test simulation.
     actorUserId: v.optional(v.id("users")),
-    actorRole: v.optional(tournamentActorRole),
+    actorRole: v.optional(auditActorRoleValidator),
     // Optional organizer note explaining a correction, for dispute context
     // beyond what the audit log records.
     note: v.optional(v.string()),
@@ -1907,7 +1887,7 @@ export default defineSchema({
     // Denormalized at write time so the log renders without per-row user
     // joins and reflects the actor's name as of the action.
     actorName: v.union(v.string(), v.null()),
-    actorRole: tournamentActorRole,
+    actorRole: auditActorRoleValidator,
     event: tournamentAuditEventValidator,
   })
     .index("by_tournamentId", ["tournamentId"])
