@@ -27,14 +27,14 @@ const alerts = [
   ],
 ] as const
 
-// The website only shows alerts inside an open event page. Push and its lock
+// The website only shows alerts on an open player page. Push and its lock
 // screen preview belong to the phone. Quiet hours silence these alerts too but
 // are also set there, so here they are only mentioned.
 export function AccountNotifications() {
   return (
     <SettingsSection
       title="Notifications"
-      description="Alerts shown while you have an event open, here or in the mobile app. Set up push notifications in the mobile app."
+      description="Alerts shown while you have an event's player page open, here or in the mobile app. Set up push notifications in the mobile app."
     >
       <AlertSwitches />
     </SettingsSection>
@@ -50,7 +50,7 @@ export function EventNotifications({
     <section className="grid w-full gap-4">
       <SectionHeader
         title="Notifications"
-        description="Alerts shown while you have this event open. Turning one off here leaves your other events alone."
+        description="Alerts shown while you have this page open. Turning one off here leaves your other events alone."
       />
       <AlertSwitches key={ownerId} ownerId={ownerId} />
     </section>

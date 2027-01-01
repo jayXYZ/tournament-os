@@ -19,9 +19,18 @@ const same = (draft: PlayerNamesDraft, names: PlayerNames) =>
 
 export function PlayerNamesCard({ names }: { names: PlayerNames }) {
   const { userId } = useAppAuth()
-  // Save and Cancel leave with the edit, so hand their focus to the form.
+  // Save and Cancel leave with the edit, so hand their focus to the form,
+  // unless the user has already moved on to something else.
   const container = useRef<HTMLDivElement>(null)
-  const keepFocus = () => container.current?.focus({ preventScroll: true })
+  const keepFocus = () => {
+    const active = document.activeElement
+    if (
+      !active ||
+      active === document.body ||
+      container.current?.contains(active)
+    )
+      container.current?.focus({ preventScroll: true })
+  }
   const form = usePlayerNamesForm({
     write: useLivePlayerWrite(userId ?? null),
     initial: names,

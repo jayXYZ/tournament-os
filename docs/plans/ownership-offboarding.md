@@ -41,7 +41,7 @@ exercise these boundaries. Removal tests simulate loss of membership.
 Creation gives the organization one Owner. Handover replaces that Owner.
 Require exactly one active Owner membership before and after each team
 change. Archive and restoration preserve that membership. Pending offers,
-invitations, inactive rows, Admins and event assignments never count.
+invitations, inactive rows and Admins never count.
 If the count is wrong or the Owner cannot sign in, stop team changes and
 escalate to the platform operator for review. This proposal grants no
 override or automatic succession.
