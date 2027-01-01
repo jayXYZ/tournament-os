@@ -3175,7 +3175,7 @@ test("phase cutoffs are validated against the phase structure", async () => {
   });
 });
 
-test("rewinding round one ignores byes, clears the timer, and reopens registration", async () => {
+test("rewinding round one ignores byes, clears the timer, and returns to upcoming", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const authed = t.withIdentity(organizerIdentity);

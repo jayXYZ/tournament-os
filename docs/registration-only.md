@@ -136,10 +136,10 @@ event name and code.
 Each account can make up to 20 downloads in a burst. The allowance
 refills by one per minute, independently of other staff and roster actions.
 
-| Column       | Value                                                                                | Who can download                                      | When                                                                          |
-| ------------ | ------------------------------------------------------------------------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Row          | Sequential number in this file only                                                  | Active Owner, Admin or Staff of the host organization | Open registration or closed under Completed, while the organization is active |
-| Display name | Real name first when available, or `Name withheld` for missing or email-shaped names | Same three roles                                      | Same window                                                                   |
+| Column       | Value                                                                                | Who can download                                      | When                                                    |
+| ------------ | ------------------------------------------------------------------------------------ | ----------------------------------------------------- | ------------------------------------------------------- |
+| Row          | Sequential number in this file only                                                  | Active Owner, Admin or Staff of the host organization | Upcoming or Completed, while the organization is active |
+| Display name | Real name first when available, or `Name withheld` for missing or email-shaped names | Same three roles                                      | Same window                                             |
 
 A participant, invitation holder, member of another organization or signed-out
 viewer has no download permission through that relationship. Drafts, cancelled

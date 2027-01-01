@@ -148,7 +148,7 @@ test("a bracket-only tournament runs from seeded draw to completion", async () =
   expect(new Set(ranked.slice(4, 6))).toEqual(new Set([3, 1]));
 });
 
-test("rewinding a bracket-only round 1 reopens registration and re-pairs the same draw", async () => {
+test("rewinding a bracket-only round 1 returns to upcoming and re-pairs the same draw", async () => {
   const t = createConvexTest();
   const { authed, tournamentId } = await createBracketOnlyTournament(t, 6);
   await authed.mutation(api.tournaments.lifecycle.publishTournament, {
