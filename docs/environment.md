@@ -127,6 +127,29 @@ function and static assets in `apps/web/.vercel/output` without deploying
 Convex. A regular `pnpm build:web` keeps the `dist` layout used by `pnpm start`
 and the performance checks. Verify sign-in and data access on the deployed URL.
 
+### Clerk on a `vercel.app` domain
+
+A production Clerk instance normally needs a `clerk.<domain>` DNS record, which
+a `*.vercel.app` domain can't have. On production deployments, Clerk's SDK uses
+`/__clerk` on the app's own origin instead, and `apps/web/src/server.ts`
+forwards that path to Clerk. Preview deployments need development Clerk keys.
+With live keys, a preview looks for Clerk's script on the missing `clerk.*`
+host. Production also needs:
+
+- The production domain in Clerk with its proxy URL set to
+  `https://<project>.vercel.app/__clerk`.
+- `CLERK_JWT_ISSUER_DOMAIN` on the production Convex deployment set to that same
+  URL.
+- Google OAuth credentials in the production Clerk instance. Clerk's shared
+  credentials only work in development. Copy the redirect URI from Clerk's
+  Google connection settings into the Google OAuth client.
+
+Adding a custom domain in Vercel can make it the project's production URL. Pages
+then stop loading Clerk's script from `/__clerk`. Plan to switch everything
+together: change the domain in Clerk, update the publishable key, the Convex
+issuer and Google's redirect URI, then redeploy. The publishable key is built
+into the bundle, so changing it in Vercel does nothing until then.
+
 ## Stripe browser tests
 
 For [sandbox E2E](../apps/web/e2e/README.md#stripe-sandbox), set
