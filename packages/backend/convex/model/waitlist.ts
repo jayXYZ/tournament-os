@@ -87,13 +87,20 @@ export function nextWaiting(ctx: QueryCtx, t: Tournament) {
     )
     .first();
 }
-// Whether a free seat belongs to someone ahead. The queue keeps its order but
-// stops moving while registration is closed, so its players don't hold seats
-// back from staff then. Seats offered for payment are still spoken for.
-export async function queueBusy(ctx: QueryCtx, t: Tournament) {
+// Whether the next free seat belongs to a waiting player. The queue keeps its
+// order but stops moving while registration is closed, so it doesn't hold seats
+// back from staff then.
+export async function queueMoving(ctx: QueryCtx, t: Tournament) {
   return (
     !!t.automaticWaitlist &&
-    (!roomForOffer(t) || (registrationOpen(t) && !!(await nextWaiting(ctx, t))))
+    registrationOpen(t) &&
+    (await nextWaiting(ctx, t)) !== null
+  );
+}
+// As queueMoving, or the seats left are already offered for payment.
+export async function queueBusy(ctx: QueryCtx, t: Tournament) {
+  return (
+    !!t.automaticWaitlist && (!roomForOffer(t) || (await queueMoving(ctx, t)))
   );
 }
 export async function takeTicket(ctx: MutationCtx, t: Tournament) {

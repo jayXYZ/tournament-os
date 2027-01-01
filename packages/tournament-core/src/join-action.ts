@@ -68,7 +68,13 @@ export type RegistrationAction =
   // start of an on-demand event's hours (model/onDemand.ts
   // requireOnDemandOpen). `canWithdraw` when the viewer already holds a
   // pending entry that owes payment, after those hours moved.
-  | { kind: "opensLater"; opensAt: number; canWithdraw: boolean }
+  | {
+      kind: "opensLater";
+      opensAt: number;
+      canWithdraw: boolean;
+      // Signed out, so the viewer may already have an entry to look up.
+      signIn: boolean;
+    }
   // A badge-gated convention child event the viewer's badge doesn't admit.
   | { kind: "badgeBlocked"; reason: Exclude<BadgeGate, null> };
 
@@ -149,7 +155,13 @@ export type JoinAction =
   // start of an on-demand event's hours (model/onDemand.ts
   // requireOnDemandOpen). `canWithdraw` when the viewer already holds a
   // pending entry that owes payment, after those hours moved.
-  | { kind: "opensLater"; opensAt: number; canWithdraw: boolean }
+  | {
+      kind: "opensLater";
+      opensAt: number;
+      canWithdraw: boolean;
+      // Signed out, so the viewer may already have an entry to look up.
+      signIn: boolean;
+    }
   // A badge-gated convention child event the viewer's badge doesn't admit.
   // `canWithdraw` when the viewer already holds a pending entry (an approved
   // application or unfinished checkout) that the gate now stops them from
@@ -311,11 +323,15 @@ function deriveForViewer(
   const isPaid = (tournament.entryFeeCents ?? 0) > 0;
 
   if (!signedIn) {
-    // A closed roster still allows a participant to check or Claim a seat.
-    if (standalone && tournament.lifecycle === "completed")
-      return { kind: "signInToCheck" };
     if (opensAt !== null)
-      return { kind: "opensLater", opensAt, canWithdraw: false };
+      return { kind: "opensLater", opensAt, canWithdraw: false, signIn: true };
+    // Closed registration still lets a participant check, pay for, leave or
+    // Claim a seat.
+    if (
+      (upcoming && !open) ||
+      (standalone && tournament.lifecycle === "completed")
+    )
+      return { kind: "signInToCheck" };
     return !open || window === "over" ? { kind: "closed" } : { kind: "signIn" };
   }
   if (registration === undefined) {
@@ -367,6 +383,7 @@ function deriveForViewer(
             kind: "opensLater",
             opensAt: tournament.onDemand.opensAt,
             canWithdraw: true,
+            signIn: false,
           };
         }
         // A full event seats no one (PaymentBlock).
@@ -409,7 +426,7 @@ function deriveForViewer(
   // row may be overwritten, even a cancelled one.
   if (registration === null && joinAccess.canClaim) return { kind: "claim" };
   if (opensAt !== null) {
-    return { kind: "opensLater", opensAt, canWithdraw: false };
+    return { kind: "opensLater", opensAt, canWithdraw: false, signIn: false };
   }
   if (!open || window === "over") {
     return { kind: "closed" };

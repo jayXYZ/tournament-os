@@ -191,6 +191,12 @@ test("reset keeps the phase reachable until all match revisions are gone", async
       ],
     });
 
+  await rawSeed(t, "a run that was published with an opening time", (ctx) =>
+    ctx.db.patch("tournaments", tournamentId, {
+      registration: "open",
+      registrationOpensAt: 1,
+    }),
+  );
   await organizer.mutation(api.tournaments.testing.resetTestTournament, {
     tournamentId,
   });
@@ -205,7 +211,11 @@ test("reset keeps the phase reachable until all match revisions are gone", async
 
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   const reset = await countTournamentRows(t, tournamentId);
-  expect(reset.tournament?.lifecycle).toBe("setup");
+  expect(reset.tournament).toMatchObject({
+    lifecycle: "setup",
+    registration: "closed",
+  });
+  expect(reset.tournament?.registrationOpensAt).toBeUndefined();
   // Replayed rounds must not repeat a standings version from the old run.
   expect(reset.tournament?.standingsRewindRevision).toBe(1);
   expect(reset.phases).toHaveLength(1);

@@ -831,9 +831,12 @@ function buildTournamentColumns(
       accessorFn: (row) =>
         publicView
           ? publicStatus(row, publicView)
-          : row.kind === 'convention'
-            ? row.convention.lifecycle
-            : row.tournament.lifecycle,
+          : row.kind !== 'convention'
+            ? row.tournament.lifecycle
+            : // The filter's "Upcoming" covers a convention's live run.
+              row.convention.lifecycle === 'registration'
+              ? 'upcoming'
+              : row.convention.lifecycle,
       filterFn: oneOfFilter,
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Status" />

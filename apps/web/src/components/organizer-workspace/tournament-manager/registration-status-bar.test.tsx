@@ -118,8 +118,14 @@ test('only an upcoming event has controls, and some choices are left out', () =>
   expect(buttons()).toEqual([])
   show({ format: 'registration only' })
   expect(buttons()).toEqual([])
-  show({ registration: 'closed', onDemand: { opensAt: 0, closesAt: 1 } })
+  show({
+    registration: 'closed',
+    onDemand: { opensAt: 0, closesAt: tournament.startDate },
+  })
   expect(buttons()).toEqual(['Open registration'])
+  // Past its last start nobody can join, so there is nothing to change.
+  show({ onDemand: { opensAt: 0, closesAt: 1 } })
+  expect(buttons()).toEqual([])
 })
 
 test('publishing asks when players can register', async () => {

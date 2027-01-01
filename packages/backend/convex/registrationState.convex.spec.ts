@@ -442,13 +442,19 @@ describe("an upcoming event with registration closed", () => {
   });
 
   test("the waitlist pauses in order and resumes on reopening", async () => {
-    const { player, event, join, set, status, reach } = await setup({
+    const { owner, player, event, join, set, status, reach } = await setup({
       playerCapacity: 2,
       players: 2,
       settings: { automaticWaitlist: true },
     });
     await join(3);
     await join(4);
+    const source = {
+      ...event,
+      csv: "name,email\nImported Player,imported@example.test",
+    };
+    const seats = async () =>
+      (await owner.query(entrantImport.preview, source)).rows[0].status;
     await set("closed");
     await cancelRegistrationAsPlayer(player(1), event.tournamentId);
     await reach(NOW + HOUR);
@@ -456,6 +462,8 @@ describe("an upcoming event with registration closed", () => {
       "waitlisted",
       "waitlisted",
     ]);
+    // Staff can use the free seat, which the paused queue doesn't hold back.
+    expect(await seats()).toBe("ready");
     await set("open");
     await reach(NOW + 2 * HOUR);
     expect([await status(3), await status(4)]).toEqual([

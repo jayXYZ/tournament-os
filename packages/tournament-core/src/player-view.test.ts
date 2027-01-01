@@ -70,11 +70,23 @@ test("undefined describes as loading", () => {
 });
 
 test("waiting states describe as status with the wait copy", () => {
-  expect(describeCurrentMatch(currentMatch({ kind: "not_started" }))).toEqual({
+  const waiting = (lifecycle: "upcoming" | "in_progress") =>
+    describeCurrentMatch(
+      currentMatch({
+        kind: "not_started",
+        tournament: { ...base.tournament, lifecycle },
+      }),
+    );
+  expect(waiting("upcoming")).toEqual({
     kind: "status",
     icon: "hourglass",
     title: "Waiting for round one",
     body: "Pairings will appear here as soon as the organizer starts the tournament.",
+  });
+  // A draft event whose first round was rewound.
+  expect(waiting("in_progress")).toMatchObject({
+    title: "Waiting for round one",
+    body: "The organizer is preparing pairings. They will appear here once published.",
   });
   expect(
     describeCurrentMatch(currentMatch({ kind: "pairings_pending", round })),
@@ -462,10 +474,18 @@ test("the header badge ladder: dropped beats completed beats round state", () =>
       }),
     ),
   ).toEqual({ label: "Completed", tone: "secondary" });
-  expect(describeHeaderBadge(currentMatch({ kind: "not_started" }))).toEqual({
-    label: "Not started",
-    tone: "outline",
-  });
+  for (const [lifecycle, label] of [
+    ["upcoming", "Not started"],
+    ["in_progress", "Waiting for round one"],
+  ] as const)
+    expect(
+      describeHeaderBadge(
+        currentMatch({
+          kind: "not_started",
+          tournament: { ...base.tournament, lifecycle },
+        }),
+      )?.label,
+    ).toBe(label);
   expect(describeHeaderBadge(activeMatch({}))).toEqual({
     label: "Round 2",
     tone: "default",

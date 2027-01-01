@@ -1854,7 +1854,10 @@ test('a closed roster offers sign-in to check an existing seat without advertisi
     lifecycle: 'completed',
     viewer: 'signedOut',
   })
-  expect(panel()).toEqual(['button: Sign in to check your registration'])
+  expect(panel()).toEqual([
+    closedNote,
+    'button: Sign in to check your registration',
+  ])
   await click('Sign in to check your registration')
   expect(state.refreshAuth).toHaveBeenCalledWith({ ensureSignedIn: true })
   expect(state.registerSelf).not.toHaveBeenCalled()

@@ -41,11 +41,11 @@ create one, call `tournaments.lifecycle.createRegistrationEvent`.
    permanent, completes the event and stops sign-ups, withdrawals, enrollments and admission
    decisions. Find the event again under **Completed** in the organizer
    Status filter. Registrations and Activity stay available. Participants
-   can return by event link, and the event leaves their active list.
+   can return by event link, and the event leaves their active list. If
+   registration isn't open, **Complete event** does the same.
 6. If the event is called off, choose **Cancel event** instead. This keeps
    the admission history, ends outstanding applications and prevents further
-   downloads. If registration hasn't opened, **Complete event** closes it the
-   same way. Published events cannot be deleted. For an unpublished draft,
+   downloads. Published events cannot be deleted. For an unpublished draft,
    use **Delete this event**. Drafts cannot be cancelled. Resolve open events
    and drafts before [archiving](organization-archive.md).
 
@@ -55,7 +55,7 @@ to another registration, ask the player to register directly with fresh
 details. Do not reuse an earlier form or CSV. A later holder of the old
 address can register on their own under the normal admission rules.
 
-While registration is open, the roster keeps an event-specific digest of
+Until the event is completed or cancelled, the roster keeps an event-specific digest of
 each address staff use to enroll someone, including through CSV. This
 prevents an old form from creating a second seat after an address change.
 These digests are pseudonymous data. They stay out of downloads, never
@@ -94,7 +94,7 @@ schedules deletion. A later Claim cannot restore answers.
 ## Importing a roster
 
 Active organization Owners, Admins and Staff can use **Registrations →
-Import CSV** while registration is open. Follow the [CSV import guide](entrant-import.md)
+Import CSV** until the event is completed or cancelled. Follow the [CSV import guide](entrant-import.md)
 and download the event template. It starts with `name,email` and adds
 `publisher_id` or `eligibility` for enabled fields. Check the mapping before
 confirming. The preview hides private answers. Check names, email

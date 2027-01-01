@@ -407,10 +407,11 @@ export function RegistrationsView({
                 />
               ) : (
                 <>
-                  {upcoming && tournament.registration === 'open' && (
+                  {upcoming && (
                     <InviteByEmail
                       key={tournamentId}
                       tournamentId={tournamentId}
+                      registrationOpen={tournament.registration === 'open'}
                     />
                   )}
                   {!drafted && (!registrationOnly || upcoming) && (

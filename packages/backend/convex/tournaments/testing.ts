@@ -24,6 +24,7 @@ import {
 } from "../model/phases";
 import { advance, pairFirstRoundOfTournament } from "../model/progression";
 import { activeRegistrations } from "../model/registrations";
+import { closedRegistration } from "../model/registrationState";
 import {
   createTournament as createTournamentModel,
   requireOrganizerAccess,
@@ -317,6 +318,7 @@ export const resetTestTournament = mutation({
     const config = await requireTestConfig(ctx, args.tournamentId);
     await ctx.db.patch("tournaments", args.tournamentId, {
       lifecycle: "setup",
+      ...closedRegistration,
       // This clock belongs to the run whose rounds and facts are being
       // purged. It must not generate timer events against a deleted round.
       roundTimer: undefined,

@@ -483,6 +483,7 @@ describe("a series that keeps running", () => {
     await rawSeed(t, "a newer session opening later the same day", (ctx) =>
       ctx.db.patch("tournaments", next.tournamentId, {
         lifecycle: "upcoming",
+        registration: "open",
         confirmedRegistrationCount: 0,
         startDate: today.closesAt - 3_600_000,
         onDemand: {
@@ -512,6 +513,18 @@ describe("a series that keeps running", () => {
       registering: { _id: next.tournamentId },
     });
     await inMeeting(undefined);
+    // Or unless the organizer closed it while another is open.
+    await owner.mutation(lifecycle.setRegistration, {
+      ...event,
+      registration: "closed",
+    });
+    expect(await owner.query(api.series.forTournament, next)).toMatchObject({
+      registering: { _id: next.tournamentId },
+    });
+    await owner.mutation(lifecycle.setRegistration, {
+      ...event,
+      registration: "open",
+    });
     await rawSeed(t, "the newest cancelled once more", (ctx) =>
       ctx.db.patch("tournaments", next.tournamentId, {
         lifecycle: "cancelled",

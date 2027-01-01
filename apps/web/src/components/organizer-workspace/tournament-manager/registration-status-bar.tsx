@@ -34,6 +34,8 @@ export function RegistrationStatusBar({
   const { registration, registrationOpensAt, onDemand, timeZone } = tournament
   const isOpen = registration === 'open'
   const opensAt = registrationOpening(tournament, now)
+  // An on-demand event past its last start takes nobody, whatever this says.
+  const hoursOver = onDemandRegistration(tournament, now) === 'over'
   const save = async (next: RegistrationChoice, done: string) => {
     await setRegistration({ tournamentId: tournament._id, registration: next })
     toast.success(done)
@@ -50,7 +52,7 @@ export function RegistrationStatusBar({
         <p role="status" className="font-medium">
           {opensAt !== null
             ? `Registration opens ${formatOpening(opensAt, timeZone)}`
-            : isOpen && onDemandRegistration(tournament, now) === 'open'
+            : isOpen && !hoursOver
               ? 'Registration is open'
               : 'Registration is closed'}
         </p>
@@ -63,7 +65,7 @@ export function RegistrationStatusBar({
         )}
       </div>
       <div className="flex flex-wrap gap-2">
-        {isOpen ? (
+        {hoursOver ? null : isOpen ? (
           tournament.format === 'registration only' ? null : (
             <Button
               type="button"

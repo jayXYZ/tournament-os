@@ -737,7 +737,12 @@ function ActionSection({
         </View>
       );
     case "signInToCheck":
-      return <SignInButton label="Sign in to check your registration" />;
+      return (
+        <View style={styles.section}>
+          {closedNote}
+          <SignInButton label="Sign in to check your registration" />
+        </View>
+      );
     case "signIn":
       return (
         <View style={styles.section}>
@@ -900,6 +905,9 @@ function ActionSection({
             Registration opens {formatOpening(action.opensAt, timeZone)}.
           </Text>
           {action.canWithdraw ? withdrawButton : null}
+          {action.signIn ? (
+            <SignInButton label="Sign in to check your registration" />
+          ) : null}
         </View>
       );
     // A parent the viewer may not open (conventionName null) is neither

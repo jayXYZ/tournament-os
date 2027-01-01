@@ -19,10 +19,11 @@ Copies inherit these two settings. Lists, entries and queue positions stay
 with the original event. With both off, full tournaments refuse new entries
 and organizers promote waitlisted players manually.
 
-While registration is open, go to **Registrations → Invite by email**. Enter an
+Before the event starts, go to **Registrations → Invite by email**. Enter an
 address, optional player name and a list name such as “Finalists”. Choose
 **Save to list without sending** to prepare a draft, then **Send invitation**
-on a specific row. You can also send immediately. Filter by the exact
+on a specific row. You can also send immediately. Sending needs registration to be open.
+Until then you can prepare lists and revoke links. Filter by the exact
 case-sensitive list name or clear the filter to see all rows. Removing an unsent draft deletes the row.
 Revoke a sent link to replace it. An address can appear only once per event.
 Keep these organizer-only names and addresses out of exports and logs.
@@ -70,7 +71,7 @@ payment offer ends that filing. A new attempt collects fresh answers.
   a fresh check. The next eligible player confirms or receives a payable
   order. A missing account or newly failed badge gate cancels the ticket.
   Organizers can still enroll guests and import CSVs directly while there
-  are seats and no waiting tickets. An unpaid offer does not reserve a seat
+  are seats and either no waiting tickets or registration is closed. An unpaid offer does not reserve a seat
   against an organizer enrollment.
 - Tell players to check the event page. **No automatic email follows.**
   Pay on the web within 24 hours of an offer and before play starts, or by

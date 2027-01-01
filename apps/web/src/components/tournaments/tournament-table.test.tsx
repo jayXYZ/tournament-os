@@ -319,6 +319,18 @@ test('paged empty states distinguish a new player, filtered history and a partia
   expect(container.textContent).toContain('Only loaded events are sorted')
 })
 
+test('a published convention with no events stays in the organizer’s default list', () => {
+  render({
+    items: [],
+    variant: 'manage',
+    conventions: [convention('con' as Id<'conventions'>)],
+  })
+  expect(container.textContent).toContain('Con')
+  expect(
+    container.querySelector('a[href*="CONCON"], tbody')?.textContent,
+  ).toContain('Con')
+})
+
 test('a city search carries date and format through a sparse page', () => {
   vi.useFakeTimers()
   try {

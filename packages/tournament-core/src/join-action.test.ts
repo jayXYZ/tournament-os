@@ -119,6 +119,7 @@ describe("viewer-specific admission", () => {
       kind: "opensLater",
       opensAt: onDemand.opensAt,
       canWithdraw: true,
+      signIn: false,
     });
     expect(deriveJoinAction({ ...owing, now: 2000, signedIn: true }).kind).toBe(
       "closed",
@@ -1149,13 +1150,16 @@ describe("an upcoming event with registration closed", () => {
       kind: "opensLater",
       opensAt: 5000,
       canWithdraw: false,
+      signIn: false,
     };
-    for (const signedIn of [true, false]) {
-      expect(closed({}, { signedIn })).toEqual({ kind: "closed" });
-      expect(closed({ registrationOpensAt: 5000 }, { signedIn })).toEqual(
-        opensLater,
-      );
-    }
+    expect(closed({})).toEqual({ kind: "closed" });
+    expect(closed({ registrationOpensAt: 5000 })).toEqual(opensLater);
+    // Signed out, the viewer may have a seat to claim, pay for or leave.
+    expect(closed({}, { signedIn: false })).toEqual({ kind: "signInToCheck" });
+    expect(closed({ registrationOpensAt: 5000 }, { signedIn: false })).toEqual({
+      ...opensLater,
+      signIn: true,
+    });
     expect(
       closed({ registrationOpensAt: 5000 }, { registration: row("cancelled") }),
     ).toEqual(opensLater);

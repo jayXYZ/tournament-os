@@ -22,7 +22,7 @@ import { requireEnrollmentName } from "./nameStamps";
 import {
   currentOffer,
   offerPayment,
-  nextWaiting,
+  queueMoving,
   queueBusy,
   requestPromotion,
   requireRevision,
@@ -1262,11 +1262,7 @@ async function requireEnrollmentOpen(
   }
   requireOnDemandOpen(tournament);
   requireCapacityAvailable(tournament);
-  if (
-    tournament.automaticWaitlist &&
-    registrationOpen(tournament) &&
-    (await nextWaiting(ctx, tournament))
-  )
+  if (await queueMoving(ctx, tournament))
     throw userError("Players are waiting. Allow the queue to advance first.");
 }
 

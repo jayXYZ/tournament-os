@@ -38,10 +38,16 @@ describe("describeSession", () => {
     ],
     [
       "opens at a set time",
-      { registration: "closed", registrationOpensAt: 1800 },
+      {
+        registration: "closed",
+        registrationOpensAt: Date.parse("2099-03-06T23:00Z"),
+        timeZone: "America/New_York",
+      },
       1500,
       "other",
-      "Not open yet",
+      expect.stringMatching(
+        /^Registration opens Friday, March 6, 2099 at 6:00\sPM EST$/,
+      ) as string,
     ],
     ["is under way", { lifecycle: "in_progress" }, 1500, "other", null],
     [

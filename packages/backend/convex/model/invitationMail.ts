@@ -228,7 +228,7 @@ export async function checkMail(
     isPaidEvent(tournament) ? "An entry fee applies." : "",
     "The link expires on " +
       new Date(row.expiresAt).toUTCString() +
-      " or when registration closes, whichever comes first.",
+      " or when play starts, whichever comes first. It works only while registration is open.",
   ]
     .filter(Boolean)
     .join(" ");

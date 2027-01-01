@@ -369,7 +369,9 @@ test('a cancelled pending review cannot overwrite a new preview', async () => {
 })
 
 test('Invite by email explains enrollment separately and targets the displayed version', async () => {
-  await mount(<InviteByEmail tournamentId={openTournament._id} />)
+  await mount(
+    <InviteByEmail tournamentId={openTournament._id} registrationOpen />,
+  )
   await act(() => triggerButton('Invite by email').click())
   expect(document.body.textContent).toContain('reserves no seat')
   expect(document.body.textContent).toContain('Email failed')
@@ -396,7 +398,9 @@ test('Invite by email explains enrollment separately and targets the displayed v
 })
 
 test('a named invitation draft saves the recipient privately without sending', async () => {
-  await mount(<InviteByEmail tournamentId={openTournament._id} />)
+  await mount(
+    <InviteByEmail tournamentId={openTournament._id} registrationOpen />,
+  )
   await act(() => triggerButton('Invite by email').click())
   const [address, list, name] = dialogInputs()
   await typeInto(address, 'new@example.test')
@@ -421,7 +425,9 @@ test('a named invitation draft saves the recipient privately without sending', a
 test('mail off explains unavailability before entry and keeps revoke available', async () => {
   mutations.canSend = false
   try {
-    await mount(<InviteByEmail tournamentId={openTournament._id} />)
+    await mount(
+      <InviteByEmail tournamentId={openTournament._id} registrationOpen />,
+    )
     await act(() => triggerButton('Invite by email').click())
     expect(document.body.textContent).toContain(
       'Invitation email is unavailable',
@@ -438,6 +444,29 @@ test('mail off explains unavailability before entry and keeps revoke available',
         .click(),
     )
     expect(mutations.calls).toEqual([{ id: 'invite-1', version: 3 }])
+  } finally {
+    mutations.canSend = true
+  }
+})
+
+test('closed registration keeps lists and revoking, and says why nothing sends', async () => {
+  mutations.canSend = false
+  try {
+    await mount(
+      <InviteByEmail
+        tournamentId={openTournament._id}
+        registrationOpen={false}
+      />,
+    )
+    await act(() => triggerButton('Invite by email').click())
+    expect(document.body.textContent).toContain(
+      'Open registration to send invitations.',
+    )
+    expect(
+      document.querySelector<HTMLButtonElement>(
+        '[aria-label="Revoke invitation"]',
+      )?.disabled,
+    ).toBe(false)
   } finally {
     mutations.canSend = true
   }

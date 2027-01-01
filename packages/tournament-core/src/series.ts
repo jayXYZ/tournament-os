@@ -3,6 +3,7 @@ import type { FunctionReturnType } from "convex/server";
 
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import {
+  formatOpening,
   hasOpenSeat,
   onDemandRegistration,
 } from "@paper-pairings/shared/event-start";
@@ -74,7 +75,7 @@ export function describeSession(
     return {
       group: "other",
       note: session.registrationOpensAt
-        ? "Not open yet"
+        ? `Registration opens ${formatOpening(session.registrationOpensAt, session.timeZone)}`
         : "Registration closed",
     };
   const window = onDemandRegistration(session, now);

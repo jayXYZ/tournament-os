@@ -149,7 +149,7 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
             : 'Ready to pair round 1',
         ...generation,
         hint: step.ready
-          ? `Pairs round 1 for ${field.active} ${field.active === 1 ? 'player' : 'players'} and starts the event.`
+          ? `Pairs round 1 for ${field.active} ${field.active === 1 ? 'player' : 'players'}${tournament.lifecycle === 'upcoming' ? ' and starts the event' : ''}.`
           : step.reason,
         // Under way with no round: its draft stands and round one was rewound.
         body: tournament.lifecycle === 'upcoming' ? 'registration' : 'draft',

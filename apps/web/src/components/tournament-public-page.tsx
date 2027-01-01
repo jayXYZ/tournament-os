@@ -663,6 +663,15 @@ function RegistrationPanel({
       Registration is closed for this event.
     </p>
   )
+  const signInButton = (label: string) => (
+    <Button
+      type="button"
+      onClick={() => void refreshAuth({ ensureSignedIn: true })}
+    >
+      <LogIn data-icon="inline-start" />
+      {label}
+    </Button>
+  )
   const badgeGateButton = (reason: Exclude<BadgeGate, null>) => (
     <Button type="button" variant="outline" disabled className="w-fit">
       {reason === 'wrong_day'
@@ -764,19 +773,18 @@ function RegistrationPanel({
       )
 
     case 'signInToCheck':
+      return (
+        <div className="flex flex-wrap items-center gap-3">
+          {closedNote}
+          {signInButton('Sign in to check your registration')}
+        </div>
+      )
+
     case 'signIn':
       return (
         <div className="flex flex-wrap items-center gap-3">
-          <Button
-            type="button"
-            onClick={() => void refreshAuth({ ensureSignedIn: true })}
-          >
-            <LogIn data-icon="inline-start" />
-            {action.kind === 'signInToCheck'
-              ? 'Sign in to check your registration'
-              : 'Sign in to register'}
-          </Button>
-          {action.kind === 'signIn' ? spotsLeftNote : null}
+          {signInButton('Sign in to register')}
+          {spotsLeftNote}
         </div>
       )
 
@@ -975,6 +983,9 @@ function RegistrationPanel({
             {formatOpening(action.opensAt, tournament.timeZone)}.
           </p>
           {action.canWithdraw ? withdrawButton : null}
+          {action.signIn
+            ? signInButton('Sign in to check your registration')
+            : null}
         </div>
       )
 

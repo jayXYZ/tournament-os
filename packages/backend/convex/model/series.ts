@@ -189,7 +189,8 @@ export async function openSession(
 }
 
 // The session a printed code describes: the soonest it could bring players to,
-// with room if any has. Those that open together tie, and the newest leads. One
+// with room if any has, and not one whose registration the organizer closed if
+// another is open. Those that open together tie, and the newest leads. One
 // already holding its Player Meeting, perhaps past its last start, comes last.
 // While the newest is public the code is the Public Code, which opens no private
 // session.
@@ -204,9 +205,13 @@ export async function registeringSession(ctx: QueryCtx, newest: Tournament) {
   const from = (event: Tournament) =>
     unstartedOnDemandHours(event)?.opensAt ?? event.startDate;
   opened.sort((a, b) => from(a) - from(b));
-  const roomy = opened.filter(
+  const room = opened.filter(
     (event) => event.confirmedRegistrationCount < event.playerCapacity,
   );
+  const roomy = [
+    ...room.filter((event) => event.registration === "open"),
+    ...room.filter((event) => event.registration === "closed"),
+  ];
   for (const event of roomy) {
     const phase = await swissPhaseByOrder(ctx, event._id, 1);
     if (phase?.playerMeetingStatus !== "in_progress") return event;
