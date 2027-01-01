@@ -74,7 +74,14 @@ function RootComponent() {
     // theme's own cssLayerName on mount but loses it on the provider's first
     // update. Unlayered Clerk styles would then override the Tailwind
     // utilities the theme relies on, so the layer is named here too.
-    <ClerkProvider appearance={{ theme: shadcn, cssLayerName: 'components' }}>
+    //
+    // Without these URLs, Clerk sends people to its hosted accounts.<domain>
+    // pages, which can't exist on a vercel.app domain.
+    <ClerkProvider
+      appearance={{ theme: shadcn, cssLayerName: 'components' }}
+      signInUrl="/sign-in"
+      signUpUrl="/sign-up"
+    >
       <ConvexClerkAuthProvider client={context.convexClient} useAuth={useAuth}>
         {/* The app's sign-in runs here, once Convex verifies the viewer, so
             every signed-in page — player pages included — starts with the
