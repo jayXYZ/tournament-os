@@ -67,6 +67,7 @@ beforeEach(() => {
   )
   vi.clearAllMocks()
   localStorage.clear()
+  history.replaceState(null, '', '/')
   mocks.authenticated.mockReturnValue(true)
   mocks.queries = {
     'organizations:listMine': [],
@@ -131,7 +132,9 @@ const savedWorkspace = () =>
 
 test('without an organization, creating one opens its workspace', async () => {
   mocks.create.mockResolvedValue({ organizationId: 'new-org' })
-  await openCreateDialog()
+  await openMenu()
+  expect(links()).toEqual(['/settings'])
+  await act(() => item('Create an organization').click())
   await submitName()
   expect(mocks.create).toHaveBeenCalledWith({ name: 'Corner Games' })
   expect(savedWorkspace()).toBe('new-org')
@@ -148,7 +151,13 @@ test('a refused name stays in the dialog', async () => {
   expect(mocks.navigate).not.toHaveBeenCalled()
 })
 
-test('a slow create does not pull someone back after they leave', async () => {
+test.each([
+  ['signs out', () => root.render(null)],
+  [
+    'opens a page still loading',
+    () => history.pushState(null, '', '/settings'),
+  ],
+])('a slow create does not redirect someone who %s', async (_, leave) => {
   let finish!: (created: { organizationId: string }) => void
   mocks.create.mockReturnValue(
     new Promise((resolve) => {
@@ -157,7 +166,7 @@ test('a slow create does not pull someone back after they leave', async () => {
   )
   await openCreateDialog()
   await submitName()
-  await act(() => root.render(null))
+  await act(leave)
   await act(() => Promise.resolve(finish({ organizationId: 'new-org' })))
   expect(savedWorkspace()).toBe('new-org')
   expect(mocks.navigate).not.toHaveBeenCalled()

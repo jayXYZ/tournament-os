@@ -177,8 +177,10 @@ function SignedInMenu({
         onCloseAutoFocus={(event) => restoreDialogFocus(event, trigger.current)}
         onCreated={(organizationId) => {
           workspaceSelection.write(organizationId)
-          // A slow request can finish after they have left this page.
-          if (trigger.current) void navigate({ to: '/admin' })
+          // A slow request can finish after they sign out or leave. The address
+          // changes first, while the next page loads and this one still shows.
+          if (trigger.current && window.location.pathname === '/')
+            void navigate({ to: '/admin' })
         }}
       />
     </>
