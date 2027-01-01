@@ -19,6 +19,8 @@ export function useAppAuth() {
           email: clerkUser.primaryEmailAddress?.emailAddress,
           firstName: clerkUser.firstName,
           lastName: clerkUser.lastName,
+          // Clerk serves a generated placeholder when there is no photo.
+          imageUrl: clerkUser.hasImage ? clerkUser.imageUrl : undefined,
         }
       : null
 

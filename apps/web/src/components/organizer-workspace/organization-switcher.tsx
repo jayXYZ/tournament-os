@@ -1,21 +1,10 @@
 import { useState } from 'react'
-import { useMutation } from 'convex/react'
 import { Check, ChevronsUpDown, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { CreateOrganizationDialog } from './create-organization-dialog'
 import { useOrganization } from './organization-context'
-import type { FormEvent } from 'react'
 import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -25,16 +14,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
 import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar'
-import { Spinner } from '@/components/ui/spinner'
-import { useBusyAction } from '@/hooks/use-busy-action'
 
 /**
  * The organizer workspace switcher, pinned to the sidebar footer the way the
@@ -49,28 +34,12 @@ export function OrganizationSwitcher() {
     selectedOrganization,
     selectOrganization,
   } = useOrganization()
-  const createOrganization = useMutation(
-    api.organizations.createOrganizerOrganization,
-  )
 
   const { isMobile, state } = useSidebar()
   const [open, setOpen] = useState(false)
-  const { busy, run } = useBusyAction()
-  const [organizationName, setOrganizationName] = useState('')
-
-  async function handleCreateOrganization(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    await run(async () => {
-      const result = await createOrganization({ name: organizationName })
-      selectOrganization(result.organizationId)
-      setOrganizationName('')
-      setOpen(false)
-      toast.success('Organizer workspace created.')
-    }, 'Could not create organization.')
-  }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <>
       <DropdownMenu>
         <SidebarMenu>
           <SidebarMenuItem>
@@ -99,7 +68,6 @@ export function OrganizationSwitcher() {
         <DropdownMenuContent
           align={isMobile ? 'end' : 'start'}
           side={!isMobile && state === 'collapsed' ? 'right' : 'top'}
-          sideOffset={4}
           className="min-w-56"
         >
           <DropdownMenuLabel>Organizer workspaces</DropdownMenuLabel>
@@ -140,43 +108,15 @@ export function OrganizationSwitcher() {
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <DialogContent>
-        <form
-          onSubmit={handleCreateOrganization}
-          className="flex flex-col gap-4"
-        >
-          <DialogHeader>
-            <DialogTitle>Create organization</DialogTitle>
-            <DialogDescription>
-              Name the organizer workspace you want to use for tournaments and
-              staff. We review new names before public events can go live. You
-              can run private events right away.
-            </DialogDescription>
-          </DialogHeader>
-
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="organization-name">Name</FieldLabel>
-              <Input
-                id="organization-name"
-                value={organizationName}
-                onChange={(event) => setOrganizationName(event.target.value)}
-                placeholder="Main Street Games"
-                disabled={busy}
-                required
-              />
-            </Field>
-          </FieldGroup>
-
-          <DialogFooter>
-            <Button type="submit" disabled={busy}>
-              {busy ? <Spinner data-icon="inline-start" /> : null}
-              Create
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+      <CreateOrganizationDialog
+        open={open}
+        onOpenChange={setOpen}
+        onCreated={(organizationId) => {
+          selectOrganization(organizationId)
+          toast.success('Organizer workspace created.')
+        }}
+      />
+    </>
   )
 }
 
