@@ -104,7 +104,12 @@ export function AddTimesDialog({
               Each time is a new session with this one’s settings.{' '}
               {tournament.lifecycle === 'setup'
                 ? 'Publishing any session publishes them all.'
-                : 'Registration opens as soon as you add it.'}{' '}
+                : tournament.lifecycle === 'upcoming' &&
+                    tournament.registration === 'closed'
+                  ? tournament.registrationOpensAt === undefined
+                    ? 'Registration starts closed, like this one’s.'
+                    : 'Registration opens at the same time as this one’s.'
+                  : 'Registration opens as soon as you add it.'}{' '}
               Later changes to this session won’t reach the others.
             </DialogDescription>
           </DialogHeader>

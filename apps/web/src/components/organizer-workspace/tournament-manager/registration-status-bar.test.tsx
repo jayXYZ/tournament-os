@@ -123,6 +123,17 @@ test('only an upcoming event has controls, and some choices are left out', () =>
     onDemand: { opensAt: 0, closesAt: tournament.startDate },
   })
   expect(buttons()).toEqual(['Open registration'])
+  expect(document.body.textContent).toContain('decide applications.')
+  show({
+    registration: 'closed',
+    onDemand: {
+      opensAt: tournament.startDate - 1,
+      closesAt: tournament.startDate,
+    },
+  })
+  expect(document.body.textContent).toContain(
+    'decide applications during the event’s hours.',
+  )
   // Past its last start nobody can join, so there is nothing to change.
   show({ onDemand: { opensAt: 0, closesAt: 1 } })
   expect(buttons()).toEqual([])

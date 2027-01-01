@@ -12,7 +12,8 @@ import { Button } from '@/components/ui/button'
 import { useClientClock } from '@/hooks/use-client-clock'
 
 // Cancelling a session with room stops a series that has no other (the
-// backend's sessionTakenAway): room now, or once the series opens.
+// backend's sessionTakenAway): room now, or once the series opens. One with
+// registration closed still counts.
 function couldBeLastWithRoom(
   tournament: Doc<'tournaments'>,
   repeatHours: EventSeries['repeatHours'],
@@ -24,7 +25,7 @@ function couldBeLastWithRoom(
       !tournament.inviteOnly &&
       !!repeatHours &&
       hasOpenSeat(
-        tournament,
+        { ...tournament, registration: 'open' },
         tournament.confirmedRegistrationCount,
         Math.max(now, repeatHours.opensAt),
       ))

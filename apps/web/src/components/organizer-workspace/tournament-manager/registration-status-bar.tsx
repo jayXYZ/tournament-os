@@ -59,7 +59,10 @@ export function RegistrationStatusBar({
         {isOpen ? null : (
           <p className="text-muted-foreground">
             Players can’t sign up. You can still add players and decide
-            applications.
+            applications
+            {onDemandRegistration(tournament, now) === 'open'
+              ? '.'
+              : ' during the event’s hours.'}
             {tournament.automaticWaitlist ? ' The waitlist is paused.' : ''}
           </p>
         )}

@@ -32,6 +32,7 @@ afterEach(async () => {
 // The same rule as the backend's sessionTakenAway.
 test.each<[string, Partial<Doc<'tournaments'>>, boolean]>([
   ['with room', {}, true],
+  ['with room, its registration closed', { registration: 'closed' }, true],
   ['not yet published', { lifecycle: 'setup' }, true],
   ['that is full', { confirmedRegistrationCount: 2 }, false],
   [
