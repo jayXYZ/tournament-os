@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation } from 'convex/react'
 import {
   ClipboardPen,
@@ -40,6 +40,7 @@ export function ManageMatchMenu({
   canEditPairings,
   canEnterResults,
   isPublishedLiveRound,
+  onManage,
 }: {
   row: PairingRow
   bestOf: BestOf
@@ -48,12 +49,22 @@ export function ManageMatchMenu({
   canEnterResults: boolean
   /** Whether this is the live, published round the round timer runs for. */
   isPublishedLiveRound: boolean
+  /** Told which match has its menu or a dialog open, then null. */
+  onManage: (matchId: PairingRow['match']['_id'] | null) => void
 }) {
   const isBye = row.players.some((player) => player.isBye)
   const trigger = useRef<HTMLButtonElement>(null)
   const [dialog, setDialog] = useState<
     Mode | 'decks' | 'result' | 'time' | 'status' | 'forfeit' | 'no_show' | null
   >(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const matchId = row.match._id
+  const managing = menuOpen || dialog !== null
+  useEffect(() => {
+    if (!managing) return
+    onManage(matchId)
+    return () => onManage(null)
+  }, [managing, matchId, onManage])
   const canChangeStatus =
     isPublishedLiveRound &&
     !isBye &&
@@ -125,7 +136,7 @@ export function ManageMatchMenu({
 
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>
           <Button
             ref={trigger}

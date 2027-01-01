@@ -4,8 +4,8 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { CurrentMatchCard } from '../player-controller/current-match-card'
 import { ReportResultDialog } from '../player-controller/report-result-dialog'
-import { OverviewLedger } from '../organizer-workspace/tournament-manager/overview-ledger'
 import { EnterResultDialog } from '../organizer-workspace/tournament-manager/pairings/enter-result-dialog'
+import { PairingsTable } from '../organizer-workspace/tournament-manager/pairings/pairings-table'
 import type { RefObject } from 'react'
 import type * as Router from '@tanstack/react-router'
 import type { MyActiveMatch } from '@paper-pairings/core'
@@ -294,51 +294,66 @@ test('a player report preserves the staff draft and requires explicit review bef
   )
 })
 
-test.each(['Enter result', 'Edit result'])(
-  'Overview keeps the %s draft when its row leaves the list',
-  async (action) => {
-    async function renderLedger(row: PairingRow) {
-      pairings.mockReturnValue([row])
-      await act(() =>
-        root.render(
-          <OverviewLedger
-            tournamentId={'event' as Id<'tournaments'>}
-            roundId={'round' as Id<'tournamentRounds'>}
-            bestOf={3}
-            allowDraws
-            roundLabel="Round 1"
-            publicCode="ABC123"
-          >
-            <span>Activity</span>
-          </OverviewLedger>,
-        ),
-      )
-    }
+test('the outstanding filter keeps a table until its open result is settled', async () => {
+  async function renderTable(row: PairingRow) {
+    // One mock answers every query. The favorites and the name list read
+    // these rows as entries that match no player.
+    pairings.mockReturnValue([row])
+    await act(() =>
+      root.render(
+        <PairingsTable
+          tournamentId={'event' as Id<'tournaments'>}
+          roundId={'round' as Id<'tournamentRounds'>}
+          bestOf={3}
+          allowDraws
+          canEditPairings={false}
+          canEnterResults
+          isPublishedLiveRound
+        />,
+      ),
+    )
+  }
+  const manage = () =>
+    document.querySelector('[aria-label="Manage table 7"]') !== null
 
-    const entering = action === 'Enter result'
-    await renderLedger(entering ? pairing() : pairing([1, 1, 0], true))
-    await click(`${action} for table 7`)
-    await fill(0, '2')
-    await fill(1, '1')
-    await fill(3, 'Paper slip')
-    await renderLedger(pairing([2, 0, 0], entering))
-    if (entering) expect(document.body.textContent).toContain('Reported by Pat')
-    else
-      expect(document.body.textContent).not.toContain('Player-reported results')
-    expect(document.body.textContent).toContain('The saved score is 2–0–0')
-    expect(button('Save result').disabled).toBe(true)
-    await click('Keep my edits')
-    await click('Save result')
-    expect(save).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        expectedResultRevisionId: '2-0-0',
-        playerOneGameWins: 2,
-        playerTwoGameWins: 1,
-        note: 'Paper slip',
+  await renderTable(pairing())
+  await click('Waiting on 1 table')
+  await act(() => {
+    button('Manage table 7').dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        cancelable: true,
       }),
     )
-  },
-)
+  })
+  await act(() =>
+    Array.from(document.querySelectorAll<HTMLElement>('[role=menuitem]'))
+      .find((node) => node.textContent === 'Enter result')!
+      .click(),
+  )
+  await fill(1, '2')
+  await fill(2, '1')
+  await fill(4, 'Paper slip')
+  await renderTable(pairing([2, 0, 0], true))
+  expect(document.body.textContent).toContain('The saved score is 2–0–0')
+  expect(button('Save result').disabled).toBe(true)
+  await click('Keep my edits')
+  await click('Save result')
+  expect(save).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      expectedResultRevisionId: '2-0-0',
+      playerOneGameWins: 2,
+      playerTwoGameWins: 1,
+      note: 'Paper slip',
+    }),
+  )
+  await vi.waitFor(() => expect(manage()).toBe(false))
+  expect(document.body.textContent).toContain('Every result is in.')
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(button('Waiting on 0 tables')),
+  )
+})
 
 test('correction explains that a no-show drop stands even if the award arrived while editing', async () => {
   await act(() => root.render(staff()))

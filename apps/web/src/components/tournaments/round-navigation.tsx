@@ -4,8 +4,7 @@ export type RoundNavigationMode = 'all' | 'completed'
 
 // Which phase/round the user is looking at, addressed by phaseOrder and
 // roundNumber (stable, human-readable) rather than Convex ids. Lives in the
-// route's search params so the overview and both pickers can link to the
-// same round.
+// route's search params so both pickers can link to the same round.
 export type RoundSelection = {
   phase?: number
   round?: number
@@ -70,8 +69,8 @@ function openingIsLive({ phase }: TournamentRoundNavigationPhase) {
 }
 
 // Selection state is owned by the caller (in practice, the route's search
-// params via `parseRoundSelectionSearch`) so external navigation — like the
-// overview timeline — can change it. A selection that doesn't match an
+// params via `parseRoundSelectionSearch`) so external navigation
+// can change it. A selection that doesn't match an
 // available phase/round falls back to the latest phase with rounds the mode
 // can show, and that phase's latest round.
 export function useTournamentRoundNavigation(

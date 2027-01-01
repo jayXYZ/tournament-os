@@ -99,6 +99,7 @@ function render(pair = row(), live = true) {
         canEnterResults
         canEditPairings={false}
         isPublishedLiveRound={live}
+        onManage={vi.fn()}
       />,
     ),
   )

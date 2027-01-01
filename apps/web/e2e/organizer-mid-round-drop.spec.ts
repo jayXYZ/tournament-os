@@ -63,12 +63,19 @@ test('mid-round drop: an unreported match is conceded to the opponent', async ({
   await expect(trigger).toBeFocused()
   await expect(search).toHaveValue('#2')
   await expect(tableTwoRow.getByText('Empty · result missing')).toBeVisible()
-  await page.goto(managerUrl)
-  await expect(page.getByText('Waiting on 1 table')).toBeVisible()
-  await expect(page.getByText('Empty · result missing')).toBeVisible()
-  await expect(
-    page.getByText(/1 result outstanding, 0 tables still playing/),
-  ).toBeVisible()
+
+  // The blocked advance button names what it waits on, and the filter beside
+  // the search lists it.
+  const blocked = advanceButton(page, 'Waiting on 1 table')
+  await expect(blocked).toBeDisabled()
+  await expect(blocked).toHaveAttribute('title', /0 tables still playing/)
+  await search.fill('')
+  await expect(page.locator('tbody tr')).toHaveCount(2)
+  await page
+    .getByRole('button', { name: 'Waiting on 1 table', pressed: false })
+    .click()
+  await expect(page.locator('tbody tr')).toHaveCount(1)
+  await expect(tableTwoRow).toBeVisible()
 
   // -- Drop while their match is still unreported ---------------------------
   await page.goto(`${managerUrl}/registrations`)

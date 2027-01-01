@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import { Swords } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Hourglass, Swords, X } from 'lucide-react'
 
 import { displayPlayerName } from '@paper-pairings/core'
 import {
@@ -9,6 +9,7 @@ import {
   RoundFavoritesProvider,
   useRoundFavorites,
 } from '../favorites'
+import { waitingOnTables } from '../progression-timeline'
 import { ChangeTableDialog } from './change-table-dialog'
 import { ManageMatchMenu } from './manage-match-menu'
 import { MatchResultCell } from './match-result-cell'
@@ -25,6 +26,7 @@ import {
 } from '@/components/shared/score-slip'
 import { TableEmptyState } from '@/components/shared/table-empty-state'
 import { TableLoadingSkeleton } from '@/components/shared/table-loading-skeleton'
+import { Button } from '@/components/ui/button'
 import { DataTable, DataTableColumnHeader } from '@/components/ui/data-table'
 import {
   DataTableToolbar,
@@ -41,6 +43,7 @@ function buildPairingColumns(
   canEditPairings: boolean,
   canEnterResults: boolean,
   isPublishedLiveRound: boolean,
+  onManage: (matchId: Id<'tournamentMatches'> | null) => void,
 ): Array<DataTableColumnDef<PairingRow>> {
   return [
     {
@@ -110,10 +113,17 @@ function buildPairingColumns(
           canEditPairings={canEditPairings}
           canEnterResults={canEnterResults}
           isPublishedLiveRound={isPublishedLiveRound}
+          onManage={onManage}
         />
       ),
     },
   ]
+}
+
+function isOutstanding({ match, players }: PairingRow) {
+  return (
+    match.matchStatus !== 'completed' && !players.some((player) => player.isBye)
+  )
 }
 
 export function PairingsTable({
@@ -136,6 +146,12 @@ export function PairingsTable({
   isPublishedLiveRound: boolean
 }) {
   const pairings = useRoundPairings(tournamentId, roundId)
+  // Holds the round rather than a flag, so the next round opens unfiltered.
+  const [outstandingIn, setOutstandingIn] = useState<typeof roundId | null>(
+    null,
+  )
+  const outstandingOnly = isPublishedLiveRound && outstandingIn === roundId
+  const [managing, setManaging] = useState<Id<'tournamentMatches'> | null>(null)
   const columns = useMemo(
     () =>
       buildPairingColumns(
@@ -144,6 +160,7 @@ export function PairingsTable({
         canEditPairings,
         canEnterResults,
         isPublishedLiveRound,
+        setManaging,
       ),
     [
       bestOf,
@@ -155,6 +172,42 @@ export function PairingsTable({
   )
 
   const favorites = useRoundFavorites(roundId)
+
+  const rows = useMemo(
+    () =>
+      pairings?.filter(
+        (row) =>
+          (!favorites.only ||
+            row.players.some((player) =>
+              favorites.seats.has(player.playerId),
+            )) &&
+          // A player's report can land while staff are working on the same
+          // table. Its dialogs live in its row, so keep the row until they
+          // close.
+          (!outstandingOnly ||
+            isOutstanding(row) ||
+            row.match._id === managing),
+      ),
+    [pairings, favorites.only, favorites.seats, outstandingOnly, managing],
+  )
+  // Settling a table drops its row along with the button focus returns to.
+  // Leave focus alone if staff have already moved elsewhere.
+  const outstandingFilter = useRef<HTMLButtonElement>(null)
+  const lastManaged = useRef<Id<'tournamentMatches'> | null>(null)
+  useEffect(() => {
+    if (managing) {
+      lastManaged.current = managing
+      return
+    }
+    if (
+      !lastManaged.current ||
+      rows?.some((row) => row.match._id === lastManaged.current)
+    )
+      return
+    lastManaged.current = null
+    if (document.activeElement === document.body)
+      outstandingFilter.current?.focus()
+  }, [managing, rows])
 
   if (pairings === undefined) {
     return <TableLoadingSkeleton />
@@ -170,21 +223,15 @@ export function PairingsTable({
     )
   }
 
+  const outstanding = pairings.filter(isOutstanding).length
+
   // On narrow screens the result sits below the players so the table
   // number and the Manage button both stay in reach.
   return (
     <RoundFavoritesProvider value={favorites.seats}>
       <DataTable
         columns={columns}
-        data={
-          favorites.only
-            ? pairings.filter((row) =>
-                row.players.some((player) =>
-                  favorites.seats.has(player.playerId),
-                ),
-              )
-            : pairings
-        }
+        data={rows ?? pairings}
         getRowId={(row) => row.match._id}
         className="sm:min-w-[640px] max-sm:[&_tr]:grid max-sm:[&_tr]:grid-cols-[5rem_minmax(0,1fr)_4.5rem] max-sm:[&_td[colspan]]:col-span-full max-sm:[&_th]:flex max-sm:[&_th]:items-center max-sm:[&_th:last-child]:justify-end max-sm:[&_td]:h-auto"
         noResultsLabel={
@@ -194,6 +241,8 @@ export function PairingsTable({
             ) : (
               <NoFavorites />
             )
+          ) : outstanding === 0 && outstandingOnly ? (
+            'Every result is in.'
           ) : (
             'No matches match your search.'
           )
@@ -219,6 +268,27 @@ export function PairingsTable({
               'Search players or table number',
             )}
           >
+            {isPublishedLiveRound ? (
+              <Button
+                ref={outstandingFilter}
+                type="button"
+                variant={outstandingOnly ? 'default' : 'outline'}
+                aria-pressed={outstandingOnly}
+                title={
+                  outstandingOnly
+                    ? 'Show every table'
+                    : 'Show only tables without a result'
+                }
+                onClick={() => {
+                  table.setPageIndex(0)
+                  setOutstandingIn(outstandingOnly ? null : roundId)
+                }}
+              >
+                <Hourglass aria-hidden data-icon="inline-start" />
+                {waitingOnTables(outstanding)}
+                {outstandingOnly && <X aria-hidden data-icon="inline-end" />}
+              </Button>
+            ) : null}
             <FavoritesFilter
               active={favorites.only}
               onChange={(next) => {

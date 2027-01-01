@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest'
 import {
-  activeRoundProgress,
   advanceAction,
   betweenRoundTarget,
   describeAdvanceTarget,
@@ -15,7 +14,6 @@ import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 // describeNextStep, which advanceAction reads) interpret.
 const swissId = 'phase-swiss' as Id<'tournamentPhases'>
 const topId = 'phase-top' as Id<'tournamentPhases'>
-const roundId = 'round-4' as Id<'tournamentRounds'>
 
 function round(
   roundNumber: number,
@@ -118,78 +116,6 @@ describe('phaseSlots', () => {
       { kind: 'planned', roundNumber: null },
       { kind: 'planned', roundNumber: null },
     ])
-  })
-})
-
-describe('activeRoundProgress', () => {
-  const playing = phase({ startRoundNumber: 4, plannedRoundCount: 3 }, [
-    round(4, 'in_progress'),
-  ])
-
-  test.each([
-    [
-      { kind: 'publishPairings', roundId, ready: true, reason: null },
-      'pairingsReady',
-    ],
-    [
-      {
-        kind: 'completeRound',
-        roundId,
-        ready: false,
-        reason: '3 matches still need a result',
-      },
-      'playing',
-    ],
-    [
-      { kind: 'completeRound', roundId, ready: true, reason: null },
-      'readyToComplete',
-    ],
-    [{ kind: 'startTimer', ready: true, reason: null }, 'timerReady'],
-  ] as const)('%j puts the active round at %s', (step, expected) => {
-    expect(activeRoundProgress(board(step, [playing]))).toEqual({
-      roundId,
-      step: expected,
-    })
-  })
-
-  test('the timer step finds the in-progress round in any phase', () => {
-    const phases = [
-      phase({ startRoundNumber: 1, plannedRoundCount: 3 }, [
-        round(1, 'completed'),
-        round(2, 'completed'),
-        round(3, 'completed'),
-      ]),
-      phase(
-        { startRoundNumber: 4, plannedRoundCount: 3 },
-        [round(4, 'in_progress', topId)],
-        topId,
-      ),
-    ]
-    expect(
-      activeRoundProgress(
-        board({ kind: 'startTimer', ready: true, reason: null }, phases),
-      ),
-    ).toEqual({ roundId, step: 'timerReady' })
-  })
-
-  test('the timer step without an in-progress round has no active progress', () => {
-    expect(
-      activeRoundProgress(
-        board({ kind: 'startTimer', ready: true, reason: null }),
-      ),
-    ).toBeNull()
-  })
-
-  test.each([
-    { kind: 'generateNextRound', ready: true, reason: null },
-    { kind: 'startPlayerMeeting', ready: true, reason: null, phaseId: topId },
-    { kind: 'startDraft', ready: true, reason: null, phaseId: topId },
-    { kind: 'startDeckBuilding', ready: true, reason: null, phaseId: topId },
-    { kind: 'completeTournament', ready: true, reason: null },
-    { kind: 'tournamentCompleted' },
-    { kind: 'tournamentCancelled' },
-  ] as const)('%j has no active round', (step) => {
-    expect(activeRoundProgress(board(step, [playing]))).toBeNull()
   })
 })
 
@@ -348,19 +274,17 @@ describe('advanceAction', () => {
     ['generateNextRound', 'Generate pairings', 'Pairings generated', true],
     ['completeTournament', 'Complete tournament', 'Tournament completed', true],
   ] as const)(
-    'a ready %s has the same label in both densities',
+    'a ready %s names its action',
     (kind, label, successLabel, resetsRoundSelection) => {
       const ready = step(kind, true)
-      for (const density of ['compact', 'expanded'] as const) {
-        expect(advanceAction(board(ready, phases), density)).toEqual({
-          kind: 'advance',
-          step: ready,
-          label,
-          successLabel,
-          title: undefined,
-          resetsRoundSelection,
-        })
-      }
+      expect(advanceAction(board(ready, phases))).toEqual({
+        kind: 'advance',
+        step: ready,
+        label,
+        successLabel,
+        title: undefined,
+        resetsRoundSelection,
+      })
     },
   )
 
@@ -369,57 +293,47 @@ describe('advanceAction', () => {
     (kind) => {
       const current = board(step(kind, true), phases)
       current.tournament.autoPublishPairings = true
-      expect(advanceAction(current, 'compact')).toMatchObject({
+      expect(advanceAction(current)).toMatchObject({
         label: 'Generate & publish pairings',
         successLabel: 'Pairings published',
       })
     },
   )
 
-  test('a blocked step keeps its verb expanded, where the band shows the hint', () => {
+  test('a blocked step shows its reason on its face and the hint as its title', () => {
     const blocked = step('generateNextRound', false)
-    expect(advanceAction(board(blocked, phases), 'expanded')).toMatchObject({
-      label: 'Generate pairings',
-      title: undefined,
-    })
-  })
-
-  test('a blocked step shows its reason on the compact face and the hint as its title', () => {
-    const blocked = step('generateNextRound', false)
-    expect(advanceAction(board(blocked, phases), 'compact')).toMatchObject({
+    expect(advanceAction(board(blocked, phases))).toMatchObject({
       label: 'Blocked for a reason',
       title: 'Blocked for a reason',
     })
   })
 
-  test('a blocked round completion counts results on the compact face', () => {
-    const blocked = step('completeRound', false)
-    const liveRound = {
-      roundId: roundTwo,
-      roundNumber: 2,
-      tableCount: 15,
-      activeTableCount: 6,
-      byeCount: 1,
-      resultsIn: 9,
-      playerReportedCount: 0,
-    }
-    expect(
-      advanceAction(board(blocked, phases, { liveRound }), 'compact'),
-    ).toMatchObject({
-      label: '9 of 15 results in',
-      title: 'Available once all 15 results are in.',
+  test('a blocked round completion names the tables it is waiting on', () => {
+    const waiting = (resultsIn: number, activeTableCount: number) =>
+      advanceAction(
+        board(step('completeRound', false), phases, {
+          liveRound: {
+            roundId: roundTwo,
+            roundNumber: 2,
+            tableCount: 15,
+            activeTableCount,
+            resultsIn,
+          },
+        }),
+      )
+    expect(waiting(9, 5)).toMatchObject({
+      label: 'Waiting on 6 tables',
+      title: '9 of 15 results in, 5 tables still playing.',
     })
-    expect(
-      advanceAction(board(blocked, phases, { liveRound }), 'expanded'),
-    ).toMatchObject({
-      label: 'End round & post standings',
-      title: undefined,
+    expect(waiting(14, 1)).toMatchObject({
+      label: 'Waiting on 1 table',
+      title: '14 of 15 results in, 1 table still playing.',
     })
   })
 
   test('a blocked step without a reason falls back to its verb', () => {
     const blocked = { ...step('publishTournament', false), reason: null }
-    expect(advanceAction(board(blocked, phases), 'compact')).toMatchObject({
+    expect(advanceAction(board(blocked, phases))).toMatchObject({
       label: 'Publish & open registration',
       title: undefined,
     })
@@ -428,7 +342,7 @@ describe('advanceAction', () => {
   test.each(['tournamentCompleted', 'tournamentCancelled'] as const)(
     '%s has no action left',
     (kind) => {
-      expect(advanceAction(board({ kind }, phases), 'compact')).toEqual({
+      expect(advanceAction(board({ kind }, phases))).toEqual({
         kind,
       })
     },

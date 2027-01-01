@@ -1,14 +1,12 @@
 import { phaseDrafts } from '@paper-pairings/shared/draft'
 import { phaseLabel } from './phase-label'
 import { describeCurrentRound, describeNextStep } from './next-step'
-import { inProgressRound } from './pairings-board'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { PairingsBoard } from './pairings-board'
 
-// The tournament timeline as the progress bar draws it: which round slots each
-// phase shows, where the tournament currently is, and what the one advance
-// action says. Plain functions over the pairings board, so a second timeline
-// or advance surface reads the same answers instead of re-deriving them.
+// The tournament timeline: which round slots each phase shows, which one comes
+// next, and what the one advance action says. Plain functions over the pairings
+// board, so the round picker and the advance button read the same answers.
 
 export type PhaseBoard = PairingsBoard['phases'][number]
 export type Round = PhaseBoard['rounds'][number]
@@ -63,26 +61,14 @@ export function phaseOpening(
       : { ...names, state: 'done', status: 'Completed' }
 }
 
-export type ActiveRoundStep =
-  'pairingsReady' | 'timerReady' | 'playing' | 'readyToComplete'
-
-export type ActiveRoundProgress = {
-  roundId: Id<'tournamentRounds'>
-  step: ActiveRoundStep
-}
-
 export type BetweenRoundTarget = {
   phaseId: Id<'tournamentPhases'>
   slotIndex: number
 }
 
-// Compact controls share the subnav with the tabs. The overview has room
-// for the expanded action and its hint beside the live status figures.
-export type ProgressBarDensity = 'compact' | 'expanded'
-
-// One node on the bar. Beyond the rounds that exist, fixed-length phases show
-// their remaining planned rounds and dynamic phases show a single unresolved
-// node, so the bar's full width reflects the tournament's expected shape. A
+// Beyond the rounds that exist, fixed-length phases show their remaining
+// planned rounds and dynamic phases show a single unresolved slot, so the list
+// reflects the tournament's expected shape. A
 // planned round's number is null when it can't be known yet (an earlier
 // dynamic phase hasn't resolved its round count).
 export type RoundSlot =
@@ -92,9 +78,9 @@ export type RoundSlot =
 
 // Slots come from the server's timeline projection (model/phases.ts
 // phaseTimelines): the engine owns the round-numbering math, this only
-// shapes it into nodes. A null plannedRoundCount is an unresolved dynamic
+// shapes it into slots. A null plannedRoundCount is an unresolved dynamic
 // phase — by definition still upcoming or in progress — so it shows the
-// single unresolved node.
+// single unresolved slot.
 export function phaseSlots(phaseBoard: PhaseBoard): Array<RoundSlot> {
   const { rounds, timeline } = phaseBoard
   const slots: Array<RoundSlot> = rounds.map((round) => ({
@@ -123,67 +109,9 @@ export function phaseSlots(phaseBoard: PhaseBoard): Array<RoundSlot> {
   return slots
 }
 
-// The backend's next action is also the most precise description of an active
-// round's lifecycle. Keep that meaning on the node itself: the action button
-// can then move around the dashboard without separating the state from the
-// round it describes.
-export function activeRoundProgress(
-  board: PairingsBoard,
-): ActiveRoundProgress | null {
-  const { nextStep } = board
-  if (nextStep.kind === 'publishPairings') {
-    return { roundId: nextStep.roundId, step: 'pairingsReady' }
-  }
-  if (nextStep.kind === 'completeRound') {
-    return {
-      roundId: nextStep.roundId,
-      step: nextStep.ready ? 'readyToComplete' : 'playing',
-    }
-  }
-  if (nextStep.kind !== 'startTimer') {
-    return null
-  }
-
-  const activeRound = inProgressRound(board)
-  return activeRound ? { roundId: activeRound._id, step: 'timerReady' } : null
-}
-
-// The accent carries "this round is in play"; the two pre-play steps keep
-// their own hue because they are waiting on the organizer, not the players.
-// Filled accent means the round can be completed now.
-export const activeRoundStepPresentation: Record<
-  ActiveRoundStep,
-  { label: string; tooltip: string; className: string }
-> = {
-  pairingsReady: {
-    label: 'pairings ready to publish',
-    tooltip: 'Pairings ready to publish',
-    className:
-      'border-round-pairings bg-round-pairings/10 text-foreground ring-2 ring-round-pairings/20 hover:bg-round-pairings/20',
-  },
-  timerReady: {
-    label: 'pairings published; timer not started',
-    tooltip: 'Pairings published · Timer not started',
-    className:
-      'border-round-timer bg-round-timer/10 text-foreground ring-2 ring-round-timer/20 hover:bg-round-timer/20',
-  },
-  playing: {
-    label: 'round in progress',
-    tooltip: 'Round in progress',
-    className:
-      'border-accent-brand bg-accent-brand/10 text-iris-11 hover:text-iris-12 ring-2 ring-accent-brand/20 hover:bg-accent-brand/20',
-  },
-  readyToComplete: {
-    label: 'results reported; ready to complete',
-    tooltip: 'Results reported · Ready to complete',
-    className:
-      'border-accent-brand bg-accent-brand text-accent-brand-foreground ring-2 ring-accent-brand/25 hover:bg-accent-brand/90',
-  },
-}
-
 // Once a completed round is waiting for the next one to be generated, the
-// next planned slot becomes the bar's current step. This works within a phase
-// and across phase boundaries, including dynamic phases whose node is
+// next planned slot becomes the current step. This works within a phase
+// and across phase boundaries, including dynamic phases whose slot is
 // unresolved.
 export function betweenRoundTarget(
   board: PairingsBoard,
@@ -247,6 +175,12 @@ export function describeAdvanceTarget(board: PairingsBoard, step: AdvanceStep) {
     : `${name}, round ${number}`
 }
 
+// The advance button and the Pairings filter both say this, so the button names
+// the tables the filter lists.
+export function waitingOnTables(count: number) {
+  return `Waiting on ${count} ${count === 1 ? 'table' : 'tables'}`
+}
+
 // What the advance control shows for the board's next step. A finished or
 // cancelled tournament has no action left, only its terminal state.
 export type AdvanceAction =
@@ -257,20 +191,16 @@ export type AdvanceAction =
       step: AdvanceStep
       label: string
       successLabel: string
-      // The full hint, as the compact face's tooltip while it is blocked.
+      // The full hint, as the button's tooltip while it is blocked.
       title: string | undefined
       // Whether a successful advance clears the organizer's round selection
       // so the views fall back to the newly current round.
       resetsRoundSelection: boolean
     }
 
-// The label, success flash, and hint come from describeNextStep so the
-// button says the same thing as the band and the overview body. The icon and
+// The label, success flash, and hint come from describeNextStep. The icon and
 // the mutation are the button's own choice.
-export function advanceAction(
-  board: PairingsBoard,
-  density: ProgressBarDensity,
-): AdvanceAction {
+export function advanceAction(board: PairingsBoard): AdvanceAction {
   const step = board.nextStep
   if (
     step.kind === 'tournamentCancelled' ||
@@ -281,27 +211,24 @@ export function advanceAction(
 
   const description = describeNextStep(board)
 
-  // Expanded, the face keeps its verb and the band prints the hint beneath
-  // it. Compact has no room for a second line, so a blocked button carries
-  // its short reason on the face ("9 of 15 results in") and the full hint
-  // as its title.
-  const compactBlockedLabel =
+  // There is no room for a second line, so a blocked button carries what it
+  // is waiting for on its face ("Waiting on 6 tables") and the full hint as
+  // its title.
+  const outstanding =
     step.kind === 'completeRound' && board.liveRound
-      ? `${board.liveRound.resultsIn} of ${board.liveRound.tableCount} results in`
+      ? board.liveRound.tableCount - board.liveRound.resultsIn
+      : 0
+  const blockedLabel =
+    outstanding > 0
+      ? waitingOnTables(outstanding)
       : (step.reason ?? description.actionLabel)
 
   return {
     kind: 'advance',
     step,
-    label:
-      density === 'expanded' || step.ready
-        ? description.actionLabel
-        : compactBlockedLabel,
+    label: step.ready ? description.actionLabel : blockedLabel,
     successLabel: description.successLabel,
-    title:
-      density === 'compact' && !step.ready
-        ? (description.hint ?? undefined)
-        : undefined,
+    title: step.ready ? undefined : (description.hint ?? undefined),
     // Starting the timer doesn't change which round is current, so keep
     // whatever round the organizer is viewing instead of resetting it.
     resetsRoundSelection: step.kind !== 'startTimer',

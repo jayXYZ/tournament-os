@@ -5,7 +5,7 @@ For a convention, select that saved venue and check the start. The child
 creation form uses the convention's zone and defaults to its venue and start.
 A saved event keeps its own schedule.
 
-1. On the tournament overview, choose **Copy event**. Check the address,
+1. In the tournament's **Settings**, choose **Copy event**. Check the address,
    new date and local start. The suggested date is a week later. A child
    stays under the same convention.
 2. Check the decklist and refund deadlines in the displayed venue zone.

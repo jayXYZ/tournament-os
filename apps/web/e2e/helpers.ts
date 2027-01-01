@@ -9,14 +9,13 @@ export const ORGANIZATION_NAME = 'E2E Test Organization'
 export const ORGANIZER_EMAIL = 'e2e-organizer@example.com'
 
 /**
- * The tournament's single advance HoldButton sits in the overview's live
- * status band and in the subnav on every other manager page.
- * Scope to either landmark so the label alone can't match a stray button.
+ * The tournament's single advance HoldButton sits beside the section tabs on
+ * every manager page. Scope to that group so the label can't match another
+ * button, such as the Pairings filter that shares the blocked label.
  */
 export function advanceButton(page: Page, label: string): Locator {
   return page
-    .getByRole('region', { name: 'Live status' })
-    .or(page.getByRole('group', { name: 'Tournament progress' }))
+    .getByRole('group', { name: 'Tournament progress' })
     .getByRole('button', { name: label })
 }
 
@@ -145,8 +144,9 @@ export async function createTestTournament(
     .getByRole('row', { name: new RegExp(options.name) })
     .getByRole('link', { name: 'Manage' })
     .click()
-  await expect(page).toHaveURL(/\/admin\/tournaments\/[^/]+$/)
-  return new URL(page.url()).pathname
+  // An unpublished event opens on its settings.
+  await expect(page).toHaveURL(/\/admin\/tournaments\/[^/]+\/settings$/)
+  return new URL(page.url()).pathname.replace(/\/settings$/, '')
 }
 
 /** Fills the registration list to capacity with generated test users. */

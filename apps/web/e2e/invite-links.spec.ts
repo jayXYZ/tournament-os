@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { signInWithTicket } from './clerk-ticket'
 import {
+  advanceButton,
   advanceStep,
   createTestTournament,
   ensureOrganization,
@@ -44,7 +45,7 @@ test('a player joins a private event through its invite link', async ({
   const eventPath = `/tournaments/${publicCode}`
 
   await advanceStep(page, 'Publish & open registration')
-  await expect(page.getByText('Open for registration').first()).toBeVisible()
+  await expect(advanceButton(page, 'Publish & open registration')).toBeHidden()
 
   // -- Make it private and mint the invite link ----------------------------
   await page.goto(`${managerUrl}/settings`)
@@ -61,7 +62,7 @@ test('a player joins a private event through its invite link', async ({
 
   // The QR code encodes the same link and splits the code for typing.
   const inviteCode = joinPath.split('/').at(-1)!
-  const qr = await openJoinQr(page, 'Show QR code')
+  const qr = await openJoinQr(page)
   await expect(qr.getByText(inviteUrl, { exact: true })).toBeVisible()
   await expect(
     qr.getByText(`${inviteCode.slice(0, 5)}-${inviteCode.slice(5)}`),
@@ -192,7 +193,7 @@ test('a public event shares its join link and QR code until it goes private', as
   const joinUrl = `${JOIN_ORIGIN}/join/${publicCode}`
 
   // -- Setup: nothing to print yet -----------------------------------------
-  let qr = await openJoinQr(page, 'QR code')
+  let qr = await openJoinQr(page)
   await expect(
     qr.getByText('Publish the event to get a QR code.'),
   ).toBeVisible()
@@ -200,12 +201,12 @@ test('a public event shares its join link and QR code until it goes private', as
   await closeDialog(page, qr)
 
   await advanceStep(page, 'Publish & open registration')
-  await expect(page.getByText('Open for registration').first()).toBeVisible()
+  await expect(advanceButton(page, 'Publish & open registration')).toBeHidden()
 
   // -- Published: the share card and the QR code carry the public code -----
   await page.goto(`${managerUrl}/settings`)
   await expect(page.getByLabel('Join link')).toHaveValue(joinUrl)
-  qr = await openJoinQr(page, 'Show QR code')
+  qr = await openJoinQr(page)
   await expect(qr.getByText(joinUrl, { exact: true })).toBeVisible()
   await expect(qr.locator('svg > title')).toHaveText(`QR code to join ${name}`)
   await expect(qr.getByText('Scan to join')).toBeVisible()
@@ -246,16 +247,15 @@ test('a public event shares its join link and QR code until it goes private', as
     .getByRole('button', { name: 'Cancel event' })
     .click()
   await expect(page.getByText('Tournament cancelled.')).toBeVisible()
-  await page.goto(managerUrl)
-  qr = await openJoinQr(page, 'QR code')
+  qr = await openJoinQr(page)
   await expect(
     qr.getByText("Registration is closed, so there's nothing to scan."),
   ).toBeVisible()
   await expect(qr.locator('svg > title')).toHaveCount(0)
 })
 
-async function openJoinQr(page: Page, buttonName: string) {
-  await page.getByRole('button', { name: buttonName, exact: true }).click()
+async function openJoinQr(page: Page) {
+  await page.getByRole('button', { name: 'Show QR code', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Join QR code' })
   await expect(dialog).toBeVisible()
   return dialog

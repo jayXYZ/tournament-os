@@ -14,8 +14,7 @@ import { cn } from '@/lib/utils'
 // The score slip is the one piece of paper every organizer already knows:
 // a table number, two names, and a result box that is empty until someone
 // writes in it. These pieces are that slip's vocabulary, shared by the
-// organizer's Pairings table and overview ledger and the public event page's
-// matches, so a match reads the same everywhere.
+// organizer's Pairings table and the public event page's matches, so a match reads the same everywhere.
 //
 // The slip's shape is the public match projection (getPublicMatches): only
 // what anyone may see of a match. Organizer rows convert into it

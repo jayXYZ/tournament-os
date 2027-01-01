@@ -129,9 +129,7 @@ function LoadingEvent() {
   )
 }
 
-// The public event card without the page chrome, so the admin Overview can
-// embed the same view as an organizer preview of what players see. The
-// optional invite code (from a /join link's ?invite param) opens a private
+// The public event card without the page chrome. The optional invite code (from a /join link's ?invite param) opens a private
 // event's page and rides along on the register call. Only the server can
 // decide whether it grants admission.
 // The owning convention's summary shipped alongside the tournament (see

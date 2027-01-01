@@ -1,18 +1,15 @@
 import assert from 'node:assert/strict'
 import { sample } from './sample.mjs'
 
-export const overview = [
-  ['Copy event', 'Copy event', 'New date'],
-  ['QR code', 'Join QR code', 'Close'],
-]
 export const status = ['Filter by status', 'Status filter', 'Pending review']
 export const filtered = ['Status: Confirmed', 'Status filter', 'Pending review']
 export const unpaired = [
   ['Print', 'Print preview', 'Close'],
   ['Change table', 'Change table', 'Current table'],
 ]
-export const ready = [['Print', 'Print preview', 'By last name']]
+export const pairings = [['Print', 'Print preview', 'By last name']]
 export const settings = [
+  ['Copy event', 'Copy event', 'New date'],
   ['Link', 'Edit link', 'Link URL'],
   ['Add start times', 'Add start times', 'Start time 1'],
   [

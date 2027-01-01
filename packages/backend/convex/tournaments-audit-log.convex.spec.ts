@@ -230,21 +230,8 @@ test("listAuditEvents is organizer-only and paginates newest first", async () =>
       }),
   ).rejects.toThrow("Unauthorized");
 
-  await expect(
-    t
-      .withIdentity(playerIdentity(1))
-      .query(api.tournaments.auditLog.listRecentAuditEvents, { tournamentId }),
-  ).rejects.toThrow("Unauthorized");
-
   await playOutCurrentRound(t, tournamentId);
   const organizer = t.withIdentity(organizerIdentity);
-  // The Overview card shows the newest six and never more.
-  const recent = await organizer.query(
-    api.tournaments.auditLog.listRecentAuditEvents,
-    { tournamentId },
-  );
-  expect(recent).toHaveLength(6);
-  expect(recent).toEqual((await auditEvents(t, tournamentId)).slice(0, 6));
   const firstPage = await organizer.query(
     api.tournaments.auditLog.listAuditEvents,
     { tournamentId, paginationOpts: { numItems: 2, cursor: null } },
