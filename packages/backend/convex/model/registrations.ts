@@ -369,7 +369,13 @@ export function registrationReinstateEffect(
 export function reinstatementReview(
   lifecycle: Doc<"tournaments">["lifecycle"],
   registration: Doc<"tournamentRegistrations">,
-) {
+  refusal: string | null = null,
+): {
+  canReinstate: boolean;
+  reinstateVersion?: number;
+  reinstateRefusal?: string;
+} {
+  if (refusal) return { canReinstate: false, reinstateRefusal: refusal };
   return registrationReinstateEffect(lifecycle, registration) === "reinstate"
     ? { canReinstate: true, reinstateVersion: registration.factVersion ?? 0 }
     : { canReinstate: false };

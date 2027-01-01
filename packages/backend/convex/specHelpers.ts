@@ -485,7 +485,7 @@ export async function currentRound(
 }
 
 // Read the organizer's actual roster projection before sending the command.
-async function reviewRosterRow(
+export async function reviewRosterRow(
   organizer: Pick<TestConvex<typeof schema>, "query">,
   registrationId: Id<"tournamentRegistrations">,
 ) {

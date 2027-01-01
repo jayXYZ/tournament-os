@@ -93,7 +93,7 @@ import {
 } from "./users";
 import { currentUserOrNull } from "./access";
 import { requireTournament } from "./tournaments";
-import { draftReturnRefusal } from "./draft";
+import { draftSeatFor, draftToReturnTo } from "./draft";
 import { normalizeEmail, presentText } from "../validators";
 
 // The roster workflow module: the named verbs that change who is in the
@@ -313,6 +313,44 @@ async function applyDrop(
   }
 }
 
+// Before play there is no bracket to be out of.
+function eliminationOnReturn(
+  tournament: Doc<"tournaments">,
+  registration: Doc<"tournamentRegistrations">,
+) {
+  return tournament.lifecycle === "in_progress"
+    ? registration.eliminatedByRoundId
+    : undefined;
+}
+
+// Why each dropped player can't be reinstated right now, or null. The roster
+// shows the reason and reinstatePlayer enforces it. A player who returns as
+// eliminated plays no more, so they need no draft seat.
+export async function reinstateRefusals(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  registrations: Doc<"tournamentRegistrations">[],
+): Promise<(string | null)[]> {
+  const returning = registrations.map(
+    (registration) =>
+      registrationReinstateEffect(rosterLifecycle(tournament), registration) ===
+        "reinstate" &&
+      eliminationOnReturn(tournament, registration) === undefined,
+  );
+  const draft = returning.includes(true)
+    ? await draftToReturnTo(ctx, tournament)
+    : null;
+  return await Promise.all(
+    registrations.map(async ({ _id }, index) =>
+      draft &&
+      returning[index] &&
+      !(await draftSeatFor(ctx, draft.draftId, _id))
+        ? draft.refusal
+        : null,
+    ),
+  );
+}
+
 // The way back from a drop. Reinstating undoes only the drop: a player who
 // was already eliminated when they were dropped returns to eliminated, never
 // to active play mid-bracket. Before play there is no bracket — a rewind
@@ -328,15 +366,10 @@ export async function reinstatePlayer(
   ) {
     throw userError("Registration cannot be reinstated in its current state");
   }
+  const [refusal] = await reinstateRefusals(ctx, tournament, [registration]);
+  if (refusal) throw userError(refusal);
   const now = Date.now();
-  const eliminatedByRoundId =
-    tournament.lifecycle === "in_progress"
-      ? registration.eliminatedByRoundId
-      : undefined;
-  if (eliminatedByRoundId === undefined) {
-    const refusal = await draftReturnRefusal(ctx, tournament, registration._id);
-    if (refusal) throw userError(refusal);
-  }
+  const eliminatedByRoundId = eliminationOnReturn(tournament, registration);
   await setRegistrationState(
     ctx,
     registration._id,

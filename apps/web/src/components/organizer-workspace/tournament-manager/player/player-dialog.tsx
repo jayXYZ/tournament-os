@@ -212,12 +212,12 @@ function PlayerDialog({
 function PlayerDetailBody({ detail }: { detail: PlayerDetail }) {
   const { tournament } = useManagedTournament()
   const registrationOnly = tournament.format === 'registration only'
-  const pressedAction = useRef<HTMLButtonElement>(null)
+  const lastAction = useRef<HTMLButtonElement>(null)
   const statusSection = useRef<HTMLElement>(null)
   // Back to the button that asked, or to its section once the change has
   // taken that button away.
   function focusAction() {
-    const button = pressedAction.current
+    const button = lastAction.current
     if (button?.isConnected && !button.disabled) button.focus()
     else statusSection.current?.focus()
   }
@@ -237,16 +237,18 @@ function PlayerDetailBody({ detail }: { detail: PlayerDetail }) {
   const hasDecklist = registration.decklistId !== undefined
   const isPaidEvent = (tournament.entryFeeCents ?? 0) > 0
   const available = actions.filter((action) => action.available)
-  // The pressed button also loses focus when the live row takes it away after
-  // its dialog has closed, or while an action that needs no dialog disables it.
-  const offered = available.map((action) => action.key).join()
+  // The button in use also loses focus when the live row takes it away or
+  // refuses it after its dialog has closed, or while an action that needs no
+  // dialog disables it.
+  const offered = available
+    .map((action) => `${action.key}:${action.disabled}`)
+    .join()
   useEffect(() => {
-    if (
-      !busy &&
-      pressedAction.current &&
-      document.activeElement === document.body
-    )
-      focusAction()
+    const button = lastAction.current
+    const focused = document.activeElement
+    // Browsers take focus from a disabled button only after this runs.
+    const losing = focused === button && button?.disabled
+    if (!busy && button && (losing || focused === document.body)) focusAction()
   }, [offered, busy])
 
   return (
@@ -435,8 +437,16 @@ function PlayerDetailBody({ detail }: { detail: PlayerDetail }) {
                 type="button"
                 variant={action.destructive ? 'destructive' : 'outline'}
                 disabled={action.disabled}
+                aria-describedby={
+                  action.refusal ? `${statusHeading}-${action.key}` : undefined
+                }
+                // Focus is enough: a button nobody pressed can be refused too.
+                // Safari gives a clicked button none, so a press counts as well.
+                onFocus={(event) => {
+                  lastAction.current = event.currentTarget
+                }}
                 onClick={(event) => {
-                  pressedAction.current = event.currentTarget
+                  lastAction.current = event.currentTarget
                   action.onSelect()
                 }}
               >
@@ -445,6 +455,18 @@ function PlayerDetailBody({ detail }: { detail: PlayerDetail }) {
               </Button>
             ))}
           </div>
+        )}
+        {available.map(
+          (action) =>
+            action.refusal && (
+              <p
+                key={action.key}
+                id={`${statusHeading}-${action.key}`}
+                className="text-sm text-muted-foreground"
+              >
+                {action.refusal}
+              </p>
+            ),
         )}
       </section>
       {dialogs}

@@ -14,6 +14,8 @@ import {
   rawSeed,
   rejection,
   reviewOrganizerDrop,
+  reviewReinstatement,
+  reviewRosterRow,
   seedTournamentWithPlayers,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
@@ -467,10 +469,51 @@ describe("what a seated draft closes", () => {
     await draftAndPair();
     await playOutCurrentRound(t, args.tournamentId);
     await organizerDrop(owner, ids[0]);
+    // The next draft would seat them, so until then they can return.
+    const review = await reviewReinstatement(owner, ids[0]);
     await advance();
-    await expect(organizerReinstate(owner, ids[0])).rejects.toThrow(
-      "no draft seat",
+    const row = await reviewRosterRow(owner, ids[0]);
+    expect(row).toMatchObject({
+      canReinstate: false,
+      reinstateRefusal: expect.stringContaining("Undo the draft"),
+    });
+    // A review from before the seating is refused for the same reason.
+    await expect(
+      owner.mutation(registrations.reinstateRegistration, review),
+    ).rejects.toThrow(row.reinstateRefusal);
+
+    // Someone in the draft can still return to it.
+    await organizerDrop(owner, ids[1]);
+    const seated = await reviewRosterRow(owner, ids[1]);
+    expect(seated.canReinstate).toBe(true);
+    expect(seated).not.toHaveProperty("reinstateRefusal");
+    await organizerReinstate(owner, ids[1]);
+  });
+
+  test("an eliminated player returns without a seat in a later draft", async () => {
+    const { t, owner, args, ids, advance, draftAndPair } = await draftEvent(8, [
+      swiss(1),
+      swiss(2, 2),
+    ]);
+    await draftAndPair();
+    await playOutCurrentRound(t, args.tournamentId);
+    await organizerDrop(owner, ids[0]);
+    await rawSeed(
+      t,
+      "a cut before a second draft takes a longer event than this rule needs",
+      async (ctx) => {
+        const round = await ctx.db.query("tournamentRounds").first();
+        await ctx.db.patch("tournamentRegistrations", ids[0], {
+          eliminatedByRoundId: round!._id,
+        });
+      },
     );
+    await advance();
+    expect((await reviewRosterRow(owner, ids[0])).canReinstate).toBe(true);
+    await organizerReinstate(owner, ids[0]);
+    expect(
+      (await reviewRosterRow(owner, ids[0])).registration.participationStatus,
+    ).toBe("eliminated");
   });
 
   test.each([
@@ -494,12 +537,17 @@ describe("what a seated draft closes", () => {
         await playOutCurrentRound(t, args.tournamentId);
         await organizerDrop(owner, ids[0]);
       }
+      const review = await reviewReinstatement(owner, ids[0]);
       await draftAndPair();
       await playOutCurrentRound(t, args.tournamentId);
       // The drafted phase is over and the one that keeps its decks is next.
-      await expect(organizerReinstate(owner, ids[0])).rejects.toThrow(
+      const { reinstateRefusal } = await reviewRosterRow(owner, ids[0]);
+      expect(reinstateRefusal).toContain(
         "no draft seat, so they cannot join this phase",
       );
+      await expect(
+        owner.mutation(registrations.reinstateRegistration, review),
+      ).rejects.toThrow(reinstateRefusal);
       await organizerDrop(owner, ids[1]);
       await organizerReinstate(owner, ids[1]);
 

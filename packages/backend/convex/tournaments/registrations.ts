@@ -92,6 +92,7 @@ import {
   enrollPlayerByEmail,
   registerEntry,
   reinstatePlayer,
+  reinstateRefusals,
   rejectEntry,
   restoreEntry,
   waitlistEntry,
@@ -155,6 +156,8 @@ const registrationRow = v.object({
   dropToken: v.union(v.string(), v.null()),
   canReinstate: v.boolean(),
   reinstateVersion: v.optional(v.number()),
+  // Why a dropped player can't be reinstated right now.
+  reinstateRefusal: v.optional(v.string()),
   canReenrollByEmail: v.optional(v.boolean()),
   canRestore: v.optional(v.boolean()),
   filingVersion: v.optional(v.number()),
@@ -219,6 +222,7 @@ async function registrationRows(
         ),
       )
     : null;
+  const refusals = await reinstateRefusals(ctx, tournament, registrations);
   // Names come straight off the registration's stamps.
   // Organizer-only surface: an entry without a usable name is labelled
   // by its email (registrationOrganizerLabel) — the enrollment email of an
@@ -266,7 +270,11 @@ async function registrationRows(
     ...(canRestoreEntry(tournament, registration, busy)
       ? { canRestore: true }
       : {}),
-    ...reinstatementReview(rosterLifecycle(tournament), registration),
+    ...reinstatementReview(
+      rosterLifecycle(tournament),
+      registration,
+      refusals[index],
+    ),
     // The entry-review actions available on this row (null when
     // unavailable), from the same projections and capacity rule the verbs
     // enforce, so the approve/reject/waitlist menu items and their wording

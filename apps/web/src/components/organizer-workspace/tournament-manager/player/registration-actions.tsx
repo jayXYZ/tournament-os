@@ -61,6 +61,9 @@ export type RegistrationAction = {
   // constant item, greyed out, so the menu is never empty.
   available: boolean
   disabled: boolean
+  // Why the server refuses an action the organizer would look for here. It is
+  // listed disabled, with this beneath it.
+  refusal?: string
   onSelect: () => void
 }
 
@@ -262,11 +265,13 @@ export function useRegistrationActions(
       onSelect: () => setReenrolling(row),
     })
   }
-  if (!registrationOnly && row.canReinstate) {
+  if (!registrationOnly && (row.canReinstate || row.reinstateRefusal)) {
     offer({
       key: 'reinstate',
       label: 'Reinstate player',
       icon: UserCheck,
+      disabled: blocked || !row.canReinstate,
+      refusal: row.reinstateRefusal,
       onSelect: () => setReviewedReinstate(row),
     })
   }

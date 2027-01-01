@@ -361,6 +361,49 @@ test.each(['before', 'after'])(
   },
 )
 
+test.each(['pressed and cancelled', 'only focused'])(
+  'a change that refuses a button that was %s keeps focus in the dialog',
+  async (use) => {
+    const dropped = {
+      registration: { participationStatus: 'dropped' as const },
+      dropEffect: null,
+      dropToken: null,
+    }
+    state.detail = detail({
+      ...dropped,
+      canReinstate: true,
+      reinstateVersion: 1,
+    })
+    await mount()
+    await openDialog()
+    if (use === 'only focused') {
+      Array.from(dialog().querySelectorAll('button'))
+        .find((button) => button.textContent.trim() === 'Reinstate player')!
+        .focus()
+    } else {
+      await press(dialog(), 'Reinstate player')
+      await press(
+        document.body.querySelector<HTMLElement>('[role="alertdialog"]')!,
+        'Cancel',
+      )
+    }
+    await vi.waitFor(() =>
+      expect(document.activeElement?.textContent).toBe('Reinstate player'),
+    )
+
+    state.detail = detail({
+      ...dropped,
+      canReinstate: false,
+      reinstateRefusal: 'This player has no draft seat.',
+    })
+    await act(refresh)
+
+    // Left on the disabled button, a browser would then drop it to the page.
+    expect(dialogButtons()).toContain('Reinstate player')
+    expect(document.activeElement?.tagName).toBe('SECTION')
+  },
+)
+
 test('a match scored during a drop confirmation closes it and keeps focus in the dialog', async () => {
   state.detail = detail()
   state.dropReview = concession
@@ -629,4 +672,24 @@ test('outside a provider the name is plain text', async () => {
   )
   expect(container.querySelector('button')).toBeNull()
   expect(container.textContent).toBe('Ada')
+})
+
+test('a dropped player who missed the draft shows why they cannot be reinstated', async () => {
+  const refusal = 'This player has no draft seat.'
+  state.detail = detail({
+    registration: { participationStatus: 'dropped' },
+    dropEffect: null,
+    dropToken: null,
+    reinstateRefusal: refusal,
+  })
+  await mount()
+  await openDialog()
+  const button = Array.from(dialog().querySelectorAll('button')).find(
+    ({ textContent }) => textContent === 'Reinstate player',
+  )!
+  expect(button.disabled).toBe(true)
+  expect(
+    document.getElementById(button.getAttribute('aria-describedby')!)
+      ?.textContent,
+  ).toBe(refusal)
 })

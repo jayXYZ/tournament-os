@@ -645,3 +645,33 @@ test('a second drop on the same admission dismisses the first reinstatement', as
     expectedReinstateVersion: 4,
   })
 })
+
+test('a dropped player who missed the draft is listed with the reason and does nothing', async () => {
+  const dropped = {
+    ...active,
+    registration: { ...seat, participationStatus: 'dropped' },
+    dropEffect: null,
+    dropToken: null,
+    canReinstate: true,
+    reinstateVersion: 2,
+  }
+  await render(dropped)
+  await selectAction('Reinstate player')
+  expect(dialog()).not.toBeNull()
+  // Seating the draft without them closes a confirmation already open.
+  const { reinstateVersion: _, ...refused } = dropped
+  await render({
+    ...refused,
+    canReinstate: false,
+    reinstateRefusal: 'This player has no draft seat.',
+  })
+  expect(dialog()).toBeNull()
+  await selectAction('Reinstate player')
+  const item = Array.from(document.querySelectorAll('[role=menuitem]')).find(
+    (el) => el.textContent.includes('Reinstate player'),
+  )
+  expect(item?.getAttribute('aria-disabled')).toBe('true')
+  expect(item?.textContent).toContain('This player has no draft seat.')
+  expect(dialog()).toBeNull()
+  expect(drop).not.toHaveBeenCalled()
+})
