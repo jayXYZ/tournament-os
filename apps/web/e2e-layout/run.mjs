@@ -332,6 +332,8 @@ async function exercise(page, size, engine) {
     assert(sheet.width <= 384, 'desktop sheet width ' + sheet.width)
     return
   }
+  await open('/')
+  await overlay(button('Open user menu'), '[role=menu]')
   await open('/admin/conventions')
   await overlay(button('Create new convention'), '[role=dialog]')
   await overlay(button('Open user menu'), '[role=menu]')

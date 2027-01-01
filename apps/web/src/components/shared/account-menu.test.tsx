@@ -1,0 +1,185 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { getFunctionName } from 'convex/server'
+import { AccountMenu } from './account-menu'
+import type { FunctionReference } from 'convex/server'
+import type { ReactNode } from 'react'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
+
+const mocks = vi.hoisted(() => {
+  const queries: Record<string, unknown> = {}
+  return {
+    auth: vi.fn(),
+    authenticated: vi.fn(),
+    create: vi.fn(),
+    navigate: vi.fn(),
+    signOut: vi.fn(),
+    refreshAuth: vi.fn(),
+    setTheme: vi.fn(),
+    queries,
+  }
+})
+vi.mock('convex/react', () => ({
+  useQuery: (ref: FunctionReference<'query'>, args: unknown) =>
+    args === 'skip' ? undefined : mocks.queries[getFunctionName(ref)],
+  useMutation: () => mocks.create,
+  useConvexAuth: () => ({ isAuthenticated: mocks.authenticated() }),
+}))
+vi.mock('@/lib/use-app-auth', () => ({ useAppAuth: mocks.auth }))
+vi.mock('@/components/theme-provider', () => ({
+  useTheme: () => ({ theme: 'system', setTheme: mocks.setTheme }),
+}))
+vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => mocks.navigate,
+  Link: ({ to, children, ...props }: { to: string; children: ReactNode }) => (
+    <a href={to} {...props}>
+      {children}
+    </a>
+  ),
+}))
+
+const casey: {
+  firstName: string
+  lastName: string
+  email: string
+  imageUrl?: string
+} = {
+  firstName: 'Casey',
+  lastName: 'Player',
+  email: 'casey@example.test',
+}
+let root: ReturnType<typeof createRoot>
+let host: HTMLDivElement
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+  vi.clearAllMocks()
+  localStorage.clear()
+  mocks.authenticated.mockReturnValue(true)
+  mocks.queries = {
+    'organizations:listMine': [],
+    'organizations:listSuspended': [],
+  }
+  host = document.body.appendChild(document.createElement('div'))
+  root = createRoot(host)
+})
+afterEach(async () => {
+  await unmountDialogRoot(root)
+  host.remove()
+  vi.unstubAllGlobals()
+})
+
+async function render(user: typeof casey | null, loading = false) {
+  const { signOut, refreshAuth } = mocks
+  mocks.auth.mockReturnValue({ user, loading, signOut, refreshAuth })
+  await act(() => root.render(<AccountMenu />))
+}
+async function openMenu() {
+  await render(casey)
+  const trigger = host.querySelector('button')!
+  await act(() => {
+    trigger.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+    )
+  })
+}
+const links = () =>
+  [...document.querySelectorAll('[role=menu] a')].map((a) =>
+    a.getAttribute('href'),
+  )
+const item = (text: string) =>
+  [...document.querySelectorAll<HTMLElement>('[role^=menuitem]')].find(
+    (node) => node.textContent === text,
+  )!
+
+test('signed in, everything sits behind one button', async () => {
+  await openMenu()
+  expect(host.querySelectorAll('button, a')).toHaveLength(1)
+  expect(document.querySelector('[role=menu]')!.textContent).toContain(
+    'casey@example.test',
+  )
+  await act(() => item('Sign out').click())
+  expect(mocks.signOut).toHaveBeenCalledOnce()
+})
+
+test('without an organization, creating one opens its workspace', async () => {
+  mocks.create.mockResolvedValue({ organizationId: 'new-org' })
+  await openMenu()
+  expect(links()).toEqual(['/settings'])
+  await act(() => item('Create an organization').click())
+  const form = document.querySelector<HTMLFormElement>('[role=dialog] form')!
+  form.querySelector('input')!.value = 'Corner Games'
+  await act(() => form.requestSubmit())
+  expect(mocks.create).toHaveBeenCalledWith({ name: 'Corner Games' })
+  expect(localStorage.getItem('paper-pairings:selected-organization')).toBe(
+    'new-org',
+  )
+  expect(mocks.navigate).toHaveBeenCalledWith({ to: '/admin' })
+})
+
+test('closing the create dialog returns focus to the avatar', async () => {
+  await openMenu()
+  await act(() => item('Create an organization').click())
+  await act(() =>
+    document
+      .querySelector('[role=dialog]')!
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      ),
+  )
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  expect(document.activeElement).toBe(host.querySelector('button'))
+})
+
+test('membership stays unstated until Convex has the session', async () => {
+  mocks.authenticated.mockReturnValue(false)
+  await openMenu()
+  expect(links()).toEqual(['/settings'])
+  expect(item('Create an organization')).toBeUndefined()
+})
+
+test.each(['organizations:listMine', 'organizations:listSuspended'])(
+  'a member found by %s gets the workspace link',
+  async (query) => {
+    mocks.queries[query] = [{}]
+    await openMenu()
+    expect(links()).toEqual(['/admin', '/settings'])
+    expect(item('Create an organization')).toBeUndefined()
+  },
+)
+
+test('choosing a theme applies it and keeps the menu open', async () => {
+  await openMenu()
+  expect(item('System').getAttribute('aria-checked')).toBe('true')
+  await act(() => item('Dark').click())
+  expect(mocks.setTheme).toHaveBeenCalledWith('dark')
+  expect(document.querySelector('[role=menu]')).not.toBeNull()
+})
+
+test('a photo that fails to load falls back to the icon', async () => {
+  await render({ ...casey, imageUrl: 'https://img.test/casey.png' })
+  const photo = host.querySelector('img')!
+  expect(photo.src).toBe('https://img.test/casey.png')
+  await act(() => photo.dispatchEvent(new Event('error')))
+  expect(host.querySelector('img')).toBeNull()
+  expect(host.querySelector('button svg')).not.toBeNull()
+})
+
+test('signed out, sign-in stays visible', async () => {
+  await render(null)
+  const [signIn, theme] = host.querySelectorAll('button')
+  expect(theme.textContent).toBe('Toggle theme')
+  await act(() => signIn.click())
+  expect(mocks.refreshAuth).toHaveBeenCalledOnce()
+})

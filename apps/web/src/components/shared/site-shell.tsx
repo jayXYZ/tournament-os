@@ -29,6 +29,7 @@ import { cn } from '@/lib/utils'
 export function SiteShell({
   subtitle,
   actions,
+  account,
   readingColumn = false,
   appBar,
   bottomBar,
@@ -39,6 +40,8 @@ export function SiteShell({
 }: {
   subtitle: string
   actions?: ReactNode
+  // Replaces the header's theme toggle, for pages with an account menu.
+  account?: ReactNode
   // Cap the content at a reading width inside the shared page column.
   readingColumn?: boolean
   // Content for the phone app bar; pass `true` for the default brand row.
@@ -57,7 +60,9 @@ export function SiteShell({
   toaster?: boolean
   children: ReactNode
 }) {
-  const siteHeader = <PublicSiteHeader subtitle={subtitle} actions={actions} />
+  const siteHeader = (
+    <PublicSiteHeader subtitle={subtitle} actions={actions} account={account} />
+  )
 
   return (
     <main

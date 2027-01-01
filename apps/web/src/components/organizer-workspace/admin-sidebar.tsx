@@ -140,7 +140,7 @@ export function AdminHeader() {
       <div className="flex items-center gap-2">
         <ModeToggle />
         <UserMenu
-          email={user?.email ?? undefined}
+          email={user?.email}
           name={user?.firstName ?? undefined}
           onSignOut={() => {
             if (mayLeaveDraft('account')) void signOut()
