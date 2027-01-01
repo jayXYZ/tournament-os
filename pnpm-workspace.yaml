@@ -76,6 +76,11 @@ allowBuilds:
   sharp: false
   unrs-resolver: false
   utf-8-validate: false
+# radix-ui 1.4 pins a layer that leaves the page ignoring every click when a
+# dialog closes before the menu that opened it has animated out. This is the fix
+# from react-dismissable-layer 1.1.12. Remove it with radix-ui 1.5.0 or later.
+patchedDependencies:
+  "@radix-ui/react-dismissable-layer@1.1.11": patches/@radix-ui__react-dismissable-layer@1.1.11.patch
 # pnpm 11 defaults minimumReleaseAge to one day, so a package published in the
 # last 24 hours is refused. Expo's own version check used to demand those
 # fresh patches on every PR, which forced a long minimumReleaseAgeExclude list

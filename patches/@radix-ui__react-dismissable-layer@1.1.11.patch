@@ -1,0 +1,36 @@
+diff --git a/dist/index.js b/dist/index.js
+index 16c48898e85048392a31e654c9c072c0d8d7ad18..680358584a68261376251d500e2eab94ad322d87 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -115,8 +115,11 @@ var DismissableLayer = React.forwardRef(
+       context.layers.add(node);
+       dispatchUpdate();
+       return () => {
+-        if (disableOutsidePointerEvents && context.layersWithOutsidePointerEventsDisabled.size === 1) {
+-          ownerDocument.body.style.pointerEvents = originalBodyPointerEvents;
++        if (disableOutsidePointerEvents) {
++          context.layersWithOutsidePointerEventsDisabled.delete(node);
++          if (context.layersWithOutsidePointerEventsDisabled.size === 0) {
++            ownerDocument.body.style.pointerEvents = originalBodyPointerEvents;
++          }
+         }
+       };
+     }, [node, ownerDocument, disableOutsidePointerEvents, context]);
+diff --git a/dist/index.mjs b/dist/index.mjs
+index d668167e42ed3bacb20bf72ae6bbb78e411c378e..91b809f21598f59bf952eeb73aa3ef72b9568373 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -77,8 +77,11 @@ var DismissableLayer = React.forwardRef(
+       context.layers.add(node);
+       dispatchUpdate();
+       return () => {
+-        if (disableOutsidePointerEvents && context.layersWithOutsidePointerEventsDisabled.size === 1) {
+-          ownerDocument.body.style.pointerEvents = originalBodyPointerEvents;
++        if (disableOutsidePointerEvents) {
++          context.layersWithOutsidePointerEventsDisabled.delete(node);
++          if (context.layersWithOutsidePointerEventsDisabled.size === 0) {
++            ownerDocument.body.style.pointerEvents = originalBodyPointerEvents;
++          }
+         }
+       };
+     }, [node, ownerDocument, disableOutsidePointerEvents, context]);
