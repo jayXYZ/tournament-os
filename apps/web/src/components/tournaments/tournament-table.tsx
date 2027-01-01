@@ -146,7 +146,8 @@ export type TournamentTableConvention = {
     | 'venue'
     | 'playerCapacity'
     | 'isTestEvent'
-  >
+  > &
+    Partial<Pick<Doc<'conventions'>, 'registrationRequiresApproval'>>
   // When badges with places left are on sale. Only the main schedule asks.
   sales?: Array<{ opensAt?: number; closesAt: number }>
 }
@@ -900,7 +901,13 @@ function buildTournamentColumns(
           </Link>
         </Button>
       ) : (
-        <TournamentTableAction row={row.original} variant={variant} />
+        <TournamentTableAction
+          row={row.original}
+          variant={variant}
+          // A convention's page doesn't load the viewer's entries, so it
+          // can't tell who has already joined.
+          action={grouped ? tournamentAction(row.original) : viewDetails}
+        />
       ),
   })
 
@@ -912,6 +919,17 @@ function buildTournamentColumns(
 type PublicAction = { label: string; joins?: boolean }
 
 const viewDetails: PublicAction = { label: 'View details' }
+
+function joinAction(event: {
+  registrationRequiresApproval?: boolean
+}): PublicAction {
+  return {
+    label: event.registrationRequiresApproval
+      ? 'Request to register'
+      : 'Register',
+    joins: true,
+  }
+}
 
 function tournamentAction({
   tournament,
@@ -932,11 +950,10 @@ function tournamentAction({
   const full = registeredCount >= tournament.playerCapacity
   if (full && !tournament.automaticWaitlist) return { label: 'Full' }
   // An organizer places each applicant, even once the event is full.
-  if (tournament.registrationRequiresApproval)
-    return { label: 'Request to register', joins: true }
-  return full || tournament.queueBusy
+  return !tournament.registrationRequiresApproval &&
+    (full || tournament.queueBusy)
     ? { label: 'Join waitlist' }
-    : { label: 'Register', joins: true }
+    : joinAction(tournament)
 }
 
 function conventionAction(
@@ -944,15 +961,19 @@ function conventionAction(
   now: number,
 ): PublicAction {
   if (!sales) return viewDetails
-  // A badge type leaves the list with its last place.
-  if (registeredCount >= convention.playerCapacity || !sales.length)
+  // A badge type leaves the list with its last place. With none held, there
+  // were no types to sell.
+  if (
+    registeredCount >= convention.playerCapacity ||
+    (!sales.length && registeredCount > 0)
+  )
     return { label: 'Sold out' }
   if (
     sales.some(
       ({ opensAt = -Infinity, closesAt }) => opensAt <= now && now <= closesAt,
     )
   )
-    return { label: 'Register', joins: true }
+    return joinAction(convention)
   const next = Math.min(
     ...sales.flatMap(({ opensAt }) =>
       opensAt !== undefined && opensAt > now ? [opensAt] : [],
@@ -1294,9 +1315,11 @@ function ConventionTableAction({
 function TournamentTableAction({
   row,
   variant,
+  action,
 }: {
   row: TournamentRow
   variant: TournamentTableVariant
+  action: PublicAction
 }) {
   const { registration, tournament } = row
   const { publicCode } = tournament
@@ -1354,7 +1377,7 @@ function TournamentTableAction({
   }
 
   return (
-    <PublicActionButton action={tournamentAction(row)} event={tournament.name}>
+    <PublicActionButton action={action} event={tournament.name}>
       <Link
         to="/tournaments/$tournamentId"
         params={{ tournamentId: publicCode }}

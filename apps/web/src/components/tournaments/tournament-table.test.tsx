@@ -462,7 +462,7 @@ test('a public row offers what a player can do with it now', () => {
     registered = 0,
     now = NOON,
   ) => {
-    render({ now, items: [session(1, event, registered)] })
+    render({ now, items: [session(1, event, registered)], conventions: [] })
     return actions()
   }
   expect(offered({})).toEqual(['Register'])
@@ -506,10 +506,21 @@ test('a public row offers what a player can do with it now', () => {
   expect(badges({ sales: [sale] }, sale.opensAt)).toEqual(['Register'])
   expect(badges({ sales: [sale] }, sale.closesAt + 1)).toEqual(['View details'])
   expect(badges({ sales: [sale, { closesAt: NOON }] })).toEqual(['Register'])
-  expect(badges({ sales: [] })).toEqual(['Sold out'])
+  const approving = { ...con.convention, registrationRequiresApproval: true }
+  expect(
+    badges({ convention: approving, sales: [{ closesAt: NOON }] }),
+  ).toEqual(['Request to register'])
+  expect(badges({ sales: [], registeredCount: 5 })).toEqual(['Sold out'])
+  // It has no badge types.
+  expect(badges({ sales: [] })).toEqual(['View details'])
   expect(badges({ sales: [sale], registeredCount: 100 })).toEqual(['Sold out'])
   // The action stands in for a status there.
   expect(container.querySelector('td[data-column="status"]')).toBeNull()
+
+  // A convention's own page keeps the status, and can't tell who has entered.
+  render({ now: NOON, items: [session(1, {})] })
+  expect(actions()).toEqual(['View details'])
+  expect(container.querySelector('td[data-column="status"]')).not.toBeNull()
 })
 
 test('a public row leads a player already entered to their own view', () => {

@@ -276,8 +276,8 @@ test("a schedule holds the day's events until they start, and conventions until 
   expect(await conventions(200, { from: 200 })).toEqual([all[1]]);
 });
 
-test("a schedule leaves out invite-only events and says when a new entry would wait", async () => {
-  const { t, tournament } = await fixture();
+test("a schedule leaves out invite-only events and says how a new entry would join", async () => {
+  const { t, tournament, convention } = await fixture();
   await rawSeed(t, "Waitlists with seats confirmed or offered", async (ctx) => {
     for (const [index, event] of [
       { name: "Open", automaticWaitlist: true, openOffers: 1 },
@@ -292,7 +292,21 @@ test("a schedule leaves out invite-only events and says when a new entry would w
         publicCode: specPublicCode(index),
         startDate: 100 + index,
       });
+    await ctx.db.insert("conventions", {
+      ...convention,
+      name: "By approval",
+      publicCode: specPublicCode(100),
+      startDate: 100,
+      registrationRequiresApproval: true,
+    });
   });
+  const conventions = await t.query(
+    api.conventions.lifecycle.listPublic,
+    upcoming,
+  );
+  expect(conventions.page).toMatchObject([
+    { name: "By approval", registrationRequiresApproval: true },
+  ]);
   const { page } = await t.query(
     api.tournaments.lifecycle.listPublic,
     upcoming,

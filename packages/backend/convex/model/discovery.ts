@@ -88,6 +88,7 @@ export const publicTournamentPage = paginationResultValidator(
 export const publicConventionPage = paginationResultValidator(
   conventionRow.extend({
     ...organizer,
+    registrationRequiresApproval: v.optional(v.boolean()),
     // When the badges with places left are on sale, for the client's clock.
     sales: v.array(
       v.object({ opensAt: v.optional(v.number()), closesAt: v.number() }),
@@ -432,6 +433,7 @@ export async function publicConventions(
         .map(async (event) => ({
           ...conventionSummary(event),
           organizationName: await organizationName(ctx, event.organizationId),
+          registrationRequiresApproval: event.registrationRequiresApproval,
           sales: event.availableTicketWindows.map((type) => ({
             opensAt: type.saleStartDate,
             closesAt: effectiveSaleEnd(type, event),
