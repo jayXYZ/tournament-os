@@ -61,7 +61,6 @@ export function TournamentManagerSubnav({
           round: search.round,
         }
   const items: Array<WorkspaceSubnavItem> = [
-    { label: 'Overview', href: base },
     {
       label: 'Registrations',
       href: `${base}/registrations`,

@@ -47,7 +47,7 @@ venue or zone default to UTC on standalone creation. For a new child, omit
 convention's zone, so a saved venue must be in that zone. Always pair wall
 times with their zone before submitting epoch milliseconds.
 
-To repeat a tournament, open its organizer overview and choose **Copy
+To repeat a tournament, open its **Settings** and choose **Copy
 event**. The date defaults to one week later. A warning flags past starts
 in the event zone and still allows a draft. Choose a different day
 if the local start would be skipped or repeated. Changing the date resets

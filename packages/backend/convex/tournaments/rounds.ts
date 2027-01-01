@@ -510,9 +510,7 @@ export const getPairingsBoard = query({
         roundNumber: v.number(),
         tableCount: v.number(),
         activeTableCount: v.number(),
-        byeCount: v.number(),
         resultsIn: v.number(),
-        playerReportedCount: v.number(),
       }),
     ),
     field: participationCountsValidator.extend({
@@ -535,7 +533,7 @@ export const getPairingsBoard = query({
 
     const { facts, nextStep, actions } = analysis;
     // Who is still playing. The participation module keeps the tally
-    // current, so the overview's "31 playing, 1 dropped" line costs one small
+    // current, so Registrations' "31 playing, 1 out" line costs one small
     // read. Every manager route subscribes to this board, and after a cut the
     // non-active roster it would otherwise scan is nearly the whole field.
     const counts = await participationCounts(ctx, tournament._id);

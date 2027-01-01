@@ -18,8 +18,7 @@ type ResultLine = Extract<
   { type: 'match_result_reported' }
 >['result'][number]
 
-// One sentence per audit event, shared by the Activity tab and the overview's
-// recent-activity list so the same event never reads two ways.
+// One sentence per audit event.
 export function describeAuditEvent(row: AuditEventRow): string {
   const { event } = row
   const invalidated =

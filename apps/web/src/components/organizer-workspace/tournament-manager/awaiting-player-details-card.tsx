@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Link } from '@tanstack/react-router'
 import { UserMinus } from 'lucide-react'
 
 import { OrganizerDropDialog } from './organizer-drop-dialog'
@@ -22,10 +21,8 @@ import { Button } from '@/components/ui/button'
 // roster. Organizer-only: each entry is identified by its email.
 export function AwaitingPlayerDetailsCard({
   entrants,
-  publicCode,
 }: {
   entrants: PairingsBoard['playersAwaitingDetails']
-  publicCode: string
 }) {
   if (entrants.length === 0) {
     return null
@@ -34,20 +31,7 @@ export function AwaitingPlayerDetailsCard({
     <section className="flex flex-col gap-4">
       <SectionHeader
         title={`${entrants.length} ${entrants.length === 1 ? 'player is' : 'players are'} awaiting player details`}
-        description={
-          <>
-            Each needs a name before pairings or seats can be drawn: the player
-            can open the app signed in with their email, or you can name them
-            here. Entries you remove free their seat.{' '}
-            <Link
-              to="/admin/tournaments/$tournamentId/registrations"
-              params={{ tournamentId: publicCode }}
-              className="underline underline-offset-4"
-            >
-              Registrations
-            </Link>
-          </>
-        }
+        description="Each needs a name before pairings or seats can be drawn: the player can open the app signed in with their email, or you can name them here. Entries you remove free their seat."
       />
       <ul className="divide-y divide-border rounded-md border border-border">
         {entrants.map((entrant) => (

@@ -681,7 +681,7 @@ Staff make participation decisions separately from score corrections (§5).
       after extra turns as 0–0–1. Both write paths reject 0–0–0.
       Best-of-three suggests 1–1–1 and allows an explicit 1–1–0 when
       game three never started. See [Reported Result](CONTEXT.md).
-- [x] Show who reported each result in Overview and explain that it counts
+- [x] Mark player-reported results and explain that they count
       immediately. Staff must review a newer report before overriding it (#67).
 - [x] Show staff invitations as pending until sign-in with the invited
       address. Track email delivery separately in §7 (#67, #82).
@@ -897,7 +897,7 @@ claimed by one.
         by `participants.convex.spec.ts`
 - [x] F3 · Record attendance separately from registration and participation (#65).
       Check-in defaults off and the setting locks at the first meeting or
-      pairing. Overview and Registrations show totals and link to the
+      pairing. Registrations shows totals and every page links to the
       searchable list of players awaiting a decision.
   - [x] When enabled, recheck all active seats before the first meeting and
         round one. Staff can check someone in, include them with a reason,
@@ -973,7 +973,7 @@ claimed by one.
   - [x] Add the organizer's join QR code on web (2026-10-13, CONTEXT.md
         "Join QR"; PR #51): the settings share card follows visibility — a public
         or unlisted event shares `/join/<public code>`, a private one its
-        invite link — and both it and the Overview open a QR dialog with
+        invite link — and opens a QR dialog with
         PNG download and a print sheet (`qrcode.react`). The QR code shows
         only while registration is open. Regenerating or disabling the
         invite link now asks for confirmation, since it kills printed codes
@@ -1244,7 +1244,7 @@ never change a result or standings.
       period and events left open indefinitely. Standalone DQ reasons stay
       in the staff journal outside the private record expiry.
 - [x] F11 · Search the round by table or player. Show adjusted deadlines and
-      empty tables in Pairings and Overview's outstanding tables (#73).
+      empty tables in Pairings (#73).
   - [x] Let staff mark or reopen a published, unresolved table. Record the
         actor, time and optional note privately. An empty table leaves the
         active play count but still needs a result and blocks completion.
@@ -1795,7 +1795,9 @@ in [the design guide](docs/design/README.md).
       or money remain open and restore access for late payment work (#63, M2).
 - [x] Full tournament settings page with pre-start edit rules
 - [x] Cancel tournament and hard-delete it with all child rows (deletion is gated to test events and unpublished events with no entries; everything else is cancelled so player history survives)
-- [x] Admin Overview as the organizer's live dashboard: status band (round, clock, results in, one advance action), outstanding tables, player-reported results available for organizer correction, and recent activity; the public page is a link
+- [x] Admin Overview as the organizer's live dashboard. Later removed:
+      tournaments open on the page for their current stage, Pairings filters to
+      the tables still out, Settings copies the event and links the public page
 - [x] Markdown event details editing and public rendering
 - [x] Synced round timer with organizer controls, progress chip, overtime, and
       web, public and native display, including player-specific extensions (#53)

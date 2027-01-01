@@ -19,8 +19,8 @@ colors, shadows, or control styles.
 
 Focus outlines use step 11 through `--ring`, or red-11 for invalid and
 destructive controls. Use red-11 for ordinary red text and solid red fills.
-Red-9 is for icons, bars and text of at least 24px. Small amber text uses
-`--round-pairings-text`. Use `focus-ring-inset` for controls that fill
+Red-9 is for icons, bars and text of at least 24px. `--round-pairings` amber
+is too light for small text. Use `focus-ring-inset` for controls that fill
 a container that scrolls or clips. The [state checks](web-accessibility.md#focus-outlines-danger-text-and-interactive-states)
 measure these.
 
@@ -68,9 +68,19 @@ to the phase editor and pairing controls.
 Pairings and Standings have a round picker beside their page actions. Group
 rounds by phase. Pairings includes player meetings and earlier rounds, while
 Standings only allows completed rounds. The selected round travels in the URL.
-The overview keeps the full timeline and live status band.
 
-On other tournament pages, the clock and advance action share the section
+Opening a tournament goes to the page for its current stage: Settings during
+setup, Registrations while sign-ups are open, Pairings once a draft is seated
+or play starts, and Standings when it's over. Registration-only events open
+on Registrations once published. Settings holds **Copy event** and **View
+public page**.
+
+While a round is live, **Waiting on N tables** in Pairings lists the tables
+without a result. The blocked advance button carries the same count. If a
+player's report settles a table while staff have its menu or a dialog open,
+the row stays until they close it.
+
+On every tournament page, the clock and advance action share the section
 bar. They always refer to the live event, even when viewing a past round.
 If the tabs and controls no longer fit, the controls move together below the
 tabs. Only the tabs scroll horizontally. Reserve 15rem for the action and

@@ -492,22 +492,19 @@ export async function analyzeProgression(
   };
 }
 
-// The in-progress round's result progress, for the organizer overview's live
-// band. Derived from the facts progression already loaded — no extra reads —
+// The in-progress round's result progress, for the organizer's advance
+// button. Derived from the facts progression already loaded — no extra reads —
 // so the counts can never disagree with nextStep's completeRound gate:
 // tableCount - resultsIn is exactly unreportedMatchCount.
 export type LiveRoundSummary = {
   roundId: Id<"tournamentRounds">;
   roundNumber: number;
-  // Matches with two seated players. Byes are counted apart: they have no
+  // Matches with two seated players. Byes are not counted: they have no
   // table and carry an awarded result from pairing time (CONTEXT.md "Bye").
   tableCount: number;
   // Published, unresolved tables still in play. Ghosts still owe results.
   activeTableCount: number;
-  byeCount: number;
   resultsIn: number;
-  // Subset of resultsIn still attributed to a player (CONTEXT.md "Reported Result").
-  playerReportedCount: number;
 };
 
 export function liveRoundSummary(
@@ -526,20 +523,14 @@ export function liveRoundSummary(
     isPairingsVisibleToPlayers(round);
   let tableCount = 0;
   let activeTableCount = 0;
-  let byeCount = 0;
   let resultsIn = 0;
-  let playerReportedCount = 0;
   for (const { match, players } of matchesWithPlayers) {
     if (players.some((player) => player.isBye)) {
-      byeCount += 1;
       continue;
     }
     tableCount += 1;
     if (match.matchStatus === "completed") {
       resultsIn += 1;
-      if (match.reportedByRegistrationId !== undefined) {
-        playerReportedCount += 1;
-      }
     } else if (
       published &&
       players.length === 2 &&
@@ -555,9 +546,7 @@ export function liveRoundSummary(
     roundNumber: round.roundNumber,
     tableCount,
     activeTableCount,
-    byeCount,
     resultsIn,
-    playerReportedCount,
   };
 }
 

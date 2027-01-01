@@ -33,7 +33,6 @@ const managedReads = new Set([
   "./organizations.ts:listMine",
   "./personalInvitations.ts:list",
   "./tournaments/auditLog.ts:listAuditEvents",
-  "./tournaments/auditLog.ts:listRecentAuditEvents",
   "./tournaments/entrantImport.ts:preview",
   "./tournaments/lifecycle.ts:getManagedTournament",
   "./tournaments/lifecycle.ts:getTournamentSetup",

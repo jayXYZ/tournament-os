@@ -116,22 +116,6 @@ export async function checkStates(page, open, theme, width) {
     await dialog.waitFor({ state: 'hidden' })
   }
 
-  async function overview(state, note, attention) {
-    await open(`${admin}?timer=${state}`, 'QR code')
-    const band = page.getByRole('region', { name: 'Live status' })
-    const link = band.getByRole('link', { name: /^Round timer:/ })
-    const figure = link.locator('p').first()
-    assert.match(await figure.innerText(), /^\+\d+:\d\d$/)
-    await measure(`Overview ${state} timer`, figure, { kind: 'large' })
-    await pointer(
-      `Overview ${state} instruction`,
-      link,
-      link.getByText(note, { exact: true }),
-    )
-    await measure(`Overview ${state} results`, band.getByText(attention))
-    await perimeter(`Overview ${state} timer link`, link)
-  }
-
   // Items use a filled highlight for focus. The fill replaces the outline, so
   // it has to stand out from the resting menu.
   async function item(label, target) {
@@ -157,39 +141,25 @@ export async function checkStates(page, open, theme, width) {
       .getByRole('link', { name: /^Round timer:/ })
 
   const steps = {
-    async Overtime() {
-      await overview(
-        'overtime',
-        'Time is up. Extend or clear in Timer.',
-        /^Time is up\. 1 result outstanding/,
-      )
-      const tabs = page.getByRole('navigation', { name: 'Tournament sections' })
+    async Pairings() {
+      await open(admin + '/pairings?timer=overtime', 'Avery Player')
       await perimeter(
         'Section tab',
-        tabs.getByRole('link', { name: 'Settings' }),
+        page
+          .getByRole('navigation', { name: 'Tournament sections' })
+          .getByRole('link', { name: 'Settings' }),
       )
-      for (const [label, name] of [
-        ['Completed round', /^Swiss, Round 1: /],
-        ['Current round', /^Swiss, Round 2: /],
-      ]) {
-        // The outline crosses the line between rounds. Compare it with the
-        // page, then require the line to leave the outline uncovered.
-        const round = page.getByRole('link', { name })
-        const alone = await perimeter(label, round, {
-          tooltip: true,
-          hide: 'li > [aria-hidden]',
-        })
-        const { coverage } = await ring(page, round, { tooltip: true })
-        assert(coverage > alone.coverage - 0.01, `${label} ${coverage}`)
+      // The blocked advance button carries the same label.
+      const waiting = page
+        .locator('button[aria-pressed]')
+        .filter({ hasText: 'Waiting on 1 table' })
+      for (const label of ['Waiting filter', 'Waiting filter on']) {
+        await pointer(label, waiting)
+        await perimeter(label, waiting)
+        await waiting.click()
       }
     },
     async 'Paused overtime'() {
-      await overview(
-        'pausedOvertime',
-        'Paused. Resume or extend in Timer.',
-        /^Time is up\. 1 result outstanding/,
-      )
-
       for (const [path, label] of [
         [player, 'Avery Player'],
         [player + '/play', 'Report result'],
@@ -253,7 +223,7 @@ export async function checkStates(page, open, theme, width) {
       // The running timer draws a 2px line directly under the tabs. Compare
       // the outline with the page on that edge.
       const tabs = page.getByRole('navigation', { name: 'Tournament sections' })
-      for (const name of ['Settings', 'Overview'])
+      for (const name of ['Settings', 'Registrations'])
         await perimeter(
           `Section tab ${name}, timer running`,
           tabs.getByRole('link', { name }),
@@ -286,14 +256,6 @@ export async function checkStates(page, open, theme, width) {
       await traverse(
         'Sort header',
         page.getByRole('columnheader').getByRole('button'),
-      )
-      await open(admin + '?late', 'QR code')
-      await traverse(
-        'Late round',
-        page
-          .getByRole('navigation', { name: 'Tournament timeline' })
-          .getByRole('link'),
-        { tooltip: true, hide: 'li > [aria-hidden]' },
       )
     },
     // These lists scroll inside their dialogs, which clip anything outside.

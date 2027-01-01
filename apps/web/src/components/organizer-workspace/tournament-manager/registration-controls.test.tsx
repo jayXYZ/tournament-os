@@ -55,6 +55,7 @@ vi.mock('@tanstack/react-router', async (original) => ({
   useNavigate: () => vi.fn(),
   useLocation: () => ({ pathname: '' }),
   useSearch: () => ({}),
+  Link: 'a',
   Navigate: ({ to }: { to: string }) => <span>Redirect {to}</span>,
   Outlet: () => <span>Child</span>,
 }))
@@ -103,7 +104,7 @@ test.each(['pairings', 'timer', 'standings'])(
     mocks.route = '/admin/tournaments/$tournamentId/' + child
     act(() => root.render(<Page />))
     expect(document.body.textContent).toContain(
-      'Overview,Registrations,Activity,Settings',
+      'Registrations,Activity,Settings',
     )
     expect(document.body.textContent).toContain(
       'Redirect /admin/tournaments/$tournamentId',

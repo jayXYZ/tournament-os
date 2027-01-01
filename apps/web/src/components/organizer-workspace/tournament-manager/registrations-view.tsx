@@ -14,24 +14,27 @@ import { awaitsOnDemandStart } from '@paper-pairings/shared/event-start'
 import { effectiveRegistrationStatus } from '@paper-pairings/shared/registration-status'
 import { toast } from 'sonner'
 import { FavoriteButton, FavoritesFilter, NoFavorites } from './favorites'
-import { RosterDownload } from './registration-controls'
+import { RegistrationControls } from './registration-controls'
 import { ConductDialog, ConductItems } from './conduct/conduct-dialog'
 import { FixedTableDialog } from './fixed-table-dialog'
 import { EntrantImportDialog } from './entrant-import-dialog'
 import { LateEntryDialog } from './late-entry-dialog'
 import { AttendanceControl, AttendanceSummary } from './attendance'
+import { AwaitingPlayerDetailsCard } from './awaiting-player-details-card'
 import {
   DecklistReview,
   FlaggedDecklists,
   MissingDecklists,
 } from './decklist-review'
 import { InviteByEmail } from './invite-by-email'
+import { fieldIsSet } from './pairings-board'
 import { isRegistrationFilter, statusFilterLabel } from './registration-filter'
 import { AddGuestDialog, EnrollPlayerDialog } from './enrollment-dialogs'
 import { PlayerNameButton } from './player/player-dialog'
 import { useRegistrationActions } from './player/registration-actions'
 import { registrationStatusTone } from './player/registration-status'
 import type { Mode } from './conduct/conduct-dialog'
+import type { PairingsBoard } from './pairings-board'
 import type { RegistrationRow } from './player/registration-actions'
 import type {
   Doc,
@@ -177,6 +180,10 @@ export function RegistrationsView({
           tournamentId,
         },
   )
+  const board = useQuery(
+    api.tournaments.rounds.getPairingsBoard,
+    registrationOnly ? 'skip' : { tournamentId },
+  )
   // A saved awaiting link must not hide the field after play starts or
   // another organizer turns check-in off.
   const filter =
@@ -302,14 +309,14 @@ export function RegistrationsView({
 
   return (
     <section className="flex flex-col gap-4">
-      <SectionHeader
-        title="Player registrations"
-        actions={
-          registrationOnly ? (
-            <RosterDownload tournament={tournament} />
-          ) : undefined
-        }
-      />
+      {registrationOnly ? (
+        <RegistrationControls tournament={tournament} />
+      ) : (
+        <SectionHeader
+          title="Player registrations"
+          description={describeField(tournament, board?.field)}
+        />
+      )}
       {attendance ? (
         <AttendanceSummary
           tournamentId={tournamentId}
@@ -321,6 +328,9 @@ export function RegistrationsView({
             setFilter('awaiting_check_in')
           }}
         />
+      ) : null}
+      {board ? (
+        <AwaitingPlayerDetailsCard entrants={board.playersAwaitingDetails} />
       ) : null}
       {collectsDecklists ? (
         <MissingDecklists tournament={tournament} inspect={setInspecting} />
@@ -451,6 +461,21 @@ export function RegistrationsView({
       </div>
     </section>
   )
+}
+
+// Who is playing once the field is set: "31 playing, 1 out". Before that,
+// registrations against capacity.
+function describeField(
+  tournament: Doc<'tournaments'>,
+  field: PairingsBoard['field'] | undefined,
+) {
+  if (!fieldIsSet(tournament))
+    return `${tournament.confirmedRegistrationCount} of ${tournament.playerCapacity} registered`
+  if (!field) return undefined
+  const out = field.dropped + field.eliminated + field.disqualified
+  return out === 0
+    ? `${field.active} playing`
+    : `${field.active} playing, ${out} out`
 }
 
 function RegistrationSettingsMenu({

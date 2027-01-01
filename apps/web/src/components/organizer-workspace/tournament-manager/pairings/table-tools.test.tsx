@@ -6,7 +6,6 @@ import { getFunctionName } from 'convex/server'
 import { ConvexError } from 'convex/values'
 import { toast } from 'sonner'
 import { PairingsPublicationCard } from '../settings/pairings-publication-card'
-import { OverviewLedger } from '../overview-ledger'
 import { PairingsTable } from './pairings-table'
 import { ReminderOffset, TableClock, TableDetails } from './table-details'
 import { TableStatusDialog } from './table-status-dialog'
@@ -83,20 +82,19 @@ function input(element: HTMLInputElement, value: string) {
   })
 }
 
-function renderTables(timer: RoundTimerState | null) {
-  const props = { tournamentId, roundId, bestOf: 3 as const, allowDraws: true }
+function renderTables(timer: RoundTimerState | null, round = roundId) {
   return act(() =>
     root.render(
       <TableClock value={timer}>
         <PairingsTable
-          {...props}
+          tournamentId={tournamentId}
+          roundId={round}
+          bestOf={3}
+          allowDraws
           canEditPairings={false}
           canEnterResults
           isPublishedLiveRound
         />
-        <OverviewLedger {...props} publicCode="EVENT1" roundLabel="Round 1">
-          {null}
-        </OverviewLedger>
       </TableClock>,
     ),
   )
@@ -175,7 +173,7 @@ test('bare numbers also find numeric names while explicit table searches stay pr
   }
 })
 
-test('Pairings and Overview show the same live extension, pause, overtime credit, restart and removal on an empty table', async () => {
+test('Pairings shows the live extension, pause, overtime credit, restart and removal on an empty table', async () => {
   const row = pairing(7)
   row.match.tableEmpty = true
   row.match.timeExtension = {
@@ -198,16 +196,12 @@ test('Pairings and Overview show the same live extension, pause, overtime credit
     }).format(ms)
   async function check(timer: RoundTimerState | null, label: string) {
     await renderTables(timer)
-    for (const element of [
-      container.querySelector('tbody')!,
-      container.querySelector('li')!,
-    ]) {
-      expect(
-        element.getElementsByClassName('print:hidden')[0].textContent,
-      ).toContain('Empty · result missing')
-      expect(element.textContent).toContain('+5 min')
-      expect(element.textContent).toContain(label)
-    }
+    const table = container.querySelector('tbody')!
+    expect(
+      table.getElementsByClassName('print:hidden')[0].textContent,
+    ).toContain('Empty · result missing')
+    expect(table.textContent).toContain('+5 min')
+    expect(table.textContent).toContain(label)
   }
   await check(null, 'waiting for round timer')
   await check(
@@ -215,15 +209,11 @@ test('Pairings and Overview show the same live extension, pause, overtime credit
     `ends ${local(endsAt + 420000)}`,
   )
   await act(() => vi.advanceTimersByTimeAsync(2100))
-  for (const element of [
-    container.querySelector('tbody')!,
-    container.querySelector('li')!,
-  ]) {
-    expect(element.textContent).toContain(
-      `overtime · deadline ${local(endsAt + 420000)}`,
-    )
-    expect(element.textContent).toContain('Unreported')
-  }
+  const table = container.querySelector('tbody')!
+  expect(table.textContent).toContain(
+    `overtime · deadline ${local(endsAt + 420000)}`,
+  )
+  expect(table.textContent).toContain('Unreported')
   await check(
     { ...base, kind: 'paused', remainingMs: -120000 },
     'paused · 5:00 left',
@@ -244,9 +234,46 @@ test('Pairings and Overview show the same live extension, pause, overtime credit
   await renderTables(null)
   expect(container.textContent).not.toContain('+5 min')
   expect(container.textContent).toContain('Waiting on 1 table')
-  expect(
-    container.querySelector('[aria-label="Enter result for table 7"]'),
-  ).toBeTruthy()
+})
+
+function completed(number: number) {
+  const row = pairing(number)
+  row.match.matchStatus = 'completed'
+  row.players[0].gameWins = 2
+  row.players[1].gameWins = 0
+  return row
+}
+
+test('the outstanding filter lists only tables the round is waiting on', async () => {
+  const bye = completed(0)
+  delete bye.match.tableNumber
+  bye.players = [{ ...bye.players[0], playerName: 'Lone Bye', isBye: true }]
+  db.rows = [completed(1), pairing(2), pairing(3), bye]
+  await renderTables(null)
+  const table = container.querySelector('tbody')!
+  expect(table.rows).toHaveLength(4)
+  const filter = button('Waiting on 2 tables')
+  expect(filter.getAttribute('aria-pressed')).toBe('false')
+  await act(() => filter.click())
+  expect(filter.getAttribute('aria-pressed')).toBe('true')
+  expect(table.rows).toHaveLength(2)
+  expect(table.textContent).not.toContain('North 1')
+  expect(table.textContent).not.toContain('Lone Bye')
+
+  db.rows = [completed(1), completed(2), pairing(3), bye]
+  await renderTables(null)
+  expect(filter.textContent).toBe('Waiting on 1 table')
+  expect(table.rows).toHaveLength(1)
+  db.rows = [completed(1), completed(2), completed(3), bye]
+  await renderTables(null)
+  expect(table.textContent).toBe('Every result is in.')
+
+  // The next round opens with every table showing.
+  db.rows = [pairing(1), completed(2)]
+  await renderTables(null, 'next' as typeof roundId)
+  expect(table.rows).toHaveLength(2)
+  await held(1)
+  expect(container.textContent).not.toContain('Waiting on')
 })
 
 test('an open form never flips its action or submits a stale revision', async () => {
