@@ -316,7 +316,8 @@ test('the player meeting review names the table seating starts from', async () =
     tournament: {
       _id: tournamentId,
       name: 'Open',
-      lifecycle: 'registration',
+      lifecycle: 'upcoming',
+      registration: 'open',
     },
     nextStartingTable: 101,
     field: { active: 4 },

@@ -191,7 +191,9 @@ export async function requirePublishable(
 // published event is always allowed.
 export async function requireVisibilityChange(
   ctx: QueryCtx,
-  event: Pick<Doc<"tournaments">, "organizationId" | "lifecycle">,
+  event:
+    | Pick<Doc<"tournaments">, "organizationId" | "lifecycle">
+    | Pick<Doc<"conventions">, "organizationId" | "lifecycle">,
   visibility: Visibility,
 ) {
   if (event.lifecycle === "setup" || visibility === "private") return;
@@ -205,10 +207,9 @@ export async function requireVisibilityChange(
 // Keep one that could not have been published private.
 export async function visibilityOnCancel(
   ctx: QueryCtx,
-  event: Pick<
-    Doc<"tournaments">,
-    "organizationId" | "visibility" | "lifecycle"
-  >,
+  event:
+    | Pick<Doc<"tournaments">, "organizationId" | "visibility" | "lifecycle">
+    | Pick<Doc<"conventions">, "organizationId" | "visibility" | "lifecycle">,
 ): Promise<Visibility> {
   if (event.lifecycle !== "setup") return event.visibility;
   const organization = await ctx.db.get("organizations", event.organizationId);

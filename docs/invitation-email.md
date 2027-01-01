@@ -19,7 +19,7 @@ Copies inherit these two settings. Lists, entries and queue positions stay
 with the original event. With both off, full tournaments refuse new entries
 and organizers promote waitlisted players manually.
 
-During registration open **Registrations → Invite by email**. Enter an
+While registration is open, go to **Registrations → Invite by email**. Enter an
 address, optional player name and a list name such as “Finalists”. Choose
 **Save to list without sending** to prepare a draft, then **Send invitation**
 on a specific row. You can also send immediately. Filter by the exact
@@ -73,14 +73,17 @@ payment offer ends that filing. A new attempt collects fresh answers.
   are seats and no waiting tickets. An unpaid offer does not reserve a seat
   against an organizer enrollment.
 - Tell players to check the event page. **No automatic email follows.**
-  Pay on the web within 24 hours of an offer and before registration closes, or by
+  Pay on the web within 24 hours of an offer and before play starts, or by
   the last start of an on-demand event.
   Unpaid checkout expiry or failure ends the offer early. The next ticket
   advances. Only a successful payment that still qualifies can take a seat.
   Late or excess payments follow the existing [refund rules](payments.md).
-- Starting play or cancelling the tournament retires the queue. Rewinding
-  cannot restore tickets, offers or links from the previous registration
-  period. Reissue invitations as needed.
+- Closing registration pauses the queue. Tickets keep their order, nobody is
+  promoted and unopened links stop working until registration reopens. An
+  offer already made can still be paid until it expires.
+- Starting play or cancelling the tournament retires the queue. Returning to
+  Upcoming cannot restore tickets, offers or links from before the start.
+  Registration stays closed until you open it. Reissue invitations as needed.
 - For a [registration-only event](registration-only.md), promotion is free.
   Resolve all applications and tickets before closing. Cancelling the
   event retires the queue.
@@ -146,8 +149,8 @@ to check acceptance, waitlist promotion, private answers and CSV downloads.
    starts. Follow sign-in, sign-up and account switching back to
    `/invitation`. Check narrow screens, keyboard and screen reader behavior.
 4. Verify a resend rotates only the personal link. Try a full event, rejection,
-   Guest Claim, badge gate and simulated paid approval. Stop registration
-   and rewind. The old link must stay unavailable. Revocation leaves existing
+   Guest Claim, badge gate and simulated paid approval. Start play,
+   rewind and reopen registration. The old link must stay unavailable. Revocation leaves existing
    entries and payment orders intact.
 5. Change the badge requirement and fill a seat from another session while the
    preview is open. Check the refreshed registration controls, then verify

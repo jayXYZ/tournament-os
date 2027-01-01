@@ -5,6 +5,7 @@ import {
   createTestTournament,
   ensureOrganization,
   enterResult,
+  publishEvent,
   seedTestPlayers,
 } from './helpers'
 
@@ -32,7 +33,7 @@ test('organizer happy path: create → publish → register → pair → report 
   await expect(page.getByText('Setup', { exact: true }).first()).toBeVisible()
 
   // -- Publish -------------------------------------------------------------
-  await advanceStep(page, 'Publish & open registration')
+  await publishEvent(page)
   await expect(page.getByText('Open for registration').first()).toBeVisible()
 
   // -- Register ------------------------------------------------------------

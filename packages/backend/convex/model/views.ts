@@ -85,7 +85,8 @@ export const managedTournament = storedDoc("tournaments").pick(
   "roundTimer",
   "roundDurationMs",
   "buildDurationMs",
-  "draftStarted",
+  "registration",
+  "registrationOpensAt",
   "reminderMinutes",
   "updatedAt",
 );
@@ -125,7 +126,8 @@ const tournamentDetails = managedTournament.pick(
   "entryFeeCents",
   "refundDeadline",
   "detailsMarkdown",
-  "draftStarted",
+  "registration",
+  "registrationOpensAt",
 );
 export const publicTournament = tournamentDetails.extend({
   queueBusy: v.optional(v.boolean()),

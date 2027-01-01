@@ -22,7 +22,7 @@ import { currentUserOrNull } from "./access";
 import { playerFacingOrganizer } from "./organizationReview";
 import { requirePageSize } from "./pagination";
 import { participantForUser } from "./participants";
-import { admissionOpen, hasCapacityAvailable } from "./registrations";
+import { hasCapacityAvailable, registrationOpen } from "./registrations";
 import { splitSessionName } from "./series";
 import { MAX_LISTING_NAME_LENGTH, tournamentSummary } from "./tournaments";
 import { isTicketTypeOnSale } from "./ticketTypes";
@@ -64,7 +64,14 @@ const eventFields = [
   "isTestEvent",
 ] as const;
 const tournamentRow = schema.tables.tournaments.validator
-  .pick(...eventFields, "onDemand", "format", "conventionId", "draftStarted")
+  .pick(
+    ...eventFields,
+    "onDemand",
+    "format",
+    "conventionId",
+    "registration",
+    "registrationOpensAt",
+  )
   .extend({ _id: v.id("tournaments"), registeredCount: v.number() });
 const conventionRow = schema.tables.conventions.validator
   .pick(...eventFields, "endDate")
@@ -206,7 +213,7 @@ export async function publicTournaments(
         (q) =>
           q
             .eq("visibility", "public")
-            .eq("lifecycle", "registration")
+            .eq("lifecycle", "upcoming")
             .eq("cityKey", city)
             .gte("startDate", from)
             .lte("startDate", to),
@@ -217,7 +224,7 @@ export async function publicTournaments(
           (q) =>
             q
               .eq("visibility", "public")
-              .eq("lifecycle", "registration")
+              .eq("lifecycle", "upcoming")
               .eq("format", format)
               .gte("startDate", from)
               .lte("startDate", to),
@@ -225,7 +232,7 @@ export async function publicTournaments(
       : events.withIndex("by_visibility_and_lifecycle_and_startDate", (q) =>
           q
             .eq("visibility", "public")
-            .eq("lifecycle", "registration")
+            .eq("lifecycle", "upcoming")
             .gte("startDate", from)
             .lte("startDate", to),
         );
@@ -258,7 +265,7 @@ export async function publicOnDemand(
         (q) =>
           q
             .eq("visibility", "public")
-            .eq("lifecycle", "registration")
+            .eq("lifecycle", "upcoming")
             .eq("cityKey", city)
             .gte("onDemand.closesAt", first)
             .lte("onDemand.closesAt", last),
@@ -268,7 +275,7 @@ export async function publicOnDemand(
         (q) =>
           q
             .eq("visibility", "public")
-            .eq("lifecycle", "registration")
+            .eq("lifecycle", "upcoming")
             .gte("onDemand.closesAt", first)
             .lte("onDemand.closesAt", last),
       );
@@ -298,7 +305,7 @@ async function publicRows(
           !event.suspended &&
           matchesTournament(event, args) &&
           (args.view === "upcoming" ||
-            (admissionOpen(event) &&
+            (registrationOpen(event) &&
               !event.inviteOnly &&
               hasCapacityAvailable(event) &&
               onDemandRegistration(event, args.now) === "open")),
@@ -360,7 +367,7 @@ export async function conventionOnDemand(
     .withIndex("by_conventionId_and_lifecycle_and_onDemand_closesAt", (q) =>
       q
         .eq("conventionId", conventionId)
-        .eq("lifecycle", "registration")
+        .eq("lifecycle", "upcoming")
         .gte("onDemand.closesAt", now),
     )
     .take(MAX_CONVENTION_ON_DEMAND);
@@ -582,8 +589,7 @@ export async function playerTournaments(
       const event = await ctx.db.get("tournaments", registration.tournamentId);
       if (
         !event ||
-        (event.lifecycle !== "registration" &&
-          event.lifecycle !== "in_progress") ||
+        (event.lifecycle !== "upcoming" && event.lifecycle !== "in_progress") ||
         (args.lifecycles?.length &&
           !args.lifecycles.includes(event.lifecycle)) ||
         !startsWithin(event, { from, to }) ||

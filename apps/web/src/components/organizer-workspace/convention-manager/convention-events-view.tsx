@@ -16,7 +16,7 @@ import { LoadMoreButton } from '@/components/shared/load-more-button'
 import { TableEmptyState } from '@/components/shared/table-empty-state'
 import { TableLoadingSkeleton } from '@/components/shared/table-loading-skeleton'
 import {
-  TournamentLifecycleBadge,
+  TournamentStatusBadge,
   formatTournamentStartShort,
 } from '@/components/tournaments'
 import { Button } from '@/components/ui/button'
@@ -141,9 +141,9 @@ function ChildEventRow({
     onDemand?: Doc<'tournaments'>['onDemand']
     timeZone: string
     venue?: Doc<'tournaments'>['venue']
-    lifecycle:
-      'setup' | 'registration' | 'in_progress' | 'completed' | 'cancelled'
-    draftStarted?: true
+    lifecycle: Doc<'tournaments'>['lifecycle']
+    registration: Doc<'tournaments'>['registration']
+    registrationOpensAt?: number
     playerCapacity: number
     registeredCount: number
   }
@@ -153,7 +153,7 @@ function ChildEventRow({
   // Started events keep their convention history; only pre-start children
   // can be detached (the backend refuses otherwise).
   const detachable =
-    tournament.lifecycle === 'setup' || tournament.lifecycle === 'registration'
+    tournament.lifecycle === 'setup' || tournament.lifecycle === 'upcoming'
 
   return (
     <TableRow>
@@ -175,10 +175,7 @@ function ChildEventRow({
         {formatTournamentStartShort(tournament)}
       </TableCell>
       <TableCell>
-        <TournamentLifecycleBadge
-          lifecycle={tournament.lifecycle}
-          draftStarted={tournament.draftStarted}
-        />
+        <TournamentStatusBadge tournament={tournament} />
       </TableCell>
       <TableCell className="text-right tabular-nums">
         {tournament.registeredCount} / {tournament.playerCapacity}

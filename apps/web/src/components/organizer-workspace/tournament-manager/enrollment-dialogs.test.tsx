@@ -64,7 +64,8 @@ vi.mock('sonner', () => ({
 
 const openTournament = {
   _id: 'tournament-1',
-  lifecycle: 'registration',
+  lifecycle: 'upcoming',
+  registration: 'open',
   confirmedRegistrationCount: 3,
   playerCapacity: 8,
 } as unknown as Doc<'tournaments'>

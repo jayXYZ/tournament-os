@@ -6,6 +6,7 @@ import {
   createTestTournament,
   ensureOrganization,
   enterResult,
+  publishEvent,
   seedTestPlayers,
 } from './helpers'
 
@@ -26,7 +27,7 @@ test('mid-round drop: an unreported match is conceded to the opponent', async ({
     roundCount: 1,
   })
 
-  await advanceStep(page, 'Publish & open registration')
+  await publishEvent(page)
   await seedTestPlayers(page, managerUrl, PLAYER_COUNT)
 
   await advanceStep(page, 'Generate pairings')

@@ -23,7 +23,7 @@ import {
   writePhases,
 } from "../model/phases";
 import { advance, pairFirstRoundOfTournament } from "../model/progression";
-import { activeRegistrations, requireNoDraft } from "../model/registrations";
+import { activeRegistrations } from "../model/registrations";
 import {
   createTournament as createTournamentModel,
   requireOrganizerAccess,
@@ -93,7 +93,6 @@ async function resetTestTournamentBatch(
     ...(tournament?.onDemand && { startDate: tournament.onDemand.closesAt }),
     checkInLocked: undefined,
     attendanceAtStart: undefined,
-    draftStarted: undefined,
     confirmedRegistrationCount: 0,
     lastTicket: undefined,
     closedThrough: undefined,
@@ -183,8 +182,8 @@ export const createTestTournament = mutation({
       // published), so it skips startTournament's gate and audit trail but
       // shares the one first-round pairing sequence with it.
       const tournament = await requireTournament(ctx, tournamentId);
-      // A running event can be rewound into open registration, so starting
-      // one needs what publishing it would.
+      // A running event can be rewound to upcoming and opened, so starting one
+      // needs what publishing it would.
       await requirePublishable(ctx, tournament);
       const registrations = await activeRegistrations(ctx, tournamentId);
       if (tournament.format === "draft") {
@@ -195,7 +194,6 @@ export const createTestTournament = mutation({
           registrations,
         );
         await setDraftStatus(ctx, phaseId, "building");
-        await ctx.db.patch("tournaments", tournamentId, { draftStarted: true });
       }
       await pairFirstRoundOfTournament(ctx, {
         tournament,
@@ -223,12 +221,11 @@ export const seedTestPlayers = mutation({
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     requireTestTournament(tournament);
     if (
-      tournament.lifecycle !== "registration" &&
+      tournament.lifecycle !== "upcoming" &&
       tournament.lifecycle !== "setup"
     ) {
       throw userError("Test players can only be added before play.");
     }
-    requireNoDraft(tournament, "adding test players");
     const addedCount = await seedTestPlayersModel(
       ctx,
       args.tournamentId,

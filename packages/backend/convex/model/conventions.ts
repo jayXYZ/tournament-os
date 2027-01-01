@@ -25,14 +25,12 @@ import {
   ensureParticipantForUser,
   participantForUser,
 } from "./participants";
-import { latestOrderForRegistration } from "./payments";
 import { mintUniquePublicCode } from "./publicCodes";
 import {
   adjustConfirmedRegistrationCount,
   hasCapacityAvailable,
   registrationNameStamp,
   registrationForParticipant,
-  rosterLifecycle,
 } from "./registrations";
 import {
   adjustTicketTypeConfirmedCount,
@@ -841,8 +839,7 @@ export async function badgeChildEventAdmission(
   };
 }
 
-async function activeEntry(
-  ctx: QueryCtx,
+function activeEntry(
   entry: Doc<"tournamentRegistrations">,
   tournament: Doc<"tournaments">,
 ) {
@@ -853,21 +850,8 @@ async function activeEntry(
     return false;
   if (entry.entryStatus === "confirmed")
     return entry.participationStatus === "active";
-  if (rosterLifecycle(tournament) !== "registration") return false;
-  if (entry.entryStatus !== "pending")
-    return entry.entryStatus === "waitlisted";
-  // Starting retires automatic offers immediately. After a rewind the
-  // pending row can outlive its offer until the close-order sweep runs.
-  // No earlier generation exists before the first queue closure.
-  if (
-    tournament.automaticWaitlist &&
-    tournament.offerGeneration &&
-    !entry.awaitingReview
-  ) {
-    const order = await latestOrderForRegistration(ctx, entry._id);
-    return order?.offerGeneration === tournament.offerGeneration;
-  }
-  return true;
+  if (tournament.lifecycle !== "upcoming") return false;
+  return entry.entryStatus === "pending" || entry.entryStatus === "waitlisted";
 }
 
 // Called only inside an authorized event view with a visible parent. Never
@@ -879,7 +863,7 @@ async function scheduleWarning(
 ): Promise<"same_start" | "both_live" | "incomplete" | undefined> {
   if (
     target.pendingCleanup ||
-    (target.lifecycle !== "registration" && target.lifecycle !== "in_progress")
+    (target.lifecycle !== "upcoming" && target.lifecycle !== "in_progress")
   )
     return;
 
@@ -887,8 +871,8 @@ async function scheduleWarning(
   // An open event can be joined for the first time or rejoined after
   // cancellation. Once play starts only an active seat can conflict.
   if (!mine || mine.entryStatus === "cancelled") {
-    if (rosterLifecycle(target) !== "registration") return;
-  } else if (!(await activeEntry(ctx, mine, target))) return;
+    if (target.lifecycle !== "upcoming") return;
+  } else if (!activeEntry(mine, target)) return;
 
   // Start near the target for large accounts. Read BOTH sides: batch
   // rescheduling can leave the indexed start on either side of the truth.
@@ -934,14 +918,13 @@ async function scheduleWarning(
         other.format === "registration only" ||
         other.pendingCleanup ||
         other.conventionId !== target.conventionId ||
-        (other.lifecycle !== "registration" &&
-          other.lifecycle !== "in_progress") ||
-        !(await activeEntry(ctx, entry, other))
+        (other.lifecycle !== "upcoming" && other.lifecycle !== "in_progress") ||
+        !activeEntry(entry, other)
       )
         return;
       if (
-        rosterLifecycle(target) === "in_progress" &&
-        rosterLifecycle(other) === "in_progress"
+        target.lifecycle === "in_progress" &&
+        other.lifecycle === "in_progress"
       )
         return "both_live";
       if (
@@ -1030,7 +1013,7 @@ export async function attachTournamentToConvention(
   }
   if (
     args.tournament.lifecycle !== "setup" &&
-    args.tournament.lifecycle !== "registration"
+    args.tournament.lifecycle !== "upcoming"
   ) {
     throw userError("Only events that have not started can join a convention");
   }
@@ -1070,7 +1053,7 @@ export async function detachTournamentFromConvention(
   }
   if (
     args.tournament.lifecycle !== "setup" &&
-    args.tournament.lifecycle !== "registration"
+    args.tournament.lifecycle !== "upcoming"
   ) {
     throw userError("Events that have started keep their convention history");
   }

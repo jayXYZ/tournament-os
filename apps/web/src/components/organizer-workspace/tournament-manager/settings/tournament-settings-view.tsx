@@ -18,7 +18,7 @@ import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { Button } from '@/components/ui/button'
 import { SectionStack } from '@/components/shared/section-stack'
 import {
-  TournamentLifecycleBadge,
+  TournamentStatusBadge,
   TournamentVisibilityBadge,
 } from '@/components/tournaments'
 
@@ -43,10 +43,7 @@ export function TournamentSettingsView({
               <h1 className="text-2xl font-semibold tracking-tight">
                 Settings
               </h1>
-              <TournamentLifecycleBadge
-                lifecycle={setup.tournament.lifecycle}
-                draftStarted={setup.tournament.draftStarted}
-              />
+              <TournamentStatusBadge tournament={setup.tournament} />
               <TournamentVisibilityBadge
                 visibility={setup.tournament.visibility}
               />

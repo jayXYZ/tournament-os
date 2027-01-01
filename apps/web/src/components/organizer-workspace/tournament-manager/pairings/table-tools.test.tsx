@@ -390,7 +390,8 @@ test('a convention event shows its automatic table and can return to it', async 
             {
               _id: 'event',
               conventionId: conventionId || undefined,
-              lifecycle: 'registration',
+              lifecycle: 'upcoming',
+              registration: 'open',
               startingTable,
               autoPublishPairings: false,
             } as Doc<'tournaments'>

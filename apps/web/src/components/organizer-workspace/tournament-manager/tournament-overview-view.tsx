@@ -12,6 +12,7 @@ import {
 import { DEFAULT_BEST_OF } from '@paper-pairings/shared/match-structure'
 import { useOrganization } from '../organization-context'
 import { RegistrationControls } from './registration-controls'
+import { RegistrationStatusBar } from './registration-status-bar'
 import { CopyTournamentDialog } from './copy-tournament-dialog'
 import { AttendanceOverview } from './attendance'
 import { AwaitingPlayerDetailsCard } from './awaiting-player-details-card'
@@ -20,7 +21,7 @@ import { TableClock } from './pairings/table-details'
 import { OverviewLedger } from './overview-ledger'
 import { RecentActivityCard } from './overview-activity'
 import { JoinQrDialog, JoinQrTrigger } from './join-qr-dialog'
-import { fieldIsSet, inProgressRound, liveDraft } from './pairings-board'
+import { inProgressRound, liveDraft } from './pairings-board'
 import { phaseLabel } from './phase-label'
 import { useManagedTournament } from './tournament-manager-context'
 import { TournamentProgressBar } from './tournament-progress-bar'
@@ -30,7 +31,7 @@ import type { PairingsBoard } from './pairings-board'
 import type { OverviewBody } from './next-step'
 import { SectionHeader } from '@/components/shared/section-header'
 import {
-  TournamentLifecycleBadge,
+  TournamentStatusBadge,
   TournamentVisibilityBadge,
   formatTournamentStartLong,
 } from '@/components/tournaments'
@@ -74,10 +75,7 @@ export function TournamentOverviewView({
             {tournament.name}
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-            <TournamentLifecycleBadge
-              lifecycle={tournament.lifecycle}
-              draftStarted={tournament.draftStarted}
-            />
+            <TournamentStatusBadge tournament={tournament} />
             <span className="capitalize">{tournament.format}</span>
             {board ? <span>{describeShape(board)}</span> : null}
             {board ? <span>{describeField(board)}</span> : null}
@@ -89,7 +87,7 @@ export function TournamentOverviewView({
             key={tournamentId}
             tournamentId={tournamentId}
           />
-          {(!registrationOnly || tournament.lifecycle === 'registration') && (
+          {(!registrationOnly || tournament.lifecycle === 'upcoming') && (
             <JoinQrDialog tournament={tournament}>
               <JoinQrTrigger asChild>
                 <Button type="button" variant="outline">
@@ -113,6 +111,7 @@ export function TournamentOverviewView({
         </div>
       </header>
 
+      <RegistrationStatusBar key={tournamentId} tournament={tournament} />
       {registrationOnly ? (
         <>
           <RegistrationControls key={tournamentId} tournament={tournament} />
@@ -233,7 +232,7 @@ function StateCard({
     case 'setup':
       title = 'Not published yet'
       text =
-        'Only your team can see this event. Check the phases, dates and entry fee before publishing to open registration.'
+        'Only your team can see this event. Check the phases, dates and entry fee before publishing.'
       action = (
         <Button asChild type="button" variant="outline">
           <Link to="/admin/tournaments/$tournamentId/settings" params={params}>
@@ -375,7 +374,7 @@ function describeShape(board: PairingsBoard) {
 // event; registration against capacity before it.
 function describeField(board: PairingsBoard) {
   const { field, tournament } = board
-  if (!fieldIsSet(tournament)) {
+  if (tournament.lifecycle !== 'in_progress') {
     return `${field.confirmed} of ${tournament.playerCapacity} registered`
   }
   const departures = field.dropped + field.eliminated + field.disqualified

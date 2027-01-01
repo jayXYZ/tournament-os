@@ -773,7 +773,7 @@ test("the pending-review count is zero once the tournament leaves registration",
   });
 });
 
-// A published tournament sitting in the "registration" lifecycle — the only
+// A published tournament sitting in the "upcoming" lifecycle — the only
 // lifecycle in which entry decisions exist.
 async function seedOpenTournament(
   t: TestConvex<typeof schema>,

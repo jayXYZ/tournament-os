@@ -108,7 +108,11 @@ export function useTournamentRoundNavigation(
     mode === 'all' &&
     activePhase !== undefined &&
     (selection.meeting === true ||
-      (selection.round === undefined && openingIsLive(activePhase)))
+      (selection.round === undefined &&
+        (openingIsLive(activePhase) ||
+          // Its first round was rewound, which left the draft's seats.
+          (activePhase.phase.draftStatus !== undefined &&
+            allRounds.length === 0))))
       ? activePhase.phase.draftStatus !== undefined
         ? 'draft'
         : activePhase.phase.playerMeetingStatus !== undefined

@@ -18,7 +18,7 @@ import {
 } from "./payments";
 import {
   adjustConfirmedRegistrationCount,
-  admissionOpen,
+  registrationOpen,
 } from "./registrations";
 
 type Tournament = Doc<"tournaments">;
@@ -87,9 +87,13 @@ export function nextWaiting(ctx: QueryCtx, t: Tournament) {
     )
     .first();
 }
+// Whether a free seat belongs to someone ahead. The queue keeps its order but
+// stops moving while registration is closed, so its players don't hold seats
+// back from staff then. Seats offered for payment are still spoken for.
 export async function queueBusy(ctx: QueryCtx, t: Tournament) {
   return (
-    !!t.automaticWaitlist && (!roomForOffer(t) || !!(await nextWaiting(ctx, t)))
+    !!t.automaticWaitlist &&
+    (!roomForOffer(t) || (registrationOpen(t) && !!(await nextWaiting(ctx, t))))
   );
 }
 export async function takeTicket(ctx: MutationCtx, t: Tournament) {
@@ -98,7 +102,7 @@ export async function takeTicket(ctx: MutationCtx, t: Tournament) {
   return ticket;
 }
 export async function requestPromotion(ctx: MutationCtx, t: Tournament) {
-  if (t.automaticWaitlist && t.lifecycle === "registration")
+  if (t.automaticWaitlist && t.lifecycle === "upcoming")
     await ctx.scheduler.runAfter(
       0,
       internal.tournaments.registrations.advanceWaitlist,
@@ -146,7 +150,8 @@ export async function advanceWaitlist(
     await expireWaiting(ctx, row);
   } else {
     if (
-      !admissionOpen(t) ||
+      // Paused until registration opens again.
+      !registrationOpen(t) ||
       // An on-demand event's seats are taken within its hours.
       onDemandRegistration(t, Date.now()) !== "open" ||
       !roomForOffer(t) ||

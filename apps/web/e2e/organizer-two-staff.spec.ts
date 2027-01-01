@@ -6,6 +6,7 @@ import {
   advanceStep,
   createTestTournament,
   ensureOrganization,
+  publishEvent,
   seedTestPlayers,
 } from './helpers'
 import { exerciseTransitions } from './two-staff'
@@ -143,7 +144,7 @@ for (const mode of ['hold', 'review'] as const) {
         playerCount: 4,
         roundCount: 2,
       })
-      await advanceStep(owner, 'Publish & open registration')
+      await publishEvent(owner)
       await seedTestPlayers(owner, manager, 4)
       await advanceStep(owner, 'Generate pairings')
       await exerciseTransitions(

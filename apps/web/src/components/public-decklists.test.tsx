@@ -227,7 +227,7 @@ test('the web editor preserves a private draft while reading another list and th
           _id: 'event',
           name: 'Cup',
           decklistRequired: true,
-          lifecycle: started ? 'in_progress' : 'registration',
+          lifecycle: started ? 'in_progress' : 'upcoming',
         },
         publication: {
           decklists: { canView: started, timing: 'start', audience: 'event' },

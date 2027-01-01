@@ -574,7 +574,7 @@ test.each(["not_started", "between_rounds", "pairings_pending"])(
       round,
       tournament: {
         ...base.tournament,
-        lifecycle: kind === "not_started" ? "registration" : "in_progress",
+        lifecycle: kind === "not_started" ? "upcoming" : "in_progress",
       },
       myRegistrationStatus: "disqualified",
     });

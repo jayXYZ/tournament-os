@@ -369,6 +369,7 @@ test.each(["cancelled", "rejected", "completed"] as const)(
         ...event,
         publicCode: event.publicCode + "-past",
         lifecycle: "completed",
+        registration: "closed",
       });
       const {
         _id: _s,

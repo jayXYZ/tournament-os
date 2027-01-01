@@ -126,16 +126,17 @@ const tournament = {
   _id: 'cup',
   name: 'Friday Night Championship',
   format: roster ? 'registration only' : draftStage ? 'draft' : 'modern',
-  draftStarted: draftStage ? true : undefined,
   decklistRequired: !roster,
   entryFeeCents: payout ? 1500 : undefined,
   lifecycle: payout
     ? 'completed'
-    : roster ||
-        draftStage ||
-        (contrast && location.pathname.endsWith('/settings'))
-      ? 'registration'
+    : roster || (contrast && location.pathname.endsWith('/settings'))
+      ? 'upcoming'
       : 'in_progress',
+  registration:
+    roster || (contrast && location.pathname.endsWith('/settings'))
+      ? 'open'
+      : 'closed',
   roundTimer:
     timerState === 'idle' || draftStage === 'drafting'
       ? undefined
@@ -156,7 +157,8 @@ const tournament = {
 if (params.has('series'))
   Object.assign(tournament, {
     seriesId: 'series',
-    lifecycle: 'registration',
+    lifecycle: 'upcoming',
+    registration: 'open',
     startDate: openHours.closesAt,
     onDemand: openHours,
   })
@@ -165,7 +167,8 @@ const session = {
   name: 'Friday Pod #3',
   publicCode: 'LOCAL',
   format: 'draft',
-  lifecycle: 'registration',
+  lifecycle: 'upcoming',
+  registration: 'open',
   startDate: openHours.closesAt,
   onDemand: openHours,
   timeZone: 'America/New_York',
@@ -179,7 +182,11 @@ const session = {
 }
 // A scheduled event that repeats through the day.
 if (params.has('times'))
-  Object.assign(tournament, { seriesId: 'series', lifecycle: 'registration' })
+  Object.assign(tournament, {
+    seriesId: 'series',
+    lifecycle: 'upcoming',
+    registration: 'open',
+  })
 // Two sessions of one series in a public list, on their own or at a convention.
 const listedSessions = (conventionId?: string) =>
   [3, 2].map((number) => ({

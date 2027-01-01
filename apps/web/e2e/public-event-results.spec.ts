@@ -4,6 +4,7 @@ import {
   createTestTournament,
   ensureOrganization,
   enterResult,
+  publishEvent,
   seedTestPlayers,
 } from './helpers'
 import type { Browser } from '@playwright/test'
@@ -31,7 +32,7 @@ test('a signed-out visitor follows matches and standings live', async ({
     roundCount: 2,
   })
   const publicCode = managerUrl.split('/').at(-1)!
-  await advanceStep(page, 'Publish & open registration')
+  await publishEvent(page)
   await seedTestPlayers(page, managerUrl, PLAYER_COUNT)
 
   // -- Before play: the page says where results will appear ----------------

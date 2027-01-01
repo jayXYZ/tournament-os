@@ -7,7 +7,7 @@ import {
 } from '@paper-pairings/shared/timer-utils'
 
 import { describeNextStep, roundPosition } from './next-step'
-import { fieldIsSet, inProgressRound, liveDraft } from './pairings-board'
+import { inProgressRound, liveDraft } from './pairings-board'
 import { activeRoundTimer } from './round-timer-chip'
 import type { ReactNode } from 'react'
 import type { PairingsBoard } from './pairings-board'
@@ -175,7 +175,7 @@ export function LiveStatusBand({
       </BandCell>,
     )
   } else {
-    const playing = fieldIsSet(tournament)
+    const playing = tournament.lifecycle === 'in_progress'
     cells.push(
       <BandCell key="players" label="Players">
         <BandFigure

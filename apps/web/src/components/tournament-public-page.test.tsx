@@ -200,7 +200,8 @@ type Scenario = {
   joinAccess?: Core.PlayerTournamentEvent['joinAccess']
   publication?: Core.PlayerTournamentEvent['publication']
   lifecycle?: Lifecycle
-  draftStarted?: true
+  closed?: true
+  opensAt?: number
   paid?: boolean
   approval?: boolean
   automaticWaitlist?: boolean
@@ -227,8 +228,12 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
     organizationId: 'organization' as Id<'organizations'>,
     createdBy: 'user' as Id<'users'>,
     visibility: scenario.visibility ?? 'public',
-    lifecycle: scenario.lifecycle ?? 'registration',
-    draftStarted: scenario.draftStarted,
+    lifecycle: scenario.lifecycle ?? 'upcoming',
+    registration:
+      scenario.closed || (scenario.lifecycle ?? 'upcoming') !== 'upcoming'
+        ? 'closed'
+        : 'open',
+    registrationOpensAt: scenario.opensAt,
     startDate: 0,
     timeZone: 'America/New_York',
     onDemand: scenario.onDemand,
@@ -1243,9 +1248,20 @@ const rows: Array<[string, Scenario, Array<string>]> = [
   ],
   ['registration closed', { lifecycle: 'in_progress' }, [closedNote]],
   [
-    'a seated draft on a badge-gated event without a badge',
-    { draftStarted: true, ...noBadge },
+    'a badge-gated event under way, without a badge',
+    { lifecycle: 'in_progress', ...noBadge },
     [closedNote],
+  ],
+  ['an upcoming event closed to players', { closed: true }, [closedNote]],
+  [
+    'an upcoming event with a time to open',
+    { closed: true, opensAt: Date.parse('2099-03-06T23:00Z') },
+    ['note: Registration opens Friday, March 6, 2099 at 6:00 PM EST.'],
+  ],
+  [
+    'an application while registration is closed',
+    { closed: true, approval: true, registration: pending(true) },
+    [pendingBadge, withdraw],
   ],
   ['a completed event', { lifecycle: 'completed' }, [closedNote]],
   ['a cancelled event', { lifecycle: 'cancelled' }, [closedNote]],
@@ -1415,7 +1431,7 @@ describe('RegistrationPanel actions', () => {
       'Registration not open yet',
     )
     expect(panel()).toEqual([
-      'note: Registration opens on Friday, March 6, 2099 at 12:00 AM EST.',
+      'note: Registration opens Friday, March 6, 2099 at 12:00 AM EST.',
     ])
     const today = { opensAt: Date.now() - day, closesAt: Date.now() + day }
     render({ paid: true, onDemand: today })

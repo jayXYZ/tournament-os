@@ -167,10 +167,7 @@ function Sessions({
               {note ? (
                 <span className="text-right">{note}</span>
               ) : group === 'open' ? null : (
-                <TournamentLifecycleBadge
-                  lifecycle={session.lifecycle}
-                  draftStarted={session.draftStarted}
-                />
+                <TournamentLifecycleBadge lifecycle={session.lifecycle} />
               )}
               <ChevronRight
                 className="size-4 shrink-0 text-muted-foreground"

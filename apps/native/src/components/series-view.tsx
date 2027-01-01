@@ -10,7 +10,7 @@ import { palette } from "@/lib/palette";
 
 const lifecycles = {
   setup: "Setup",
-  registration: "Open",
+  upcoming: "Upcoming",
   in_progress: "In progress",
   completed: "Completed",
   cancelled: "Cancelled",
@@ -97,10 +97,7 @@ function Sessions({
               : ""}
           </Text>
           <Text style={styles.status}>
-            {note ??
-              (session.draftStarted && session.lifecycle === "registration"
-                ? "Draft underway"
-                : lifecycles[session.lifecycle])}
+            {note ?? lifecycles[session.lifecycle]}
           </Text>
         </Pressable>
       ))}

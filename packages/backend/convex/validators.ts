@@ -142,11 +142,11 @@ export const tournamentVisibilityValidator = v.union(
 
 // Where the tournament is in its run. "setup" is pre-publish configuration
 // (never publicly viewable regardless of visibility; named to avoid clashing
-// with the Magic "draft" format); "registration" means published and open for
-// registration.
+// with the Magic "draft" format); "upcoming" means published and not started.
+// Whether players can register is stored apart from it (registrationState).
 export const tournamentLifecycles = [
   "setup",
-  "registration",
+  "upcoming",
   "in_progress",
   "completed",
   "cancelled",
@@ -154,11 +154,26 @@ export const tournamentLifecycles = [
 export type TournamentLifecycle = (typeof tournamentLifecycles)[number];
 export const tournamentLifecycleValidator = v.union(
   v.literal("setup"),
-  v.literal("registration"),
+  v.literal("upcoming"),
   v.literal("in_progress"),
   v.literal("completed"),
   v.literal("cancelled"),
 ) satisfies { type: TournamentLifecycle };
+
+// Whether players can register themselves for a tournament (ADR 0005). Only
+// an "upcoming" event is ever "open": model/registrationState.ts owns every
+// change, and nothing but an organizer's choice or its scheduled time opens it.
+export const registrationState = v.union(
+  v.literal("open"),
+  v.literal("closed"),
+);
+
+// What an organizer chooses: open now, closed until they open it, or closed
+// until a set time.
+export const registrationChoice = v.union(
+  registrationState,
+  v.object({ opensAt: v.number() }),
+);
 
 // Conventions have no "in_progress" stage (ADR 0004): "registration" spans
 // the whole live run — publish opens it, and the organizer's explicit
@@ -166,9 +181,8 @@ export const tournamentLifecycleValidator = v.union(
 // or cancelConvention ends it. Whether a given ticket type is purchasable
 // inside that span is the type's own sale window
 // (model/ticketTypes.ts isTicketTypeOnSale), which is what makes door sales
-// possible. The "registration" literal deliberately matches the tournament
-// value so the payment engine's structural lifecycle reads
-// (isEntrySeatable, model/paidEvents.ts) serve both entities.
+// possible. The payment engine reads either entity's lifecycle through
+// admissionOpen (model/registrations.ts).
 export const conventionLifecycleValidator = v.union(
   v.literal("setup"),
   v.literal("registration"),
@@ -1104,6 +1118,14 @@ export const tournamentAuditEventValidator = v.union(
     reopenedRoundNumber: v.union(v.number(), v.null()),
   }),
   v.object({ type: v.literal("registration_closed") }),
+  v.object({
+    // An upcoming event's registration opened or closed (model/
+    // registrationState.ts). opensAt is when a closed one will open. The
+    // system's row is that time arriving.
+    type: v.literal("registration_changed"),
+    registration: registrationState,
+    opensAt: v.optional(v.number()),
+  }),
   v.object({ type: v.literal("roster_exported"), count: v.number() }),
   v.object({ type: v.literal("tournament_completed") }),
   v.object({ type: v.literal("tournament_cancelled") }),

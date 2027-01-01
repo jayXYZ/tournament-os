@@ -27,6 +27,7 @@ import {
   registrationOrganizerLabel,
 } from "./registrations";
 import { userError } from "./errors";
+import { phaseByOrder } from "./phases";
 import { project, storedDoc } from "./views";
 
 const submittedCard = decklistCardEntryValidator.pick("name", "quantity");
@@ -119,9 +120,12 @@ function activeEntry(registration: Registration) {
   );
 }
 
-// Round-one rewind restores registration but never moves an absolute cutoff.
+// Lists close when round one is paired. Players register the deck they drafted
+// before then, so a draft event takes them while it is already under way.
+// Rewinding round one opens them again but never moves an absolute cutoff.
 // Queries take a clock for display only. Writes always use transaction time.
-function submissionOpen(
+async function submissionOpen(
+  ctx: QueryCtx,
   tournament: Tournament,
   registration: Registration,
   now: number,
@@ -129,11 +133,15 @@ function submissionOpen(
   return (
     tournament.decklistRequired &&
     !tournament.suspended &&
-    tournament.lifecycle === "registration" &&
     (tournament.decklistDeadline === undefined ||
       now < tournament.decklistDeadline) &&
     activeEntry(registration) &&
-    !registration.decklistException
+    !registration.decklistException &&
+    (tournament.lifecycle === "upcoming" ||
+      (tournament.lifecycle === "in_progress" &&
+        tournament.format === "draft" &&
+        (await phaseByOrder(ctx, tournament._id, 1))?.phaseCurrentRound ===
+          undefined))
   );
 }
 
@@ -152,7 +160,7 @@ async function reuseDestination(
   const event = await ctx.db.get("tournaments", entry.tournamentId);
   return event &&
     event.format !== "registration only" &&
-    submissionOpen(event, entry, now)
+    (await submissionOpen(ctx, event, entry, now))
     ? entry
     : null;
 }
@@ -231,7 +239,7 @@ function staffEditable(tournament: Tournament, registration: Registration) {
   return (
     tournament.decklistRequired &&
     activeEntry(registration) &&
-    (tournament.lifecycle === "registration" ||
+    (tournament.lifecycle === "upcoming" ||
       tournament.lifecycle === "in_progress")
   );
 }
@@ -274,7 +282,7 @@ async function decklistView(
     exception: registration.decklistException,
     deadline: tournament.decklistDeadline,
     timeZone: tournament.timeZone,
-    submissionOpen: submissionOpen(tournament, registration, now),
+    submissionOpen: await submissionOpen(ctx, tournament, registration, now),
   };
 }
 
@@ -296,7 +304,12 @@ export async function decklistStatusView(
       mainCount: boardCardCount(list.maindeck),
       sideCount: boardCardCount(list.sideboard),
     },
-    submissionOpen: submissionOpen(tournament, registration, -Infinity),
+    submissionOpen: await submissionOpen(
+      ctx,
+      tournament,
+      registration,
+      -Infinity,
+    ),
     exception: registration.decklistException,
     deadline: tournament.decklistDeadline,
     timeZone: tournament.timeZone,
@@ -493,7 +506,9 @@ export async function submitDecklist(
     if (!correctionReason || correctionReason.length > 250) {
       throw userError("Enter a correction reason of up to 250 characters");
     }
-  } else if (!submissionOpen(tournament, registration, Date.now())) {
+  } else if (
+    !(await submissionOpen(ctx, tournament, registration, Date.now()))
+  ) {
     throw userError("Decklist submission is closed for this tournament");
   }
   requireRevision(registration, args.expectedRevision);

@@ -247,7 +247,7 @@ export function registrationNameEffect(
   if (registrationHasUsableName(registration)) {
     return null;
   }
-  return lifecycle === "registration" || lifecycle === "in_progress"
+  return lifecycle === "upcoming" || lifecycle === "in_progress"
     ? "name"
     : null;
 }
@@ -266,7 +266,7 @@ export function registrationDropEffect(
   if (registration.entryStatus !== "confirmed") {
     return null;
   }
-  if (lifecycle === "registration") {
+  if (lifecycle === "upcoming") {
     return registration.participationStatus === "active" ||
       registration.participationStatus === "dropped"
       ? "cancel"
@@ -290,10 +290,7 @@ export async function organizerDropToken(
   concessionMatchId?: Id<"tournamentMatches">,
   refundOrderIds?: Id<"paymentOrders">[],
 ) {
-  const effect = registrationDropEffect(
-    rosterLifecycle(tournament),
-    registration,
-  );
+  const effect = registrationDropEffect(tournament.lifecycle, registration);
   if (!effect) return null;
   const bytes = new TextEncoder().encode(
     JSON.stringify([
@@ -341,21 +338,18 @@ export function registrationDisqualifyEffect(
 // counterpart. Before play a cancelled entry is restored to a confirmed seat
 // (retaking one, so capacity applies — see restoreEntry in model/roster.ts);
 // a dropped participant is reinstated to play in either live lifecycle,
-// because a round-one rewind preserves drops into the reopened registration
-// lifecycle and both need the way back. The roster verbs enforce this rule
+// because undoing the start preserves drops into the upcoming event and both
+// need the way back. The roster verbs enforce this rule
 // and reinstateRegistration routes on it.
 export function registrationReinstateEffect(
   lifecycle: Doc<"tournaments">["lifecycle"],
   registration: Doc<"tournamentRegistrations">,
 ): "restore" | "reinstate" | null {
-  if (
-    lifecycle === "registration" &&
-    registration.entryStatus === "cancelled"
-  ) {
+  if (lifecycle === "upcoming" && registration.entryStatus === "cancelled") {
     return "restore";
   }
   if (
-    (lifecycle === "registration" || lifecycle === "in_progress") &&
+    (lifecycle === "upcoming" || lifecycle === "in_progress") &&
     registration.entryStatus === "confirmed" &&
     registration.participationStatus === "dropped"
   ) {
@@ -394,7 +388,7 @@ export function registrationCancelEffect(
   lifecycle: Doc<"tournaments">["lifecycle"],
   registration: Doc<"tournamentRegistrations">,
 ): "release" | "withdraw" | null {
-  if (lifecycle !== "registration") {
+  if (lifecycle !== "upcoming") {
     return null;
   }
   if (
@@ -415,14 +409,14 @@ export function registrationCancelEffect(
 // the deliberate way back that registerSelf refuses to be. Every arm lands
 // in the same confirmed seat, so the previous state is the whole decision —
 // it is what the approval's audit event records. Admission decisions exist
-// only while registration is open: once play starts the way in is the future
-// late-entry override and the way out is a drop. approveEntry enforces this
-// rule; approval takes a seat, so capacity applies there.
+// only while the event is upcoming, even with registration closed: once play
+// starts the way in is late entry and the way out is a drop. approveEntry
+// enforces this rule; approval takes a seat, so capacity applies there.
 export function registrationApproveEffect(
   lifecycle: Doc<"tournaments">["lifecycle"],
   registration: Doc<"tournamentRegistrations">,
 ): "pending" | "waitlisted" | "rejected" | null {
-  if (lifecycle !== "registration") {
+  if (lifecycle !== "upcoming") {
     return null;
   }
   return registration.entryStatus === "pending" ||
@@ -446,7 +440,7 @@ export function registrationRejectEffect(
   lifecycle: Doc<"tournaments">["lifecycle"],
   registration: Doc<"tournamentRegistrations">,
 ): "decline" | "remove" | "bar" | null {
-  if (lifecycle !== "registration") {
+  if (lifecycle !== "upcoming") {
     return null;
   }
   switch (registration.entryStatus) {
@@ -480,7 +474,7 @@ export function registrationWaitlistEffect(
   lifecycle: Doc<"tournaments">["lifecycle"],
   registration: Doc<"tournamentRegistrations">,
 ): "waitlist" | null {
-  return lifecycle === "registration" && registration.entryStatus === "pending"
+  return lifecycle === "upcoming" && registration.entryStatus === "pending"
     ? "waitlist"
     : null;
 }
@@ -497,7 +491,7 @@ export function entryReviewActions(
   registration: Doc<"tournamentRegistrations">,
   busy = false,
 ) {
-  const lifecycle = rosterLifecycle(tournament);
+  const lifecycle = tournament.lifecycle;
   const approveEffect = registrationApproveEffect(lifecycle, registration);
   return {
     approveEffect:
@@ -787,7 +781,7 @@ export const PENDING_REVIEW_COUNT_CAP = 99;
 // How many applications await the organizer's decision — the review queue
 // (CONTEXT.md "Review Queue"), the same rows the Registrations tab's
 // "Pending review" filter lists. Entry decisions exist only while
-// registration is open (registrationApproveEffect and its siblings all
+// the event is upcoming (registrationApproveEffect and its siblings all
 // return null elsewhere), so outside that lifecycle the count is zero
 // whatever the rows say: a tournament that starts with undecided
 // applications still lists them under the filter, but the badge never
@@ -930,38 +924,31 @@ export function hasCapacityAvailable(event: {
   return event.confirmedRegistrationCount < event.playerCapacity;
 }
 
-// Whether players can still join. The first draft closes the field while the
-// event is still in its "registration" lifecycle (CONTEXT.md "Draft"), and
-// its pods stay set until an organizer undoes it. Structural over tournaments
-// and conventions, which never draft.
-export function admissionOpen(event: {
+type AdmissionEvent = {
   lifecycle: Doc<"tournaments">["lifecycle"] | Doc<"conventions">["lifecycle"];
-  draftStarted?: true;
+  registration?: Doc<"tournaments">["registration"];
   suspended?: true;
-}) {
+};
+
+// Whether anyone can still be given a seat: staff can add and approve players,
+// and an entry already awaiting payment can be paid for. Players entering by
+// themselves need registrationOpen. Structural over tournaments and
+// conventions, whose live run is their "registration" lifecycle.
+export function admissionOpen(event: AdmissionEvent) {
   return (
-    event.lifecycle === "registration" &&
-    !event.draftStarted &&
+    (event.lifecycle === "upcoming" || event.lifecycle === "registration") &&
     !event.suspended
   );
 }
 
-// The lifecycle that roster decisions follow. Once the first draft is seated the
-// field is fixed and product is open, so leaving is a Drop that keeps the seat
-// and the entry, and nobody is admitted, exactly as in play. The tournament's
-// own lifecycle only moves when round one is paired.
-export function rosterLifecycle(
-  tournament: Pick<Doc<"tournaments">, "lifecycle" | "draftStarted">,
-): Doc<"tournaments">["lifecycle"] {
-  return tournament.lifecycle === "registration" && tournament.draftStarted
-    ? "in_progress"
-    : tournament.lifecycle;
-}
-
-export function requireNoDraft(tournament: Doc<"tournaments">, before: string) {
-  if (tournament.draftStarted) {
-    throw userError(`The draft has started. Undo it before ${before}.`);
-  }
+// Whether players can enter by themselves. An organizer can close a tournament
+// while it is still upcoming (CONTEXT.md "Registration"). A convention has no
+// such choice.
+export function registrationOpen(event: AdmissionEvent) {
+  return (
+    admissionOpen(event) &&
+    (event.lifecycle === "registration" || event.registration === "open")
+  );
 }
 
 export function requireCapacityAvailable(tournament: Doc<"tournaments">) {

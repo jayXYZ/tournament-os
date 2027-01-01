@@ -125,7 +125,7 @@ test('draft seats open their own dialog, including a player who left', async () 
         draftStatus: 'drafting',
       }}
       ended={false}
-      reopensRegistration={false}
+      undoesStart={false}
       onDemand={false}
       revision={1}
     />,

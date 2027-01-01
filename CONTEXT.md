@@ -313,25 +313,25 @@ unless it is set to keep decks. Sources and gaps are in
   pods by hand.
 - **Playoff.** One pod that fills a bracket exactly plays it by seat (MTR 10.4).
   Any other field uses the seeded Bracket.
-- **Field.** The seats fix who is in the phase. The first draft closes
-  registration, Personal Invitations, the Automatic Waitlist and unpaid
-  checkouts, and rules out Late Entry. An On-demand Event seats it by itself
-  once full. Applications and manual waitlist entries
-  stay on file, but nobody can be let in while the draft stands.
-  Leaving is a Drop from then on, even before round one: the entry and its
+- **Field.** The seats fix who is in the phase. Seating the first draft starts
+  the event, exactly as pairing round one does elsewhere, and rules out Late
+  Entry. An On-demand Event seats it by itself once full. Applications and
+  manual waitlist entries stay on file, but nobody can be let in while the
+  draft stands. Leaving is a Drop from then on: the entry and its
   empty seat are kept, nothing is refunded automatically, and staff can
   reinstate the player. Nobody without a seat can be reinstated into the phase,
   or into a later one that keeps its decks. If rewinding leaves an active
-  player without a seat, no round is paired until they are dropped. A
-  Disqualification waits until round one is paired: drop the player first.
-- **Decklists.** Lists are collected once, before play. After a later draft the
+  player without a seat, no round is paired until they are dropped. Staff can
+  record a Formal Ruling or a Disqualification while players draft and build.
+- **Decklists.** Lists are collected once, before round one is paired, so
+  players can submit while they draft and build. After a later draft the
   match screen no longer links to an opponent's list and a table's deck check
   no longer shows either, because the decks have changed. A shared decklist
   directory still shows the lists as submitted.
 - **Undo.** Before the first round is paired, undoing a draft removes its seats,
   and those of any later draft that rewinding left behind. Undoing the first
-  one reopens registration, but what it closed stays closed.
-  Rewinding the first round keeps the seats.
+  one returns the event to Upcoming with registration closed.
+  Rewinding the first round keeps the seats, so the event stays in progress.
 
 _Avoid_: draft for an unpublished event or an unsent decklist
 
@@ -341,6 +341,33 @@ The timed period between a Draft and its first round, 25 minutes by default
 informational: pairing the first round ends it, early or late.
 
 ### Participation
+
+**Registration**:
+Whether players can enter a tournament by themselves. It is open or closed,
+apart from the tournament's lifecycle (`setup`, `upcoming`, `in_progress`,
+`completed`, `cancelled`), and can be open only while the event is Upcoming.
+The organizer chooses on publishing: open now, open at a set time, or stay
+closed until they open it. They can open or close it until play starts.
+
+- **While closed.** Nobody can sign themselves up, accept a Personal Invitation
+  or start a checkout. Staff can still enroll players and decide applications.
+  The Automatic Waitlist pauses in order and resumes on reopening. A checkout
+  already underway can finish, and an approved player can still pay. Public
+  lists keep showing the event.
+- **Opening time.** Closed registration can carry a time at which it opens by
+  itself, no later than the event's start. Opening or closing by hand, or
+  starting play, clears it. An On-demand Event has none: it takes players
+  during its hours.
+- **Starting play** closes registration. It also ends the waitlist, Personal
+  Invitations and unpaid checkouts for good. Undoing the first Draft, or
+  rewinding round one of an event without one, returns the event to Upcoming
+  with registration still closed. Only the organizer reopens it.
+- **Leaving.** Leaving an Upcoming event is a cancellation, whether
+  registration is open or closed. Leaving one in progress is a Drop.
+
+A convention has no such setting. Its own `registration` lifecycle covers its
+whole live run.
+_Avoid_: registration as a stage of a tournament
 
 **Participant**:
 The durable competitor identity a registration belongs to, persisting across
@@ -395,7 +422,8 @@ themself, in one of two forms: "Enroll player", by email alone, and "Add
 guest", by name alone. Enrollment is the admission decision: it takes a
 confirmed seat whatever the event's approval mode and takes no entry-fee
 order, bypassing the invite and badge gates like every organizer verb;
-capacity and the registration lifecycle still apply. Admission, a usable
+capacity still applies, and the event must be Upcoming, with registration
+open or closed. Admission, a usable
 name, and account association are three separate matters: a guest added by
 name is admitted and ready to play; an entry enrolled by email is admitted
 but Awaiting Player Details until it has a name, and is never linked to an
@@ -417,7 +445,7 @@ ticket price as the organizer's fee to settle outside the app, and never
 whether it was paid. The Guest is not entered in any Child Event. See
 [Guest badges](docs/convention-guests.md).
 
-**CSV import** batches Enrollment for one tournament or open
+**CSV import** batches Enrollment for one tournament or
 Registration-only Event. Before play, a row with both a name and an email enrolls by
 email and immediately names the entry for this event through Continue as
 guest if it needs a name. That name too lasts until the Claim. A batch never checks
@@ -519,12 +547,13 @@ _Avoid_: invite code (as a distinct concept — the code is the link's
 URL-embedded, human-readable form)
 
 **Personal Invitation**:
-A link emailed to one address on an organizer's request during registration.
+A link emailed to one address on an organizer's request while registration is
+open.
 Only a signed-in player with that verified address can open the event and
 follow its usual admission flow. Sending one takes no seat, grants no fee
 exemption and never changes a Guest or an entry decision. Resending replaces
-the link. Revocation, seven days or registration closing ends access through
-that link, even after rewind. Shared Invite Links and Join QR codes rotate
+the link. Revocation, seven days or the start of play ends access through
+that link, even after rewind. Closing registration only pauses it. Shared Invite Links and Join QR codes rotate
 independently.
 
 **Invitation List**:
@@ -606,9 +635,10 @@ more than one session it opens is waiting to start. A public or unlisted event's
 event's encodes its Invite Link. A session of a Series uses the Series' code
 or Invite Link instead, following the newest session's settings, so one poster
 serves every session. It describes the soonest to open that has room, passing over
-one whose Player Meeting is under way. An event gets one only while registration is open, for
-itself or another session of its Series: before publication its code opens
-nothing, and once registration closes there is nothing left to join.
+one whose Player Meeting is under way. An event gets one only while it, or another session of its Series, is
+Upcoming: before publication its code opens nothing, and once play starts there
+is nothing left to join. While registration is closed the code opens the event
+page.
 Revoking one depends on which code it carries: going private revokes a
 public poster (for a Series, once no session is public or unlisted), and rotating or disabling the invite revokes a private one.
 
@@ -650,7 +680,7 @@ promotion. The next eligible ticket takes a free seat or receives a payment
 offer. Ticket numbers increase in transaction order, including on re-entry.
 They show priority, not the number still ahead. Badges have no automatic
 waitlist: a waitlisted Badge moves only when an organizer approves it.
-Starting play retires
+Closing registration pauses the queue and keeps its order. Starting play retires
 all outstanding tickets and offers, even after rewind. A Registration-only
 Event must resolve all tickets before closing. Cancellation retires the
 queue in either format. See the
@@ -717,7 +747,7 @@ already a loss. It appears in history when pairings are published and
 counts in standings when the round completes.
 Rewind preserves admission and removes only the deleted round's loss.
 A reopened round keeps its loss, and a newly paired replacement includes
-the entrant. Returning to registration restores attendance review.
+the entrant. Returning to Upcoming restores attendance review.
 
 **Walkover**:
 A bracket player receives a Bye when their scheduled opponent has left
@@ -728,7 +758,7 @@ a Walkover is paired leaves that Bye in place, even before publication.
 _Avoid_: loser revival, loser advancement
 
 **Disqualification (DQ)**:
-During play, staff may permanently remove a confirmed entrant from
+Once an event has started, staff may permanently remove a confirmed entrant from
 competition and all placements, even after a drop or elimination. Everyone
 below moves up one place. Before a cut, the next eligible player can qualify.
 A cutoff Player Meeting fixes the field when seats are assigned. A DQ
@@ -738,7 +768,7 @@ bracket is paired, an empty seat stays in place for a Walkover.
 A DQ awards a loss only in an unresolved current match with an opponent.
 Existing results stand and still contribute to opponents' tiebreakers.
 The profile keeps the tournament without a placement. A Rewind can remove
-the automatic loss. The DQ survives even a return to registration, where
+the automatic loss. The DQ survives even a return to Upcoming, where
 the seat stays occupied and the player cannot re-enter or be reinstated.
 _Avoid_: ban
 
@@ -874,8 +904,7 @@ entries fill its player capacity: registration closes and round one is paired
 in one step, recorded in the audit log as automatic. Applications, waitlist
 entries and unpaid orders hold no seat and never count. Only the start is
 automatic. The organizer still runs the clock, results and later rounds.
-A draft event starts by seating its first Draft instead, which also closes
-registration. The organizer then runs Deck Building and pairs round one.
+A draft event starts by seating its first Draft instead. The organizer then runs Deck Building and pairs round one.
 
 Its **hours** run from an opening time to a **last start**, both set in the
 event's time zone. The last start comes no later than the same time the next
@@ -949,8 +978,9 @@ time copies the settings of the session it was added from and takes the next
 number in the order added. Its deadlines keep their distance from its start, but a
 decklist deadline that would already be over is dropped. A time can't be
 added if a waiting session already has it, or once 50 are waiting. Publishing one scheduled
-session publishes every one, and a time added to a published event opens for
-registration at once. Each starts by hand, takes payment at signup and keeps
+session publishes every one with the same registration choice. A time added to
+an Upcoming event takes its registration setting and opening time, and one added
+later is open. Each starts by hand, takes payment at signup and keeps
 its own settings from then on. A Series waits on demand or runs to a
 timetable: it takes no start times while it keeps running or an on-demand
 session waits, and it can't keep running while others wait at set times.
@@ -982,7 +1012,8 @@ _Avoid_: deposit, pending payment
 A free, standalone event for collecting a roster. It uses tournament
 registration and visibility rules. It has no convention, phases, play or
 competitive record. An unpublished draft can be deleted but cannot be
-cancelled. Publication opens registration. Admission decisions and withdrawals
+cancelled. Its registration opens as any tournament's does, but closing it
+completes the event for good. Admission decisions and withdrawals
 apply only to the entry version reviewed. A new application checks the
 account's entry before Claim. A cancelled Guest entry can be reused, but
 a rejection still bars self-registration. Staff re-enrollment by email
@@ -995,7 +1026,7 @@ confirm again if the confirmed count changes. The event then
 appears under Completed. Confirmed entries stay on file, even those still
 Awaiting Player Details. A later Claim can update the name without changing
 admission. Cancellation also ends admission and disables downloads.
-CSV import uses ordinary staff Enrollment during registration. Closing
+CSV import uses ordinary staff Enrollment while the event is Upcoming. Closing
 or cancelling invalidates unconfirmed previews. Visiting tournament staff
 roles cannot be assigned to these events.
 See [roster access and closure](docs/registration-only.md).
@@ -1073,7 +1104,7 @@ the convention dates. Types share the convention's visibility and overall attend
 A tournament held at a convention (`tournaments.conventionId`). It remains a
 complete tournament — its own registration, fees, phases, rounds, and
 standings — and belongs to at most one convention. Attach and detach only
-touch events still in setup or registration; an event that has started keeps
+touch events still in setup or Upcoming; an event that has started keeps
 its convention association as history.
 
 A signed-in player who can see the convention gets a personal

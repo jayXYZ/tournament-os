@@ -152,7 +152,8 @@ vi.mock("@/components/toast", () => ({
 const tournament = {
   _id: "event",
   publicCode: "ABC123",
-  lifecycle: "registration",
+  lifecycle: "upcoming",
+  registration: "open",
   name: "Cup",
   visibility: "private",
   startDate: 0,
@@ -1063,7 +1064,7 @@ test.each(["full", "closed", "missing", "wrong_day"] as const)(
       badgeGate: block === "missing" || block === "wrong_day" ? block : null,
       tournament: {
         ...event.tournament,
-        lifecycle: block === "closed" ? "in_progress" : "registration",
+        lifecycle: block === "closed" ? "in_progress" : "upcoming",
       },
     });
     expect(text()).not.toMatch(/with Stripe|Pay on the web/);

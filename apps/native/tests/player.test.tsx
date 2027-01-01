@@ -182,7 +182,8 @@ const access = {
       },
       publicCode: "ABC123",
       decklistRequired: true,
-      lifecycle: "registration",
+      lifecycle: "upcoming",
+      registration: "open",
     },
     publication: {
       pairings: true,
@@ -1423,7 +1424,7 @@ test("a private decklist link survives sign-in and clears on dismissal", async (
 test("signed-out visitors read an event while it registers, then once its lists are released", () => {
   mocks.auth.mockReturnValue({ userId: null });
   mocks.appAuth.mockReturnValue({ user: null, loading: false });
-  const show = (lifecycle: "registration" | "in_progress", canView = false) => {
+  const show = (lifecycle: "upcoming" | "in_progress", canView = false) => {
     mocks.access.mockReturnValue({
       state: "signedOut",
       event: {
@@ -1438,7 +1439,7 @@ test("signed-out visitors read an event while it registers, then once its lists 
     render();
     return document.body.textContent;
   };
-  expect(show("registration")).toContain("Join");
+  expect(show("upcoming")).toContain("Join");
   expect(show("in_progress")).toContain("Sign in to view this event");
   expect(show("in_progress", true)).toContain("Join");
 });
@@ -2288,7 +2289,11 @@ test("a draft shows the player's seat on a diagram of their table", () => {
   mocks.current.mockReturnValue({
     ...match,
     kind: "draft",
-    tournament: { ...match.tournament, lifecycle: "registration" },
+    tournament: {
+      ...match.tournament,
+      lifecycle: "upcoming",
+      registration: "open",
+    },
     draft: {
       stage: "building",
       phaseName: "Phase 1",

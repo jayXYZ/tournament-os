@@ -3,7 +3,7 @@ import {
   podSizes,
 } from '@paper-pairings/shared/draft'
 import {
-  formatOnDemandOpening,
+  formatOpening,
   onDemandHours,
   onDemandRegistration,
 } from '@paper-pairings/shared/event-start'
@@ -86,12 +86,11 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
     case 'publishTournament':
       return {
         headline: 'Not published',
-        actionLabel: 'Publish & open registration',
-        reviewLabel: 'Publish and open registration',
-        successLabel: 'Registration opened',
+        actionLabel: 'Publish',
+        successLabel: 'Published',
         hint: step.ready
           ? tournament.seriesId && !tournament.onDemand
-            ? 'Opens registration for every start time of this event.'
+            ? 'Publishes every start time of this event.'
             : 'Nobody can register until the event is published.'
           : step.reason,
         body: 'setup',
@@ -103,7 +102,7 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
         headline:
           tournament.lifecycle === 'in_progress'
             ? `${roundHeadline} complete`
-            : `Registration open, ${field.confirmed} of ${tournament.playerCapacity}`,
+            : describeRegistration(board),
         actionLabel: 'Start player meeting',
         successLabel: 'Meeting started',
         hint: step.ready
@@ -119,13 +118,13 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
         headline:
           tournament.lifecycle === 'in_progress'
             ? `${roundHeadline} complete`
-            : `Registration open, ${field.confirmed} of ${tournament.playerCapacity}`,
+            : describeRegistration(board),
         actionLabel: 'Seat the draft',
         successLabel: 'Draft seated',
         hint: step.ready
           ? tournament.lifecycle === 'in_progress'
             ? 'Seats everyone who advances in new pods, grouped by their standing.'
-            : `Seats ${field.active} players at random in ${describePods(field.active)} and closes registration.${describeEnded(tournament)}`
+            : `Seats ${field.active} players at random in ${describePods(field.active)}${tournament.registration === 'open' ? ' and closes registration' : ''}.${describeEnded(tournament)}`
           : step.reason,
         body:
           tournament.lifecycle === 'in_progress'
@@ -145,14 +144,15 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
     case 'startTournament':
       return {
         headline:
-          tournament.lifecycle === 'registration' && !tournament.draftStarted
-            ? `Registration open, ${field.confirmed} of ${tournament.playerCapacity}`
+          tournament.lifecycle === 'upcoming'
+            ? describeRegistration(board)
             : 'Ready to pair round 1',
         ...generation,
         hint: step.ready
           ? `Pairs round 1 for ${field.active} ${field.active === 1 ? 'player' : 'players'} and starts the event.`
           : step.reason,
-        body: tournament.draftStarted ? 'draft' : 'registration',
+        // Under way with no round: its draft stands and round one was rewound.
+        body: tournament.lifecycle === 'upcoming' ? 'registration' : 'draft',
       }
     case 'publishPairings':
       return {
@@ -233,6 +233,16 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
         body: 'cancelled',
       }
   }
+}
+
+function describeRegistration({ field, tournament }: PairingsBoard) {
+  const state =
+    tournament.registration === 'open'
+      ? 'open'
+      : tournament.registrationOpensAt === undefined
+        ? 'closed'
+        : 'not open yet'
+  return `Registration ${state}, ${field.confirmed} of ${tournament.playerCapacity}`
 }
 
 function describePods(playerCount: number) {
@@ -324,7 +334,7 @@ export function withinOnDemandHours(
       ready: false,
       reason:
         window === 'early'
-          ? `Can’t start before it opens on ${formatOnDemandOpening(hours, tournament.timeZone)}`
+          ? `Can’t start before it opens on ${formatOpening(hours.opensAt, tournament.timeZone)}`
           : 'The last start passed before this event filled',
     },
   }

@@ -10,9 +10,10 @@ create one, call `tournaments.lifecycle.createRegistrationEvent`.
 1. Create the event through the API with a name, start, time zone and
    capacity (2–2,048), or use **Copy event** to repeat one on a new date and
    change the rest in **Settings**. The start is for the schedule.
-   Registration stays open until staff close or cancel it.
+   Once open, registration stays open until staff close or cancel the event.
 2. In **Settings**, choose visibility, approval, invitation, waitlist and
-   registration field rules. Review the public details, then **Publish**.
+   registration field rules. Review the public details, then **Publish**
+   and choose whether registration opens now, at a set time or when you open it.
    Use the event page, invite link or join QR. Private events need an
    invitation for initial access. **Invite only** also requires a personal
    invitation for a new application. Web and native participants can see
@@ -37,13 +38,14 @@ create one, call `tournaments.lifecycle.createRegistrationEvent`.
 5. In **Overview**, select **Close registration**, review the confirmed count
    and confirm. A count change requires another review. Resolve pending
    and waitlisted entries first. Even an empty roster can close. Closing is
-   permanent and stops sign-ups, withdrawals, enrollments and admission
+   permanent, completes the event and stops sign-ups, withdrawals, enrollments and admission
    decisions. Find the event again under **Completed** in the organizer
    Status filter. Registrations and Activity stay available. Participants
    can return by event link, and the event leaves their active list.
 6. If the event is called off, choose **Cancel event** instead. This keeps
    the admission history, ends outstanding applications and prevents further
-   downloads. Published events cannot be deleted. For an unpublished draft,
+   downloads. If registration hasn't opened, **Complete event** closes it the
+   same way. Published events cannot be deleted. For an unpublished draft,
    use **Delete this event**. Drafts cannot be cancelled. Resolve open events
    and drafts before [archiving](organization-archive.md).
 

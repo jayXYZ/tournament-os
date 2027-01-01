@@ -104,7 +104,7 @@ test("the last seat starts play, releases round one and dates the event", async 
   const { t, owner, tournamentId, event, join, read } = await setup();
   await join(1, 2, 3);
   expect(await read()).toMatchObject({
-    lifecycle: "registration",
+    lifecycle: "upcoming",
     startDate: today.closesAt,
     onDemand: today,
   });
@@ -139,7 +139,7 @@ test("a full event with a start date still waits for the organizer", async () =>
   const startDate = Date.parse("2027-03-08T15:30Z");
   const { join, read } = await setup({ startDate });
   await join(1, 2, 3, 4);
-  expect(await read()).toMatchObject({ lifecycle: "registration", startDate });
+  expect(await read()).toMatchObject({ lifecycle: "upcoming", startDate });
 });
 
 test("an application holds no seat, so only its approval starts play", async () => {
@@ -151,7 +151,7 @@ test("an application holds no seat, so only its approval starts play", async () 
     registrationRequiresApproval: true,
   });
   const ids = await join(1, 2);
-  expect((await read()).lifecycle).toBe("registration");
+  expect((await read()).lifecycle).toBe("upcoming");
   for (const registrationId of ids)
     await owner.mutation(registrations.approveRegistration, { registrationId });
   await settle();
@@ -170,7 +170,7 @@ test("a cancellation reopens the seat instead of starting short", async () => {
     .mutation(registrations.cancelMyRegistration, event);
   await settle();
   expect(await read()).toMatchObject({
-    lifecycle: "registration",
+    lifecycle: "upcoming",
     confirmedRegistrationCount: 1,
   });
   await join(3);
@@ -186,7 +186,7 @@ test("check-in holds a full event until the last player is accounted for", async
     enabled: true,
   });
   const ids = await join(1, 2);
-  expect((await read()).lifecycle).toBe("registration");
+  expect((await read()).lifecycle).toBe("upcoming");
   for (const registrationId of ids) {
     await owner.mutation(registrations.setAttendance, {
       ...event,
@@ -209,7 +209,7 @@ test("naming the last anonymous entry releases a full event", async () => {
     email: "guest@example.test",
   });
   await settle();
-  expect((await read()).lifecycle).toBe("registration");
+  expect((await read()).lifecycle).toBe("upcoming");
   await owner.mutation(registrations.continueAsGuest, {
     registrationId,
     displayName: "Walk In",
@@ -228,7 +228,7 @@ test("a draft event seats its pods when it fills, and undoing that hands it over
     enabled: true,
   });
   const ids = await join(1, 2);
-  expect((await read()).draftStarted).toBeUndefined();
+  expect((await read()).lifecycle).toBe("upcoming");
   const before = Date.now();
   for (const registrationId of ids)
     await owner.mutation(registrations.setAttendance, {
@@ -240,8 +240,8 @@ test("a draft event seats its pods when it fills, and undoing that hands it over
   await settle();
   const seated = await read();
   expect(seated).toMatchObject({
-    lifecycle: "registration",
-    draftStarted: true,
+    lifecycle: "in_progress",
+    registration: "closed",
   });
   expect(seated.startDate).toBeGreaterThanOrEqual(before);
   expect(seated.startDate).toBeLessThanOrEqual(Date.now());
@@ -268,16 +268,16 @@ test("a draft event seats its pods when it fills, and undoing that hands it over
       ...event,
       onDemand: wholeDay(today.closesAt + 1),
     }),
-  ).rejects.toThrow("The draft has started");
+  ).rejects.toThrow("locked after play begins");
   await expect(
     owner.mutation(lifecycle.updateTournamentSetup, {
       ...event,
       startDate: today.closesAt + 1,
     }),
-  ).rejects.toThrow("its start can't change");
+  ).rejects.toThrow("locked after play begins");
   vi.setSystemTime(today.closesAt + 1);
   await t.mutation(internal.tournaments.lifecycle.closeOnDemand, event);
-  expect((await read()).lifecycle).toBe("registration");
+  expect((await read()).lifecycle).toBe("in_progress");
 
   // Pairing round one keeps the time the pods sat down.
   const board = () => owner.query(rounds.getPairingsBoard, event);
@@ -300,8 +300,10 @@ test("a draft event seats its pods when it fills, and undoing that hands it over
   });
   await settle();
   const undone = await read();
-  expect(undone.lifecycle).toBe("registration");
-  expect(undone.draftStarted).toBeUndefined();
+  expect(undone).toMatchObject({
+    lifecycle: "upcoming",
+    registration: "closed",
+  });
   expect(undone.onDemand).toBeUndefined();
 });
 
@@ -311,7 +313,7 @@ test("undoing the seating of an on-demand draft never seats it again", async () 
     draft: true,
   });
   await join(1, 2);
-  expect((await read()).draftStarted).toBe(true);
+  expect((await read()).lifecycle).toBe("in_progress");
   const board = await owner.query(rounds.getPairingsBoard, event);
   await owner.mutation(api.tournaments.draft.undoDraft, {
     phaseId: board.phases[0].phase._id,
@@ -323,7 +325,7 @@ test("undoing the seating of an on-demand draft never seats it again", async () 
   });
   await settle();
   const undone = await read();
-  expect(undone.draftStarted).toBeUndefined();
+  expect(undone.lifecycle).toBe("upcoming");
   expect(undone.onDemand).toBeUndefined();
 });
 
@@ -333,7 +335,7 @@ test("a player meeting leaves the start to the organizer", async () => {
     playerMeeting: true,
   });
   await join(1, 2);
-  expect((await read()).lifecycle).toBe("registration");
+  expect((await read()).lifecycle).toBe("upcoming");
 });
 
 test("lowering the count to the field and publishing a full draft both start play", async () => {
@@ -370,9 +372,13 @@ test("an early start by the organizer dates the event, and a rewind never restar
   const { startDate } = await read();
   expect(startDate).not.toBe(today.closesAt);
   await owner.mutation(rounds.rewindLatestRound, event);
+  await owner.mutation(lifecycle.setRegistration, {
+    ...event,
+    registration: "open",
+  });
   await join(4);
   const rewound = await read();
-  expect(rewound).toMatchObject({ lifecycle: "registration", startDate });
+  expect(rewound).toMatchObject({ lifecycle: "upcoming", startDate });
   expect(rewound.onDemand).toBeUndefined();
 });
 
@@ -822,7 +828,7 @@ describe("the hours an on-demand event runs", () => {
     });
     vi.advanceTimersByTime(startOf("2027-03-07T17:00Z") - Date.now());
     await t.finishInProgressScheduledFunctions();
-    expect((await read()).lifecycle).toBe("registration");
+    expect((await read()).lifecycle).toBe("upcoming");
     vi.advanceTimersByTime(startOf("2027-03-07T18:01Z") - Date.now());
     await t.finishInProgressScheduledFunctions();
     expect((await read()).lifecycle).toBe("cancelled");
@@ -843,23 +849,13 @@ describe("the hours an on-demand event runs", () => {
 
   test("a new time zone can't stretch the hours past a day", async () => {
     // 11 AM to 11 AM as clocks go back: 25 hours, but a day on the wall.
-    const { t, owner, event } = await setup({
+    const { owner, event } = await setup({
       timeZone: "America/New_York",
       hours: {
         opensAt: startOf("2027-11-06T15:00Z"),
         closesAt: startOf("2027-11-07T16:00Z"),
       },
     });
-    await expect(
-      owner.mutation(lifecycle.updateTournamentSetup, {
-        ...event,
-        timeZone: "UTC",
-      }),
-    ).rejects.toThrow("within a day");
-    // Later sessions copy the hours of a draft that has already started.
-    await rawSeed(t, "a seated first draft", (ctx) =>
-      ctx.db.patch("tournaments", event.tournamentId, { draftStarted: true }),
-    );
     await expect(
       owner.mutation(lifecycle.updateTournamentSetup, {
         ...event,
@@ -903,7 +899,7 @@ describe("the hours an on-demand event runs", () => {
     });
     vi.advanceTimersByTime(today.closesAt + 1000 - Date.now());
     await t.finishInProgressScheduledFunctions();
-    expect((await read()).lifecycle).toBe("registration");
+    expect((await read()).lifecycle).toBe("upcoming");
     vi.advanceTimersByTime(2 * 86_400_000);
     await t.finishInProgressScheduledFunctions();
     expect((await read()).lifecycle).toBe("cancelled");
@@ -922,7 +918,7 @@ describe("the hours an on-demand event runs", () => {
     await t.mutation(internal.tournaments.lifecycle.closeOnDemand, {
       tournamentId,
     });
-    expect((await read()).lifecycle).toBe("registration");
+    expect((await read()).lifecycle).toBe("upcoming");
     // Seats can't be added to it, and nothing starts it automatically.
     await expect(
       owner.mutation(lifecycle.updateTournamentSetup, {
@@ -935,7 +931,7 @@ describe("the hours an on-demand event runs", () => {
       enabled: false,
     });
     await settle();
-    expect((await read()).lifecycle).toBe("registration");
+    expect((await read()).lifecycle).toBe("upcoming");
     // It can't refill either, so losing a seat ends it.
     await cancelRegistrationAsPlayer(
       t.withIdentity(playerIdentity(1)),
@@ -977,7 +973,7 @@ describe("the hours an on-demand event runs", () => {
       tournamentId,
     });
     await settle();
-    expect((await read()).lifecycle).toBe("registration");
+    expect((await read()).lifecycle).toBe("upcoming");
     await owner.mutation(rounds.startTournament, event);
     expect((await read()).lifecycle).toBe("in_progress");
   });
@@ -1002,14 +998,14 @@ describe("the hours an on-demand event runs", () => {
     vi.advanceTimersByTime(today.closesAt + 1000 - Date.now());
     await t.finishInProgressScheduledFunctions();
     await settle();
-    expect((await read()).lifecycle).toBe("registration");
+    expect((await read()).lifecycle).toBe("upcoming");
     // A no-show leaves. That ends no event either.
     await cancelRegistrationAsPlayer(
       t.withIdentity(playerIdentity(1)),
       tournamentId,
     );
     await settle();
-    expect((await read()).lifecycle).toBe("registration");
+    expect((await read()).lifecycle).toBe("upcoming");
     // Without its meeting it could neither start nor end.
     const phases = (playerMeeting: boolean) => ({
       ...event,
@@ -1061,7 +1057,7 @@ describe("the hours an on-demand event runs", () => {
       format: "draft",
     });
     expect(await read()).toMatchObject({
-      lifecycle: "registration",
+      lifecycle: "upcoming",
       format: "draft",
       onDemand: { opensAt: today.closesAt + 1 },
     });
@@ -1090,7 +1086,7 @@ describe("the hours an on-demand event runs", () => {
     // Ready now, but past its last start, so the start is the organizer's.
     await checkIn(false);
     await runUntil(today.closesAt + 1000);
-    expect((await read()).lifecycle).toBe("registration");
+    expect((await read()).lifecycle).toBe("upcoming");
     await owner.mutation(rounds.startTournament, event);
     expect((await read()).lifecycle).toBe("in_progress");
   });
@@ -1231,7 +1227,7 @@ describe("the hours an on-demand event runs", () => {
       count: 2,
     });
     await settle();
-    expect((await read()).lifecycle).toBe("registration");
+    expect((await read()).lifecycle).toBe("upcoming");
     vi.advanceTimersByTime(today.closesAt + 1000 - Date.now());
     await t.finishInProgressScheduledFunctions();
     await settle();

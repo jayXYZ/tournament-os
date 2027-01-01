@@ -169,7 +169,7 @@ test("rewinding a bracket-only round 1 reopens registration and re-pairs the sam
     api.tournaments.lifecycle.getTournamentSetup,
     { tournamentId },
   );
-  expect(rewoundSetup.tournament.lifecycle).toBe("registration");
+  expect(rewoundSetup.tournament.lifecycle).toBe("upcoming");
   expect(rewoundSetup.phases[0].phaseStatus).toBe("upcoming");
 
   // The seeding derives from the stored tournament seed, not the moment of

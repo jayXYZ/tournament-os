@@ -6,6 +6,7 @@ import {
   createTestTournament,
   ensureOrganization,
   enterResult,
+  publishEvent,
   seedTestPlayers,
 } from './helpers'
 
@@ -24,7 +25,7 @@ test('organizer corrections: override a live result, rewind pairings, drop into 
     roundCount: 2,
   })
 
-  await advanceStep(page, 'Publish & open registration')
+  await publishEvent(page)
   await seedTestPlayers(page, managerUrl, PLAYER_COUNT)
 
   // -- Round 1: report, then correct a live result --------------------------

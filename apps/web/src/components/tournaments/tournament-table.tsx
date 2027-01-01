@@ -20,6 +20,7 @@ import {
 import { tournamentFormats } from '@paper-pairings/shared/tournament-creation-utils'
 import {
   TournamentLifecycleBadge,
+  TournamentStatusBadge,
   formatTournamentDateShort,
   tournamentLifecycleFilterOptions,
 } from './tournament-display'
@@ -74,7 +75,8 @@ export type TournamentTableTournament = Pick<
   | 'publicCode'
   | 'format'
   | 'lifecycle'
-  | 'draftStarted'
+  | 'registration'
+  | 'registrationOpensAt'
   | 'startDate'
   | 'onDemand'
   | 'timeZone'
@@ -98,7 +100,10 @@ export type TournamentTableItem = {
   series?: { publicCode: string; name: string }
 }
 
-type PublicTournament = Omit<TournamentTableItem, 'key' | 'tournament'> &
+type PublicTournament = Omit<
+  TournamentTableItem,
+  'key' | 'tournament' | 'registration'
+> &
   TournamentTableTournament
 
 // A public list's items: the pages loaded so far and the on-demand events,
@@ -143,8 +148,6 @@ export type TournamentTableConvention = {
 type EventFields = TournamentTableItem & {
   // On demand, and open.
   startsAnyTime?: boolean
-  // Where a public list's clock stands in an on-demand event's hours.
-  hoursState?: ReturnType<typeof onDemandRegistration>
 }
 type TournamentRow = { kind: 'tournament' } & EventFields
 // Several sessions of one Series. The row carries the details of the one a
@@ -326,7 +329,7 @@ export function TournamentTable({
                 variant === 'registered'
                   ? tournamentLifecycleFilterOptions.filter(
                       (option) =>
-                        option.value === 'registration' ||
+                        option.value === 'upcoming' ||
                         option.value === 'in_progress',
                     )
                   : tournamentLifecycleFilterOptions,
@@ -484,12 +487,12 @@ function groupSessions(
   const rows: Array<EventRow> = []
   const bySeries = new Map<string, Array<TournamentRow>>()
   for (const item of items) {
-    const hoursState = onDemandRegistration(item.tournament, now)
     const row: TournamentRow = {
       kind: 'tournament',
       startsAnyTime:
-        onDemandHours(item.tournament) !== null && hoursState === 'open',
-      hoursState,
+        item.tournament.registration === 'open' &&
+        onDemandHours(item.tournament) !== null &&
+        onDemandRegistration(item.tournament, now) === 'open',
       ...item,
     }
     const code = item.series?.publicCode
@@ -518,10 +521,11 @@ function groupSessions(
 // anyone if any has, or else the latest to start.
 function nextSession(sessions: Array<TournamentRow>, now: number) {
   const rank = ({ tournament, registeredCount = 0 }: TournamentRow) =>
-    tournament.lifecycle === 'registration' &&
-    !tournament.draftStarted &&
+    tournament.lifecycle === 'upcoming' &&
     startsWithin(tournament, { from: now })
-      ? registeredCount < tournament.playerCapacity && !tournament.inviteOnly
+      ? tournament.registration === 'open' &&
+        registeredCount < tournament.playerCapacity &&
+        !tournament.inviteOnly
         ? 0
         : 1
       : tournament.lifecycle === 'cancelled'
@@ -838,20 +842,15 @@ function buildTournamentColumns(
         const item = row.original
         return publicView ? (
           <Badge variant="outline">{publicStatus(item, publicView)}</Badge>
-        ) : (
+        ) : item.kind === 'convention' ? (
           <TournamentLifecycleBadge
-            lifecycle={
-              item.kind === 'convention'
-                ? item.convention.lifecycle
-                : item.tournament.lifecycle
-            }
-            draftStarted={
-              item.kind !== 'convention' && item.tournament.draftStarted
-            }
-            registration={
-              item.kind === 'convention' ? undefined : item.hoursState
-            }
-            suspended={row.original.suspended}
+            lifecycle={item.convention.lifecycle}
+            suspended={item.suspended}
+          />
+        ) : (
+          <TournamentStatusBadge
+            tournament={item.tournament}
+            suspended={item.suspended}
           />
         )
       },
@@ -899,6 +898,12 @@ function publicStatus(row: TournamentTableRow, view: 'upcoming' | 'open') {
     return row.kind === 'convention'
       ? 'Badges on sale'
       : 'Open for registration'
+  if (row.kind !== 'convention' && row.tournament.registration === 'closed') {
+    const { registrationOpensAt, timeZone } = row.tournament
+    return registrationOpensAt === undefined
+      ? 'Registration closed'
+      : `Registration opens ${formatTournamentDateShort(registrationOpensAt, timeZone)}`
+  }
   return row.kind !== 'convention' &&
     startsAnyTime(row) &&
     !row.tournament.inviteOnly &&
@@ -1232,11 +1237,7 @@ function TournamentTableAction({
 
   if (variant === 'registered') {
     // The player view admits confirmed entries only.
-    if (
-      entryStatus === 'confirmed' &&
-      (tournament.lifecycle === 'in_progress' ||
-        (tournament.lifecycle === 'registration' && tournament.draftStarted))
-    ) {
+    if (entryStatus === 'confirmed' && tournament.lifecycle === 'in_progress') {
       return (
         <Button asChild type="button" variant="brand">
           <Link

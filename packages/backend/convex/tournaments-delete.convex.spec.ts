@@ -646,7 +646,7 @@ test("deleteTournament refuses a published event and keeps its players' history"
   ).rejects.toThrow("cancel it instead");
 
   const rows = await countTournamentRows(t, tournamentId);
-  expect(rows.tournament?.lifecycle).toBe("registration");
+  expect(rows.tournament?.lifecycle).toBe("upcoming");
   expect(rows.total).toBeGreaterThan(0);
 
   // Cancellation is the sanctioned exit: it ends the event and keeps every

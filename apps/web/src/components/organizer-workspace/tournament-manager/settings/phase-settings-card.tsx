@@ -56,8 +56,7 @@ export function PhaseSettingsCard({
     })),
   )
   const { busy, run } = useBusyAction()
-  const drafted = tournament.draftStarted === true
-  const locked = isPreStartLocked(tournament) || drafted
+  const locked = isPreStartLocked(tournament)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -86,9 +85,7 @@ export function PhaseSettingsCard({
         title="Phase settings"
         description={
           locked
-            ? drafted
-              ? 'Phase structure is locked once the first draft is seated.'
-              : 'Phase structure is locked after tournament play begins.'
+            ? 'Phase structure is locked after tournament play begins.'
             : 'Add, remove, reorder, and configure phases before tournament play begins. Structural changes to a phase with a started player meeting reset its seating.'
         }
       />

@@ -3,7 +3,7 @@ import { signInWithTicket } from './clerk-ticket'
 import {
   createTestTournament,
   ensureOrganization,
-  holdToConfirm,
+  publishEvent,
 } from './helpers'
 
 // A player has the event page open, signed in and unregistered; an organizer
@@ -28,10 +28,7 @@ test('an email-enrolled player is claimed while their event page is open', async
   })
   const publicCode = managerUrl.split('/').at(-1)!
   // The advance action sits in the live status band on this branch.
-  await holdToConfirm(
-    page,
-    page.getByRole('button', { name: 'Publish & open registration' }),
-  )
+  await publishEvent(page)
   await expect(page.getByText('Open for registration').first()).toBeVisible()
 
   // -- The player opens the event page signed in, before any enrollment ----

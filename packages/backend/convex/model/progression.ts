@@ -30,6 +30,13 @@ import {
   scheduleOnDemandHours,
 } from "./onDemand";
 import { mayActAlone } from "./access";
+import {
+  closedRegistration,
+  logRegistration,
+  registrationFieldsFor,
+  scheduleOpening,
+  type RegistrationChoice,
+} from "./registrationState";
 import { recordFact, recordPairing } from "./outbox";
 import {
   deleteEmptySeries,
@@ -140,7 +147,7 @@ const MUST_START_WITH_FIRST_PHASE =
 const PLAYER_MEETING_REQUIRED = "Player meeting must be started first";
 const AT_LEAST_TWO_PLAYERS = "At least two active players are required";
 const PHASE_NOT_CONFIGURED = "Tournament phase is not configured";
-const CURRENT_ROUND_NOT_FOUND = "Current round not found";
+const NO_ROUND_YET = "Round one hasn't been paired yet";
 const ROUND_NOT_COMPLETED = "Current round must be completed first";
 const ROUND_NOT_IN_PROGRESS = "Current round is not in progress";
 const ONLY_CURRENT_ROUND_COMPLETABLE =
@@ -338,6 +345,8 @@ export async function analyzeProgression(
         : await roundNumberInPhase(ctx, round);
   }
 
+  const opening = awaitsRoundOne(tournament, round);
+
   const matchesWithPlayers =
     round?.roundStatus === "in_progress"
       ? await roundMatchesWithPlayers(ctx, round._id)
@@ -370,7 +379,7 @@ export async function analyzeProgression(
     round?.roundStatus === "in_progress" &&
     !isPairingsVisibleToPlayers(round);
   const registrations =
-    tournament.lifecycle === "registration" ||
+    opening ||
     heldSwiss ||
     (round?.roundStatus === "completed" && nextUpcomingPhase !== null)
       ? await activeRegistrations(ctx, tournament._id)
@@ -425,10 +434,7 @@ export async function analyzeProgression(
     phase !== null &&
     (phase.phaseTotalRounds === null ||
       (roundInPhase ?? 1) < phase.phaseTotalRounds);
-  const pairedPhase =
-    tournament.lifecycle === "registration" || continuesPhase
-      ? phase
-      : nextUpcomingPhase;
+  const pairedPhase = opening || continuesPhase ? phase : nextUpcomingPhase;
   const pairedDraft =
     pairedPhase &&
     !(continuesPhase && pairedPhase.phaseType === SINGLE_ELIMINATION_FORMAT) &&
@@ -439,7 +445,7 @@ export async function analyzeProgression(
   let undrafted: Doc<"tournamentRegistrations">[] = [];
   if (
     pairedDraft &&
-    (tournament.lifecycle === "registration" ||
+    (opening ||
       (tournament.lifecycle === "in_progress" &&
         round?.roundStatus === "completed"))
   ) {
@@ -576,11 +582,22 @@ function deriveProgressionActions(facts: ProgressionFacts): ProgressionActions {
   };
 }
 
+// Round one comes next: the event hasn't started, or it has drafted and has no
+// round yet (still drafting, building decks, or round one was rewound).
+export function awaitsRoundOne(
+  { lifecycle }: Pick<Doc<"tournaments">, "lifecycle">,
+  round: Doc<"tournamentRounds"> | null,
+) {
+  return (
+    lifecycle === "upcoming" || (lifecycle === "in_progress" && round === null)
+  );
+}
+
 function startTournamentVerdict(
   facts: ProgressionFacts,
 ): ProgressionActions["startTournament"] {
   const { tournament, phase } = facts;
-  if (tournament.lifecycle !== "registration") {
+  if (!awaitsRoundOne(tournament, facts.round)) {
     return disallowed(MUST_BE_PUBLISHED_FIRST);
   }
   if (!phase) {
@@ -659,7 +676,7 @@ function generateNextRoundVerdict(
     return disallowed(TOURNAMENT_NOT_IN_PROGRESS);
   }
   if (!phase || !round) {
-    return disallowed(CURRENT_ROUND_NOT_FOUND);
+    return disallowed(NO_ROUND_YET);
   }
   if (round.roundStatus !== "completed") {
     return disallowed(ROUND_NOT_COMPLETED);
@@ -731,7 +748,7 @@ function completeTournamentVerdict(
     return disallowed(TOURNAMENT_NOT_IN_PROGRESS);
   }
   if (!phase || !round) {
-    return disallowed(CURRENT_ROUND_NOT_FOUND);
+    return disallowed(NO_ROUND_YET);
   }
   if (round.roundStatus !== "completed") {
     return disallowed(ROUND_NOT_COMPLETED);
@@ -767,7 +784,7 @@ function rewindAvailability(facts: ProgressionFacts): RewindAvailability {
   if (!round || round.roundStatus !== "in_progress") {
     return {
       eligible: false,
-      reason: REWIND_REQUIRES_ACTIVE_ROUND,
+      reason: round ? REWIND_REQUIRES_ACTIVE_ROUND : NO_ROUND_YET,
       removedRoundNumber: round?.roundNumber ?? null,
       reopenedRoundNumber: null,
     };
@@ -781,18 +798,12 @@ function rewindAvailability(facts: ProgressionFacts): RewindAvailability {
   };
 }
 
-// Verdict reasons that describe broken state — an in-progress tournament
-// with no phase or current round — rather than a move the organizer cannot
-// make yet. The board still shows them, but as thrown errors they stay plain
-// so production keeps them generic; every other reason is written for the
-// organizer and travels as a user refusal.
-const INTERNAL_VERDICT_REASONS: ReadonlySet<string> = new Set([
-  PHASE_NOT_CONFIGURED,
-  CURRENT_ROUND_NOT_FOUND,
-]);
-
+// A tournament with no phase is broken state rather than a move the organizer
+// cannot make yet. The board still shows the reason, but as a thrown error it
+// stays plain so production keeps it generic; every other reason is written
+// for the organizer and travels as a user refusal.
 function progressionRefusal(reason: string) {
-  return INTERNAL_VERDICT_REASONS.has(reason)
+  return reason === PHASE_NOT_CONFIGURED
     ? new Error(reason)
     : userError(reason);
 }
@@ -929,9 +940,9 @@ export async function closeRegistration(
 ) {
   if (
     tournament.format !== "registration only" ||
-    tournament.lifecycle !== "registration"
+    tournament.lifecycle !== "upcoming"
   ) {
-    throw userError("Only an open registration-only event can be closed.");
+    throw userError("Only an upcoming registration-only event can be closed.");
   }
   if (expectedCount !== tournament.confirmedRegistrationCount)
     throw userError(
@@ -953,6 +964,7 @@ export async function closeRegistration(
   await closeWaiting(ctx, tournament);
   await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "completed",
+    ...closedRegistration,
     updatedAt: Date.now(),
   });
   await recordFact(ctx, tournament._id, { kind: "registration_closed" });
@@ -986,10 +998,12 @@ function timetableRefusal(
   return null;
 }
 
-// Publishing one session of a scheduled series publishes them all.
+// Publishing one session of a scheduled series publishes them all, with the
+// same choice of when players can register.
 export async function publishTournament(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
+  registration: RegistrationChoice = "open",
 ): Promise<Id<"tournaments">> {
   requireSetupEditable(tournament);
   const others = await unpublishedTimes(ctx, tournament);
@@ -1000,14 +1014,16 @@ export async function publishTournament(
   );
   if (refusal) throw userError(refusal);
   for (const session of [tournament, ...others])
-    await publishOne(ctx, { tournament: session, user });
+    await publishOne(ctx, { tournament: session, user }, registration);
   return tournament._id;
 }
 
 async function publishOne(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
+  choice: RegistrationChoice,
 ) {
+  const registration = registrationFieldsFor(tournament, choice);
   if (tournament.format !== "registration only")
     await requireCurrentPhase(ctx, tournament._id);
   if (tournament.onDemand) {
@@ -1015,17 +1031,21 @@ async function publishOne(
     await scheduleOnDemandHours(ctx, tournament._id, tournament.onDemand);
   }
   await ctx.db.patch("tournaments", tournament._id, {
-    lifecycle: "registration",
+    lifecycle: "upcoming",
+    ...registration,
     updatedAt: Date.now(),
   });
+  await scheduleOpening(ctx, tournament._id, registration);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,
     actorRole: "organizer",
     event: { type: "tournament_published" },
   });
+  if (registration.registration === "closed")
+    await logRegistration(ctx, tournament._id, registration, user);
   // Test players seeded into the draft can already fill the field.
-  await requestOnDemandStart(ctx, { ...tournament, lifecycle: "registration" });
+  await requestOnDemandStart(ctx, { ...tournament, lifecycle: "upcoming" });
 }
 
 export async function startTournament(
@@ -1107,7 +1127,7 @@ export async function closeOnDemand(
   const hours = tournament && onDemandHours(tournament);
   if (
     !hours ||
-    tournament.lifecycle !== "registration" ||
+    tournament.lifecycle !== "upcoming" ||
     tournament.pendingCleanup !== undefined ||
     // The hours may have changed since this was scheduled.
     hours.closesAt >= Date.now() ||
@@ -1155,6 +1175,8 @@ async function executeStartTournament(
   requireHoursAllowStart(tournament, step.allowed ? step.phase : undefined);
   requireAllowed(step);
   const { phase, registrations, startingTable } = step;
+  // Seating the first draft already started a draft event.
+  const starting = tournament.lifecycle !== "in_progress";
 
   const roundId = await pairFirstRoundOfTournament(ctx, {
     tournament,
@@ -1172,10 +1194,74 @@ async function executeStartTournament(
       playerCount: registrations.length,
     },
   });
-  await lapseOpenCheckouts(ctx, tournament);
-  // An organizer can start short of a full field.
-  await requestNextSession(ctx, tournament);
+  if (starting) {
+    await lapseOpenCheckouts(ctx, tournament);
+    // An organizer can start short of a full field.
+    await requestNextSession(ctx, tournament);
+  }
   return roundId;
+}
+
+// What starting does to the event itself, whether that is pairing round one or
+// seating the first draft. Registration closes for good: its waitlist retires
+// here and its unpaid checkouts lapse (lapseOpenCheckouts).
+async function beginPlay(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+  field: Doc<"tournamentRegistrations">[],
+) {
+  await closeWaiting(ctx, tournament);
+  const now = Date.now();
+  // An on-demand event gets its start date by starting, whether it filled or
+  // an organizer started it early.
+  const waited = onDemandHours(tournament) !== null;
+  await ctx.db.patch("tournaments", tournament._id, {
+    lifecycle: "in_progress",
+    ...closedRegistration,
+    ...(waited && { startDate: now }),
+    checkInLocked: true,
+    meetingTable: undefined,
+    attendanceAtStart: tournament.checkInEnabled
+      ? attendanceTotals(field)
+      : undefined,
+    updatedAt: now,
+  });
+  if (waited) await copyStartToEntries(ctx, tournament);
+}
+
+// Undoing the start: no draft is seated and no round is paired. Registration
+// stays closed until an organizer opens it.
+async function returnToUpcoming(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+) {
+  await stopRepeatingDated(ctx, tournament);
+  await ctx.db.patch("tournaments", tournament._id, {
+    lifecycle: "upcoming",
+    attendanceAtStart: undefined,
+    // Never start again behind the organizer who just undid it.
+    onDemand: undefined,
+  });
+}
+
+// Starting closed every checkout, so any still open is one the sweep has yet to
+// reach. An upcoming event can seat a payer, so undoing the start waits for it.
+async function requireCheckoutsClosed(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+) {
+  for (const status of OPEN_ORDER_STATUSES) {
+    const open = await ctx.db
+      .query("paymentOrders")
+      .withIndex("by_tournamentId_and_status", (q) =>
+        q.eq("tournamentId", tournament._id).eq("status", status),
+      )
+      .first();
+    if (open)
+      throw userError(
+        "Unpaid checkouts are still closing. Try again in a moment.",
+      );
+  }
 }
 
 // Starting a paid event, or its first draft, lapses its open checkouts: an
@@ -1190,13 +1276,7 @@ async function lapseOpenCheckouts(
     await ctx.scheduler.runAfter(
       0,
       internal.payments.refunds.closeOpenOrdersSweep,
-      {
-        tournamentId: tournament._id,
-        offerGeneration: tournament.automaticWaitlist
-          ? (tournament.offerGeneration ?? 0)
-          : undefined,
-        closedAt: Date.now(),
-      },
+      { tournamentId: tournament._id },
     );
     // The event is on, so the cards it holds are charged.
     await ctx.scheduler.runAfter(0, internal.payments.holds.captureSweep, {
@@ -1292,25 +1372,13 @@ export async function pairFirstRoundOfTournament(
           startingTable,
           registrations,
         });
-  await closeWaiting(ctx, tournament);
-  const now = Date.now();
-  // Seating a draft already started this event.
-  const waited = onDemandHours(tournament) !== null;
+  if (tournament.lifecycle !== "in_progress")
+    await beginPlay(ctx, tournament, registrations);
   await ctx.db.patch("tournaments", tournament._id, {
-    lifecycle: "in_progress",
-    // An on-demand event gets its start date by starting, whether it filled
-    // or an organizer started it early.
-    ...(waited && { startDate: now }),
-    checkInLocked: true,
-    meetingTable: undefined,
-    attendanceAtStart: tournament.checkInEnabled
-      ? attendanceTotals(registrations)
-      : undefined,
     // Pairing round one ends deck building, whatever its clock says.
     roundTimer: undefined,
-    updatedAt: now,
+    updatedAt: Date.now(),
   });
-  if (waited) await copyStartToEntries(ctx, tournament);
   await startPhase(ctx, phase, roundId);
   await recordPairing(ctx, tournament, roundId, true);
   return roundId;
@@ -1817,6 +1885,7 @@ export async function cancelTournament(
   await closeWaiting(ctx, tournament);
   await ctx.db.patch("tournaments", tournament._id, {
     lifecycle: "cancelled",
+    ...closedRegistration,
     visibility: await visibilityOnCancel(ctx, tournament),
     // Nothing the series opens later may lead back to an unpublished draft.
     ...(tournament.lifecycle === "setup" && { seriesId: undefined }),
@@ -1958,11 +2027,6 @@ export async function rewindLatestRound(
 ): Promise<Id<"tournamentRounds"> | null> {
   const { facts, actions } = await analyzeProgression(ctx, tournament);
   if (!actions.rewind.eligible) {
-    // The board folds "no current round" into the active-round reason; the
-    // mutation keeps the more precise message.
-    if (tournament.lifecycle === "in_progress" && !facts.round) {
-      throw progressionRefusal(CURRENT_ROUND_NOT_FOUND);
-    }
     throw progressionRefusal(
       actions.rewind.reason ?? REWIND_REQUIRES_ACTIVE_ROUND,
     );
@@ -1970,10 +2034,13 @@ export async function rewindLatestRound(
   const phase = facts.phase;
   const round = facts.round;
   if (!phase || !round) {
-    throw progressionRefusal(CURRENT_ROUND_NOT_FOUND);
+    throw progressionRefusal(NO_ROUND_YET);
   }
+  const { previousRound } = facts;
+  // Players have drafted and keep their seats, so the event stays under way.
+  const endsPlay = !previousRound && phase.draftStatus === undefined;
+  if (endsPlay) await requireCheckoutsClosed(ctx, tournament);
   const matchesWithPlayers = facts.matchesWithPlayers ?? [];
-  const previousRound = facts.previousRound;
   const now = Date.now();
   // Reuse the confirmed field for late misses, elimination repair and names.
   const field = await participantRegistrations(ctx, tournament._id);
@@ -2072,18 +2139,12 @@ export async function rewindLatestRound(
       await unwindPhaseStart(ctx, phase);
     }
   } else {
-    // Round one rewound: no round remains, so the phase's start unwinds and
-    // the tournament reopens registration.
+    // Round one rewound: no round remains, so the phase's start unwinds, and
+    // the event's own with it unless a draft still stands.
     await unwindPhaseStart(ctx, phase);
-    await stopRepeatingDated(ctx, tournament);
+    if (endsPlay) await returnToUpcoming(ctx, tournament);
   }
   await ctx.db.patch("tournaments", tournament._id, {
-    ...(!previousRound && {
-      lifecycle: "registration" as const,
-      attendanceAtStart: undefined,
-      // Never start again behind the organizer who just undid it.
-      onDemand: undefined,
-    }),
     roundTimer: undefined,
     progressionRevision: (tournament.progressionRevision ?? 0) + 1,
     // Revoke CSV previews in both release modes, including identical replays.
@@ -2128,7 +2189,7 @@ async function openingField(
   let registrations: Doc<"tournamentRegistrations">[];
   let currentRound: Doc<"tournamentRounds"> | null = null;
   if (phase.phaseOrder === 1) {
-    if (tournament.lifecycle !== "registration") {
+    if (tournament.lifecycle !== "upcoming") {
       throw userError("Tournament must be published before play starts");
     }
     requireHoursAllowStart(tournament, phase);
@@ -2192,8 +2253,8 @@ async function openingField(
 
 // Seats a phase's draft pods (CONTEXT.md "Draft"). From here the seats are
 // the phase's entry field: drops leave their seat empty and nobody new joins.
-// The first draft therefore closes registration, the way pairing round one
-// does for every other format.
+// The first draft therefore starts the event, the way pairing round one does
+// for every other format.
 // `user` is null when an on-demand event starts itself.
 export async function startDraft(
   ctx: MutationCtx,
@@ -2218,23 +2279,15 @@ export async function startDraft(
   );
   await setDraftStatus(ctx, phase._id, "drafting");
   if (phase.phaseOrder === 1) {
-    await closeWaiting(ctx, tournament);
+    await beginPlay(ctx, tournament, field);
     await lapseOpenCheckouts(ctx, tournament);
     await requestNextSession(ctx, tournament);
   }
-  const now = Date.now();
-  const waited = onDemandHours(tournament) !== null;
   await ctx.db.patch("tournaments", tournament._id, {
-    ...(phase.phaseOrder === 1 && {
-      checkInLocked: true as const,
-      draftStarted: true as const,
-    }),
-    ...(waited && { startDate: now }),
     draftsSeated: (tournament.draftsSeated ?? 0) + 1,
     progressionRevision: (tournament.progressionRevision ?? 0) + 1,
-    updatedAt: now,
+    updatedAt: Date.now(),
   });
-  if (waited) await copyStartToEntries(ctx, tournament);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     ...(user
@@ -2261,8 +2314,7 @@ export async function startDeckBuilding(
   const { tournament, user } = access;
   if (
     phase.draftStatus !== "drafting" ||
-    (tournament.lifecycle !== "registration" &&
-      tournament.lifecycle !== "in_progress")
+    tournament.lifecycle !== "in_progress"
   ) {
     throw userError("Seat the draft before starting deck building");
   }
@@ -2282,8 +2334,8 @@ export async function startDeckBuilding(
 }
 
 // Throws a draft's seating away so it can be seated again: a no-show before
-// the first pick, a walk-in, or the wrong button. Undoing the first draft also
-// reopens registration. Refused once the phase has a round: rewind that first.
+// the first pick, a walk-in, or the wrong button. Undoing the first draft
+// undoes the event's start with it. Refused once the phase has a round: rewind that first.
 // A later phase can hold a draft too, kept when its first round was rewound.
 // It was seated from this one's results, so it goes as well.
 export async function undoDraft(
@@ -2298,28 +2350,11 @@ export async function undoDraft(
   if (
     phase.draftStatus === undefined ||
     phase.phaseStatus !== "upcoming" ||
-    (tournament.lifecycle !== "registration" &&
-      tournament.lifecycle !== "in_progress")
+    tournament.lifecycle !== "in_progress"
   ) {
     throw userError("There is no draft to undo");
   }
-  // Seating closed registration, so any order still open is one the sweep has
-  // yet to reach. Reopening now would let it seat its payer, or let the sweep
-  // cancel a checkout opened afterwards.
-  if (phase.phaseOrder === 1) {
-    for (const status of OPEN_ORDER_STATUSES) {
-      const open = await ctx.db
-        .query("paymentOrders")
-        .withIndex("by_tournamentId_and_status", (q) =>
-          q.eq("tournamentId", tournament._id).eq("status", status),
-        )
-        .first();
-      if (open)
-        throw userError(
-          "Unpaid checkouts are still closing. Try again in a moment.",
-        );
-    }
-  }
+  if (phase.phaseOrder === 1) await requireCheckoutsClosed(ctx, tournament);
   for (const undone of await phasesInOrder(ctx, tournament._id)) {
     if (undone.phaseOrder < phase.phaseOrder || !undone.draftStatus) continue;
     await deleteDraftSeats(ctx, undone._id);
@@ -2331,13 +2366,8 @@ export async function undoDraft(
       event: { type: "draft_undone", phaseOrder: undone.phaseOrder },
     });
   }
-  if (phase.phaseOrder === 1) await stopRepeatingDated(ctx, tournament);
+  if (phase.phaseOrder === 1) await returnToUpcoming(ctx, tournament);
   await ctx.db.patch("tournaments", tournament._id, {
-    ...(phase.phaseOrder === 1 && {
-      draftStarted: undefined,
-      // Never start again behind the organizer who just undid it.
-      onDemand: undefined,
-    }),
     ...(draftIsLive(phase) && { roundTimer: undefined }),
     progressionRevision: (tournament.progressionRevision ?? 0) + 1,
     updatedAt: Date.now(),

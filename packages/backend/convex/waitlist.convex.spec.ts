@@ -490,9 +490,8 @@ test("promotion checks badge eligibility again and skips ineligible tickets", as
   expect((await entry(4))?.entryStatus).toBe("confirmed");
 });
 
-test("a delayed start sweep closes only the old generation of offers", async () => {
-  const { t, event, owner, register, fee, order, entry, player, revision } =
-    await fixture();
+test("starting retires live offers, and undoing the start waits for them to close", async () => {
+  const { t, event, owner, register, fee, order, entry } = await fixture();
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
     playerCapacity: 4,
@@ -503,21 +502,21 @@ test("a delayed start sweep closes only the old generation of offers", async () 
   await register(1);
   expect((await order(1))?.offerRetired).toBeUndefined();
   await owner.mutation(rounds.startTournament, event);
-  await owner.mutation(rounds.rewindLatestRound, event);
   expect((await order(1))?.offerExpiresAt).toBeGreaterThan(Date.now());
   expect((await order(1))?.offerRetired).toBe(true);
-  await expect(
-    player(1).mutation(checkout.beginEntryCheckout, {
-      ...event,
-      ...(await revision(1)),
-    }),
-  ).rejects.toThrow("offer");
-  await register(2);
-  await t.mutation(internal.payments.refunds.closeOpenOrdersSweep, {
-    ...event,
-    offerGeneration: 0,
-  });
+  await expect(owner.mutation(rounds.rewindLatestRound, event)).rejects.toThrow(
+    "still closing",
+  );
+  await t.mutation(internal.payments.refunds.closeOpenOrdersSweep, event);
   expect((await entry(1))?.entryStatus).toBe("cancelled");
+  await owner.mutation(rounds.rewindLatestRound, event);
+  await owner.mutation(lifecycle.setRegistration, {
+    ...event,
+    registration: "open",
+  });
+  await register(2);
+  // A sweep that runs late leaves the new offer alone.
+  await t.mutation(internal.payments.refunds.closeOpenOrdersSweep, event);
   expect((await order(2))?.status).toBe("requires_payment");
 });
 

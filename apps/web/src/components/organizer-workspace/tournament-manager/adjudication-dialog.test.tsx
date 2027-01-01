@@ -142,7 +142,7 @@ test('DQ requires a private reason and a separate destructive confirmation even 
       />,
     ),
   )
-  expect(document.body.textContent).toContain('Between rounds')
+  expect(document.body.textContent).toContain('No round in progress')
   const reason = document.querySelector('textarea')!
   const dialog = reason.closest('[role=dialog]')!
   expect(dialog.hasAttribute('data-sentry-block')).toBe(true)

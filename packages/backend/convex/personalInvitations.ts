@@ -1,4 +1,4 @@
-import { admissionOpen } from "./model/registrations";
+import { admissionOpen, registrationOpen } from "./model/registrations";
 import {
   paginationOptsValidator,
   paginationResultValidator,
@@ -43,7 +43,7 @@ export const canSend = query({
     return (
       mailMode() !== "off" &&
       organization?.reviewStatus === "approved" &&
-      admissionOpen(tournament) &&
+      registrationOpen(tournament) &&
       !tournament.pendingCleanup
     );
   },

@@ -158,8 +158,8 @@ describe("one pod of eight", () => {
     let current = await board();
     expect(current.nextStep.kind).toBe("startDeckBuilding");
     expect(current.tournament).toMatchObject({
-      lifecycle: "registration",
-      draftStarted: true,
+      lifecycle: "in_progress",
+      registration: "closed",
     });
     expect(current.tournament.roundTimer).toBeUndefined();
     await expect(owner.mutation(rounds.startTournament, args)).rejects.toThrow(
@@ -319,27 +319,35 @@ describe("what a seated draft closes", () => {
     expect(await rejection(join())).toBeInstanceOf(UserError);
     await expect(
       owner.mutation(registrations.addGuest, { ...args, displayName: "Late" }),
-    ).rejects.toThrow("draft");
+    ).rejects.toThrow("not open");
     await expect(
       owner.mutation(lifecycle.updateTournamentSetup, {
         ...args,
         format: "standard",
       }),
-    ).rejects.toThrow("draft");
+    ).rejects.toThrow("locked after play begins");
     await expect(
       owner.mutation(lifecycle.updateTournamentPhases, {
         ...args,
         phases: [{ ...swiss(2), phaseId: await phaseId() }],
       }),
-    ).rejects.toThrow("draft");
+    ).rejects.toThrow("locked after play begins");
 
     await advance();
     await undo();
     const after = await board();
     expect(after.nextStep.kind).toBe("startDraft");
-    expect(after.tournament.draftStarted).toBeUndefined();
+    expect(after.tournament).toMatchObject({
+      lifecycle: "upcoming",
+      registration: "closed",
+    });
     expect(after.tournament.roundTimer).toBeUndefined();
     expect(await seats()).toEqual([]);
+    expect(await rejection(join())).toBeInstanceOf(UserError);
+    await owner.mutation(lifecycle.setRegistration, {
+      ...args,
+      registration: "open",
+    });
     await join();
     await advance();
     expect(await seats()).toHaveLength(9);
@@ -370,7 +378,7 @@ describe("what a seated draft closes", () => {
           t.withIdentity(playerIdentity(2)),
           args.tournamentId,
         ),
-      ).rejects.toThrow("The draft has started");
+      ).rejects.toThrow("The event has started");
       const { dropToken } = await view(2);
       await t.withIdentity(playerIdentity(2)).mutation(player.dropSelf, {
         ...args,
@@ -446,10 +454,10 @@ describe("what a seated draft closes", () => {
     expect(await listed("open")).toBe(1);
     await advance();
     expect(await listed("open")).toBe(0);
-    expect(await listed("upcoming")).toBe(1);
+    expect(await listed("upcoming")).toBe(0);
     await expect(
       owner.mutation(testing.seedTestPlayers, { ...args, count: 1 }),
-    ).rejects.toThrow("The draft has started");
+    ).rejects.toThrow("before play");
   });
 
   test("late entry stays closed, but a drafted player can drop and come back", async () => {
@@ -584,6 +592,11 @@ describe("what a seated draft closes", () => {
     const before = await invite();
     await advance();
     await undo();
+    await expect(invite()).rejects.toThrow("Open registration");
+    await owner.mutation(lifecycle.setRegistration, {
+      ...args,
+      registration: "open",
+    });
     await expect(join(before)).rejects.toThrow("invitation");
     await join(await invite());
     vi.unstubAllEnvs();
@@ -743,7 +756,7 @@ test("rewinding round one keeps the seats and pairs the same matches again", asy
     kind: "startTournament",
     ready: true,
   });
-  expect((await board()).tournament.draftStarted).toBe(true);
+  expect((await board()).tournament.lifecycle).toBe("in_progress");
   expect(await seats()).toEqual(seated);
   await advance();
   expect(await pairs()).toEqual(before);

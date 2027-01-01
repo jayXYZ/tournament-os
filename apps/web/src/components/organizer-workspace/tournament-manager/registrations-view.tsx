@@ -15,6 +15,7 @@ import { effectiveRegistrationStatus } from '@paper-pairings/shared/registration
 import { toast } from 'sonner'
 import { FavoriteButton, FavoritesFilter, NoFavorites } from './favorites'
 import { RosterDownload } from './registration-controls'
+import { RegistrationStatusBar } from './registration-status-bar'
 import { ConductDialog, ConductItems } from './conduct/conduct-dialog'
 import { FixedTableDialog } from './fixed-table-dialog'
 import { EntrantImportDialog } from './entrant-import-dialog'
@@ -165,9 +166,9 @@ export function RegistrationsView({
   const tournamentId = tournament._id
   const registrationOnly = tournament.format === 'registration only'
   const live = !registrationOnly && tournament.lifecycle === 'in_progress'
-  // A first draft closes the field while the event is still in registration.
-  const admitting =
-    tournament.lifecycle === 'registration' && !tournament.draftStarted
+  const upcoming = tournament.lifecycle === 'upcoming'
+  // Nobody joins once the draft is seated, staff late entry included.
+  const drafted = live && tournament.format === 'draft'
   const collectsDecklists = !registrationOnly && tournament.decklistRequired
   const attendance = useQuery(
     api.tournaments.registrations.getAttendance,
@@ -310,6 +311,7 @@ export function RegistrationsView({
           ) : undefined
         }
       />
+      <RegistrationStatusBar key={tournamentId} tournament={tournament} />
       {attendance ? (
         <AttendanceSummary
           tournamentId={tournamentId}
@@ -338,7 +340,7 @@ export function RegistrationsView({
           close={() => setInspecting(null)}
         />
       ) : null}
-      {tournament.automaticWaitlist && admitting ? (
+      {tournament.automaticWaitlist && upcoming ? (
         <p className="text-sm text-muted-foreground">
           Waitlist tickets advance in order. Moving an application to the
           waitlist approves automatic admission when a spot opens.
@@ -348,10 +350,10 @@ export function RegistrationsView({
               : ' Unpaid offers expire after 24 hours.')}
         </p>
       ) : null}
-      {tournament.draftStarted && tournament.lifecycle === 'registration' ? (
+      {drafted ? (
         <p className="text-sm text-muted-foreground">
-          The draft is seated, so nobody can join. To add a player, undo the
-          draft in Pairings and seat it again.
+          The draft is seated, so nobody can join. To add a player before round
+          one, undo the draft in Pairings and seat it again.
         </p>
       ) : null}
       <div>
@@ -381,7 +383,7 @@ export function RegistrationsView({
           }
           actions={
             <>
-              {(admitting || live) && !tournament.draftStarted && (
+              {(upcoming || live) && !drafted && (
                 <EntrantImportDialog
                   key={`csv-${tournamentId}-${tournament.lifecycle}`}
                   fields={tournament.registrationFields}
@@ -391,7 +393,7 @@ export function RegistrationsView({
                   }
                 />
               )}
-              {live && !tournament.draftStarted ? (
+              {live && !drafted ? (
                 <LateEntryDialog
                   fields={tournament.registrationFields}
                   key={tournamentId}
@@ -405,26 +407,24 @@ export function RegistrationsView({
                 />
               ) : (
                 <>
-                  {admitting && (
+                  {upcoming && tournament.registration === 'open' && (
                     <InviteByEmail
                       key={tournamentId}
                       tournamentId={tournamentId}
                     />
                   )}
-                  {!tournament.draftStarted &&
-                    (!registrationOnly ||
-                      tournament.lifecycle === 'registration') && (
-                      <>
-                        <EnrollPlayerDialog
-                          key={`email-${tournamentId}`}
-                          tournament={tournament}
-                        />
-                        <AddGuestDialog
-                          key={`guest-${tournamentId}`}
-                          tournament={tournament}
-                        />
-                      </>
-                    )}
+                  {!drafted && (!registrationOnly || upcoming) && (
+                    <>
+                      <EnrollPlayerDialog
+                        key={`email-${tournamentId}`}
+                        tournament={tournament}
+                      />
+                      <AddGuestDialog
+                        key={`guest-${tournamentId}`}
+                        tournament={tournament}
+                      />
+                    </>
+                  )}
                   {!registrationOnly && (
                     <RegistrationSettingsMenu tournament={tournament} />
                   )}
@@ -470,9 +470,7 @@ function RegistrationSettingsMenu({
     tournament !== undefined &&
     tournament.isTestEvent &&
     !tournament.registrationFields &&
-    (tournament.lifecycle === 'registration' ||
-      tournament.lifecycle === 'setup') &&
-    !tournament.draftStarted &&
+    (tournament.lifecycle === 'upcoming' || tournament.lifecycle === 'setup') &&
     remainingSeats > 0
 
   async function handleGenerateTestUsers() {

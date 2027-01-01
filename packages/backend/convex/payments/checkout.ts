@@ -52,6 +52,7 @@ import {
   registrationNameStamp,
   requireCapacityAvailable,
   admissionOpen,
+  registrationOpen,
 } from "../model/registrations";
 import {
   admissionContext,
@@ -147,11 +148,18 @@ export const beginEntryCheckout = internalMutation({
     if (existing?.claimedGuestSeat && existing.entryStatus === "confirmed") {
       return { kind: "registered", registrationId: existing._id };
     }
-    // Same admission gates as registerSelf: open lifecycle, and a private
+    let registration = existing;
+    let order =
+      existing === null
+        ? null
+        : await openOrderForRegistration(ctx, existing._id);
+
+    // Same admission gates as registerSelf: registration is open, and a private
     // event admits a first-time payer through either invitation. An
     // existing row is the standing re-admission for a player already let in.
+    // An order already open can still be paid once registration closes.
     if (
-      !admissionOpen(tournament) ||
+      !(order ? admissionOpen(tournament) : registrationOpen(tournament)) ||
       (tournament.visibility === "private" &&
         existing === null &&
         args.personalInvitation === undefined &&
@@ -173,12 +181,6 @@ export const beginEntryCheckout = internalMutation({
     // A badge-gated child event admits paid self-registration only with a
     // confirmed convention badge, same as registerSelf.
     await requireChildEventBadge(ctx, tournament, user._id);
-
-    let registration = existing;
-    let order =
-      existing === null
-        ? null
-        : await openOrderForRegistration(ctx, existing._id);
 
     // An app filing expects no open order (null). Never supersede a
     // concurrent web checkout, or turn a stale retry into a new filing.

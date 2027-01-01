@@ -115,7 +115,7 @@ export async function tablesInUseByOthers(
       .withIndex("by_conventionId_and_lifecycle_and_meetingTable", (q) =>
         q
           .eq("conventionId", conventionId)
-          .eq("lifecycle", "registration")
+          .eq("lifecycle", "upcoming")
           .gt("meetingTable", 0),
       )
       .take(MAX_RUNNING_EVENTS + 1),

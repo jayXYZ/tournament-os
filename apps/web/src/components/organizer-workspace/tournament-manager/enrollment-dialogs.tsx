@@ -46,12 +46,12 @@ import { useBusyAction } from '@/hooks/use-busy-action'
 export const ENROLLMENT_NAME_MAX_LENGTH = 80
 
 // Whether the server would accept an enrollment right now: it takes a seat,
-// so only while registration is open and a seat is free.
+// so only before the event starts and while a seat is free. Registration can be
+// closed to players meanwhile.
 export function canEnroll(tournament: Doc<'tournaments'> | undefined) {
   return (
     tournament !== undefined &&
-    tournament.lifecycle === 'registration' &&
-    !tournament.draftStarted &&
+    tournament.lifecycle === 'upcoming' &&
     tournament.confirmedRegistrationCount < tournament.playerCapacity
   )
 }

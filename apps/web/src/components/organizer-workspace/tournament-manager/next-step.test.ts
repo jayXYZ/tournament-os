@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest'
 import { describeNextStep, withinOnDemandHours } from './next-step'
-import { fieldIsSet } from './pairings-board'
 import type { PairingsBoard } from './pairings-board'
 
 // Only the slice of the board describeNextStep reads: the step, the
@@ -142,7 +141,8 @@ test('the start waits for an on-demand event’s hours', () => {
     ...base,
     tournament: {
       ...base.tournament,
-      lifecycle: 'registration' as const,
+      lifecycle: 'upcoming' as const,
+      registration: 'open' as const,
       timeZone: 'America/New_York',
       confirmedRegistrationCount: 4,
       onDemand: { opensAt, closesAt: opensAt + 86_400_000 - 1 },
@@ -196,7 +196,7 @@ test('a draft event walks through seating, drafting and deck building', () => {
   const drafting = (
     nextStep: PairingsBoard['nextStep'],
     draftStatus?: 'drafting' | 'building',
-    draftStarted = draftStatus !== undefined,
+    lifecycle: 'upcoming' | 'in_progress' = 'in_progress',
   ) => {
     const base = board(nextStep)
     return describeNextStep({
@@ -204,9 +204,9 @@ test('a draft event walks through seating, drafting and deck building', () => {
       tournament: {
         ...base.tournament,
         format: 'draft',
-        lifecycle: 'registration',
+        lifecycle,
+        registration: lifecycle === 'upcoming' ? 'open' : 'closed',
         playerCapacity: 16,
-        draftStarted: draftStarted || undefined,
       },
       field: { ...base.field, active: 14, confirmed: 14 },
       phases: [
@@ -219,7 +219,9 @@ test('a draft event walks through seating, drafting and deck building', () => {
     })
   }
   const ready = { ready: true, reason: null }
-  expect(drafting({ kind: 'startDraft', phaseId, ...ready })).toMatchObject({
+  expect(
+    drafting({ kind: 'startDraft', phaseId, ...ready }, undefined, 'upcoming'),
+  ).toMatchObject({
     actionLabel: 'Seat the draft',
     hint: 'Seats 14 players at random in 2 pods (8, 6) and closes registration.',
     body: 'registration',
@@ -236,16 +238,31 @@ test('a draft event walks through seating, drafting and deck building', () => {
     drafting({ kind: 'startTournament', ...ready }, 'building'),
   ).toMatchObject({ headline: 'Deck building', body: 'draft' })
   // After a rewind the seats remain but nobody is building.
-  expect(
-    drafting({ kind: 'startTournament', ...ready }, undefined, true),
-  ).toMatchObject({ headline: 'Ready to pair round 1', body: 'draft' })
+  expect(drafting({ kind: 'startTournament', ...ready })).toMatchObject({
+    headline: 'Ready to pair round 1',
+    body: 'draft',
+  })
 })
 
-test('the field counts who is still in from the first draft, not round one', () => {
-  expect(fieldIsSet({ lifecycle: 'registration' })).toBe(false)
-  expect(fieldIsSet({ lifecycle: 'registration', draftStarted: true })).toBe(
-    true,
-  )
-  expect(fieldIsSet({ lifecycle: 'in_progress' })).toBe(true)
-  expect(fieldIsSet({ lifecycle: 'cancelled', draftStarted: true })).toBe(false)
+test('the headline says whether players can register', () => {
+  const headline = (
+    registration: 'open' | 'closed',
+    registrationOpensAt?: number,
+  ) => {
+    const base = board({ kind: 'startTournament', ready: true, reason: null })
+    return describeNextStep({
+      ...base,
+      tournament: {
+        ...base.tournament,
+        lifecycle: 'upcoming',
+        playerCapacity: 16,
+        registration,
+        registrationOpensAt,
+      },
+      field: { ...base.field, confirmed: 5 },
+    }).headline
+  }
+  expect(headline('open')).toBe('Registration open, 5 of 16')
+  expect(headline('closed')).toBe('Registration closed, 5 of 16')
+  expect(headline('closed', 1)).toBe('Registration not open yet, 5 of 16')
 })

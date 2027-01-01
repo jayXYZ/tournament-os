@@ -8,7 +8,7 @@ import { userError } from "./errors";
 import { requireEnrollmentName } from "./nameStamps";
 import { createGuestParticipant, requireParticipant } from "./participants";
 import { isOpenOrderStatus, ordersForRegistration } from "./payments";
-import { MAX_ROUNDS, swissPhaseByOrder } from "./phases";
+import { MAX_ROUNDS, phaseByOrder, swissPhaseByOrder } from "./phases";
 import {
   registrationNameStamp,
   requireCapacityAvailable,
@@ -53,16 +53,13 @@ export async function lateEntryWindow(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
 ) {
-  // Nobody can join a drafted field: there is no seat and no deck for them.
-  if (
-    tournament.lifecycle !== "in_progress" ||
-    tournament.pendingCleanup ||
-    tournament.draftStarted
-  )
+  if (tournament.lifecycle !== "in_progress" || tournament.pendingCleanup)
     return null;
   const phase = await swissPhaseByOrder(ctx, tournament._id, 1);
   if (
     !phase?.phaseCurrentRound ||
+    // Nobody can join a drafted field: there is no seat and no deck for them.
+    phase.draftStatus !== undefined ||
     phase.phaseStatus !== "in_progress" ||
     phase.phaseTotalRounds === null
   )
@@ -90,7 +87,7 @@ export async function requireLateWindow(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
 ) {
-  if (tournament.draftStarted)
+  if ((await phaseByOrder(ctx, tournament._id, 1))?.draftStatus !== undefined)
     throw userError("Late entry is closed. Players have already drafted.");
   const window = await lateEntryWindow(ctx, tournament);
   if (!window)

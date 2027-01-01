@@ -71,7 +71,8 @@ const tournament = {
   startDate: Date.UTC(2028, 1, 2),
   timeZone: 'America/New_York',
   format: 'registration only',
-  lifecycle: 'registration',
+  lifecycle: 'upcoming',
+  registration: 'open',
   playerCapacity: 12,
   confirmedRegistrationCount: 1,
 } as Doc<'tournaments'>
@@ -150,7 +151,7 @@ test('download uses a fresh server response and close needs confirmation', async
   }
   render('setup')
   expect(document.body.textContent).not.toContain('Download')
-  render('registration')
+  render('upcoming')
   await click('Download confirmed roster (CSV)')
   expect(mocks.download).toHaveBeenCalledWith({ tournamentId: 'event' })
   expect(create).toHaveBeenCalledWith(
@@ -165,7 +166,7 @@ test('download uses a fresh server response and close needs confirmation', async
   await click('Close registration')
   expect(mocks.close).not.toHaveBeenCalled()
   expect(document.body.textContent).toContain('1 total')
-  render('registration', 2)
+  render('upcoming', 2)
   expect(document.body.textContent).not.toContain('permanently stops')
   await click('Close registration')
   expect(document.body.textContent).toContain('2 total')

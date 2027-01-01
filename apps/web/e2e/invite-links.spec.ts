@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test'
 import { signInWithTicket } from './clerk-ticket'
 import {
-  advanceStep,
   createTestTournament,
   ensureOrganization,
+  publishEvent,
 } from './helpers'
 import type { Browser, Locator, Page } from '@playwright/test'
 
@@ -43,7 +43,7 @@ test('a player joins a private event through its invite link', async ({
   const publicCode = managerUrl.split('/').at(-1)!
   const eventPath = `/tournaments/${publicCode}`
 
-  await advanceStep(page, 'Publish & open registration')
+  await publishEvent(page)
   await expect(page.getByText('Open for registration').first()).toBeVisible()
 
   // -- Make it private and mint the invite link ----------------------------
@@ -199,7 +199,7 @@ test('a public event shares its join link and QR code until it goes private', as
   await expect(qr.locator('svg > title')).toHaveCount(0)
   await closeDialog(page, qr)
 
-  await advanceStep(page, 'Publish & open registration')
+  await publishEvent(page)
   await expect(page.getByText('Open for registration').first()).toBeVisible()
 
   // -- Published: the share card and the QR code carry the public code -----

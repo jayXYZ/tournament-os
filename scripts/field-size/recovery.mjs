@@ -238,7 +238,7 @@ export async function recovery({
       assert.equal((await current())._id, result);
       assert.equal((await current()).roundStatus, "in_progress");
       assert.deepEqual(await standings(result), []);
-    } else assert.equal(state.tournament.lifecycle, "registration");
+    } else assert.equal(state.tournament.lifecycle, "upcoming");
     if (n > 2) await verify(n - 2, true);
     else if (reviewStandings) await reviewStandings.assertVisibleStandings(0);
     else assert.equal(await posted(), null);

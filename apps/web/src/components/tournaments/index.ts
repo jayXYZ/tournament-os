@@ -25,6 +25,7 @@ export {
   isTournamentEnded,
   toDatetimeLocalValue,
   TournamentLifecycleBadge,
+  TournamentStatusBadge,
   TournamentVisibilityBadge,
   tournamentVisibilities,
 } from './tournament-display'

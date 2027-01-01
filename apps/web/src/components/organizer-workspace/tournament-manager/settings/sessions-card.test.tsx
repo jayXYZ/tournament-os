@@ -202,7 +202,7 @@ test('a scheduled session offers no times while an on-demand one waits', () => {
   state.series = {
     ...state.series,
     repeats: false,
-    newest: { lifecycle: 'registration' },
+    newest: { lifecycle: 'upcoming', registration: 'open' },
     repeatHours: day,
     upcoming: [scheduled, { ...scheduled, _id: 'waiting', onDemand: day }],
   }

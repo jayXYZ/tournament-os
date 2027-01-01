@@ -31,6 +31,8 @@ const upcomingSession = storedDoc("tournaments").pick(
   "name",
   "publicCode",
   "lifecycle",
+  "registration",
+  "registrationOpensAt",
   "visibility",
   "startDate",
   "onDemand",

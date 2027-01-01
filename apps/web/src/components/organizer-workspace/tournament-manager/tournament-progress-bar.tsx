@@ -31,6 +31,7 @@ import {
   phaseSlots,
 } from './progression-timeline'
 import { RoundTimerChip } from './round-timer-chip'
+import { PublishTournamentButton } from './settings/publish-tournament-button'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { PairingsBoard } from './pairings-board'
 import type {
@@ -248,6 +249,51 @@ function AdvanceStepButton({
   const StepIcon = icons[step.kind]
   const { resetsRoundSelection } = action
 
+  const className = cn(
+    'h-auto w-full whitespace-normal text-balance',
+    density === 'expanded'
+      ? 'min-h-10 py-2'
+      : 'min-h-8 py-1.5 disabled:text-muted-foreground max-[29rem]:min-h-13 max-[24rem]:px-2',
+    density === 'compact' &&
+      !step.ready &&
+      step.kind !== 'completeRound' &&
+      'py-0.5 text-xs/3.5',
+  )
+  const size = density === 'expanded' ? 'lg' : 'default'
+  const content = (
+    <>
+      <StepIcon
+        className={density === 'compact' ? 'max-[24rem]:hidden' : undefined}
+      />
+      {action.label}
+    </>
+  )
+
+  // Publishing asks when players can register, so it is never a hold.
+  if (step.kind === 'publishTournament')
+    return (
+      <div
+        className={cn(slot, step.ready && 'advance-step-attention')}
+        data-attention={step.ready || undefined}
+      >
+        <PublishTournamentButton
+          tournament={board.tournament}
+          trigger={
+            <Button
+              type="button"
+              variant="brand"
+              size={size}
+              className={className}
+              disabled={!step.ready}
+              title={action.title}
+            >
+              {content}
+            </Button>
+          }
+        />
+      </div>
+    )
+
   // Keep a refused draw visible across tabs so staff can resolve conflicts.
   // Rethrow so the button skips its success state on failure.
   async function handleAdvance() {
@@ -294,30 +340,18 @@ function AdvanceStepButton({
           .filter(Boolean)
           .join(' · ')}
         holdTarget={board.advanceTarget}
-        className={cn(
-          'h-auto w-full whitespace-normal text-balance',
-          density === 'expanded'
-            ? 'min-h-10 py-2'
-            : 'min-h-8 py-1.5 disabled:text-muted-foreground max-[29rem]:min-h-13 max-[24rem]:px-2',
-          density === 'compact' &&
-            !step.ready &&
-            step.kind !== 'completeRound' &&
-            'py-0.5 text-xs/3.5',
-        )}
+        className={className}
         variant="brand"
         disabled={!step.ready}
         onConfirm={handleAdvance}
         successLabel={action.successLabel}
-        size={density === 'expanded' ? 'lg' : 'default'}
+        size={size}
         title={
           action.title ??
           (step.ready ? 'Click to review or hold to confirm' : undefined)
         }
       >
-        <StepIcon
-          className={density === 'compact' ? 'max-[24rem]:hidden' : undefined}
-        />
-        {action.label}
+        {content}
       </HoldButton>
     </div>
   )

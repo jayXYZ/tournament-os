@@ -166,8 +166,8 @@ by event and participant. A separate scan reads up to 65 unarchived rows
 for that participant, including one overflow row. The scan starts at the
 target's scheduled time and uses the remaining budget for earlier rows,
 newest first. Up to 64 candidate tournaments supply the current parent,
-lifecycle and start. After an automatic queue has closed and registration
-reopens, a pending payment needs one indexed read of its newest order
+lifecycle and start. After an automatic queue has closed and the event
+returns to Upcoming, a pending payment needs one indexed read of its newest order
 to distinguish a fresh offer
 from a retired one. That adds at most one read for the target and one per
 candidate. Review applications skip the order lookup. The indexed
