@@ -276,6 +276,36 @@ test("a schedule holds the day's events until they start, and conventions until 
   expect(await conventions(200, { from: 200 })).toEqual([all[1]]);
 });
 
+test("a schedule leaves out invite-only events and says when a new entry would wait", async () => {
+  const { t, tournament } = await fixture();
+  await rawSeed(t, "Waitlists with seats confirmed or offered", async (ctx) => {
+    for (const [index, event] of [
+      { name: "Open", automaticWaitlist: true, openOffers: 1 },
+      { name: "Offered", automaticWaitlist: true, openOffers: 2 },
+      { name: "No waitlist", confirmedRegistrationCount: 32 },
+      { name: "Invited", inviteOnly: true },
+    ].entries())
+      await ctx.db.insert("tournaments", {
+        ...tournament,
+        confirmedRegistrationCount: 30,
+        ...event,
+        publicCode: specPublicCode(index),
+        startDate: 100 + index,
+      });
+  });
+  const { page } = await t.query(
+    api.tournaments.lifecycle.listPublic,
+    upcoming,
+  );
+  expect(
+    page.map((row) => [row.name, row.automaticWaitlist, row.queueBusy]),
+  ).toEqual([
+    ["Open", true, false],
+    ["Offered", true, true],
+    ["No waitlist", undefined, false],
+  ]);
+});
+
 test("convention history pages past 200, with membership and lifecycle enforced", async () => {
   const { t, organizer, organizationId, convention } = await fixture();
   await rawSeed(

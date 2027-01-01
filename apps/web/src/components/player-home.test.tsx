@@ -71,7 +71,7 @@ test('public paging keeps its place through the day and moves on at midnight', (
   }
 })
 
-test('filtering my tournaments leaves the schedule knowing every entry', () => {
+test('the schedule knows every entry either my tournaments query has loaded', () => {
   vi.useFakeTimers()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const container = document.createElement('div')
@@ -98,21 +98,31 @@ test('filtering my tournaments leaves the schedule knowing every entry', () => {
         ? [tournament]
         : [],
   }))
+  const entry = {
+    registration: { _id: 'entry', entryStatus: 'confirmed' },
+    tournament,
+  }
   // The toolbar's own query finds nothing. The other still has the entry.
+  let inFullList = true
   mocks.mine.mockImplementation((filters?: object | null) => ({
     ...page,
-    results:
-      filters === undefined
-        ? [
-            {
-              registration: { _id: 'entry', entryStatus: 'confirmed' },
-              tournament,
-            },
-          ]
-        : [],
+    results: filters !== null && !filters === inFullList ? [entry] : [],
   }))
   const tables = () =>
     [...container.querySelectorAll('table')].map((table) => table.textContent)
+  const searchMine = (text: string) => {
+    const input = container.querySelector<HTMLInputElement>(
+      'input[type="search"]',
+    )!
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set?.call(input, text)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => void vi.advanceTimersByTime(350))
+  }
   try {
     act(() =>
       root.render(
@@ -121,21 +131,16 @@ test('filtering my tournaments leaves the schedule knowing every entry', () => {
     )
     expect(mocks.mine).toHaveBeenLastCalledWith(null)
     expect(tables()[1]).toContain('Open my player view')
-    const input = container.querySelector<HTMLInputElement>(
-      'input[type="search"]',
-    )!
-    act(() => {
-      Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value',
-      )?.set?.call(input, 'nothing')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    act(() => void vi.advanceTimersByTime(350))
+    searchMine('nothing')
     expect(mocks.mine).toHaveBeenLastCalledWith(
       expect.objectContaining({ q: 'nothing' }),
     )
     expect(tables()[0]).not.toContain('Cup')
+    expect(tables()[1]).toContain('Open my player view')
+    // The search finds an entry on a page the full list hasn't loaded.
+    inFullList = false
+    searchMine('cup')
+    expect(tables()[0]).toContain('Cup')
     expect(tables()[1]).toContain('Open my player view')
   } finally {
     act(() => root.unmount())

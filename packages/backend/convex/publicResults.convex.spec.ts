@@ -675,6 +675,8 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
       conventionId,
       organizationName: "Test Org",
       registeredCount: 4,
+      queueBusy: false,
+      registrationRequiresApproval: false,
     };
     const read = async (viewer: Pick<Convex, "query">) => ({
       schedule: (

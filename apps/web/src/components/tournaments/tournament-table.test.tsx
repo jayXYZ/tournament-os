@@ -243,7 +243,7 @@ test('server paging keeps search focused, reaches later results and uses one pag
   input.focus()
   render({ ...props, items: [], paging: { status: 'Exhausted', loadMore } })
   expect(document.activeElement).toBe(input)
-  expect(container.textContent).toContain('No upcoming events.')
+  expect(container.textContent).toContain('No events scheduled.')
   render({ ...props, paging: { status: 'CanLoadMore', loadMore } })
   expect(container.textContent).toContain('Only loaded events are sorted')
   const button = [...container.querySelectorAll('button')].find(
@@ -469,7 +469,18 @@ test('a public row offers what a player can do with it now', () => {
   // Late, but not started.
   expect(offered({ startDate: NOON - HOUR })).toEqual(['Register'])
   expect(offered({}, 8)).toEqual(['Full'])
-  expect(offered({ automaticWaitlist: true }, 8)).toEqual(['Join waitlist'])
+  const queue = { automaticWaitlist: true }
+  expect(offered(queue, 6)).toEqual(['Register'])
+  expect(offered(queue, 8)).toEqual(['Join waitlist'])
+  // The last seats are held for players paying for them.
+  expect(offered({ ...queue, queueBusy: true }, 6)).toEqual(['Join waitlist'])
+  // The organizer decides, so nobody joins the queue directly.
+  const approval = { registrationRequiresApproval: true }
+  expect(offered(approval, 6)).toEqual(['Request to register'])
+  expect(offered(approval, 8)).toEqual(['Full'])
+  expect(offered({ ...queue, ...approval, queueBusy: true }, 8)).toEqual([
+    'Request to register',
+  ])
   expect(offered(waiting, 0, DAY.opensAt - 1)).toEqual([
     'Opens Mar 6, 2027, 12:00 AM UTC',
   ])
@@ -495,7 +506,7 @@ test('a public row offers what a player can do with it now', () => {
   expect(badges({ sales: [sale] }, sale.opensAt)).toEqual(['Register'])
   expect(badges({ sales: [sale] }, sale.closesAt + 1)).toEqual(['View details'])
   expect(badges({ sales: [sale, { closesAt: NOON }] })).toEqual(['Register'])
-  expect(badges({ sales: [] })).toEqual(['View details'])
+  expect(badges({ sales: [] })).toEqual(['Sold out'])
   expect(badges({ sales: [sale], registeredCount: 100 })).toEqual(['Sold out'])
   // The action stands in for a status there.
   expect(container.querySelector('td[data-column="status"]')).toBeNull()
@@ -518,6 +529,36 @@ test('a public row leads a player already entered to their own view', () => {
   expect(entered('pending')).toEqual(['View event'])
   expect(entered('waitlisted')).toEqual(['View event'])
   expect(nameCells()).toEqual(['Pod #1Waitlisted'])
+  for (const [awaitingReview, label] of [
+    [true, 'Pending approval'],
+    [undefined, 'Payment needed'],
+  ] as const) {
+    const registration = { entryStatus: 'pending' as const, awaitingReview }
+    render({ now: NOON, items: [{ ...session(1, {}), registration }] })
+    expect(nameCells()).toEqual([`Pod #1${label}`])
+  }
+})
+
+test('a session running late still stands for its series', () => {
+  const late = NOON + 60_000
+  const nextWeek = session(2, { startDate: NOON + 7 * 24 * HOUR }, 8)
+  render({ now: late, items: [session(1, {}, 3), nextWeek] })
+  expect(container.textContent).toContain('3/ 8')
+  // Once it starts, the next one does.
+  render({
+    now: late,
+    items: [session(1, { draftStarted: true }, 3), nextWeek],
+  })
+  expect(container.textContent).toContain('8/ 8')
+  // So it does once on-demand hours are over, though that was today.
+  render({
+    now: DAY.closesAt,
+    items: [
+      session(1, { onDemand: { ...DAY, closesAt: late }, startDate: late }, 3),
+      nextWeek,
+    ],
+  })
+  expect(container.textContent).toContain('8/ 8')
 })
 
 test('sessions of a series share one row and twirl down in order', () => {

@@ -25,6 +25,7 @@ import { admissionOpen } from "./registrations";
 import { splitSessionName } from "./series";
 import { MAX_LISTING_NAME_LENGTH, tournamentSummary } from "./tournaments";
 import { effectiveSaleEnd } from "./ticketTypes";
+import { queueBusy } from "./waitlist";
 
 const search = v.object({
   paginationOpts: paginationOptsValidator,
@@ -79,6 +80,9 @@ export const publicTournamentPage = paginationResultValidator(
     series: v.optional(v.object({ publicCode: v.string(), name: v.string() })),
     inviteOnly: v.optional(v.boolean()),
     automaticWaitlist: v.optional(v.boolean()),
+    // Whether a new entry would wait, which a count of seats taken can't say.
+    queueBusy: v.boolean(),
+    registrationRequiresApproval: v.boolean(),
   }),
 );
 export const publicConventionPage = paginationResultValidator(
@@ -99,7 +103,7 @@ export const playerPage = paginationResultValidator(
     suspended: v.boolean(),
     tournament: tournamentRow,
     registration: schema.tables.tournamentRegistrations.validator
-      .pick("entryStatus", "participationStatus")
+      .pick("entryStatus", "participationStatus", "awaitingReview")
       .extend({ _id: v.id("tournamentRegistrations") }),
   }),
 );
@@ -334,6 +338,9 @@ export async function publicListing(
     organizationName: organizer,
     inviteOnly: event.inviteOnly,
     automaticWaitlist: event.automaticWaitlist,
+    queueBusy:
+      event.lifecycle === "registration" && (await queueBusy(ctx, event)),
+    registrationRequiresApproval: event.registrationRequiresApproval,
     series: series
       ? {
           publicCode: series.publicCode,
@@ -562,7 +569,8 @@ export async function playerTournaments(
   // applications. The tournament remains authoritative during archival.
   const rows = await Promise.all(
     result.page.map(async (registration) => {
-      const { _id, entryStatus, participationStatus } = registration;
+      const { _id, entryStatus, participationStatus, awaitingReview } =
+        registration;
       if (entryStatus === "cancelled" || entryStatus === "rejected") {
         return null;
       }
@@ -580,7 +588,7 @@ export async function playerTournaments(
         return null;
       }
       return {
-        registration: { _id, entryStatus, participationStatus },
+        registration: { _id, entryStatus, participationStatus, awaitingReview },
         tournament: tournamentRowSummary(event),
         ...playerFacingOrganizer(
           await ctx.db.get("organizations", event.organizationId),

@@ -554,8 +554,9 @@ current day on that hasn't started: pairing the first round or seating the first
 Draft takes one off, not its start time, so a late player can still join. One
 nobody starts leaves at the end of its day, and keeps its visibility. A
 convention stays through its last day. Each row's button says what a player can
-do: register, join the automatic waitlist of a full event, or wait for
-registration or badge sales to open at the time shown.
+do: register, request to register where the organizer approves entries, join the
+automatic waitlist when a new entry would wait, or wait for registration or badge
+sales to open at the time shown.
 A player with a confirmed entry gets their player view instead, and one still
 pending or waitlisted the event's page.
 _Avoid_: upcoming events, open now
@@ -949,8 +950,9 @@ session. Neither forwards to another. The page lists only sessions the viewer
 could open.
 
 A public list shows a Series once, however many of its sessions it holds, as
-its next session: the soonest still to come, with room for anyone if any has, or
-else the latest to start that wasn't cancelled. All those listed twirl down beneath it.
+its next session: the soonest from the viewer's current day on that hasn't
+started, with room for anyone if any has, or else the latest to start that wasn't
+cancelled. One running late still counts. All those listed twirl down beneath it.
 A list of a player's own seats, or of an organizer's events, shows every
 session. A waiting on-demand event is listed at its opening time, and once it opens
 it leads a public list, or its convention's events where the list shows the

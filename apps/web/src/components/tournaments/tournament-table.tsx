@@ -83,7 +83,12 @@ export type TournamentTableTournament = Pick<
   | 'isTestEvent'
   | 'conventionId'
 > &
-  Partial<Pick<Doc<'tournaments'>, 'inviteOnly' | 'automaticWaitlist'>>
+  Partial<
+    Pick<
+      Doc<'tournaments'>,
+      'inviteOnly' | 'automaticWaitlist' | 'registrationRequiresApproval'
+    >
+  > & { queueBusy?: boolean }
 
 export type TournamentTableItem = {
   key: string
@@ -93,7 +98,10 @@ export type TournamentTableItem = {
   suspended?: boolean
   registeredCount?: number
   // The viewer's own entry, where the list knows it.
-  registration?: Pick<Doc<'tournamentRegistrations'>, 'entryStatus'>
+  registration?: Pick<
+    Doc<'tournamentRegistrations'>,
+    'entryStatus' | 'awaitingReview'
+  >
   tournament: TournamentTableTournament
   // The Series the event is a session of, in lists that group by it.
   series?: { publicCode: string; name: string }
@@ -254,7 +262,7 @@ export function TournamentTable({
       if (isManage) return 'No tournaments or conventions yet.'
       if (variant === 'registered')
         return 'You are not registered for any ongoing or upcoming events.'
-      return 'No upcoming events.'
+      return 'No events scheduled.'
     }
     return grouped
       ? 'No events match these filters.'
@@ -518,14 +526,23 @@ function groupSessions(
   return rows
 }
 
-// The session a player would want: the soonest still to come, with room for
-// anyone if any has, or else the latest to start.
+// The session a player would want: the soonest from today on that hasn't
+// started, with room for anyone if any has, or else the latest to start. One
+// running late still takes players.
 function nextSession(sessions: Array<TournamentRow>, now: number) {
-  const rank = ({ tournament, registeredCount = 0 }: TournamentRow) =>
+  const today = new Date(now).setHours(0, 0, 0, 0)
+  const rank = ({
+    tournament,
+    registeredCount = 0,
+    hoursState,
+  }: TournamentRow) =>
     tournament.lifecycle === 'registration' &&
     !tournament.draftStarted &&
-    startsWithin(tournament, { from: now })
-      ? registeredCount < tournament.playerCapacity && !tournament.inviteOnly
+    hoursState !== 'over' &&
+    startsWithin(tournament, { from: today })
+      ? registeredCount < tournament.playerCapacity &&
+        !tournament.queueBusy &&
+        !tournament.inviteOnly
         ? 0
         : 1
       : tournament.lifecycle === 'cancelled'
@@ -912,18 +929,24 @@ function tournamentAction({
     return {
       label: `Opens ${formatTournamentDateShort(tournament.onDemand.opensAt, tournament.timeZone)}`,
     }
-  if (registeredCount < tournament.playerCapacity)
-    return { label: 'Register', joins: true }
-  return tournament.automaticWaitlist
+  const full = registeredCount >= tournament.playerCapacity
+  if (full && !tournament.automaticWaitlist) return { label: 'Full' }
+  // An organizer places each applicant, even once the event is full.
+  if (tournament.registrationRequiresApproval)
+    return { label: 'Request to register', joins: true }
+  return full || tournament.queueBusy
     ? { label: 'Join waitlist' }
-    : { label: 'Full' }
+    : { label: 'Register', joins: true }
 }
 
 function conventionAction(
-  { convention, registeredCount = 0, sales = [] }: TournamentTableConvention,
+  { convention, registeredCount = 0, sales }: TournamentTableConvention,
   now: number,
 ): PublicAction {
-  if (registeredCount >= convention.playerCapacity) return { label: 'Sold out' }
+  if (!sales) return viewDetails
+  // A badge type leaves the list with its last place.
+  if (registeredCount >= convention.playerCapacity || !sales.length)
+    return { label: 'Sold out' }
   if (
     sales.some(
       ({ opensAt = -Infinity, closesAt }) => opensAt <= now && now <= closesAt,
@@ -1113,10 +1136,14 @@ function TournamentNameCell({
       >
         <p className="font-medium text-foreground">{tournament.name}</p>
         {tournament.isTestEvent ? <Badge variant="outline">Test</Badge> : null}
-        {/* An entry still under organizer review is flagged so the listing
+        {/* An entry awaiting review or payment is flagged so the listing
             never reads as a held seat. */}
         {registration?.entryStatus === 'pending' ? (
-          <Badge variant="outline">Pending approval</Badge>
+          <Badge variant="outline">
+            {registration.awaitingReview
+              ? 'Pending approval'
+              : 'Payment needed'}
+          </Badge>
         ) : registration?.entryStatus === 'waitlisted' ? (
           <Badge variant="outline">Waitlisted</Badge>
         ) : null}
@@ -1291,7 +1318,12 @@ function TournamentTableAction({
       tournament.format !== 'registration only'
     ) {
       return (
-        <Button asChild type="button" variant="brand">
+        <Button
+          asChild
+          type="button"
+          variant="brand"
+          aria-label={`Open my player view: ${tournament.name}`}
+        >
           <Link
             to="/tournaments/$tournamentId/play"
             params={{ tournamentId: publicCode }}
@@ -1304,7 +1336,12 @@ function TournamentTableAction({
     }
 
     return (
-      <Button asChild type="button" variant="outline">
+      <Button
+        asChild
+        type="button"
+        variant="outline"
+        aria-label={`View event: ${tournament.name}`}
+      >
         <Link
           to="/tournaments/$tournamentId"
           params={{ tournamentId: publicCode }}

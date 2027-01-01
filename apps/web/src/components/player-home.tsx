@@ -47,10 +47,10 @@ export function PlayerHome({
   )
   const myTournaments = isFiltered ? filtered : entries
   const registrations = new Map(
-    entries.results.map(({ registration, tournament }) => [
-      tournament._id,
-      registration,
-    ]),
+    // A search can find an entry on a page the full list hasn't loaded.
+    [...entries.results, ...filtered.results].map(
+      ({ registration, tournament }) => [tournament._id, registration],
+    ),
   )
   const now = useClientClock()
   // Changes only at midnight, so the pages already loaded stay put.
