@@ -20,7 +20,6 @@ async function fixture() {
     organizationId,
     createdBy: userId,
     visibility: "public",
-    lifecycle: "registration",
     isTestEvent: false,
     playerCapacity: 32,
     confirmedRegistrationCount: 0,
@@ -29,6 +28,8 @@ async function fixture() {
   } as const;
   const tournament = {
     ...base,
+    lifecycle: "upcoming",
+    registration: "open",
     seed: 1,
     format: "standard",
     timeZone: "UTC",
@@ -39,6 +40,7 @@ async function fixture() {
   } as const;
   const convention = {
     ...base,
+    lifecycle: "registration" as const,
     timeZone: "UTC",
     badgeRequiredForChildEvents: false,
     availableTicketWindows: [],
@@ -188,14 +190,11 @@ test("a schedule holds the day's events until they start, and conventions until 
               : name === "Unlisted"
                 ? ("unlisted" as const)
                 : ("public" as const),
-          lifecycle:
-            name === "Draft"
-              ? ("setup" as const)
-              : name === "Cancelled"
-                ? ("cancelled" as const)
-                : name === "Ended"
-                  ? ("completed" as const)
-                  : ("registration" as const),
+          ...(name === "Draft"
+            ? { lifecycle: "setup" as const }
+            : name === "Cancelled"
+              ? { lifecycle: "cancelled" as const }
+              : name === "Ended" && { lifecycle: "completed" as const }),
           confirmedRegistrationCount: name === "Full" ? 32 : 0,
         };
         const conventionId = await ctx.db.insert("conventions", {
@@ -284,6 +283,12 @@ test("a schedule leaves out invite-only events and says how a new entry would jo
       { name: "Offered", automaticWaitlist: true, openOffers: 2 },
       { name: "No waitlist", confirmedRegistrationCount: 32 },
       { name: "Invited", inviteOnly: true },
+      // Closed registration doesn't take an event off the list.
+      {
+        name: "Closed",
+        registration: "closed" as const,
+        registrationOpensAt: 90,
+      },
     ].entries())
       await ctx.db.insert("tournaments", {
         ...tournament,
@@ -317,7 +322,12 @@ test("a schedule leaves out invite-only events and says how a new entry would jo
     ["Open", true, false],
     ["Offered", true, true],
     ["No waitlist", undefined, false],
+    ["Closed", undefined, false],
   ]);
+  expect(page[3]).toMatchObject({
+    registration: "closed",
+    registrationOpensAt: 90,
+  });
 });
 
 test("convention history pages past 200, with membership and lifecycle enforced", async () => {
@@ -397,7 +407,7 @@ test("cancellation drains multiple batches of registration history without waiti
     const mine = await organizer.query(query, {
       paginationOpts,
       formats: ["standard"],
-      lifecycles: ["registration"],
+      lifecycles: ["upcoming"],
       from: 100,
       to: 100,
       q: "EVENT",
@@ -502,7 +512,8 @@ test("player date searches follow a reschedule before the last batch of registra
           organizationId,
           createdBy: userId,
           visibility: "public",
-          lifecycle: "registration",
+          lifecycle: "upcoming",
+          registration: "open",
           isTestEvent: false,
           playerCapacity: 1024,
           confirmedRegistrationCount: 0,
@@ -625,7 +636,6 @@ test("a full page of public children fits the read budget with maximum-size pare
     organizationId,
     createdBy: userId,
     visibility: "public",
-    lifecycle: "registration",
     isTestEvent: false,
     playerCapacity: 32,
     confirmedRegistrationCount: 0,
@@ -640,6 +650,7 @@ test("a full page of public children fits the read budget with maximum-size pare
       const conventionId = await ctx.db.insert("conventions", {
         timeZone: "UTC",
         ...base,
+        lifecycle: "registration",
         publicCode,
         endDate: 500,
         availableTicketWindows: [],
@@ -647,6 +658,8 @@ test("a full page of public children fits the read budget with maximum-size pare
       });
       await ctx.db.insert("tournaments", {
         ...base,
+        lifecycle: "upcoming",
+        registration: "open",
         publicCode,
         conventionId,
         format: "standard",
@@ -946,7 +959,7 @@ test("city, format and dates combine past empty windows without exposing hidden 
         ? await organizer.query(api.tournaments.lifecycle.listForOrganization, {
             ...options,
             organizationId,
-            lifecycle: "registration",
+            lifecycle: "upcoming",
           })
         : await t.query(api.tournaments.lifecycle.listPublic, {
             ...upcoming,

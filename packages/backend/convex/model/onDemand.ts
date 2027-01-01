@@ -100,7 +100,7 @@ export async function scheduleOnDemandHours(
 // order never starts play.
 export function onDemandFieldComplete(tournament: OnDemandState) {
   return (
-    tournament.lifecycle === "registration" &&
+    tournament.lifecycle === "upcoming" &&
     onDemandHours(tournament) !== null &&
     tournament.pendingCleanup === undefined &&
     tournament.confirmedRegistrationCount >= tournament.playerCapacity

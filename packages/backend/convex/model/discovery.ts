@@ -65,7 +65,14 @@ const eventFields = [
   "isTestEvent",
 ] as const;
 const tournamentRow = schema.tables.tournaments.validator
-  .pick(...eventFields, "onDemand", "format", "conventionId", "draftStarted")
+  .pick(
+    ...eventFields,
+    "onDemand",
+    "format",
+    "conventionId",
+    "registration",
+    "registrationOpensAt",
+  )
   .extend({ _id: v.id("tournaments"), registeredCount: v.number() });
 const conventionRow = schema.tables.conventions.validator
   .pick(...eventFields, "endDate")
@@ -215,7 +222,7 @@ export async function publicTournaments(
         (q) =>
           q
             .eq("visibility", "public")
-            .eq("lifecycle", "registration")
+            .eq("lifecycle", "upcoming")
             .eq("cityKey", city)
             .gte("startDate", from)
             .lte("startDate", to),
@@ -226,7 +233,7 @@ export async function publicTournaments(
           (q) =>
             q
               .eq("visibility", "public")
-              .eq("lifecycle", "registration")
+              .eq("lifecycle", "upcoming")
               .eq("format", format)
               .gte("startDate", from)
               .lte("startDate", to),
@@ -234,7 +241,7 @@ export async function publicTournaments(
       : events.withIndex("by_visibility_and_lifecycle_and_startDate", (q) =>
           q
             .eq("visibility", "public")
-            .eq("lifecycle", "registration")
+            .eq("lifecycle", "upcoming")
             .gte("startDate", from)
             .lte("startDate", to),
         );
@@ -261,7 +268,7 @@ export async function publicOnDemand(
         (q) =>
           q
             .eq("visibility", "public")
-            .eq("lifecycle", "registration")
+            .eq("lifecycle", "upcoming")
             .eq("cityKey", city)
             .gte("onDemand.closesAt", from)
             .lte("onDemand.closesAt", last),
@@ -271,7 +278,7 @@ export async function publicOnDemand(
         (q) =>
           q
             .eq("visibility", "public")
-            .eq("lifecycle", "registration")
+            .eq("lifecycle", "upcoming")
             .gte("onDemand.closesAt", from)
             .lte("onDemand.closesAt", last),
       );
@@ -298,7 +305,6 @@ async function publicRows(
     events
       .filter(
         (event) =>
-          // The first draft starts an event before its lifecycle says so.
           admissionOpen(event) &&
           // Nobody can join one from a list.
           !event.inviteOnly &&
@@ -339,8 +345,7 @@ export async function publicListing(
     organizationName: organizer,
     inviteOnly: event.inviteOnly,
     automaticWaitlist: event.automaticWaitlist,
-    queueBusy:
-      event.lifecycle === "registration" && (await queueBusy(ctx, event)),
+    queueBusy: event.lifecycle === "upcoming" && (await queueBusy(ctx, event)),
     registrationRequiresApproval: event.registrationRequiresApproval,
     series: series
       ? {
@@ -365,7 +370,7 @@ export async function conventionOnDemand(
     .withIndex("by_conventionId_and_lifecycle_and_onDemand_closesAt", (q) =>
       q
         .eq("conventionId", conventionId)
-        .eq("lifecycle", "registration")
+        .eq("lifecycle", "upcoming")
         .gte("onDemand.closesAt", now),
     )
     .take(MAX_CONVENTION_ON_DEMAND);
@@ -579,8 +584,7 @@ export async function playerTournaments(
       const event = await ctx.db.get("tournaments", registration.tournamentId);
       if (
         !event ||
-        (event.lifecycle !== "registration" &&
-          event.lifecycle !== "in_progress") ||
+        (event.lifecycle !== "upcoming" && event.lifecycle !== "in_progress") ||
         (args.lifecycles?.length &&
           !args.lifecycles.includes(event.lifecycle)) ||
         !startsWithin(event, { from, to }) ||

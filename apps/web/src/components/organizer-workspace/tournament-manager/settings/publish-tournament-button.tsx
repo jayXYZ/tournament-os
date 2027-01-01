@@ -1,22 +1,44 @@
+import { useState } from 'react'
 import { useMutation } from 'convex/react'
 import { Globe } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { useEventSeries } from '../use-event-series'
+import {
+  RegistrationChoiceField,
+  isComplete,
+  openNow,
+  toRegistrationChoice,
+} from '../registration-choice'
+import type { ReactElement } from 'react'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { Button } from '@/components/ui/button'
 
+// Publishes an event, asking when players can register for it.
 export function PublishTournamentButton({
   tournament,
+  trigger,
 }: {
-  tournament: Doc<'tournaments'>
+  tournament: Pick<
+    Doc<'tournaments'>,
+    | '_id'
+    | 'name'
+    | 'lifecycle'
+    | 'format'
+    | 'seriesId'
+    | 'onDemand'
+    | 'startDate'
+    | 'timeZone'
+  >
+  trigger?: ReactElement
 }) {
   const publishTournament = useMutation(
     api.tournaments.lifecycle.publishTournament,
   )
 
+  const [registration, setRegistration] = useState(openNow)
   const series = useEventSeries(tournament)
 
   if (tournament.lifecycle !== 'setup') {
@@ -33,24 +55,37 @@ export function PublishTournamentButton({
   return (
     <ConfirmActionDialog
       trigger={
-        <Button type="button" variant="outline" disabled={series === undefined}>
-          <Globe data-icon="inline-start" />
-          Publish
-        </Button>
+        trigger ?? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={series === undefined}
+          >
+            <Globe data-icon="inline-start" />
+            Publish
+          </Button>
+        )
       }
+      onOpenChange={(open) => {
+        if (open) setRegistration(openNow)
+      }}
       icon={<Globe />}
       title={
         series && sessions > 1
           ? `Publish ${sessions} sessions of ${series.name}?`
           : `Publish ${tournament.name}?`
       }
-      description="Publishing opens registration. Who can see the event is controlled by its visibility setting: public events appear in listings, unlisted events are reachable by link, and private events stay hidden."
+      description={`Who can see the event is controlled by its visibility setting: public events appear in listings, unlisted events are reachable by link, and private events stay hidden. Choose when players can register${sessions > 1 ? ' for every session' : ''}. ${roster ? 'Once registration opens, closing it completes the event for good.' : 'You can change this later.'}`}
       actionLabel="Publish"
+      actionDisabled={series === undefined || !isComplete(registration)}
       failureMessage={
         roster ? 'Could not publish event.' : 'Could not publish tournament.'
       }
       onConfirm={async () => {
-        await publishTournament({ tournamentId: tournament._id })
+        await publishTournament({
+          tournamentId: tournament._id,
+          registration: toRegistrationChoice(registration, tournament.timeZone),
+        })
         toast.success(
           sessions > 1
             ? `${sessions} sessions published.`
@@ -59,6 +94,12 @@ export function PublishTournamentButton({
               : 'Tournament published.',
         )
       }}
-    />
+    >
+      <RegistrationChoiceField
+        tournament={tournament}
+        value={registration}
+        onChange={setRegistration}
+      />
+    </ConfirmActionDialog>
   )
 }

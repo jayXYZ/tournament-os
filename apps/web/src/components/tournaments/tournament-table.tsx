@@ -14,12 +14,15 @@ import {
   onDemandHours,
   onDemandRegistration,
   onDemandStartLabel,
+  registrationOpening,
+  registrationStatus,
   startsWithin,
   unstartedOnDemandHours,
 } from '@paper-pairings/shared/event-start'
 import { tournamentFormats } from '@paper-pairings/shared/tournament-creation-utils'
 import {
   TournamentLifecycleBadge,
+  TournamentStatusBadge,
   formatTournamentDateShort,
   tournamentLifecycleFilterOptions,
 } from './tournament-display'
@@ -74,7 +77,8 @@ export type TournamentTableTournament = Pick<
   | 'publicCode'
   | 'format'
   | 'lifecycle'
-  | 'draftStarted'
+  | 'registration'
+  | 'registrationOpensAt'
   | 'startDate'
   | 'onDemand'
   | 'timeZone'
@@ -107,7 +111,10 @@ export type TournamentTableItem = {
   series?: { publicCode: string; name: string }
 }
 
-type PublicTournament = Omit<TournamentTableItem, 'key' | 'tournament'> &
+type PublicTournament = Omit<
+  TournamentTableItem,
+  'key' | 'tournament' | 'registration'
+> &
   TournamentTableTournament
 
 // A public list's items: the pages loaded so far and the on-demand events,
@@ -155,8 +162,8 @@ export type TournamentTableConvention = {
 type EventFields = TournamentTableItem & {
   // On demand, and open.
   startsAnyTime?: boolean
-  // Where a public list's clock stands in an on-demand event's hours.
-  hoursState?: ReturnType<typeof onDemandRegistration>
+  // What a public list offers at its clock.
+  action?: PublicAction
 }
 type TournamentRow = { kind: 'tournament' } & EventFields
 // Several sessions of one Series. The row carries the details of the one a
@@ -336,7 +343,7 @@ export function TournamentTable({
                 variant === 'registered'
                   ? tournamentLifecycleFilterOptions.filter(
                       (option) =>
-                        option.value === 'registration' ||
+                        option.value === 'upcoming' ||
                         option.value === 'in_progress',
                     )
                   : tournamentLifecycleFilterOptions,
@@ -497,12 +504,13 @@ function groupSessions(
   const rows: Array<EventRow> = []
   const bySeries = new Map<string, Array<TournamentRow>>()
   for (const item of items) {
-    const hoursState = onDemandRegistration(item.tournament, now)
     const row: TournamentRow = {
       kind: 'tournament',
       startsAnyTime:
-        onDemandHours(item.tournament) !== null && hoursState === 'open',
-      hoursState,
+        item.tournament.registration === 'open' &&
+        onDemandHours(item.tournament) !== null &&
+        onDemandRegistration(item.tournament, now) === 'open',
+      action: tournamentAction(item, now),
       ...item,
     }
     const code = item.series?.publicCode
@@ -532,16 +540,12 @@ function groupSessions(
 // running late still takes players.
 function nextSession(sessions: Array<TournamentRow>, now: number) {
   const today = new Date(now).setHours(0, 0, 0, 0)
-  const rank = ({
-    tournament,
-    registeredCount = 0,
-    hoursState,
-  }: TournamentRow) =>
-    tournament.lifecycle === 'registration' &&
-    !tournament.draftStarted &&
-    hoursState !== 'over' &&
+  const rank = ({ tournament, registeredCount = 0 }: TournamentRow) =>
+    tournament.lifecycle === 'upcoming' &&
+    onDemandRegistration(tournament, now) !== 'over' &&
     startsWithin(tournament, { from: today })
-      ? registeredCount < tournament.playerCapacity &&
+      ? tournament.registration === 'open' &&
+        registeredCount < tournament.playerCapacity &&
         !tournament.queueBusy &&
         !tournament.inviteOnly
         ? 0
@@ -850,29 +854,38 @@ function buildTournamentColumns(
     columns.push({
       id: 'status',
       accessorFn: (row) =>
-        row.kind === 'convention'
-          ? row.convention.lifecycle
-          : row.tournament.lifecycle,
+        row.kind !== 'convention'
+          ? row.tournament.lifecycle
+          : // The filter's "Upcoming" covers a convention's live run.
+            row.convention.lifecycle === 'registration'
+            ? 'upcoming'
+            : row.convention.lifecycle,
       filterFn: oneOfFilter,
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Status" />
       ),
       cell: ({ row }) => {
         const item = row.original
-        return (
-          <TournamentLifecycleBadge
-            lifecycle={
-              item.kind === 'convention'
-                ? item.convention.lifecycle
-                : item.tournament.lifecycle
-            }
-            draftStarted={
-              item.kind !== 'convention' && item.tournament.draftStarted
-            }
-            registration={
-              item.kind === 'convention' ? undefined : item.hoursState
-            }
-            suspended={row.original.suspended}
+        if (item.kind === 'convention')
+          return (
+            <TournamentLifecycleBadge
+              lifecycle={item.convention.lifecycle}
+              suspended={item.suspended}
+            />
+          )
+        const { tournament, suspended } = item
+        // A player's list names a scheduled opening. Staff see it in the event.
+        return variant === 'public' &&
+          !suspended &&
+          tournament.registration === 'closed' &&
+          tournament.registrationOpensAt !== undefined ? (
+          <Badge variant="outline">
+            {opensLabel(tournament, tournament.registrationOpensAt)}
+          </Badge>
+        ) : (
+          <TournamentStatusBadge
+            tournament={tournament}
+            suspended={suspended}
           />
         )
       },
@@ -906,7 +919,7 @@ function buildTournamentColumns(
           variant={variant}
           // A convention's page doesn't load the viewer's entries, so it
           // can't tell who has already joined.
-          action={grouped ? tournamentAction(row.original) : viewDetails}
+          action={(grouped && row.original.action) || viewDetails}
         />
       ),
   })
@@ -931,22 +944,23 @@ function joinAction(event: {
   }
 }
 
-function tournamentAction({
-  tournament,
-  registeredCount = 0,
-  hoursState,
-}: TournamentRow): PublicAction {
-  if (
-    tournament.lifecycle !== 'registration' ||
-    tournament.draftStarted ||
-    tournament.inviteOnly ||
-    hoursState === 'over'
-  )
+function opensLabel(
+  { timeZone }: Pick<TournamentTableTournament, 'timeZone'>,
+  opensAt: number,
+) {
+  return `Registration opens ${formatTournamentDateShort(opensAt, timeZone)}`
+}
+
+function tournamentAction(
+  { tournament, registeredCount = 0 }: TournamentTableItem,
+  now: number,
+): PublicAction {
+  if (tournament.lifecycle !== 'upcoming' || tournament.inviteOnly)
     return viewDetails
-  if (hoursState === 'early' && tournament.onDemand)
-    return {
-      label: `Opens ${formatTournamentDateShort(tournament.onDemand.opensAt, tournament.timeZone)}`,
-    }
+  const opensAt = registrationOpening(tournament, now)
+  if (opensAt !== null) return { label: opensLabel(tournament, opensAt) }
+  if (registrationStatus(tournament, now) === 'closed')
+    return { label: 'Registration closed' }
   const full = registeredCount >= tournament.playerCapacity
   if (full && !tournament.automaticWaitlist) return { label: 'Full' }
   // An organizer places each applicant, even once the event is full.

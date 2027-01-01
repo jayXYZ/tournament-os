@@ -84,16 +84,19 @@ export async function listsReleased(ctx: QueryCtx, tournament: Tournament) {
   )
     return false;
   if (tournament.lifecycle === "completed") return true;
-  if (tournament.decklistPublication !== "start") return false;
-  if (tournament.lifecycle === "cancelled") {
-    // Cancellation keeps the first phase's round pointer. A meeting never
-    // sets it and rewinding round one clears it.
-    return (
-      (await phaseByOrder(ctx, tournament._id, 1))?.phaseCurrentRound !==
-      undefined
-    );
-  }
-  return tournament.lifecycle === "in_progress";
+  if (
+    tournament.decklistPublication !== "start" ||
+    (tournament.lifecycle !== "in_progress" &&
+      tournament.lifecycle !== "cancelled")
+  )
+    return false;
+  // Lists go out with round one, not with a first draft: players are still
+  // building then. Cancellation keeps the first phase's round pointer. A
+  // meeting or draft never sets it and rewinding round one clears it.
+  return (
+    (await phaseByOrder(ctx, tournament._id, 1))?.phaseCurrentRound !==
+    undefined
+  );
 }
 
 // Shared by the page and direct reads. F14 must check decklists?.canView

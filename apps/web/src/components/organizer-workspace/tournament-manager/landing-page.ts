@@ -4,15 +4,10 @@ import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 export function landingPage({
   format,
   lifecycle,
-  draftStarted,
-}: Pick<Doc<'tournaments'>, 'format' | 'lifecycle' | 'draftStarted'>) {
+}: Pick<Doc<'tournaments'>, 'format' | 'lifecycle'>) {
   if (lifecycle === 'setup') return '/admin/tournaments/$tournamentId/settings'
   if (format !== 'registration only') {
-    // Seating the first draft closes the field before round one is paired.
-    if (
-      lifecycle === 'in_progress' ||
-      (lifecycle === 'registration' && draftStarted)
-    )
+    if (lifecycle === 'in_progress')
       return '/admin/tournaments/$tournamentId/pairings'
     if (lifecycle === 'completed')
       return '/admin/tournaments/$tournamentId/standings'

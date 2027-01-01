@@ -3,7 +3,7 @@ import {
   podSizes,
 } from '@paper-pairings/shared/draft'
 import {
-  formatOnDemandOpening,
+  formatOpening,
   onDemandHours,
   onDemandRegistration,
 } from '@paper-pairings/shared/event-start'
@@ -59,12 +59,11 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
   switch (step.kind) {
     case 'publishTournament':
       return {
-        actionLabel: 'Publish & open registration',
-        reviewLabel: 'Publish and open registration',
-        successLabel: 'Registration opened',
+        actionLabel: 'Publish',
+        successLabel: 'Published',
         hint: step.ready
           ? tournament.seriesId && !tournament.onDemand
-            ? 'Opens registration for every start time of this event.'
+            ? 'Publishes every start time of this event.'
             : 'Nobody can register until the event is published.'
           : step.reason,
       }
@@ -83,7 +82,7 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
         hint: step.ready
           ? tournament.lifecycle === 'in_progress'
             ? 'Seats everyone who advances in new pods, grouped by their standing.'
-            : `Seats ${field.active} players at random in ${describePods(field.active)} and closes registration.${describeEnded(tournament)}`
+            : `Seats ${field.active} players at random in ${describePods(field.active)}${tournament.registration === 'open' ? ' and closes registration' : ''}.${describeEnded(tournament)}`
           : step.reason,
       }
     case 'startDeckBuilding':
@@ -98,7 +97,7 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
       return {
         ...generation,
         hint: step.ready
-          ? `Pairs round 1 for ${field.active} ${field.active === 1 ? 'player' : 'players'} and starts the event.`
+          ? `Pairs round 1 for ${field.active} ${field.active === 1 ? 'player' : 'players'}${tournament.lifecycle === 'upcoming' ? ' and starts the event' : ''}.`
           : step.reason,
       }
     case 'publishPairings':
@@ -233,7 +232,7 @@ export function withinOnDemandHours(
       ready: false,
       reason:
         window === 'early'
-          ? `Can’t start before it opens on ${formatOnDemandOpening(hours, tournament.timeZone)}`
+          ? `Can’t start before it opens on ${formatOpening(hours.opensAt, tournament.timeZone)}`
           : 'The last start passed before this event filled',
     },
   }

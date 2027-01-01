@@ -161,7 +161,8 @@ test('the child row shows its venue and the confirmation names only the event', 
       {
         _id: 'child',
         name: 'Modern Cup',
-        lifecycle: 'registration',
+        lifecycle: 'upcoming',
+        registration: 'open',
         timeZone: convention.timeZone,
         startDate: convention.startDate,
         venue: {

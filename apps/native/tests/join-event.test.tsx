@@ -54,7 +54,8 @@ const event: PlayerTournamentEvent = {
     _id: "event" as PlayerTournamentEvent["tournament"]["_id"],
     name: "Friday Modern",
     publicCode: "FRIDAY",
-    lifecycle: "registration",
+    lifecycle: "upcoming",
+    registration: "open",
     visibility: "private",
     startDate: 1000,
     timeZone: "UTC",
@@ -123,7 +124,7 @@ test("an on-demand event waits until it opens, then takes entries", () => {
     });
   expect(on(Date.UTC(2099, 2, 6), Date.UTC(2099, 2, 7) - 1)).toBeNull();
   expect(document.body.textContent).toContain(
-    "Registration opens on Friday, March 6, 2099 at 12:00 AM UTC.",
+    "Registration opens Friday, March 6, 2099 at 12:00 AM UTC.",
   );
   expect(on(0, Date.UTC(2099, 0, 1))?.textContent).toBe(
     "Register for this event",
@@ -181,7 +182,7 @@ test.each(["closed", "full", "badge"])(
         entryFeeCents: 1500,
         inviteOnly: true,
         automaticWaitlist: true,
-        lifecycle: gate === "closed" ? "in_progress" : "registration",
+        lifecycle: gate === "closed" ? "in_progress" : "upcoming",
       },
       registeredCount: gate === "full" ? 8 : 1,
       series: null,

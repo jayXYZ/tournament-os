@@ -53,13 +53,13 @@ export function TournamentSettingsCard({
 }: {
   tournament: Doc<'tournaments'>
 }) {
-  // Starting play or seating the draft elsewhere closes this form's draft. A
+  // Starting play elsewhere closes this form's draft. A
   // rewind must reopen the saved settings, including the actual collection and
   // sharing choices.
   const locked = isPreStartLocked(tournament)
   return (
     <SettingsForm
-      key={`${tournament._id}-${locked}-${!!tournament.draftStarted}`}
+      key={`${tournament._id}-${locked}`}
       tournament={tournament}
       locked={locked}
     />
@@ -94,11 +94,7 @@ function SettingsForm({
     timeZone: tournament.timeZone,
     venue: tournament.venueId ?? null,
   }
-  // Seating an on-demand draft set the start to when it happened.
-  const startIsFact = !!tournament.draftStarted && !!tournament.onDemand
   const basics = { ...saved, ...draft }
-  if (startIsFact)
-    basics.startDateTime = venueInput(tournament.startDate, basics.timeZone)
   function editBasics(next: TournamentBasicsValue) {
     setDraft({
       ...(next.venue !== saved.venue && {
@@ -110,7 +106,7 @@ function SettingsForm({
         playerCapacity: next.playerCapacity,
       }),
       ...((next.timeZone !== saved.timeZone ||
-        (!startIsFact && next.startDateTime !== saved.startDateTime) ||
+        next.startDateTime !== saved.startDateTime ||
         next.day !== saved.day ||
         next.opens !== saved.opens ||
         next.lastStart !== saved.lastStart) && {
@@ -178,7 +174,6 @@ function SettingsForm({
           timeZone: basics.timeZone,
         }),
         ...(draft.timeZone !== undefined &&
-          !startIsFact &&
           (waiting
             ? // A venue in the same zone leaves the hours out.
               (draft.day !== undefined ||
@@ -285,14 +280,13 @@ function SettingsForm({
               defaultTimeZone={tournament.timeZone}
               zoneLock={tournament.conventionId && conventionZoneLock}
               disabled={disabled}
-              startDisabled={startIsFact}
               idPrefix="settings"
               competition={
                 format === 'registration only'
                   ? undefined
                   : {
                       format,
-                      disabled: tournament.draftStarted,
+                      disabled,
                       onChange: setFormat,
                     }
               }
@@ -308,7 +302,7 @@ function SettingsForm({
             )}
             {!registrationOnly && (
               <>
-                {basics.timeZone !== tournament.timeZone && !startIsFact && (
+                {basics.timeZone !== tournament.timeZone && (
                   <FieldDescription role="status">
                     {waiting
                       ? 'The opening time and last start stay at the times shown in the new zone. A saved decklist deadline keeps its original instant unless you edit it.'
@@ -358,9 +352,9 @@ function SettingsForm({
                     />
                     <FieldDescription>
                       Use the venue time. Player submissions close at this time
-                      or when play starts, whichever comes first. Leave blank to
-                      close at the start of play. Rewinding round one reopens
-                      submissions unless the deadline has passed.
+                      or when round one is paired, whichever comes first. Leave
+                      blank to close when round one is paired. Rewinding round
+                      one reopens submissions unless the deadline has passed.
                     </FieldDescription>
                   </Field>
                 ) : null}

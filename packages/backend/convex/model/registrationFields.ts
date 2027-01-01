@@ -153,7 +153,7 @@ async function accessibleEntry(
   if (
     !event?.registrationFields ||
     event.pendingCleanup ||
-    (event.lifecycle !== "registration" && event.lifecycle !== "in_progress")
+    (event.lifecycle !== "upcoming" && event.lifecycle !== "in_progress")
   )
     return null;
   if (audience === "player") {

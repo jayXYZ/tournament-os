@@ -28,7 +28,7 @@ function rateLimited(name: string) {
 
 async function seedPublicTournament(
   t: ReturnType<typeof createConvexTest>,
-  lifecycle: "setup" | "registration",
+  lifecycle: "setup" | "upcoming",
 ) {
   const { organizationId, userId } = await seedOrganizer(t, 100_000);
   return await t.run(async (ctx) => {
@@ -40,6 +40,7 @@ async function seedPublicTournament(
       createdBy: userId,
       visibility: "public",
       lifecycle,
+      registration: lifecycle === "upcoming" ? "open" : "closed",
       startDate: Date.now() + 60_000,
       playerCapacity: 64,
       format: "standard",
@@ -129,7 +130,8 @@ test("failed mutations do not consume rate-limit budget", async () => {
 
   await t.run(async (ctx) => {
     await ctx.db.patch("tournaments", tournamentId, {
-      lifecycle: "registration",
+      lifecycle: "upcoming",
+      registration: "open",
     });
   });
   await player.mutation(api.tournaments.registrations.registerSelf, {
@@ -141,7 +143,7 @@ test("registration churn exhausts the registerSelf bucket", async () => {
   const t = createConvexTest();
   const tournamentId: Id<"tournaments"> = await seedPublicTournament(
     t,
-    "registration",
+    "upcoming",
   );
   const churner = t.withIdentity(identity("churner"));
 

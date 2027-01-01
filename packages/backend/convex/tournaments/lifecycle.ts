@@ -81,10 +81,13 @@ import {
   requireTournamentFee,
   requireRefundDeadline,
 } from "../model/payments";
+import { syncRegistrationStartDatesBatch } from "../model/registrations";
 import {
-  syncRegistrationStartDatesBatch,
-  requireNoDraft,
-} from "../model/registrations";
+  closedRegistration,
+  openScheduledRegistration as openScheduledRegistrationTransition,
+  requireOpensBeforeStart,
+  setRegistration as setRegistrationModel,
+} from "../model/registrationState";
 import {
   closeRegistration as closeRegistrationTransition,
   cancelTournament as cancelTournamentTransition,
@@ -117,6 +120,7 @@ import {
   publicationSettings,
   tournamentCreationArgs,
   competitiveFormatValidator,
+  registrationChoice,
   tournamentLifecycleValidator,
   tournamentPhaseBestOfValidator,
   tournamentPhaseCutoffValidator,
@@ -478,7 +482,7 @@ export const updateTournamentSetup = mutation({
     }
 
     const start = editedStart(tournament, args, patch.timeZone);
-    // Later sessions copy the hours, even those of a draft that has started.
+    // Later sessions copy the hours, and a new zone can stretch them.
     if (tournament.onDemand && !start && patch.timeZone)
       requireWithinDay(tournament.onDemand, patch.timeZone);
     if (start) {
@@ -502,11 +506,12 @@ export const updateTournamentSetup = mutation({
             { tournamentId: tournament._id },
           );
         patch.onDemand = onDemand;
-        if (onDemand && tournament.lifecycle === "registration")
+        if (onDemand && tournament.lifecycle === "upcoming")
           await scheduleOnDemandHours(ctx, tournament._id, onDemand);
       }
       if (startDate !== tournament.startDate) {
         patch.startDate = startDate;
+        requireOpensBeforeStart({ ...tournament, startDate });
         // Every registration carries a denormalized copy of the start date (it
         // orders player history pages), so a reschedule must rewrite them all —
         // hence the unchanged-date guard above, which keeps unrelated settings
@@ -540,7 +545,7 @@ export const updateTournamentSetup = mutation({
       // Nobody could take new seats, and fewer would let a short event start.
       if (
         playerCapacity !== tournament.playerCapacity &&
-        tournament.lifecycle === "registration" &&
+        tournament.lifecycle === "upcoming" &&
         onDemandRegistration({ ...tournament, ...patch }, now) === "over"
       )
         throw userError(
@@ -551,8 +556,6 @@ export const updateTournamentSetup = mutation({
         await requestPromotion(ctx, tournament);
     }
     if (args.format !== undefined) {
-      if (args.format !== tournament.format)
-        requireNoDraft(tournament, "changing the format");
       if (args.format === "draft" && tournament.format !== "draft") {
         await retirePlayerMeetings(ctx, tournament._id);
         await requireMeetingKept(ctx, { ...tournament, ...patch });
@@ -678,7 +681,7 @@ async function requireMeetingKept(
   tournament: Doc<"tournaments">,
 ) {
   if (
-    tournament.lifecycle === "registration" &&
+    tournament.lifecycle === "upcoming" &&
     onDemandRegistration(tournament, Date.now()) === "over" &&
     !onDemandFieldComplete(tournament) &&
     (await swissPhaseByOrder(ctx, tournament._id, 1))?.playerMeetingStatus !==
@@ -714,17 +717,13 @@ function editedStart(
       args.onDemand.closesAt === onDemand.closesAt
     )
       return null;
-    // Seating the first draft started the event, so its start is a real time.
-    requireNoDraft(tournament, "changing this event's hours");
     return onDemandStart(args.onDemand, timeZone);
   }
   if (startDate === undefined || startDate === tournament.startDate)
     return null;
   if (onDemand)
     throw userError(
-      tournament.draftStarted
-        ? "This event started when its draft was seated, so its start can't change."
-        : "An on-demand event starts when it fills, so it can't take a start time.",
+      "An on-demand event starts when it fills, so it can't take a start time.",
     );
   return { startDate };
 }
@@ -866,7 +865,6 @@ export const updateTournamentPhases = mutation({
 
     const now = Date.now();
     requireCompetition(tournament);
-    requireNoDraft(tournament, "changing the phases");
     const orderedPhaseIds = await writePhases(
       ctx,
       args.tournamentId,
@@ -886,11 +884,37 @@ export const updateTournamentPhases = mutation({
 });
 
 export const publishTournament = mutation({
-  args: { tournamentId: v.id("tournaments") },
+  args: {
+    tournamentId: v.id("tournaments"),
+    registration: v.optional(registrationChoice),
+  },
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
-    return await publishTournamentTransition(ctx, access);
+    return await publishTournamentTransition(ctx, access, args.registration);
+  },
+});
+
+// Opens or closes an upcoming event to players, now or at a set time.
+export const setRegistration = mutation({
+  args: {
+    tournamentId: v.id("tournaments"),
+    registration: registrationChoice,
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const access = await requireOrganizerAccess(ctx, args.tournamentId);
+    await setRegistrationModel(ctx, access, args.registration);
+    return null;
+  },
+});
+
+export const openScheduledRegistration = internalMutation({
+  args: { tournamentId: v.id("tournaments"), opensAt: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { tournamentId, opensAt }) => {
+    await openScheduledRegistrationTransition(ctx, tournamentId, opensAt);
+    return null;
   },
 });
 
@@ -956,6 +980,7 @@ export const deleteTournament = mutation({
     await sessionTakenAway(ctx, tournament);
     await ctx.db.patch("tournaments", args.tournamentId, {
       lifecycle: "cancelled",
+      ...closedRegistration,
       pendingCleanup: "delete",
       visibility: "private",
       updatedAt: Date.now(),

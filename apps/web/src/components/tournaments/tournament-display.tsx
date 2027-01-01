@@ -1,5 +1,9 @@
-import { onDemandStartLabel } from '@paper-pairings/shared/event-start'
-import type { onDemandRegistration } from '@paper-pairings/shared/event-start'
+import {
+  awaitsOnDemandStart,
+  onDemandStartLabel,
+  registrationStatus,
+} from '@paper-pairings/shared/event-start'
+import type { RegistrationStatus } from '@paper-pairings/shared/event-start'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 
 import type { StatusTone } from '@/components/shared/status-dot'
@@ -8,8 +12,10 @@ import {
   StatusDot,
   statusDotToneClassName,
 } from '@/components/shared/status-dot'
+import { useClientClock } from '@/hooks/use-client-clock'
 
 export type TournamentLifecycle = Doc<'tournaments'>['lifecycle']
+type ConventionLifecycle = Doc<'conventions'>['lifecycle']
 export type TournamentVisibility = Doc<'tournaments'>['visibility']
 
 const tournamentLifecycles: Record<
@@ -17,10 +23,19 @@ const tournamentLifecycles: Record<
   { label: string; tone: StatusTone }
 > = {
   setup: { label: 'Setup', tone: 'muted' },
-  registration: { label: 'Open for registration', tone: 'accent' },
+  upcoming: { label: 'Upcoming', tone: 'accent' },
   in_progress: { label: 'In progress', tone: 'live' },
   completed: { label: 'Completed', tone: 'neutral' },
   cancelled: { label: 'Cancelled', tone: 'danger' },
+}
+
+const registrationStatuses: Record<
+  RegistrationStatus,
+  { label: string; tone: StatusTone }
+> = {
+  open: { label: 'Open for registration', tone: 'accent' },
+  early: { label: 'Registration not open yet', tone: 'muted' },
+  closed: { label: 'Registration closed', tone: 'muted' },
 }
 
 // Every lifecycle in workflow order: the Status chip's options and the
@@ -113,39 +128,55 @@ export function toDatetimeLocalValue(timestamp: number) {
 }
 
 // Whether the tournament's lifecycle is over — completed or cancelled.
-export function isTournamentEnded(lifecycle: TournamentLifecycle) {
-  return endedTournamentLifecycles.includes(lifecycle)
+export function isTournamentEnded(
+  lifecycle: TournamentLifecycle | ConventionLifecycle,
+) {
+  return lifecycle === 'completed' || lifecycle === 'cancelled'
 }
 
 export function TournamentLifecycleBadge({
   lifecycle,
-  draftStarted = false,
-  registration = 'open',
+  registration,
   suspended = false,
 }: {
-  lifecycle: TournamentLifecycle
-  // A first draft closes registration before the event is in progress.
-  draftStarted?: boolean
-  // Where the time stands in an on-demand event's hours.
-  registration?: ReturnType<typeof onDemandRegistration>
+  // Conventions show this badge too, and still have a registration stage.
+  lifecycle: TournamentLifecycle | ConventionLifecycle
+  // An upcoming event says whether players can register instead of "Upcoming".
+  registration?: RegistrationStatus
   // The organizer is suspended. A finished event keeps its outcome.
   suspended?: boolean
 }) {
   const status =
     suspended && !isTournamentEnded(lifecycle)
       ? ({ label: 'Suspended', tone: 'danger' } as const)
-      : draftStarted && lifecycle === 'registration'
-        ? ({ label: 'Draft underway', tone: 'live' } as const)
-        : lifecycle === 'registration' && registration !== 'open'
-          ? ({
-              label:
-                registration === 'early'
-                  ? 'Registration not open yet'
-                  : 'Registration closed',
-              tone: 'muted',
-            } as const)
+      : lifecycle === 'registration'
+        ? registrationStatuses.open
+        : lifecycle === 'upcoming' && registration
+          ? registrationStatuses[registration]
           : tournamentLifecycles[lifecycle]
   return <StatusDot tone={status.tone}>{status.label}</StatusDot>
+}
+
+// A tournament's status. While it is upcoming, that is whether players can
+// register.
+export function TournamentStatusBadge({
+  tournament,
+  suspended,
+}: {
+  tournament: Pick<
+    Doc<'tournaments'>,
+    'lifecycle' | 'registration' | 'registrationOpensAt' | 'onDemand'
+  >
+  suspended?: boolean
+}) {
+  const now = useClientClock({ enabled: awaitsOnDemandStart(tournament) })
+  return (
+    <TournamentLifecycleBadge
+      lifecycle={tournament.lifecycle}
+      registration={registrationStatus(tournament, now)}
+      suspended={suspended}
+    />
+  )
 }
 
 export const tournamentVisibilities: Record<

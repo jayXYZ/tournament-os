@@ -10,13 +10,15 @@ create one, call `tournaments.lifecycle.createRegistrationEvent`.
 1. Create the event through the API with a name, start, time zone and
    capacity (2–2,048), or use **Copy event** to repeat one on a new date and
    change the rest in **Settings**. The start is for the schedule.
-   Registration stays open until staff close or cancel it.
+   Once open, registration stays open until staff close or cancel the event.
 2. In **Settings**, choose visibility, approval, invitation, waitlist and
-   registration field rules. Review the public details, then **Publish**.
+   registration field rules. Review the public details, then **Publish**
+   and choose whether registration opens now, at a set time or when you open it.
    Use the event page, invite link or join QR. Private events need an
    invitation for initial access. **Invite only** also requires a personal
    invitation for a new application. Web and native participants can see
-   their own status and withdraw during registration.
+   their own status and withdraw until the event is
+   completed or cancelled.
 3. In **Registrations**, review applications, promote or decline waitlisted
    entries, enroll by email or add guests by name. Staff enrollment takes a
    confirmed place immediately, subject to capacity. For an unnamed entry,
@@ -37,10 +39,11 @@ create one, call `tournaments.lifecycle.createRegistrationEvent`.
 5. In **Registrations**, select **Close registration**, review the confirmed count
    and confirm. A count change requires another review. Resolve pending
    and waitlisted entries first. Even an empty roster can close. Closing is
-   permanent and stops sign-ups, withdrawals, enrollments and admission
+   permanent, completes the event and stops sign-ups, withdrawals, enrollments and admission
    decisions. Find the event again under **Completed** in the organizer
    Status filter. Registrations and Activity stay available. Participants
-   can return by event link, and the event leaves their active list.
+   can return by event link, and the event leaves their active list. If
+   registration isn't open, **Complete event** does the same.
 6. If the event is called off, choose **Cancel event** instead. This keeps
    the admission history, ends outstanding applications and prevents further
    downloads. Published events cannot be deleted. For an unpublished draft,
@@ -53,7 +56,7 @@ to another registration, ask the player to register directly with fresh
 details. Do not reuse an earlier form or CSV. A later holder of the old
 address can register on their own under the normal admission rules.
 
-While registration is open, the roster keeps an event-specific digest of
+Until the event is completed or cancelled, the roster keeps an event-specific digest of
 each address staff use to enroll someone, including through CSV. This
 prevents an old form from creating a second seat after an address change.
 These digests are pseudonymous data. They stay out of downloads, never
@@ -83,7 +86,7 @@ an existing seat without resubmitting answers, even after the invitation
 expires or the event closes. On a closed event, choose **Sign in to check
 your registration** to check a place or Claim an existing seat.
 
-During registration the holder can see the original answers and optionally
+Until the event is completed or cancelled, the holder can see the original answers and optionally
 share them with current active organization Owners. Sharing starts off.
 Admin and Staff roles confer no access to saved answers.
 Closing or cancelling immediately ends reads and
@@ -92,7 +95,7 @@ schedules deletion. A later Claim cannot restore answers.
 ## Importing a roster
 
 Active organization Owners, Admins and Staff can use **Registrations →
-Import CSV** while registration is open. Follow the [CSV import guide](entrant-import.md)
+Import CSV** once the event is published, until it is completed or cancelled. Follow the [CSV import guide](entrant-import.md)
 and download the event template. It starts with `name,email` and adds
 `publisher_id` or `eligibility` for enabled fields. Check the mapping before
 confirming. The preview hides private answers. Check names, email
@@ -133,10 +136,10 @@ event name and code.
 Each account can make up to 20 downloads in a burst. The allowance
 refills by one per minute, independently of other staff and roster actions.
 
-| Column       | Value                                                                                | Who can download                                      | When                                                                          |
-| ------------ | ------------------------------------------------------------------------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Row          | Sequential number in this file only                                                  | Active Owner, Admin or Staff of the host organization | Open registration or closed under Completed, while the organization is active |
-| Display name | Real name first when available, or `Name withheld` for missing or email-shaped names | Same three roles                                      | Same window                                                                   |
+| Column       | Value                                                                                | Who can download                                      | When                                                    |
+| ------------ | ------------------------------------------------------------------------------------ | ----------------------------------------------------- | ------------------------------------------------------- |
+| Row          | Sequential number in this file only                                                  | Active Owner, Admin or Staff of the host organization | Upcoming or Completed, while the organization is active |
+| Display name | Real name first when available, or `Name withheld` for missing or email-shaped names | Same three roles                                      | Same window                                             |
 
 A participant, invitation holder, member of another organization or signed-out
 viewer has no download permission through that relationship. Drafts, cancelled

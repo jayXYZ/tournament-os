@@ -238,15 +238,15 @@ export async function settleOrdersOnEntryExit(
 
 const SWEEP_BATCH = 32;
 
-// Closes every open (unpaid) order for an event — scheduled when it starts
-// (unpaid approvals lapse; they never seat) and as the first stage of the
+// Closes every open (unpaid) order for an event — scheduled when it starts,
+// which a first draft does (unpaid approvals lapse; they never seat) and as the first stage of the
 // cancellation and completion sweeps. Terminates because closed orders
 // leave the queried status ranges.
 //
 // The entry awaiting each closed order lapses with it. A pending row without
 // the review flag is pending only for its payment (schema.ts
-// tournamentRegistrations.awaitingReview), and the event has left
-// registration, so nothing can ever seat it: left alone it would read as
+// tournamentRegistrations.awaitingReview), and the event is no longer
+// upcoming, so nothing can ever seat it: left alone it would read as
 // "pending" forever — not review work, not payable, never cleared. The
 // sweep therefore withdraws it the way the webhook's session expiry does
 // (payments/webhooks.ts closeUnpaidSession), with the same audit line. That
@@ -265,38 +265,21 @@ const SWEEP_BATCH = 32;
 export const closeOpenOrdersSweep = internalMutation({
   args: {
     ...moneyRowOwnerArgs,
-    offerGeneration: v.optional(v.number()),
-    closedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const owner = parseMoneyRowOwner(args);
-    // Undoing a draft or rewinding round one can reopen registration before
-    // this runs. Then only orders from before it closed lapse, not a checkout
-    // opened since.
+    // Undoing the start waits until every order it closed is gone, so any open
+    // on an upcoming event is newer and stays payable.
     const tournament =
       owner.kind === "tournament"
         ? await ctx.db.get("tournaments", owner.tournamentId)
         : null;
-    const reopened =
-      tournament?.lifecycle === "registration" && !tournament.draftStarted;
-    const closedAt = reopened ? args.closedAt : undefined;
+    if (tournament?.lifecycle === "upcoming") return null;
     let sawFullPage = false;
     for (const status of OPEN_ORDER_STATUSES) {
-      // A rewind may already have opened a new generation of offers.
-      const orders = await (
-        args.offerGeneration !== undefined && owner.kind === "tournament"
-          ? ctx.db
-              .query("paymentOrders")
-              .withIndex(
-                "by_tournamentId_and_status_and_offerGeneration",
-                (q) =>
-                  q
-                    .eq("tournamentId", owner.tournamentId)
-                    .eq("status", status)
-                    .eq("offerGeneration", args.offerGeneration),
-              )
-          : ownerOrdersQuery(ctx, owner, status, closedAt)
-      ).take(SWEEP_BATCH);
+      const orders = await ownerOrdersQuery(ctx, owner, status).take(
+        SWEEP_BATCH,
+      );
       sawFullPage ||= orders.length === SWEEP_BATCH;
       for (const order of orders) {
         const now = Date.now();

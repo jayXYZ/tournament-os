@@ -284,7 +284,7 @@ test("cancelling a convention leaves its children attached and untouched", async
   const child = await t.run(async (ctx) =>
     ctx.db.get("tournaments", tournamentId),
   );
-  expect(child?.lifecycle).toBe("registration");
+  expect(child?.lifecycle).toBe("upcoming");
   expect(child?.conventionId).toBe(conventionId);
 });
 

@@ -59,7 +59,8 @@ test("listPublic returns future public tournaments in start date order", async (
       ...base,
       name: "Past Public",
       visibility: "public",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
+      registration: "open",
       startDate: now - 60_000,
     });
     await ctx.db.insert("tournaments", {
@@ -67,6 +68,7 @@ test("listPublic returns future public tournaments in start date order", async (
       name: "Future Setup",
       visibility: "public",
       lifecycle: "setup",
+      registration: "closed",
       startDate: now + 30_000,
     });
     await ctx.db.insert("tournaments", {
@@ -74,6 +76,7 @@ test("listPublic returns future public tournaments in start date order", async (
       name: "Future Cancelled",
       visibility: "public",
       lifecycle: "cancelled",
+      registration: "closed",
       startDate: now + 45_000,
     });
     await ctx.db.insert("tournaments", {
@@ -81,27 +84,31 @@ test("listPublic returns future public tournaments in start date order", async (
       name: "Future In Progress",
       visibility: "public",
       lifecycle: "in_progress",
+      registration: "closed",
       startDate: now + 50_000,
     });
     await ctx.db.insert("tournaments", {
       ...base,
       name: "Future Unlisted",
       visibility: "unlisted",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
+      registration: "open",
       startDate: now + 60_000,
     });
     const later = await ctx.db.insert("tournaments", {
       ...base,
       name: "Later Public",
       visibility: "public",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
+      registration: "open",
       startDate: now + 120_000,
     });
     const earlier = await ctx.db.insert("tournaments", {
       ...base,
       name: "Earlier Public",
       visibility: "public",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
+      registration: "open",
       startDate: now + 90_000,
     });
 
@@ -165,7 +172,8 @@ test("getPublicTournament hides private and unpublished events and reports regis
       publicCode: specPublicCode(100_001),
       seed: 1,
       visibility: "public",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
+      registration: "open",
       startDate: now + 60_000,
     });
     const privateId = await ctx.db.insert("tournaments", {
@@ -174,7 +182,8 @@ test("getPublicTournament hides private and unpublished events and reports regis
       publicCode: specPublicCode(100_002),
       seed: 1,
       visibility: "private",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
+      registration: "open",
       startDate: now + 60_000,
     });
     const unlistedId = await ctx.db.insert("tournaments", {
@@ -183,7 +192,8 @@ test("getPublicTournament hides private and unpublished events and reports regis
       publicCode: specPublicCode(100_003),
       seed: 1,
       visibility: "unlisted",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
+      registration: "open",
       startDate: now + 60_000,
     });
     const setupId = await ctx.db.insert("tournaments", {
@@ -193,6 +203,7 @@ test("getPublicTournament hides private and unpublished events and reports regis
       seed: 1,
       visibility: "public",
       lifecycle: "setup",
+      registration: "closed",
       startDate: now + 60_000,
     });
 
@@ -324,6 +335,7 @@ test("getPublicTournament keeps private events resolvable for registered players
       name: "Private Live Event",
       visibility: "private",
       lifecycle: "in_progress",
+      registration: "closed",
       startDate: now - 60_000,
     });
     const participant1Id = await insertLinkedParticipant(ctx, playerUserId);
@@ -452,7 +464,8 @@ test("registerSelf lets a cancelled player rejoin a private event but admits no 
       updatedAt: now,
       name: "Private Invitational",
       visibility: "private",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
+      registration: "open",
       startDate: now + 60_000,
     });
   });
@@ -572,7 +585,8 @@ test("listMyTournaments returns every confirmed seat for ongoing and upcoming ev
       ...base,
       name: "Later Public Event",
       visibility: "public",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
+      registration: "open",
       startDate: now + 120_000,
     });
     const inProgress = await ctx.db.insert("tournaments", {
@@ -580,6 +594,7 @@ test("listMyTournaments returns every confirmed seat for ongoing and upcoming ev
       name: "In Progress Event",
       visibility: "public",
       lifecycle: "in_progress",
+      registration: "closed",
       startDate: now + 60_000,
     });
     const completed = await ctx.db.insert("tournaments", {
@@ -587,13 +602,15 @@ test("listMyTournaments returns every confirmed seat for ongoing and upcoming ev
       name: "Completed Event",
       visibility: "public",
       lifecycle: "completed",
+      registration: "closed",
       startDate: now - 60_000,
     });
     const droppedFrom = await ctx.db.insert("tournaments", {
       ...base,
       name: "Dropped Event",
       visibility: "public",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
+      registration: "open",
       startDate: now + 90_000,
     });
     const disqualifiedFromId = await ctx.db.insert("tournaments", {
@@ -601,6 +618,7 @@ test("listMyTournaments returns every confirmed seat for ongoing and upcoming ev
       name: "Disqualified Event",
       visibility: "public",
       lifecycle: "in_progress",
+      registration: "closed",
       startDate: now + 30_000,
     });
 
@@ -718,6 +736,7 @@ test("listForOrganization returns every tournament for one organization, newest 
       name: "Past Setup",
       visibility: "public",
       lifecycle: "setup",
+      registration: "closed",
       startDate: now - 60_000,
     });
     const cancelled = await ctx.db.insert("tournaments", {
@@ -725,6 +744,7 @@ test("listForOrganization returns every tournament for one organization, newest 
       name: "Future Cancelled",
       visibility: "public",
       lifecycle: "cancelled",
+      registration: "closed",
       startDate: now + 45_000,
     });
     const completed = await ctx.db.insert("tournaments", {
@@ -732,6 +752,7 @@ test("listForOrganization returns every tournament for one organization, newest 
       name: "Future Completed",
       visibility: "public",
       lifecycle: "completed",
+      registration: "closed",
       startDate: now + 50_000,
     });
     await ctx.db.insert("tournaments", {
@@ -739,14 +760,16 @@ test("listForOrganization returns every tournament for one organization, newest 
       organizationId: otherOrganizationId,
       name: "Other Organization Public",
       visibility: "public",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
+      registration: "open",
       startDate: now + 75_000,
     });
     const publicTournament = await ctx.db.insert("tournaments", {
       ...base,
       name: "Public Event",
       visibility: "public",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
+      registration: "open",
       startDate: now + 90_000,
     });
     const setupTournament = await ctx.db.insert("tournaments", {
@@ -754,6 +777,7 @@ test("listForOrganization returns every tournament for one organization, newest 
       name: "Unpublished Setup",
       visibility: "public",
       lifecycle: "setup",
+      registration: "closed",
       startDate: now + 120_000,
     });
     const inProgressTournament = await ctx.db.insert("tournaments", {
@@ -761,6 +785,7 @@ test("listForOrganization returns every tournament for one organization, newest 
       name: "In Progress Event",
       visibility: "public",
       lifecycle: "in_progress",
+      registration: "closed",
       startDate: now + 150_000,
     });
 
@@ -835,25 +860,28 @@ test("listForOrganization reads only the requested lifecycle", async () => {
       ...base,
       name: "Older Completed",
       lifecycle: "completed",
+      registration: "closed",
       startDate: now - 120_000,
     });
     await ctx.db.insert("tournaments", {
       ...base,
       name: "Newer Completed",
       lifecycle: "completed",
+      registration: "closed",
       startDate: now - 60_000,
     });
     await ctx.db.insert("tournaments", {
       ...base,
       name: "Upcoming",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
+      registration: "open",
       startDate: now + 60_000,
     });
   });
 
   const active = await organizer.query(
     api.tournaments.lifecycle.listForOrganization,
-    { organizationId, lifecycle: "registration", paginationOpts },
+    { organizationId, lifecycle: "upcoming", paginationOpts },
   );
   expect(active.page.map((row) => row.name)).toEqual(["Upcoming"]);
   const ended = await organizer.query(
@@ -900,6 +928,7 @@ test("listForOrganization keeps a live event reachable behind a long completed h
       ...base,
       name: "Running Now",
       lifecycle: "in_progress",
+      registration: "closed",
       startDate: now - 60_000,
     });
     // More completed events than any single-lifecycle bound, all dated after
@@ -909,6 +938,7 @@ test("listForOrganization keeps a live event reachable behind a long completed h
         ...base,
         name: `Completed ${index}`,
         lifecycle: "completed",
+        registration: "closed",
         startDate: now + (index + 1) * 60_000,
       });
     }
@@ -3144,7 +3174,7 @@ test("phase cutoffs are validated against the phase structure", async () => {
   });
 });
 
-test("rewinding round one ignores byes, clears the timer, and reopens registration", async () => {
+test("rewinding round one ignores byes, clears the timer, and returns to upcoming", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const authed = t.withIdentity(organizerIdentity);
@@ -3191,7 +3221,7 @@ test("rewinding round one ignores byes, clears the timer, and reopens registrati
     api.tournaments.lifecycle.getTournamentSetup,
     { tournamentId },
   );
-  expect(after.tournament.lifecycle).toBe("registration");
+  expect(after.tournament.lifecycle).toBe("upcoming");
   expect(after.tournament.roundTimer).toBeUndefined();
   expect(after.phases[0].phaseStatus).toBe("upcoming");
   expect(after.phases[0].phaseCurrentRound).toBeUndefined();
@@ -3218,7 +3248,7 @@ test("rewind requires an in-progress lifecycle", async () => {
 
   for (const lifecycle of [
     "setup",
-    "registration",
+    "upcoming",
     "cancelled",
     "completed",
   ] as const) {
@@ -3691,7 +3721,7 @@ test("disqualifying an eliminated player preserves the elimination record", asyn
   ).toBeUndefined();
 });
 
-// Every non-confirmed transition today runs in lifecycle "registration",
+// Every non-confirmed transition today runs in lifecycle "upcoming",
 // where no standings rows exist, so no mutation can reach this yet. This pins
 // setRegistrationState's contract ahead of the flows that will (an
 // approval/rejection of a mid-play entry, a mid-play cancel): a standings row
@@ -4174,7 +4204,12 @@ test("a player whose drop survived a rewind can cancel and re-register", async (
   );
   expect(setup.tournament.confirmedRegistrationCount).toBe(3);
 
-  // A change of heart follows the normal re-registration path.
+  // Once registration is open again, a change of heart follows the normal
+  // re-registration path.
+  await organizer.mutation(api.tournaments.lifecycle.setRegistration, {
+    tournamentId,
+    registration: "open",
+  });
   await expect(
     player.mutation(api.tournaments.registrations.registerSelf, {
       tournamentId,

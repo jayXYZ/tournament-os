@@ -146,9 +146,9 @@ describe("a scheduled series", () => {
       tournamentId: second._id,
     });
     expect((await sessions()).map((row) => row.lifecycle)).toEqual([
-      "registration",
-      "registration",
-      "registration",
+      "upcoming",
+      "upcoming",
+      "upcoming",
     ]);
     await expect(
       owner.mutation(lifecycle.publishTournament, event),
@@ -178,7 +178,7 @@ describe("a scheduled series", () => {
       expectedTarget: board!.advanceTarget!,
     });
     expect(
-      (await sessions()).every((row) => row.lifecycle === "registration"),
+      (await sessions()).every((row) => row.lifecycle === "upcoming"),
     ).toBe(true);
   });
 
@@ -197,8 +197,8 @@ describe("a scheduled series", () => {
     await addTimes(noon);
     const [first, second, third] = await sessions();
     expect([second, third]).toMatchObject([
-      { name: "Learn to Play #2", startDate: two, lifecycle: "registration" },
-      { name: "Learn to Play #3", startDate: noon, lifecycle: "registration" },
+      { name: "Learn to Play #2", startDate: two, lifecycle: "upcoming" },
+      { name: "Learn to Play #3", startDate: noon, lifecycle: "upcoming" },
     ]);
     const series = () => owner.query(api.series.forTournament, event);
     expect((await series())?.upcoming.map((row) => row._id)).toEqual([
@@ -231,7 +231,7 @@ describe("a scheduled series", () => {
     await addTimes(noon);
     const [, added] = await sessions();
     expect(added).toMatchObject({
-      lifecycle: "registration",
+      lifecycle: "upcoming",
       confirmedRegistrationCount: 0,
     });
   });
@@ -426,7 +426,7 @@ describe("a scheduled series", () => {
     await t.mutation(internal.series.openNext, { seriesId });
     expect((await sessions()).at(-1)).toMatchObject({
       name: "Learn to Play #3",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
     });
   });
 
@@ -548,8 +548,8 @@ describe("organization review", () => {
     expect(await nextStep()).toMatchObject({ ready: true, reason: null });
     await publish();
     expect((await sessions()).map((row) => row.lifecycle)).toEqual([
-      "registration",
-      "registration",
+      "upcoming",
+      "upcoming",
     ]);
   });
 
@@ -582,7 +582,7 @@ describe("organization review", () => {
     expect((await read(second._id)).seriesId).toBeUndefined();
     await owner.mutation(lifecycle.publishTournament, event);
     expect((await sessions()).map((row) => row.lifecycle)).toEqual([
-      "registration",
+      "upcoming",
     ]);
   });
 });

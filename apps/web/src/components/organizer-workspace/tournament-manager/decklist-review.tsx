@@ -56,6 +56,14 @@ export function MissingDecklists({
   inspect: (id: RegistrationId) => void
 }) {
   const [open, setOpen] = useState(false)
+  // A draft event takes lists until round one is paired, while it is already
+  // under way.
+  const drafting =
+    tournament.format === 'draft' && tournament.lifecycle === 'in_progress'
+  const board = useQuery(
+    api.tournaments.rounds.getPairingsBoard,
+    drafting ? { tournamentId: tournament._id } : 'skip',
+  )
   const missing = useQuery(
     api.tournaments.decklists.listMissingDecklists,
     open ? { tournamentId: tournament._id } : 'skip',
@@ -63,7 +71,9 @@ export function MissingDecklists({
   const deadline = tournament.decklistDeadline
   const now = useClientClock({ enabled: deadline !== undefined })
   const closed =
-    tournament.lifecycle !== 'registration' ||
+    (drafting
+      ? board?.phases.at(0)?.rounds.length !== 0
+      : tournament.lifecycle !== 'upcoming') ||
     (deadline !== undefined && now >= deadline)
   return (
     <details
@@ -75,7 +85,7 @@ export function MissingDecklists({
         {!open ? unchecked : missing ? `(${missing.length})` : '…'}
         <span className="ml-2 font-normal text-muted-foreground">
           {tournament.lifecycle === 'setup'
-            ? 'Opens with registration.'
+            ? 'Opens when the event is published.'
             : closed
               ? 'Player submissions closed.'
               : decklistWindow(deadline, tournament.timeZone)}

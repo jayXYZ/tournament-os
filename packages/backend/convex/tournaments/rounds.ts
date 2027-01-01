@@ -77,7 +77,10 @@ import {
 // model/progression, which owns the sequencing and the readiness rules.
 
 export const advance = mutation({
-  args: { tournamentId: v.id("tournaments"), expectedTarget: v.string() },
+  args: {
+    tournamentId: v.id("tournaments"),
+    expectedTarget: v.string(),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
@@ -556,7 +559,7 @@ export const getPairingsBoard = query({
     const playersAwaitingDetails = await Promise.all(
       (facts.playersAwaitingDetails ?? []).map(async (registration) => ({
         dropToken:
-          tournament.lifecycle === "registration"
+          facts.round === null
             ? await organizerDropToken(tournament, registration)
             : null,
         registrationId: registration._id,
@@ -577,7 +580,7 @@ export const getPairingsBoard = query({
       liveRound: liveRoundSummary(facts),
       field,
       awaitingCheckIn:
-        tournament.checkInEnabled && tournament.lifecycle === "registration"
+        tournament.checkInEnabled && tournament.lifecycle === "upcoming"
           ? attendanceTotals(facts.activeRegistrations ?? []).awaiting
           : undefined,
       playersAwaitingDetails,

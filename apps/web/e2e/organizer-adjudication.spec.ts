@@ -4,6 +4,7 @@ import {
   advanceStep,
   createTestTournament,
   ensureOrganization,
+  publishEvent,
   seedTestPlayers,
 } from './helpers'
 
@@ -23,7 +24,7 @@ test('adjudication: a forfeit and a no-show award their matches without play', a
     roundCount: 1,
   })
 
-  await advanceStep(page, 'Publish & open registration')
+  await publishEvent(page)
   await seedTestPlayers(page, managerUrl, PLAYER_COUNT)
 
   await advanceStep(page, 'Generate pairings')
@@ -42,7 +43,7 @@ test('disqualification: the player loses their open match and leaves the standin
     roundCount: 1,
   })
 
-  await advanceStep(page, 'Publish & open registration')
+  await publishEvent(page)
   await seedTestPlayers(page, managerUrl, PLAYER_COUNT)
   await advanceStep(page, 'Generate pairings')
   await advanceStep(page, 'Publish pairings')

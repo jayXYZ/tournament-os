@@ -70,8 +70,8 @@ rounds by phase. Pairings includes player meetings and earlier rounds, while
 Standings only allows completed rounds. The selected round travels in the URL.
 
 Opening a tournament goes to the page for its current stage: Settings during
-setup, Registrations while sign-ups are open, Pairings once a draft is seated
-or play starts, and Standings when it's over. Registration-only events open
+setup, Registrations while it's upcoming, Pairings once play starts (seating
+the first draft included), and Standings when it's over. Registration-only events open
 on Registrations once published. Settings holds **Copy event** and **View
 public page**.
 

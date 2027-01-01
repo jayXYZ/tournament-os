@@ -417,7 +417,7 @@ test.describe('card hold', () => {
     const held = await state(sandbox, event)
     expect(held).toMatchObject({
       count: 1,
-      lifecycle: 'registration',
+      lifecycle: 'upcoming',
       order: { status: 'authorized', hold: 'held' },
       registration: { entryStatus: 'confirmed' },
     })

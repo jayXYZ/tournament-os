@@ -29,7 +29,12 @@ function useLifecyclePages(
   const conventions = useEventPages(
     api.conventions.lifecycle.listForOrganization,
     selected && lifecycle !== 'in_progress' && !formats.length
-      ? { organizationId, lifecycle, ...datesAndName }
+      ? {
+          organizationId,
+          // A published convention is the one still taking registrations.
+          lifecycle: lifecycle === 'upcoming' ? 'registration' : lifecycle,
+          ...datesAndName,
+        }
       : 'skip',
   )
   if (!selected) return []
@@ -53,7 +58,7 @@ export function TournamentAdminView({
   const filters = eventFilters(search, 'manage')
   const pages = [
     ...useLifecyclePages('setup', filters),
-    ...useLifecyclePages('registration', filters),
+    ...useLifecyclePages('upcoming', filters),
     ...useLifecyclePages('in_progress', filters),
     ...useLifecyclePages('completed', filters),
     ...useLifecyclePages('cancelled', filters),

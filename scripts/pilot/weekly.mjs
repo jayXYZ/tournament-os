@@ -360,7 +360,10 @@ async function publishAndCheck(
   const { publicCode } = tournament;
   const fresh = await owner.mutation(invites.createInviteLink, target);
   assert.notEqual(fresh, originalLink);
-  await button(page, "Publish").click();
+  await button(
+    page.getByRole("group", { name: "Tournament progress" }),
+    "Publish",
+  ).click();
   await button(page.getByRole("alertdialog"), "Publish").click();
   await expect(
     page.getByText("Tournament published.", { exact: true }),

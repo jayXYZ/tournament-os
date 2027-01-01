@@ -102,18 +102,21 @@ Local quiet hours use an IANA zone and suppress alerts without replay,
 including in-app alerts on the website.
 Keep the backend time zone database dependency up to date.
 
-A held first round gives active entrants a generic start notice. Automatic
-first publication combines start and assignment. Only the first clock
-start produces a round notice. The Player View subscription owns in-app
-announcements. A focused Player View suppresses a matching foreground
-banner when its in-app category is on. Other screens and push-only
-categories retain the system alert. If the foreground handler cannot
-verify account access within two seconds, it hides the notification.
-The default preview omits event names and opponents. Detailed previews
-may add the released table and a first name. A tap resolves the opaque
-reference under the current account and release policy. A child event also
-offers a web link if the viewer can open its convention. Rewind removes
-the old target, and a finished assignment opens the selected History row.
+Without a draft, a held first round gives active entrants a generic
+start notice, and automatic first publication combines start and
+assignment. A draft event starts when its first draft is seated, which
+sends no push, and its first round sends only the pairing. Only the
+first clock start produces a round notice. The Player View subscription
+owns in-app announcements. A focused Player View suppresses a matching
+foreground banner when its in-app category is on. Other screens and
+push-only categories retain the system alert. If the foreground handler
+cannot verify account access within two seconds, it hides the
+notification. The default preview omits event names and opponents.
+Detailed previews may add the released table and a first name. A tap
+resolves the opaque reference under the current account and release
+policy. A child event also offers a web link if the viewer can open its
+convention. Rewind removes the old target, and a finished assignment
+opens the selected History row.
 
 Staff select an optional offset in tournament Settings. The scheduled
 page runs at the base deadline plus the offset. A table extension can

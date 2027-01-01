@@ -138,7 +138,7 @@ describe("a series that keeps running", () => {
     expect(rest).toEqual([]);
     expect(second).toMatchObject({
       name: "Pod #2",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
       startDate: today.closesAt,
       onDemand: today,
       confirmedRegistrationCount: 0,
@@ -154,7 +154,7 @@ describe("a series that keeps running", () => {
     expect((await sessions()).map((row) => [row.name, row.lifecycle])).toEqual([
       ["Pod", "in_progress"],
       ["Pod #2", "in_progress"],
-      ["Pod #3", "registration"],
+      ["Pod #3", "upcoming"],
     ]);
     const { phases, audit } = await t.run(async (ctx) => ({
       phases: await ctx.db
@@ -224,7 +224,7 @@ describe("a series that keeps running", () => {
     await settle();
     expect((await sessions())[1]).toMatchObject({
       name: "Pod #2",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
     });
     const next = (await sessions())[1]._id;
     await owner.mutation(api.series.setRepeats, { ...event, repeats: false });
@@ -254,7 +254,7 @@ describe("a series that keeps running", () => {
     await owner.mutation(rounds.startTournament, event);
     await settle();
     const [, second] = await sessions();
-    expect(second.lifecycle).toBe("registration");
+    expect(second.lifecycle).toBe("upcoming");
     await owner.mutation(lifecycle.cancelTournament, {
       tournamentId: second._id,
     });
@@ -281,7 +281,7 @@ describe("a series that keeps running", () => {
     expect((await series())!.repeats).toBe(true);
     expect((await sessions()).map((row) => row.lifecycle)).toEqual([
       "cancelled",
-      "registration",
+      "upcoming",
     ]);
   });
 
@@ -318,7 +318,7 @@ describe("a series that keeps running", () => {
     expect((await series())!.repeats).toBe(true);
     expect((await sessions()).map((row) => row.lifecycle)).toEqual([
       "cancelled",
-      "registration",
+      "upcoming",
     ]);
   });
 
@@ -420,10 +420,10 @@ describe("a series that keeps running", () => {
         expectedTable: null,
       });
     await join(tournamentId, 4);
-    expect((await read()).lifecycle).toBe("registration");
+    expect((await read()).lifecycle).toBe("upcoming");
     expect((await sessions())[1]).toMatchObject({
       name: "Pod #2",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
     });
   });
 
@@ -466,7 +466,7 @@ describe("a series that keeps running", () => {
     // One with room is described ahead of a newer full one.
     await rawSeed(t, "a newer full session at another price", (ctx) =>
       ctx.db.patch("tournaments", next.tournamentId, {
-        lifecycle: "registration",
+        lifecycle: "upcoming",
         confirmedRegistrationCount: 2,
         entryFeeCents: 900,
       }),
@@ -482,7 +482,8 @@ describe("a series that keeps running", () => {
     // One already open is described ahead of a newer one that ends first.
     await rawSeed(t, "a newer session opening later the same day", (ctx) =>
       ctx.db.patch("tournaments", next.tournamentId, {
-        lifecycle: "registration",
+        lifecycle: "upcoming",
+        registration: "open",
         confirmedRegistrationCount: 0,
         startDate: today.closesAt - 3_600_000,
         onDemand: {
@@ -512,6 +513,18 @@ describe("a series that keeps running", () => {
       registering: { _id: next.tournamentId },
     });
     await inMeeting(undefined);
+    // Or unless the organizer closed it while another is open.
+    await owner.mutation(lifecycle.setRegistration, {
+      ...event,
+      registration: "closed",
+    });
+    expect(await owner.query(api.series.forTournament, next)).toMatchObject({
+      registering: { _id: next.tournamentId },
+    });
+    await owner.mutation(lifecycle.setRegistration, {
+      ...event,
+      registration: "open",
+    });
     await rawSeed(t, "the newest cancelled once more", (ctx) =>
       ctx.db.patch("tournaments", next.tournamentId, {
         lifecycle: "cancelled",
@@ -541,7 +554,7 @@ describe("a series that keeps running", () => {
     await settle();
     expect((await sessions())[1]).toMatchObject({
       name: "Pod #2",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
     });
   });
 
@@ -553,7 +566,7 @@ describe("a series that keeps running", () => {
       enabled: true,
     });
     await join(tournamentId, 1, 2);
-    expect((await read()).lifecycle).toBe("registration");
+    expect((await read()).lifecycle).toBe("upcoming");
     expect(await sessions()).toHaveLength(2);
     // A seat opens again and is taken again. The second still has room.
     await as(1).mutation(registrations.cancelMyRegistration, event);
@@ -569,8 +582,8 @@ describe("a series that keeps running", () => {
     await owner.mutation(rounds.rewindLatestRound, event);
     await settle();
     expect((await sessions()).map((row) => row.lifecycle)).toEqual([
-      "registration",
-      "registration",
+      "upcoming",
+      "upcoming",
     ]);
     expect((await series())!.repeats).toBe(true);
   });
@@ -702,7 +715,7 @@ describe("a series that keeps running", () => {
     ).toMatchObject([
       ["Pod", "cancelled"],
       ["Pod #2", expect.any(String)],
-      ["Pod #3", "registration"],
+      ["Pod #3", "upcoming"],
     ]);
   });
 
@@ -756,13 +769,12 @@ describe("a series that keeps running", () => {
   test("seating a draft opens the next one", async () => {
     const { tournamentId, join, read, sessions } = await setup({ draft: true });
     await join(tournamentId, 1, 2);
-    expect((await read()).draftStarted).toBe(true);
+    expect((await read()).lifecycle).toBe("in_progress");
     expect((await sessions())[1]).toMatchObject({
       name: "Pod #2",
       format: "draft",
-      lifecycle: "registration",
+      lifecycle: "upcoming",
     });
-    expect((await sessions())[1].draftStarted).toBeUndefined();
   });
 
   test("a paid session is followed only while the organization can be paid", async () => {
@@ -924,7 +936,7 @@ describe("a series' own link", () => {
         {
           publicCode: second.publicCode,
           name: "Pod #2",
-          lifecycle: "registration",
+          lifecycle: "upcoming",
           registeredCount: 1,
           canClaim: false,
         },
@@ -1001,6 +1013,7 @@ describe("a series' own link", () => {
             ...copy,
             publicCode: `${visibility}${i}`,
             lifecycle: "completed",
+            registration: "closed",
             visibility,
           });
       });
@@ -1210,7 +1223,7 @@ describe("organizer review and suspension", () => {
     await context.suspend();
     await settle();
     expect(await read()).toMatchObject({
-      lifecycle: "registration",
+      lifecycle: "upcoming",
       suspended: true,
     });
     expect(await sessions()).toHaveLength(1);
@@ -1219,7 +1232,7 @@ describe("organizer review and suspension", () => {
     await settle();
     expect((await sessions()).map((row) => row.lifecycle)).toEqual([
       "in_progress",
-      "registration",
+      "upcoming",
     ]);
   });
 
@@ -1253,7 +1266,7 @@ describe("organizer review and suspension", () => {
     );
     await t.mutation(internal.tournaments.lifecycle.startOnDemand, event);
     expect(await read()).toMatchObject({
-      lifecycle: "registration",
+      lifecycle: "upcoming",
       suspended: true,
     });
   });

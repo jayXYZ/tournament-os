@@ -312,7 +312,6 @@ function ControllerReady({
         <SuspendedEventNotice
           suspended={event.suspended}
           lifecycle={event.tournament.lifecycle}
-          draftStarted={event.tournament.draftStarted}
         />
 
         {/* Desktop stand-in for the phone app bar: no site chrome is sticky
@@ -356,7 +355,7 @@ function ControllerReady({
                   'lg:gap-6',
                 )}
               >
-                {event.tournament.lifecycle === 'registration' && (
+                {event.tournament.lifecycle === 'upcoming' && (
                   <div className="text-sm text-muted-foreground">
                     <p>
                       Starts · {formatTournamentStartLong(event.tournament)}

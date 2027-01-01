@@ -34,6 +34,7 @@ export function ConfirmActionDialog({
   icon,
   title,
   description,
+  children,
   cancelLabel = 'Cancel',
   actionLabel,
   actionDisabled = false,
@@ -50,6 +51,8 @@ export function ConfirmActionDialog({
   icon?: React.ReactNode
   title: React.ReactNode
   description: React.ReactNode
+  /** Choices the action takes, between the description and the buttons. */
+  children?: React.ReactNode
   cancelLabel?: string
   actionLabel: React.ReactNode
   actionDisabled?: boolean
@@ -116,6 +119,7 @@ export function ConfirmActionDialog({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
+        {children}
         {confirmationText !== undefined ? (
           <Field>
             <FieldLabel htmlFor={confirmationInputId}>

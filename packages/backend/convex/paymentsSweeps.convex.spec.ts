@@ -504,6 +504,42 @@ test("starting a paid tournament lapses open checkouts without touching paid sea
   );
 });
 
+test("closing registration by hand lets an open checkout finish and refuses a new one", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const [paying, returning] = [
+    await beginCheckout(t, tournamentId, 1),
+    await beginCheckout(t, tournamentId, 2),
+  ];
+  await t
+    .withIdentity(organizerIdentity)
+    .mutation(api.tournaments.lifecycle.setRegistration, {
+      tournamentId,
+      registration: "closed",
+    });
+  await expect(beginCheckout(t, tournamentId, 3)).rejects.toThrow();
+  expect(gatewayState.expired).toEqual([]);
+
+  await t.mutation(internal.payments.webhooks.handleCheckoutCompleted, {
+    stripeEventId: "evt_after_closing",
+    orderId: paying._id,
+    sessionId: paying.stripeCheckoutSessionId!,
+    stripePaymentIntentId: "pi_after_closing",
+    stripeChargeId: "ch_after_closing",
+  });
+  expect((await orderById(t, paying._id)).status).toBe("paid");
+  expect((await registrationForOrder(t, paying._id)).entryStatus).toBe(
+    "confirmed",
+  );
+  // Someone who left Stripe's page can go back to the same order.
+  await t
+    .withIdentity(playerIdentity(2))
+    .action(api.payments.checkout.createEntryCheckout, { tournamentId });
+  expect((await orderById(t, returning._id)).status).toBe("awaiting_payment");
+  expect(gatewayState.refunds).toEqual([]);
+});
+
 test("seating a paid draft lapses open checkouts before it can be undone, and a player who leaves is not refunded", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
@@ -530,13 +566,17 @@ test("seating a paid draft lapses open checkouts before it can be undone, and a 
 
   await expect(
     cancelRegistrationAsPlayer(t.withIdentity(playerIdentity(1)), tournamentId),
-  ).rejects.toThrow("The draft has started");
+  ).rejects.toThrow("The event has started");
   await organizerDrop(asOwner, (await registrationForOrder(t, paid))._id);
   await drainScheduler(t);
   expect(gatewayState.refunds).toEqual([]);
   expect((await orderById(t, paid)).status).toBe("paid");
 
   await undo();
+  await asOwner.mutation(api.tournaments.lifecycle.setRegistration, {
+    tournamentId,
+    registration: "open",
+  });
   const fresh = await beginCheckout(t, tournamentId, 4);
   await drainScheduler(t);
   expect((await orderById(t, fresh._id)).status).toBe("awaiting_payment");
@@ -563,6 +603,10 @@ test("a sweep left over from an undone draft spares checkouts opened since", asy
   // Nothing was open to sweep, so the undo goes through before it runs.
   await asOwner.mutation(api.tournaments.draft.startDraft, { phaseId });
   await undoDraft(asOwner, tournamentId);
+  await asOwner.mutation(api.tournaments.lifecycle.setRegistration, {
+    tournamentId,
+    registration: "open",
+  });
   const fresh = await beginCheckout(t, tournamentId, 3);
   await drainScheduler(t);
 
@@ -572,7 +616,7 @@ test("a sweep left over from an undone draft spares checkouts opened since", asy
   );
 });
 
-test("rewinding before the start sweep runs still lapses the old checkout and spares a new one", async () => {
+test("rewinding round one waits for the start sweep, which spares later checkouts", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const tournamentId = await seedPaidTournament(t, organizationId);
@@ -580,23 +624,30 @@ test("rewinding before the start sweep runs still lapses the old checkout and sp
   await payAsPlayer(t, tournamentId, 1);
   await payAsPlayer(t, tournamentId, 2);
   const old = await beginCheckout(t, tournamentId, 3);
-  // The fake clock stands still. This moves it without running the sweep.
-  const pass = () => vi.setSystemTime(Date.now() + 1000);
-  pass();
   await asOwner.mutation(api.tournaments.rounds.startTournament, {
     tournamentId,
   });
-  await asOwner.mutation(api.tournaments.rounds.rewindLatestRound, {
-    tournamentId,
-  });
-  pass();
-  const fresh = await beginCheckout(t, tournamentId, 4);
+  const rewind = () =>
+    asOwner.mutation(api.tournaments.rounds.rewindLatestRound, {
+      tournamentId,
+    });
+  await expect(rewind()).rejects.toThrow("still closing");
   await drainScheduler(t);
-
   expect((await orderById(t, old._id)).status).toBe("canceled");
   expect((await registrationForOrder(t, old._id)).entryStatus).toBe(
     "cancelled",
   );
+
+  await rewind();
+  await expect(beginCheckout(t, tournamentId, 4)).rejects.toThrow(
+    "not open for registration",
+  );
+  await asOwner.mutation(api.tournaments.lifecycle.setRegistration, {
+    tournamentId,
+    registration: "open",
+  });
+  const fresh = await beginCheckout(t, tournamentId, 4);
+  await drainScheduler(t);
   expect((await orderById(t, fresh._id)).status).toBe("awaiting_payment");
 });
 

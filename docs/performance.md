@@ -768,15 +768,36 @@ that `main` and on the merged code.
 Dropping from the player dialog uses the same drop dialog, which read
 4,665 bytes on the merged code.
 
+## Temporal polyfill removed on 2027-01-01
+
+Before figures are from `b2efe677`. After figures are from the change that
+added this section, on top of it. Both used macOS 27.2.0 arm64 and Node 26.13.1,
+which CI does not. `pnpm perf:web` passed on both.
+
+| Asset                              |    Raw before → after | Gzip before → after | New limit (raw / gzip) |
+| ---------------------------------- | --------------------: | ------------------: | ---------------------: |
+| All client JS + CSS                | 2,736,376 → 2,577,786 |   857,527 → 812,884 |              unchanged |
+| `/admin/tournaments/demo/settings` |     463,413 → 304,832 |   158,489 → 113,931 |      340,000 / 127,000 |
+
+Three files used `@js-temporal/polyfill` to convert venue times and add days.
+Any page that imported one of them downloaded about 160 kB. `Intl` and a few
+lines in [venue-time.ts](../apps/web/src/lib/venue-time.ts) now do the same work.
+The polyfill is a development dependency, and the tests compare both in eight
+zones, including around their clock changes.
+
+The other measured routes did not load the polyfill, so their sizes and limits
+stay. Pages without a limit, such as creating a tournament and convention
+settings, did load it.
+
 ## Maintaining the checks
 
 - Relative to the December 17 baseline, the ceilings allowed about 6%
   growth in entry JS and total client code, 12–19% in HTML, 3.5% in Hermes
   per platform and 6–7% in native assets. File ceilings catch extra
   requests even when bytes stay flat.
-- Check the [latest measurements](#ten-small-reductions-on-2026-12-31)
-  before adding dependencies or global styles. Client code in total has the
-  least room, under 1%.
+- Check the [latest measurements](#temporal-polyfill-removed-on-2027-01-01)
+  before adding dependencies or global styles. Do venue-time arithmetic with
+  `venue-time.ts`, not a date library.
   Import styles used only by lazy views from their component, then
   confirm in the build output that they left the entry stylesheet.
 - A route's `validateSearch`, `loader` and `beforeLoad` run in the entry.

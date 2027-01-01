@@ -36,6 +36,8 @@ export function PairingsSettingsMenu({
     api.tournaments.rounds.rewindLatestRound,
   )
 
+  const keepsDraft = board?.phases.at(0)?.phase.draftStatus !== undefined
+
   // Simulated results are result entries: only into an event in play
   // (model/testing.ts generateTestResults refuses a cancelled one).
   const canSimulate =
@@ -102,9 +104,9 @@ export function PairingsSettingsMenu({
         description={
           <>
             {board?.rewind.reopenedRoundNumber === null
-              ? board.tournament.draftStarted
+              ? keepsDraft
                 ? 'These pairings will be permanently removed. Draft seats stay as they are.'
-                : 'These pairings will be permanently removed and registration will reopen.'
+                : 'These pairings will be permanently removed. Registration stays closed until you open it.'
               : `These pairings will be permanently removed so you can correct round ${board?.rewind.reopenedRoundNumber} and recalculate its standings.`}{' '}
             {board?.rewind.reopenedRoundNumber === null &&
               board.tournament.onDemand &&
@@ -131,9 +133,9 @@ export function PairingsSettingsMenu({
           onRewound()
           toast.success(
             board.rewind.reopenedRoundNumber === null
-              ? board.tournament.draftStarted
+              ? keepsDraft
                 ? 'Pairings unpublished. Draft seats were kept.'
-                : 'Pairings unpublished. Registration is open again.'
+                : 'Pairings unpublished. Registration is still closed.'
               : `Pairings unpublished. Round ${board.rewind.reopenedRoundNumber} reopened.`,
           )
         }}

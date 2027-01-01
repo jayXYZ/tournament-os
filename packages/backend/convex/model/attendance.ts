@@ -12,8 +12,7 @@ export function canConfigureCheckIn(tournament: Doc<"tournaments">) {
   return (
     tournament.format !== "registration only" &&
     !tournament.checkInLocked &&
-    (tournament.lifecycle === "setup" ||
-      tournament.lifecycle === "registration")
+    (tournament.lifecycle === "setup" || tournament.lifecycle === "upcoming")
   );
 }
 
@@ -33,7 +32,7 @@ export function attendanceRefusal(
   tournament: Doc<"tournaments">,
   field: Doc<"tournamentRegistrations">[],
 ) {
-  if (!tournament.checkInEnabled || tournament.lifecycle !== "registration")
+  if (!tournament.checkInEnabled || tournament.lifecycle !== "upcoming")
     return null;
   const { awaiting } = attendanceTotals(field);
   return awaiting
@@ -83,7 +82,7 @@ export async function recordAttendance(
     decision: Infer<typeof attendanceDecisionValidator> | null;
   },
 ) {
-  if (!tournament.checkInEnabled || tournament.lifecycle !== "registration") {
+  if (!tournament.checkInEnabled || tournament.lifecycle !== "upcoming") {
     throw userError("Check-in is closed.");
   }
   const row = await requireRegistration(ctx, args.registrationId);

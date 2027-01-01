@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Temporal } from '@js-temporal/polyfill'
 import { useNavigate } from '@tanstack/react-router'
 import { useMutation, useQuery } from 'convex/react'
 import { Copy } from 'lucide-react'
@@ -28,7 +27,15 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { formatCents } from '@/lib/money'
-import { hoursWallTimes, venueHours } from '@/lib/venue-time'
+import {
+  addDays,
+  daysBetween,
+  hoursWallTimes,
+  inFieldRange,
+  parseWallTime,
+  venueHours,
+  wallTimeAt,
+} from '@/lib/venue-time'
 
 const lifecycle = api.tournaments.lifecycle
 type Preview = FunctionReturnType<typeof lifecycle.previewTournamentCopy>
@@ -113,21 +120,9 @@ export function CopyTournamentDialog({ tournamentId }: Props) {
 
 // Keep calendar arithmetic independent of the organizer's system zone. The
 // server resolves these local values against the saved event zone at submit.
-function isPastStart(
-  date: string,
-  start: Temporal.PlainDateTime,
-  zone: string,
-) {
+function isPastStart(start: string, zone: string) {
   try {
-    const local = Temporal.PlainDate.from(date).toPlainDateTime(
-      start.toPlainTime(),
-    )
-    return (
-      Temporal.PlainDateTime.compare(
-        local,
-        Temporal.Now.plainDateTimeISO(zone),
-      ) < 0
-    )
+    return parseWallTime(start)! < wallTimeAt(Date.now(), zone)
   } catch {
     // A browser with older zone data may not recognize a new IANA zone.
     // The server still resolves the schedule using its own zone database.
@@ -139,13 +134,13 @@ function isPastStart(
 // server cannot represent must never be mistaken for that choice.
 function asWallTime(value: string | null, days = 0) {
   if (!value) return null
-  try {
-    const wall = Temporal.PlainDateTime.from(value).add({ days })
-    if (wall.year < 1 || wall.year > 9999) return undefined
-    return wall.toString({ smallestUnit: 'millisecond' })
-  } catch {
-    return undefined
-  }
+  const wall = parseWallTime(value)
+  if (wall === undefined) return undefined
+  const moved = new Date(wall)
+  moved.setUTCDate(moved.getUTCDate() + days)
+  return inFieldRange(moved.getTime())
+    ? moved.toISOString().slice(0, -1)
+    : undefined
 }
 
 function SourceSummary({ source, when }: { source: Preview; when: string }) {
@@ -188,10 +183,10 @@ function OnDemandCopyForm({ preview, busy, onSubmit }: CopyFormProps) {
   // The next day of a convention, or the same day next week.
   const [hours, setHours] = useState(() => {
     const original = venueHours(source.onDemand!, timeZone)
-    const day = Temporal.PlainDate.from(original.day)
-      .add({ days: source.conventionId ? 1 : 7 })
-      .toString()
-    return { ...original, day }
+    return {
+      ...original,
+      day: addDays(original.day, source.conventionId ? 1 : 7),
+    }
   })
   const stale = source.revision !== preview.revision
   return (
@@ -259,19 +254,18 @@ function CopyFooter({
 
 function CopyForm({ preview, busy, onSubmit }: CopyFormProps) {
   const [source] = useState(preview)
-  const start = Temporal.PlainDateTime.from(source.start)
-  const original = start.toPlainDate()
-  const [date, setDate] = useState(() => original.add({ days: 7 }).toString())
+  const [original, startTime] = source.start.split('T')
+  const [date, setDate] = useState(() => addDays(original, 7))
   const [decklist, setDecklist] = useState<string>()
   const [refund, setRefund] = useState<string>()
   const [reviewed, setReviewed] = useState(false)
   const deadlines =
     source.decklistRequired || source.entryFeeCents !== undefined
   const stale = source.revision !== preview.revision
-  const validDate =
-    /^\d{4}-\d{2}-\d{2}$/.test(date) && date !== original.toString()
-  const inPast = validDate && isPastStart(date, start, source.timeZone)
-  const days = validDate ? original.until(date).days : 0
+  const validDate = parseWallTime(date) !== undefined && date !== original
+  const inPast =
+    validDate && isPastStart(`${date}T${startTime}`, source.timeZone)
+  const days = validDate ? daysBetween(original, date) : 0
   const decklistDeadline =
     decklist === undefined
       ? asWallTime(source.decklistDeadline, days)
@@ -299,7 +293,7 @@ function CopyForm({ preview, busy, onSubmit }: CopyFormProps) {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
-      <SourceSummary source={source} when={original.toString()} />
+      <SourceSummary source={source} when={original} />
       <Field>
         <FieldLabel htmlFor="copy-date">New date</FieldLabel>
         <Input
@@ -317,15 +311,9 @@ function CopyForm({ preview, busy, onSubmit }: CopyFormProps) {
           }}
         />
         <FieldDescription>
-          Starts at{' '}
-          {start.toPlainTime().toString({
-            smallestUnit: start.millisecond
-              ? 'millisecond'
-              : start.second
-                ? 'second'
-                : 'minute',
-          })}{' '}
-          in {source.timeZone}. All times use this zone.
+          Starts at {/* Seconds show only when the start has them. */}
+          {startTime.replace(/(:00)?\.000$/, '')} in {source.timeZone}. All
+          times use this zone.
         </FieldDescription>
         {inPast && (
           <p role="status">
@@ -358,7 +346,7 @@ function CopyForm({ preview, busy, onSubmit }: CopyFormProps) {
                 }}
               />
               <FieldDescription>
-                Leave blank to accept lists until play starts.
+                Leave blank to accept lists until round one is paired.
               </FieldDescription>
             </Field>
           )}

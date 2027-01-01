@@ -13,14 +13,14 @@ describe('parseTournamentTableSearch', () => {
     expect(
       parseTournamentTableSearch({
         q: 'modern',
-        status: 'setup,bogus,registration,setup',
+        status: 'setup,bogus,upcoming,setup',
         format: 'modern,nonsense',
         from: 1_700_000_000_000,
         to: 'soon',
       }),
     ).toEqual({
       q: 'modern',
-      status: 'setup,registration',
+      status: 'setup,upcoming',
       format: 'modern',
       from: 1_700_000_000_000,
     })
@@ -94,7 +94,7 @@ describe('settleTournamentTableSearch', () => {
 describe('columnFiltersFromSearch', () => {
   test('manage narrows to active lifecycles when the URL says nothing', () => {
     expect(columnFiltersFromSearch({}, 'manage')).toEqual([
-      { id: 'status', value: ['setup', 'registration', 'in_progress'] },
+      { id: 'status', value: ['setup', 'upcoming', 'in_progress'] },
     ])
     expect(columnFiltersFromSearch({}, 'public')).toEqual([])
   })
@@ -132,14 +132,14 @@ describe('columnFiltersFromSearch', () => {
 test('the server reads the same lifecycle, date, name and format filters as the toolbar', () => {
   expect(eventFilters({}, 'manage').lifecycles).toEqual([
     'setup',
-    'registration',
+    'upcoming',
     'in_progress',
   ])
   expect(eventFilters({ status: ALL_STATUSES }, 'manage').lifecycles).toEqual(
     [],
   )
   const params = {
-    status: 'registration,completed',
+    status: 'upcoming,completed',
     format: 'modern,draft',
     q: 'cup',
     from: 0,
@@ -148,7 +148,7 @@ test('the server reads the same lifecycle, date, name and format filters as the 
   expect(eventFilters(params, 'manage')).toEqual({
     datesAndName: { q: 'cup', from: 0, to: 10 },
     formats: ['modern', 'draft'],
-    lifecycles: ['registration', 'completed'],
+    lifecycles: ['upcoming', 'completed'],
   })
   expect(eventFilters(params, 'public').lifecycles).toEqual([])
 })

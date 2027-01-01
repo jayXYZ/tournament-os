@@ -241,9 +241,7 @@ function TournamentList({ openScanner }: { openScanner: () => void }) {
               ? "Suspended"
               : item.tournament.lifecycle === "in_progress"
                 ? "In progress"
-                : item.tournament.draftStarted
-                  ? "Draft underway"
-                  : "Registration"}
+                : "Upcoming"}
           </Badge>
         </Pressable>
       )}

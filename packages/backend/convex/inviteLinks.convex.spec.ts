@@ -341,7 +341,7 @@ function playerIdentity(playerNumber: number) {
   };
 }
 
-// A published private tournament in the "registration" lifecycle — the shape
+// A published private tournament in the "upcoming" lifecycle — the shape
 // invite links exist for: without a code, no new player can see or join it.
 async function seedPrivateTournament(
   t: TestConvex<typeof schema>,

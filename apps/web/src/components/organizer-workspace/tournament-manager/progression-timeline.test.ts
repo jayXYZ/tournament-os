@@ -260,12 +260,7 @@ describe('advanceAction', () => {
   }
 
   test.each([
-    [
-      'publishTournament',
-      'Publish & open registration',
-      'Registration opened',
-      true,
-    ],
+    ['publishTournament', 'Publish', 'Published', true],
     ['startPlayerMeeting', 'Start player meeting', 'Meeting started', true],
     ['startTournament', 'Generate pairings', 'Pairings generated', true],
     ['publishPairings', 'Publish pairings', 'Pairings published', true],
@@ -334,7 +329,7 @@ describe('advanceAction', () => {
   test('a blocked step without a reason falls back to its verb', () => {
     const blocked = { ...step('publishTournament', false), reason: null }
     expect(advanceAction(board(blocked, phases))).toMatchObject({
-      label: 'Publish & open registration',
+      label: 'Publish',
       title: undefined,
     })
   })

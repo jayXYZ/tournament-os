@@ -30,7 +30,8 @@ function item(
       name,
       publicCode: '7K3M9Q',
       format,
-      lifecycle: 'registration',
+      lifecycle: 'upcoming',
+      registration: 'open',
       startDate,
       timeZone: 'UTC',
       playerCapacity: 16,
@@ -137,19 +138,23 @@ test('the start filter uses the labeled viewer date when the venue is across mid
 })
 
 test('a convention’s events are open for registration only within their hours', () => {
+  vi.useFakeTimers()
   const status = (now: number) => {
+    vi.setSystemTime(now)
+    render({ items: [] })
     render({ now, items: [session(3, waiting, 2)] })
     return container.querySelector('td[data-column="status"]')?.textContent
   }
   expect(status(DAY.opensAt - 1)).toBe('Registration not open yet')
   expect(status(DAY.opensAt)).toBe('Open for registration')
-  expect(status(DAY.closesAt + 1)).toBe('Registration closed')
+  expect(status(DAY.closesAt + 60_000)).toBe('Registration closed')
+  vi.useRealTimers()
 })
 
 test('on-demand hours show in the viewer’s time too when the venue’s differ', () => {
   const opensAt = Date.parse('2027-01-01T15:30Z')
   const event = item('Remote Pod', 'draft', opensAt + 14_400_000)
-  event.tournament.lifecycle = 'registration'
+  event.tournament.lifecycle = 'upcoming'
   event.tournament.onDemand = {
     opensAt,
     closesAt: event.tournament.startDate,
@@ -292,6 +297,29 @@ test('paged empty states distinguish a new player, filtered history and a partia
   expect(container.textContent).toContain('Only loaded events are sorted')
 })
 
+test('a published convention with no events stays in the organizer’s default list', () => {
+  render({
+    items: [],
+    variant: 'manage',
+    conventions: [convention('con' as Id<'conventions'>)],
+  })
+  expect(container.textContent).toContain('Con')
+  expect(
+    container.querySelector('a[href*="CONCON"], tbody')?.textContent,
+  ).toContain('Con')
+})
+
+test('a convention’s schedule says when a closed event opens', () => {
+  const event = item('Later', 'modern', 0)
+  event.tournament.registration = 'closed'
+  event.tournament.registrationOpensAt = Date.parse('2099-03-06T23:00Z')
+  event.tournament.timeZone = 'America/New_York'
+  render({ items: [event], variant: 'public' })
+  expect(container.textContent).toMatch(
+    /Registration opens Mar 6, 2099, 6:00\sPM EST/,
+  )
+})
+
 test('a city search carries date and format through a sparse page', () => {
   vi.useFakeTimers()
   try {
@@ -336,7 +364,11 @@ test('a player’s own list leads to their player view once they are confirmed',
   const drafting = {
     ...event,
     registration: { entryStatus: 'confirmed' as const },
-    tournament: { ...event.tournament, draftStarted: true as const },
+    tournament: {
+      ...event.tournament,
+      lifecycle: 'in_progress' as const,
+      registration: 'closed' as const,
+    },
   }
   render({
     variant: 'registered',
@@ -345,7 +377,7 @@ test('a player’s own list leads to their player view once they are confirmed',
   expect(container.textContent).toContain('Open for registration')
   expect(container.textContent).toContain('Open my player view')
   render({ variant: 'registered', items: [drafting] })
-  expect(container.textContent).toContain('Draft underway')
+  expect(container.textContent).toContain('In progress')
   expect(container.textContent).toContain('Open my player view')
   render({
     variant: 'registered',
@@ -482,16 +514,22 @@ test('a public row offers what a player can do with it now', () => {
     'Request to register',
   ])
   expect(offered(waiting, 0, DAY.opensAt - 1)).toEqual([
-    'Opens Mar 6, 2027, 12:00 AM UTC',
+    'Registration opens Mar 6, 2027, 12:00 AM UTC',
   ])
   expect(offered(waiting)).toEqual(['Register'])
-  expect(offered(waiting, 0, DAY.closesAt + 1)).toEqual(['View details'])
-  for (const closed of [
+  expect(offered(waiting, 0, DAY.closesAt + 1)).toEqual(['Registration closed'])
+  // Closed by hand, whatever its hours or seats say.
+  const closed = { registration: 'closed' as const }
+  expect(offered(closed, 8)).toEqual(['Registration closed'])
+  expect(offered({ ...waiting, ...closed })).toEqual(['Registration closed'])
+  expect(offered({ ...closed, registrationOpensAt: NOON + HOUR })).toEqual([
+    'Registration opens Mar 6, 2027, 1:00 PM UTC',
+  ])
+  for (const unavailable of [
     { inviteOnly: true },
-    { draftStarted: true as const },
     { lifecycle: 'in_progress' as const },
   ])
-    expect(offered(closed)).toEqual(['View details'])
+    expect(offered(unavailable)).toEqual(['View details'])
 
   const badges = (
     entry: Partial<NonNullable<Props['conventions']>[number]>,
@@ -558,7 +596,7 @@ test('a session running late still stands for its series', () => {
   // Once it starts, the next one does.
   render({
     now: late,
-    items: [session(1, { draftStarted: true }, 3), nextWeek],
+    items: [session(1, { lifecycle: 'in_progress' }, 3), nextWeek],
   })
   expect(container.textContent).toContain('8/ 8')
   // So it does once on-demand hours are over, though that was today.

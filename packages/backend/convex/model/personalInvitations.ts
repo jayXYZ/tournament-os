@@ -5,7 +5,11 @@ import { normalizeEmail } from "../validators";
 import { canOperate } from "./access";
 import { userByTokenIdentifier } from "./users";
 import { eventConventionDetails } from "./conventions";
-import { registrationForUser, admissionOpen } from "./registrations";
+import {
+  admissionOpen,
+  registrationForUser,
+  registrationOpen,
+} from "./registrations";
 import { userError } from "./errors";
 import { recordFact } from "./outbox";
 import { mailMode, queueInvitation, recipient } from "./invitationMail";
@@ -14,7 +18,7 @@ import { requireOrganizerAccess } from "./tournaments";
 type Invitation = Doc<"personalInvitations">;
 type Tournament = Doc<"tournaments">;
 
-// A start fact survives a rewind to registration. Binding each issue to
+// A start fact survives undoing that start. Binding each issue to
 // that boundary closes every link at once without a tournament-wide scan.
 export async function lastStart(ctx: QueryCtx, ownerId: Id<"tournaments">) {
   return (
@@ -28,6 +32,9 @@ export async function lastStart(ctx: QueryCtx, ownerId: Id<"tournaments">) {
   )?._id;
 }
 
+// Whether the invitation still stands. It can only be used while registration is
+// open, so closing it pauses a link and opening it again revives one that
+// hasn't expired.
 export async function isCurrent(
   ctx: QueryCtx,
   invitation: Invitation,
@@ -78,7 +85,9 @@ export async function invitationState(ctx: QueryCtx, reference: string) {
   // A cancelled entrant can still accept a new invitation. Subscribe to
   // its stored state here. The preview and admission mutations also check
   // the deadline, including while the scheduled expiry is delayed.
-  const current = await isCurrent(ctx, invitation, tournament);
+  const current =
+    registrationOpen(tournament) &&
+    (await isCurrent(ctx, invitation, tournament));
   if (entry && (entry.entryStatus !== "cancelled" || !current))
     return { kind: "entry" as const, publicCode: tournament.publicCode };
   if (!current) return null;
@@ -138,6 +147,7 @@ export async function resolvePersonal(ctx: MutationCtx, reference: string) {
   if (
     !match ||
     match.invitation.expiresAt <= Date.now() ||
+    !registrationOpen(match.tournament) ||
     !(await isCurrent(ctx, match.invitation, match.tournament))
   )
     return null;
@@ -182,7 +192,8 @@ async function issue(
   operation: "issue" | "resend" | "replace",
   names?: { listName?: string; inviteeName?: string },
 ) {
-  if (!admissionOpen(tournament)) throw userError("Registration is closed.");
+  if (!registrationOpen(tournament))
+    throw userError("Open registration before sending invitations.");
   if (mailMode() === "off")
     throw userError(
       tournament.inviteOnly
@@ -252,7 +263,7 @@ export async function invitePlayer(
     );
   if (options.draft) {
     if (!listName || !admissionOpen(tournament))
-      throw userError("Enter a list name during registration.");
+      throw userError("Enter a list name before the event starts.");
     const row = {
       ownerId: tournamentId,
       email,

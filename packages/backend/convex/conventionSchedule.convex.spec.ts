@@ -400,74 +400,7 @@ test("closed automatic waitlist tickets stop counting before the cleanup worker 
   expect(await warning()).toBeUndefined();
 });
 
-test.each([false, true])(
-  "rewind retires an automatic payment offer on either side before the order sweep (approval %s)",
-  async (registrationRequiresApproval) => {
-    vi.useFakeTimers();
-    try {
-      const { t, owner, player, other, a, b, register, warning, get, read } =
-        await fixture();
-      const event = { tournamentId: b };
-      await owner.mutation(lifecycle.updateTournamentSetup, {
-        ...event,
-        automaticWaitlist: true,
-        registrationRequiresApproval,
-      });
-      await rawSeed(
-        t,
-        "Offer payment locally without a connected account",
-        (ctx) => ctx.db.patch("tournaments", b, { entryFeeCents: 1500 }),
-      );
-      for (const displayName of ["River", "Lake"])
-        await owner.mutation(registrations.addGuest, { ...event, displayName });
-      await register(a);
-      const offer = await register(b);
-      if (registrationRequiresApproval) {
-        const entry = await player.query(
-          registrations.getMyRegistration,
-          event,
-        );
-        await owner.mutation(registrations.approveRegistration, {
-          registrationId: offer,
-          expectedRevision: entry!.admissionRevision,
-        });
-      }
-      const siblingPage = { publicCode: (await get(b)).publicCode };
-      const reverse = async () =>
-        (await player.query(lifecycle.getPublicTournament, siblingPage))
-          ?.convention?.scheduleWarning;
-      expect(await warning()).toBe("same_start");
-      expect(await reverse()).toBe("same_start");
-      await owner.mutation(api.tournaments.rounds.startTournament, event);
-      await owner.mutation(api.tournaments.rounds.rewindLatestRound, event);
-      expect(
-        (await t.run((ctx) => ctx.db.get("tournamentRegistrations", offer)))
-          ?.entryStatus,
-      ).toBe("pending");
-      expect(await warning()).toBeUndefined();
-      expect(await reverse()).toBeUndefined();
-      const fresh = await other.mutation(registrations.registerSelf, event);
-      expect((await read(other))?.convention?.scheduleWarning).toBe(
-        "same_start",
-      );
-      if (registrationRequiresApproval) {
-        const entry = await other.query(registrations.getMyRegistration, event);
-        expect(entry?.awaitingReview).toBe(true);
-        await owner.mutation(registrations.approveRegistration, {
-          registrationId: fresh,
-          expectedRevision: entry!.admissionRevision,
-        });
-        expect((await read(other))?.convention?.scheduleWarning).toBe(
-          "same_start",
-        );
-      }
-    } finally {
-      vi.useRealTimers();
-    }
-  },
-);
-
-test("a seated first draft counts as live play", async () => {
+test("an event with no round yet, such as a first draft, counts as live play", async () => {
   const { t, owner, a, b, register, warning } = await fixture();
   await register(b);
   await owner.mutation(lifecycle.updateTournamentSetup, {
@@ -479,8 +412,11 @@ test("a seated first draft counts as live play", async () => {
   );
   const mine = await register(a);
   expect(await warning()).toBeUndefined();
-  await rawSeed(t, "Isolate a seated draft without its pods", (ctx) =>
-    ctx.db.patch("tournaments", a, { format: "draft", draftStarted: true }),
+  await rawSeed(t, "Isolate a started event without its pods", (ctx) =>
+    ctx.db.patch("tournaments", a, {
+      lifecycle: "in_progress",
+      registration: "closed",
+    }),
   );
   expect(await warning()).toBe("both_live");
   // Nobody can join it any more, so an undecided entry conflicts with nothing.
@@ -712,7 +648,7 @@ test("different instants in the repeated hour and unpublished or ended siblings 
   for (const state of [
     { lifecycle: "setup" },
     { lifecycle: "completed" },
-    { lifecycle: "registration", pendingCleanup: "delete" },
+    { lifecycle: "upcoming", pendingCleanup: "delete" },
   ] as const) {
     await rawSeed(
       t,

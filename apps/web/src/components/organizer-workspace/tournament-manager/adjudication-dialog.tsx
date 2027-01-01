@@ -209,7 +209,7 @@ export function AdjudicationDialog({
             ) : (
               <>
                 {review.roundNumber === null
-                  ? 'Between rounds'
+                  ? 'No round in progress'
                   : `Round ${review.roundNumber}`}
                 {review.tableNumber !== null
                   ? ` · Table ${review.tableNumber}`

@@ -215,9 +215,9 @@ export async function recordPairing(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,
   roundId: Id<"tournamentRounds">,
-  first: boolean,
+  startsPlay: boolean,
 ) {
-  if (first)
+  if (startsPlay)
     await recordFact(ctx, tournament._id, {
       kind: "tournament_started",
       roundId,

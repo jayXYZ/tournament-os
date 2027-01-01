@@ -11,15 +11,12 @@ export type OnDemandHours = {
 type MaybeWaiting = {
   lifecycle: string;
   onDemand?: OnDemandHours;
-  draftStarted?: boolean;
 };
 
 // The hours an on-demand event is still waiting on, or null once it has started,
-// ended or never waited at all. Seating the first draft starts a draft event,
-// before its lifecycle leaves registration.
+// ended or never waited at all.
 export function onDemandHours(event: MaybeWaiting): OnDemandHours | null {
-  return !event.draftStarted &&
-    (event.lifecycle === "setup" || event.lifecycle === "registration")
+  return event.lifecycle === "setup" || event.lifecycle === "upcoming"
     ? (event.onDemand ?? null)
     : null;
 }
@@ -41,16 +38,52 @@ export function onDemandRegistration(
 
 // Whether a player could take a seat right now.
 export function hasOpenSeat(
-  event: MaybeWaiting & { playerCapacity: number },
+  event: MaybeWaiting & {
+    registration: "open" | "closed";
+    playerCapacity: number;
+  },
   registered: number,
   now: number,
 ) {
   return (
-    event.lifecycle === "registration" &&
-    !event.draftStarted &&
+    event.lifecycle === "upcoming" &&
+    event.registration === "open" &&
     onDemandRegistration(event, now) === "open" &&
     registered < event.playerCapacity
   );
+}
+
+// When an upcoming event will let players register, or null while it does or if
+// nobody has set a time: the time its organizer scheduled, or the start of an
+// on-demand event's hours.
+export function registrationOpening(
+  event: MaybeWaiting & {
+    registration: "open" | "closed";
+    registrationOpensAt?: number;
+  },
+  now: number,
+): number | null {
+  if (event.lifecycle !== "upcoming") return null;
+  if (event.registration === "closed") return event.registrationOpensAt ?? null;
+  return onDemandRegistration(event, now) === "early"
+    ? event.onDemand!.opensAt
+    : null;
+}
+
+// What a list or heading says about an upcoming event's registration. "early"
+// means it has a time to open.
+export type RegistrationStatus = "open" | "early" | "closed";
+
+export function registrationStatus(
+  event: Parameters<typeof registrationOpening>[0],
+  now: number,
+): RegistrationStatus {
+  if (registrationOpening(event, now) !== null) return "early";
+  return event.lifecycle === "upcoming" &&
+    event.registration === "open" &&
+    onDemandRegistration(event, now) === "open"
+    ? "open"
+    : "closed";
 }
 
 // Both styles name the day once, or both days when the hours cross midnight. The
@@ -69,11 +102,8 @@ export function formatOnDemandHours(
     : `${opens} – ${day(closesAt)}, ${last}`;
 }
 
-// When registration for an on-demand event opens, in full.
-export function formatOnDemandOpening(
-  { opensAt }: OnDemandHours,
-  timeZone: string,
-) {
+// When registration opens, in full.
+export function formatOpening(opensAt: number, timeZone: string) {
   return `${formatDay(opensAt, timeZone, "long")} at ${formatTime(opensAt, timeZone, true)}`;
 }
 

@@ -164,7 +164,7 @@ export const listAttachableTournaments = query({
     );
     const rows = (
       await Promise.all(
-        (["setup", "registration"] as const).map((lifecycle) =>
+        (["setup", "upcoming"] as const).map((lifecycle) =>
           ctx.db
             .query("tournaments")
             .withIndex("by_organizationId_and_lifecycle_and_startDate", (q) =>

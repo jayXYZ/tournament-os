@@ -236,9 +236,6 @@ importers:
       '@fontsource-variable/geist-mono':
         specifier: ^5.3.1
         version: 5.3.1
-      '@js-temporal/polyfill':
-        specifier: ^0.5.1
-        version: 0.5.1
       '@paper-pairings/backend':
         specifier: workspace:*
         version: link:../../packages/backend
@@ -342,6 +339,9 @@ importers:
       '@convex-dev/eslint-plugin':
         specifier: ^6.0.1
         version: 6.0.1(convex@1.52.0(@clerk/react@6.22.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(bufferutil@4.1.0)(react@19.3.0)(utf-8-validate@6.0.6))(eslint@9.39.5(jiti@2.7.0))
+      '@js-temporal/polyfill':
+        specifier: ^0.5.1
+        version: 0.5.1
       '@playwright/test':
         specifier: ^1.66.1
         version: 1.66.1
