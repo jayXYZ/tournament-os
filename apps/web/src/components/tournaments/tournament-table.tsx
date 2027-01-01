@@ -331,9 +331,9 @@ export function TournamentTable({
             return <EventSort table={table} manage={isManage} />
           }
           // Status only means something where more than one lifecycle can
-          // appear: the public schedule is registration-only by the time it
-          // reaches the client. Start date waits under "More filters" since
-          // most visits never narrow by it.
+          // appear: the public schedule only holds events that haven't
+          // started. Start date waits under "More filters" since most visits
+          // never narrow by it.
           const filters: Array<DataTableFilterDef> = []
           if (variant !== 'public') {
             filters.push({
