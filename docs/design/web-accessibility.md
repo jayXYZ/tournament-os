@@ -1,6 +1,6 @@
 # Web accessibility checks
 
-The current Chromium audit runs **120 page scans and 100 popup focus cycles**
+The current Chromium audit runs **120 page scans and 132 popup focus cycles**
 across four theme and viewport combinations. It also samples
 [alert, timer and field contrast](#alert-timer-and-field-contrast) and
 [focus outlines, danger text and interactive states](#focus-outlines-danger-text-and-interactive-states).
@@ -277,7 +277,8 @@ For the wider focused test run, add `unmount-dialog-root.test.tsx`,
 ## Current matrix and remaining contrast risks
 
 Run `pnpm --filter @paper-pairings/web test:accessibility` from the root.
-The [original routes](#initial-coverage-at-c6fb4226) still apply. For
+The [original routes](#initial-coverage-at-c6fb4226) still apply, with
+Pairings in place of the removed tournament Overview page. For
 each theme and width, the [runner](../../apps/web/e2e-layout/accessibility.mjs)
 scans 15 initial states and 15 interaction states. The original nine initial
 states are joined by idle and paused settings timers, the registration-only
@@ -292,12 +293,12 @@ roster, standings review and public and player schedule conflicts.
 | Public and player views               | Expand the first rank in Standings.                                             |                     2 |
 | Decklist                              | Open empty history, then separately paste `0 Island`.                           |                     2 |
 
-Each combination also exercises 25 popup cycles with a subtree scan,
-initial focus and return focus. Twenty start on initial pages. Two follow
-registration filtering, two follow invalid Starting table and one opens
+Each combination also exercises 33 popup cycles with a subtree scan,
+initial focus and return focus. Twenty-six start on initial pages. Two follow
+registration filtering, four follow invalid Starting table and one opens
 favorite ranks. The two expanded rank dialogs get additional subtree scans
 outside those counts. The [December 18 integration record](../convention-schedules.md#integration-through-144-on-december-18-2026)
-uses the same 120/100 convention. The earlier 68/60 totals predate the
+counts the same way, with 100 popup cycles at the time. The earlier 68/60 totals predate the
 expanded roster, favorites, standings and convention coverage.
 
 The runner checks keyboard focus through favorites and registration filters,
