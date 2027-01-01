@@ -16,7 +16,7 @@ vi.mock('convex/react', () => ({
     state.send(getFunctionName(ref), args),
 }))
 vi.mock('@tanstack/react-router', () => ({
-  useLocation: () => ({ pathname: '/overview' }),
+  useLocation: () => ({ pathname: '/pairings' }),
   useSearch: () => ({}),
   useNavigate: () => vi.fn(),
   Link: 'a',
@@ -30,7 +30,6 @@ vi.mock(import('./round-timer-chip'), async (original) => ({
   RoundTimerChip: () => null,
 }))
 vi.mock('./attendance', () => ({}))
-vi.mock('./live-status-band', () => ({}))
 const { TournamentProgressBar } = await import('./tournament-progress-bar')
 const { RoundTimerView } = await import('./round-timer-view')
 

@@ -26,8 +26,6 @@ function TournamentManagerLayout() {
   const managed = useQuery(api.tournaments.lifecycle.getManagedTournament, {
     publicCode,
   })
-  // The overview has its own live status band and timeline. Keep exactly
-  // one advance button mounted, including on deep links and trailing slashes.
   const registrationOnly = managed?.tournament.format === 'registration only'
   const competitionRoute = useChildMatches({
     select: (matches) =>
@@ -37,12 +35,6 @@ function TournamentManagerLayout() {
           '/admin/tournaments/$tournamentId/timer',
           '/admin/tournaments/$tournamentId/standings',
         ].includes(match.routeId),
-      ),
-  })
-  const isOverview = useChildMatches({
-    select: (matches) =>
-      matches.some(
-        (match) => match.routeId === '/admin/tournaments/$tournamentId/',
       ),
   })
 
@@ -55,12 +47,12 @@ function TournamentManagerLayout() {
             publicCode={publicCode}
             tournamentId={managed.tournament._id}
             actions={
-              !registrationOnly && !isOverview ? (
+              registrationOnly ? null : (
                 <TournamentProgressBar
                   tournamentId={managed.tournament._id}
                   publicCode={publicCode}
                 />
-              ) : null
+              )
             }
           />
         )}

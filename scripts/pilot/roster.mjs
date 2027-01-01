@@ -273,16 +273,16 @@ async function rehearse(open, env) {
   const owner = env.actor("Owner");
   const { event, organizationId, publicCode } = await setup(owner, env.approve);
   const base = "/admin/tournaments/" + publicCode;
-  const overview = await open("Owner", base);
-  await confirm(overview, "Publish");
-  await expect(button(overview, "Close registration")).toBeVisible();
+  const path = base + "/registrations";
+  const controls = await open("Owner", path);
+  await confirm(controls, "Publish");
+  await expect(button(controls, "Close registration")).toBeVisible();
   assert.equal(
     await env
       .actor("Other")
       .query(lifecycle.getPublicTournament, { publicCode }),
     null,
   );
-  const path = base + "/registrations";
   const roster = await open("Owner", path);
   const { first, second, waiting, last, checkExpired } = await invitations(
     open,
@@ -291,7 +291,7 @@ async function rehearse(open, env) {
     event,
     roster,
   );
-  await download(overview, 'Row,Display name\r\n1,"Alpha"\r\n2,"Bravo"\r\n');
+  await download(controls, 'Row,Display name\r\n1,"Alpha"\r\n2,"Bravo"\r\n');
   const summary = await review(roster);
   await expect(summary).toContainText("No shared details available");
   await details(waiting.page).click();
@@ -358,12 +358,12 @@ async function rehearse(open, env) {
     "Shared with organization owners",
   );
   const finalCsv = 'Row,Display name\r\n1,"Bravo"\r\n2,"Charlie"\r\n';
-  await download(overview, finalCsv);
-  await confirm(overview, "Close registration");
+  await download(controls, finalCsv);
+  await confirm(controls, "Close registration");
   await expect(
-    overview.getByText(/Resolve all pending and waitlisted/),
+    controls.getByText(/Resolve all pending and waitlisted/),
   ).toBeVisible();
-  await button(overview.getByRole("alertdialog"), "Cancel").click();
+  await button(controls.getByRole("alertdialog"), "Cancel").click();
   await button(last.page, "Withdraw registration").click();
   await expect(ticket(last.page, 2)).toHaveCount(0);
   assert.equal((await last.read()).entryStatus, "cancelled");
@@ -371,9 +371,9 @@ async function rehearse(open, env) {
   assert.deepEqual(await env.counts(), { answers: 2, entries: 4, orders: 0 });
   console.log("FIFO promotion, stale replay and blocked closure passed");
 
-  await confirm(overview, "Close registration");
+  await confirm(controls, "Close registration");
   await expect(
-    overview.getByText(/Registration is closed. The confirmed roster/),
+    controls.getByText(/Registration is closed. The confirmed roster/),
   ).toBeVisible();
   for (const seat of [second, waiting]) {
     await expect(seat.page.getByText("Your place is confirmed.")).toBeVisible();
@@ -384,7 +384,7 @@ async function rehearse(open, env) {
   assert.equal(await waiting.shared(owner), null);
   await checkExpired();
   await expect.poll(env.counts).toEqual({ answers: 0, entries: 4, orders: 0 });
-  await download(overview, finalCsv);
+  await download(controls, finalCsv);
   console.log("Closure, answer deletion and three CSV comparisons passed");
 }
 

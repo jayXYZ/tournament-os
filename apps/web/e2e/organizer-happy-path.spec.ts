@@ -27,13 +27,10 @@ test('organizer happy path: create → publish → register → pair → report 
     playerCount: PLAYER_COUNT,
     roundCount: ROUND_COUNT,
   })
-  // The overview may repeat lifecycle wording inside the public-page preview,
-  // so badge assertions pin to the first occurrence.
-  await expect(page.getByText('Setup', { exact: true }).first()).toBeVisible()
 
   // -- Publish -------------------------------------------------------------
   await advanceStep(page, 'Publish & open registration')
-  await expect(page.getByText('Open for registration').first()).toBeVisible()
+  await expect(advanceButton(page, 'Publish & open registration')).toBeHidden()
 
   // -- Register ------------------------------------------------------------
   await seedTestPlayers(page, managerUrl, PLAYER_COUNT)
@@ -62,12 +59,9 @@ test('organizer happy path: create → publish → register → pair → report 
   await advanceStep(page, 'Complete tournament')
   await expect(advanceButton(page, 'Tournament complete')).toBeVisible()
 
-  await page.goto(`${managerUrl}/standings`)
+  // A finished event opens on its standings.
+  await page.goto(managerUrl)
+  await expect(page).toHaveURL(`${managerUrl}/standings`)
   await expect(page.getByRole('columnheader', { name: 'Rank' })).toBeVisible()
   await expect(page.locator('tbody tr')).toHaveCount(PLAYER_COUNT)
-
-  await page.goto(managerUrl)
-  await expect(
-    page.getByText('Completed', { exact: true }).first(),
-  ).toBeVisible()
 })

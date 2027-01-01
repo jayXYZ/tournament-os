@@ -152,7 +152,7 @@ export async function exerciseTransitions(
 
   await step('publish → start timer', async () => {
     await race(publish(1), timer, 'startTimer')
-    await expect(advanceButton(owner, '0 of 2 results in')).toBeDisabled()
+    await expect(advanceButton(owner, 'Waiting on 2 tables')).toBeDisabled()
     await owner.reload()
     await expect(
       owner.getByRole('link', { name: 'Round timer: open timer controls' }),

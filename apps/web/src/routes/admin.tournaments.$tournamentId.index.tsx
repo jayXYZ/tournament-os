@@ -1,17 +1,18 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { Navigate, createFileRoute } from '@tanstack/react-router'
+import { landingPage } from '@/components/organizer-workspace/tournament-manager/landing-page'
 import { useManagedTournament } from '@/components/organizer-workspace/tournament-manager/tournament-manager-context'
-import { TournamentOverviewView } from '@/components/organizer-workspace/tournament-manager/tournament-overview-view'
 
 export const Route = createFileRoute('/admin/tournaments/$tournamentId/')({
   component: RouteComponent,
 })
 
 function RouteComponent() {
-  const { tournamentId, publicCode } = useManagedTournament()
+  const { tournament, publicCode } = useManagedTournament()
   return (
-    <TournamentOverviewView
-      tournamentId={tournamentId}
-      publicCode={publicCode}
+    <Navigate
+      to={landingPage(tournament)}
+      params={{ tournamentId: publicCode }}
+      replace
     />
   )
 }

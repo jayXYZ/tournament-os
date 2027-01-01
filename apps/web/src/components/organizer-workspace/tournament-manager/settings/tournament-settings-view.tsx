@@ -1,6 +1,9 @@
+import { Link } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
+import { ExternalLink } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { CopyTournamentDialog } from '../copy-tournament-dialog'
 import { EventStaff } from './event-staff'
 import { ResultReminders } from './result-reminders'
 import { DangerZoneCard } from './danger-zone-card'
@@ -51,16 +54,38 @@ export function TournamentSettingsView({
                 visibility={setup.tournament.visibility}
               />
             </div>
-            <nav aria-label="Jump to settings" className="flex flex-wrap gap-1">
-              <Jump id="event-page" label="Event page" />
-              {!registrationOnly && (
-                <>
-                  <Jump id="competition" label="Rounds" />
-                  <Jump id="fees" label="Payments" />
-                </>
-              )}
-              <Jump id="danger" label="Danger zone" />
-            </nav>
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+              <div className="flex flex-wrap gap-2">
+                <CopyTournamentDialog
+                  key={tournamentId}
+                  tournamentId={tournamentId}
+                />
+                <Button asChild type="button" variant="outline">
+                  <Link
+                    to="/tournaments/$tournamentId"
+                    params={{ tournamentId: setup.tournament.publicCode }}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    View public page
+                    <ExternalLink data-icon="inline-end" />
+                  </Link>
+                </Button>
+              </div>
+              <nav
+                aria-label="Jump to settings"
+                className="flex flex-wrap gap-1"
+              >
+                <Jump id="event-page" label="Event page" />
+                {!registrationOnly && (
+                  <>
+                    <Jump id="competition" label="Rounds" />
+                    <Jump id="fees" label="Payments" />
+                  </>
+                )}
+                <Jump id="danger" label="Danger zone" />
+              </nav>
+            </div>
           </div>
           {isPreStartLocked(setup.tournament) ? (
             <p className="rounded-md border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">

@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { useMutation, useQuery } from 'convex/react'
+import { useMutation } from 'convex/react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { FunctionReturnType } from 'convex/server'
@@ -47,33 +47,14 @@ export function AwaitingLink({
   )
 }
 
-export function AttendanceOverview({
-  tournamentId,
-  publicCode,
-}: {
-  tournamentId: Id<'tournaments'>
-  publicCode: string
-}) {
-  const summary = useQuery(roster.getAttendance, { tournamentId })
-  return summary ? (
-    <AttendanceSummary
-      tournamentId={tournamentId}
-      summary={summary}
-      publicCode={publicCode}
-    />
-  ) : null
-}
-
 export function AttendanceSummary({
   tournamentId,
   summary,
   onShowAwaiting,
-  publicCode,
 }: {
   tournamentId: Id<'tournaments'>
-  onShowAwaiting?: () => void
+  onShowAwaiting: () => void
   summary: Summary
-  publicCode?: string
 }) {
   const configure = useMutation(roster.setCheckInEnabled)
   const { busy, run } = useBusyAction()
@@ -141,7 +122,7 @@ export function AttendanceSummary({
         >
           <span>{checkedIn} checked in</span>
           <span>{included} included by override</span>
-          {onShowAwaiting && summary.canRecord && awaiting > 0 ? (
+          {summary.canRecord && awaiting > 0 ? (
             <button
               type="button"
               className="font-medium underline underline-offset-4"
@@ -149,8 +130,6 @@ export function AttendanceSummary({
             >
               {awaiting} awaiting check-in
             </button>
-          ) : publicCode && summary.canRecord && awaiting > 0 ? (
-            <AwaitingLink publicCode={publicCode} awaiting={awaiting} />
           ) : (
             <span>
               {awaiting}{' '}

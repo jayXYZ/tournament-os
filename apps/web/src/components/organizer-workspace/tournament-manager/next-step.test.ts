@@ -5,7 +5,7 @@ import type { PairingsBoard } from './pairings-board'
 
 // Only the slice of the board describeNextStep reads: the step, the
 // tournament's lifecycle and sizing, the field tally, and one single-phase
-// round so the headline can name it.
+// round.
 function board(
   nextStep: PairingsBoard['nextStep'],
   roundStatus: 'in_progress' | 'completed' = 'completed',
@@ -64,7 +64,6 @@ test('blocked publishing shows the reason instead of the generic hint', () => {
     ),
   )
   expect(blocked.hint).toBe(reason)
-  expect(blocked.body).toBe('unpublished-pairings')
 
   const ready = describeNextStep(
     board(
@@ -81,20 +80,6 @@ test('blocked publishing shows the reason instead of the generic hint', () => {
   expect(ready.hint).toBe(
     'Players cannot see their tables until pairings are published.',
   )
-})
-
-test('completing the tournament gets its own body, not between-rounds', () => {
-  const description = describeNextStep(
-    board({ kind: 'completeTournament', ready: true, reason: null }),
-  )
-  expect(description.body).toBe('final-round-complete')
-  expect(description.headline).toBe('Final round complete')
-  expect(description.hint).toBe('Posts final standings and closes the event.')
-
-  const nextRound = describeNextStep(
-    board({ kind: 'generateNextRound', ready: true, reason: null }),
-  )
-  expect(nextRound.body).toBe('between-rounds')
 })
 
 test('review mode keeps progression separate from publication', () => {
@@ -222,23 +207,20 @@ test('a draft event walks through seating, drafting and deck building', () => {
   expect(drafting({ kind: 'startDraft', phaseId, ...ready })).toMatchObject({
     actionLabel: 'Seat the draft',
     hint: 'Seats 14 players at random in 2 pods (8, 6) and closes registration.',
-    body: 'registration',
   })
   expect(
     drafting({ kind: 'startDeckBuilding', phaseId, ...ready }, 'drafting'),
   ).toMatchObject({
-    headline: 'Drafting',
     actionLabel: 'Start deck building',
     hint: 'Starts a 25:00 clock. Do this when every pod has finished drafting.',
-    body: 'draft',
   })
-  expect(
-    drafting({ kind: 'startTournament', ...ready }, 'building'),
-  ).toMatchObject({ headline: 'Deck building', body: 'draft' })
+  expect(drafting({ kind: 'startTournament', ...ready }, 'building').hint).toBe(
+    'Ends deck building and pairs each player with the one across their draft table.',
+  )
   // After a rewind the seats remain but nobody is building.
   expect(
-    drafting({ kind: 'startTournament', ...ready }, undefined, true),
-  ).toMatchObject({ headline: 'Ready to pair round 1', body: 'draft' })
+    drafting({ kind: 'startTournament', ...ready }, undefined, true).hint,
+  ).toBe('Pairs round 1 for 14 players and starts the event.')
 })
 
 test('the field counts who is still in from the first draft, not round one', () => {
