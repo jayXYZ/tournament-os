@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useConvexAuth, useQuery } from 'convex/react'
+import { useQuery } from 'convex/react'
+import { useAuthedQueryArgs } from '@paper-pairings/core'
 import {
   LogIn,
   LogOut,
@@ -80,18 +81,16 @@ function SignedInMenu({
   const navigate = useNavigate()
   const trigger = useRef<HTMLButtonElement>(null)
   const [creating, setCreating] = useState(false)
-  const [photoFailed, setPhotoFailed] = useState(false)
+  const [failedPhoto, setFailedPhoto] = useState<string>()
   // Until Convex has the session these answer with empty lists, which would
   // offer a member a first organization.
-  const { isAuthenticated } = useConvexAuth()
-  const args = isAuthenticated ? {} : 'skip'
+  const args = useAuthedQueryArgs({})
   // listMine leaves out suspended organizations. Their members still need the
   // workspace, which tells them why it is suspended.
   const organizations = useQuery(api.organizations.listMine, args)
   const suspended = useQuery(api.organizations.listSuspended, args)
   const memberships =
     organizations && suspended && organizations.length + suspended.length
-  const name = [user.firstName, user.lastName].filter(Boolean).join(' ')
 
   return (
     <>
@@ -102,14 +101,14 @@ function SignedInMenu({
             type="button"
             variant="outline"
             size="icon"
-            className="overflow-hidden rounded-full"
+            className="rounded-full p-px"
           >
-            {user.imageUrl && !photoFailed ? (
+            {user.imageUrl && user.imageUrl !== failedPhoto ? (
               <img
                 src={user.imageUrl}
                 alt=""
-                className="size-full object-cover"
-                onError={() => setPhotoFailed(true)}
+                className="size-full rounded-full object-cover"
+                onError={() => setFailedPhoto(user.imageUrl)}
               />
             ) : (
               <UserRound />
@@ -117,12 +116,14 @@ function SignedInMenu({
             <span className="sr-only">Open user menu</span>
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-60">
-          <DropdownMenuLabel>
-            <span className="block truncate text-foreground">
-              {name || 'Player account'}
-            </span>
-            {user.email && <span className="block truncate">{user.email}</span>}
+        <DropdownMenuContent
+          align="end"
+          className="w-60"
+          // Leave focus in the dialog when that's what closed the menu.
+          onCloseAutoFocus={(event) => creating && event.preventDefault()}
+        >
+          <DropdownMenuLabel className="truncate">
+            {user.email ?? 'Player account'}
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           {!!memberships && (
@@ -176,7 +177,8 @@ function SignedInMenu({
         onCloseAutoFocus={(event) => restoreDialogFocus(event, trigger.current)}
         onCreated={(organizationId) => {
           workspaceSelection.write(organizationId)
-          void navigate({ to: '/admin' })
+          // A slow request can finish after they have left this page.
+          if (trigger.current) void navigate({ to: '/admin' })
         }}
       />
     </>

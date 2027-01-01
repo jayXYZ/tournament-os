@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => {
     signOut: vi.fn(),
     refreshAuth: vi.fn(),
     setTheme: vi.fn(),
+    toastError: vi.fn(),
     queries,
   }
 })
@@ -27,6 +28,7 @@ vi.mock('convex/react', () => ({
   useMutation: () => mocks.create,
   useConvexAuth: () => ({ isAuthenticated: mocks.authenticated() }),
 }))
+vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }))
 vi.mock('@/lib/use-app-auth', () => ({ useAppAuth: mocks.auth }))
 vi.mock('@/components/theme-provider', () => ({
   useTheme: () => ({ theme: 'system', setTheme: mocks.setTheme }),
@@ -112,34 +114,72 @@ test('signed in, everything sits behind one button', async () => {
   expect(mocks.signOut).toHaveBeenCalledOnce()
 })
 
+const dialog = () => document.querySelector<HTMLElement>('[role=dialog]')
+// Radix returns focus on a timer after a menu or dialog closes.
+const settleFocus = () =>
+  act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+async function openCreateDialog() {
+  await openMenu()
+  await act(() => item('Create an organization').click())
+}
+async function submitName() {
+  dialog()!.querySelector('input')!.value = 'Corner Games'
+  await act(() => dialog()!.querySelector('form')!.requestSubmit())
+}
+const savedWorkspace = () =>
+  localStorage.getItem('paper-pairings:selected-organization')
+
 test('without an organization, creating one opens its workspace', async () => {
   mocks.create.mockResolvedValue({ organizationId: 'new-org' })
-  await openMenu()
-  expect(links()).toEqual(['/settings'])
-  await act(() => item('Create an organization').click())
-  const form = document.querySelector<HTMLFormElement>('[role=dialog] form')!
-  form.querySelector('input')!.value = 'Corner Games'
-  await act(() => form.requestSubmit())
+  await openCreateDialog()
+  await submitName()
   expect(mocks.create).toHaveBeenCalledWith({ name: 'Corner Games' })
-  expect(localStorage.getItem('paper-pairings:selected-organization')).toBe(
-    'new-org',
-  )
+  expect(savedWorkspace()).toBe('new-org')
   expect(mocks.navigate).toHaveBeenCalledWith({ to: '/admin' })
 })
 
-test('closing the create dialog returns focus to the avatar', async () => {
-  await openMenu()
-  await act(() => item('Create an organization').click())
-  await act(() =>
-    document
-      .querySelector('[role=dialog]')!
-      .dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-      ),
+test('a refused name stays in the dialog', async () => {
+  mocks.create.mockRejectedValue(new Error('Refused'))
+  await openCreateDialog()
+  await submitName()
+  expect(mocks.toastError).toHaveBeenCalledOnce()
+  expect(dialog()!.querySelector('input')!.value).toBe('Corner Games')
+  expect(savedWorkspace()).toBeNull()
+  expect(mocks.navigate).not.toHaveBeenCalled()
+})
+
+test('a slow create does not pull someone back after they leave', async () => {
+  let finish!: (created: { organizationId: string }) => void
+  mocks.create.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve
+    }),
   )
-  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
-  expect(document.querySelector('[role=dialog]')).toBeNull()
-  expect(document.activeElement).toBe(host.querySelector('button'))
+  await openCreateDialog()
+  await submitName()
+  await act(() => root.render(null))
+  await act(() => Promise.resolve(finish({ organizationId: 'new-org' })))
+  expect(savedWorkspace()).toBe('new-org')
+  expect(mocks.navigate).not.toHaveBeenCalled()
+})
+
+test('focus goes to the create dialog, then back to the avatar', async () => {
+  await openMenu()
+  const avatar = host.querySelector('button')!
+  // The dialog takes focus straight back, but selects the text typed so far.
+  const steal = vi.spyOn(avatar, 'focus')
+  await act(() => item('Create an organization').click())
+  await settleFocus()
+  expect(steal).not.toHaveBeenCalled()
+  expect(document.activeElement).toBe(dialog()!.querySelector('input'))
+  await act(() =>
+    dialog()!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    ),
+  )
+  await settleFocus()
+  expect(dialog()).toBeNull()
+  expect(document.activeElement).toBe(avatar)
 })
 
 test('membership stays unstated until Convex has the session', async () => {
