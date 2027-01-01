@@ -201,7 +201,10 @@ test("the workflow is manual, default-branch only and uploads nothing", () => {
   );
   assert.match(workflow, /^permissions:\n {2}contents: read\n\n/m);
   assert.match(workflow, /^ {4}if: github\.ref == .*default_branch\)$/m);
-  assert.match(workflow, /^ {4}environment: native-e2e$/m);
+  assert.match(
+    workflow,
+    /^ {4}environment:\n {6}name: native-e2e\n {6}deployment: false$/m,
+  );
   assert.doesNotMatch(workflow, /artifact|cache:|actions\/cache/);
   // Expressions only fill named environment values, never a script.
   for (const line of workflow.split("\n")) {

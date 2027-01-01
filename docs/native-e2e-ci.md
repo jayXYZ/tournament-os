@@ -19,7 +19,11 @@ been reviewed. A run from another branch is skipped.
 
 That check lives in the workflow file, which anyone with write access can
 edit on a branch. The `native-e2e` environment is what protects the
-credentials, so set its branch policy before adding them.
+credentials, so set its branch policy before adding them. The job sets
+`deployment: false`, so runs leave no entry in the repository's deployment
+history. GitHub [documents this option](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/control-deployments#using-environments-without-deployments)
+for use with branch policies, and required reviewers still apply. A custom
+protection rule from a GitHub App would fail the job.
 
 The repository is public, and so are its Actions logs and artifacts. Maestro's
 output includes sign-in links and invite codes. The workflow uploads no
