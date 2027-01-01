@@ -202,6 +202,8 @@ and the simulator setup worked in every run that got a Mac:
   looking for. It now does when it can.
 - The deployment was wiped by hand after the refused push. Each run now clears it
   first, which has not run on GitHub.
+- `deployment: false` was added after these runs and has not run on GitHub. After
+  the next run, check that the repository's deployment history has no new entry.
 
 Record a passing run in [delivery status](delivery-status.md) before relying on
 this workflow or closing its [roadmap item](../TODO.md#8-event-day-outputs-and-client-parity).
