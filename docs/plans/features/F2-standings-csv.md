@@ -9,9 +9,7 @@ columns appear below. Rehearsals use synthetic entrants only.
 ## Organizer workflow
 
 Follow the [prize sheet rehearsal](../../rehearsals.md#standings-csv).
-Organization owners, admins and staff can download the file. A visiting
-event assignment alone grants no export access, including a scorekeeper
-assignment. Printing and recovery remain independent of CSV.
+Organization owners, admins and staff can download the file. Printing and recovery remain independent of CSV.
 
 **Export CSV** opens on the selected completed round. Check the event,
 phase, round, scope and player count. The download includes all ranked

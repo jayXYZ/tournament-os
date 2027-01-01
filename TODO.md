@@ -86,9 +86,8 @@ open until they pass on the intended build and equipment.
 - [Organizer drop confirmation](docs/delivery-status.md#organizer-drop-confirmation-2026-12-17)
   (#108). Changes to eligibility or refundable orders invalidate the
   confirmation. Deploy the web and backend changes together.
-- [F22 visiting staff](docs/event-staff.md) (#109). Judges, scorekeepers and
-  coverage staff can work one event. Private decklists remain restricted to
-  organization members.
+- F22 visiting staff (#109), since removed. Everyone who works an event is now
+  an organization member.
 - [F27 opponent decklists](docs/delivery-status.md#f27-with-declared-companions-isolated-branch-checks-2026-12-18)
   (#110). Eligible lists open from a released match awaiting a result.
   Check focus and announcements on physical devices when access ends.
@@ -101,8 +100,7 @@ open until they pass on the intended build and equipment.
   without the app installed.
 - [F24 table deck checks](docs/delivery-status.md#f24-with-event-staff-isolated-tests-2026-12-18)
   (#113). Organization members can inspect both lists and grant time from
-  the pairing. A visiting judge can grant an initial extension. The visiting
-  role alone gives no access to private lists.
+  the pairing.
 - [Web safe areas](docs/design/web-safe-areas.md) (#114). Browser checks
   covered portrait and landscape in both themes. Check actual screen
   insets, menus and fixed bars on physical devices before the pilot.
@@ -244,7 +242,7 @@ open until they pass on the intended build and equipment.
 - [Repeated competitive drops](docs/rehearsals.md#repeated-competitive-drops)
   (#153). An old confirmation cannot reverse a later drop on the same
   admission. Ship the backend and web client together.
-- [Visiting judges and deck checks](docs/deck-check-rehearsal.md) (#154).
+- [Deck checks](docs/deck-check-rehearsal.md) (#154).
   Closing a check restores focus and lets staff open another table.
   Chromium verified private list access, Companion corrections, competing
   time grants and revocation. Rehearse with physical cards on venue Wi-Fi.
@@ -325,7 +323,7 @@ open until they pass on the intended build and equipment.
    with venue-local scheduling and cloning. Bring fixed seating forward
    whenever the next event needs an accommodation.
 3. **Support outside organizers and competitive events.** Prioritize
-   event-specific staff, roster import and results export, judge deck
+   roster import and results export, judge deck
    checks and standings review before [adding formats](#milestone-5--additional-formats).
 
 External messages, real payments and live convention badges each have
@@ -469,8 +467,6 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
 
 **High priority for outside staff and competitive events**
 
-- [ ] F22 · Assign staff to one event before inviting visiting judges,
-      scorekeepers or coverage staff (§5).
 - [ ] F18 · Import an entrant CSV with preview, duplicate detection and
       row-level errors (§3). Test alongside F2 with synthetic files.
 - [ ] F2 · Export released Swiss, phase and final standings for a
@@ -1188,11 +1184,9 @@ where they manage the table or player. Audit the action itself. There is no
 call queue, assignment step or separate Judge tab. Table status alone must
 never change a result or standings.
 
-- [ ] F22 · Let organizers assign and revoke judge, scorekeeper and
-      coverage access for one event without granting organization-wide
-      membership. Define permitted actions and private data for each.
-      Test sibling events, direct links, open tabs and revocation during
-      play. Preserve existing organization roles and audit attribution.
+- F22 · Dropped. Judge, scorekeeper and coverage access to a single event
+  was built (#109) and then removed as unnecessary. Invite helpers to the
+  organization as Staff, which opens all of its events to them.
 - [ ] F24 · Open both submitted lists from a web pairing and grant a time
       extension from the same workflow. Check staff permissions, missing
       lists, paper exceptions, corrections and reassigned tables. Keep
@@ -1308,7 +1302,7 @@ Keep event discovery separate from what visitors can see on the event page.
 - [ ] F21 · Copy a tournament’s settings and venue into a new draft.
       Preserve local start time on the new date and review deadlines.
       Start with fresh codes and links. Exclude entrants, submissions,
-      event-specific staff assignments, results and payments. Test two
+      results and payments. Test two
       weekly events on opposite sides of a daylight-saving change.
 - [ ] F26 · Add an optional staff review step between completing a round
       and releasing standings. Today [Public Results](CONTEXT.md) shows

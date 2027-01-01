@@ -13,12 +13,7 @@ import {
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
-const {
-  registrations: roster,
-  rounds,
-  lifecycle,
-  eventStaff,
-} = api.tournaments;
+const { registrations: roster, rounds, lifecycle } = api.tournaments;
 const paginationOpts = { numItems: 100, cursor: null };
 
 function change(
@@ -249,20 +244,12 @@ test("no stars or new access for visitors, players or signed-out viewers", async
   const { t, owner, tournamentId, list, selected, tournament } = await setup();
   const write = change(selected);
   await owner.mutation(roster.setPlayerFavorite, write);
-  const visitors = [];
-  for (const [index, role] of (
-    ["judge", "coverage", "scorekeeper"] as const
-  ).entries()) {
-    const visitor = t.withIdentity(playerIdentity(index + 11));
-    await visitor.mutation(api.users.upsertMe, {});
-    const code = await visitor.mutation(eventStaff.issueCode, {});
-    await owner.mutation(eventStaff.assign, { tournamentId, role, code });
-    visitors.push(visitor);
-  }
+  const visitor = t.withIdentity(playerIdentity(11));
+  await visitor.mutation(api.users.upsertMe, {});
   const roundId = await owner.mutation(rounds.startTournament, {
     tournamentId,
   });
-  for (const viewer of [t, t.withIdentity(playerIdentity(1)), ...visitors]) {
+  for (const viewer of [t, t.withIdentity(playerIdentity(1)), visitor]) {
     await expect(
       viewer.query(roster.roundFavorites, { roundId }),
     ).rejects.toThrow();
@@ -272,16 +259,6 @@ test("no stars or new access for visitors, players or signed-out viewers", async
     await expect(
       viewer.mutation(roster.setPlayerFavorite, write),
     ).rejects.toThrow();
-  }
-  for (const visitor of visitors) {
-    const {
-      page: [{ link }],
-    } = await visitor.query(eventStaff.mine, {
-      paginationOpts: { numItems: 10, cursor: null },
-    });
-    const board = await visitor.query(eventStaff.board, { link });
-    expect(board?.round?.tables).toHaveLength(1);
-    expect(JSON.stringify(board)).not.toMatch(/favorite|participantId/i);
   }
   const publicMatches = await t.query(
     api.tournaments.publicResults.getPublicMatches,

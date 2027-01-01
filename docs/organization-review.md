@@ -91,7 +91,7 @@ Run `organizationReviews:suspend`. Every member sees the `reason`.
 { "organizationId": "…", "reviewer": "Sam", "reason": "…" }
 ```
 
-- Members and visiting staff lose access to the organization and its events at
+- Members lose access to the organization and its events at
   once. The Admin page shows members the reason.
 - Its events leave public listings at once. Their pages, join codes and invite
   links stop working for everyone who has not entered. An organization with more

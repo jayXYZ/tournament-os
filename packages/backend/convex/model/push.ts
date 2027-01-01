@@ -145,6 +145,46 @@ export async function limit(
     await ctx.db.insert("notificationOverrides", { userId, ownerId, channels });
 }
 
+const every = { tournament: true, pairing: true, round: true, reminder: true };
+// One in-app alert, for the website's switches. Patching the stored row means
+// a tab left open cannot undo push choices made on the phone since it loaded.
+export async function setAlert(
+  ctx: MutationCtx,
+  {
+    ownerId,
+    alert,
+    on,
+    zone,
+  }: {
+    ownerId?: Owner;
+    alert: keyof Choices["inApp"];
+    on: boolean;
+    zone: string;
+  },
+) {
+  const userId = (await requireCurrentUser(ctx))._id;
+  if (ownerId) {
+    const { inApp, push } = (await override(ctx, userId, ownerId))
+      ?.channels ?? { inApp: every, push: every };
+    const channels = { inApp: { ...inApp, [alert]: on }, push };
+    // With nothing muted, the event follows the account again.
+    const muted = Object.values(channels).some((channel) =>
+      Object.values(channel).includes(false),
+    );
+    return await limit(ctx, ownerId, muted ? channels : null);
+  }
+  // The first save fixes the zone for quiet hours set later on the phone. A
+  // browser can report one the server doesn't know, which must not block it.
+  const settings = (await account(ctx, userId))?.preferences ?? {
+    ...defaults,
+    zone: moment.tz.names().includes(zone) ? zone : defaults.zone,
+  };
+  await save(ctx, {
+    ...settings,
+    inApp: { ...settings.inApp, [alert]: on },
+  });
+}
+
 function installed(ctx: QueryCtx, installation: string) {
   return ctx.db
     .query("pushDevices")

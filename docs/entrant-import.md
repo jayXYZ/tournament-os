@@ -1,7 +1,6 @@
 # Import entrants
 
-Organization owners, admins and staff can import entrants. A visiting judge,
-scorekeeper or coverage assignment grants no import access.
+Organization owners, admins and staff can import entrants.
 
 For a [registration-only event](registration-only.md), import is available
 only while registration is open. The pre-start rules below apply. A confirmed

@@ -83,8 +83,6 @@ const actorBadge = {
   organizer: 'default',
   player: 'secondary',
   system: 'outline',
-  judge: 'brand',
-  scorekeeper: 'brand',
 } as const
 
 function AuditEventItem({ row }: { row: AuditEventRow }) {

@@ -118,7 +118,7 @@ browser connection, deployment, device or payment provider.
 
 Organization owners, admins and staff can export from the web workspace.
 The private CSV lists real names first. Keep it with authorized organizers.
-Use **Print** for copies to post or share with visiting staff.
+Use **Print** for copies to post or share.
 
 1. [Import synthetic entrants](entrant-import.md), complete Swiss and
    release standings if review is enabled. Approve any round you need
@@ -662,5 +662,4 @@ short names and no subscriber load.
 For the audience checks, use invented names and reserved test addresses.
 Never put a contact address in the display name field at a real event.
 Confirmed entrants can read that text in Player View. On the event page,
-check redaction even as a confirmed entrant or owner. Verify that a
-visiting assignment alone grants neither standings nor held tables.
+check redaction even as a confirmed entrant or owner.

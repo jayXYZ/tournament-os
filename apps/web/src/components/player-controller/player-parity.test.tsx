@@ -24,7 +24,7 @@ vi.mock('@paper-pairings/core', async (importOriginal) => ({
   useLatestStandings: () => frame.standings,
 }))
 vi.mock('@/components/settings/notifications', () => ({
-  Notifications: () => null,
+  EventNotifications: () => null,
 }))
 
 test.each(['win', 'loss'] as const)(

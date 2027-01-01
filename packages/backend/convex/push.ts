@@ -51,6 +51,19 @@ export const override = mutation({
     await push.limit(ctx, args.ownerId, args.channels);
   },
 });
+export const setAlert = mutation({
+  args: {
+    ownerId: v.optional(ownerId),
+    alert: notice,
+    on: v.boolean(),
+    zone: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await enforceRateLimit(ctx, "notifications");
+    await push.setAlert(ctx, args);
+  },
+});
 export const schedule = mutation({
   args: {
     tournamentId: v.id("tournaments"),
