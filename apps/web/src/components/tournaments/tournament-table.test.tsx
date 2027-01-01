@@ -232,7 +232,7 @@ test('server paging keeps search focused, reaches later results and uses one pag
   const loadMore = vi.fn()
   const search = {}
   const onSearchChange = vi.fn()
-  const props = { search, onSearchChange, publicView: 'open' as const }
+  const props = { search, onSearchChange }
   render({
     ...props,
     items: [],
@@ -243,7 +243,7 @@ test('server paging keeps search focused, reaches later results and uses one pag
   input.focus()
   render({ ...props, items: [], paging: { status: 'Exhausted', loadMore } })
   expect(document.activeElement).toBe(input)
-  expect(container.textContent).toContain('No events are open')
+  expect(container.textContent).toContain('No upcoming events.')
   render({ ...props, paging: { status: 'CanLoadMore', loadMore } })
   expect(container.textContent).toContain('Only loaded events are sorted')
   const button = [...container.querySelectorAll('button')].find(
@@ -331,16 +331,19 @@ test('a city search carries date and format through a sparse page', () => {
   }
 })
 
-test('sends a player to their seat once the first draft is under way', () => {
+test('a player’s own list leads to their player view once they are confirmed', () => {
   const [, event] = items
   const drafting = {
     ...event,
     registration: { entryStatus: 'confirmed' as const },
     tournament: { ...event.tournament, draftStarted: true as const },
   }
-  render({ variant: 'registered', items: [event] })
+  render({
+    variant: 'registered',
+    items: [{ ...event, registration: { entryStatus: 'confirmed' } }],
+  })
   expect(container.textContent).toContain('Open for registration')
-  expect(container.textContent).toContain('View event')
+  expect(container.textContent).toContain('Open my player view')
   render({ variant: 'registered', items: [drafting] })
   expect(container.textContent).toContain('Draft underway')
   expect(container.textContent).toContain('Open my player view')
@@ -421,7 +424,6 @@ test("today's on-demand events lead a public list, each as one event", () => {
   const later = session(4, { onDemand: tomorrow, startDate: tomorrow.closesAt })
   render({
     now: NOON,
-    publicView: 'upcoming',
     items: [
       item('Already running', 'modern', NOON - 2 * HOUR),
       item('Tonight', 'modern', NOON + HOUR),
@@ -441,23 +443,81 @@ test("today's on-demand events lead a public list, each as one event", () => {
     'Pod #4',
     'Tomorrow',
   ])
-  expect(
-    [...container.querySelectorAll('td[data-column="status"]')].map(
-      (cell) => cell.textContent,
-    ),
-  ).toEqual(['Open now', ...Array(4).fill('Upcoming')])
   // Sorting by start date keeps it first.
   sortByStart()
   expect(nameCells().slice(0, 2)).toEqual(['Pod #3', 'Already running'])
 })
 
-test('an event only invited players can enter never says it is open now', () => {
-  render({
-    now: NOON,
-    publicView: 'upcoming',
-    items: [session(1, { ...waiting, inviteOnly: true })],
-  })
-  expect(container.textContent).not.toContain('Open now')
+function actions() {
+  return [...container.querySelectorAll('td[data-column="actions"]')].map(
+    (cell) => cell.textContent,
+  )
+}
+
+test('a public row offers what a player can do with it now', () => {
+  const con = convention('con' as Id<'conventions'>)
+  const sale = { opensAt: NOON + HOUR, closesAt: DAY.closesAt }
+  const offered = (
+    event: Partial<TournamentTableItem['tournament']>,
+    registered = 0,
+    now = NOON,
+  ) => {
+    render({ now, items: [session(1, event, registered)] })
+    return actions()
+  }
+  expect(offered({})).toEqual(['Register'])
+  // Late, but not started.
+  expect(offered({ startDate: NOON - HOUR })).toEqual(['Register'])
+  expect(offered({}, 8)).toEqual(['Full'])
+  expect(offered({ automaticWaitlist: true }, 8)).toEqual(['Join waitlist'])
+  expect(offered(waiting, 0, DAY.opensAt - 1)).toEqual([
+    'Opens Mar 6, 2027, 12:00 AM UTC',
+  ])
+  expect(offered(waiting)).toEqual(['Register'])
+  expect(offered(waiting, 0, DAY.closesAt + 1)).toEqual(['View details'])
+  for (const closed of [
+    { inviteOnly: true },
+    { draftStarted: true as const },
+    { lifecycle: 'in_progress' as const },
+  ])
+    expect(offered(closed)).toEqual(['View details'])
+
+  const badges = (
+    entry: Partial<NonNullable<Props['conventions']>[number]>,
+    now = NOON,
+  ) => {
+    render({ now, items: [], conventions: [{ ...con, ...entry }] })
+    return actions()
+  }
+  expect(badges({ sales: [sale] })).toEqual([
+    'Badges on sale Mar 6, 2027, 1:00 PM UTC',
+  ])
+  expect(badges({ sales: [sale] }, sale.opensAt)).toEqual(['Register'])
+  expect(badges({ sales: [sale] }, sale.closesAt + 1)).toEqual(['View details'])
+  expect(badges({ sales: [sale, { closesAt: NOON }] })).toEqual(['Register'])
+  expect(badges({ sales: [] })).toEqual(['View details'])
+  expect(badges({ sales: [sale], registeredCount: 100 })).toEqual(['Sold out'])
+  // The action stands in for a status there.
+  expect(container.querySelector('td[data-column="status"]')).toBeNull()
+})
+
+test('a public row leads a player already entered to their own view', () => {
+  const entered = (
+    entryStatus: 'confirmed' | 'pending' | 'waitlisted',
+    format: TournamentTableItem['tournament']['format'] = 'draft',
+  ) => {
+    render({
+      now: NOON,
+      items: [{ ...session(1, { format }, 8), registration: { entryStatus } }],
+    })
+    return actions()
+  }
+  expect(entered('confirmed')).toEqual(['Open my player view'])
+  expect(entered('confirmed', 'registration only')).toEqual(['View event'])
+  // Neither holds a seat, so the player view would turn them away.
+  expect(entered('pending')).toEqual(['View event'])
+  expect(entered('waitlisted')).toEqual(['View event'])
+  expect(nameCells()).toEqual(['Pod #1Waitlisted'])
 })
 
 test('sessions of a series share one row and twirl down in order', () => {

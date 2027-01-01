@@ -433,20 +433,18 @@ describe("what a seated draft closes", () => {
     await t.run((ctx) =>
       ctx.db.patch("tournaments", args.tournamentId, { isTestEvent: true }),
     );
-    const listed = async (view: "open" | "upcoming") =>
+    const listed = async () =>
       (
         await t.query(lifecycle.listPublic, {
-          view,
-          now: Date.now(),
+          today: Date.now() - MINUTE,
           from: Date.now() - MINUTE,
           to: Date.now() + MINUTE,
           paginationOpts: { cursor: null, numItems: 10 },
         })
       ).page.length;
-    expect(await listed("open")).toBe(1);
+    expect(await listed()).toBe(1);
     await advance();
-    expect(await listed("open")).toBe(0);
-    expect(await listed("upcoming")).toBe(1);
+    expect(await listed()).toBe(0);
     await expect(
       owner.mutation(testing.seedTestPlayers, { ...args, count: 1 }),
     ).rejects.toThrow("The draft has started");

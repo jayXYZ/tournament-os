@@ -35,7 +35,6 @@ export type {
 export { TournamentTable, publicItems } from './tournament-table'
 export {
   parseTournamentTableSearch,
-  parsePublicScheduleSearch,
   eventFilters,
 } from './tournament-table-search'
 export type { TournamentTableSearchParams } from './tournament-table-search'

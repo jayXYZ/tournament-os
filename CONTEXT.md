@@ -546,6 +546,19 @@ An optional tournament rule requiring a current Personal Invitation for
 self-registration and re-entry. Shared links and QR codes still grant their
 usual viewing access. Organizers retain Enrollment and review powers.
 Guest Claim and paying an existing order do not require a new invitation.
+The event schedule leaves these events out, since nobody can join from it.
+
+**Event Schedule**:
+The home page's list of public events. It holds every event from the viewer's
+current day on that hasn't started: pairing the first round or seating the first
+Draft takes one off, not its start time, so a late player can still join. One
+nobody starts leaves at the end of its day, and keeps its visibility. A
+convention stays through its last day. Each row's button says what a player can
+do: register, join the automatic waitlist of a full event, or wait for
+registration or badge sales to open at the time shown.
+A player with a confirmed entry gets their player view instead, and one still
+pending or waitlisted the event's page.
+_Avoid_: upcoming events, open now
 
 **Venue**:
 An organization can save a name, street address, city, region, postal code,

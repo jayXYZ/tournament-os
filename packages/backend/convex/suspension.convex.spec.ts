@@ -162,8 +162,7 @@ test("a suspended organization's tournament is hidden from everyone but its entr
   const listed = async () =>
     (
       await t.query(lifecycle.listPublic, {
-        now: Date.now(),
-        view: "upcoming",
+        today: Date.now(),
         paginationOpts,
       })
     ).page.map(({ name }) => name);
@@ -227,8 +226,7 @@ test("a suspended organization's convention sells no badges, and holders can sti
   const listed = async () =>
     (
       await t.query(conventions.lifecycle.listPublic, {
-        now: Date.now(),
-        view: "upcoming",
+        today: Date.now(),
         paginationOpts,
       })
     ).page.map(({ name }) => name);

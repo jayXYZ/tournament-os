@@ -1,7 +1,6 @@
 import {
   LONGEST_DAY_MS,
   onDemandHours,
-  onDemandRegistration,
   startsWithin,
 } from "@paper-pairings/shared/event-start";
 import { normalizeCity as cityKey } from "@paper-pairings/shared/venue";
@@ -22,10 +21,10 @@ import { currentUserOrNull } from "./access";
 import { playerFacingOrganizer } from "./organizationReview";
 import { requirePageSize } from "./pagination";
 import { participantForUser } from "./participants";
-import { admissionOpen, hasCapacityAvailable } from "./registrations";
+import { admissionOpen } from "./registrations";
 import { splitSessionName } from "./series";
 import { MAX_LISTING_NAME_LENGTH, tournamentSummary } from "./tournaments";
-import { isTicketTypeOnSale } from "./ticketTypes";
+import { effectiveSaleEnd } from "./ticketTypes";
 
 const search = v.object({
   paginationOpts: paginationOptsValidator,
@@ -41,13 +40,14 @@ export const playerSearch = tournamentSearch.extend({
   lifecycles: v.optional(v.array(tournamentLifecycleValidator)),
 });
 export const conventionSearch = search;
-export const publicWindow = {
-  now: v.number(),
-  view: v.union(v.literal("upcoming"), v.literal("open")),
-};
+// Midnight today, for the viewer. A public list holds every event from then on
+// that hasn't started, so one running late stays joinable, and one nobody
+// starts leaves at the end of its day. Everything else that takes an event off
+// the list is a write, so the list stays live without a ticking clock.
+export const publicWindow = { today: v.number() };
 
 type Search = Infer<typeof tournamentSearch>;
-type PublicWindow = { now: number; view: "upcoming" | "open" };
+type PublicWindow = { today: number };
 type Organization = {
   organizationId: Id<"organizations">;
   lifecycle: Doc<"tournaments">["lifecycle"];
@@ -78,10 +78,17 @@ export const publicTournamentPage = paginationResultValidator(
     // What a list groups an event's sessions by, and calls the group.
     series: v.optional(v.object({ publicCode: v.string(), name: v.string() })),
     inviteOnly: v.optional(v.boolean()),
+    automaticWaitlist: v.optional(v.boolean()),
   }),
 );
 export const publicConventionPage = paginationResultValidator(
-  conventionRow.extend(organizer),
+  conventionRow.extend({
+    ...organizer,
+    // When the badges with places left are on sale, for the client's clock.
+    sales: v.array(
+      v.object({ opensAt: v.optional(v.number()), closesAt: v.number() }),
+    ),
+  }),
 );
 export const playerPage = paginationResultValidator(
   v.object({
@@ -166,11 +173,11 @@ export function pageOptions(
   };
 }
 
-// Inclusive bounds match the web date chip. A public upcoming search
-// cannot move the lower bound backwards by supplying an earlier date.
-function bounds(args: Search, now = -Infinity) {
+// Inclusive bounds match the web date chip. A public search cannot move the
+// lower bound backwards by supplying an earlier date.
+function bounds(args: Search, today = -Infinity) {
   return {
-    from: Math.max(args.from ?? -Infinity, now),
+    from: Math.max(args.from ?? -Infinity, today),
     to: args.to ?? Infinity,
   };
 }
@@ -192,10 +199,7 @@ export async function publicTournaments(
   ctx: QueryCtx,
   args: Search & PublicWindow,
 ) {
-  const { from, to } = bounds(
-    args,
-    args.view === "upcoming" ? args.now : undefined,
-  );
+  const { from, to } = bounds(args, args.today);
   if (noMatches(args, from, to)) return emptyPage();
   const format = args.formats?.length === 1 ? args.formats[0] : undefined;
   const events = ctx.db.query("tournaments");
@@ -240,16 +244,10 @@ export async function publicOnDemand(
   ctx: QueryCtx,
   args: Search & PublicWindow,
 ) {
-  const { from, to } = bounds(
-    args,
-    args.view === "upcoming" ? args.now : undefined,
-  );
-  // One past its last start is no longer waiting, whatever dates were asked
-  // for. One that is open now ends within a day, so later ones needn't be read.
-  const first = Math.max(from, args.now);
-  const last =
-    Math.min(to, args.view === "open" ? args.now : Infinity) + LONGEST_DAY_MS;
-  if (noMatches(args, from, to) || first > last) return emptyPage();
+  const { from, to } = bounds(args, args.today);
+  if (noMatches(args, from, to)) return emptyPage();
+  // One that opens by the last date asked for ends within a day of it.
+  const last = to + LONGEST_DAY_MS;
   const city = cityKey(args.city ?? "");
   const events = ctx.db.query("tournaments");
   const range = city
@@ -260,7 +258,7 @@ export async function publicOnDemand(
             .eq("visibility", "public")
             .eq("lifecycle", "registration")
             .eq("cityKey", city)
-            .gte("onDemand.closesAt", first)
+            .gte("onDemand.closesAt", from)
             .lte("onDemand.closesAt", last),
       )
     : events.withIndex(
@@ -269,7 +267,7 @@ export async function publicOnDemand(
           q
             .eq("visibility", "public")
             .eq("lifecycle", "registration")
-            .gte("onDemand.closesAt", first)
+            .gte("onDemand.closesAt", from)
             .lte("onDemand.closesAt", last),
       );
   const result = await range.paginate(pageOptions(args));
@@ -289,19 +287,17 @@ export async function publicOnDemand(
 async function publicRows(
   ctx: QueryCtx,
   events: Doc<"tournaments">[],
-  args: Search & PublicWindow,
+  args: Search,
 ) {
   return await Promise.all(
     events
       .filter(
         (event) =>
-          !event.suspended &&
-          matchesTournament(event, args) &&
-          (args.view === "upcoming" ||
-            (admissionOpen(event) &&
-              !event.inviteOnly &&
-              hasCapacityAvailable(event) &&
-              onDemandRegistration(event, args.now) === "open")),
+          // The first draft starts an event before its lifecycle says so.
+          admissionOpen(event) &&
+          // Nobody can join one from a list.
+          !event.inviteOnly &&
+          matchesTournament(event, args),
       )
       .map(async (event) => {
         // A public child stays discoverable on its own without disclosing
@@ -337,6 +333,7 @@ export async function publicListing(
     conventionId: event.conventionId,
     organizationName: organizer,
     inviteOnly: event.inviteOnly,
+    automaticWaitlist: event.automaticWaitlist,
     series: series
       ? {
           publicCode: series.publicCode,
@@ -371,17 +368,15 @@ export async function publicConventions(
   ctx: QueryCtx,
   args: Search & PublicWindow,
 ) {
-  const { from, to } = bounds(
-    args,
-    args.view === "upcoming" ? args.now : undefined,
-  );
+  const { from, to } = bounds(args);
   if (noMatches(args, from, to)) return emptyPage();
   const events = ctx.db.query("conventions");
-  // Door sales can continue through the end of the convention. A date
-  // chip still describes its start, never its ticket sale window.
   const city = cityKey(args.city ?? "");
+  // Badges can sell until a convention's last day, so it stays listed through
+  // it. A date chip still describes its start. From today on, that also means
+  // it hasn't ended, and the start index seeks straight to the dates.
   const range = city
-    ? args.view === "upcoming"
+    ? from >= args.today
       ? events.withIndex(
           "by_visibility_and_lifecycle_and_cityKey_and_startDate",
           (q) =>
@@ -399,9 +394,9 @@ export async function publicConventions(
               .eq("visibility", "public")
               .eq("lifecycle", "registration")
               .eq("cityKey", city)
-              .gte("endDate", args.now),
+              .gte("endDate", args.today),
         )
-    : args.view === "upcoming"
+    : from >= args.today
       ? events.withIndex("by_visibility_and_lifecycle_and_startDate", (q) =>
           q
             .eq("visibility", "public")
@@ -413,38 +408,30 @@ export async function publicConventions(
           q
             .eq("visibility", "public")
             .eq("lifecycle", "registration")
-            .gte("endDate", args.now),
+            .gte("endDate", args.today),
         );
   const result = await range.paginate(pageOptions(args));
-  const rows = await Promise.all(
-    result.page.map(async (event) => {
-      if (
-        event.suspended ||
-        event.startDate < from ||
-        event.startDate > to ||
-        !matches(event, args)
-      ) {
-        return null;
-      }
-      if (args.view === "open") {
-        if (!hasCapacityAvailable(event)) {
-          return null;
-        }
-        if (
-          !event.availableTicketWindows.some((type) =>
-            isTicketTypeOnSale(event, type, args.now),
-          )
-        ) {
-          return null;
-        }
-      }
-      return {
-        ...conventionSummary(event),
-        organizationName: await organizationName(ctx, event.organizationId),
-      };
-    }),
-  );
-  return { ...result, page: rows.filter((row) => row !== null) };
+  return {
+    ...result,
+    page: await Promise.all(
+      result.page
+        .filter(
+          (event) =>
+            !event.suspended &&
+            event.startDate >= from &&
+            event.startDate <= to &&
+            matches(event, args),
+        )
+        .map(async (event) => ({
+          ...conventionSummary(event),
+          organizationName: await organizationName(ctx, event.organizationId),
+          sales: event.availableTicketWindows.map((type) => ({
+            opensAt: type.saleStartDate,
+            closesAt: effectiveSaleEnd(type, event),
+          })),
+        })),
+    ),
+  };
 }
 
 // One cursor per selected lifecycle keeps running events independent
