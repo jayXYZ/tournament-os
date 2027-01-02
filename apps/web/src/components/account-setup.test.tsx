@@ -5,7 +5,6 @@ import { createRoot } from 'react-dom/client'
 import { ConvexError } from 'convex/values'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Root } from 'react-dom/client'
-import type * as Core from '@paper-pairings/core'
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -15,8 +14,7 @@ const mocks = vi.hoisted(() => ({
   subject: vi.fn(),
   signOut: vi.fn(),
 }))
-vi.mock('@paper-pairings/core', async (original) => ({
-  ...(await original<typeof Core>()),
+vi.mock('@paper-pairings/core/player-writes', () => ({
   useLivePlayerWrite: (subject: string | null) => {
     mocks.subject(subject)
     return mocks.save
@@ -69,7 +67,12 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const render = () => act(() => root.render(<AccountSetup />))
+// Resolves once the dialog's own download has.
+const render = () =>
+  act(async () => {
+    root.render(<AccountSetup />)
+    await import('./account-setup-dialog')
+  })
 const dialog = () => document.querySelector('[role=dialog]')
 function field(label: string) {
   const target = [...document.querySelectorAll('label')].find(
@@ -101,12 +104,12 @@ const choose = (value: string) =>
       .click(),
   )
 
-test('opens only for a verified viewer with setup to do, and cannot be dismissed', () => {
+test('opens only for a verified viewer with setup to do, and cannot be dismissed', async () => {
   mocks.useQuery.mockReturnValue(false)
-  render()
+  await render()
   expect(dialog()).toBeNull()
   mocks.useQuery.mockReturnValue(true)
-  render()
+  await render()
   expect(dialog()).not.toBeNull()
   act(() => {
     document.activeElement!.dispatchEvent(
@@ -115,12 +118,12 @@ test('opens only for a verified viewer with setup to do, and cannot be dismissed
   })
   expect(dialog()).not.toBeNull()
   mocks.auth.mockReturnValue({ user: null, signOut: mocks.signOut })
-  render()
+  await render()
   expect(dialog()).toBeNull()
 })
 
 test('requires every field and an explicit listing choice before saving', async () => {
-  render()
+  await render()
   expect(field('First name').value).toBe('Jane')
   expect(document.querySelector('[role=radio][data-state=checked]')).toBeNull()
   await submit()
@@ -154,26 +157,50 @@ test('requires every field and an explicit listing choice before saving', async 
 })
 
 test('keeps the form and shows a taken username, through a token refresh', async () => {
-  render()
+  await render()
   type('Username', 'Nightfall')
   choose('realName')
   mocks.save.mockRejectedValueOnce(new ConvexError('That username is taken.'))
   await submit()
   expect(dialog()!.textContent).toContain('That username is taken.')
   mocks.useQuery.mockReturnValue(undefined)
-  render()
+  await render()
   expect(field('Username').value).toBe('Nightfall')
 })
 
-test('a different account never inherits an open form', () => {
-  render()
+test('a different account never inherits an open form', async () => {
+  await render()
   type('Username', 'Nightfall')
   mocks.useQuery.mockReturnValue(undefined)
   signIn('someone-else', 'Sam')
-  render()
+  await render()
   expect(dialog()).toBeNull()
   mocks.useQuery.mockReturnValue(true)
-  render()
+  await render()
   expect(field('Username').value).toBe('')
   expect(field('First name').value).toBe('Sam')
+})
+
+test('a failed download leaves the page usable', async () => {
+  vi.resetModules()
+  vi.doMock('./account-setup-dialog', () => {
+    throw new Error('Failed to fetch dynamically imported module')
+  })
+  try {
+    const fresh = await import('./account-setup')
+    await act(async () => {
+      root.render(
+        <>
+          <main>Event page</main>
+          <fresh.AccountSetup />
+        </>,
+      )
+      await import('./account-setup-dialog').catch(() => {})
+    })
+    expect(dialog()).toBeNull()
+    expect(document.querySelector('main')?.textContent).toBe('Event page')
+  } finally {
+    vi.doUnmock('./account-setup-dialog')
+    vi.resetModules()
+  }
 })

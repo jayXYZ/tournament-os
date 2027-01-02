@@ -1,4 +1,4 @@
-import { useCardCatalog } from '@paper-pairings/core'
+import { useCardCatalog } from '@paper-pairings/core/card-catalog'
 import { constructedFormats } from '@paper-pairings/shared/decklist-coverage'
 import { useId, useState } from 'react'
 import {

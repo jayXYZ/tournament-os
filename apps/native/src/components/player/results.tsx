@@ -8,12 +8,12 @@ import {
   matchResultKindLabel,
   mutationErrorMessage,
   standingStatusLabel,
-  useDropSelf,
   useLatestStandings,
   useMyMatchHistory,
   type MyCurrentMatch,
   type StandingRow,
 } from "@paper-pairings/core";
+import { useDropSelf } from "@paper-pairings/core/player-writes";
 import { useState } from "react";
 import { FlatList, Modal, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";

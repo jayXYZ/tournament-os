@@ -4,9 +4,9 @@ import {
   describeDropConfirmation,
   displayPlayerName,
   formatGameScoreline,
-  useDropSelf,
   useMyMatchHistory,
 } from '@paper-pairings/core'
+import { useDropSelf } from '@paper-pairings/core/player-writes'
 import { toast } from 'sonner'
 import type { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { FunctionReturnType } from 'convex/server'

@@ -50,8 +50,10 @@ vi.mock("convex/react", async (original) => ({
 }));
 vi.mock("@paper-pairings/core", async (original) => ({
   ...(await original<typeof import("@paper-pairings/core")>()),
-  useLivePlayerWrite: () => mocks.write,
   useRestartConvexAuth: () => mocks.restart,
+}));
+vi.mock("@paper-pairings/core/player-writes", () => ({
+  useLivePlayerWrite: () => mocks.write,
 }));
 vi.mock("expo-router", () => ({ useIsFocused: () => true }));
 vi.mock("@clerk/expo/native-components", () => ({ AuthView: mocks.authView }));

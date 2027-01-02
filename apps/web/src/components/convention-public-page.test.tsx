@@ -267,6 +267,24 @@ test('the route keeps a string invite and drops anything else', () => {
   expect(route.validateSearch({}).invite).toBeUndefined()
 })
 
+test('a description shows once its renderer has loaded', async () => {
+  mockReviewed(null)
+  const result = queries.convention()
+  queries.convention.mockReturnValue({
+    ...result,
+    convention: { ...result.convention, detailsMarkdown: '**Bring** water.' },
+  })
+  act(() => root.render(<ConventionPublicPage publicCode="CONV01" />))
+  // Nothing is shown and then pushed down.
+  expect(container.textContent).toContain('Loading convention')
+  await act(async () => {
+    await import('@/components/shared/markdown-content')
+  })
+  expect(container.querySelector('strong')?.textContent).toBe('Bring')
+  expect(container.textContent).toContain('Summer Con')
+  expect(container.textContent).not.toContain('Loading convention')
+})
+
 test('a signed-out visitor sees the invited convention and is sent to sign in', async () => {
   openPrivate({ viewer: 'signedOut' })
   expect(container.textContent).toContain('Summer Con')

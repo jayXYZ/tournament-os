@@ -1,19 +1,16 @@
-import {
-  useLivePlayerWrite,
-  useNeedsPlayerNames,
-  usePlayerNamesForm,
-} from '@paper-pairings/core'
-import { PlayerNamesForm } from '@/components/settings/player-names-form'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { Suspense, lazy } from 'react'
+import { useNeedsPlayerNames } from '@paper-pairings/core'
+import type { ComponentType } from 'react'
 import { useAppAuth } from '@/lib/use-app-auth'
+
+// Each player sees this dialog once, and the root loads on every page. If the
+// download fails the page stays usable, and the next page load asks again.
+const SetupDialog = lazy<ComponentType>(() =>
+  import('@/components/account-setup-dialog').then(
+    (module) => ({ default: module.SetupDialog }),
+    () => ({ default: () => null }),
+  ),
+)
 
 /**
  * Account setup: a signed-in player who has not chosen their names does so
@@ -26,47 +23,9 @@ export function AccountSetup() {
 }
 
 function Setup() {
-  return useNeedsPlayerNames() ? <SetupDialog /> : null
-}
-
-function SetupDialog() {
-  const { user, userId, signOut } = useAppAuth()
-  const form = usePlayerNamesForm({
-    write: useLivePlayerWrite(userId ?? null),
-    initial: {
-      firstName: user?.firstName ?? '',
-      lastName: user?.lastName ?? '',
-    },
-  })
-  return (
-    <Dialog open>
-      <DialogContent
-        showCloseButton={false}
-        onEscapeKeyDown={(event) => event.preventDefault()}
-        onInteractOutside={(event) => event.preventDefault()}
-      >
-        <DialogHeader>
-          <DialogTitle>Choose your player name</DialogTitle>
-          <DialogDescription>
-            You can change these later in settings.
-          </DialogDescription>
-        </DialogHeader>
-        <PlayerNamesForm form={form}>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={form.busy}
-              onClick={() => void signOut()}
-            >
-              Sign out
-            </Button>
-            <Button type="submit" disabled={form.busy}>
-              {form.busy ? 'Saving…' : 'Continue'}
-            </Button>
-          </DialogFooter>
-        </PlayerNamesForm>
-      </DialogContent>
-    </Dialog>
-  )
+  return useNeedsPlayerNames() ? (
+    <Suspense>
+      <SetupDialog />
+    </Suspense>
+  ) : null
 }

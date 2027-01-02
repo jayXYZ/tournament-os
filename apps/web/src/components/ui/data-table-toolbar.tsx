@@ -10,7 +10,6 @@ import type {
 } from '@/components/ui/data-table'
 
 import { Button } from '@/components/ui/button'
-import { Calendar } from '@/components/ui/calendar'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   DropdownMenu,
@@ -28,7 +27,24 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
+
+// Every table with a toolbar loads this file, but few filter by date.
+const Calendar = React.lazy(() =>
+  import('@/components/ui/calendar').then(
+    (module) => ({ default: module.Calendar }),
+    () => ({ default: CalendarUnavailable }),
+  ),
+)
+
+function CalendarUnavailable() {
+  return (
+    <p role="alert" className="max-w-56 p-2 text-sm text-gray-a11">
+      The calendar didn’t load. Reload the page to try again.
+    </p>
+  )
+}
 
 // The row above a table: search on the left, one chip per filter, an
 // overflow menu for filters that only matter sometimes, and the table's own
@@ -538,22 +554,33 @@ export function DataTableDateRangeFilter({
       onOpenChange={onOpenChange}
       contentClassName="w-auto"
     >
-      <Calendar
-        mode="range"
-        selected={selected}
-        defaultMonth={selected?.from}
-        onSelect={(next) =>
-          writeDateRange(
-            filter,
-            next
-              ? {
-                  from: next.from ? startOfDay(next.from) : undefined,
-                  to: next.to ? endOfDay(next.to) : undefined,
-                }
-              : undefined,
-          )
+      <React.Suspense
+        fallback={
+          // The size of a five-week month.
+          <div className="flex h-72 w-62 items-center justify-center">
+            <Spinner />
+          </div>
         }
-      />
+      >
+        <Calendar
+          mode="range"
+          // The popover has already placed focus by the time this loads.
+          autoFocus
+          selected={selected}
+          defaultMonth={selected?.from}
+          onSelect={(next) =>
+            writeDateRange(
+              filter,
+              next
+                ? {
+                    from: next.from ? startOfDay(next.from) : undefined,
+                    to: next.to ? endOfDay(next.to) : undefined,
+                  }
+                : undefined,
+            )
+          }
+        />
+      </React.Suspense>
       {selected ? (
         <div className="mt-2 border-t border-gray-a6 pt-2">
           <Button

@@ -11,13 +11,13 @@ import {
   reviewBoard,
   useMyDecklist,
   usePreviousDecklists,
-  useCardCatalog,
   useDeckClock,
-  useSubmitMyDecklist,
   type Board,
   type DeckEntry,
   type PlayerDeck,
 } from "@paper-pairings/core";
+import { useCardCatalog } from "@paper-pairings/core/card-catalog";
+import { useSubmitMyDecklist } from "@paper-pairings/core/player-writes";
 import {
   MAX_CARD_NAME_LENGTH,
   MAX_DECK_NAME_LENGTH,

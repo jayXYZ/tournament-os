@@ -15,10 +15,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import {
   useNotificationSettings,
-  useLivePlayerWrite,
   type PlayerTournamentAccess,
   type NotificationOwner,
 } from "@paper-pairings/core";
+import { useLivePlayerWrite } from "@paper-pairings/core/player-writes";
 import { useTabScrollInset } from "@/lib/tab-spacing";
 import { useNotificationTournament } from "@/lib/tab-tournament";
 import { binding, permission, syncDevice } from "@/lib/notification-device";

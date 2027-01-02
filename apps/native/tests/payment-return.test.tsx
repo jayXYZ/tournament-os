@@ -104,12 +104,6 @@ vi.mock("convex/react", async (original) => ({
 }));
 vi.mock("@paper-pairings/core", async (original) => ({
   ...(await original<typeof import("@paper-pairings/core")>()),
-  useLiveEntryCheckout:
-    (subject: string) => async (args: object, active: () => boolean) => {
-      await mock.preflight();
-      if (!active()) throw new Error("Checkout closed");
-      return mock.start({ ...args, returnTo: "app", expectedSubject: subject });
-    },
   useMyEntryOrder: mock.order,
   useJoinCode: () => ({
     state: "resolved",
@@ -122,13 +116,21 @@ vi.mock("@paper-pairings/core", async (original) => ({
     registration: null,
   }),
   useMyRefundFlag: () => ({ repeatDropFeesKept: true }),
-  useLivePlayerWrite: vi.fn(),
   useFeePreview: () => ({
     entryFeeCents: 2000,
     platformFeeCents: 100,
     processingFeeCents: 94,
     totalCents: 2194,
   }),
+}));
+vi.mock("@paper-pairings/core/player-writes", () => ({
+  useLiveEntryCheckout:
+    (subject: string) => async (args: object, active: () => boolean) => {
+      await mock.preflight();
+      if (!active()) throw new Error("Checkout closed");
+      return mock.start({ ...args, returnTo: "app", expectedSubject: subject });
+    },
+  useLivePlayerWrite: vi.fn(),
 }));
 vi.mock("@/components/public-decklists", () => ({
   PublicDecklists: () => null,

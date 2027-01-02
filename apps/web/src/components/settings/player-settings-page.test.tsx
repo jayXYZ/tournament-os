@@ -4,7 +4,6 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, test, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import type * as Core from '@paper-pairings/core'
 
 const pass = ({ children }: { children?: ReactNode }) => <>{children}</>
 const mocks = vi.hoisted(() => ({ me: vi.fn(), write: vi.fn() }))
@@ -14,8 +13,7 @@ vi.mock('convex/react', () => ({
   Authenticated: pass,
   useQuery: mocks.me,
 }))
-vi.mock('@paper-pairings/core', async (original) => ({
-  ...(await original<typeof Core>()),
+vi.mock('@paper-pairings/core/player-writes', () => ({
   useLivePlayerWrite: () => mocks.write,
 }))
 vi.mock('@tanstack/react-router', () => ({ useBlocker: vi.fn() }))
