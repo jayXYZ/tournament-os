@@ -658,6 +658,52 @@ describe("a scheduled closing", () => {
     expect(await read()).toEqual(closed("upcoming"));
   });
 
+  // Moves the clock without running the jobs that are due.
+  test.each(["opening", "closing"])(
+    "nobody enters once it has passed, even if the jobs run late, %s first",
+    async (first) => {
+      const { t, set, join, changes, read, event, openings } = await closing();
+      await set({ opensAt: OPENS });
+      vi.setSystemTime(CLOSES);
+      const jobs = [
+        () => openings(OPENS),
+        () =>
+          t.mutation(
+            internal.tournaments.lifecycle.closeScheduledRegistration,
+            { ...event, closesAt: CLOSES },
+          ),
+      ];
+      for (const job of first === "opening" ? jobs : jobs.reverse()) {
+        await job();
+        expect(await read()).toEqual(closed("upcoming"));
+        await expect(join(1)).rejects.toThrow("not open for registration");
+      }
+      expect(await changes()).toEqual([
+        ["organizer", "closed", OPENS],
+        ["system", "closed", null],
+      ]);
+    },
+  );
+
+  test("the clock alone stops sign-ups and the waitlist, and reopening restores them", async () => {
+    const { t, join, player, event, set, status, read, stored } = await closing(
+      { playerCapacity: 2, settings: { automaticWaitlist: true } },
+    );
+    await join(1);
+    await join(2);
+    await join(3);
+    vi.setSystemTime(CLOSES);
+    expect(await read()).toEqual(open);
+    await expect(join(4)).rejects.toThrow("not open for registration");
+    await cancelRegistrationAsPlayer(player(1), event.tournamentId);
+    await t.mutation(internal.tournaments.registrations.advanceWaitlist, event);
+    expect(await status(3)).toBe("waitlisted");
+    await set("open");
+    expect(await stored()).toBeUndefined();
+    await t.mutation(internal.tournaments.registrations.advanceWaitlist, event);
+    expect(await status(3)).toBe("confirmed");
+  });
+
   test("has to fall between now and the start", async () => {
     const { edit, stored, reach } = await closing();
     await expect(edit({ registrationClosesAt: START + 1 })).rejects.toThrow(
@@ -681,9 +727,20 @@ describe("a scheduled closing", () => {
     const { publish, edit, read, reach } = await closing({ publish: false });
     await reach(CLOSES);
     await expect(publish()).rejects.toThrow("closing time has passed");
+    await expect(publish({ opensAt: CLOSES + HOUR })).rejects.toThrow(
+      "closing time has passed",
+    );
     await publish("closed");
     expect(await read()).toEqual(closed("upcoming"));
     await edit({ registrationClosesAt: null });
+  });
+
+  test("a draft long past its closing time can still be published closed", async () => {
+    const { edit, publish, read } = await closing({ publish: false });
+    const longAgo = Date.parse("2001-03-01T12:00Z");
+    await edit({ startDate: longAgo, registrationClosesAt: longAgo });
+    await publish("closed");
+    expect(await read()).toEqual(closed("upcoming"));
   });
 
   test("on-demand and registration-only events refuse one", async () => {

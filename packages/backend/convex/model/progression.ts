@@ -32,7 +32,6 @@ import { mayActAlone } from "./access";
 import {
   closedRegistration,
   logRegistration,
-  closingPassed,
   registrationFieldsFor,
   scheduleClosing,
   scheduleOpening,
@@ -100,6 +99,7 @@ import {
   restoreEliminationsForRewind,
 } from "./participation";
 import {
+  closingPassed,
   MAX_TOURNAMENT_PLAYERS,
   activeRegistrations,
   comparePlayersAlphabetically,
@@ -1013,11 +1013,11 @@ async function publishOne(
   { tournament, user }: ProgressionActor,
   choice: RegistrationChoice,
 ) {
-  const registration = registrationFieldsFor(tournament, choice);
   if (choice !== "closed" && closingPassed(tournament))
     throw userError(
       `${tournament.name}'s registration closing time has passed. Change or clear it in Settings.`,
     );
+  const registration = registrationFieldsFor(tournament, choice);
   if (tournament.format !== "registration only")
     await requireCurrentPhase(ctx, tournament._id);
   if (tournament.onDemand) {

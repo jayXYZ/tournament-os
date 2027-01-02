@@ -5,6 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
+import { closingPassed } from "./registrations";
 import { validStartDate } from "./tournaments";
 import { requestPromotion } from "./waitlist";
 import type { registrationChoice } from "../validators";
@@ -108,12 +109,6 @@ export function editedClosing(
   return closesAt;
 }
 
-export function closingPassed({
-  registrationClosesAt: closesAt,
-}: Pick<Tournament, "registrationClosesAt">) {
-  return closesAt !== undefined && closesAt <= Date.now();
-}
-
 // Each job carries the time it was scheduled for, so changing or clearing the
 // time only leaves a job that does nothing.
 export async function scheduleOpening(
@@ -134,7 +129,7 @@ export async function scheduleClosing(
   tournamentId: Id<"tournaments">,
   { registrationClosesAt: closesAt }: Pick<Tournament, "registrationClosesAt">,
 ) {
-  if (closesAt !== undefined)
+  if (closesAt !== undefined && closesAt > Date.now())
     await ctx.scheduler.runAt(
       closesAt,
       internal.tournaments.lifecycle.closeScheduledRegistration,
@@ -158,6 +153,7 @@ export async function setRegistration(
     choice,
   );
   if (
+    !reopens &&
     fields.registration === tournament.registration &&
     fields.registrationOpensAt === tournament.registrationOpensAt
   )
@@ -194,7 +190,10 @@ export async function openScheduledRegistration(
   await writeRegistration(
     ctx,
     tournament,
-    { registration: "open", registrationOpensAt: undefined },
+    // Both jobs can run late, in either order.
+    closingPassed(tournament)
+      ? closedRegistration
+      : { registration: "open", registrationOpensAt: undefined },
     null,
   );
 }
@@ -208,8 +207,8 @@ export async function closeScheduledRegistration(
   if (
     tournament?.lifecycle !== "upcoming" ||
     tournament.registrationClosesAt !== closesAt ||
-    // A scheduled opening comes first, so if its job is late it must not open
-    // registration now.
+    // Already closed. One still waiting on a late opening job is not: clearing
+    // its opening time stops that job.
     (tournament.registration === "closed" &&
       tournament.registrationOpensAt === undefined)
   )

@@ -112,23 +112,31 @@ export function OnDemandHoursFields({
 // registration open until play starts. Like the hours, it is read in the zone
 // shown in `${idPrefix}-zone-note`.
 export function RegistrationClosesField({
+  closed,
   disabled,
   idPrefix,
   max,
   onChange,
+  timeZone,
   value,
 }: {
+  // Registration is closed on a published event.
+  closed?: boolean
   disabled: boolean
   idPrefix: string
   // The start, in the same wall time.
   max?: string
   onChange: (value: string) => void
+  // Named in the label where the zone note is out of sight.
+  timeZone?: string
   value: string
 }) {
   const id = `${idPrefix}-registration-closes`
   return (
     <Field data-disabled={disabled || undefined}>
-      <FieldLabel htmlFor={id}>Registration closes (optional)</FieldLabel>
+      <FieldLabel htmlFor={id}>
+        Registration closes ({timeZone ? `${timeZone}, ` : ''}optional)
+      </FieldLabel>
       <Input
         id={id}
         type="datetime-local"
@@ -142,6 +150,8 @@ export function RegistrationClosesField({
         Closes registration for you at this time. You can still add players, and
         reopen it until play starts. Leave blank to keep it open until play
         starts or you close it.
+        {closed &&
+          ' Registration is closed now, and changing this won’t open it.'}
       </FieldDescription>
     </Field>
   )

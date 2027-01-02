@@ -1149,7 +1149,11 @@ test("copying a closed list keeps scheduling and admission settings only", async
     registrationClosesAt: null,
     refundDeadline: null,
   };
-  for (const field of ["decklistDeadline", "refundDeadline"]) {
+  for (const field of [
+    "decklistDeadline",
+    "refundDeadline",
+    "registrationClosesAt",
+  ]) {
     await expect(
       owner.mutation(lifecycle.cloneTournament, {
         ...args,
@@ -1187,6 +1191,7 @@ test("copying a closed list keeps scheduling and admission settings only", async
     "entryFeeCents",
     "decklistDeadline",
     "refundDeadline",
+    "registrationClosesAt",
     "checkInEnabled",
     "startingTable",
     "pairingsAudience",

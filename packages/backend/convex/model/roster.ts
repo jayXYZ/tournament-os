@@ -80,7 +80,7 @@ import {
   requireCapacityAvailable,
   restampRegistrationRow,
   admissionOpen,
-  registrationOpen,
+  takingEntries,
 } from "./registrations";
 import { requireOnDemandOpen } from "./onDemand";
 import { tiebreakRandom } from "./random";
@@ -1039,7 +1039,7 @@ export async function registerEntry(
   // for a private event. A cancelled entry still grants re-entry. The
   // ordinary entry decisions, badge and payment rules apply to all three.
   if (
-    !registrationOpen(tournament) ||
+    !takingEntries(tournament) ||
     (tournament.visibility === "private" &&
       existing === null &&
       personalInvitation === undefined &&

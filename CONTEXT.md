@@ -359,7 +359,8 @@ closed until they open it. They can open or close it until play starts.
   during its hours.
 - **Closing time.** An organizer can also set when registration closes, at or
   before the event's start. It is off by default and does just what closing by
-  hand does. It is a setting, so closing early keeps it and a copy can take it.
+  hand does, except that no player can enter after it even if that runs late. It
+  is a setting, so closing early keeps it and a copy can take it.
   Reopening after it has passed clears it. An On-demand Event and a
   Registration-only Event have none.
 - **Starting play** closes registration. It also ends the waitlist, Personal
@@ -998,7 +999,8 @@ number in the order added. Its deadlines and registration closing time keep thei
 distance from its start, but a decklist deadline or closing time that would
 already be over is dropped. A time can't be added if a waiting session already has it, or once 50 are waiting. Publishing one scheduled
 session publishes every one with the same registration choice. A time added to
-an Upcoming event takes its registration setting and opening time, and one added
+an Upcoming event takes its registration setting and opening time, so it starts
+closed if that one has closed, and one added
 later is open. Each starts by hand, takes payment at signup and keeps
 its own settings from then on. A Series waits on demand or runs to a
 timetable: it takes no start times while it keeps running or an on-demand

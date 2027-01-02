@@ -469,6 +469,7 @@ const answers: Record<string, unknown> = {
     revision: 'local',
     repeats: false,
     decklistRequired: true,
+    registrationClosesAt: null,
   },
   'tournaments/rounds:getRoundPrint': location.pathname.endsWith('/standings')
     ? {

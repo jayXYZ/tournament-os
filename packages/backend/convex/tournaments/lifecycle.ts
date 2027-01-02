@@ -683,6 +683,7 @@ export const updateTournamentSetup = mutation({
     await ctx.db.patch("tournaments", args.tournamentId, patch);
     if (
       tournament.lifecycle === "upcoming" &&
+      "registrationClosesAt" in patch &&
       patch.registrationClosesAt !== tournament.registrationClosesAt
     )
       await scheduleClosing(ctx, tournament._id, patch);

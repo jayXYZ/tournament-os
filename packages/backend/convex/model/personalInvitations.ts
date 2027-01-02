@@ -9,6 +9,7 @@ import {
   admissionOpen,
   registrationForUser,
   registrationOpen,
+  takingEntries,
 } from "./registrations";
 import { userError } from "./errors";
 import { recordFact } from "./outbox";
@@ -147,7 +148,7 @@ export async function resolvePersonal(ctx: MutationCtx, reference: string) {
   if (
     !match ||
     match.invitation.expiresAt <= Date.now() ||
-    !registrationOpen(match.tournament) ||
+    !takingEntries(match.tournament) ||
     !(await isCurrent(ctx, match.invitation, match.tournament))
   )
     return null;
@@ -192,7 +193,7 @@ async function issue(
   operation: "issue" | "resend" | "replace",
   names?: { listName?: string; inviteeName?: string },
 ) {
-  if (!registrationOpen(tournament))
+  if (!takingEntries(tournament))
     throw userError("Open registration before sending invitations.");
   if (mailMode() === "off")
     throw userError(

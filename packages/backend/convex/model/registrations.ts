@@ -929,6 +929,7 @@ export function hasCapacityAvailable(event: {
 type AdmissionEvent = {
   lifecycle: Doc<"tournaments">["lifecycle"] | Doc<"conventions">["lifecycle"];
   registration?: Doc<"tournaments">["registration"];
+  registrationClosesAt?: number;
   suspended?: true;
 };
 
@@ -951,6 +952,19 @@ export function registrationOpen(event: AdmissionEvent) {
     admissionOpen(event) &&
     (event.lifecycle === "registration" || event.registration === "open")
   );
+}
+
+export function closingPassed({
+  registrationClosesAt: closesAt,
+}: Pick<AdmissionEvent, "registrationClosesAt">) {
+  return closesAt !== undefined && closesAt <= Date.now();
+}
+
+// registrationOpen for mutations that let a player in. The job that closes
+// registration can run late, and nobody enters by themselves after the time
+// players were shown. Queries read the stored state alone.
+export function takingEntries(event: AdmissionEvent) {
+  return registrationOpen(event) && !closingPassed(event);
 }
 
 export function requireCapacityAvailable(tournament: Doc<"tournaments">) {

@@ -30,7 +30,8 @@ a setting an organizer makes at creation rather than a state, so closing early
 leaves it in place and copies carry it. Only opening registration again after it
 has passed clears it. The job does what closing by hand does and no more: one
 meaning of "closed" was worth more than a stricter cut-off for payments already
-underway.
+underway. A late job would let players in after the time they were shown, so the
+mutations that admit them also compare the clock (`takingEntries`).
 
 Two checks follow from the split. `admissionOpen` asks whether anyone can still
 be given a seat, which staff and payments already underway need.

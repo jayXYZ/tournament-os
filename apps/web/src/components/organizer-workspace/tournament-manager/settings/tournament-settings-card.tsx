@@ -165,6 +165,14 @@ function SettingsForm({
   const fields = (editable ? change?.next : undefined) ??
     tournament.registrationFields ?? { publisher: 'off', eligibility: 'off' }
   const disabled = locked || busy
+  // Publishing uses the saved settings, and these take effect with it.
+  const unsaved =
+    editable && change
+      ? 'registration fields'
+      : tournament.lifecycle === 'setup' &&
+          (closes ?? savedCloses) !== savedCloses
+        ? 'the registration closing time'
+        : null
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -273,9 +281,9 @@ function SettingsForm({
         actions={
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <VisibilitySelect tournament={tournament} />
-            {editable && change ? (
+            {unsaved ? (
               <p role="status" className="text-sm text-muted-foreground">
-                Save registration fields before publishing.
+                Save {unsaved} before publishing.
               </p>
             ) : (
               <PublishTournamentButton tournament={tournament} />
@@ -383,6 +391,11 @@ function SettingsForm({
               <FieldLegend>Registration</FieldLegend>
               {!tournament.onDemand && !registrationOnly && (
                 <RegistrationClosesField
+                  closed={
+                    tournament.lifecycle === 'upcoming' &&
+                    tournament.registration === 'closed'
+                  }
+                  timeZone={basics.timeZone}
                   disabled={disabled}
                   idPrefix="settings"
                   value={closes ?? savedCloses}

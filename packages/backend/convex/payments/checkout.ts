@@ -52,7 +52,7 @@ import {
   registrationNameStamp,
   requireCapacityAvailable,
   admissionOpen,
-  registrationOpen,
+  takingEntries,
 } from "../model/registrations";
 import {
   admissionContext,
@@ -159,7 +159,7 @@ export const beginEntryCheckout = internalMutation({
     // existing row is the standing re-admission for a player already let in.
     // An order already open can still be paid once registration closes.
     if (
-      !(order ? admissionOpen(tournament) : registrationOpen(tournament)) ||
+      !(order ? admissionOpen(tournament) : takingEntries(tournament)) ||
       (tournament.visibility === "private" &&
         existing === null &&
         args.personalInvitation === undefined &&

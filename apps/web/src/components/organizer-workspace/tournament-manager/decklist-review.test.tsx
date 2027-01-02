@@ -155,6 +155,57 @@ test('publication waits for qualifier fields to save', async () => {
   expect(container.querySelector('[data-publish]')).not.toBeNull()
 })
 
+test('the closing time is saved in venue time, cleared, and saved before publishing', async () => {
+  const saved = Date.UTC(2027, 0, 1, 17)
+  const show = (fields: Partial<Doc<'tournaments'>>) =>
+    act(() =>
+      root.render(
+        <TournamentSettingsCard tournament={{ ...tournament, ...fields }} />,
+      ),
+    )
+  const field = () =>
+    container.querySelector<HTMLInputElement>('#settings-registration-closes')
+  const type = (value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(field(), value)
+      field()!.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  const save = async () => {
+    await act(() => {
+      container
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    return mutate.mock.lastCall![0].registrationClosesAt
+  }
+  const publish = () => container.querySelector('[data-publish]')
+
+  show({ lifecycle: 'setup', registration: 'closed' })
+  expect(field()!.value).toBe('')
+  expect(await save()).toBeUndefined()
+  expect(publish()).not.toBeNull()
+  type('2027-01-01T12:00')
+  expect(publish()).toBeNull()
+  expect(container.textContent).toContain(
+    'Save the registration closing time before publishing',
+  )
+  expect(await save()).toBe(saved)
+  expect(publish()).not.toBeNull()
+
+  show({ registrationClosesAt: saved })
+  expect(field()!.value).toBe('2027-01-01T12:00')
+  expect(container.textContent).not.toContain('won’t open it')
+  type('')
+  expect(await save()).toBeNull()
+  show({ registration: 'closed', registrationClosesAt: saved })
+  expect(container.textContent).toContain('won’t open it')
+  show({ format: 'registration only' })
+  expect(field()).toBeNull()
+})
+
 test('editing the venue zone keeps the wall time and saves the corresponding instant', async () => {
   act(() => root.render(<TournamentSettingsCard tournament={tournament} />))
   const start = container.querySelector<HTMLInputElement>('#settings-start')!
