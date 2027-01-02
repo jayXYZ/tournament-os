@@ -24,6 +24,8 @@ export type Clock = {
 
 // The device clock can be corrected without any event to say so, and then the
 // wait already under way is wrong. This bounds how long that can show.
+// With no change left to wait for there is no timer, so only a wake or a render
+// notices.
 const MAX_DELAY_MS = 60_000;
 
 export function createClock(host: ClockHost): Clock {
