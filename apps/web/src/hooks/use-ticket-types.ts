@@ -31,7 +31,7 @@ export function useManagedTicketTypes(conventionId: Id<'conventions'> | null) {
     api.conventions.ticketTypes.listTicketTypesForOrganizer,
     conventionId ? { conventionId } : 'skip',
   )
-  const now = useClientClock()
+  const now = useClientClock({ enabled: conventionId !== null })
   return useMemo(
     () =>
       ticketTypes?.map((type) => ({

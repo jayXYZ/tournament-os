@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { getFunctionName } from 'convex/server'
+import { TOKEN_VALIDATION_GRACE_MS } from '@paper-pairings/core'
 import { AccountMenu } from './account-menu'
 import type { FunctionReference } from 'convex/server'
 import type { ReactNode } from 'react'
@@ -95,6 +96,7 @@ async function openMenu() {
   await render(casey)
   const trigger = host.querySelector('button')!
   await act(() => {
+    trigger.focus()
     trigger.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
     )
@@ -196,13 +198,23 @@ test('focus goes to the create dialog, then back to the avatar', async () => {
 })
 
 test('membership stays unstated until Convex has the session', async () => {
-  mocks.authenticated.mockReturnValue(false)
-  await openMenu()
-  expect(links()).toEqual(['/settings'])
-  expect(item('Create an organization')).toBeUndefined()
+  vi.useFakeTimers()
+  try {
+    mocks.authenticated.mockReturnValue(false)
+    await openMenu()
+    expect(mocks.read).not.toHaveBeenCalled()
+    expect(links()).toEqual(['/settings'])
+    expect(item('Create an organization')).toBeUndefined()
+    // Its place is held until Convex gives up on the session.
+    expect(item('Loading organizations')).toBeDefined()
+    await act(() => vi.advanceTimersByTime(TOKEN_VALIDATION_GRACE_MS))
+    expect(item('Loading organizations')).toBeUndefined()
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
-test('organizations are read only once the menu opens, without moving it', async () => {
+test('organizations are read only once someone reaches for the menu, without moving it', async () => {
   const { queries } = mocks
   mocks.queries = {}
   await render(casey)

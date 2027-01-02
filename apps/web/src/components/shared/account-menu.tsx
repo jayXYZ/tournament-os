@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
-import { useAuthedQueryArgs } from '@paper-pairings/core'
+import { useAuthedQueryArgs, useViewerAuthGate } from '@paper-pairings/core'
 import {
   LogIn,
   LogOut,
@@ -82,11 +82,12 @@ function SignedInMenu({
   const trigger = useRef<HTMLButtonElement>(null)
   const [creating, setCreating] = useState(false)
   const [failedPhoto, setFailedPhoto] = useState<string>()
-  // Only the menu shows these, so nothing is read until it first opens. Until
-  // Convex has the session they answer with empty lists, which would offer a
-  // member a first organization.
-  const [opened, setOpened] = useState(false)
-  const args = useAuthedQueryArgs(opened ? {} : null)
+  // Only the menu shows these, so nothing is read until someone reaches for
+  // it. Until Convex has the session they answer with empty lists, which would
+  // offer a member a first organization.
+  const [wanted, setWanted] = useState(false)
+  const args = useAuthedQueryArgs(wanted ? {} : null)
+  const viewer = useViewerAuthGate({ user, loading: false })
   // listMine leaves out suspended organizations. Their members still need the
   // workspace, which tells them why it is suspended.
   const organizations = useQuery(api.organizations.listMine, args)
@@ -96,7 +97,7 @@ function SignedInMenu({
 
   return (
     <>
-      <DropdownMenu onOpenChange={(open) => open && setOpened(true)}>
+      <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
             ref={trigger}
@@ -104,6 +105,8 @@ function SignedInMenu({
             variant="outline"
             size="icon"
             className="rounded-full p-px"
+            onPointerEnter={() => setWanted(true)}
+            onFocus={() => setWanted(true)}
           >
             {user.imageUrl && user.imageUrl !== failedPhoto ? (
               <img
@@ -128,9 +131,10 @@ function SignedInMenu({
             {user.email ?? 'Player account'}
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          {args !== 'skip' && memberships === undefined && (
+          {memberships === undefined && viewer !== 'unverified' && (
             // Holds the place of the item below, so the rest of the menu
-            // doesn't move under the pointer when the answer arrives.
+            // doesn't move under the pointer when the answer arrives. An
+            // unverified session never gets one.
             <DropdownMenuItem disabled>
               <Spinner />
               Loading organizations

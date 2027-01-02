@@ -123,11 +123,12 @@ test.each(['pairings', 'timer', 'standings'])(
 
 // Approval can be turned off while applications still wait for a decision.
 test.each([
+  ['setup', false],
   ['upcoming', true],
   ['in_progress', false],
   ['completed', false],
 ] as const)(
-  'applications are counted only before the event starts (%s)',
+  'applications are counted only while they can be decided (%s)',
   (lifecycle, counted) => {
     const Page = Route.options.component!
     mocks.route = '/admin/tournaments/$tournamentId/registrations'

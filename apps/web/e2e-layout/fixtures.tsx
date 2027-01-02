@@ -437,6 +437,8 @@ const answers: Record<string, unknown> = {
           name: 'Weekend badge',
           priceCents: 1500,
           confirmedCount: 24,
+          salesOpen: true,
+          effectiveSaleEndDate: convention.endDate,
         },
       ]
     : [],

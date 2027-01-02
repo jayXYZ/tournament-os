@@ -802,7 +802,7 @@ which CI does not. `pnpm perf:web` passed on both.
 The server sent the schedule's empty toolbar and table, which then waited for
 data in the browser anyway. [The table](../apps/web/src/components/tournaments/tournament-table.tsx)
 is now a skeleton until its first answer. The other seven pages did not change
-size. Total client JS and CSS grew by 1,470 raw bytes and 742 gzip bytes.
+size. Total client JS and CSS grew by 1,540 raw bytes and 930 gzip bytes.
 
 ## Maintaining the checks
 
@@ -810,8 +810,8 @@ size. Total client JS and CSS grew by 1,470 raw bytes and 742 gzip bytes.
   growth in entry JS and total client code, 12–19% in HTML, 3.5% in Hermes
   per platform and 6–7% in native assets. File ceilings catch extra
   requests even when bytes stay flat.
-- Check the [latest measurements](#temporal-polyfill-removed-on-2027-01-01)
-  before adding dependencies or global styles. Do venue-time arithmetic with
+- Check the latest [bundle](#temporal-polyfill-removed-on-2027-01-01) and
+  [HTML](#smaller-home-page-html-on-2027-01-02) measurements before adding dependencies or global styles. Do venue-time arithmetic with
   `venue-time.ts`, not a date library.
   Import styles used only by lazy views from their component, then
   confirm in the build output that they left the entry stylesheet.

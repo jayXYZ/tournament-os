@@ -147,7 +147,7 @@ test('the schedule knows every entry either my tournaments query has loaded', ()
     )
     expect(mocks.mine).toHaveBeenLastCalledWith(null)
     expect(tables()[1]).toContain('Open my player view')
-    // A minute passing leaves both tables' rows as they were.
+    // A minute passing hands both tables the same lists.
     const lists = () =>
       mocks.table.mock.calls
         .slice(-2)
