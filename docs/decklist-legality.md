@@ -49,8 +49,10 @@ player's submission. Further corrections replace the current list. A new
 permitted player submission clears that copy.
 
 A review flag never removes an accepted submission. Changes to format,
-policy or the active catalog recheck saved boards on read. The saved
-verdict still describes the list when it was accepted.
+policy or the active catalog recheck saved boards. Players and staff who
+open a list see the new check at once. The [staff queue](#staff-review)
+follows in the background. The saved verdict still describes the list when
+it was accepted.
 
 ## Check a table on the web
 
@@ -126,8 +128,20 @@ alone require a new revision and invalidate the old paste.
 ### Staff review
 
 Open **Submitted lists needing review** and select **Review**. The panel
-checks lists only while it is open. Closed, it says **Open to check**, which
+loads only while it is open. Closed, it says **Open to check**, which
 does not mean every list is fine. **Missing decklists** works the same way.
+
+The queue loads 25 flagged lists at a time. A count such as **(25+)** means
+there are more. Choose **Load more** to see them. Limited events flag every
+list for a pool check, so their queue covers the whole field.
+
+Each list stores whether it needs review. Saving a list updates that in the
+same transaction. Changing the event's format, or publishing different card
+data, starts a background recheck in batches of 25 lists. Until it finishes,
+usually within seconds, the queue can still show the earlier result. A field
+of 2,048 took under a minute in a [local test](performance.md#card-catalog-and-decklist-review-on-2027-01-02).
+New card data rechecks upcoming events and events in progress. A finished
+event keeps the flags it ended with. Opening a list always checks it live.
 
 Compare the declared card and the starting deck against the current Oracle text.
 The checker displays the restriction when available. It does **not**
@@ -246,9 +260,14 @@ cannot invalidate it. Gzip is deterministic for a fixed compressor, but
 different Node builds can encode identical rows differently. Clients
 verify the uncompressed JSON.
 
-[Publication](../packages/backend/convex/cardCatalog.ts) replaces the
-release, changed name buckets and a separate gzip preview atomically.
-Price-only updates advance source metadata without rewriting either index.
+The server keeps one row per name or alias in `cardEntries`, so a check reads
+only the cards in the list. A whole catalog is too large for one transaction.
+The importer writes a new generation of rows in batches of 2,000, and
+[publication](../packages/backend/convex/cardCatalog.ts) then switches the
+release to it along with a separate gzip preview. That switch is atomic, so
+no check mixes two releases and a failed import changes nothing. Replaced and
+abandoned rows are deleted afterwards. Price-only updates advance source
+metadata without rewriting either index.
 The preview is bounded to 1,000,000 compressed bytes and 4 MiB decoded.
 Publication rejects incomplete results and ignores out-of-order writes. Each format needs at least 1,000 legal
 identities and at least 60% of the last count. A large legitimate contraction
@@ -300,14 +319,20 @@ once with the expected hash. The query reads only the compressed document
 and returns null if publication overtook the request. Concurrent readers
 share the download and decoded map in each app instance.
 
+Decoding must never freeze the screen. Browsers inflate and hash the file off
+the main thread, and the app hashes it in native code. The remaining work runs
+in slices of a few milliseconds. To allow that, `previewJson` ends each row
+with a newline.
+
 Only public gzip bytes persist in IndexedDB or Expo's cache directory.
 The [client](../packages/tournament-core/src/card-preview.ts) verifies
 the decoded SHA-256 before use. Stale or corrupt bytes cause a new read.
 Blocked or unavailable storage falls back to memory. An open editor retries
 a failed download after waits of two, ten and then 30 seconds. Closing the
 editor or changing the hash cancels pending retries. Freshness and failure
-state always come from live metadata. Draft checks run locally. Neither
-the preview nor submission sends a list to Scryfall. The separate single-name autocomplete is advisory. Keep the
+state always come from live metadata. Draft checks run locally, and the web
+editor suggests card names from the same download. Until it arrives, the
+editor accepts names as typed. No client contacts Scryfall. Keep the
 free preview available before registration and sign-in, with the
 [Scryfall attribution](https://scryfall.com/docs/api) and
 [fan content notice](https://company.wizards.com/en/legal/fancontentpolicy).
@@ -315,8 +340,8 @@ free preview available before registration and sign-in, with the
 Player and staff views keep stable query arguments between catalog freshness
 boundaries. Convex rechecks when the saved list, policy, format or release
 changes. The local clock closes the displayed submission window at the
-deadline without rereading card buckets. Every write still checks the
-transaction clock, current policy, revision and relevant buckets.
+deadline without rereading card data. Every write still checks the
+transaction clock, current policy, revision and the cards submitted.
 
 A release's export time (`updatedAt`) or its nine-day limit can fall
 between minute ticks. A release published well after its export needs no

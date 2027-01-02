@@ -1,4 +1,4 @@
-import { cardNameKey, type Boards } from "./decklist";
+import { cardNameKey } from "./decklist";
 import type { TournamentFormat } from "./tournament-creation-utils";
 
 // The order is part of the stored catalog format. Each position holds
@@ -40,44 +40,17 @@ export type Catalog = {
 // Bound decompression on clients, including for untrusted persisted bytes.
 export const maxCompressedBytes = 1_000_000;
 export const maxPreviewBytes = 4 * 1024 * 1024;
-export const bucketCount = 128;
-export function bucketFor(name: string) {
-  let hash = 0;
-  for (const character of cardNameKey(name))
-    hash = (Math.imul(hash, 31) + character.charCodeAt(0)) | 0;
-  return (hash >>> 0) % bucketCount;
+
+// The published preview. Newlines separate the rows so a client can parse it
+// in pieces. JSON escapes newlines inside strings, so there are no others, and
+// the whole text is still one JSON array.
+export function previewJson(rows: CatalogRow[]) {
+  return `[${rows.map((row) => JSON.stringify(row)).join(",\n")}]`;
 }
 
-export function bucketNumbers(lists: Boards[], companionHeader?: string) {
-  const numbers = new Set<number>();
-  if (companionHeader) numbers.add(bucketFor(companionHeader));
-  for (const list of lists)
-    for (const { name } of [...list.maindeck, ...list.sideboard])
-      numbers.add(bucketFor(name));
-  return [...numbers];
-}
-
-export function readCards(parts: string[]) {
-  const cards = new Map<string, CatalogRow>();
-  for (const part of parts) {
-    for (const row of JSON.parse(part) as CatalogRow[])
-      cards.set(cardNameKey(row[0]), row);
-  }
+export function addCards(cards: Map<string, CatalogRow>, rows: CatalogRow[]) {
+  for (const row of rows) cards.set(cardNameKey(row[0]), row);
   return cards;
-}
-
-export function readCatalog(release: {
-  version: string;
-  updatedAt: number;
-  delayed?: boolean;
-  parts: string[];
-}): Catalog {
-  return {
-    version: release.version,
-    updatedAt: release.updatedAt,
-    delayed: release.delayed,
-    cards: readCards(release.parts),
-  };
 }
 
 // Measure from Scryfall's export time. Allow a weekly cycle plus two days

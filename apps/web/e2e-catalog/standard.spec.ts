@@ -124,13 +124,17 @@ test('Standard refuses an illegal draft and preserves the player submission afte
   ).toBeVisible()
   await review.getByRole('tab', { name: /Sideboard · 0/ }).click()
   const add = review.getByLabel('Add cards to sideboard')
-  // The single-card autocomplete is independent of the legality catalog.
-  await owner.route('https://api.scryfall.com/cards/autocomplete**', (route) =>
-    route.abort(),
-  )
-  await add.fill('Forest')
+  // Suggestions come from the downloaded catalog, never from Scryfall.
+  const scryfall: Array<string> = []
+  owner.on('request', (request) => {
+    if (new URL(request.url()).hostname.endsWith('scryfall.com'))
+      scryfall.push(request.url())
+  })
+  await add.fill('Fores')
+  await expect(review.getByRole('option').first()).toHaveText('Forest')
   await add.press('Enter')
   await expect(review.getByText('Forest', { exact: true })).toBeVisible()
+  expect(scryfall).toEqual([])
   await expect(
     review.getByRole('button', { name: 'Save correction' }),
   ).toBeDisabled()

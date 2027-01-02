@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { afterEach, expect, test, vi } from "vitest";
 import {
+  addCards,
   constructedFormats,
-  readCatalog,
 } from "@paper-pairings/shared/decklist-coverage";
 import { checkDecklist } from "@paper-pairings/shared/decklist-legality";
 import { parseDecklist } from "@paper-pairings/shared/decklist";
@@ -110,8 +110,22 @@ test("scheduled refresh streams JSONL, skips unchanged data and recovers from a 
   );
   const names = JSON.parse(json).map(([name]: string[]) => name);
   expect(names).toEqual([...names].sort());
-  const parts = [json];
-  const catalog = readCatalog({ ...release, parts });
+  const cards = addCards(new Map(), JSON.parse(json));
+  const catalog = { ...release, cards };
+  // The server's rows are the ones clients download.
+  const stored = async () => {
+    const rows = await t.run((ctx) => ctx.db.query("cardEntries").collect());
+    return new Map(rows.map((row) => [row.nameKey, row]));
+  };
+  const entries = await stored();
+  expect([...entries.keys()].sort()).toEqual([...cards.keys()].sort());
+  expect(entries.get("alternate")).toMatchObject({
+    name: "Alternate",
+    legality: "LLLLLLC",
+    limit: 4,
+    canonical: "Hélice",
+    companionRestriction: "Test rule.",
+  });
   expect(catalog.version).toBe(version);
   expect(catalog.cards.get("front")?.[3]).toBe("Front // Back");
   expect(catalog.cards.get("left")?.[3]).toBe("Left // Right");
@@ -151,7 +165,7 @@ test("scheduled refresh streams JSONL, skips unchanged data and recovers from a 
   const stale = await latest();
   expect(await preview()).toEqual(gzip);
   expect(stale).toEqual({ ...release, delayed: true });
-  expect(check(readCatalog({ ...stale!, parts })).status).toBe("unverified");
+  expect(check({ ...stale!, cards }).status).toBe("unverified");
   // A new archive with different prices and order still has identical gameplay.
   const reordered = gzipSync(
     gunzipSync(bytes)
@@ -170,7 +184,7 @@ test("scheduled refresh streams JSONL, skips unchanged data and recovers from a 
   const fresh = (await latest())!;
   expect(fresh.contentHash).toBe(release.contentHash);
   expect(await preview()).toEqual(gzip);
-  expect(check(readCatalog({ ...fresh, parts })).status).toBe("illegal");
+  expect(check({ ...fresh, cards }).status).toBe("illegal");
 
   // Compare independent publications as well. Reusing the previous
   // document above would hide nondeterministic gzip headers.
@@ -193,6 +207,10 @@ test("scheduled refresh streams JSONL, skips unchanged data and recovers from a 
   await refresh();
   expect((await latest())!.contentHash).not.toBe(release.contentHash);
   expect(await preview()).toBeNull();
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  const replaced = await stored();
+  expect(replaced.size).toBe(entries.size);
+  expect(replaced.get("prize")?.legality).toBe("LLLLRL");
   // A manual recovery makes the scheduled retry a no-op.
   fetchMock.mockClear();
   await t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -205,6 +223,7 @@ test("an existing release without a preview can be initialized at the same times
   await t.run((ctx) =>
     ctx.db.insert("cardReleases", {
       version: "previous",
+      generation: 0,
       updatedAt,
       source,
       counts: constructedFormats.map(() => 1000),
@@ -281,4 +300,23 @@ test("a persistent outage stops after three retries even before the first import
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(fetchMock).toHaveBeenCalledTimes(4);
   expect(await t.query(api.cardCatalog.latest, {})).toBeNull();
+});
+
+test("a development wipe clears a catalog larger than one transaction", async () => {
+  const t = createConvexTest(true);
+  let generation: number | undefined;
+  for (let batch = 0; batch < 9; batch++)
+    generation = await t.mutation(internal.cardCatalog.stage, {
+      generation,
+      entries: Array.from({ length: 2000 }, (_, i) => ({
+        nameKey: `card ${batch}/${i}`,
+        name: `Card ${batch}/${i}`,
+        legality: "LLLLLL",
+        limit: 4,
+      })),
+    });
+  expect(await t.action(internal.maintenance.wipeAll, {})).toEqual({
+    deleted: 18_000,
+  });
+  expect(await t.run((ctx) => ctx.db.query("cardEntries").first())).toBeNull();
 });

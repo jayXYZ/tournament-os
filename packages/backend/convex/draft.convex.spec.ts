@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { fixtureRelease } from "../../shared/src/decklist.fixture";
+import { fixtureRelease, fixtureRows } from "../../shared/src/decklist.fixture";
+import { cardEntries } from "./model/scryfall";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { UserError } from "./model/errors";
@@ -1031,12 +1032,13 @@ describe("a later phase", () => {
     await rawSeed(t, "Only recognized cards are published", async (ctx) => {
       await ctx.db.insert("cardReleases", {
         version: fixtureRelease.version,
+        generation: 1,
         source: "fixture",
         counts: [],
         updatedAt: Date.now(),
       });
-      for (const [number, contents] of fixtureRelease.parts.entries()) {
-        await ctx.db.insert("cardBuckets", { number, contents });
+      for (const entry of cardEntries(fixtureRows)) {
+        await ctx.db.insert("cardEntries", { ...entry, generation: 1 });
       }
     });
     await owner.mutation(lifecycle.updateTournamentSetup, {

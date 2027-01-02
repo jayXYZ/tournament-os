@@ -35,6 +35,11 @@ pre-production databases containing either kind of event without that
 field before applying this schema. Also reset any with a convention event in
 a different zone from its convention. No migration is provided.
 
+The card catalog and submitted decklists also store required fields that
+older rows lack. Run `pnpm db:wipe` **before** pushing this schema, because
+Convex refuses a push that existing rows don't match. Then push and run
+`pnpm cards:refresh`.
+
 In event creation or settings, choose a saved venue or **Add a new venue**.
 Saving the event adds the new address and zone to the organization's list.
 For a correction, add a new venue and select it on each affected event.

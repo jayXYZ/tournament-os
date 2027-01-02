@@ -54,7 +54,9 @@ import {
   playerMeetingStatusValidator,
   draftStatusValidator,
   decklistCardEntryValidator,
+  cardEntry,
   decklistVerdict,
+  reviewFlagValidator,
   decklistExceptionValidator,
   tournamentAuditEventValidator,
   tournamentRoundStatusValidator,
@@ -265,10 +267,15 @@ export default defineSchema({
     updatedAt: v.number(),
     source: v.string(),
     counts: v.array(v.number()),
+    // Which cardEntries rows belong to this release.
+    generation: v.number(),
   }),
-  cardBuckets: defineTable({ number: v.number(), contents: v.string() }).index(
-    "by_number",
-    ["number"],
+  // One row per accepted card name or alias. A whole catalog exceeds one
+  // transaction, so each import writes a new generation in batches and the
+  // release switches to it atomically. Readers never see a partial import.
+  cardEntries: defineTable(cardEntry.extend({ generation: v.number() })).index(
+    "by_generation_and_nameKey",
+    ["generation", "nameKey"],
   ),
 
   users: defineTable({
@@ -1121,6 +1128,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_publicCode", ["publicCode"])
+    .index("by_lifecycle", ["lifecycle"])
     .index("by_visibility_and_lifecycle_and_cityKey_and_startDate", [
       "visibility",
       "lifecycle",
@@ -1517,9 +1525,16 @@ export default defineSchema({
     // Set on a staff correction and cleared by the next player submission.
     corrected: v.optional(v.literal(true)),
     correctionReason: v.optional(v.string()),
+    // Why the list needs staff under the current format and card data, unlike
+    // the verdict frozen at save. Absent when it is legal. Written with the
+    // list and by recheckLists after a format or catalog change.
+    review: v.optional(reviewFlagValidator),
   })
     .index("by_registrationId", ["registrationId"])
-    .index("by_tournamentId", ["tournamentId"]),
+    // Creation order, which a recheck can page through while it edits flags.
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes
+    .index("by_tournamentId", ["tournamentId"])
+    .index("by_tournamentId_and_review", ["tournamentId", "review"]),
 
   // One player original per corrected registration. Keep this outside both
   // the bounded-size current document and the paginated activity feed.

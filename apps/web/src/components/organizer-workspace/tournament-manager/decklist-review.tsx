@@ -1,10 +1,11 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
-import { useMutation, usePaginatedQuery, useQuery } from 'convex/react'
+import { Suspense, lazy, useState } from 'react'
+import { useMutation, useQuery } from 'convex/react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import {
   displayPlayerName,
   useCatalogClock,
+  useEventPages,
   useStaffDecklist,
 } from '@paper-pairings/core'
 import { PlayerNameButton } from './player/player-dialog'
@@ -292,15 +293,13 @@ export function FlaggedDecklists({
 }) {
   const [open, setOpen] = useState(false)
   const now = useCatalogClock(useDeckClock({ enabled: open }), open)
-  const { results, status, loadMore } = usePaginatedQuery(
+  // Entries that have left the event drop out of a page, so look a few pages
+  // past an empty one. Staff ask for the rest of a long list.
+  const { results, status, loadMore } = useEventPages(
     api.tournaments.decklists.listDecklistsForReview,
     !open || now === undefined ? 'skip' : { tournamentId, now },
-    { initialNumItems: 8 },
   )
-  // A page may contain only legal lists. Continue through empty pages too.
-  useEffect(() => {
-    if (status === 'CanLoadMore') loadMore(8)
-  }, [status, loadMore])
+  const more = status === 'CanLoadMore'
   const complete = status === 'Exhausted'
   return (
     <details
@@ -311,8 +310,8 @@ export function FlaggedDecklists({
         Submitted lists needing review{' '}
         {!open
           ? unchecked
-          : complete
-            ? `(${results.length})`
+          : complete || more
+            ? `(${results.length}${more ? '+' : ''})`
             : '· Checking submissions…'}
       </summary>
       <p className="my-2 text-muted-foreground">
@@ -354,6 +353,16 @@ export function FlaggedDecklists({
             </li>
           ))}
       </ul>
+      {more && (
+        <Button
+          className="mt-2"
+          size="sm"
+          variant="outline"
+          onClick={() => loadMore()}
+        >
+          Load more
+        </Button>
+      )}
     </details>
   )
 }

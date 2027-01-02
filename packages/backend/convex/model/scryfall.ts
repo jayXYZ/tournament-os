@@ -1,11 +1,11 @@
+import type { Infer } from "convex/values";
 import {
-  bucketCount,
-  bucketFor,
   constructedFormats,
   type CatalogRow,
   type ConstructedFormat,
 } from "@paper-pairings/shared/decklist-coverage";
 import { cardNameKey } from "@paper-pairings/shared/decklist";
+import type { cardEntry } from "../validators";
 
 type Face = {
   name?: string;
@@ -160,22 +160,29 @@ export async function buildCatalog(lines: AsyncIterable<string>) {
   }
   for (const [key, row] of aliases)
     if (row && !rows.has(key)) rows.set(key, row);
-  const buckets: CatalogRow[][] = Array.from({ length: bucketCount }, () => []);
   const counts = constructedFormats.map(() => 0);
   // Stable code-unit order across hosts, independent of printing order.
   const sorted = [...rows.values()].sort(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
   );
   for (const row of sorted) {
-    buckets[bucketFor(row[0])].push(row);
     if (!row[3])
       counts.forEach((_, i) => {
         if (row[1][i] === "L") counts[i]++;
       });
   }
-  return {
-    parts: buckets.map((bucket) => JSON.stringify(bucket)),
-    counts,
-    sorted,
-  };
+  return { counts, sorted };
+}
+
+export function cardEntries(rows: CatalogRow[]): Infer<typeof cardEntry>[] {
+  return rows.map(
+    ([name, legality, limit, canonical, companionRestriction]) => ({
+      nameKey: cardNameKey(name),
+      name,
+      legality,
+      limit,
+      canonical: canonical ?? undefined,
+      companionRestriction,
+    }),
+  );
 }

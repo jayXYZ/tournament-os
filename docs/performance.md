@@ -789,6 +789,41 @@ The other measured routes did not load the polyfill, so their sizes and limits
 stay. Pages without a limit, such as creating a tournament and convention
 settings, did load it.
 
+## Card catalog and decklist review on 2027-01-02
+
+Before figures are from `ab8b17a4`. After figures are from the change that
+added this section. Both used the Scryfall export of 10:06 UTC that day, with
+36,698 names, on macOS 27.2.0 arm64.
+
+Database figures come from an isolated local backend. Each event is Modern
+with one list per player. Every list names 35 different cards drawn at random,
+so lists share fewer cards than real ones would. Ten lists hold a banned card.
+
+| Read                                    |                Before |           After |
+| --------------------------------------- | --------------------: | --------------: |
+| One list, checked against the catalog   |             326,123 B |         9,030 B |
+| Flagged-list panel, opened, 300 lists   | 38 runs, 44,726,297 B | 1 run, 33,623 B |
+| Flagged-list panel, opened, 2,048 lists |          not measured | 1 run, 33,547 B |
+
+The panel now reads only flagged lists, so its cost follows their number and
+not the size of the field. It loads 25 at a time and stops. Before, it kept
+loading until it held every page of the field.
+
+The work moved to the moments when a flag can change. A catalog with new
+gameplay content takes about 18 writes of 2,000 rows each. The local test took
+9 to 16 seconds, and checks used the old catalog until it finished. Each
+recheck batch of 25 lists read 219,988 bytes. A field of 2,048 took about 40
+seconds and 300 lists took 7.
+
+Decoding the downloaded catalog, median of five in headless Chromium:
+
+| CPU         | Longest block before → after | Total before → after |
+| ----------- | ---------------------------: | -------------------: |
+| Full speed  |                31.8 → 8.3 ms |       32.6 → 20.8 ms |
+| 4× slowdown |              137.1 → 14.1 ms |     136.9 → 116.6 ms |
+
+The native decoder uses the same slices. It has not been timed on a device.
+
 ## Maintaining the checks
 
 - Relative to the December 17 baseline, the ceilings allowed about 6%

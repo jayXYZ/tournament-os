@@ -12,19 +12,32 @@ export function instrumentDeck(dir) {
     dir + "/fixture.ts",
     `
     import { internalQuery } from "./_generated/server";
-    import { fixtureRelease } from "../../../packages/shared/src/decklist.fixture";
-    export const catalog = internalQuery({ args: {}, handler: () => fixtureRelease });
+    import { previewJson } from "../../../packages/shared/src/decklist-coverage";
+    import {
+      fixtureRelease,
+      fixtureRows,
+    } from "../../../packages/shared/src/decklist.fixture";
+    import { cardEntries } from "./model/scryfall";
+    export const catalog = internalQuery({
+      args: {},
+      handler: () => ({
+        version: fixtureRelease.version,
+        json: previewJson(fixtureRows),
+        entries: cardEntries(fixtureRows),
+      }),
+    });
   `,
   );
 }
 
 async function publish(client) {
-  const release = await client.query(internal.fixture.catalog, {});
-  const json = JSON.stringify(
-    release.parts.flatMap((part) => JSON.parse(part)),
+  const { version, json, entries } = await client.query(
+    internal.fixture.catalog,
+    {},
   );
   await client.mutation(internal.cardCatalog.publish, {
-    ...release,
+    version,
+    generation: await client.mutation(internal.cardCatalog.stage, { entries }),
     updatedAt: Date.now(),
     source: "fixture",
     // Reuse the synthetic format counts from decklistLegality.convex.spec.ts

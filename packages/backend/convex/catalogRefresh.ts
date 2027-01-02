@@ -6,8 +6,11 @@ import { pipeline } from "node:stream/promises";
 import { v } from "convex/values";
 import { internalAction } from "./_generated/server";
 import { api, internal } from "./_generated/api";
-import { maxPreviewBytes } from "@paper-pairings/shared/decklist-coverage";
-import { buildCatalog } from "./model/scryfall";
+import {
+  maxPreviewBytes,
+  previewJson,
+} from "@paper-pairings/shared/decklist-coverage";
+import { buildCatalog, cardEntries } from "./model/scryfall";
 
 const headers = {
   "User-Agent": "PaperPairings/1.0 (tournament decklist checks)",
@@ -26,6 +29,8 @@ async function get(url: string) {
 // Relative delays keep transient Thursday failures from lasting all week.
 // The normal cron and manual invocation always start at attempt zero.
 const retryHours = [1, 6, 24];
+// Well under the 8,192 array items and 16,000 writes one mutation allows.
+const stageBatch = 2000;
 export const refresh = internalAction({
   args: { retry: v.optional(v.number()) },
   returns: v.string(),
@@ -82,27 +87,36 @@ export const refresh = internalAction({
           await reader.cancel();
         }
       }
-      const { parts, counts, sorted } = await pipeline(
+      const { counts, sorted } = await pipeline(
         Readable.from(chunks()),
         createGunzip().setEncoding("utf8"),
         async (source) => buildCatalog(lines(source)),
       );
       if (bytes !== size || counts.some((count) => count < 1000))
         throw new Error("Incomplete Scryfall catalog");
-      const json = Buffer.from(JSON.stringify(sorted));
+      const json = Buffer.from(previewJson(sorted));
       if (json.length > maxPreviewBytes)
         throw new Error("Oversized card preview");
       const contentHash = createHash("sha256").update(json).digest("hex");
       const gzip = new Uint8Array(gzipSync(json, { level: 9 })).buffer;
       const version =
         "scryfall-" + updatedAt + "-" + digest.digest("hex").slice(0, 16);
+      let generation: number | undefined;
+      if (previous?.contentHash !== contentHash) {
+        const entries = cardEntries(sorted);
+        for (let i = 0; i < entries.length; i += stageBatch)
+          generation = await ctx.runMutation(internal.cardCatalog.stage, {
+            generation,
+            entries: entries.slice(i, i + stageBatch),
+          });
+      }
       return await ctx.runMutation(internal.cardCatalog.publish, {
         updatedAt,
         source,
         version,
         contentHash,
         gzip,
-        parts,
+        generation,
         counts,
       });
     } catch (error) {
