@@ -59,11 +59,17 @@ const reviewList = {
   betweenClassName: 'border-t',
 }
 
-type Inspect = (id: RegistrationId) => void
+// The review to open, and the button that opened it. WebKit does not focus a
+// button that is clicked, so the dialog cannot find its opener by itself.
+export type Inspection = {
+  registrationId: RegistrationId
+  opener: HTMLElement
+}
+type Inspect = (inspection: Inspection) => void
 
 // The panels around these rows redraw every minute for their deadlines, and the
-// flagged list on each page of eight it loads. A row draws again only for
-// itself.
+// flagged list on each page of eight it loads. Memoized, a row draws again only
+// when it changes or moves to another group of the list.
 const MissingRow = memo(function MissingRow({
   row,
   inspect,
@@ -83,7 +89,9 @@ const MissingRow = memo(function MissingRow({
       <Button
         size="sm"
         variant="outline"
-        onClick={() => inspect(row.registrationId)}
+        onClick={({ currentTarget: opener }) =>
+          inspect({ registrationId: row.registrationId, opener })
+        }
       >
         Review
       </Button>
@@ -115,7 +123,9 @@ const FlaggedRow = memo(function FlaggedRow({
       <Button
         size="sm"
         variant="outline"
-        onClick={() => inspect(row.registrationId)}
+        onClick={({ currentTarget: opener }) =>
+          inspect({ registrationId: row.registrationId, opener })
+        }
       >
         Review
       </Button>
@@ -183,20 +193,15 @@ export function MissingDecklists({
 
 export function DecklistReview({
   registrationId,
+  opener,
   close,
-}: {
-  registrationId: RegistrationId
-  close: () => void
-}) {
+}: Inspection & { close: () => void }) {
   const data = useStaffDecklist(registrationId, useDeckClock())
   const setException = useMutation(
     api.tournaments.decklists.setDecklistException,
   )
   const { busy, run } = useBusyAction()
   const [dirty, setDirty] = useState(false)
-  // Radix returns focus only to its own trigger. The change made here can also
-  // take the row off its list.
-  const [opener] = useState(() => document.activeElement as HTMLElement | null)
 
   function record(exception: 'paper' | 'guest' | null) {
     if (!data) return
@@ -224,7 +229,13 @@ export function DecklistReview({
     >
       <DialogContent
         className="max-h-[90svh] overflow-y-auto sm:max-w-2xl"
-        onCloseAutoFocus={(event) => restoreDialogFocus(event, opener)}
+        onCloseAutoFocus={(event) => {
+          // Radix returns focus only to its own trigger. Let this scroll, as a
+          // live update can have moved the row. If it has left the list, focus
+          // goes to the page instead.
+          opener.focus()
+          restoreDialogFocus(event)
+        }}
       >
         <DialogHeader>
           <DialogTitle>

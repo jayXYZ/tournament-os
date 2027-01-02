@@ -71,11 +71,15 @@ export function useClientClock(
 
 // Whether an instant has passed. Re-renders once, when it does.
 export function useHasPassed(clock: Clock, instant: number) {
+  const read = () => Date.now() > instant;
+  const passed = read();
   const subscribe = useCallback(
     (notify: () => void) =>
       clock.subscribe((at) => (at > instant ? Infinity : instant), notify),
-    [clock, instant],
+    // A device clock can step back after the instant has passed. A render that
+    // notices waits for it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [clock, instant, passed],
   );
-  const read = () => Date.now() > instant;
   return useSyncExternalStore(subscribe, read, read);
 }

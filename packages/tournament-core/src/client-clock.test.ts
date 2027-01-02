@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, createElement } from "react";
+import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -201,6 +202,35 @@ test("many readers share one timer and one wake listener", () => {
   // Only the one-second reader has anything new to show.
   advance(1001);
   expect(renders).toBe(rendersAfterMount + 1);
+});
+
+// Steps the device clock back without waking the app, then renders.
+function stepBackTo(at: number, element: ReactElement) {
+  vi.setSystemTime(at);
+  act(() => root.render(element));
+}
+
+test("a minute rendered again after the clock steps back still moves on", () => {
+  mount();
+  stepBackTo(BOUNDARY - 10_000, createElement(Probe, { enabled: true }));
+  expect(latest).toBe(BOUNDARY - MINUTE);
+  advance(MINUTE);
+  expect(latest).toBe(BOUNDARY);
+});
+
+test("a deadline passes again after the clock steps back", () => {
+  let passed: boolean | undefined;
+  function Deadline(_: { update: number }) {
+    passed = useHasPassed(clock, T0 + 5000);
+    return null;
+  }
+  act(() => root.render(createElement(Deadline, { update: 1 })));
+  advance(5001);
+  expect(passed).toBe(true);
+  stepBackTo(T0, createElement(Deadline, { update: 2 }));
+  expect(passed).toBe(false);
+  advance(5001);
+  expect(passed).toBe(true);
 });
 
 test("a deadline re-renders once, when it passes", () => {

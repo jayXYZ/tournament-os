@@ -177,6 +177,7 @@ const screens = {
   staff: () => (
     <DecklistReview
       registrationId={'r1' as Id<'tournamentRegistrations'>}
+      opener={document.body}
       close={() => {}}
     />
   ),

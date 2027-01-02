@@ -14,8 +14,8 @@ export type ClockHost = {
 
 export type Clock = {
   // `nextChange` gives the first instant after `at` when the subscriber would
-  // show something different, or Infinity. `notify` runs just past it, and
-  // whenever the time may have jumped.
+  // show something different, or Infinity. `notify` runs just past it, and also
+  // when nothing may have changed, so the subscriber compares what it shows.
   subscribe: (
     nextChange: (at: number) => number,
     notify: () => void,
@@ -54,16 +54,14 @@ export function createClock(host: ClockHost): Clock {
     timer = undefined;
   }
 
-  // A clock correction can leave the timer early or move the time back. Only
-  // a subscriber whose next change moved has anything new to show. Always
+  // A clock correction can leave the timer early or move the time back, and a
+  // subscriber may have rendered since. So each one rereads the time. Always
   // measure the delay again, because a suspended app's timer stood still.
   function refresh() {
     disarm();
     const at = Date.now();
     for (const subscriber of [...subscribers]) {
-      const due = subscriber.nextChange(at);
-      if (due === subscriber.due) continue;
-      subscriber.due = due;
+      subscriber.due = subscriber.nextChange(at);
       subscriber.notify();
     }
     arm();

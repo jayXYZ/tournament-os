@@ -22,11 +22,11 @@ const results = (publication) => (
 );
 // As the registrations page opens a review from either list.
 function Inspected({ list: List, ...props }) {
-  const [id, inspect] = useState(null);
+  const [review, inspect] = useState(null);
   return (
     <>
       <List {...props} inspect={inspect} />
-      {id && <DecklistReview registrationId={id} close={() => inspect(null)} />}
+      {review && <DecklistReview {...review} close={() => inspect(null)} />}
     </>
   );
 }

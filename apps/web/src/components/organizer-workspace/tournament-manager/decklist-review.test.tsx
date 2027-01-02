@@ -428,7 +428,10 @@ test('same-name entries keep their identity from missing queue to guest exceptio
   expect(container.textContent).toContain('#first')
   expect(container.textContent).toContain('#second')
   act(() => container.querySelectorAll('button')[1].click())
-  expect(inspect).toHaveBeenCalledWith(registrationId)
+  expect(inspect).toHaveBeenCalledWith({
+    registrationId,
+    opener: container.querySelectorAll('button')[1],
+  })
   query.mockReturnValue({
     playerName: 'Alex',
     revision: 0,
@@ -438,7 +441,11 @@ test('same-name entries keep their identity from missing queue to guest exceptio
   })
   act(() =>
     root.render(
-      <DecklistReview registrationId={registrationId} close={() => {}} />,
+      <DecklistReview
+        registrationId={registrationId}
+        opener={document.body}
+        close={() => {}}
+      />,
     ),
   )
   expect(document.body.textContent).toContain('#second')
@@ -453,7 +460,7 @@ test('same-name entries keep their identity from missing queue to guest exceptio
   })
 })
 
-test('a page of flagged rows draws only its own rows', () => {
+test('a new page of flagged rows does not redraw the rows before it', () => {
   query.mockReturnValue({ version: 'v1', updatedAt: Date.now() })
   let drawn: Array<string> = []
   const flagged = (registrationId: string) => ({

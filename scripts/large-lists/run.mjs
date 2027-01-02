@@ -210,12 +210,20 @@ async function checkFlagged(browser) {
   await grow(SIZE);
   await growing.keyboard.press("Escape");
   await expect(player).toBeFocused();
-  await review.focus();
-  await growing.keyboard.press("Enter");
-  await expect(growing.getByRole("dialog")).toBeVisible();
-  await grow(160);
-  await growing.keyboard.press("Escape");
-  await expect(review).toBeFocused();
+  await expect(player).toBeInViewport({ ratio: 1 });
+  const keyboard = async () => {
+    await review.focus();
+    await growing.keyboard.press("Enter");
+  };
+  for (const openReview of [keyboard, () => review.click()]) {
+    await openReview();
+    await expect(growing.getByRole("dialog")).toBeVisible();
+    await grow(160);
+    await growing.keyboard.press("Escape");
+    await expect(review).toBeFocused();
+    await expect(review).toBeInViewport({ ratio: 1 });
+    await grow(SIZE);
+  }
   expect(growing.errors).toEqual([]);
   await growing.close();
   return checkTabs(browser, "flagged", summary, 2);
