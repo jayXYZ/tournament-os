@@ -20,6 +20,7 @@ import {
   registerPlayers,
   seedOrganizer,
   specPublicCode,
+  storedStanding,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -1410,12 +1411,7 @@ async function finalStandingRow(
         q.eq("tournamentPhaseId", phase!._id).eq("roundNumber", 1),
       )
       .unique();
-    const standing = await ctx.db
-      .query("roundStandings")
-      .withIndex("by_tournamentRoundId_and_playerId", (q) =>
-        q.eq("tournamentRoundId", round!._id).eq("playerId", registrationId),
-      )
-      .unique();
+    const standing = await storedStanding(ctx, round!._id, registrationId);
     if (!standing) {
       throw new Error("Final standing missing in test setup");
     }

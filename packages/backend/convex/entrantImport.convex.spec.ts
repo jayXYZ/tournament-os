@@ -329,7 +329,8 @@ test("late CSV keeps dropped and review entries out and blocks a batch on paymen
 });
 
 test("a 100-row pre-start batch charges one enrollment per seat", async () => {
-  const { owner, args, preview, confirm, field } = await event(0);
+  const { t, owner, args, preview, confirm, field } = await event(0);
+  const seats = () => t.run((ctx) => seatsTaken(ctx, args.tournamentId));
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...args,
     playerCapacity: 150,
@@ -342,6 +343,8 @@ test("a 100-row pre-start batch charges one enrollment per seat", async () => {
     ).join("\n");
   const csv = batch(0);
   expect(await confirm(csv, (await preview(csv)).token)).toBe(100);
+  // Counted once for the whole file, after its last seat.
+  expect(await seats()).toBe(100);
   const more = batch(100).split("\n").slice(0, 31).join("\n");
   const next = await preview(more);
   expect(next.seatsRemaining).toBe(50);
@@ -349,6 +352,7 @@ test("a 100-row pre-start batch charges one enrollment per seat", async () => {
     data: { kind: "RateLimited", name: "enrollPlayer" },
   });
   expect((await preview(more)).seatsRemaining).toBe(50);
+  expect(await seats()).toBe(100);
   expect(await field()).toHaveLength(100);
 });
 

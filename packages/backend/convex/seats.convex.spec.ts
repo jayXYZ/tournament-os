@@ -216,10 +216,9 @@ test("the clock never writes the event, and lists and standings never read it", 
   const detailsRead = vi.spyOn(eventDetails, "detailsMarkdown");
   const paginationOpts = { numItems: 10, cursor: null };
   try {
-    const standings = await player.query(
-      api.tournaments.player.getLatestStandings,
-      args,
-    );
+    const { getStandingsKey, getStandingsTable } = api.tournaments.player;
+    const { key } = (await player.query(getStandingsKey, args))!;
+    const standings = await player.query(getStandingsTable, { ...args, key });
     expect(standings?.rows).toHaveLength(4);
     await player.query(api.tournaments.player.getMyCurrentMatch, args);
     await player.query(api.tournaments.player.getMyAlerts, {});

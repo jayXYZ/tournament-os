@@ -555,7 +555,7 @@ pnpm exec node scripts/field-size/decklists.mjs
   of eight, because results are entered eight at a time.
 - [Late rounds](../scripts/field-size/late-rounds.mjs) plays up to 16 Swiss
   rounds with simulated results. Every round must seat the whole field, and
-  each standing must list all its opponents. Fields over four times the round
+  each stored history must list all its player's opponents. Fields over four times the round
   count must have no repeat opponent. Before the last round it rewinds,
   completes and pairs again.
 - [Draft](../scripts/field-size/draft.mjs) seats 256 pods, undoes the draft,
@@ -630,17 +630,22 @@ done
 - Above 512 confirmed players, both formats remove the round and
   two-player matches immediately. A draw with more than 1,024 matches
   also retires all its byes by removing their round. Each scheduled
-  mutation deletes up to 512 seats, 512 automatic revisions, 512 bye
-  matches and 512 retired standings rows by immutable ID. The standings
-  rows belong to removed rounds with a retained snapshot (above
-  1,024 players). `--delay-cleanup` changes
-  only the disposable schedule from zero to 30 seconds. It checks that
-  retired rows still exist after regeneration or the
-  second rewind, verifies their removal and rechecks replacement seats.
+  mutation deletes up to 512 seats, 512 automatic revisions and 512 bye
+  matches by immutable ID.
+- At every size, completing, rewinding or restacking a round points it at
+  new standings or at none. The replaced rows drain separately in batches
+  of 512. Undoing a draft lets go of its seats the same way.
+  `--delay-cleanup` changes only the disposable schedules of
+  `cleanupRewoundRows` and `drainStandings` from zero to 30 seconds. Draft
+  seats keep their normal schedule. It checks that the removed rounds' rows
+  and every standings version a rewind replaced or retired still exist after
+  regeneration or the second rewind, verifies their removal and rechecks
+  replacement seats.
   Omit the flag to exercise normal scheduling.
 - Check scheduled job failures separately. A permanently failed batch
-  leaves its rows hidden but still stored. Tournament deletion follows
-  surviving rounds and matches and cannot reclaim those rows.
+  leaves its rows hidden but still stored. Tournament deletion finds retired
+  standings by tournament. It follows surviving rounds and matches for the
+  rest and cannot reclaim the seats, revisions or byes of a removed round.
 
 Record failures separately from recovered runs. Include the revision, local
 binary, timings and untested paths in [delivery status](delivery-status.md).
@@ -698,7 +703,9 @@ registrations and played scores. It completes two Swiss rounds, holds the
 third, changes an account name and rewinds. At capacity it pauses four
 seconds between heavy operations. Check that both standings views promote
 round one with the new name and the reopened round's event-page matches
-retain the paired name.
+retain the paired name. It also reads one slice of each round and one chunk
+of staff standings. Their counts should stay flat
+once a field fills them.
 
 Add `--review-standings` to approve round one, then hold round two’s
 standings across the rename. Compare the public and player views with the

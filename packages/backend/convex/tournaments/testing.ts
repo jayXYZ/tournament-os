@@ -18,7 +18,8 @@ import {
   requirePhase,
   requireResolvedPhaseTotalRounds,
   requireSwissPhase,
-  setDraftStatus,
+  openDraft,
+  startBuilding,
   validRoundCount,
   writePhases,
 } from "../model/phases";
@@ -190,8 +191,11 @@ export const createTestTournament = mutation({
           tournament,
           await requirePhase(ctx, phaseId),
           registrations,
+          1,
         );
-        await setDraftStatus(ctx, phaseId, "building");
+        await openDraft(ctx, phaseId, 1);
+        await startBuilding(ctx, phaseId);
+        await ctx.db.patch("tournaments", tournamentId, { draftsSeated: 1 });
       }
       await pairFirstRoundOfTournament(ctx, {
         tournament,

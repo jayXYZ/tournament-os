@@ -19,7 +19,11 @@ import {
 } from "./lateEntry";
 import { recipient } from "./invitationMail";
 import { requireOnDemandOpen } from "./onDemand";
-import { registrationKnownNames, requireRegistration } from "./registrations";
+import {
+  adjustConfirmedRegistrationCount,
+  registrationKnownNames,
+  requireRegistration,
+} from "./registrations";
 import {
   addGuest,
   continueAsGuest,
@@ -318,9 +322,17 @@ export async function confirmImport(
   const reason = window ? requireLateReason(args.reason ?? "") : "";
   await enforceRateLimit(ctx, "enrollPlayer", admissions.length);
   const { tournament, user: actor } = access;
-  for (const { name, email, emailKey, late, answers, existing } of admissions) {
+  // The review found a seat for every row, so the batch takes them together.
+  for (const [seated, admission] of admissions.entries()) {
+    const { name, email, emailKey, late, answers, existing } = admission;
     const registrationId = late
-      ? await seatLatePlayer(ctx, { tournament, user: actor }, late, reason)
+      ? await seatLatePlayer(
+          ctx,
+          { tournament, user: actor },
+          late,
+          reason,
+          seated,
+        )
       : email
         ? await enrollPlayerByEmail(ctx, {
             tournament,
@@ -328,12 +340,14 @@ export async function confirmImport(
             email,
             answers,
             expectedRevision: existing?.admissionRevision,
+            deferSeatCount: true,
           })
         : await addGuest(ctx, {
             tournament,
             actor,
             displayName: name,
             answers,
+            deferSeatCount: true,
           });
     if (emailKey && tournament.format !== "registration only")
       await ctx.db.patch("tournamentRegistrations", registrationId, {
@@ -350,6 +364,7 @@ export async function confirmImport(
         });
     }
   }
+  await adjustConfirmedRegistrationCount(ctx, tournament, admissions.length);
   if (window) await refreshLateStandings(ctx, tournament, window);
   return admissions.length;
 }

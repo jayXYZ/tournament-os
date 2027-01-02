@@ -25,6 +25,7 @@ import {
   seedTournamentWithPlayers,
   specPublicCode,
   reviewAndDrop,
+  storedStandings,
   patchTournament,
   tournamentState,
 } from "./specHelpers";
@@ -2946,15 +2947,7 @@ test("a cross-phase rewind restores the cut players and leaves the promoted roun
   await authed.mutation(api.tournaments.rounds.generateNextRound, {
     tournamentId,
   });
-  const promoted = () =>
-    t.run((ctx) =>
-      ctx.db
-        .query("roundStandings")
-        .withIndex("by_tournamentRoundId_and_rank", (q) =>
-          q.eq("tournamentRoundId", firstRound._id),
-        )
-        .collect(),
-    );
+  const promoted = () => t.run((ctx) => storedStandings(ctx, firstRound._id));
   const before = await promoted();
   expect(before).toHaveLength(4);
   const { round: cutRound } = await playOutCurrentRound(t, tournamentId);

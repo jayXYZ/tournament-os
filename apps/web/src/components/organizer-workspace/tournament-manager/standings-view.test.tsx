@@ -2,12 +2,17 @@
 
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
+import { STANDINGS_PER_CHUNK } from '@paper-pairings/shared/standings'
 import { StandingsView } from './standings-view'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { StandingsRows } from '@/components/shared/standings-rows'
 
 const query = vi.hoisted(() => vi.fn())
-vi.mock('convex/react', () => ({ useQuery: query }))
+vi.mock('convex/react', async () => {
+  const { queriesThrough } = await import('@/test/queries-through')
+  const mock = { useQuery: query }
+  return { ...mock, useQueries: queriesThrough(mock.useQuery) }
+})
 vi.mock('./printing/round-print-dialog', () => ({
   RoundPrintDialog: () => null,
 }))
@@ -76,6 +81,63 @@ test.each([
     expect(spans).toContain(label)
   },
 )
+
+test('a large field loads its standings a chunk at a time', () => {
+  const standing = (rank: number) => ({
+    standing: {
+      playerId: `player-${rank}`,
+      rank,
+      matchPoints: 3,
+      matchWins: 1,
+      matchLosses: 0,
+      matchDraws: 0,
+      opponentMatchWinPct: 0.5,
+      gameWinPct: 1,
+      opponentGameWinPct: 0.5,
+      playoffStatus: 'not_started',
+    },
+    playerName: `Player ${rank}`,
+    registrationStatus: 'active',
+  })
+  const asked: Array<unknown> = []
+  query.mockImplementation((_query, args) => {
+    if (args === 'skip') return undefined
+    if (!('roundId' in args) || !('chunk' in args))
+      return 'roundId' in args
+        ? undefined
+        : {
+            phases: [
+              {
+                phase: { phaseOrder: 1 },
+                timeline: { startRoundNumber: 1, plannedRoundCount: 1 },
+                rounds: [
+                  {
+                    _id: 'opening',
+                    roundStatus: 'completed',
+                    standingsCount: STANDINGS_PER_CHUNK + 1,
+                  },
+                ],
+              },
+            ],
+          }
+    asked.push(args)
+    return [standing(args.chunk * STANDINGS_PER_CHUNK + 1)]
+  })
+  const markup = renderToStaticMarkup(
+    <StandingsView
+      onRoundSelectionChange={vi.fn()}
+      tournamentId={'event' as Id<'tournaments'>}
+      roundSelection={{}}
+    />,
+  )
+  query.mockReset()
+  expect(asked).toEqual([
+    { roundId: 'opening', chunk: 0 },
+    { roundId: 'opening', chunk: 1 },
+  ])
+  expect(markup).toContain('Player 1<')
+  expect(markup).toContain(`Player ${STANDINGS_PER_CHUNK + 1}`)
+})
 
 test('an open quarterfinal selected in Pairings still offers the completed Swiss export', () => {
   query.mockReturnValueOnce({

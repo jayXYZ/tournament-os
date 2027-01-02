@@ -946,12 +946,15 @@ budget or CI limit was added.
   and the pairing list read about 1.27 MiB each. Visitors share one cached
   answer. Organizers do not, so every organizer on the Pairings page adds 2.5
   MiB per result. 64 results made subscribers read between 27 and 42 MiB in
-  three runs.
+  three runs. Rounds now load in slices, so a result rereads one of 16
+  ([results](#subscribers-with-sliced-rounds)).
 - **Three calls use half of the database call limit.** `listDraftSeats` and
   `undoDraft` make about 2,110 of 4,096 calls at 256 pods. The first looks up
   each player separately. The second deletes each seat separately. Completing a
   round again after a rewind makes 2,119 calls and also reads 53% of the byte
   limit.
+  Completing again no longer does. With versioned standings it made 77 calls in
+  a four-round event, merged with `49a5538b`.
 - **Completing a round can run out of time on a busy machine.** Convex allows
   one second of JavaScript. Completion used 78 ms in round 1 and 116 ms in
   round 16 on a quiet machine. With other work running, two calls took 592 and
@@ -1006,6 +1009,30 @@ Pausing and resuming now rerun only the event header and the organizer's board.
 The first start also marks the round as started, so its other queries still
 rerun once. The run counts repeat, but this machine was quieter than in the
 earlier runs, so don't compare the times closely.
+
+#### Subscribers with sliced rounds
+
+The match lists now load a round in slices of 64 matches, so 2,048 players take
+16 subscriptions per list, and the 130 sockets hold 1,782 in all. The same probe
+on that change merged with `49a5538b`, one run at a load of 5–8:
+
+| Step                      | Query runs | Cached | Read (MiB) | p50 / p95 / slowest (ms) |
+| ------------------------- | ---------: | -----: | ---------: | -----------------------: |
+| Publish pairings          |        311 |  1,071 |       6.57 |      676 / 2,288 / 3,358 |
+| One result                |          8 |     63 |       0.28 |             58 / 59 / 59 |
+| 64 results, eight at once |        161 |  1,099 |       9.26 |          184 / 244 / 254 |
+| Start timer               |        374 |  1,134 |       5.01 |      596 / 2,850 / 3,800 |
+| Pause timer               |         67 |     63 |       0.32 |           80 / 149 / 154 |
+| Resume timer              |         67 |     63 |       0.32 |           98 / 148 / 153 |
+| Score 959 tables in bulk  |        223 |  1,113 |       5.81 |    1,073 / 1,620 / 1,905 |
+| Complete, standings held  |        374 |  1,134 |       5.49 |      2,115 for the later |
+| Release standings         |        309 |  1,071 |       7.06 |    1,104 / 3,461 / 4,537 |
+
+One result now reads 0.28 MiB instead of 6.29. A change to the round itself,
+such as publishing it or its first timer start, reruns every slice: more
+queries, mostly answered from the cache, for fewer bytes in total. The slowest
+watchers waited longer for those steps and for released standings than in the
+first runs. This is one run at a different load, so that may be noise.
 
 ### Late rounds
 

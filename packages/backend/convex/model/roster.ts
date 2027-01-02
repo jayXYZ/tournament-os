@@ -332,9 +332,7 @@ export async function reinstateRefusals(
     : null;
   return await Promise.all(
     registrations.map(async ({ _id }, index) =>
-      draft &&
-      returning[index] &&
-      !(await draftSeatFor(ctx, draft.draftId, _id))
+      draft && returning[index] && !(await draftSeatFor(ctx, draft.draft, _id))
         ? draft.refusal
         : null,
     ),
@@ -1292,6 +1290,7 @@ export async function seatEnrolledEntry(
     tiebreakKey: string;
     answers?: RegistrationAnswers;
     by: "email" | "name";
+    deferSeatCount?: boolean;
     late?: {
       reason: string;
       missed: NonNullable<Doc<"tournamentRegistrations">["lateEntry"]>;
@@ -1346,7 +1345,8 @@ export async function seatEnrolledEntry(
       registrationId,
     });
   }
-  await adjustConfirmedRegistrationCount(ctx, tournament, 1);
+  if (!args.deferSeatCount)
+    await adjustConfirmedRegistrationCount(ctx, tournament, 1);
   const player =
     existing && !args.late
       ? auditPlayerRef(existing)
@@ -1489,12 +1489,15 @@ export async function enrollPlayerByEmail(
     answers,
     email: rawEmail,
     expectedRevision,
+    deferSeatCount,
   }: {
     tournament: Doc<"tournaments">;
     actor: Doc<"users">;
     answers?: RegistrationAnswers;
     email: string;
     expectedRevision?: string;
+    // The CSV import counts all its seats once, after the last.
+    deferSeatCount?: boolean;
   },
 ): Promise<Id<"tournamentRegistrations">> {
   const email = requireEnrollmentEmail(rawEmail);
@@ -1537,6 +1540,7 @@ export async function enrollPlayerByEmail(
     nameStamp: registrationNameStamp({ email }),
     tiebreakKey: String(participant._id),
     by: "email",
+    deferSeatCount,
   });
   if (emailKey)
     await ctx.db.insert("rosterEnrollmentEmails", {
@@ -1593,11 +1597,13 @@ export async function addGuest(
     actor,
     answers,
     displayName: rawDisplayName,
+    deferSeatCount,
   }: {
     tournament: Doc<"tournaments">;
     actor: Doc<"users">;
     answers?: RegistrationAnswers;
     displayName: string;
+    deferSeatCount?: boolean;
   },
 ): Promise<Id<"tournamentRegistrations">> {
   const displayName = requireEnrollmentName(rawDisplayName);
@@ -1615,6 +1621,7 @@ export async function addGuest(
     nameStamp: registrationNameStamp({ name: displayName }),
     tiebreakKey: String(participant._id),
     by: "name",
+    deferSeatCount,
   });
 }
 

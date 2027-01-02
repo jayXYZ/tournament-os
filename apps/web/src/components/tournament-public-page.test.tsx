@@ -95,6 +95,7 @@ vi.mock('convex/react', () => ({
     if (name.startsWith('tournaments/publicResults:')) return undefined
     throw new Error(`Unexpected query ${name}`)
   },
+  useQueries: () => ({}),
   useMutation: (mutation: FunctionReference<'mutation'>) => {
     const name = getFunctionName(mutation)
     if (name === 'tournaments/registrationFields:decide') return state.decide

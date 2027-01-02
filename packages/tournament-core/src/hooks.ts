@@ -2,7 +2,13 @@ import { reviewAfter } from "@paper-pairings/shared/decklist-coverage";
 import { orderAt } from "@paper-pairings/shared/cancel-outcome";
 import { onDemandStartLabel } from "@paper-pairings/shared/event-start";
 import { markOwnRow } from "@paper-pairings/shared/standings";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   useMutation,
   useQuery,
@@ -56,6 +62,8 @@ export function useMyMatchHistory(tournamentId: Id<"tournaments"> | null) {
 // The standings with the viewer's own row marked. When anyone may read them,
 // every player and the event page must use the same query and arguments, so
 // Convex runs it once for all of them. Never add an invite code or a clock.
+// Otherwise each entrant first asks for the key that opens the table, and they
+// share that table's query in the same way.
 export function useLatestStandings({
   tournament,
   publication,
@@ -70,21 +78,41 @@ export function useLatestStandings({
     api.tournaments.publicResults.getPublicStandings,
     open ? { publicCode } : "skip",
   );
-  const restricted = useQuery(
-    api.tournaments.player.getLatestStandings,
+  const grant = useQuery(
+    api.tournaments.player.getStandingsKey,
     open ? "skip" : args,
   );
+  const keyed = useQuery(
+    api.tournaments.player.getStandingsTable,
+    args !== "skip" && grant ? { ...args, key: grant.key } : "skip",
+  );
+  // The key is null until a round is released. The table is null once its key
+  // is out of date, so that is loading too, until the next key arrives.
+  const restricted = grant === null ? null : (keyed ?? undefined);
   const own = useQuery(api.tournaments.player.getMyStanding, args);
   // A refusal here means the event has just closed to the public. Keep
   // loading until its page reports that and the other query takes over.
   const table = open ? shared?.standings : restricted;
-  return useMemo(
+  const marked = useMemo(
     () =>
       table === undefined || own === undefined
         ? undefined
         : markOwnRow(table, own),
     [table, own],
   );
+  // Every change to a restricted table brings a new key. Show the last table
+  // while the next one loads, but only to a viewer who still holds a key. A
+  // key to an earlier round means a rewind has withdrawn the one on screen.
+  const holder = !open && args !== "skip" && grant ? tournament._id : null;
+  const held = useRef({ holder, marked });
+  if (
+    marked !== undefined ||
+    holder === null ||
+    held.current.holder !== holder ||
+    (held.current.marked?.roundNumber ?? 0) > (grant?.roundNumber ?? 0)
+  )
+    held.current = { holder, marked };
+  return held.current.marked;
 }
 
 // A `null` result always means the server really found no registration row —

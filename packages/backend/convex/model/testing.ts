@@ -7,6 +7,7 @@ import {
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { applyMatchResult } from "./matchResults";
+import { MatchTallies } from "./matchTally";
 import { createGuestParticipant } from "./participants";
 import { requirePhase } from "./phases";
 import { createSeededRandom, tiebreakRandom } from "./random";
@@ -209,7 +210,9 @@ export async function generateTestResults(
   const matches = await roundMatchesWithPlayers(ctx, round._id);
   const random = createSeededRandom(seed + round.roundNumber * 1000);
   let applied = 0;
+  let done = true;
 
+  const tallies = new MatchTallies(round._id);
   for (const { match, players: seats } of matches) {
     if (seats.length !== 2) {
       continue;
@@ -227,8 +230,9 @@ export async function generateTestResults(
       allowDraws: phase.phaseType !== "single_elimination",
     });
     if (applied === limit) {
-      if (match.matchStatus !== "completed") return { done: false };
-      continue;
+      if (match.matchStatus === "completed") continue;
+      done = false;
+      break;
     }
     const outcome = await applyMatchResult(ctx, {
       match,
@@ -239,8 +243,10 @@ export async function generateTestResults(
       playerTwoGameWins: result.playerTwoGameWins,
       gameDraws: result.draws,
       policy: { kind: "simulation", audit: "none" },
+      tallies,
     });
     if (outcome === "applied") applied++;
   }
-  return { done: true };
+  await tallies.apply(ctx);
+  return { done };
 }

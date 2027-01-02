@@ -10,7 +10,7 @@ import {
   reviewAndDrop,
   seedTournamentWithPlayers,
 } from "./specHelpers";
-import { createConvexTest } from "./specHelpers.runtime";
+import { createConvexTest, expectTalliesMatch } from "./specHelpers.runtime";
 
 const { rounds, timer, player, lifecycle, testing, auditLog } = api.tournaments;
 
@@ -324,6 +324,7 @@ test("rewind discards flags and stale requests, cancellation retires them, and t
   const again = { ...mark, roundId, matchId: match._id };
   await owner.mutation(rounds.setTableEmpty, again);
   await owner.mutation(lifecycle.cancelTournament, { tournamentId });
+  await expectTalliesMatch(t, tournamentId);
   expect(
     await t.run((ctx) => ctx.db.get("tournamentMatches", match._id)),
   ).not.toHaveProperty("tableEmpty");

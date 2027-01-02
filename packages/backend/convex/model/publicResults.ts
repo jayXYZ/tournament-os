@@ -3,7 +3,6 @@ import { v, type Infer } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
 import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
 import { registrationByDecklistCode } from "./decklists";
@@ -15,16 +14,16 @@ import {
 import { latestCompletedRoundContext } from "./phases";
 import { loadPhaseBoards } from "./progression";
 import {
+  standingFields,
+  standingFor,
   standingsInRankOrder,
+  writeSnapshot,
   displayRows,
   holdsPlace,
   standingsForDisplay,
   type DisplayStanding,
 } from "./standings";
-import {
-  isPairingsVisibleToPlayers,
-  roundMatchesWithPlayers,
-} from "./tournaments";
+import { isPairingsVisibleToPlayers, matchesWithPlayers } from "./tournaments";
 import { publicStanding } from "./views";
 import {
   tournamentRoundStatusValidator,
@@ -109,7 +108,7 @@ export async function standingsReview(
   )
     return null;
   const { round } = latest;
-  const raw = await standingsInRankOrder(ctx, roundId);
+  const raw = await standingsInRankOrder(ctx, round);
   if (raw.length === 0) return null;
   const ranked = await displayRows(ctx, tournament, round, raw);
   // DQs have no place in the table but keep a frozen record on profiles.
@@ -169,7 +168,7 @@ export async function standingsReview(
   );
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   const token = btoa(String.fromCharCode(...new Uint8Array(digest)));
-  return { round, final, rows: reviewRows, token };
+  return { round, final, raw, rows: reviewRows, token };
 }
 
 export async function releaseStandings(
@@ -183,14 +182,21 @@ export async function releaseStandings(
     throw userError(
       "Standings changed. Review the latest round before releasing.",
     );
-  const { round, rows, final } = review;
-  await mapAsyncInBatches(
-    rows,
-    DATABASE_IO_BATCH_SIZE,
-    ({ id, values, registrationStatus }) =>
-      ctx.db.patch("roundStandings", id, {
-        released: { ...values, registrationStatus },
-      }),
+  const { round, raw, rows, final } = review;
+  const approved = new Map(
+    rows.map(({ id, values, registrationStatus }) => [
+      id,
+      { ...values, registrationStatus },
+    ]),
+  );
+  await writeSnapshot(
+    ctx,
+    round,
+    raw.map((row) => ({
+      ...standingFields(row),
+      released: approved.get(row._id),
+    })),
+    "keep",
   );
   await ctx.db.patch("tournamentRounds", roundId, {
     standingsRelease: {
@@ -215,7 +221,8 @@ export async function releasedRound(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
 ) {
-  if (!playHasStarted(tournament)) return null;
+  // While an event is being deleted or reset its rows go in batches.
+  if (!playHasStarted(tournament) || tournament.pendingCleanup) return null;
   const latest = await latestCompletedRoundContext(
     ctx,
     tournament._id,
@@ -257,14 +264,14 @@ export async function releasedStandings(
   if (!latest) return null;
   const { round } = latest;
   if (tournament.reviewStandings) {
-    const standings = await standingsInRankOrder(ctx, round._id);
+    const standings = await standingsInRankOrder(ctx, round);
     // The newest completed round has the live name stamps, even if its
     // scores are held. Never subscribe each player to the entire roster.
     const names =
-      latest.latestCompletedId === round._id
+      latest.latestCompleted._id === round._id
         ? null
         : new Map(
-            (await standingsInRankOrder(ctx, latest.latestCompletedId)).map(
+            (await standingsInRankOrder(ctx, latest.latestCompleted)).map(
               (row) => [row.playerId, row.playerName],
             ),
           );
@@ -319,6 +326,37 @@ export async function publicStandings(
   };
 }
 
+// A table only confirmed entrants may read is shared among them too. The key
+// costs each viewer a small query that checks their seat. The table it opens
+// then reads no identity, so one cached result serves everyone who has it. A
+// key names one snapshot, so it opens nothing once that round's standings
+// change or a later round's are released. A completed event's last key keeps
+// working for anyone who was given it.
+export async function standingsKey(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+) {
+  const latest = await releasedRound(ctx, tournament);
+  const snapshot =
+    latest?.round.standingsId &&
+    (await ctx.db.get("standingsSnapshots", latest.round.standingsId));
+  // The round lets a client tell a newer table from one a rewind went back to.
+  return latest && snapshot
+    ? { key: snapshot.readKey, roundNumber: latest.round.roundNumber }
+    : null;
+}
+
+export async function standingsForKey(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+  key: string,
+) {
+  const tournament = await ctx.db.get("tournaments", tournamentId);
+  if (!tournament || (await standingsKey(ctx, tournament))?.key !== key)
+    return null;
+  return await publicStandings(ctx, tournament);
+}
+
 export const ownPlaceValidator = v.union(
   v.null(),
   v.object({ version: v.string(), rank: v.number() }),
@@ -335,12 +373,7 @@ export async function ownPlace(
   const latest = await releasedRound(ctx, tournament);
   if (!latest) return null;
   const { round } = latest;
-  const standing = await ctx.db
-    .query("roundStandings")
-    .withIndex("by_tournamentRoundId_and_playerId", (q) =>
-      q.eq("tournamentRoundId", round._id).eq("playerId", registrationId),
-    )
-    .unique();
+  const standing = await standingFor(ctx, round, registrationId);
   if (!standing) return null;
   const shown = tournament.reviewStandings
     ? approvedValues(standing)
@@ -391,6 +424,8 @@ export const publicMatchesValidator = v.object({
     publicRound.extend({
       phaseOrder: v.union(v.number(), v.null()),
       phaseType: v.union(tournamentPhaseTypeValidator, v.null()),
+      // How many slices hold the round's matches.
+      slices: v.number(),
     }),
   ),
   matches: v.array(
@@ -423,6 +458,7 @@ export async function publicRoundMatches(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   requestedRoundId: Id<"tournamentRounds"> | undefined,
+  slice?: number,
 ): Promise<Infer<typeof publicMatchesValidator>> {
   const phases = await releasedRoundsByPhase(ctx, tournament);
   const released = phases.flatMap(({ rounds }) => rounds);
@@ -431,7 +467,8 @@ export async function publicRoundMatches(
     released.at(-1) ??
     null;
 
-  const index = phases.map(({ phase, rounds }) => ({
+  // The first slice carries the index for all of them.
+  const index = (slice ? [] : phases).map(({ phase, rounds }) => ({
     phaseOrder: phase.phaseOrder,
     phaseName: phase.phaseName ?? `Phase ${phase.phaseOrder}`,
     phaseType: phase.phaseType,
@@ -450,7 +487,7 @@ export async function publicRoundMatches(
   const selectedPhase = phases.find(
     ({ phase }) => phase._id === selected.tournamentPhaseId,
   )?.phase;
-  const matches = await roundMatchesWithPlayers(ctx, selected._id);
+  const matches = await matchesWithPlayers(ctx, selected._id, slice);
   return {
     phases: index,
     round: {
@@ -460,6 +497,7 @@ export async function publicRoundMatches(
       roundStatus: selected.roundStatus,
       phaseOrder: selectedPhase?.phaseOrder ?? null,
       phaseType: selectedPhase?.phaseType ?? null,
+      slices: selected.matchSlices,
     },
     matches: matches.map(({ match, players }) => ({
       // The one id that crosses the seam: the page keys its rows on it. It

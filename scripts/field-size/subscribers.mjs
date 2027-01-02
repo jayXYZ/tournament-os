@@ -41,6 +41,21 @@ const reduce = {
     missing: v?.length ?? null,
   }),
 };
+// A page shows a sliced round once every slice has loaded, so its watcher
+// reports the slices together.
+const combine = {
+  "tournaments/publicResults:getPublicMatches": (parts) => ({
+    roundId: parts.every((part) => part.roundId === parts[0].roundId)
+      ? parts[0].roundId
+      : null,
+    matches: total(parts, "matches"),
+    scored: total(parts, "scored"),
+  }),
+  "tournaments/rounds:listRoundPairings": (parts) => ({
+    scored: total(parts, "scored"),
+  }),
+};
+const total = (parts, key) => parts.reduce((sum, part) => sum + part[key], 0);
 // Worker and main clocks start at different times.
 const clock = () => performance.timeOrigin + performance.now();
 export const now = clock;
@@ -55,13 +70,18 @@ if (!isMainThread && workerData?.fieldSubscribers) {
   const open = [];
   const clients = watchers.map(({ id, subject, queries }) => {
     const client = connect(access, subject, { logger: false });
+    const loaded = {};
     for (const [query, args] of queries) {
+      const parts = (loaded[query] ??= []);
+      const part = parts.push(undefined) - 1;
       const unsubscribe = client.onUpdate(
         reference(query),
         args,
         (value) => {
           const at = clock();
-          const state = (reduce[query] ?? (() => ({})))(value);
+          parts[part] = (reduce[query] ?? (() => ({})))(value);
+          if (parts.includes(undefined)) return;
+          const state = combine[query]?.(parts) ?? parts[0];
           parentPort.postMessage({ watcher: id, query, at, state });
         },
         (error) =>

@@ -18,56 +18,60 @@ const db = vi.hoisted(() => ({
   ids: ['south-27', 'bye'],
   search: vi.fn(),
 }))
-vi.mock('convex/react', () => ({
-  useMutation: () => db.save,
-  useConvex: () => ({}),
-  usePaginatedQuery: db.page,
-  useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
-    if (args === 'skip') return undefined
-    switch (getFunctionName(ref).split(':')[1]) {
-      case 'roundFavorites':
-        return db.ids
-      case 'searchRegistrations':
-        return db.search(args)
-      case 'getTournamentSetup':
-        return { tournament: { lifecycle: 'in_progress' } }
-      case 'getPairingsBoard':
-        return {
-          tournament: { lifecycle: 'in_progress', reviewStandings: true },
-          field: {
-            active: 1,
-            confirmed: 1,
-            dropped: 0,
-            eliminated: 0,
-            disqualified: 0,
-          },
-          playersAwaitingDetails: [],
-          phases: [
-            {
-              phase: { phaseOrder: 1 },
-              timeline: { startRoundNumber: 1, plannedRoundCount: 1 },
-              rounds: [
-                {
-                  _id: 'round',
-                  roundStatus: 'completed',
-                  roundNumber: 1,
-                  standingsRelease: approved ? { final: false } : undefined,
-                },
-              ],
+vi.mock('convex/react', async () => {
+  const { queriesThrough } = await import('@/test/queries-through')
+  const mock = {
+    useMutation: () => db.save,
+    useConvex: () => ({}),
+    usePaginatedQuery: db.page,
+    useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
+      if (args === 'skip') return undefined
+      switch (getFunctionName(ref).split(':')[1]) {
+        case 'roundFavorites':
+          return db.ids
+        case 'searchRegistrations':
+          return db.search(args)
+        case 'getTournamentSetup':
+          return { tournament: { lifecycle: 'in_progress' } }
+        case 'getPairingsBoard':
+          return {
+            tournament: { lifecycle: 'in_progress', reviewStandings: true },
+            field: {
+              active: 1,
+              confirmed: 1,
+              dropped: 0,
+              eliminated: 0,
+              disqualified: 0,
             },
-          ],
-        }
-      case 'previewStandings':
-        return approved ? null : { token: 'held' }
-      case 'listRoundStandings':
-        return currentStandings
-      case 'listRoundPairings':
-        return currentPairings
-      case 'listRoundPlayerLabels':
-        return []
-    }
-  },
-}))
+            playersAwaitingDetails: [],
+            phases: [
+              {
+                phase: { phaseOrder: 1 },
+                timeline: { startRoundNumber: 1, plannedRoundCount: 1 },
+                rounds: [
+                  {
+                    _id: 'round',
+                    roundStatus: 'completed',
+                    roundNumber: 1,
+                    standingsRelease: approved ? { final: false } : undefined,
+                  },
+                ],
+              },
+            ],
+          }
+        case 'previewStandings':
+          return approved ? null : { token: 'held' }
+        case 'listRoundStandings':
+          return currentStandings
+        case 'listRoundPairings':
+          return currentPairings
+        case 'listRoundPlayerLabels':
+          return []
+      }
+    },
+  }
+  return { ...mock, useQueries: queriesThrough(mock.useQuery) }
+})
 vi.mock('./printing/round-print-dialog', () => ({
   RoundPrintDialog: () => null,
 }))
@@ -308,6 +312,7 @@ test('filter keeps byes, opponents and the full held table swap choices', async 
         <PairingsTable
           tournamentId={tournamentId}
           roundId={roundId}
+          matchSlices={1}
           bestOf={3}
           allowDraws
           canEditPairings

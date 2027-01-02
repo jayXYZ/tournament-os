@@ -231,6 +231,9 @@ export async function seatLatePlayer(
     existing,
   }: Awaited<ReturnType<typeof reviewLateEntry>>,
   reason: string,
+  // Set for a batch: how many of it came before this player. Its caller counts
+  // all their seats at once.
+  seatedBefore?: number,
 ) {
   await requireCapacityAvailable(ctx, tournament);
   const entrant =
@@ -253,10 +256,12 @@ export async function seatLatePlayer(
     nameStamp: registrationNameStamp(account ?? { name }),
     tiebreakKey: String(entrant._id),
     by: email ? "email" : "name",
+    deferSeatCount: seatedBefore !== undefined,
     late: {
       reason,
       missed: {
-        seatNumber: (await seatsTaken(ctx, tournament._id)) + 1,
+        seatNumber:
+          (await seatsTaken(ctx, tournament._id)) + (seatedBefore ?? 0) + 1,
         roundIds: preview.rounds.map((round) => round.roundId),
         gameLossesPerRound: preview.gameLossesPerRound,
       },

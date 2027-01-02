@@ -7,6 +7,7 @@ import {
   organizerIdentity,
   playOutCurrentRound,
   seedTournamentWithPlayers,
+  storedStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -80,20 +81,18 @@ test.each([8, 10])(
     const last = await organizer.query(rounds.getCurrentRound, {
       tournamentId,
     });
-    const standings = await organizer.query(rounds.listRoundStandings, {
-      roundId: last!._id,
-    });
+    const standings = await t.run((ctx) => storedStandings(ctx, last!._id));
     expect(standings).toHaveLength(3 * size);
-    for (const { standing } of standings) {
+    for (const standing of standings) {
       if (trailers.includes(standing.playerId)) {
         expect(standing.matchPoints).toBe(size - 1);
-        expect(standing.opponentIds?.sort()).toEqual(
+        expect(standing.opponentIds.sort()).toEqual(
           trailers.filter((id) => id !== standing.playerId).sort(),
         );
       } else if (leaders.includes(standing.playerId)) {
         expect(standing.matchPoints).toBe(3 * (size - 1));
         const i = leaders.indexOf(standing.playerId);
-        expect(standing.opponentIds?.sort()).toEqual(
+        expect(standing.opponentIds.sort()).toEqual(
           departing.filter((_, j) => j !== (i + size - 1) % size).sort(),
         );
       }

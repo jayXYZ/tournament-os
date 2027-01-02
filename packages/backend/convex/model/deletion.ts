@@ -8,7 +8,9 @@ import {
   ownerPayoutsQuery,
   ownerRefundsQuery,
 } from "./paidEventOwner";
-import { MAX_TOURNAMENT_PHASES } from "./phases";
+import { deleteRoundTallies } from "./matchTally";
+import { MAX_ROUNDS, MAX_TOURNAMENT_PHASES } from "./phases";
+import { historyChunks } from "./standings";
 import { MAX_TICKET_TYPES_PER_CONVENTION } from "./ticketTypes";
 import { matchPlayers, roundMatches } from "./tournaments";
 import { setDetailsMarkdown } from "./eventDetails";
@@ -246,15 +248,8 @@ export async function deleteTournamentOperationalDataBatch(
         await ctx.db.delete("tournamentMatches", match._id);
         pass.budget -= 1;
       }
-      const standings = await ctx.db
-        .query("roundStandings")
-        .withIndex("by_tournamentRoundId_and_rank", (q) =>
-          q.eq("tournamentRoundId", round._id),
-        )
-        .take(512);
-      if (!(await drainPage(ctx, pass, "roundStandings", standings, 512))) {
-        return false;
-      }
+      if (pass.budget < 64) return false;
+      pass.budget -= await deleteRoundTallies(ctx, round._id);
       if (pass.budget < 1) {
         return false;
       }
@@ -272,8 +267,9 @@ export async function deleteTournamentOperationalDataBatch(
     }
     const drafted = await ctx.db
       .query("draftSeats")
-      .withIndex("by_tournamentPhaseId_and_podNumber_and_seatNumber", (q) =>
-        q.eq("tournamentPhaseId", phase._id),
+      .withIndex(
+        "by_tournamentPhaseId_and_seating_and_podNumber_and_seatNumber",
+        (q) => q.eq("tournamentPhaseId", phase._id),
       )
       .take(512);
     if (!(await drainPage(ctx, pass, "draftSeats", drafted, 512))) {
@@ -285,6 +281,35 @@ export async function deleteTournamentOperationalDataBatch(
     await ctx.db.delete("tournamentPhases", phase._id);
     pass.budget -= 1;
   }
+
+  // Retired snapshots can outlive their round, so go by the tournament.
+  const snapshots = await ctx.db
+    .query("standingsSnapshots")
+    .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+    .take(MAX_ROUNDS * MAX_TOURNAMENT_PHASES);
+  for (const snapshot of snapshots) {
+    const standings = await ctx.db
+      .query("roundStandings")
+      .withIndex("by_snapshotId_and_rank", (q) =>
+        q.eq("snapshotId", snapshot._id),
+      )
+      .take(512);
+    if (!(await drainPage(ctx, pass, "roundStandings", standings, 512))) {
+      return false;
+    }
+    // All of them, so there is never another page.
+    const histories = await historyChunks(ctx, snapshot._id);
+    const page = Infinity;
+    if (!(await drainPage(ctx, pass, "standingsHistories", histories, page))) {
+      return false;
+    }
+    if (pass.budget < 1) {
+      return false;
+    }
+    await ctx.db.delete("standingsSnapshots", snapshot._id);
+    pass.budget -= 1;
+  }
+  if (snapshots.length === MAX_ROUNDS * MAX_TOURNAMENT_PHASES) return false;
 
   // Keep the read budget bounded even for full boards with long UTF-8 names
   // and raw paste text. A full page continues in a new transaction.

@@ -44,7 +44,10 @@ import {
   rewindLatestRound as rewindLatestRoundTransition,
   startTournament as startTournamentTransition,
 } from "../model/progression";
-import { rankedRows, standingsForDisplay } from "../model/standings";
+import {
+  drainStandings as drainRetiredStandings,
+  staffStandings,
+} from "../model/standings";
 import {
   organizerRoundEntries,
   organizerPlayerName,
@@ -57,7 +60,7 @@ import {
   requireMatch,
   requireOrganizerAccess,
   requireRound,
-  roundMatchesWithPlayers,
+  matchesWithPlayers,
   setTableEmpty as setTableEmptyTransition,
 } from "../model/tournaments";
 import {
@@ -375,11 +378,19 @@ export const cleanupRewoundRows = internalMutation({
     seats: v.array(v.id("tournamentMatchPlayers")),
     automatic: v.array(v.id("tournamentMatches")),
     byes: v.array(v.id("tournamentMatches")),
-    standings: v.array(v.id("roundStandings")),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     await cleanupRows(ctx, args);
+    return null;
+  },
+});
+
+export const drainStandings = internalMutation({
+  args: { snapshotId: v.id("standingsSnapshots") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await drainRetiredStandings(ctx, args);
     return null;
   },
 });
@@ -447,7 +458,8 @@ const managedMatchPlayer = storedDoc("tournamentMatchPlayers").pick(
 // labels come from listRoundPlayerLabels: they need the whole roster, which a
 // reported result never changes.
 export const listRoundPairings = query({
-  args: { roundId: v.id("tournamentRounds") },
+  // Omit the slice for the whole round (tournamentMatches.slice).
+  args: { roundId: v.id("tournamentRounds"), slice: v.optional(v.number()) },
   returns: v.array(
     v.object({
       match: managedMatch,
@@ -457,7 +469,7 @@ export const listRoundPairings = query({
   handler: async (ctx, args) => {
     const round = await requireRound(ctx, args.roundId);
     await requireOrganizerAccess(ctx, round.tournamentId);
-    const pairings = await roundMatchesWithPlayers(ctx, args.roundId);
+    const pairings = await matchesWithPlayers(ctx, args.roundId, args.slice);
     return pairings.map(({ match, players }) => ({
       match: project(managedMatch, match),
       players: players.map((p) => project(managedMatchPlayer, p)),
@@ -614,12 +626,6 @@ const managedStanding = storedDoc("roundStandings")
     "matchWins",
     "matchLosses",
     "matchDraws",
-    "gameWins",
-    "gameLosses",
-    "gameDraws",
-    "opponentIds",
-    "byeCount",
-    "byeGameWins",
     "opponentMatchWinPct",
     "gameWinPct",
     "opponentGameWinPct",
@@ -630,7 +636,8 @@ const managedStanding = storedDoc("roundStandings")
   .extend({ playoffStatus: displayedPlayoffStatus });
 
 export const listRoundStandings = query({
-  args: { roundId: v.id("tournamentRounds") },
+  // A chunk covers 256 ranks; omit it for the whole table.
+  args: { roundId: v.id("tournamentRounds"), chunk: v.optional(v.number()) },
   returns: v.array(
     v.object({
       standing: managedStanding,
@@ -644,16 +651,12 @@ export const listRoundStandings = query({
       ctx,
       round.tournamentId,
     );
-    const [standings, entries] = await Promise.all([
-      standingsForDisplay(ctx, tournament, round),
-      organizerRoundEntries(ctx, round.tournamentId),
-    ]);
-    return rankedRows(
-      standings,
-      (id) => entries.get(id)?.participationStatus === "disqualified",
-    ).map((standing) => {
-      const entry = entries.get(standing.playerId);
-      const playerName = organizerPlayerName(entry, standing.playerName);
+    const rows = await staffStandings(ctx, tournament, round, args.chunk);
+    return rows.map(({ standing, entry }) => {
+      const playerName = organizerPlayerName(
+        entry ?? undefined,
+        standing.playerName,
+      );
       return {
         standing: { ...project(managedStanding, standing), playerName },
         playerName,

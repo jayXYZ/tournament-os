@@ -55,6 +55,7 @@ import type * as model_lateEntry from "../model/lateEntry.js";
 import type * as model_latestStanding from "../model/latestStanding.js";
 import type * as model_manualPairing from "../model/manualPairing.js";
 import type * as model_matchResults from "../model/matchResults.js";
+import type * as model_matchTally from "../model/matchTally.js";
 import type * as model_nameChecks from "../model/nameChecks.js";
 import type * as model_nameStamps from "../model/nameStamps.js";
 import type * as model_nextStep from "../model/nextStep.js";
@@ -200,6 +201,7 @@ declare const fullApi: ApiFromModules<{
   "model/latestStanding": typeof model_latestStanding;
   "model/manualPairing": typeof model_manualPairing;
   "model/matchResults": typeof model_matchResults;
+  "model/matchTally": typeof model_matchTally;
   "model/nameChecks": typeof model_nameChecks;
   "model/nameStamps": typeof model_nameStamps;
   "model/nextStep": typeof model_nextStep;

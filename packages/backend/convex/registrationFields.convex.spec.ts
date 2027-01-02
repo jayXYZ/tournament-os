@@ -1399,7 +1399,7 @@ test("Swiss rewind skips an unapproved round and keeps CSV filings through defer
     expect(await player.query(privacy.mine, target)).toEqual(filing);
 
     // Keep within the enrollment bucket and file cap. Swiss seat cleanup
-    // is deferred above 512 players. Snapshots are retained above 1,024.
+    // is deferred above 512 players.
     for (let base = 1; base <= 1023; base += 100) {
       await vi.advanceTimersByTimeAsync(11 * 60000);
       await importRows(

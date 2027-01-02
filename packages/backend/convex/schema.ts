@@ -62,6 +62,7 @@ import {
   tournamentRoundStatusValidator,
   tournamentRoundTimerValidator,
   tournamentMatchStatusValidator,
+  matchTallyFields,
   matchTimeExtensionValidator,
   onDemandHoursValidator,
   userProfileVisibilityValidator,
@@ -1604,6 +1605,8 @@ export default defineSchema({
     // phaseDrafts). Ignored for other formats and for the first phase.
     keepDecks: v.optional(v.literal(true)),
     draftStatus: v.optional(draftStatusValidator),
+    // Which seating is the draft's (see draftSeats). Set with draftStatus.
+    draftSeating: v.optional(v.number()),
     updatedAt: v.number(),
   }).index("by_tournamentId_and_phaseOrder", ["tournamentId", "phaseOrder"]),
 
@@ -1631,28 +1634,42 @@ export default defineSchema({
 
   // One row per player seated for a phase's draft. Rows never change:
   // readers live-join the registration for its name and status. Undoing the
-  // draft deletes them.
+  // draft clears the phase's draftSeating and deletes them in scheduled
+  // batches, so read them only through the phase (model/draft.ts).
   draftSeats: defineTable({
     tournamentId: v.id("tournaments"),
     tournamentPhaseId: v.id("tournamentPhases"),
+    // The tournament's draftsSeated count when these seats were dealt. It
+    // never repeats, so a new draft can be seated before the old is deleted.
+    seating: v.number(),
     registrationId: v.id("tournamentRegistrations"),
     podNumber: v.number(),
     // 1-based and clockwise around the table, so packs pass left to seat + 1.
     seatNumber: v.number(),
   })
-    .index("by_tournamentPhaseId_and_podNumber_and_seatNumber", [
+    .index("by_tournamentPhaseId_and_seating_and_podNumber_and_seatNumber", [
       "tournamentPhaseId",
+      "seating",
       "podNumber",
       "seatNumber",
     ])
-    .index("by_tournamentPhaseId_and_registrationId", [
+    .index("by_tournamentPhaseId_and_seating_and_registrationId", [
       "tournamentPhaseId",
+      "seating",
       "registrationId",
     ]),
 
   tournamentRounds: defineTable({
-    // Invalidated rows awaiting replacement at recompletion.
-    retainedStandings: v.optional(v.literal(true)),
+    // The round's current standings. Recompletion, a late entry or a
+    // disqualification writes a whole new snapshot and moves this pointer in
+    // one transaction. Reopening the round clears it. Rows under any other
+    // snapshot are retired and await deletion, so reach them only through here.
+    standingsId: v.optional(v.id("standingsSnapshots")),
+    // Rows in that snapshot, so staff can load it a page at a time.
+    standingsCount: v.optional(v.number()),
+    // How many slices the round's matches were dealt into (see
+    // tournamentMatches.slice).
+    matchSlices: v.number(),
     tournamentId: v.id("tournaments"),
     tournamentPhaseId: v.id("tournamentPhases"),
     roundNumber: v.number(),
@@ -1696,6 +1713,9 @@ export default defineSchema({
     // Byes have no table assignment; in the round index they sort before
     // numbered matches because undefined orders first.
     tableNumber: v.optional(v.number()),
+    // Which share of the round this match loads with. Clients subscribe to
+    // each slice separately, so one result re-reads one slice. Never changes.
+    slice: v.number(),
     // Single elimination only: the match's 1-based seat-pair position within
     // its bracket round, byes included. The next round is paired from seat
     // winners in this order, which the table index cannot supply — byes have
@@ -1743,7 +1763,32 @@ export default defineSchema({
     .index("by_tournamentRoundId_and_tableNumber", [
       "tournamentRoundId",
       "tableNumber",
+    ])
+    .index("by_tournamentRoundId_and_slice_and_tableNumber", [
+      "tournamentRoundId",
+      "slice",
+      "tableNumber",
     ]),
+
+  // How far along a round's results are, counted in the same transaction as
+  // every match write (model/matchTally.ts). The organizer board reads these
+  // few rows in place of every match and seat. They are not on the round:
+  // every player's view reads that, and a result must not re-run them all.
+  // Sharded by match so tables reporting together rarely conflict.
+  matchTallies: defineTable({
+    tournamentRoundId: v.id("tournamentRounds"),
+    shard: v.number(),
+    ...matchTallyFields,
+  }).index("by_tournamentRoundId_and_shard", ["tournamentRoundId", "shard"]),
+
+  // Who is seated in each slice of a round (tournamentMatches.slice), written
+  // only when a pairing is made or broken. The organizer board finds the
+  // unpaired players here, so a result never makes it read every seat.
+  roundSeatings: defineTable({
+    tournamentRoundId: v.id("tournamentRounds"),
+    slice: v.number(),
+    playerIds: v.array(v.id("tournamentRegistrations")),
+  }).index("by_tournamentRoundId_and_slice", ["tournamentRoundId", "slice"]),
 
   // Append-only history of every result a match has carried, one row per
   // entry or override — the adjudication record behind the denormalized
@@ -1813,9 +1858,42 @@ export default defineSchema({
     ...participationCountsValidator.fields,
   }).index("by_tournamentId", ["tournamentId"]),
 
+  // One version of a round's standings. Current only while the round's
+  // standingsId names it. Its rows, its history and then this document are
+  // deleted in scheduled batches once it is retired.
+  standingsSnapshots: defineTable({
+    tournamentId: v.id("tournaments"),
+    tournamentRoundId: v.id("tournamentRounds"),
+    // Unguessable. getStandingsKey hands it to a confirmed entrant, and the
+    // table itself is then read without an identity so they share one result.
+    readKey: v.string(),
+  }).index("by_tournamentId", ["tournamentId"]),
+
+  // Everything the next round's standings and pairings need that no table
+  // shows, in chunks of consecutive ranks. It never leaves the server.
+  standingsHistories: defineTable({
+    snapshotId: v.id("standingsSnapshots"),
+    players: v.array(
+      v.object({
+        playerId: v.id("tournamentRegistrations"),
+        // One entry per round played, in order. Cumulative through the round,
+        // as are the totals below, so match history is never re-read.
+        opponentIds: v.array(v.id("tournamentRegistrations")),
+        gameWins: v.number(),
+        gameLosses: v.number(),
+        gameDraws: v.number(),
+        // Kept so the percentages a player feeds into opponents' tiebreakers
+        // can exclude their byes (see model/standings.ts).
+        byeCount: v.number(),
+        byeGameWins: v.number(),
+      }),
+    ),
+  }).index("by_snapshotId", ["snapshotId"]),
+
   roundStandings: defineTable({
     // What staff approved. Names still follow the account.
     released: v.optional(releasedStanding),
+    snapshotId: v.id("standingsSnapshots"),
     tournamentId: v.id("tournaments"),
     tournamentPhaseId: v.id("tournamentPhases"),
     tournamentRoundId: v.id("tournamentRounds"),
@@ -1834,18 +1912,6 @@ export default defineSchema({
     matchWins: v.number(),
     matchLosses: v.number(),
     matchDraws: v.number(),
-    // Cumulative totals through this round, denormalized so the next round's
-    // standings and pairings never re-read full match history. Optional only
-    // for rows written before these fields existed; readers fall back to a
-    // per-player history walk when they are missing. byeCount and
-    // byeGameWins exist so the percentages a player feeds into opponents'
-    // tiebreakers can exclude their byes (see model/standings.ts).
-    gameWins: v.optional(v.number()),
-    gameLosses: v.optional(v.number()),
-    gameDraws: v.optional(v.number()),
-    opponentIds: v.optional(v.array(v.id("tournamentRegistrations"))),
-    byeCount: v.optional(v.number()),
-    byeGameWins: v.optional(v.number()),
     opponentMatchWinPct: v.number(),
     gameWinPct: v.number(),
     opponentGameWinPct: v.number(),
@@ -1867,13 +1933,10 @@ export default defineSchema({
     sortKey: v.number(),
     updatedAt: v.number(),
   })
-    .index("by_tournamentRoundId_and_playerId", [
-      "tournamentRoundId",
-      "playerId",
-    ])
-    .index("by_tournamentRoundId_and_rank", ["tournamentRoundId", "rank"])
-    // The newest row is the latest completed one unless a rewind
-    // invalidated it. In that case the second newest is current.
+    .index("by_snapshotId_and_playerId", ["snapshotId", "playerId"])
+    .index("by_snapshotId_and_rank", ["snapshotId", "rank"])
+    // The newest row is current unless a rewind retired its snapshot
+    // (model/latestStanding.ts).
     .index("by_playerId", ["playerId"]),
 
   // One index entry per registration with formal history. A Claim moves

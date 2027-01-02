@@ -19,15 +19,16 @@ import {
   seedOrganizer,
   seedTournamentWithPlayers,
   playerStandings,
+  storedStanding,
+  storedStandings,
 } from "./specHelpers";
-import { createConvexTest } from "./specHelpers.runtime";
+import { createConvexTest, expectTalliesMatch } from "./specHelpers.runtime";
 
 const { rounds, player, testing } = api.tournaments;
 
 test.each([17, 2048])(
   "%i natural registrations preserve fact versions and visible standings across cut, rewind and redraw",
   async (playerCount) => {
-    const large = playerCount === 2048;
     const t = createConvexTest(true);
     const owner = t.withIdentity(organizerIdentity);
     const entrant = t.withIdentity(playerIdentity(1));
@@ -144,14 +145,11 @@ test.each([17, 2048])(
     const invalidated = await t.run((ctx) =>
       ctx.db.get("tournamentRounds", roundId),
     );
-    expect(invalidated?.retainedStandings).toBe(large ? true : undefined);
-    // Prove the large snapshot still exists while every read path ignores it.
+    expect(invalidated).not.toHaveProperty("standingsId");
+    // Prove the snapshot still exists while every read path ignores it.
     expect(
-      await t.run(
-        async (ctx) =>
-          !!(await ctx.db.get("roundStandings", swiss[0].standing._id)),
-      ),
-    ).toBe(large);
+      await t.run((ctx) => ctx.db.get("roundStandings", swiss[0].standing._id)),
+    ).not.toBeNull();
     expect(await owner.query(rounds.listRoundStandings, { roundId })).toEqual(
       [],
     );
@@ -264,21 +262,6 @@ test("a full opening bracket can be completed again after rewinding round two", 
     2048,
   );
   expect(await owner.query(rounds.listRoundStandings, { roundId })).toEqual([]);
-  // convex-test does not charge for every patch or delete. Also check
-  // the bound on outstanding deletes before the 1,024 departures recur.
-  const retainedCount = () =>
-    t.run(
-      async (ctx) =>
-        (
-          await ctx.db
-            .query("roundStandings")
-            .withIndex("by_tournamentRoundId_and_rank", (q) =>
-              q.eq("tournamentRoundId", roundId),
-            )
-            .take(2049)
-        ).length,
-    );
-  expect(await retainedCount()).toBe(1536);
   expect(
     (await t.run((ctx) => ctx.db.get("tournamentRounds", roundId)))
       ?.standingsRelease,
@@ -287,26 +270,15 @@ test("a full opening bracket can be completed again after rewinding round two", 
   expect(await standings()).toBeNull();
   await owner.mutation(rounds.completeRound, { roundId });
   expect(await snapshot()).toEqual(original);
-  expect(await retainedCount()).toBe(2048);
-  const first = await t.run((ctx) =>
-    ctx.db
-      .query("roundStandings")
-      .withIndex("by_tournamentRoundId_and_rank", (q) =>
-        q.eq("tournamentRoundId", roundId),
-      )
-      .first(),
-  );
-  expect(first?.released).toBeUndefined();
+  const rows = await t.run((ctx) => storedStandings(ctx, roundId));
+  expect(rows).toHaveLength(2048);
+  expect(rows.some((row) => row.released)).toBe(false);
   expect(await standings()).toBeNull();
   await expect(release(approval.token)).rejects.toThrow(/changed/);
   await release((await preview())!.token);
   const again = await standings();
   expect(again).toEqual({ ...approved, version: expect.any(String) });
   expect(again?.version).not.toBe(approved?.version);
-  expect(
-    (await t.run((ctx) => ctx.db.get("tournamentRounds", roundId)))
-      ?.retainedStandings,
-  ).toBeUndefined();
   await owner.mutation(rounds.generateNextRound, event);
   expect((await owner.query(rounds.getCurrentRound, event))?.roundNumber).toBe(
     2,
@@ -585,15 +557,16 @@ test.each([false, true])(
     expect((await release(third)).roundNumber).toBe(3);
     await owner.mutation(rounds.generateNextRound, event);
     const id = draw[0].players[0].playerId;
+    // The newest row written for the round, even once it is retired.
     const row = (roundId: typeof first) =>
-      t.run((ctx) =>
-        ctx.db
+      t.run(async (ctx) => {
+        const rows = await ctx.db
           .query("roundStandings")
-          .withIndex("by_tournamentRoundId_and_playerId", (q) =>
-            q.eq("tournamentRoundId", roundId).eq("playerId", id),
-          )
-          .unique(),
-      );
+          .withIndex("by_playerId", (q) => q.eq("playerId", id))
+          .order("desc")
+          .collect();
+        return rows.find((r) => r.tournamentRoundId === roundId) ?? null;
+      });
     const stale = await row(third);
     expect(stale).not.toBeNull();
     const profile = () =>
@@ -659,7 +632,7 @@ test.each([false, true])(
       await expectApproval(current);
       await t.finishAllScheduledFunctions(vi.runAllTimers);
       expect(await row(third)).toBeNull();
-      expect(await row(second)).not.toBeNull();
+      expect(await row(second)).toBeNull();
       await expectApproval(current);
       expect(await playerStandings(renamed, event)).toEqual(posted);
     } finally {
@@ -672,7 +645,7 @@ test.each([false, true])(
 test("rewinding a reopened bracket retires retained standings with the automatic results", async () => {
   const t = createConvexTest(true);
   const owner = t.withIdentity(organizerIdentity);
-  // The smallest field with retained standings fills 1,024 bracket matches
+  // The smallest field past the largest whole bracket fills 1,024 matches
   // with one contested table. The loser drops to finish it automatically.
   const { tournamentId } = await seedTournamentWithPlayers(t, {
     name: "Bracket recovery",
@@ -692,20 +665,18 @@ test("rewinding a reopened bracket retires retained standings with the automatic
   await organizerDrop(owner, loser);
   await owner.mutation(rounds.completeRound, { roundId: first });
   await owner.mutation(rounds.generateNextRound, event);
+  // Every row of the round, whether or not anything still points at it.
   const retained = () =>
-    t.run((ctx) =>
-      ctx.db
-        .query("roundStandings")
-        .withIndex("by_tournamentRoundId_and_rank", (q) =>
-          q.eq("tournamentRoundId", first),
-        )
-        .take(1026),
+    t.run(async (ctx) =>
+      (await ctx.db.query("roundStandings").collect()).filter(
+        (row) => row.tournamentRoundId === first,
+      ),
     );
   vi.useFakeTimers();
   try {
     expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(first);
     const rows = await retained();
-    expect(rows).toHaveLength(513);
+    expect(rows).toHaveLength(1025);
     expect(
       await owner.query(rounds.listRoundStandings, { roundId: first }),
     ).toEqual([]);
@@ -803,12 +774,9 @@ test.each([false, true])(
     const entrant = t.withIdentity(
       playerIdentity(registrationIds.indexOf(seat.playerId) + 1),
     );
-    const snapshot = await owner.query(rounds.listRoundStandings, {
-      roundId: second,
-    });
-    const prior = snapshot.find(
-      (r) => r.standing.playerId === seat.playerId,
-    )!.standing;
+    const prior = (await t.run((ctx) =>
+      storedStanding(ctx, second, seat.playerId),
+    ))!;
     vi.useFakeTimers();
     try {
       expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(
@@ -826,13 +794,14 @@ test.each([false, true])(
       expect(await entrant.query(player.getMyMatchHistory, event)).toHaveLength(
         2,
       );
-      // Force the match-history fallback while the retired bye still exists.
+      // The reopened round has no standings, which forces the match-history
+      // fallback while the retired bye still exists.
       const byeCount = await t.run(async (ctx) => {
         const [ranked] = await rankedRegistrationsForPairing(ctx, {
           registrations: [
             (await ctx.db.get("tournamentRegistrations", seat.playerId))!,
           ],
-          previousRoundId: roundId,
+          previousRoundId: second,
         });
         return ranked.byeCount;
       });
@@ -939,6 +908,8 @@ test("simulated results for 2,048 players take several transactions and match a 
     await owner.mutation(testing.generateTestRoundResults, event);
     const first = (await results()).filter((r) => r.status === "completed");
     expect(first).toHaveLength(SIMULATED_RESULTS_PER_BATCH);
+    // A batch that stops early still counts what it scored.
+    await expectTalliesMatch(t, event.tournamentId);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     const scored = await results();
     expect(scored).toHaveLength(1024);

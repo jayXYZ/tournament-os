@@ -55,7 +55,7 @@ export function useQuery(query) {
     case "tournaments/publicResults:getPublicStandings":
       return { standings: standings(false) };
     case "tournaments/publicResults:getPublicMatches": {
-      const round = { roundId: "r1", roundName: "Round 1" };
+      const round = { roundId: "r1", roundName: "Round 1", slices: 1 };
       return {
         phases: [{ rounds: [round] }],
         round,
@@ -68,6 +68,12 @@ export function useQuery(query) {
     default:
       throw new Error("Unexpected query");
   }
+}
+
+export function useQueries(queries) {
+  return Object.fromEntries(
+    Object.entries(queries).map(([key, { query }]) => [key, useQuery(query)]),
+  );
 }
 
 export function useMutation() {

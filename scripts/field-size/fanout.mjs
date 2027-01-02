@@ -119,7 +119,11 @@ async function rehearse({ client, access, functionLogs }) {
     spectators: ids("spectator", spectators),
     staff: ids("desk", staff),
   };
-  const at = { ...event, publicCode: tournament.publicCode, roundId };
+  const { matchSlices: slices } = await owner.query(
+    rounds.getCurrentRound,
+    event,
+  );
+  const at = { ...event, publicCode: tournament.publicCode, roundId, slices };
   const watchers = [
     ...watching.players.map((id) => ({
       id,
@@ -142,8 +146,14 @@ async function rehearse({ client, access, functionLogs }) {
   // `expected` lists who must see what. Times run from just before the last
   // write is sent until each watcher has decoded everything it waits for.
   // One write to the event or round must also answer every holder of the
-  // `all` queries again, and the log is not read until it has.
-  async function step(label, work, expected, { field, all = [] } = {}) {
+  // `all` queries again, and the log is not read until it has. A result
+  // reaches only one slice of the `sliced` ones.
+  async function step(
+    label,
+    work,
+    expected,
+    { field, all = [], sliced = [] } = {},
+  ) {
     const before = loadavg()[0];
     const { result, entries } = await metered(
       functionLogs,
@@ -162,7 +172,10 @@ async function rehearse({ client, access, functionLogs }) {
         ready: (entries) =>
           answered(
             entries,
-            Object.fromEntries(all.map((name) => [name, held[name]])),
+            Object.fromEntries([
+              ...all.map((name) => [name, held[name]]),
+              ...sliced.map((name) => [name, held[name] / slices]),
+            ]),
           ),
       },
     );
@@ -234,7 +247,7 @@ async function rehearse({ client, access, functionLogs }) {
     };
     const desks = Array.from({ length: DESKS }, () => client("Staff"));
     // Every result reaches these, for everyone who holds them.
-    const lists = [MATCHES, SHEET, BOARD];
+    const lists = { all: [BOARD], sliced: [MATCHES, SHEET] };
     const shown = (count) => [
       [watching.spectators, MATCHES, (v) => v.scored === count],
       [watching.staff, SHEET, (v) => v.scored === count],
@@ -251,7 +264,7 @@ async function rehearse({ client, access, functionLogs }) {
       "one result",
       write(() => enter(owner, first)),
       [...shown(1), scored([first])],
-      { all: lists },
+      lists,
     );
     await step(
       `${results} results`,
@@ -268,7 +281,7 @@ async function rehearse({ client, access, functionLogs }) {
         return sent;
       },
       [...shown(1 + results), scored(wave)],
-      { all: lists },
+      lists,
     );
 
     const clock = (kind) => [
@@ -312,7 +325,7 @@ async function rehearse({ client, access, functionLogs }) {
       "score the rest in bulk",
       write(() => owner.mutation(testing.generateTestRoundResults, event)),
       [...shown(size / 2), scored(open)],
-      { field: true, all: lists },
+      { field: true, ...lists },
     );
     await step(
       "complete round, standings held",
@@ -355,6 +368,7 @@ async function rehearse({ client, access, functionLogs }) {
     "watched tables": sheet.filter((row) =>
       row.players.some(({ playerId }) => watched.has(playerId)),
     ).length,
+    slices,
     subscriptions: watchers.reduce((n, w) => n + w.queries.length, 0),
     node: process.version,
   });

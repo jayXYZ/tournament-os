@@ -19,7 +19,11 @@ const pairings = vi.hoisted(() => vi.fn())
 vi.mock('@paper-pairings/core/player-writes', () => ({
   useReportResult: () => save,
 }))
-vi.mock('convex/react', () => ({ useMutation: () => save, useQuery: pairings }))
+vi.mock('convex/react', async () => {
+  const { queriesThrough } = await import('@/test/queries-through')
+  const mock = { useMutation: () => save, useQuery: pairings }
+  return { ...mock, useQueries: queriesThrough(mock.useQuery) }
+})
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<typeof Router>()),
   Link: () => null,
@@ -302,6 +306,7 @@ async function renderTable(rows: Array<PairingRow>) {
       <PairingsTable
         tournamentId={'event' as Id<'tournaments'>}
         roundId={'round' as Id<'tournamentRounds'>}
+        matchSlices={1}
         bestOf={3}
         allowDraws
         canEditPairings={false}

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { api } from "../../packages/backend/convex/_generated/api.js";
 import { recovery } from "./recovery.mjs";
-import { approveOrganization, isolated } from "./local.mjs";
+import { approveOrganization, isolated, privateStandings } from "./local.mjs";
 
 const { rounds, registrations, lifecycle, publicResults } = api.tournaments;
 const now = () => performance.now();
@@ -197,7 +197,7 @@ if (process.argv.includes("--serial-drops"))
 if (process.argv.includes("--delay-cleanup")) assert(probe);
 
 async function rehearse(
-  { client, live, url, initialRanking, roster, pendingData },
+  { client, live, url, initialRanking, roster, histories, pendingData },
   size,
 ) {
   const review = process.argv.includes("--review-standings");
@@ -307,10 +307,7 @@ async function rehearse(
     const posted = (
       await spectator.query(publicResults.getPublicStandings, page)
     ).standings;
-    const mine = await entrants[0].query(
-      api.tournaments.player.getLatestStandings,
-      event,
-    );
+    const mine = await privateStandings(entrants[0], event);
     if (number === 0) {
       assert.equal(posted, null);
       assert.equal(mine, null);
@@ -379,6 +376,7 @@ async function rehearse(
       pendingData,
       client,
       roster,
+      histories,
       ids,
       entrants,
       event,
@@ -572,13 +570,15 @@ async function rehearse(
     const standings = await measure("listRoundStandings", () =>
       owner.query(rounds.listRoundStandings, { roundId }),
     );
+    const played = histories(roundId);
     ranking = standings.map(({ standing: s }, i) => {
+      const past = played.get(s.playerId);
       assert.equal(s.rank, i + 1);
       assert.equal(s.matchPoints, points.get(s.playerId));
-      assert.deepEqual(s.opponentIds, opponents.get(s.playerId));
-      assert.equal(s.gameWins, 2 * s.matchWins);
-      assert.equal(s.gameLosses, 2 * s.matchLosses);
-      assert.equal(s.byeCount, Number(byes.has(s.playerId)));
+      assert.deepEqual(past.opponentIds, opponents.get(s.playerId));
+      assert.equal(past.gameWins, 2 * s.matchWins);
+      assert.equal(past.gameLosses, 2 * s.matchLosses);
+      assert.equal(past.byeCount, Number(byes.has(s.playerId)));
       return s.playerId;
     });
     assert.equal(ranking.length, size);

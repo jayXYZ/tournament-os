@@ -38,7 +38,6 @@ export async function readStandingsCsv(
     round.tournamentId !== tournament._id ||
     tournament.pendingCleanup ||
     round.roundStatus !== "completed" ||
-    round.retainedStandings ||
     !isPairingsVisibleToPlayers(round) ||
     (tournament.reviewStandings && !round.standingsRelease)
   )
@@ -61,7 +60,7 @@ export async function readStandingsCsv(
   const field = await participantRegistrations(ctx, tournament._id);
   const label = numberPlayers(field);
   const entries = new Map(field.map((entry) => [entry._id, entry]));
-  const raw = await standingsInRankOrder(ctx, roundId);
+  const raw = await standingsInRankOrder(ctx, round);
   // Staff printouts follow live DQs. In review mode only the approved
   // placement counts, even after a DQ or a late entry rewrites live ranks.
   const ranked = tournament.reviewStandings

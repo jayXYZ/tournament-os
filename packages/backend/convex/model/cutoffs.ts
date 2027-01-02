@@ -5,6 +5,7 @@ import { draftSeats } from "./draft";
 import { meetingSeats } from "./phases";
 import { activeRegistrations, droppedRegistrations } from "./registrations";
 import { standingsInRankOrder } from "./standings";
+import { requireRound } from "./tournaments";
 
 export type TournamentPhaseCutoff = NonNullable<
   Doc<"tournamentPhases">["phaseCutoff"]
@@ -108,7 +109,10 @@ async function standingsCutoffPartition(
   cutoff: TournamentPhaseCutoff,
   grantedEntryIds: ReadonlySet<Id<"tournamentRegistrations">>,
 ): Promise<CutoffPartition> {
-  const standings = await standingsInRankOrder(ctx, roundId);
+  const standings = await standingsInRankOrder(
+    ctx,
+    await requireRound(ctx, roundId),
+  );
   // The walk classifies only confirmed active and dropped players — every
   // other row is passed over below — and the elimination side needs the full
   // active roster anyway, so registrations come from the two confirmed index
@@ -214,7 +218,7 @@ async function entrySeats(
   phase: Doc<"tournamentPhases">,
 ): Promise<{ registrationId: Id<"tournamentRegistrations"> }[]> {
   return phase.draftStatus !== undefined
-    ? await draftSeats(ctx, phase._id)
+    ? await draftSeats(ctx, phase)
     : await meetingSeats(ctx, phase._id);
 }
 
@@ -383,7 +387,10 @@ export async function activeRegistrationsInRankOrder(
   tournamentId: Id<"tournaments">,
   roundId: Id<"tournamentRounds">,
 ): Promise<Doc<"tournamentRegistrations">[]> {
-  const standings = await standingsInRankOrder(ctx, roundId);
+  const standings = await standingsInRankOrder(
+    ctx,
+    await requireRound(ctx, roundId),
+  );
   const activeById = new Map(
     (await activeRegistrations(ctx, tournamentId)).map((registration) => [
       registration._id,
