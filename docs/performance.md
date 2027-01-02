@@ -915,6 +915,266 @@ loaded 109 files. The groups are claimed in this order.
 - A group for organizer views saved 1 to 19 more files there and added 24 kB of
   gzip to the finder, which shares its dependencies.
 
+## Large fields on 2027-01-02
+
+First measurements of four gaps: many live subscribers, late Swiss rounds, a
+full Draft and a full decklist deadline, each at 2,048 players, and the
+largest web pages in Chromium. Measured on this branch over `71a069b8`, on an
+Apple M4 Pro with macOS 27.2.1, Node 26.13.1, the local Convex backend
+`precompiled-2026-12-21-26984c6` and synthetic data. The rehearsal guide names an older backend build, so use this
+one to compare. Nothing ran against a deployment.
+
+Other work was running on the same machine, with a load average of 4–16 on 14
+cores. Earlier runs at loads of 30–60 took up to six times as long. Bytes,
+documents and calls matched between runs, except in bursts, where Convex merges
+reruns differently each time. Treat the times as one sample, not a target. No
+budget or CI limit was added.
+
+### What needs attention
+
+- **A timer change reruns every open Player View.** Starting, pausing or
+  resuming reran 399 queries for 130 watchers, six for each of the 64 players,
+  because those queries read the tournament. The players had wide screens, with
+  every panel open. A phone left on the Match tab holds about half of those
+  queries. All 2,048 players watching would mean about 12,000 runs per press,
+  or about 6,000 on phones. Those totals and the phone's share come from the
+  code and arithmetic, not a measurement. An event that collects decklists adds
+  one more query per player, also not measured.
+- **Each result rereads the whole round.** The public match list, the board
+  and the pairing list read about 1.27 MiB each. Visitors share one cached
+  answer. Organizers do not, so every organizer on the Pairings page adds 2.5
+  MiB per result. 64 results made subscribers read between 27 and 42 MiB in
+  three runs.
+- **Three calls use half of the database call limit.** `listDraftSeats` and
+  `undoDraft` make about 2,110 of 4,096 calls at 256 pods. The first looks up
+  each player separately. The second deletes each seat separately. Completing a
+  round again after a rewind makes 2,119 calls and also reads 53% of the byte
+  limit.
+- **Completing a round can run out of time on a busy machine.** Convex allows
+  one second of JavaScript. Completion used 78 ms in round 1 and 116 ms in
+  round 16 on a quiet machine. With other work running, two calls took 592 and
+  855 ms, and one run at a load of 45 was stopped at the limit. Watch this on a
+  deployment. A first completion uses at most 35% of any read limit.
+- **Clearing the search on the public pairings page takes 152 ms** at the
+  median with the processor slowed four times, and expanding a standing takes
+  80 ms. Both are under the 200 ms usually called good.
+
+### Subscribers
+
+130 WebSockets with 792 subscriptions: 64 players on wide screens, 64 visitors and two
+organizers with their own accounts. Each holds the queries its page holds
+([recorded](../scripts/field-size/watchers.mjs) from the real pages) for an
+event without decklists. Organizers drop the list of unpaired players once the
+round is published. The load was 11–16. Three runs watched the same 64
+tables. Apart from the burst and the cached answers on connecting, they read
+the same amounts.
+
+A watcher's time runs from sending the write until it has everything it waits
+for. For a burst, the clock starts at the last group of eight writes.
+**Timed** counts the watchers a step waits for. The others also rerun queries,
+which the counts include. Times include decoding, and about 32 watchers share
+each of four worker threads, so the slower ones also waited for their
+neighbours. Real browsers would not.
+
+| Step                      | Timed                          | Query runs | Cached | Read (MiB) | p50 / p95 / slowest (ms) |
+| ------------------------- | ------------------------------ | ---------: | -----: | ---------: | -----------------------: |
+| Everyone connects         | 130                            |        667 |    125 |      13.94 |    1,296 / 1,297 / 1,301 |
+| Publish pairings          | 128, players and visitors      |        266 |    126 |      11.47 |      616 / 1,979 / 2,070 |
+| One result                | 67, lists and the player       |          8 |     63 |       6.29 |          181 / 200 / 204 |
+| 64 results, eight at once | 74, lists and the last players |         45 |    247 |      26.65 |          523 / 546 / 551 |
+| Start timer               | 130                            |        399 |    189 |       9.29 |      650 / 1,936 / 2,493 |
+| Pause timer               | 130                            |        399 |    189 |       9.29 |      734 / 2,319 / 2,810 |
+| Resume timer              | 130                            |        399 |    189 |       9.29 |      726 / 2,057 / 2,798 |
+| Score 959 tables in bulk  | 121, lists and their players   |        185 |    252 |      29.19 |    1,560 / 1,606 / 1,614 |
+| Complete, standings held  | 2, organizers only             |        399 |    189 |       7.20 |      1,116 for the later |
+| Release standings         | 64, players                    |        264 |    126 |       7.30 |      693 / 1,167 / 1,623 |
+
+### Late rounds
+
+Sixteen rounds, the most one phase allows, with no repeat opponent. From one
+run at a load of 4–8. Eleven rounds is the default for this size.
+
+| Call                         | Round | Client (ms) | JavaScript (ms) | Read (MiB) | Calls | Closest limit         |
+| ---------------------------- | ----: | ----------: | --------------: | ---------: | ----: | --------------------- |
+| Complete                     |     1 |         316 |              78 |       4.18 |    71 | 29% documents read    |
+| Complete                     |    11 |         438 |             113 |       6.25 |    72 | 35% documents read    |
+| Complete                     |    16 |         515 |             116 |       6.58 |    72 | 35% documents read    |
+| Pair                         |     2 |         297 |              51 |       2.36 |    67 | 19% documents written |
+| Pair                         |    11 |         409 |              59 |       2.96 |    67 | 19% documents written |
+| Pair                         |    16 |         526 |              69 |       3.30 |    67 | 19% documents written |
+| Staff standings              |    16 |         200 |              67 |       3.36 |    64 | 19% bytes read        |
+| Public standings             |    16 |          96 |              37 |       2.47 |    59 | 14% bytes read        |
+| Rewind round 16              |     — |         290 |              74 |       5.65 | 1,095 | 32% documents read    |
+| Complete round 15 once again |     — |         649 |             123 |       9.36 | 2,119 | 53% bytes read        |
+
+Each round adds about 0.07 MiB to every read of the standings, because each of
+the 2,048 rows lists one more opponent. That growth is steady and small.
+
+The pairing and ranking functions alone take a few milliseconds
+(`pairing.bench.ts`, at a load of 7).
+
+| Case at 2,048 players                   | Mean (ms) | 99th percentile (ms) |
+| --------------------------------------- | --------: | -------------------: |
+| Pair round 11                           |      0.13 |                 0.36 |
+| Pair round 16                           |      0.15 |                 0.66 |
+| Rank after round 10                     |       6.6 |                 14.0 |
+| Rank after round 15                     |       8.1 |                  9.1 |
+| Two odd halves, unreachable in an event |      38.8 |                 50.0 |
+
+The simulated late rounds never needed the slow search, because fresh
+opponents are plentiful. The last case is the slowest arrangement tried, and no
+event can reach it: every player has already met over a thousand others, while
+an event has at most 128 rounds. It bounds the search.
+
+```sh
+pnpm --filter @paper-pairings/backend exec vitest bench --run --reporter=verbose convex/pairing.bench.ts
+```
+
+Without `--reporter=verbose` Vitest prints no times.
+
+### Draft
+
+256 pods of eight, from one run at a load of 6–8.
+
+| Call                    | Client (ms) | Read (MiB) | Calls | Closest limit          |
+| ----------------------- | ----------: | ---------: | ----: | ---------------------- |
+| `startDraft`, twice     |   157 / 166 |       0.90 |    62 | 13% documents written  |
+| `listDraftSeats`, twice |   158 / 168 |       1.38 | 2,110 | **52% database calls** |
+| `undoDraft`             |         105 |       1.17 | 2,113 | **52% database calls** |
+| `startDeckBuilding`     |          15 |       0.00 |    61 | 1% database calls      |
+| Pair pods, rounds 1–3   |     310–410 |  2.92–4.67 | 67–68 | 32% documents read     |
+| Complete, rounds 1–3    |     318–403 |  4.18–5.72 | 71–72 | 35% documents read     |
+
+### Decklists
+
+2,048 different lists, eight at a time, with one organizer watching who is
+missing. 128 lists name an unknown card. The load was 4–9.
+
+| Work                     |  Runs | Read in total (MiB) | Largest run (MiB) | Time                              |
+| ------------------------ | ----: | ------------------: | ----------------: | --------------------------------- |
+| Submit                   | 2,048 |              546.02 |              0.33 | p50 58, p95 107, slowest 291 ms   |
+| Who is missing, live     |   149 |              153.53 |              1.15 | Last submission shown after 68 ms |
+| Open and load the review |   257 |              239.21 |              1.05 | 9.2 s for all pages               |
+
+No submission conflicted or failed. The review shows only lists that need a
+look, but it checks eight at a time in turn, so finding 128 among 2,048 took
+257 requests. An earlier run at a load of 42 needed 59 seconds. An organizer
+with the missing list open reads the whole roster again as lists arrive. Convex
+combined the 256 groups of submissions into 149 rereads.
+
+### Pages in Chromium
+
+```sh
+cd apps/web
+node e2e-layout/field-speed.mjs           # processor slowed four times
+node e2e-layout/field-speed.mjs --cpu 1
+```
+
+The [probe](../apps/web/e2e-layout/field-speed.mjs) opens the real pages with
+synthetic answers in Chromium 161, five fresh pages each, slowed four times, at
+a load of 7–10. **Shown** runs from the arrival of the script, or for public
+Standings from the press on its tab, until the first frame with every row has
+been drawn. Key times come from Event Timing, which reports nothing under 16
+ms.
+
+| Page                |  Rows | Elements | Shown with 16 players / 2,048, median (ms) |
+| ------------------- | ----: | -------: | -----------------------------------------: |
+| Public pairings     | 1,024 |    9,364 |                                  523 / 719 |
+| Public standings    | 2,048 |   20,621 |                                   47 / 469 |
+| Organizer pairings  |    25 |      705 |                                  553 / 577 |
+| Organizer standings |    25 |      663 |                                  543 / 548 |
+
+Key times at 2,048 players, as median / 95th percentile / slowest (ms). The
+search is for one player. Every name matches until its four digits, so those
+are the keys that remove rows.
+
+| Page                | Keys that match everyone | Keys that remove rows | Other action                      |
+| ------------------- | -----------------------: | --------------------: | --------------------------------- |
+| Public pairings     |             16 / 32 / 32 |          16 / 32 / 32 | Clear the search, 152 / 160 / 160 |
+| Public standings    |                no search |                     — | Expand a row, 80 / 88 / 88        |
+| Organizer pairings  |             32 / 40 / 40 |          32 / 48 / 48 | Clear the search, 32 / 48 / 48    |
+| Organizer standings |             32 / 32 / 32 |          32 / 32 / 32 | Clear the search, 32 / 32 / 32    |
+
+The organizer pages show 25 rows at a time, so the field barely changes them.
+This leaves out the network, the server and hydration of server-rendered HTML,
+which the harness does not use. It is also not a phone. Measure INP on real
+devices before setting a target.
+
+## Native startup on a physical device
+
+No startup time has been recorded yet, and no check here measures one. Exports
+only bound the size of the bundle. Use these steps so that two people, or two
+builds, get comparable numbers. Simulators, emulators and development clients
+do not count: they skip the release bytecode or run on a laptop's processor.
+
+### Set up once per phone
+
+- [ ] Use one named iPhone and one named Android phone, preferably the slowest
+      supported model of each. Record the model, OS version, battery level and
+      free storage. Charge above 50% and turn off Low Power Mode or Battery
+      Saver.
+- [ ] Install a release build: the `testflight` profile on iOS, `preview` or
+      `production` on Android. Record the EAS build ID, app version and commit.
+      When comparing builds, use the same profile for both.
+- [ ] Record the newest update on that build's channel
+      (`eas channel:view <channel>`), or note that there is none. The
+      app downloads an update during one launch and runs it from the next, which
+      would change the JavaScript being timed. Publish nothing to the channel
+      until the last launch, then check that the newest update is still the same.
+- [ ] Join an unlisted test event with a synthetic player. Start round one so
+      the home screen has one live event.
+- [ ] Use the same Wi-Fi network throughout. Turn on Do Not Disturb and close
+      every other app.
+- [ ] Open the app once after installing it, sign in, wait for the home screen
+      and leave it open for a minute. End the app and do that once more, so that
+      any update is running. The first launch after an install also compiles and
+      fills caches, so time neither.
+
+### Time each launch
+
+Film the screen with a second phone at 240 frames a second, or 120 if that is
+all it has. Screen recording on the phone itself slows the launch.
+
+The clock starts on the frame where the finger leaves the icon. Note two times:
+
+- **First content**: the first frame after the splash screen with any text.
+- **Usable**: the first frame that shows the live test event under **Your
+  tournaments**. Tap it at once. If the tap does nothing, the launch was not
+  usable yet, so note that and use the frame where a repeated tap works.
+
+- [ ] **Cold**, ten times. End the app first: swipe it away on iOS, or run
+      `adb shell am force-stop com.paperpairings.app` on Android. Wait 30
+      seconds on the home screen, then open it from its icon.
+- [ ] **Warm**, ten times. From the usable home screen, go to the phone's home
+      screen, wait 30 seconds and open the app from its icon. If the splash
+      screen shows, the system had ended the app. Record it as a cold launch
+      and repeat.
+- [ ] **Cold without a network**, three times. Turn on airplane mode before
+      ending the app. Record when the app says it is offline. It must not stay
+      on the splash screen or sign the player out.
+- [ ] Let the phone cool between sets if it feels warm.
+
+On Android, `adb shell am start -W -n com.paperpairings.app/.MainActivity`
+prints `TotalTime`, and logcat's `Displayed` line gives the same moment. Both
+stop at the first drawn frame, which is the splash screen. Record them beside
+the film to tell system startup from the app's own, never instead of it.
+
+### Record
+
+Add a dated row per phone and launch kind to
+[delivery status](delivery-status.md#recording-the-next-verification), with
+the setup above. Count frames and divide by the frame rate.
+
+| Phone, OS | Build ID, commit | Launch | Runs | First content median / slowest (ms) | Usable median / slowest (ms) |
+| --------- | ---------------- | ------ | ---: | ----------------------------------: | ---------------------------: |
+| _name_    | _ID, SHA_        | cold   |   10 |                                   — |                            — |
+| _name_    | _ID, SHA_        | warm   |   10 |                                   — |                            — |
+
+Keep every run, including slow ones. Ten launches are too few for a p95. When
+comparing two builds, alternate them on the same phone on the same day, and
+only call a difference real if the medians differ by more than the spread
+within either build. Agree on a target after the first baseline.
+
 ## Maintaining the checks
 
 - Relative to the December 17 baseline, the ceilings allowed about 6%
