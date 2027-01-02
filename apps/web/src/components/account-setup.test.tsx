@@ -3,7 +3,7 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ConvexError } from 'convex/values'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Root } from 'react-dom/client'
 
 const mocks = vi.hoisted(() => ({
@@ -32,6 +32,10 @@ vi.mock('@/lib/use-app-auth', () => ({ useAppAuth: mocks.auth }))
 const { AccountSetup } = await import('./account-setup')
 
 let root: Root
+// jsdom has no modal dialogs.
+const showModal = vi.fn(function (this: HTMLDialogElement) {
+  this.open = true
+})
 
 function signIn(userId: string, firstName = 'Jane') {
   mocks.auth.mockReturnValue({
@@ -52,6 +56,7 @@ beforeEach(() => {
     },
   )
   vi.resetAllMocks()
+  HTMLDialogElement.prototype.showModal = showModal
   mocks.useConvexAuth.mockReturnValue({
     isLoading: false,
     isAuthenticated: true,
@@ -181,26 +186,53 @@ test('a different account never inherits an open form', async () => {
   expect(field('First name').value).toBe('Sam')
 })
 
-test('a failed download leaves the page usable', async () => {
+// Loads a fresh copy of the root code whose dialog download does as told.
+async function renderDownload(download: () => Promise<never>) {
   vi.resetModules()
-  vi.doMock('./account-setup-dialog', () => {
-    throw new Error('Failed to fetch dynamically imported module')
+  vi.doMock('./account-setup-dialog', download)
+  const fresh = await import('./account-setup')
+  await act(async () => {
+    root.render(<fresh.AccountSetup />)
+    await new Promise((resolve) => setTimeout(resolve, 50))
   })
-  try {
-    const fresh = await import('./account-setup')
-    await act(async () => {
-      root.render(
-        <>
-          <main>Event page</main>
-          <fresh.AccountSetup />
-        </>,
-      )
-      await import('./account-setup-dialog').catch(() => {})
-    })
-    expect(dialog()).toBeNull()
-    expect(document.querySelector('main')?.textContent).toBe('Event page')
-  } finally {
+  return document.querySelector('dialog')!
+}
+
+describe('before the dialog has downloaded', () => {
+  afterEach(() => {
     vi.doUnmock('./account-setup-dialog')
     vi.resetModules()
-  }
+  })
+
+  test('setup blocks the page while the download is pending', async () => {
+    const notice = await renderDownload(() => new Promise(() => {}))
+    expect(notice.textContent).toBe('Loading account setup…')
+    expect(showModal).toHaveBeenCalledOnce()
+    const escape = new Event('cancel', { cancelable: true })
+    act(() => void notice.dispatchEvent(escape))
+    expect(escape.defaultPrevented).toBe(true)
+    // A browser that closes it anyway finds it open again.
+    act(() => {
+      notice.open = false
+      notice.dispatchEvent(new Event('close'))
+    })
+    expect(showModal).toHaveBeenCalledTimes(2)
+    expect(notice.open).toBe(true)
+  })
+
+  test('a failed download still blocks the page, and offers a reload or sign-out', async () => {
+    const notice = await renderDownload(() =>
+      Promise.reject(new Error('Failed to fetch dynamically imported module')),
+    )
+    expect(notice.open).toBe(true)
+    expect(
+      document.getElementById(notice.getAttribute('aria-labelledby')!)!
+        .textContent,
+    ).toBe('Account setup didn’t load')
+    const [signOut, reload] = notice.querySelectorAll('button')
+    expect(reload.textContent).toBe('Reload')
+    expect(signOut.textContent).toBe('Sign out')
+    act(() => signOut.click())
+    expect(mocks.signOut).toHaveBeenCalledOnce()
+  })
 })

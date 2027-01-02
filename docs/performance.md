@@ -798,8 +798,8 @@ account setup dialog was part of the root.
 
 Before figures are `ab8b17a4`. After figures are the change that added this
 section, on top of it. Both used macOS 27.2.0 arm64, Node 26.13.1 and pnpm
-11.9.0. CI uses Linux and Node 24. `pnpm perf:web` and `pnpm perf:native`
-passed on both.
+11.9.0. `pnpm perf:web` and `pnpm perf:native` passed there on both revisions.
+CI uses Linux and Node 24.
 
 ### What changed
 
@@ -809,7 +809,9 @@ passed on both.
 - `paymentReturnSearch`, the tournament lifecycle values and the Markdown
   typography classes have files without components.
 - The account setup dialog, the date filter's calendar and the convention
-  page's Markdown renderer load when needed.
+  page's Markdown renderer load when needed. Account setup still blocks the
+  page while its dialog downloads, and offers a reload or sign-out if that
+  fails.
 - Styles for the hold button, progress bar, roster, decklist editor and
   Markdown editor load with their component.
 - Three chunk groups in [vite.config.ts](../apps/web/vite.config.ts) merge
@@ -818,23 +820,23 @@ passed on both.
 ### Total JS and CSS per page
 
 The entry plus the route and its layouts. All 36 production routes fell on
-gzip, by 3.8 to 85.5 kB. No route loads more files than before.
+gzip, by 3.4 to 85.0 kB. No route loads more files than before.
 
 | Page                    |    Raw before → after | Gzip before → after | Files   |
 | ----------------------- | --------------------: | ------------------: | ------- |
-| Tournament finder       | 1,308,388 → 1,199,583 |   388,563 → 351,084 | 45 → 23 |
-| Tournament details      | 1,173,608 → 1,147,513 |   348,339 → 335,903 | 46 → 30 |
-| Player match page       | 1,165,519 → 1,153,785 |   346,448 → 339,100 | 43 → 31 |
-| Decklist                | 1,156,069 → 1,140,920 |   340,430 → 333,704 | 30 → 20 |
-| Player settings         | 1,121,170 → 1,115,196 |   327,736 → 323,889 | 20 → 18 |
-| Convention details      | 1,502,042 → 1,216,404 |   442,724 → 357,211 | 54 → 28 |
-| Sign in                 |   1,055,765 → 899,362 |   302,665 → 252,229 | 5 → 4   |
-| Organizer event list    | 1,340,169 → 1,229,362 |   399,118 → 360,598 | 55 → 30 |
-| Organizer overview      | 1,234,446 → 1,203,167 |   371,997 → 357,403 | 57 → 39 |
-| Organizer pairings      | 1,472,511 → 1,371,459 |   451,067 → 414,790 | 82 → 53 |
-| Organizer registrations | 1,462,508 → 1,352,839 |   445,477 → 406,687 | 77 → 50 |
-| Organizer standings     | 1,429,344 → 1,323,111 |   436,249 → 399,280 | 75 → 50 |
-| Organizer settings      | 1,361,062 → 1,323,528 |   416,193 → 397,848 | 75 → 47 |
+| Tournament finder       | 1,308,388 → 1,201,032 |   388,563 → 351,568 | 45 → 23 |
+| Tournament details      | 1,173,608 → 1,148,962 |   348,339 → 336,381 | 46 → 30 |
+| Player match page       | 1,165,519 → 1,155,234 |   346,448 → 339,584 | 43 → 31 |
+| Decklist                | 1,156,069 → 1,142,369 |   340,430 → 334,189 | 30 → 20 |
+| Player settings         | 1,121,170 → 1,116,645 |   327,736 → 324,373 | 20 → 18 |
+| Convention details      | 1,502,042 → 1,217,853 |   442,724 → 357,686 | 54 → 28 |
+| Sign in                 |   1,055,765 → 900,811 |   302,665 → 252,715 | 5 → 4   |
+| Organizer event list    | 1,340,169 → 1,230,811 |   399,118 → 361,089 | 55 → 30 |
+| Organizer overview      | 1,234,446 → 1,204,616 |   371,997 → 357,890 | 57 → 39 |
+| Organizer pairings      | 1,472,511 → 1,372,908 |   451,067 → 415,278 | 82 → 53 |
+| Organizer registrations | 1,462,508 → 1,354,288 |   445,477 → 407,170 | 77 → 50 |
+| Organizer standings     | 1,429,344 → 1,324,560 |   436,249 → 399,772 | 75 → 50 |
+| Organizer settings      | 1,361,062 → 1,324,977 |   416,193 → 398,321 | 75 → 47 |
 
 A convention with a description loads its Markdown renderer in a second step.
 Opening a date filter loads the calendar.
@@ -846,9 +848,9 @@ left the entry, while every page total above fell.
 
 | Asset                                   |        Raw before → after / limit | Gzip before → after / limit | Files before → after / limit |
 | --------------------------------------- | --------------------------------: | --------------------------: | ---------------------------: |
-| Entry JS                                |       887,043 → 734,684 / 850,000 | 273,906 → 224,340 / 262,000 |                    2 → 1 / 4 |
-| Entry CSS                               |       167,763 → 163,795 / 174,000 |    28,163 → 27,340 / 29,000 |                    1 → 1 / 3 |
-| All client JS + CSS                     | 2,585,085 → 2,572,521 / 2,780,000 | 814,565 → 803,782 / 875,000 |              169 → 138 / 150 |
+| Entry JS                                |       887,043 → 735,988 / 850,000 | 273,906 → 224,788 / 262,000 |                    2 → 1 / 4 |
+| Entry CSS                               |       167,763 → 163,940 / 174,000 |    28,163 → 27,377 / 29,000 |                    1 → 1 / 3 |
+| All client JS + CSS                     | 2,585,085 → 2,573,970 / 2,780,000 | 814,565 → 804,217 / 875,000 |              169 → 138 / 150 |
 | `/`                                     |       253,582 → 301,104 / 325,000 |   86,494 → 99,404 / 107,000 |                 42 → 21 / 27 |
 | `/tournaments/demo`                     |       118,802 → 249,034 / 270,000 |    46,270 → 84,223 / 91,000 |                 43 → 28 / 34 |
 | `/tournaments/demo/play`                |       110,713 → 255,306 / 276,000 |    44,379 → 87,420 / 94,500 |                 40 → 29 / 35 |
@@ -857,7 +859,7 @@ left the entry, while every page total above fell.
 | `/admin/tournaments/demo/pairings`      |       417,705 → 472,980 / 508,000 | 148,998 → 163,110 / 175,000 |                 79 → 51 / 57 |
 | `/admin/tournaments/demo/registrations` |       407,702 → 454,360 / 489,000 | 143,408 → 155,007 / 167,000 |                 74 → 48 / 54 |
 | `/admin/tournaments/demo/settings`      |       306,256 → 425,049 / 457,000 | 114,124 → 146,168 / 157,000 |                 72 → 45 / 51 |
-| Markdown editor                         |       690,824 → 674,471 / 730,000 | 211,428 → 207,752 / 230,000 |                   7 → 7 / 13 |
+| Markdown editor                         |       690,824 → 674,471 / 730,000 | 211,428 → 207,750 / 230,000 |                   7 → 7 / 13 |
 
 Fewer preload links made every server response smaller.
 
@@ -872,8 +874,8 @@ Fewer preload links made every server response smaller.
 | `/admin/tournaments/demo/registrations` |      18,812 |    15,713 / 18,000 |
 | `/admin/tournaments/demo/settings`      |      18,497 |    15,262 / 17,500 |
 
-The web check also fails if the payment return page, the account setup dialog
-or the card catalog appears in an entry chunk.
+The web check also fails if the payment return page, the account setup dialog,
+the card catalog or the player writes appear in an entry chunk.
 
 Native bundles did not change: 9,290,948 bytes of Hermes on iOS (+39) and
 9,388,350 on Android (-138). Metro includes every file either way. Native
@@ -882,8 +884,8 @@ another hook from the package, but no launch time was measured.
 
 ### Sentry now fits
 
-A separate build that kept `Sentry.init` had 798,460 raw and 246,480 gzip
-bytes of entry JS, and 2,635,859 and 825,850 for all client code. All are
+A separate build that kept `Sentry.init` had 799,764 raw and 246,932 gzip
+bytes of entry JS, and 2,637,308 and 826,517 for all client code. All are
 inside the limits above, which leave about 6% for it in the entry. Production
 builds [still leave it out](error-monitoring.md#web-appsweb--sentrytanstackstart-react).
 
@@ -904,9 +906,9 @@ loaded 109 files. The groups are claimed in this order.
 - Clerk's theme import stays in `app.css`. Without it, entry CSS falls by 328
   raw and 39 gzip bytes. A separate sign-in stylesheet would cost more.
 - `entriesAware` groups with a 5,000-byte merge threshold kept lazy code out of
-  the entry this time, but combined unrelated pages. Most organizer pages
-  grew by 50 to 110 kB of gzip over the fixes alone.
-- A group for organizer views saved 5 to 10 more files there and added 24 kB of
+  the entry this time, but combined unrelated pages. Organizer pages
+  grew by 17 to 110 kB of gzip over the fixes alone.
+- A group for organizer views saved 1 to 19 more files there and added 24 kB of
   gzip to the finder, which shares its dependencies.
 
 ## Maintaining the checks

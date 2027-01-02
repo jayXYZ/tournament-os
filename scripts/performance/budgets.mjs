@@ -36,6 +36,10 @@ export const lazyCode = [
     component("tournaments.$tournamentId.decklist"),
     "paper-pairings.card-preview",
   ],
+  [
+    component("tournaments.$tournamentId.play"),
+    "Request timed out. Check the latest event before retrying.",
+  ],
 ];
 
 export function measure(dir) {

@@ -1,14 +1,14 @@
-import { Suspense, lazy } from 'react'
+import { Suspense, lazy, useEffect, useId, useRef } from 'react'
 import { useNeedsPlayerNames } from '@paper-pairings/core'
-import type { ComponentType } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { useAppAuth } from '@/lib/use-app-auth'
 
-// Each player sees this dialog once, and the root loads on every page. If the
-// download fails the page stays usable, and the next page load asks again.
+// Each player sees this dialog once, and the root loads on every page. Setup
+// still blocks the app while the dialog downloads and if the download fails.
 const SetupDialog = lazy<ComponentType>(() =>
   import('@/components/account-setup-dialog').then(
     (module) => ({ default: module.SetupDialog }),
-    () => ({ default: () => null }),
+    () => ({ default: SetupUnavailable }),
   ),
 )
 
@@ -24,8 +24,68 @@ export function AccountSetup() {
 
 function Setup() {
   return useNeedsPlayerNames() ? (
-    <Suspense>
+    <Suspense fallback={<SetupNotice title="Loading account setup…" />}>
       <SetupDialog />
     </Suspense>
   ) : null
+}
+
+// A browser's own dialog, because the shared Dialog and Button would bring
+// Radix into the code every page loads.
+function SetupNotice({
+  title,
+  children,
+}: {
+  title: string
+  children?: ReactNode
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+  useEffect(() => {
+    if (!ref.current!.open) ref.current!.showModal()
+  }, [])
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      // Some browsers close it on a second Escape without asking.
+      onCancel={(event) => event.preventDefault()}
+      onClose={(event) => event.currentTarget.showModal()}
+      className="safe-dialog fixed right-auto bottom-auto max-w-[450px] -translate-x-1/2 -translate-y-1/2 rounded-(--radius-5) bg-popover p-5 text-sm text-popover-foreground shadow-6 outline-none backdrop:bg-overlay"
+    >
+      <h2 id={titleId} className="text-base font-medium">
+        {title}
+      </h2>
+      {children}
+    </dialog>
+  )
+}
+
+function SetupUnavailable() {
+  const { signOut } = useAppAuth()
+  const button =
+    'h-8 rounded-(--radius-2) px-3 font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+  return (
+    <SetupNotice title="Account setup didn’t load">
+      <p className="mt-1.5 text-muted-foreground">
+        Check your connection, then reload to choose your player name.
+      </p>
+      <div className="mt-4 flex justify-end gap-2">
+        <button
+          type="button"
+          className={`${button} bg-gray-surface ring-1 ring-gray-a7 ring-inset hover:ring-gray-a8`}
+          onClick={() => void signOut()}
+        >
+          Sign out
+        </button>
+        <button
+          type="button"
+          className={`${button} bg-primary text-primary-foreground`}
+          onClick={() => window.location.reload()}
+        >
+          Reload
+        </button>
+      </div>
+    </SetupNotice>
+  )
 }
