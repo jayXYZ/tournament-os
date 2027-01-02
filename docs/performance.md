@@ -833,10 +833,9 @@ let the browser skip groups outside the view. A first version used
 66–73 and 77–79 ms), but added 50 kB, put `/tournaments/demo` over its limit,
 and lost browser Find and, when a list grew past 100 rows, keyboard focus.
 
-`pnpm check:performance` passes with no limit changed. Against `71a069b8`, a
+`pnpm check:performance` passes with no limit changed. Against `8c1bfb79`, the
 later `main` this change was merged with, total client JS and CSS went from
-2,585,133 to 2,589,817 bytes, and `/tournaments/demo` from 118,802 to
-120,789.
+2,574,409 to 2,579,041 bytes, and `/tournaments/demo` from 249,048 to 251,667.
 
 ## Core package and chunk groups on 2027-01-02
 
