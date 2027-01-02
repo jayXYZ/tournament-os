@@ -17,7 +17,7 @@ import {
   seedOrganizer,
   specPublicCode,
 } from "./specHelpers";
-import { createConvexTest } from "./specHelpers.runtime";
+import { createConvexTest, drainDeliveries } from "./specHelpers.runtime";
 
 const { lifecycle, registrations, invites } = api.tournaments;
 const conventions = api.conventions;
@@ -37,7 +37,7 @@ afterEach(() => {
 async function setup() {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
-  const settle = () => t.finishAllScheduledFunctions(vi.runAllTimers);
+  const settle = () => drainDeliveries(t);
   return {
     t,
     organizationId,

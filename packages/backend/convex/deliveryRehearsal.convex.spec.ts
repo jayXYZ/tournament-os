@@ -10,7 +10,7 @@ import {
   rawSeed,
   seedTournamentWithPlayers,
 } from "./specHelpers";
-import { createConvexTest } from "./specHelpers.runtime";
+import { createConvexTest, drainDeliveries } from "./specHelpers.runtime";
 
 const {
   decklists,
@@ -368,7 +368,7 @@ test("a lost response reconciles once, an invalid phone retires, and cancellatio
     state: "suppressed",
     suppression: "access",
   });
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   await expectOnlyInvitation();
   expect((await attempts()).filter((row) => row.handoffAt)).toHaveLength(3);
   expect(await lists()).toBeNull();
@@ -483,7 +483,7 @@ test("a refused alert resends once by hand, and cancelling a later hold keeps on
   expect(await standings()).toEqual(released);
   expect(await lists()).toBeNull();
   expect(await a.query(push.resolve, link)).toBeNull();
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   expect(await deliveries()).toHaveLength(4);
   await expectOnlyInvitation();
 });
@@ -794,7 +794,7 @@ test("held publication through a corrected finish isolates retries, links and li
     await t.query(publicResults.getPublicDecklist, { ...page, code }),
   ).toEqual({ name: "Player 1", ...boards("Mountain") });
   // Replaying all remaining scheduled work must not produce another handoff.
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   const pushes = await deliveries();
   const log = await attempts();
   expect(log).toHaveLength(13);

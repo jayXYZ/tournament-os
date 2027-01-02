@@ -287,7 +287,7 @@ async function retryAsOwner(
   gatewayState.capabilityStatus = "active";
   await t
     .withIdentity(organizerIdentity)
-    .action(api.payments.payouts.retryPayout, { tournamentId });
+    .mutation(api.payments.payouts.retryPayout, { tournamentId });
   await drainScheduler(t);
 }
 
@@ -591,7 +591,7 @@ test.each(["direct", "capability blocked"] as const)(
       gatewayState.capabilityStatus = "restricted";
       await t
         .withIdentity(organizerIdentity)
-        .action(api.payments.payouts.retryPayout, { tournamentId });
+        .mutation(api.payments.payouts.retryPayout, { tournamentId });
       await drainScheduler(t);
       expect(await payoutDoc(t, tournamentId)).toMatchObject({
         status: "blocked",
@@ -707,7 +707,7 @@ test("an interrupted retry scan blocks without sending and the next retry starts
   gatewayState.capabilityStatus = "active";
   await t
     .withIdentity(organizerIdentity)
-    .mutation(internal.payments.payouts.beginPayoutRetry, { tournamentId });
+    .mutation(api.payments.payouts.retryPayout, { tournamentId });
   await t.run(async (ctx) => {
     const scheduled = await ctx.db.system
       .query("_scheduled_functions")
@@ -998,7 +998,7 @@ test("a badge charge disputed while the convention payout is blocked is never tr
   expect((await transferRow(t, orderIds[0]!)).status).toBe("excluded");
 
   gatewayState.capabilityStatus = "active";
-  await organizer.action(api.payments.payouts.retryPayout, { conventionId });
+  await organizer.mutation(api.payments.payouts.retryPayout, { conventionId });
   await drainScheduler(t);
 
   expect(

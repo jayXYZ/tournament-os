@@ -8,7 +8,7 @@
 // files themselves.
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 
 import type { Id } from "./_generated/dataModel";
 import {
@@ -35,6 +35,19 @@ export function createConvexTest(transactionLimits = false) {
   const t = convexTest({ schema, modules, transactionLimits });
   rateLimiterTest.register(t);
   return t;
+}
+
+// Runs scheduled functions to completion, each at its own time on the fake
+// clock. finishAllScheduledFunctions keeps advancing the clock while a function
+// runs, so a delivery's lease would end before its worker could send it.
+export async function drainDeliveries(t: ReturnType<typeof createConvexTest>) {
+  for (let step = 0; vi.getTimerCount() > 0; step += 1) {
+    if (step === 1000) throw new Error("Scheduled functions never finished");
+    vi.advanceTimersToNextTimer();
+    // Whatever else is due at the same moment runs alongside.
+    vi.advanceTimersByTime(0);
+    await t.finishInProgressScheduledFunctions();
+  }
 }
 
 // Asserts a completed round's standings rows against the full-history oracle

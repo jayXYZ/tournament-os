@@ -12,7 +12,7 @@ import type {
 } from "../outboxValues";
 import { checkMail } from "./invitationMail";
 import { latestVersion, recordFact } from "./outbox";
-import { currentMatchForPlayer } from "./playerView";
+import { playerViewWithRows } from "./playerView";
 import { registrationForUser } from "./registrations";
 import { isPairingsVisibleToPlayers, matchPlayers } from "./tournaments";
 
@@ -20,7 +20,7 @@ type Delivery = Doc<"deliveries">;
 type PushDelivery = Extract<Delivery, { channel: "push" }>;
 type Outcome = Infer<typeof outcome>;
 const minute = 60_000;
-const leaseMs = 15_000;
+export const leaseMs = 15_000;
 // Keep slow mail from filling the action scheduler. Count push leases per
 // recipient even when several share a single provider request.
 export const deliverySlots = { push: 64, email: 4 } as const;
@@ -423,10 +423,16 @@ export async function fanOutPage(ctx: MutationCtx, id: Id<"outboxConsumers">) {
     await ctx.scheduler.runAfter(0, internal.outbox.pump, { channel: "push" });
 }
 
-export function byState(ctx: QueryCtx, state: Delivery["state"]) {
+export function byState(
+  ctx: QueryCtx,
+  channel: Delivery["channel"],
+  state: Delivery["state"],
+) {
   return ctx.db
     .query("deliveries")
-    .withIndex("by_state_and_dueAt", (q) => q.eq("state", state));
+    .withIndex("by_channel_and_state_and_dueAt", (q) =>
+      q.eq("channel", channel).eq("state", state),
+    );
 }
 export function pendingPages(ctx: QueryCtx) {
   return ctx.db
@@ -453,18 +459,14 @@ export async function pump(ctx: MutationCtx, channel?: Delivery["channel"]) {
 async function pumpChannel(ctx: MutationCtx, channel: Delivery["channel"]) {
   const now = Date.now();
   const slots = deliverySlots[channel];
-  let available: number = slots;
-  for (const state of ["leased", "sending"] as const) {
-    for (const d of await ctx.db
+  const dueNow = (state: "ready" | "leased" | "sending") =>
+    ctx.db
       .query("deliveries")
       .withIndex("by_channel_and_state_and_dueAt", (q) =>
-        q.eq("channel", channel).eq("state", state),
-      )
-      .take(slots)) {
-      if (d.dueAt! > now) {
-        available--;
-        continue;
-      }
+        q.eq("channel", channel).eq("state", state).lte("dueAt", now),
+      );
+  for (const state of ["leased", "sending"] as const) {
+    for (const d of await dueNow(state).take(slots)) {
       const attempt = await currentAttempt(ctx, d);
       if (!attempt) continue;
       // A lost worker before handoff is safe to replace. After the boundary
@@ -481,14 +483,24 @@ async function pumpChannel(ctx: MutationCtx, channel: Delivery["channel"]) {
       });
     }
   }
+  // Most wakes find nothing to send. Every handoff and finish changes the live
+  // leases, so read those only once there is work that needs a slot. A wake
+  // that stops here never conflicts with the workers.
+  if (!(await dueNow("ready").first())) return;
+  let available: number = slots;
+  for (const state of ["leased", "sending"] as const) {
+    const live = await ctx.db
+      .query("deliveries")
+      .withIndex("by_channel_and_state_and_dueAt", (q) =>
+        q.eq("channel", channel).eq("state", state).gt("dueAt", now),
+      )
+      .take(slots);
+    available -= live.length;
+  }
   if (available <= 0) return;
-  const due = await ctx.db
-    .query("deliveries")
-    .withIndex("by_channel_and_state_and_dueAt", (q) =>
-      q.eq("channel", channel).eq("state", "ready").lte("dueAt", now),
-    )
-    .take(available);
+  const due = await dueNow("ready").take(available);
   const pushes: { id: Id<"deliveries">; attempt: number }[] = [];
+  let leased = false;
   let skipped = false;
   for (const d of due) {
     if (now >= d.expiresAt) {
@@ -527,6 +539,7 @@ async function pumpChannel(ctx: MutationCtx, channel: Delivery["channel"]) {
       tokenVersion: d.channel === "push" ? d.tokenVersion : undefined,
       startedAt: now,
     });
+    leased = true;
     const lease = { id: d._id, attempt };
     if (d.channel === "push" && !d.retryIndividually) pushes.push(lease);
     else await ctx.scheduler.runAfter(0, internal.outbox.dispatch, lease);
@@ -536,6 +549,12 @@ async function pumpChannel(ctx: MutationCtx, channel: Delivery["channel"]) {
       leases: pushes.slice(i, i + pushBatchSize),
     });
   }
+  // An action runs at most once, so a worker can vanish without releasing its
+  // lease. A handoff renews the lease once, so all of these have ended by then.
+  if (leased)
+    await ctx.scheduler.runAfter(2 * leaseMs, internal.outbox.pump, {
+      channel,
+    });
   // A skipped delivery has no worker to release its slot and continue.
   if (skipped && due.length === available)
     await ctx.scheduler.runAfter(0, internal.outbox.pump, { channel });
@@ -601,7 +620,7 @@ async function check(
       route.afterPublication >= event.version)
   )
     return "destination";
-  const view = await currentMatchForPlayer(ctx, tournament, registration);
+  const view = await playerViewWithRows(ctx, tournament, registration);
   const assignment = view.kind === "match" ? view : null;
   if (d.notice !== "tournament") {
     if (
@@ -619,7 +638,7 @@ async function check(
     )
       return "assignment";
     if (d.notice === "reminder") {
-      const match = await ctx.db.get("tournamentMatches", assignment.match._id);
+      const match = view.rows?.match;
       const plan = match && schedule(tournament, match);
       if (
         !plan ||

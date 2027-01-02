@@ -464,27 +464,29 @@ export function buildPodPairings(
   seats: DraftSeat[],
   { roundInDraft, ...options }: PairingOptions & { roundInDraft: number },
 ): Pairing[] {
-  const podOf = new Map(
-    seats.map((seat) => [seat.registrationId, seat.podNumber]),
-  );
-  const seatOf = new Map(
-    seats.map((seat) => [seat.registrationId, seat.seatNumber]),
-  );
-  const pods = [...new Set(seats.map((seat) => seat.podNumber))];
-  return pods.flatMap((pod) =>
-    buildSwissPairings(
-      rankedRegistrations.filter(
-        (player) => podOf.get(player.registration._id) === pod,
-      ),
-      {
-        ...options,
-        draft: {
-          roundInDraft,
-          podSize: seats.filter((seat) => seat.podNumber === pod).length,
-          seatOf,
-        },
-      },
-    ),
+  const seatOf = new Map<Id<"tournamentRegistrations">, number>();
+  const podOf = new Map<Id<"tournamentRegistrations">, number>();
+  const pods = new Map<
+    number,
+    { podSize: number; players: RankedRegistration[] }
+  >();
+  for (const { registrationId, podNumber, seatNumber } of seats) {
+    seatOf.set(registrationId, seatNumber);
+    podOf.set(registrationId, podNumber);
+    const pod = pods.get(podNumber);
+    if (pod) pod.podSize += 1;
+    else pods.set(podNumber, { podSize: 1, players: [] });
+  }
+  // One pass keeps each pod's players in ranked order.
+  for (const player of rankedRegistrations) {
+    const podNumber = podOf.get(player.registration._id);
+    if (podNumber !== undefined) pods.get(podNumber)!.players.push(player);
+  }
+  return [...pods.values()].flatMap(({ podSize, players }) =>
+    buildSwissPairings(players, {
+      ...options,
+      draft: { roundInDraft, podSize, seatOf },
+    }),
   );
 }
 
@@ -683,9 +685,12 @@ function augment(
   const even = new Uint8Array(n);
   const queue = [root];
   even[root] = 1;
+  // Scratch marks, cleared for each contraction.
+  const ancestors = new Uint8Array(n);
+  const cycle = new Uint8Array(n);
 
   function commonBase(a: number, b: number) {
-    const ancestors = new Uint8Array(n);
+    ancestors.fill(0);
     for (let v = base[a]; ; v = base[parent[mate[v]]]) {
       ancestors[v] = 1;
       if (v === root) break;
@@ -697,7 +702,7 @@ function augment(
 
   function contract(a: number, b: number) {
     const join = commonBase(a, b);
-    const cycle = new Uint8Array(n);
+    cycle.fill(0);
     function markPath(v: number, child: number) {
       while (base[v] !== join) {
         cycle[base[v]] = cycle[base[mate[v]]] = 1;

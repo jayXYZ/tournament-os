@@ -73,25 +73,36 @@ export async function newestSession(
   return newestOf([latest, ...live.filter((event) => event !== null)]);
 }
 
-async function firstKept(events: AsyncIterable<Tournament>) {
-  for await (const event of events)
-    if (event.pendingCleanup === undefined) return event;
-  return null;
+// How far back from the newest session either search below goes. Sessions being
+// deleted are soon gone, and past this many start times added since, an event is
+// a timetable for good.
+const MAX_SINCE = 100;
+
+// The newest of these sessions that isn't being deleted.
+function firstKept(events: AsyncIterable<Tournament>) {
+  return firstRecent(events, () => true);
 }
 
-// Past this many start times added since, an event is a timetable for good.
-const MAX_SINCE = 100;
+async function firstRecent(
+  events: AsyncIterable<Tournament>,
+  wanted: (event: Tournament) => boolean,
+) {
+  let read = 0;
+  for await (const event of events) {
+    if (event.pendingCleanup === undefined && wanted(event)) return event;
+    if (++read === MAX_SINCE) break;
+  }
+  return null;
+}
 
 // The one session everything about Keep running follows: the newest that went
 // on demand, over or not. The next session copies it, whatever start times were
 // added since.
 export async function repeatSource(ctx: QueryCtx, seriesId: Id<"eventSeries">) {
-  let read = 0;
-  for await (const event of seriesSessions(ctx, seriesId)) {
-    if (event.onDemand && event.pendingCleanup === undefined) return event;
-    if (++read === MAX_SINCE) break;
-  }
-  return null;
+  return await firstRecent(
+    seriesSessions(ctx, seriesId),
+    (event) => event.onDemand !== undefined,
+  );
 }
 
 // The same choice among sessions already read.

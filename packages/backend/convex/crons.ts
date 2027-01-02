@@ -17,7 +17,7 @@ crons.interval(
 );
 crons.interval(
   "Recover outbox work",
-  { seconds: 15 },
+  { minutes: 5 },
   internal.outbox.sweep,
   {},
 );

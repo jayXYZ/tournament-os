@@ -56,6 +56,8 @@ export const pump = internalMutation({
     await delivery.pump(ctx, channel);
   },
 });
+// A backstop for scheduled work that failed outright. Pages, retries and lost
+// workers each have their own wake.
 export const sweep = internalMutation({
   args: {},
   returns: v.null(),
@@ -288,10 +290,19 @@ export const diagnostics = internalQuery({
     ] as const) {
       const terminal =
         state === "parked" || state === "failed" || state === "suppressed";
-      for (const d of await delivery
-        .byState(ctx, state)
-        .order(terminal ? "desc" : "asc")
-        .take(10)) {
+      // Both channels' next ten hold the next ten overall.
+      const direction = terminal ? "desc" : "asc";
+      const [push, email] = await Promise.all(
+        (["push", "email"] as const).map((channel) =>
+          delivery.byState(ctx, channel, state).order(direction).take(10),
+        ),
+      );
+      const rows = [...push, ...email].sort((a, b) => {
+        const order =
+          (a.dueAt ?? 0) - (b.dueAt ?? 0) || a._creationTime - b._creationTime;
+        return terminal ? -order : order;
+      });
+      for (const d of rows.slice(0, 10)) {
         samples.push({
           id: d._id,
           channel: d.channel,

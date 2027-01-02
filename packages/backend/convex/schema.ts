@@ -231,8 +231,7 @@ export default defineSchema({
       "notice",
       "matchId",
     ])
-    .index("by_channel_and_state_and_dueAt", ["channel", "state", "dueAt"])
-    .index("by_state_and_dueAt", ["state", "dueAt"]),
+    .index("by_channel_and_state_and_dueAt", ["channel", "state", "dueAt"]),
   deliveryAttempts: defineTable({
     ownerId: v.union(v.id("tournaments"), v.id("organizations")),
     deliveryId: v.id("deliveries"),

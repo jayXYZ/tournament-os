@@ -164,10 +164,17 @@ export async function publicIdentityForRegistration(
   ctx: QueryCtx,
   registrationId: Id<"tournamentRegistrations">,
 ): Promise<{ name: string | null; avatarUrl: string | null }> {
-  const registration = await ctx.db.get(
-    "tournamentRegistrations",
-    registrationId,
+  return await publicIdentity(
+    ctx,
+    await ctx.db.get("tournamentRegistrations", registrationId),
   );
+}
+
+// The same, for an entry already read.
+export async function publicIdentity(
+  ctx: QueryCtx,
+  registration: Doc<"tournamentRegistrations"> | null,
+): Promise<{ name: string | null; avatarUrl: string | null }> {
   const participant = registration
     ? await ctx.db.get("participants", registration.participantId)
     : null;

@@ -1,18 +1,17 @@
 import { categories } from "../pushValues";
 import { v, type Infer } from "convex/values";
 
-import type { Doc, Id } from "../_generated/dataModel";
+import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import {
   phaseAllowsMatchDraws,
-  phaseByOrder,
   phasesInOrder,
   roundNumberInPhase,
   selectCurrentPhase,
 } from "./phases";
 import { dropConcedesMatch, storedOutcomeForPlayer } from "./matchResults";
 import { listsOutdated, draftIsLive, draftSeatFor, podSeats } from "./draft";
-import { publicIdentityForRegistration } from "./participants";
+import { publicIdentity } from "./participants";
 import { currentUserOrNull } from "./access";
 import { registrationForUser } from "./registrations";
 import { listsReleased } from "./publication";
@@ -146,13 +145,38 @@ export const playerViewValidator = v.union(
   }),
 );
 
+type PlayerView = Infer<typeof playerViewValidator>;
+
 // The Player View (see CONTEXT.md): what this player faces in the tournament
 // right now, always exactly one state.
 export async function currentMatchForPlayer(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
-): Promise<Infer<typeof playerViewValidator>> {
+): Promise<PlayerView> {
+  const { rows: _, ...view } = await playerViewWithRows(
+    ctx,
+    tournament,
+    registration,
+  );
+  return view;
+}
+
+// The Player View with the documents a "match" was read from, for server code
+// that needs more of them. Never return `rows` to a client.
+export async function playerViewWithRows(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  registration: Doc<"tournamentRegistrations">,
+): Promise<
+  PlayerView & {
+    rows?: {
+      match: Doc<"tournamentMatches">;
+      round: Doc<"tournamentRounds">;
+      opponent: Doc<"tournamentRegistrations"> | null;
+    };
+  }
+> {
   // The Round Timer is deliberately absent: it is a tournament-level fact
   // visible to spectators too, so clients read it from getPublicTournament.
   const base = {
@@ -224,8 +248,10 @@ export async function currentMatchForPlayer(
     // view. Phase-1 meetings preserve the existing late-registration fallback.
     const previousPhase =
       !seat && meetingPhase.phaseOrder > 1
-        ? await phaseByOrder(ctx, tournament._id, meetingPhase.phaseOrder - 1)
-        : null;
+        ? phases.find(
+            ({ phaseOrder }) => phaseOrder === meetingPhase.phaseOrder - 1,
+          )
+        : undefined;
     const excludedByCutoff =
       !seat && (previousPhase?.phaseCutoff ?? null) !== null;
     if (!excludedByCutoff) {
@@ -326,14 +352,14 @@ export async function currentMatchForPlayer(
     (await roundNumberInPhase(ctx, round)) >= phase.phaseTotalRounds;
   // The tournament's final round is the last round of the last phase: a
   // later phase means more rounds follow even after this phase ends.
-  const nextPhase = isFinalRoundOfPhase
-    ? await phaseByOrder(ctx, tournament._id, phase.phaseOrder + 1)
-    : null;
+  const lastPhase = !phases.some(
+    ({ phaseOrder }) => phaseOrder === phase.phaseOrder + 1,
+  );
   const roundSummary = {
     roundNumber: round.roundNumber,
     roundName: round.roundName,
     roundStatus: round.roundStatus,
-    isFinalRound: isFinalRoundOfPhase && nextPhase === null,
+    isFinalRound: isFinalRoundOfPhase && lastPhase,
   };
   if (
     round.roundStatus !== "completed" &&
@@ -395,24 +421,25 @@ export async function currentMatchForPlayer(
   const { match, myRow } = found;
   const players = await matchPlayers(ctx, match._id);
   const opponentRow = players.find((player) => player._id !== myRow._id);
+  const opponentEntry =
+    opponentRow &&
+    (await ctx.db.get("tournamentRegistrations", opponentRow.playerId));
   let opponent: Infer<typeof opponentSummary> = null;
   if (opponentRow) {
-    const identity = await publicIdentityForRegistration(
-      ctx,
-      opponentRow.playerId,
-    );
+    const identity = await publicIdentity(ctx, opponentEntry ?? null);
     opponent = {
       registrationId: opponentRow.playerId,
       name: identity.name,
       avatarUrl: identity.avatarUrl,
       decklist: await matchDecklistLink(ctx, {
         tournament,
+        phases,
         phase,
         round,
         match,
         players,
         registration,
-        opponentId: opponentRow.playerId,
+        opponent: opponentEntry ?? null,
       }),
     };
   }
@@ -424,6 +451,7 @@ export async function currentMatchForPlayer(
 
   const dropWouldConcede = dropConcedesMatch(round, match, players.length);
   return {
+    rows: { match, round, opponent: opponentEntry ?? null },
     kind: "match" as const,
     ...base,
     round: roundSummary,
@@ -478,24 +506,25 @@ async function matchDecklistLink(
   ctx: QueryCtx,
   {
     tournament,
+    phases,
     phase,
     round,
     match,
     players,
     registration,
-    opponentId,
+    opponent,
   }: {
     tournament: Doc<"tournaments">;
+    phases: Doc<"tournamentPhases">[];
     phase: Doc<"tournamentPhases">;
     round: Doc<"tournamentRounds">;
     match: Doc<"tournamentMatches">;
     players: Doc<"tournamentMatchPlayers">[];
     registration: Doc<"tournamentRegistrations">;
-    opponentId: Id<"tournamentRegistrations">;
+    opponent: Doc<"tournamentRegistrations"> | null;
   },
 ) {
-  if (listsOutdated(await phasesInOrder(ctx, tournament._id), phase))
-    return undefined;
+  if (listsOutdated(phases, phase)) return undefined;
   if (
     tournament.lifecycle !== "in_progress" ||
     tournament.pendingCleanup ||
@@ -513,7 +542,6 @@ async function matchDecklistLink(
     registration.participationStatus !== "active"
   )
     return undefined;
-  const opponent = await ctx.db.get("tournamentRegistrations", opponentId);
   if (
     !opponent ||
     opponent.tournamentId !== tournament._id ||
@@ -527,7 +555,7 @@ async function matchDecklistLink(
   // A stale-link check, never a credential. Bind both seats and the list's
   // eligibility period without giving the match reader a directory URL.
   const bytes = new TextEncoder().encode(
-    JSON.stringify([match._id, registration._id, opponentId, player.code]),
+    JSON.stringify([match._id, registration._id, opponent._id, player.code]),
   );
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return {
@@ -556,16 +584,13 @@ export async function opponentDecklist(
 
   // Recompute the player's own view on every read. A link cannot select an
   // opponent, follow a replacement match or bypass a hold.
-  const view = await currentMatchForPlayer(ctx, tournament, registration);
+  const view = await playerViewWithRows(ctx, tournament, registration);
   if (
     view.kind !== "match" ||
     view.match._id !== matchId ||
     view.opponent?.decklist?.token !== token
   )
     return null;
-  const opponent = await ctx.db.get(
-    "tournamentRegistrations",
-    view.opponent.registrationId,
-  );
-  return opponent && publishedDecklist(ctx, opponent);
+  const opponent = view.rows?.opponent;
+  return opponent ? publishedDecklist(ctx, opponent) : null;
 }

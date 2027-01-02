@@ -84,8 +84,9 @@ isolated test event. All functions below are
    `confirmed` or `undeliverable`. No outcome proves a real device received it.
 3. Use `diagnostics` with the current epoch milliseconds in `now` for a
    bounded sample of queued, leased, sending, failed, suppressed and parked
-   work. The sweep runs every 15 seconds. It resumes unfinished pages and
-   reclaims abandoned leases. A temporary refusal gets one automatic retry
+   work. Each batch of leases schedules its own check 30 seconds later, which
+   reclaims any a lost worker abandoned. A sweep every five minutes resumes
+   unfinished pages. A temporary refusal gets one automatic retry
    after at least ten seconds within the publication minute. An uncertain
    handoff parks until a receipt resolves it.
 4. For a definite failure, correct the simulated response and call `retry`
@@ -101,8 +102,10 @@ F15 handles [explicit invitations](invitation-email.md) through the shared lease
 and attempt log. Email uses a separate adapter and never falls back from push.
 
 The sweep also runs when there are no routes. It reads bounded indexed
-ranges. Diagnostics report overdue page time only and show recent terminal
-rows first. An operator cannot extend a pairing's one-minute lifetime.
+ranges, and it is only a backstop for scheduled work that failed outright.
+A pairing alert lasts one minute, so the sweep can't rescue one.
+Diagnostics report overdue page time only and show recent terminal rows
+first. An operator cannot extend a pairing's one-minute lifetime.
 Expired failures remain available for diagnosis.
 
 The queue reserves 64 recipient leases for push and four for email across all
@@ -112,7 +115,8 @@ its own eligibility check, retry history and receipt. If the ticket count
 differs from the number sent, the whole request is uncertain. If Expo
 rejects a batch with HTTP 400 or 413, recipients with an unused retry
 and enough time before expiry get another eligibility check and an
-individual send. The recovery
+individual send. A wake with nothing due returns before it reads the live
+leases, so it never conflicts with the workers updating them. The recovery
 sweep checks both channels. A slow invitation cannot take a
 push lease. Both channels still use the same deployment and scheduler.
 

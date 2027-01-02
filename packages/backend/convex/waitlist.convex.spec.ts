@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
-import { createConvexTest } from "./specHelpers.runtime";
+import { createConvexTest, drainDeliveries } from "./specHelpers.runtime";
 import {
   reviewReinstatement,
   organizerIdentity,
@@ -1160,7 +1160,7 @@ test("suspending the organization pauses the waitlist until it is reinstated", a
   const { organizationId } = (await tournament())!;
   const decision = { organizationId, reviewer: "Operator" };
   const reviews = internal.organizationReviews;
-  const settle = () => t.finishAllScheduledFunctions(vi.runAllTimers);
+  const settle = () => drainDeliveries(t);
   for (const n of [1, 2, 3]) await register(n);
   await t.mutation(reviews.suspend, { ...decision, reason: "Impersonation" });
   await settle();
@@ -1178,7 +1178,7 @@ test("a promotion that lands between suspension and its sweep is not lost", asyn
   const decision = { organizationId, reviewer: "Operator" };
   const reviews = internal.organizationReviews;
   for (const n of [1, 2, 3]) await register(n);
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   await cancel(1);
   await t.mutation(reviews.suspend, { ...decision, reason: "Impersonation" });
   const { _id } = (await tournament())!;
@@ -1189,6 +1189,6 @@ test("a promotion that lands between suspension and its sweep is not lost", asyn
   expect(await entry(3)).toMatchObject({ entryStatus: "waitlisted" });
   expect(await tournament()).toMatchObject({ suspended: true });
   await t.mutation(reviews.reinstate, decision);
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   expect(await entry(3)).toMatchObject({ entryStatus: "confirmed" });
 });

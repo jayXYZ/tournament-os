@@ -104,8 +104,7 @@ vi.mock('convex/react', () => ({
   useAction: (query: FunctionReference<'action'>) => {
     const name = getFunctionName(query)
     return name === 'payments/fees:checkChargeFee' ||
-      name === 'payments/refunds:checkRefundStatus' ||
-      name === 'payments/payouts:retryPayout'
+      name === 'payments/refunds:checkRefundStatus'
       ? (args: unknown) => workspace.action(name, args)
       : workspace.refresh
   },
@@ -658,11 +657,11 @@ test('the payment queue keeps checks, whole-payout retries and operator cases se
       'operator with reference parked',
     )
     await act(() => buttons('Retry payout')[0].click())
-    expect(workspace.action).toHaveBeenCalledWith(
+    expect(workspace.mutate).toHaveBeenCalledWith(
       'payments/payouts:retryPayout',
       { conventionId: 'expo' },
     )
-    expect(workspace.action).toHaveBeenCalledTimes(2)
+    expect(workspace.action).toHaveBeenCalledTimes(1)
     workspace.action.mockResolvedValueOnce({
       result: 'settled',
       status: 'failed',

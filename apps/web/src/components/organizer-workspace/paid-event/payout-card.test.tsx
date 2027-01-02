@@ -207,6 +207,7 @@ const payments = vi.hoisted(() => ({
   canManage: true,
   read: vi.fn(),
   action: vi.fn(),
+  mutate: vi.fn(),
   page: vi.fn(),
 }))
 vi.mock('convex/react', () => ({
@@ -223,6 +224,7 @@ vi.mock('convex/react', () => ({
     }
   },
   useAction: () => payments.action,
+  useMutation: () => payments.mutate,
   usePaginatedQuery: payments.page,
 }))
 
@@ -258,7 +260,7 @@ test.each(['tournament', 'convention'])(
         { organizationId },
       )
       await act(() => buttons(container, 'Retry payout')[0].click())
-      expect(payments.action).toHaveBeenCalledWith(event)
+      expect(payments.mutate).toHaveBeenCalledWith(event)
       payments.canManage = false
       payments.page.mockClear()
       payments.read.mockClear()
