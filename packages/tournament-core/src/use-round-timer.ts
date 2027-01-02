@@ -23,13 +23,17 @@ import type { RoundTimer } from "./types";
 // Remaining time compares the server-written endsAt against the client's
 // Date.now(); typical clock skew is well under a couple of seconds, which is
 // fine for a paper-event round timer.
+//
+// Pass `visible: false` while the surface stays mounted out of sight. The
+// clock stops, then reads the time again once it is back on screen.
 export function useRoundTimer(
   timer: RoundTimer | null | undefined,
   extension?: MatchTimeExtension | null,
+  visible = true,
 ): TimerSnapshot & { formatted: string; extensionMs: number | null } {
   const [now, setNow] = useState(() => Date.now());
 
-  const running = timer?.kind === "running";
+  const running = visible && timer?.kind === "running";
   useEffect(() => {
     if (!running) {
       return;

@@ -33,6 +33,11 @@ The sign-in sheet belongs to the live signed-out screen. If a disconnect
 closes it during sign-in, reopen **Sign in** after reconnecting to continue
 any pending Clerk steps.
 
+Opening Life Tracker or Settings stops the standings subscription and the
+hidden round clock. Coming back reads standings again from the top. Leaving the
+**Deck** tab ends its subscriptions too, unless a draft is open. A draft keeps
+the panel and the last saved version it needs offline.
+
 The previous-deck picker closes on disconnect. A copy already made into
 the open editor follows the local draft rules above. A registration-only
 event stays on the roster screen. Hide seat status, ticket numbers, payment
@@ -92,8 +97,9 @@ observation is pending. Only the raw observation enables reporting,
 opponent access, dropping or the clock. A new assignment during normal
 connected play can still announce once.
 
-Report, drop and deck submission use the existing authenticated HTTP
-preflight and server transaction. Registration, withdrawal, Claim,
+Report and drop use the existing authenticated HTTP preflight and server
+transaction. Deck submission goes straight to that transaction, which checks
+the seat, the saved revision and the deadline together. Registration, withdrawal, Claim,
 sharing or withdrawing consent, deleting answers and notification preference
 changes also use bounded HTTP on native. They verify the caller
 and wait for a new socket read after acceptance. A lost response, a timeout

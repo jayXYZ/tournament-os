@@ -179,7 +179,10 @@ Follow [the setup and cleanup above](#repeat-the-check) with
 `FIELD_BACKEND`. Without the flag the match scenario still runs. Start a
 fresh backend for each device. The [deck fixture](../scripts/native-deck.mjs)
 keeps registration open, requires Standard lists and starts with enforcement
-on and no catalog. Each runner command reads both players' lists directly.
+on and no catalog. Deck saves no longer read the server before they write, so
+the current runner has no `preflight` command here and expects no HTTP reads.
+The device runs above and the totals below used the earlier client, which did.
+Each runner command reads both players' lists directly.
 Compare those reads and the relay counts with the visible controls. Enter
 commands one at a time. After each socket cut use `hold`, inspect **checking**,
 then enter `up` and wait for **live**.
@@ -189,10 +192,8 @@ manual comparisons of the relay log and visible boards.
 
 1. Open **Deck** as Player1. Revision 1 had 60 Island and a sideboard of
    one Badgermole Cub and two Forest. Edit and remove the Forest row.
-   With `preflight` armed tap **Resubmit decklist** once. The socket dropped
-   and the read reply waited two seconds. The 60/1 draft stayed local
-   without a submit action through **checking**. After reconnect the
-   disconnect warning appeared and the server still had revision 1.
+   Enter `down`. The 60/1 draft stays local without a submit action through
+   **checking**. After reconnect the server still has revision 1.
 2. Arm `loss` and resubmit once. While disconnected, `status` showed
    revision 2, unverified, with 60 Island and one Cub. After reconnect
    **Review saved version** showed those boards and staff review because

@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   focused: vi.fn(),
   ready: vi.fn(),
   play: () => {},
+  menu: undefined as unknown,
   back: vi.fn(),
   canGoBack: vi.fn(),
   reset: vi.fn(),
@@ -142,7 +143,9 @@ vi.mock("expo-router/native-tabs", () => {
         hidden: boolean;
         children: ReactNode;
       }) {
-        mocks.play = useContext(TrackerMenuContext).play;
+        const menu = useContext(TrackerMenuContext);
+        mocks.menu = menu;
+        mocks.play = menu.play;
         // Tab screens stay mounted once the player has opened them.
         const onTracker = mocks.path() === "/life-tracker";
         const [opened, setOpened] = useState(onTracker);
@@ -1527,4 +1530,13 @@ test("Home keeps scanning available after a failed list read and waits for exhau
   } finally {
     quiet.mockRestore();
   }
+});
+
+test("moving between tournament screens leaves the hidden tracker alone", () => {
+  render();
+  visit("/");
+  const menu = mocks.menu;
+  visit("/tournaments/ABC123");
+  visit("/notice");
+  expect(mocks.menu).toBe(menu);
 });
