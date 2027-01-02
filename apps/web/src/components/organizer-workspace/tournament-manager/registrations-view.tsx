@@ -338,10 +338,7 @@ export function RegistrationsView({
         <MissingDecklists tournament={tournament} inspect={setInspecting} />
       ) : null}
       {collectsDecklists ? (
-        <FlaggedDecklists
-          tournamentId={tournament._id}
-          inspect={setInspecting}
-        />
+        <FlaggedDecklists tournament={tournament} inspect={setInspecting} />
       ) : null}
       {!registrationOnly && inspecting ? (
         <DecklistReview

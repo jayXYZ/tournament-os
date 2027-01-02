@@ -52,7 +52,7 @@ applies with `motion-safe`. A zero duration alone still allows a delay.
   status still lasts 1,400 ms. Preserve release, interruption, review,
   cancel and confirmation behavior from [CONTEXT](../../CONTEXT.md).
 - Keep the round clock's 500 ms sampling, score-entry focus frame, invitation
-  and conduct expiry, search and autocomplete debouncing, print and download
+  and conduct expiry, search debouncing, print and download
   cleanup independent of motion preferences.
 
 ## Repeat locally

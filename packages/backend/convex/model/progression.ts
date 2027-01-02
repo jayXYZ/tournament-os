@@ -1,4 +1,5 @@
 import { closeWaiting } from "./waitlist";
+import { startRecheck } from "./decklists";
 import { LAST_TABLE, heldTablesValid } from "./fixedTables";
 import {
   NO_AUTOMATIC_TABLE,
@@ -1241,6 +1242,7 @@ async function returnToUpcoming(
     // Never start again behind the organizer who just undid it.
     onDemand: undefined,
   });
+  await startRecheck(ctx, tournament);
 }
 
 // Starting closed every checkout, so any still open is one the sweep has yet to

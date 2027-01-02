@@ -181,7 +181,7 @@ const screens = {
   ),
   queue: () => (
     <FlaggedDecklists
-      tournamentId={'t1' as Id<'tournaments'>}
+      tournament={{ _id: 't1' as Id<'tournaments'> }}
       inspect={() => {}}
     />
   ),

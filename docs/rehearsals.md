@@ -564,8 +564,8 @@ pnpm exec node scripts/field-size/decklists.mjs
 - [Decklists](../scripts/field-size/decklists.mjs) registers the field, then
   submits a different 75-card list for each player, `--width` at a time, while
   an organizer watches who is missing. It then opens the review and loads
-  every page. The catalog is made up but has 32,000 cards, because a short one
-  would hide most of what a submission reads.
+  every page. The catalog is made up but has 32,000 cards, and is staged and
+  published in batches like a real import.
 - Costs come from the instance's function log and, except for fan-out, from
   `ctx.meta.getTransactionMetrics()` in the disposable copy. Bytes, documents
   and calls repeat from run to run, except in bursts, where Convex merges

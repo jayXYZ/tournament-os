@@ -5,7 +5,7 @@ import {
 import { v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
-import { mutation, query } from "../_generated/server";
+import { internalMutation, mutation, query } from "../_generated/server";
 import type { QueryCtx } from "../_generated/server";
 import { currentUserOrNull } from "../model/access";
 import {
@@ -20,6 +20,8 @@ import {
   inspectDecklist,
   missingDecklists,
   reviewDecklists,
+  recheckActive as recheckActiveEvents,
+  recheckLists as recheckEventLists,
   setDecklistException as recordException,
 } from "../model/decklists";
 import {
@@ -300,6 +302,33 @@ export const listDecklistsForReview = query({
       args.paginationOpts,
       args.now,
     );
+  },
+});
+
+export const recheckLists = internalMutation({
+  args: {
+    tournamentId: v.id("tournaments"),
+    recheck: v.number(),
+    cursor: v.union(v.string(), v.null()),
+    small: v.optional(v.boolean()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await recheckEventLists(ctx, args);
+    return null;
+  },
+});
+
+export const recheckActive = internalMutation({
+  args: {
+    lifecycle: v.union(v.literal("upcoming"), v.literal("in_progress")),
+    cursor: v.union(v.string(), v.null()),
+    generation: v.optional(v.number()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await recheckActiveEvents(ctx, args);
+    return null;
   },
 });
 

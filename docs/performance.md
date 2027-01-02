@@ -1062,6 +1062,17 @@ look, but it checks eight at a time in turn, so finding 128 among 2,048 took
 with the missing list open reads the whole roster again as lists arrive. Convex
 combined the 256 groups of submissions into 149 rereads.
 
+These figures predate the
+[catalog and review redesign](#card-catalog-and-decklist-review-on-2027-01-02).
+The same probe on the merge of the two, at a load of 3–5, with the review
+loading 25 lists at a time as the page now does:
+
+| Work                     |  Runs | Read in total (MiB) | Largest run (MiB) | Time                              |
+| ------------------------ | ----: | ------------------: | ----------------: | --------------------------------- |
+| Submit                   | 2,048 |               14.47 |              0.01 | p50 43, p95 53, slowest 69 ms     |
+| Who is missing, live     |   130 |              133.90 |              1.15 | Last submission shown after 94 ms |
+| Open and load the review |     6 |                0.38 |              0.07 | 106 ms for all pages              |
+
 ### Pages in Chromium
 
 ```sh
@@ -1178,6 +1189,43 @@ camera code never ran at launch. The cost was in shared packages.
   permission, environment or device token changed, or an hour has passed.
 - **Home** loads the tournament list while the server confirms the session, which
   removes one round trip from a signed-in launch.
+
+## Card catalog and decklist review on 2027-01-02
+
+Before figures are from `ab8b17a4`. After figures are from the change that
+added this section. Both used the Scryfall export of 10:06 UTC that day, with
+36,698 names, on macOS 27.2.0 arm64.
+
+Database figures come from an isolated local backend. Each event is Modern
+with one list per player. Every list names 35 different cards drawn at random,
+so lists share fewer cards than real ones would. Ten lists hold a banned card.
+
+| Read                                    |                Before |           After |
+| --------------------------------------- | --------------------: | --------------: |
+| One list, checked against the catalog   |             326,123 B |         9,030 B |
+| Flagged-list panel, opened, 300 lists   | 38 runs, 44,726,297 B | 1 run, 33,623 B |
+| Flagged-list panel, opened, 2,048 lists |          not measured | 1 run, 33,547 B |
+
+The panel now reads only flagged lists, so its cost follows their number and
+not the size of the field. It loads 25 at a time and stops. Before, it kept
+loading until it held every page of the field.
+
+The work moved to the moments when a flag can change. A catalog with new
+gameplay content takes about 19 writes of up to 2,000 rows each. They are
+250 ms apart because the local backend refuses more than 4 MiB of writes per
+second, and unpaced imports sometimes passed that. A whole refresh from
+Scryfall, download included, took 16 to 39 seconds locally. Checks use the old
+catalog until it finishes. Each recheck batch of 25 lists read 219,988 bytes.
+A field of 2,048 took about 40 seconds and 300 lists took 7.
+
+Decoding the downloaded catalog, median of five in headless Chromium:
+
+| CPU         | Longest block before → after | Total before → after |
+| ----------- | ---------------------------: | -------------------: |
+| Full speed  |                29.8 → 8.4 ms |       30.3 → 19.7 ms |
+| 4× slowdown |              125.1 → 10.2 ms |     126.5 → 111.7 ms |
+
+The native decoder uses the same slices. It has not been timed on a device.
 
 ## Native startup on a physical device
 

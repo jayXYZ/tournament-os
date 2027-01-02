@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { loadavg } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { api, internal } from "../../packages/backend/convex/_generated/api.js";
+import { api } from "../../packages/backend/convex/_generated/api.js";
 import { isConflict, sameIds, settled, tally } from "./attempts.mjs";
-import { deckFor, syntheticRelease } from "./catalog.mjs";
+import { deckFor, publishCatalog, syntheticCatalog } from "./catalog.mjs";
 import { isolated } from "./local.mjs";
 import { costs, logMetrics, organizer } from "./steps.mjs";
 import { now, subscribe } from "./subscribers.mjs";
@@ -19,7 +19,7 @@ import {
 } from "./usage.mjs";
 
 // Every player submits a pasted list while an organizer watches who is still
-// missing. The organizer then opens the review, which reads every page.
+// missing. The organizer then opens the review and loads every page.
 const { values } = parseArgs({
   options: {
     size: { type: "string", default: "2048" },
@@ -41,8 +41,8 @@ const flagged = (seat) => seat % 16 === 0;
 
 async function rehearse({ client, access, functionLogs }) {
   const { owner, organizationId } = await organizer(client);
-  const release = await syntheticRelease();
-  await owner.mutation(internal.cardCatalog.publish, release);
+  const catalog = await syntheticCatalog();
+  await publishCatalog(owner, catalog);
   const event = {
     tournamentId: await owner.mutation(lifecycle.createTournamentWithPhases, {
       organizationId,
@@ -155,7 +155,8 @@ async function rehearse({ client, access, functionLogs }) {
   }
   await sleep(1000);
 
-  // The review keeps loading until the last page, as the web page does.
+  // Load every page, as an organizer does by pressing Load more. The web page
+  // opens with the first one only.
   const found = [];
   let pages = 0;
   const load = async () => {
@@ -164,8 +165,8 @@ async function rehearse({ client, access, functionLogs }) {
     for (;;) {
       const page = await owner.query(decklists.listDecklistsForReview, {
         ...event,
-        now: release.updatedAt,
-        paginationOpts: { numItems: 8, cursor },
+        now: catalog.release.updatedAt,
+        paginationOpts: { numItems: 25, cursor },
       });
       pages++;
       found.push(...page.page);

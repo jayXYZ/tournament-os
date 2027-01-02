@@ -17,6 +17,14 @@ vi.mock("convex/react", () => ({
   useQuery: metadata,
 }));
 
+// Decoding finishes on a later task than the render that started it. React
+// shows the result only once its act call ends, so flush on every attempt.
+const settled = (container: HTMLElement, text: string) =>
+  vi.waitFor(async () => {
+    await act(async () => {});
+    expect(container.textContent).toBe(text);
+  });
+
 test("a signed-out preview tracks freshness without downloading again or showing another hash", async () => {
   const json = strToU8(JSON.stringify([["Island", "LLLLLL", 0]]));
   const contentHash = bytesToHex(sha256(json));
@@ -44,7 +52,8 @@ test("a signed-out preview tracks freshness without downloading again or showing
   }
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   try {
-    expect(await render(latest)).toBe("first/1/false/1");
+    await render(latest);
+    await settled(container, "first/1/false/1");
     expect(await render({ ...latest, delayed: true })).toBe("first/1/true/1");
     expect(await render({ ...latest, version: "new", updatedAt: 2 })).toBe(
       "new/2/false/1",
@@ -69,7 +78,8 @@ test("a signed-out preview tracks freshness without downloading again or showing
 });
 
 test("an open preview recovers from a transient failure and cancels obsolete retries", async () => {
-  vi.useFakeTimers();
+  // Node's streams need real immediates.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -95,7 +105,7 @@ test("an open preview recovers from a transient failure and cancels obsolete ret
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
     });
-    expect(container.textContent).toBe("ready");
+    await settled(container, "ready");
     expect(client.query).toHaveBeenCalledTimes(2);
     await render("obsolete");
     await render(null);

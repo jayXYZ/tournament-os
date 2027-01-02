@@ -71,7 +71,7 @@ pnpm --filter @paper-pairings/web exec playwright test --config playwright.catal
   unresolved name, a refused submission, a legal save and a reasoned staff
   correction. A read-only audit query verifies both saved revisions and
   the catalog version. Expect a `DECKLIST_REFUSED` error for Black Lotus.
-  The test blocks single-name autocomplete during the correction.
+  The correction adds a suggested card and expects no Scryfall request.
 
 The organizer and player accounts share limits with other browser runs.
 Avoid concurrent use and let the [buckets](../../../docs/rate-limiting.md)
