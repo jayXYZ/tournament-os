@@ -52,6 +52,9 @@ let refreshes = Promise.resolve();
 // refresh that matches needs no request. The server can drop a token on its
 // own, so register again on each launch and after an hour.
 let registered: { key: string; deviceToken?: string; at: number } | null = null;
+// The last device token the listener reported. Remember it even if this call
+// cannot register it, so the next refresh tries again.
+let reported: string | null = null;
 const maxAge = 60 * 60 * 1000;
 
 export function syncDevice(
@@ -61,10 +64,12 @@ export function syncDevice(
 ) {
   const platform = Platform.OS;
   if (platform !== "android" && platform !== "ios") return Promise.resolve();
+  if (devicePushToken) reported = JSON.stringify(devicePushToken.data);
   if (subject !== owner || mode === "detach") {
     generation++;
     owner = subject;
     refreshes = Promise.resolve();
+    registered = null;
   }
   const epoch = generation;
   const prepare = bindings.then(async () => {
@@ -110,7 +115,6 @@ export function syncDevice(
         ? "production"
         : "development";
     const key = JSON.stringify([current, environment, status]);
-    const reported = devicePushToken && JSON.stringify(devicePushToken.data);
     if (
       mode === "refresh" &&
       registered?.key === key &&

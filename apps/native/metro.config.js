@@ -17,17 +17,20 @@ const config = getSentryExpoConfig(__dirname, {
 
 // Evaluate a module when its first export is used, not when its importer
 // loads. Expo leaves this off. Side-effect imports still run in order.
-// Gesture Handler keeps its own imports eager once something uses it. Its
-// Android root view crashes if it mounts before the package's native module
-// has loaded, and only an unrelated import loads that module.
-const gestureHandler = dirname(
-  require.resolve("react-native-gesture-handler/package.json"),
-);
+// These packages rely on import order, so their own imports stay eager once
+// the app uses them:
+// - Gesture Handler's Android root view crashes if it mounts before the
+//   package's native module has loaded.
+// - expo-notifications retries a failed token update from a module that runs
+//   on import, which would otherwise wait for a successful token request.
 const blockList = Object.fromEntries(
-  globSync("src/**/*.{ts,tsx}", { cwd: gestureHandler }).map((file) => [
-    join(gestureHandler, file),
-    true,
-  ]),
+  [
+    ["react-native-gesture-handler", "src/**/*.{ts,tsx}"],
+    ["expo-notifications", "build/**/*.js"],
+  ].flatMap(([name, files]) => {
+    const cwd = dirname(require.resolve(`${name}/package.json`));
+    return globSync(files, { cwd }).map((file) => [join(cwd, file), true]);
+  }),
 );
 config.transformer.getTransformOptions = async () => ({
   transform: { experimentalImportSupport: true, inlineRequires: { blockList } },

@@ -142,6 +142,9 @@ test("the bar slides out only over the tracker and stays until it has left", asy
   act(() => exit.done({ finished: false }));
   expect(bar()!.closest('[aria-hidden="true"]')).toBeNull();
   await show(true);
+  // The first exit had finished natively, but reports it only now.
+  act(() => exit.done({ finished: true }));
+  expect(bar()).toBeTruthy();
   act(() => navigation.slides.at(-1)!.done({ finished: true }));
   expect(bar()).toBeNull();
 });

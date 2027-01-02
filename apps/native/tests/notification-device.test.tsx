@@ -77,9 +77,9 @@ test("an unchanged device sends nothing until its token, permission or hour chan
   try {
     mocks.grant = true;
     await syncDevice("first", "enable");
-    // Resumes, and the listener call that reading the device token causes.
-    await syncDevice("first");
+    // The listener call that reading the device token causes, then a resume.
     await syncDevice("first", "refresh", device);
+    await syncDevice("first");
     expect(mocks.getDeviceToken).toHaveBeenCalledOnce();
     expect(mocks.getToken).toHaveBeenCalledOnce();
     expect(mocks.mutate).toHaveBeenCalledOnce();
@@ -111,6 +111,47 @@ test("a registration the server never accepted is tried again", async () => {
   await expect(syncDevice("first", "enable")).rejects.toThrow();
   await syncDevice("first");
   expect(mocks.mutate).toHaveBeenCalledTimes(2);
+});
+test("a rotated token that could not register is tried on the next refresh", async () => {
+  mocks.grant = true;
+  await syncDevice("first", "enable");
+  mocks.getDeviceToken.mockResolvedValue(rotated);
+
+  mocks.getToken.mockRejectedValueOnce(new Error("offline"));
+  await expect(syncDevice("first", "refresh", rotated)).rejects.toThrow();
+  expect(mocks.mutate).toHaveBeenCalledOnce();
+  await syncDevice("first");
+  expect(mocks.mutate).toHaveBeenCalledTimes(2);
+
+  // Rotated back while the session was being confirmed.
+  mocks.getDeviceToken.mockResolvedValue(device);
+  await syncDevice("first", "verify", device);
+  expect(mocks.mutate).toHaveBeenCalledTimes(2);
+  await syncDevice("first");
+  expect(mocks.mutate).toHaveBeenCalledTimes(3);
+  expect(mocks.getToken).toHaveBeenLastCalledWith(
+    expect.objectContaining({ devicePushToken: device }),
+  );
+});
+test("a token that rotates during a registration is registered next", async () => {
+  mocks.grant = true;
+  await syncDevice("first", "enable");
+  mocks.mutate.mockImplementationOnce(() =>
+    syncDevice("first", "verify", rotated),
+  );
+  await syncDevice("first", "enable");
+  mocks.getDeviceToken.mockResolvedValue(rotated);
+  await syncDevice("first");
+  expect(mocks.mutate).toHaveBeenCalledTimes(3);
+});
+test("signing back in registers again if sign-out left the binding stored", async () => {
+  mocks.grant = true;
+  await syncDevice("first", "enable");
+  const stored = mocks.data;
+  await syncDevice(null);
+  mocks.data = stored;
+  await syncDevice("first");
+  expect(mocks.mutate).toHaveBeenCalledTimes(3);
 });
 test("sign-out and account switch detach even after a failed provider refresh", async () => {
   mocks.grant = true;

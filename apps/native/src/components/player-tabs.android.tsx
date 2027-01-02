@@ -113,10 +113,13 @@ function Presence({
   if (mounted !== present) setMounted(present);
   const [progress] = useState(() => new Animated.Value(animated ? 0 : 1));
   useLayoutEffect(() => {
-    if (!animated) {
+    if (!animated || !present) {
       progress.setValue(shown ? 1 : 0);
       return;
     }
+    // A native animation can finish just before it is stopped and report it
+    // afterwards. Ignore that, or an old exit would cut a newer one short.
+    let active = true;
     const motion = Animated.timing(progress, {
       toValue: shown ? 1 : 0,
       duration: shown ? 180 : 240,
@@ -124,10 +127,13 @@ function Presence({
       useNativeDriver: true,
     });
     motion.start(({ finished }) => {
-      if (finished && !shown) setMounted(false);
+      if (active && finished && !shown) setMounted(false);
     });
-    return () => motion.stop();
-  }, [shown, animated, progress]);
+    return () => {
+      active = false;
+      motion.stop();
+    };
+  }, [shown, present, animated, progress]);
 
   if (!present) return null;
   return (

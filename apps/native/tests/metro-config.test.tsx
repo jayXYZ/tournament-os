@@ -1,24 +1,31 @@
 // @vitest-environment node
 import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { expect, it } from "vitest";
 
 const require = createRequire(import.meta.url);
 
-// Lazy imports inside the package crashed Android when Life Tracker opened.
-it("loads Gesture Handler's native module before its root view", async () => {
-  const { transformer } = require("../metro.config.js");
-  const { transform } = await transformer.getTransformOptions();
-  const { blockList } = transform.inlineRequires;
-  const root = require.resolve("react-native-gesture-handler/package.json");
-  const eager = Object.keys(blockList).map((file) =>
-    file.slice(root.length - "package.json".length),
-  );
-  // Every file between the package entry and the module has to be eager.
-  expect(eager).toEqual(
-    expect.arrayContaining([
+// Each list runs from the package entry to the module that has to run early.
+it.each([
+  [
+    // Without it, opening Life Tracker crashed Android.
+    "react-native-gesture-handler",
+    [
       "src/index.ts",
       "src/RNGestureHandlerModule.ts",
       "src/specs/NativeRNGestureHandlerModule.ts",
-    ]),
-  );
+    ],
+  ],
+  [
+    "expo-notifications",
+    ["build/index.js", "build/DevicePushTokenAutoRegistration.fx.js"],
+  ],
+])("keeps the imports inside %s eager", async (name, files) => {
+  const { transformer } = require("../metro.config.js");
+  const { transform } = await transformer.getTransformOptions();
+  const root = dirname(require.resolve(`${name}/package.json`));
+  for (const file of files)
+    expect(transform.inlineRequires.blockList).toHaveProperty([
+      join(root, file),
+    ]);
 });

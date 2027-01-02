@@ -1478,6 +1478,36 @@ test("Home loads its list while the session is checked and shows it only once li
   expect(mocks.tournaments).not.toHaveBeenCalled();
 });
 
+test("Home reads its list again when a check ends after a failed read", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const home = (network: object) => {
+      mocks.network.mockReturnValue({ scope: "a", session: "a", ...network });
+      act(() => root.render(<HomeScreen />));
+      return document.body.textContent;
+    };
+    const failed = () => {
+      throw new Error("private list diagnostic");
+    };
+    const empty = () => ({ status: "Exhausted", results: [] });
+    mocks.viewer.mockReturnValue("ready");
+    mocks.tournaments.mockImplementation(failed);
+    expect(home({ live: false, status: "checking" })).not.toContain("load");
+    mocks.tournaments.mockImplementation(empty);
+    expect(home({ live: true, status: "live" })).toContain("No active");
+
+    mocks.tournaments.mockImplementation(failed);
+    expect(home({ live: true, status: "live" })).toContain("Couldn’t load");
+    home({ live: false, status: "checking" });
+    expect(home({ live: true, status: "live" })).toContain("Couldn’t load");
+    home({ live: false, status: "checking" });
+    mocks.tournaments.mockImplementation(empty);
+    expect(home({ live: true, status: "live" })).toContain("No active");
+  } finally {
+    quiet.mockRestore();
+  }
+});
+
 test("Home keeps scanning available after a failed list read and waits for exhaustion before declaring it empty", () => {
   const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
