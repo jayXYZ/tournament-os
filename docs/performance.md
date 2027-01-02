@@ -797,8 +797,8 @@ and `pnpm perf:native`, which passed on both.
 
 | Asset          |    Before |     After |     Change |  Old limit → new limit |
 | -------------- | --------: | --------: | ---------: | ---------------------: |
-| iOS Hermes     | 9,290,910 | 8,294,041 |   -996,869 | 10,000,000 → 8,700,000 |
-| Android Hermes | 9,388,487 | 8,267,374 | -1,121,113 | 10,200,000 → 8,700,000 |
+| iOS Hermes     | 9,290,910 | 8,294,141 |   -996,769 | 10,000,000 → 8,700,000 |
+| Android Hermes | 9,388,487 | 8,267,421 | -1,121,066 | 10,200,000 → 8,700,000 |
 | iOS assets     |   120,775 |   120,775 |          0 |    130,000 (unchanged) |
 | Android assets | 1,095,678 |   122,550 |   -973,128 |    1,170,000 → 131,000 |
 
@@ -814,9 +814,10 @@ and `pnpm perf:native`, which passed on both.
   stay eager in `metro.config.js`: a release build crashed when Life Tracker
   opened on Android, because the package's root view needs its native module
   loaded first. `expo-notifications` stays eager too, so its retry of a failed
-  token update starts at launch. A package that depends on import order can fail the same way,
-  only on a device and only when its screen opens. After adding or upgrading a
-  native package, open its screens in an Android release build.
+  token update starts at launch. A package that depends on import order can
+  fail the same way, only on a device and only when its screen opens. After
+  adding or upgrading a native package, open its screens in an Android release
+  build.
 - **Android icons.** The full Material Symbols font was 976,956 bytes. A
   subset with the app's 17 icons is 3,828.
 - **Other packages.** `expo-device` and `expo-auth-session` are gone. Clerk needs

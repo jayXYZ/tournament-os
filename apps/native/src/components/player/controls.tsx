@@ -64,7 +64,7 @@ export class RetryBoundary extends Component<
     this.props.onFailure?.();
   }
   componentDidUpdate(previous: { hideFallback?: boolean }) {
-    // Nobody saw a failure that happened while hidden. Try again first.
+    // Try again when a failure stops being hidden.
     if (previous.hideFallback && !this.props.hideFallback && this.state.failure)
       this.setState({ failure: null });
   }

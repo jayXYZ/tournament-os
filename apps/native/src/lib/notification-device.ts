@@ -118,7 +118,8 @@ export function syncDevice(
     if (
       mode === "refresh" &&
       registered?.key === key &&
-      Date.now() - registered.at < maxAge &&
+      // A clock set back must not extend the hour.
+      Math.abs(Date.now() - registered.at) < maxAge &&
       (status !== "allowed" || !reported || reported === registered.deviceToken)
     )
       return;

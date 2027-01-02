@@ -35,7 +35,9 @@ vi.mock("expo-secure-store", () => ({
     mocks.data = null;
   },
 }));
-beforeEach(() => {
+beforeEach(async () => {
+  // Forget the last test's account and registration.
+  await syncDevice(null);
   mocks.data = null;
   mocks.grant = false;
   vi.clearAllMocks();
@@ -98,9 +100,13 @@ test("an unchanged device sends nothing until its token, permission or hour chan
     await syncDevice("first");
     expect(mocks.mutate).toHaveBeenCalledTimes(4);
 
+    vi.setSystemTime(Date.now() - 2 * 60 * 60 * 1000);
+    await syncDevice("first");
+    expect(mocks.mutate).toHaveBeenCalledTimes(5);
+
     // The player's own tap always registers.
     await syncDevice("first", "enable");
-    expect(mocks.mutate).toHaveBeenCalledTimes(5);
+    expect(mocks.mutate).toHaveBeenCalledTimes(6);
   } finally {
     vi.useRealTimers();
   }
