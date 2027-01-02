@@ -704,6 +704,31 @@ describe("a scheduled closing", () => {
     expect(await status(3)).toBe("confirmed");
   });
 
+  test("moving, clearing or copying it before a late job runs leaves registration closed", async () => {
+    for (const next of [CLOSES + HOUR, null]) {
+      vi.setSystemTime(NOW);
+      const { edit, join, read } = await closing();
+      vi.setSystemTime(CLOSES);
+      await edit({ registrationClosesAt: next });
+      expect(await read()).toEqual(closed("upcoming"));
+      await expect(join(1)).rejects.toThrow("not open for registration");
+    }
+    vi.setSystemTime(NOW);
+    const { t, owner, event } = await closing();
+    vi.setSystemTime(CLOSES);
+    await owner.mutation(api.series.addTimes, {
+      ...event,
+      startDates: [START + 24 * HOUR],
+    });
+    expect(
+      await t.run(async (ctx) =>
+        (await ctx.db.query("tournaments").take(10)).map(
+          ({ registration }) => registration,
+        ),
+      ),
+    ).toEqual(["closed", "closed"]);
+  });
+
   test("has to fall between now and the start", async () => {
     const { edit, stored, reach } = await closing();
     await expect(edit({ registrationClosesAt: START + 1 })).rejects.toThrow(

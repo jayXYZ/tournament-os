@@ -4,6 +4,7 @@ import { Globe } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { formatOpening } from '@paper-pairings/shared/event-start'
 import { useEventSeries } from '../use-event-series'
 import {
   RegistrationChoiceField,
@@ -31,6 +32,7 @@ export function PublishTournamentButton({
     | 'onDemand'
     | 'startDate'
     | 'timeZone'
+    | 'registrationClosesAt'
   >
   trigger?: ReactElement
 }) {
@@ -100,6 +102,15 @@ export function PublishTournamentButton({
         value={registration}
         onChange={setRegistration}
       />
+      {/* The saved time: one still being typed in Settings isn't published. */}
+      {tournament.onDemand || roster ? null : (
+        <p className="text-sm text-muted-foreground">
+          {sessions > 1 ? 'This session’s registration' : 'Registration'}{' '}
+          {tournament.registrationClosesAt === undefined
+            ? 'has no closing time.'
+            : `closes ${formatOpening(tournament.registrationClosesAt, tournament.timeZone)}.`}
+        </p>
+      )}
     </ConfirmActionDialog>
   )
 }

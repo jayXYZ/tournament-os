@@ -216,6 +216,21 @@ export async function closeScheduledRegistration(
   await writeRegistration(ctx, tournament, closedRegistration, null);
 }
 
+// Closes registration now if its time has passed and the job is late. An edit or
+// a copy made before that job runs must start from a closed event.
+export async function settleClosing(
+  ctx: MutationCtx,
+  tournament: Tournament,
+): Promise<Tournament> {
+  if (!closingPassed(tournament)) return tournament;
+  await closeScheduledRegistration(
+    ctx,
+    tournament._id,
+    tournament.registrationClosesAt!,
+  );
+  return (await ctx.db.get("tournaments", tournament._id))!;
+}
+
 async function writeRegistration(
   ctx: MutationCtx,
   tournament: Tournament,

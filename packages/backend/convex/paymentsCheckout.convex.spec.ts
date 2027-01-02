@@ -676,6 +676,37 @@ test("a payment that lands after suspension is refunded, and no new checkout sta
   ).toMatchObject([{ kind: "full", reason: "seat_unavailable" }]);
 });
 
+test("no checkout starts once registration's closing time passes, but an open order can still be paid", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  await insertPlayerUser(t, 1);
+  await insertPlayerUser(t, 2);
+  const closesAt = Date.now() + 60_000;
+  await t
+    .withIdentity(organizerIdentity)
+    .mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+      tournamentId,
+      registrationClosesAt: closesAt,
+    });
+  const checkout = (n: number) =>
+    t
+      .withIdentity(playerIdentity(n))
+      .action(api.payments.checkout.createEntryCheckout, { tournamentId });
+  await checkout(1);
+  // The clock moves without the closing job, which can run late.
+  vi.setSystemTime(closesAt);
+  expect((await tournamentDoc(t, tournamentId)).registration).toBe("open");
+  await expect(checkout(2)).rejects.toThrow("not open for registration");
+  await checkout(1);
+  await completePayment(t, await latestOrderFor(t, tournamentId, 1), "p1");
+  expect(
+    await t
+      .withIdentity(playerIdentity(1))
+      .query(api.tournaments.registrations.getMyRegistration, { tournamentId }),
+  ).toMatchObject({ entryStatus: "confirmed" });
+});
+
 test("concurrent checkouts: the newest attempt's attach wins and the stale one is refused", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);

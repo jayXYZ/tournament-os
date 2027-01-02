@@ -89,6 +89,7 @@ import {
   editedClosing,
   requireRegistrationTimes,
   scheduleClosing,
+  settleClosing,
   setRegistration as setRegistrationModel,
 } from "../model/registrationState";
 import {
@@ -445,10 +446,15 @@ export const updateTournamentSetup = mutation({
   },
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
-    const { tournament, user } = await requireOrganizerAccess(
+    const { tournament: found, user } = await requireOrganizerAccess(
       ctx,
       args.tournamentId,
     );
+    // Moving a time that has passed never keeps registration open.
+    const tournament =
+      args.registrationClosesAt === undefined
+        ? found
+        : await settleClosing(ctx, found);
     requirePreStartEditable(tournament);
     if (
       args.format !== undefined ||

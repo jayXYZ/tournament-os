@@ -196,6 +196,27 @@ test('publishing asks when players can register', async () => {
   })
 })
 
+test('publishing says whether registration has a closing time', async () => {
+  const text = () => document.body.textContent.replaceAll('\u202f', ' ')
+  const publish = (fields: Partial<Doc<'tournaments'>>) =>
+    act(() =>
+      root.render(
+        <PublishTournamentButton
+          tournament={{ ...tournament, lifecycle: 'setup', ...fields }}
+        />,
+      ),
+    )
+  publish({})
+  await click('Publish')
+  expect(text()).toContain('Registration has no closing time.')
+  publish({ registrationClosesAt: friday })
+  expect(text()).toContain(
+    'Registration closes Friday, March 6, 2099 at 6:00 PM EST.',
+  )
+  publish({ onDemand: { opensAt: 0, closesAt: friday } })
+  expect(text()).not.toContain('closing time')
+})
+
 test('publishing a registration-only event warns that closing is permanent', async () => {
   act(() =>
     root.render(

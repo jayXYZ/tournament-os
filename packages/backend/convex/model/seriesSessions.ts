@@ -35,6 +35,7 @@ import {
   requireRegistrationTimes,
   scheduleClosing,
   scheduleOpening,
+  settleClosing,
 } from "./registrationState";
 import { guestJoinAccess } from "./roster";
 import {
@@ -269,10 +270,11 @@ export async function unpublishedTimes(
 // registration as that one's stands.
 export async function addSessionTimes(
   ctx: MutationCtx,
-  source: Doc<"tournaments">,
+  event: Doc<"tournaments">,
   organizer: Doc<"users">,
   startDates: number[],
 ) {
+  const source = await settleClosing(ctx, event);
   requireCompetition(source);
   if (source.onDemand)
     throw userError(
