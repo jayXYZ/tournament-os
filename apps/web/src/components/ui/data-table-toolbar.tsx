@@ -46,6 +46,32 @@ function CalendarUnavailable() {
   )
 }
 
+const focusOnMount = (element: HTMLElement | null) =>
+  element?.focus({ preventScroll: true })
+
+// A render that waits for the download keeps no state, so this looks at focus
+// when the calendar is ready to appear.
+function DateRangeCalendar({
+  clear,
+  ...props
+}: {
+  clear: React.RefObject<HTMLButtonElement | null>
+  selected: DateRange | undefined
+  onSelect: (next: DateRange | undefined) => void
+}) {
+  const [autoFocus] = React.useState(
+    () => document.activeElement !== clear.current,
+  )
+  return (
+    <Calendar
+      mode="range"
+      autoFocus={autoFocus}
+      defaultMonth={props.selected?.from}
+      {...props}
+    />
+  )
+}
+
 // The row above a table: search on the left, one chip per filter, an
 // overflow menu for filters that only matter sometimes, and the table's own
 // actions pinned to the right. A filter holds either a set of option values
@@ -536,6 +562,7 @@ export function DataTableDateRangeFilter({
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
+  const clear = React.useRef<HTMLButtonElement>(null)
   const range = readDateRange(filter)
   const selected: DateRange | undefined =
     range.from === undefined && range.to === undefined
@@ -554,36 +581,38 @@ export function DataTableDateRangeFilter({
       onOpenChange={onOpenChange}
       contentClassName="w-auto"
     >
-      <React.Suspense
-        fallback={
-          // The size of a five-week month.
-          <div className="flex h-72 w-62 items-center justify-center">
-            <Spinner />
-          </div>
-        }
-      >
-        <Calendar
-          mode="range"
-          // The popover has already placed focus by the time this loads.
-          autoFocus
-          selected={selected}
-          defaultMonth={selected?.from}
-          onSelect={(next) =>
-            writeDateRange(
-              filter,
-              next
-                ? {
-                    from: next.from ? startOfDay(next.from) : undefined,
-                    to: next.to ? endOfDay(next.to) : undefined,
-                  }
-                : undefined,
-            )
+      {/* Holds focus until the calendar arrives. Otherwise it would start on
+          Clear and move away as the player presses it. */}
+      <div ref={focusOnMount} tabIndex={-1} className="outline-none">
+        <React.Suspense
+          fallback={
+            // The size of a five-week month.
+            <div className="flex h-72 w-62 items-center justify-center">
+              <Spinner />
+            </div>
           }
-        />
-      </React.Suspense>
+        >
+          <DateRangeCalendar
+            clear={clear}
+            selected={selected}
+            onSelect={(next) =>
+              writeDateRange(
+                filter,
+                next
+                  ? {
+                      from: next.from ? startOfDay(next.from) : undefined,
+                      to: next.to ? endOfDay(next.to) : undefined,
+                    }
+                  : undefined,
+              )
+            }
+          />
+        </React.Suspense>
+      </div>
       {selected ? (
         <div className="mt-2 border-t border-gray-a6 pt-2">
           <Button
+            ref={clear}
             type="button"
             variant="ghost"
             className="w-full justify-start"

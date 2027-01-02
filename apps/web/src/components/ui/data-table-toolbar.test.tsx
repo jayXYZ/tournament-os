@@ -45,6 +45,11 @@ afterEach(async () => {
 const popover = () =>
   document.querySelector<HTMLElement>('[data-slot=popover-content]')
 
+const clear = () =>
+  [...popover()!.querySelectorAll('button')].find(
+    (button) => button.textContent === 'Clear',
+  )!
+
 // A fresh module each time, so the calendar has not been downloaded yet.
 async function open() {
   const { DataTableToolbar } = await import('./data-table-toolbar')
@@ -60,6 +65,8 @@ test('opening a date filter downloads the calendar and moves focus to the chosen
   await open()
   expect(popover()).not.toBeNull()
   expect(popover()!.querySelector('[data-slot=calendar]')).toBeNull()
+  expect(popover()!.contains(document.activeElement)).toBe(true)
+  expect(document.activeElement).not.toBe(clear())
   await act(async () => {
     await import('@/components/ui/calendar')
   })
@@ -68,6 +75,16 @@ test('opening a date filter downloads the calendar and moves focus to the chosen
     new Date(2099, 2, 6).toLocaleDateString(),
   )
   // The first import of the calendar can be slow on a busy machine.
+}, 20_000)
+
+test('a calendar that arrives late leaves focus on Clear', async () => {
+  await open()
+  act(() => clear().focus())
+  await act(async () => {
+    await import('@/components/ui/calendar')
+  })
+  expect(popover()!.querySelector('[data-slot=calendar]')).not.toBeNull()
+  expect(document.activeElement).toBe(clear())
 }, 20_000)
 
 test('a failed calendar download says so and the filter can still be cleared', async () => {
@@ -81,9 +98,6 @@ test('a failed calendar download says so and the filter can still be cleared', a
   expect(popover()!.querySelector('[role=alert]')?.textContent).toContain(
     'Reload the page',
   )
-  const clear = [...popover()!.querySelectorAll('button')].find(
-    (button) => button.textContent === 'Clear',
-  )!
-  act(() => clear.click())
+  act(() => clear().click())
   expect(onChange).toHaveBeenCalledWith(undefined)
 })

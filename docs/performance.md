@@ -820,46 +820,48 @@ CI uses Linux and Node 24.
 ### Total JS and CSS per page
 
 The entry plus the route and its layouts. All 36 production routes fell on
-gzip, by 3.4 to 85.0 kB. No route loads more files than before.
+gzip, by 3.3 to 84.9 kB. No route loads more files than before.
 
 | Page                    |    Raw before → after | Gzip before → after | Files   |
 | ----------------------- | --------------------: | ------------------: | ------- |
-| Tournament finder       | 1,308,388 → 1,201,032 |   388,563 → 351,568 | 45 → 23 |
-| Tournament details      | 1,173,608 → 1,148,962 |   348,339 → 336,381 | 46 → 30 |
-| Player match page       | 1,165,519 → 1,155,234 |   346,448 → 339,584 | 43 → 31 |
-| Decklist                | 1,156,069 → 1,142,369 |   340,430 → 334,189 | 30 → 20 |
-| Player settings         | 1,121,170 → 1,116,645 |   327,736 → 324,373 | 20 → 18 |
-| Convention details      | 1,502,042 → 1,217,853 |   442,724 → 357,686 | 54 → 28 |
-| Sign in                 |   1,055,765 → 900,811 |   302,665 → 252,715 | 5 → 4   |
-| Organizer event list    | 1,340,169 → 1,230,811 |   399,118 → 361,089 | 55 → 30 |
-| Organizer overview      | 1,234,446 → 1,204,616 |   371,997 → 357,890 | 57 → 39 |
-| Organizer pairings      | 1,472,511 → 1,372,908 |   451,067 → 415,278 | 82 → 53 |
-| Organizer registrations | 1,462,508 → 1,354,288 |   445,477 → 407,170 | 77 → 50 |
-| Organizer standings     | 1,429,344 → 1,324,560 |   436,249 → 399,772 | 75 → 50 |
-| Organizer settings      | 1,361,062 → 1,324,977 |   416,193 → 398,321 | 75 → 47 |
+| Tournament finder       | 1,308,388 → 1,201,284 |   388,563 → 351,688 | 45 → 23 |
+| Tournament details      | 1,173,608 → 1,148,962 |   348,339 → 336,392 | 46 → 30 |
+| Player match page       | 1,165,519 → 1,155,234 |   346,448 → 339,594 | 43 → 31 |
+| Decklist                | 1,156,069 → 1,142,369 |   340,430 → 334,200 | 30 → 20 |
+| Player settings         | 1,121,170 → 1,116,645 |   327,736 → 324,394 | 20 → 18 |
+| Convention details      | 1,502,042 → 1,218,105 |   442,724 → 357,798 | 54 → 28 |
+| Sign in                 |   1,055,765 → 900,811 |   302,665 → 252,735 | 5 → 4   |
+| Organizer event list    | 1,340,169 → 1,231,063 |   399,118 → 361,200 | 55 → 30 |
+| Organizer overview      | 1,234,446 → 1,204,616 |   371,997 → 357,900 | 57 → 39 |
+| Organizer pairings      | 1,472,511 → 1,373,160 |   451,067 → 415,382 | 82 → 53 |
+| Organizer registrations | 1,462,508 → 1,354,540 |   445,477 → 407,274 | 77 → 50 |
+| Organizer standings     | 1,429,344 → 1,324,812 |   436,249 → 399,877 | 75 → 50 |
+| Organizer settings      | 1,361,062 → 1,324,977 |   416,193 → 398,341 | 75 → 47 |
 
 A convention with a description loads its Markdown renderer in a second step.
 Opening a date filter loads the calendar.
 
 ### Budgets
 
-Route rows count only code outside the entry. They rose because shared code
-left the entry, while every page total above fell.
+Route rows count only code outside the entry. Most rose because shared code
+left the entry, while every page total above fell. The convention row is new
+and catches its Markdown renderer loading up front again.
 
 | Asset                                   |        Raw before → after / limit | Gzip before → after / limit | Files before → after / limit |
 | --------------------------------------- | --------------------------------: | --------------------------: | ---------------------------: |
-| Entry JS                                |       887,043 → 735,988 / 850,000 | 273,906 → 224,788 / 262,000 |                    2 → 1 / 4 |
+| Entry JS                                |       887,043 → 735,988 / 850,000 | 273,906 → 224,816 / 262,000 |                    2 → 1 / 4 |
 | Entry CSS                               |       167,763 → 163,940 / 174,000 |    28,163 → 27,377 / 29,000 |                    1 → 1 / 3 |
-| All client JS + CSS                     | 2,585,085 → 2,573,970 / 2,780,000 | 814,565 → 804,217 / 875,000 |              169 → 138 / 150 |
-| `/`                                     |       253,582 → 301,104 / 325,000 |   86,494 → 99,404 / 107,000 |                 42 → 21 / 27 |
-| `/tournaments/demo`                     |       118,802 → 249,034 / 270,000 |    46,270 → 84,223 / 91,000 |                 43 → 28 / 34 |
-| `/tournaments/demo/play`                |       110,713 → 255,306 / 276,000 |    44,379 → 87,420 / 94,500 |                 40 → 29 / 35 |
-| `/tournaments/demo/decklist`            |       101,263 → 242,441 / 262,000 |    38,361 → 82,024 / 88,500 |                 27 → 18 / 24 |
-| `/admin/tournaments/demo`               |       179,640 → 304,688 / 329,000 |  69,928 → 105,723 / 114,000 |                 54 → 37 / 43 |
-| `/admin/tournaments/demo/pairings`      |       417,705 → 472,980 / 508,000 | 148,998 → 163,110 / 175,000 |                 79 → 51 / 57 |
-| `/admin/tournaments/demo/registrations` |       407,702 → 454,360 / 489,000 | 143,408 → 155,007 / 167,000 |                 74 → 48 / 54 |
-| `/admin/tournaments/demo/settings`      |       306,256 → 425,049 / 457,000 | 114,124 → 146,168 / 157,000 |                 72 → 45 / 51 |
-| Markdown editor                         |       690,824 → 674,471 / 730,000 | 211,428 → 207,750 / 230,000 |                   7 → 7 / 13 |
+| All client JS + CSS                     | 2,585,085 → 2,574,222 / 2,780,000 | 814,565 → 804,317 / 875,000 |              169 → 138 / 150 |
+| `/`                                     |       253,582 → 301,356 / 325,000 |   86,494 → 99,495 / 107,000 |                 42 → 21 / 27 |
+| `/tournaments/demo`                     |       118,802 → 249,034 / 270,000 |    46,270 → 84,199 / 91,000 |                 43 → 28 / 34 |
+| `/tournaments/demo/play`                |       110,713 → 255,306 / 276,000 |    44,379 → 87,401 / 94,500 |                 40 → 29 / 35 |
+| `/tournaments/demo/decklist`            |       101,263 → 242,441 / 262,000 |    38,361 → 82,007 / 88,500 |                 27 → 18 / 24 |
+| `/conventions/demo`                     |       447,236 → 318,177 / 342,000 | 140,655 → 105,605 / 114,000 |                 51 → 26 / 32 |
+| `/admin/tournaments/demo`               |       179,640 → 304,688 / 329,000 |  69,928 → 105,707 / 114,000 |                 54 → 37 / 43 |
+| `/admin/tournaments/demo/pairings`      |       417,705 → 473,232 / 508,000 | 148,998 → 163,189 / 175,000 |                 79 → 51 / 57 |
+| `/admin/tournaments/demo/registrations` |       407,702 → 454,612 / 489,000 | 143,408 → 155,081 / 167,000 |                 74 → 48 / 54 |
+| `/admin/tournaments/demo/settings`      |       306,256 → 425,049 / 457,000 | 114,124 → 146,148 / 157,000 |                 72 → 45 / 51 |
+| Markdown editor                         |       690,824 → 674,471 / 730,000 | 211,428 → 207,749 / 230,000 |                   7 → 7 / 13 |
 
 Fewer preload links made every server response smaller.
 
@@ -869,6 +871,7 @@ Fewer preload links made every server response smaller.
 | `/tournaments/demo`                     |      15,485 |    13,575 / 16,000 |
 | `/tournaments/demo/play`                |      16,907 |    15,519 / 18,000 |
 | `/tournaments/demo/decklist`            |      15,554 |    14,432 / 17,000 |
+| `/conventions/demo`                     |      16,325 |    13,243 / 15,000 |
 | `/admin/tournaments/demo`               |      16,351 |    14,284 / 17,000 |
 | `/admin/tournaments/demo/pairings`      |      19,403 |    16,024 / 18,500 |
 | `/admin/tournaments/demo/registrations` |      18,812 |    15,713 / 18,000 |
@@ -884,8 +887,8 @@ another hook from the package, but no launch time was measured.
 
 ### Sentry now fits
 
-A separate build that kept `Sentry.init` had 799,764 raw and 246,932 gzip
-bytes of entry JS, and 2,637,308 and 826,517 for all client code. All are
+A separate build that kept `Sentry.init` had 799,764 raw and 246,951 gzip
+bytes of entry JS, and 2,637,560 and 826,602 for all client code. All are
 inside the limits above, which leave about 6% for it in the entry. Production
 builds [still leave it out](error-monitoring.md#web-appsweb--sentrytanstackstart-react).
 
