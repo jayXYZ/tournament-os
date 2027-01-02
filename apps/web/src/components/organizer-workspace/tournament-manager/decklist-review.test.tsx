@@ -453,6 +453,37 @@ test('same-name entries keep their identity from missing queue to guest exceptio
   })
 })
 
+test('a page of flagged rows draws only its own rows', () => {
+  query.mockReturnValue({ version: 'v1', updatedAt: Date.now() })
+  let drawn: Array<string> = []
+  const flagged = (registrationId: string) => ({
+    registrationId,
+    get playerName() {
+      drawn.push(registrationId)
+      return 'Alex'
+    },
+    status: 'illegal',
+    acceptedStatus: 'illegal',
+  })
+  const first = flagged('first')
+  const inspect = vi.fn()
+  const show = (results: Array<unknown>) => {
+    paginate.mockReturnValue({ results, status: 'Exhausted' })
+    act(() =>
+      root.render(
+        <FlaggedDecklists tournamentId={tournament._id} inspect={inspect} />,
+      ),
+    )
+  }
+  show([first])
+  toggle(true)
+  expect(drawn).toContain('first')
+  drawn = []
+  show([first, flagged('second')])
+  expect(container.querySelectorAll('[role=listitem]')).toHaveLength(2)
+  expect(new Set(drawn)).toEqual(new Set(['second']))
+})
+
 test('missing rows are not drawn again when only the panel changes', () => {
   let drawn = 0
   const rows = [

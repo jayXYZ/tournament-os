@@ -101,6 +101,7 @@ export function PlayerMeetingCard({
             className="min-w-[420px]"
             // Staff read this list aloud, so turn pages as seldom as possible.
             pageSize={100}
+            pagesStartAtTop
             noResultsLabel="No players match your search."
             toolbar={(table) => (
               <DataTableToolbar

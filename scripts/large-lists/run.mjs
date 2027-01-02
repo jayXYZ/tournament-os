@@ -39,6 +39,27 @@ async function expectContiguous(list) {
     )
     .toBe(true);
 }
+// A group that can be skipped clips whatever a long name pushes past its edge.
+async function expectUnclipped(page) {
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const groups = [...document.querySelectorAll("*")].filter(
+          (el) =>
+            getComputedStyle(el).contentVisibility === "auto" &&
+            el.firstElementChild?.checkVisibility({
+              contentVisibilityAuto: true,
+            }),
+        );
+        return {
+          drawn: groups.length > 0,
+          clipped: groups.filter((el) => el.scrollWidth > el.clientWidth)
+            .length,
+        };
+      }),
+    )
+    .toEqual({ drawn: true, clipped: 0 });
+}
 const skipsRows = (list) =>
   list.evaluate((el) =>
     [...el.children].some(
@@ -88,6 +109,11 @@ async function checkMatches(browser) {
   await expect(rows).toHaveCount(SIZE / 2);
   await expect.poll(() => skipsRows(list)).toBe(true);
   await expectContiguous(list);
+  await expectUnclipped(page);
+  // Past the width where the result moves up beside the names.
+  await page.setViewportSize({ ...VIEWPORT, width: 660 });
+  await expectUnclipped(page);
+  await page.setViewportSize(VIEWPORT);
   const height = () => page.evaluate(() => document.body.scrollHeight);
   const before = await height();
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight / 2));
@@ -130,17 +156,7 @@ async function checkTabs(browser, view, press, stops) {
           .closest("[role=listitem]")
           ?.getAttribute("aria-posinset") - 1,
     );
-  // A long name leaves the buttons beside it inside the list. Part of a pixel
-  // is rounding while a dialog scales in.
-  expect(
-    await list.evaluate((el) => {
-      const edge = el.getBoundingClientRect().right + 0.5;
-      return [...el.querySelectorAll("button")]
-        .slice(0, 40)
-        .map((button) => button.getBoundingClientRect().right - edge)
-        .filter((over) => over > 0);
-    }),
-  ).toEqual([]);
+  await expectUnclipped(page);
   // Past the end of the first group.
   await rows.nth(20).getByRole("button").first().focus();
   for (let press = 1; press <= 40 * stops; press++) {
@@ -194,6 +210,12 @@ async function checkFlagged(browser) {
   await grow(SIZE);
   await growing.keyboard.press("Escape");
   await expect(player).toBeFocused();
+  await review.focus();
+  await growing.keyboard.press("Enter");
+  await expect(growing.getByRole("dialog")).toBeVisible();
+  await grow(160);
+  await growing.keyboard.press("Escape");
+  await expect(review).toBeFocused();
   expect(growing.errors).toEqual([]);
   await growing.close();
   return checkTabs(browser, "flagged", summary, 2);
@@ -204,6 +226,18 @@ async function checkMeeting(browser) {
   const rows = page.getByRole("table").locator("tbody tr");
   await expect(rows).toHaveCount(100);
   await expect(page.getByText("Page 1 of 11")).toBeVisible();
+  // A new page is read from its top, by Tab and by eye.
+  await page.getByRole("button", { name: "Next" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Page 2 of 11")).toBeVisible();
+  await expect(rows.first()).toBeInViewport();
+  await tab(page);
+  await expect(page.locator(":focus")).toHaveText(/^Player 201(?!\d)/);
+  await page.getByRole("button", { name: "Previous" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(rows.first()).toBeInViewport();
+  await tab(page);
+  await expect(page.locator(":focus")).toHaveText(/^Player 1(?!\d)/);
   await page.getByRole("searchbox").fill("player 2048");
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText("1024");
@@ -217,6 +251,7 @@ async function checkDraft(browser) {
   if (browser.browserType() === chromium)
     expect(await page.evaluate(() => window.find("Player 2048"))).toBe(true);
   await page.getByRole("heading", { name: "Pod 256" }).scrollIntoViewIfNeeded();
+  await expectUnclipped(page);
   const last = page.getByRole("button", { name: /^Player 2048/ });
   await last.focus();
   await expect(last).toBeInViewport({ ratio: 1 });

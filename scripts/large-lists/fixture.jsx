@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { PublicDecklists } from "@/components/public-decklists";
 import { TournamentPublicResults } from "@/components/tournament-public-results";
 import { DraftSeatingCard } from "@/components/organizer-workspace/tournament-manager/draft-seating-card";
 import {
+  DecklistReview,
   FlaggedDecklists,
   MissingDecklists,
 } from "@/components/organizer-workspace/tournament-manager/decklist-review";
@@ -18,6 +20,16 @@ const results = (publication) => (
     publication={publication}
   />
 );
+// As the registrations page opens a review from either list.
+function Inspected({ list: List, ...props }) {
+  const [id, inspect] = useState(null);
+  return (
+    <>
+      <List {...props} inspect={inspect} />
+      {id && <DecklistReview registrationId={id} close={() => inspect(null)} />}
+    </>
+  );
+}
 const views = {
   standings: () => results({ pairings: false, standings: true }),
   matches: () => results({ pairings: true, standings: false }),
@@ -30,17 +42,12 @@ const views = {
   ),
   decklists: () => <PublicDecklists publicCode="test" />,
   missing: () => (
-    <MissingDecklists
+    <Inspected
+      list={MissingDecklists}
       tournament={{ _id: "t1", lifecycle: "upcoming", format: "modern" }}
-      inspect={(id) => (window.inspected = id)}
     />
   ),
-  flagged: () => (
-    <FlaggedDecklists
-      tournamentId="t1"
-      inspect={(id) => (window.inspected = id)}
-    />
-  ),
+  flagged: () => <Inspected list={FlaggedDecklists} tournamentId="t1" />,
 };
 
 const root = createRoot(document.getElementById("root"));

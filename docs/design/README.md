@@ -192,11 +192,12 @@ Public matches, public decklists, and missing and flagged decklists use the
 stays on the page for browser Find and Tab. Above 100 rows the browser skips
 layout and paint for groups of 50 outside the view, and each row gives its
 position and the total for screen readers. Focus follows a row that a live
-update moves. The player meeting roster has pages of 100 and a search. Draft
-seating skips whole pods the same way. Chromium's accessibility tree omits the
-rows or seats of a skipped group until it is near the view. Pod headings are
-always there. The check below reads public matches to the end through that tree.
-Check with a real screen reader too.
+update moves. The player meeting roster has pages of 100 and a search, and
+turning a page moves focus back to the top of the table. Draft seating skips
+whole pods the same way. Chromium's accessibility tree omits the rows or seats
+of a skipped group until it is near the view. Pod headings are always there.
+The check below reads public matches to the end through that tree. Check with a
+real screen reader too.
 
 Run `node scripts/large-lists/run.mjs` for these lists at 2,048 players in
 Chromium and WebKit. To compare rendering cost between two revisions, run

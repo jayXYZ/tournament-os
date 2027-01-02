@@ -35,8 +35,14 @@ const matches = () => {
     matches: Array.from({ length: size() / 2 }, (_, i) => ({
       matchId: `m${i + 1}`,
       tableNumber: i + 1,
-      matchStatus: "upcoming",
-      players: [{ name: name(i * 2) }, { name: name(i * 2 + 1) }],
+      // Player 8 has won, so the result repeats the long name.
+      matchStatus: i === 3 ? "completed" : "upcoming",
+      resultKind: "played",
+      playerReported: true,
+      players: [
+        { name: name(i * 2), gameWins: 0, gameDraws: 0 },
+        { name: name(i * 2 + 1), gameWins: 2, gameDraws: 0 },
+      ],
     })),
   };
 };
@@ -66,6 +72,7 @@ const answers = {
     ),
   "tournaments/decklists:listMissingDecklists": () => field(player),
   "tournaments/registrations:getRegistrationDetail": () => undefined,
+  "tournaments/decklists:getDecklistForRegistration": () => undefined,
   "cardCatalog:latest": () => null,
 };
 

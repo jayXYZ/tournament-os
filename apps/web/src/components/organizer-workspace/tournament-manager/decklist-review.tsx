@@ -30,6 +30,7 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { useClientClock, useDeckClock } from '@/hooks/use-client-clock'
+import { restoreDialogFocus } from '@/lib/restore-dialog-focus'
 
 // Load the local card index only when staff open a submitted list.
 const DecklistEditor = lazy(async () => ({
@@ -60,76 +61,65 @@ const reviewList = {
 
 type Inspect = (id: RegistrationId) => void
 
-// The panels around these lists redraw every minute for their deadlines. The
-// rows need not.
-const MissingRows = memo(function MissingRows({
-  rows,
+// The panels around these rows redraw every minute for their deadlines, and the
+// flagged list on each page of eight it loads. A row draws again only for
+// itself.
+const MissingRow = memo(function MissingRow({
+  row,
   inspect,
 }: {
-  rows:
-    | FunctionReturnType<typeof api.tournaments.decklists.listMissingDecklists>
-    | undefined
+  row: FunctionReturnType<
+    typeof api.tournaments.decklists.listMissingDecklists
+  >[number]
   inspect: Inspect
 }) {
   return (
-    <LongList
-      items={rows ?? []}
-      getKey={(row) => row.registrationId}
-      {...reviewList}
-    >
-      {(row) => (
-        <>
-          <PlayerNameButton
-            registrationId={row.registrationId}
-            className="wrap-anywhere"
-            name={entryLabel(row.playerName, row.registrationId)}
-          />
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => inspect(row.registrationId)}
-          >
-            Review
-          </Button>
-        </>
-      )}
-    </LongList>
+    <>
+      <PlayerNameButton
+        registrationId={row.registrationId}
+        className="wrap-anywhere"
+        name={entryLabel(row.playerName, row.registrationId)}
+      />
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => inspect(row.registrationId)}
+      >
+        Review
+      </Button>
+    </>
   )
 })
 
-const FlaggedRows = memo(function FlaggedRows({
-  rows,
+const FlaggedRow = memo(function FlaggedRow({
+  row,
   inspect,
 }: {
-  rows: FunctionReturnType<
+  row: FunctionReturnType<
     typeof api.tournaments.decklists.listDecklistsForReview
-  >['page']
+  >['page'][number]
   inspect: Inspect
 }) {
   return (
-    <LongList items={rows} getKey={(row) => row.registrationId} {...reviewList}>
-      {(row) => (
-        <>
-          <span className="wrap-anywhere">
-            <PlayerNameButton
-              registrationId={row.registrationId}
-              name={entryLabel(row.playerName, row.registrationId)}
-            />{' '}
-            · Now {row.status} · At save {row.acceptedStatus}
-          </span>
-          {row.companion && (
-            <span className="wrap-anywhere">Companion · {row.companion}</span>
-          )}
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => inspect(row.registrationId)}
-          >
-            Review
-          </Button>
-        </>
+    <>
+      <span className="wrap-anywhere">
+        <PlayerNameButton
+          registrationId={row.registrationId}
+          name={entryLabel(row.playerName, row.registrationId)}
+        />{' '}
+        · Now {row.status} · At save {row.acceptedStatus}
+      </span>
+      {row.companion && (
+        <span className="wrap-anywhere">Companion · {row.companion}</span>
       )}
-    </LongList>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => inspect(row.registrationId)}
+      >
+        Review
+      </Button>
+    </>
   )
 })
 
@@ -180,7 +170,13 @@ export function MissingDecklists({
         Active players without a list or an exception. Guests need an account to
         submit online. Missing lists never block play.
       </p>
-      <MissingRows rows={missing} inspect={inspect} />
+      <LongList
+        items={missing ?? []}
+        getKey={(row) => row.registrationId}
+        {...reviewList}
+      >
+        {(row) => <MissingRow row={row} inspect={inspect} />}
+      </LongList>
     </details>
   )
 }
@@ -198,6 +194,9 @@ export function DecklistReview({
   )
   const { busy, run } = useBusyAction()
   const [dirty, setDirty] = useState(false)
+  // Radix returns focus only to its own trigger. The change made here can also
+  // take the row off its list.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null)
 
   function record(exception: 'paper' | 'guest' | null) {
     if (!data) return
@@ -223,7 +222,10 @@ export function DecklistReview({
           close()
       }}
     >
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent
+        className="max-h-[90svh] overflow-y-auto sm:max-w-2xl"
+        onCloseAutoFocus={(event) => restoreDialogFocus(event, opener)}
+      >
         <DialogHeader>
           <DialogTitle>
             Decklist{' '}
@@ -395,7 +397,13 @@ export function FlaggedDecklists({
         lists stay on file.
       </p>
       {complete && !results.length && <p>No submitted lists need review.</p>}
-      <FlaggedRows rows={sorted} inspect={inspect} />
+      <LongList
+        items={sorted}
+        getKey={(row) => row.registrationId}
+        {...reviewList}
+      >
+        {(row) => <FlaggedRow row={row} inspect={inspect} />}
+      </LongList>
     </details>
   )
 }

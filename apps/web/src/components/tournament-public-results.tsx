@@ -403,7 +403,8 @@ function MatchRow({
         </span>
         <ScoreSlipResult
           row={match}
-          className="shrink-0"
+          // It names the winner, and a skipped group clips what overflows it.
+          className="shrink-0 wrap-anywhere sm:max-w-1/2"
           pendingLabel={cancelled ? 'No result recorded' : 'Awaiting'}
         />
       </div>
