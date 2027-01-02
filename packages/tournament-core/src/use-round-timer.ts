@@ -62,8 +62,10 @@ export function useRoundTimer(
 }
 
 // The display changes each time a whole number of seconds remain, which is
-// rarely on a whole second of the wall clock.
+// rarely on a whole second of the wall clock. Zero itself is the exception:
+// overtime starts just after it.
 function nextSecond(endsAt: number, at: number) {
+  if (at === endsAt) return endsAt;
   return endsAt - (Math.ceil((endsAt - at) / 1000) - 1) * 1000;
 }
 

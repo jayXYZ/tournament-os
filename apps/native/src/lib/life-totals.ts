@@ -148,7 +148,6 @@ function update(change: Partial<Snapshot>) {
 function saveNow() {
   clearTimeout(saveTimer);
   if (unsavedSince === undefined) return;
-  unsavedSince = undefined;
   const last = snapshot();
   const { current, archives } = last;
   let saved = false;
@@ -169,9 +168,10 @@ function saveNow() {
       revision: revision + 1,
     });
     revision++;
+    unsavedSince = undefined;
     saved = true;
   } catch {
-    // Keep counting in memory and retry persistence on the next change.
+    // Keep counting in memory. The next tap, or leaving the app, tries again.
   }
   if (saved !== last.saved) publish({ ...last, saved });
 }

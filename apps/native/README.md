@@ -189,8 +189,8 @@ signing in.
 
 The score on screen changes with each tap. The game is saved once taps pause
 for 300 ms, at most two seconds into a run of taps, and at once when the
-player leaves the tracker or app or resets the game. A crash can lose the
-taps since the last save.
+player leaves the app or resets the game. A failed save is tried again on the
+next tap or on leaving. A crash can lose the taps since the last save.
 
 Use the [live round rehearsal](../../docs/native-live-clock.md) to check
 the tracker clock, retained totals and notification preferences across two

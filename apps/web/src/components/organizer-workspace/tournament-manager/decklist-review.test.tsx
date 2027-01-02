@@ -529,7 +529,7 @@ test('an empty filtered page advances automatically and shows the verdict at sav
   })
   render()
   expect(container.textContent).toContain('needing review (2)')
-  expect(container.querySelector('li')?.textContent).toContain(
+  expect(container.querySelector('[role=listitem]')?.textContent).toContain(
     'Now unverified · At save illegal',
   )
   expect(loadMore).toHaveBeenCalledTimes(1)

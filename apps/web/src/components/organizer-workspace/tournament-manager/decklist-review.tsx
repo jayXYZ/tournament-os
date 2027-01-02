@@ -17,7 +17,7 @@ import {
   decklistTag,
   decklistWindow,
 } from '@/components/shared/decklist-window'
-import { BoxVirtualList } from '@/components/shared/virtual-list'
+import { LongList } from '@/components/shared/long-list'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -49,10 +49,12 @@ function entryLabel(name: string | undefined, id: RegistrationId) {
 // would read as nothing to review.
 const unchecked = '· Open to check'
 
-const reviewListClasses = {
-  boxClassName: '-mx-1 max-h-64 scroll-py-1 px-1',
-  className: 'divide-y',
+const reviewList = {
+  rowHeight: 33,
+  className: '-mx-1 max-h-64 scroll-py-1 overflow-y-auto',
+  groupClassName: 'px-1',
   rowClassName: 'flex items-center justify-between gap-2 py-1',
+  betweenClassName: 'border-t',
 }
 
 export function MissingDecklists({
@@ -102,11 +104,10 @@ export function MissingDecklists({
         Active players without a list or an exception. Guests need an account to
         submit online. Missing lists never block play.
       </p>
-      <BoxVirtualList
+      <LongList
         items={missing ?? []}
         getKey={(row) => row.registrationId}
-        rowHeight={33}
-        {...reviewListClasses}
+        {...reviewList}
       >
         {(row) => (
           <>
@@ -123,7 +124,7 @@ export function MissingDecklists({
             </Button>
           </>
         )}
-      </BoxVirtualList>
+      </LongList>
     </details>
   )
 }
@@ -338,11 +339,10 @@ export function FlaggedDecklists({
         lists stay on file.
       </p>
       {complete && !results.length && <p>No submitted lists need review.</p>}
-      <BoxVirtualList
+      <LongList
         items={sorted}
         getKey={(row) => row.registrationId}
-        rowHeight={33}
-        {...reviewListClasses}
+        {...reviewList}
       >
         {(row) => (
           <>
@@ -365,7 +365,7 @@ export function FlaggedDecklists({
             </Button>
           </>
         )}
-      </BoxVirtualList>
+      </LongList>
     </details>
   )
 }

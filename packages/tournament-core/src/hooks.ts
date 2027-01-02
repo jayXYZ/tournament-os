@@ -256,14 +256,16 @@ export function useDeckClock(
   const passed = boundary !== undefined && Date.now() >= boundary;
   const subscribe = useCallback(
     (notify: () => void) =>
-      boundary === undefined || passed
+      boundary === undefined
         ? () => {}
         : clock.subscribe(
             (at) => (at < boundary ? boundary : Infinity),
             notify,
           ),
-    // A device clock can step back after the boundary has passed. The next
-    // render then reads false again and waits for it once more.
+    // A device clock can step back after the boundary has passed. Listening on
+    // through the minute notices that on the next wake, and `passed` on the
+    // next render. Neither holds a timer until then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [clock, boundary, passed],
   );
   return useSyncExternalStore(

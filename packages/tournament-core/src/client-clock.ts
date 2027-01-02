@@ -54,11 +54,16 @@ export function useClientClock(
     (notify: () => void) =>
       enabled
         ? clock.subscribe(
-            (at) => roundedClock(at, resolutionMs, "down") + resolutionMs,
+            // Rounded up, the time still reads as the boundary on the boundary
+            // itself and changes just after it.
+            (at) =>
+              round === "up"
+                ? roundedClock(at, resolutionMs, "up")
+                : roundedClock(at, resolutionMs, "down") + resolutionMs,
             notify,
           )
         : () => {},
-    [clock, enabled, resolutionMs],
+    [clock, enabled, resolutionMs, round],
   );
   const read = () => roundedClock(Date.now(), resolutionMs, round);
   return useSyncExternalStore(subscribe, read, read);

@@ -130,6 +130,17 @@ test("a clock stepped back after the boundary crosses it again on time", () => {
   expect(latest).toBe(expires);
 });
 
+test("a wake notices a clock stepped back after the boundary", () => {
+  vi.setSystemTime(expires + 200);
+  render(lastMinute);
+  expect(latest).toBe(expires);
+  vi.setSystemTime(expires - 300);
+  act(() => wake.forEach((refresh) => refresh()));
+  expect(latest).toBe(lastMinute);
+  advance(301);
+  expect(latest).toBe(expires);
+});
+
 test("a wake inside the boundary minute rereads the time", () => {
   vi.setSystemTime(expires - 1000);
   render(lastMinute);

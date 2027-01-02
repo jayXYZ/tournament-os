@@ -229,8 +229,8 @@ const StandingsRow = memo(function StandingsRow({
             // as it opens for the scroll that reveals it.
             skippable && !expanded && '[content-visibility:auto]',
             statusLabel
-              ? '[contain-intrinsic-block-size:2.25rem]'
-              : '[contain-intrinsic-block-size:1.25rem]',
+              ? '[contain-intrinsic-block-size:auto_2.25rem]'
+              : '[contain-intrinsic-block-size:auto_1.25rem]',
           )}
         >
           <span className="w-9 shrink-0 text-sm font-semibold tabular-nums text-muted-foreground">

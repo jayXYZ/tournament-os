@@ -10,6 +10,7 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Action } from "@/components/player/controls";
+import { previewDecklist } from "@/lib/decklist";
 import TournamentScreen, {
   EventScreen,
 } from "@/app/(tabs)/(home)/tournaments/[code]";
@@ -135,6 +136,13 @@ vi.mock("@/components/player/controls", async (original) => {
     await original<typeof import("@/components/player/controls")>();
   return { ...controls, Action: vi.fn(controls.Action) };
 });
+vi.mock("@/lib/decklist", async (original) => {
+  const decklist = await original<typeof import("@/lib/decklist")>();
+  return {
+    ...decklist,
+    previewDecklist: vi.fn(decklist.previewDecklist),
+  };
+});
 vi.mock("@/lib/typography", () => ({ useNumeralFont: () => null }));
 vi.mock("@/components/hold-button", () => ({
   HoldButton: ({
@@ -176,7 +184,11 @@ vi.mock("@paper-pairings/core", async (importOriginal) => ({
   useMyMatchHistory: mocks.history,
   useDropSelf: () => mocks.drop,
   useReportResult: () => mocks.report,
-  useSubmitMyDecklist: () => mocks.submit,
+  // A new function each render, as in the app.
+  useSubmitMyDecklist:
+    () =>
+    (...args: unknown[]) =>
+      mocks.submit(...args),
 }));
 
 let root: Root;
@@ -584,6 +596,16 @@ test("typing in one card row re-renders no other row", async () => {
   expect(rows).not.toContain("Remove Maindeck card 1");
   expect(rows).not.toContain("Remove Sideboard card 1");
   expect(input("Maindeck card 2 name").value).toBe("Plains");
+});
+
+test("a keystroke checks the list once, after the letter shows", async () => {
+  await build();
+  const check = vi.mocked(previewDecklist).mockClear();
+  type("Sideboard card 1 name", "Islands");
+  expect(check).toHaveBeenCalledOnce();
+  expect(check.mock.calls[0][0].sideboard[0].name).toBe("Islands");
+  type("Deck name", "Travel deck");
+  expect(check).toHaveBeenCalledOnce();
 });
 
 test("a new catalog changes the preview and saved read within the current minute", async () => {

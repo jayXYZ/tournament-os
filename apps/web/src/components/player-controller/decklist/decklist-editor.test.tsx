@@ -10,6 +10,7 @@ import { fixtureCatalog } from '../../../../../../packages/shared/src/decklist.f
 import { LocalDeckPreview } from './paste-list'
 import { DecklistEditor } from './decklist-editor'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { DropdownMenu } from '@/components/ui/dropdown-menu'
 
 const { mutate, catalog, pages, previous } = vi.hoisted(() => ({
   mutate: vi.fn(),
@@ -47,6 +48,10 @@ vi.mock('./card-search-input', () => ({
     </>
   ),
 }))
+vi.mock(import('@/components/ui/dropdown-menu'), async (original) => {
+  const menu = await original()
+  return { ...menu, DropdownMenu: vi.fn(menu.DropdownMenu) }
+})
 vi.mock('../player-access-shell', () => ({ PlayerPageEmpty: () => null }))
 
 const tournamentId = 't1' as Id<'tournaments'>
@@ -553,6 +558,35 @@ test('a banned paste survives refusal, shows manual review after a settings chan
   expect(mutate.mock.calls[1][0].expectedRevision).toBe(0)
   expect(mutate.mock.calls[1][0].maindeck[1].name).toBe('Badgermole Cub')
 })
+test('editing one card, or the deck name, re-renders no other card', () => {
+  render(1, 'Island', true)
+  click('Add banned')
+  // One menu per card.
+  const rows = vi.mocked(DropdownMenu).mockClear()
+  act(() =>
+    container
+      .querySelector<HTMLButtonElement>(
+        '[aria-label="Add one Badgermole Cub"]',
+      )!
+      .click(),
+  )
+  expect(container.textContent).toContain('62 main')
+  expect(rows).toHaveBeenCalledOnce()
+  rows.mockClear()
+  const deckName = container.querySelector<HTMLInputElement>(
+    'input[placeholder^="Optional"]',
+  )!
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(deckName, 'Cubs')
+    deckName.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(deckName.value).toBe('Cubs')
+  expect(rows).not.toHaveBeenCalled()
+})
+
 test('manual entry preserves the draft after a confirmed ban', async () => {
   render(1, 'Island', true)
   click('Add banned')

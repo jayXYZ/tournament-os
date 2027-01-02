@@ -72,6 +72,14 @@ test("turns to overtime as time runs out and then counts up", () => {
   expect(latest.formatted).toBe("+0:01");
 });
 
+test("a countdown first shown at exactly zero still turns to overtime", () => {
+  vi.setSystemTime(endsAt);
+  render(running);
+  expect(latest).toMatchObject({ formatted: "0:00", phase: "running" });
+  advance(1);
+  expect(latest).toMatchObject({ formatted: "+0:00", phase: "overtime" });
+});
+
 test("an extension moves the deadline and its seconds", () => {
   render(running, {
     extension: { extensionMs: 60_000, overtimeCreditMs: 250 },

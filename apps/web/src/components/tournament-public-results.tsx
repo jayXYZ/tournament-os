@@ -16,10 +16,10 @@ import {
   ScoreSlipResult,
   ScoreSlipTable,
 } from '@/components/shared/score-slip'
+import { LongList } from '@/components/shared/long-list'
 import { SectionHeader } from '@/components/shared/section-header'
 import { StandingsRows } from '@/components/shared/standings-rows'
 import { TableEmptyState } from '@/components/shared/table-empty-state'
-import { PageVirtualList } from '@/components/shared/virtual-list'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -353,17 +353,18 @@ function MatchList({
       </p>
     )
   return (
-    <PageVirtualList
+    <LongList
       items={shown}
       getKey={(match) => match.matchId}
       rowHeight={oneLine ? 45 : 69}
-      className="divide-y rounded-md border"
+      className="rounded-md border"
+      betweenClassName="border-t"
       // Names first, whole: on a phone the result drops under them rather
       // than truncating them, since a name is what a visitor scans for.
       rowClassName="flex items-start gap-3 px-3 py-2.5 text-sm sm:items-center"
     >
       {(match) => <MatchRow match={match} cancelled={cancelled} />}
-    </PageVirtualList>
+    </LongList>
   )
 }
 

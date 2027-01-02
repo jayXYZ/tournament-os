@@ -185,7 +185,7 @@ const clean = (value: string) => value.replace(/\s+/g, ' ').trim()
 const text = () => clean(container.textContent)
 
 function rows() {
-  return Array.from(container.querySelectorAll('li')).map((item) =>
+  return Array.from(container.querySelectorAll('[role=listitem]')).map((item) =>
     clean(item.textContent),
   )
 }

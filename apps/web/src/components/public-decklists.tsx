@@ -6,7 +6,7 @@ import type {
   DecklistReaderProps,
   OpponentDecklistLink,
 } from '@paper-pairings/core'
-import { BoxVirtualList } from '@/components/shared/virtual-list'
+import { LongList } from '@/components/shared/long-list'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -115,27 +115,28 @@ function Reader(props: DecklistReaderProps & DecklistSelection) {
         </DialogDescription>
       </DialogHeader>
       {!code && (
-        <BoxVirtualList
-          items={players ?? []}
-          getKey={(player) => player.code}
-          rowHeight={60}
-          boxClassName="-m-1 min-w-0 scroll-py-1 overscroll-contain p-1"
-          rowClassName="not-last:pb-4"
-        >
-          {(player) => (
-            <button
-              type="button"
-              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-2 text-left wrap-anywhere hover:bg-muted focus-visible:focus-ring-inset"
-              onClick={() => select(player.code)}
-            >
-              {player.name}
-              <ChevronRight
-                aria-hidden="true"
-                className="size-4 shrink-0 text-muted-foreground"
-              />
-            </button>
-          )}
-        </BoxVirtualList>
+        <div className="-m-1 min-w-0 scroll-py-1 overflow-y-auto overscroll-contain p-1">
+          <LongList
+            items={players ?? []}
+            getKey={(player) => player.code}
+            rowHeight={60}
+            betweenClassName="pt-4"
+          >
+            {(player) => (
+              <button
+                type="button"
+                className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-2 text-left wrap-anywhere hover:bg-muted focus-visible:focus-ring-inset"
+                onClick={() => select(player.code)}
+              >
+                {player.name}
+                <ChevronRight
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-muted-foreground"
+                />
+              </button>
+            )}
+          </LongList>
+        </div>
       )}
       {code && (
         <div

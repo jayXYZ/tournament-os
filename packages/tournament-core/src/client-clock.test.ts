@@ -105,6 +105,17 @@ test("rounding up reports the far side of the bucket and advances at the boundar
   expect(latest).toBe(BOUNDARY + 2 * MINUTE);
 });
 
+test("rounding up never falls behind after a wake exactly on the boundary", () => {
+  mount({ round: "up" });
+  vi.setSystemTime(BOUNDARY + MINUTE);
+  act(() => {
+    for (const refresh of wakeListeners) refresh();
+  });
+  expect(latest).toBe(BOUNDARY + MINUTE);
+  advance(1);
+  expect(latest).toBe(BOUNDARY + 2 * MINUTE);
+});
+
 test("re-reads the clock when the wake source fires after a stalled timer", () => {
   mount();
   expect(latest).toBe(BOUNDARY);

@@ -188,15 +188,15 @@ with real assistive technology separately.
 ### Other long lists
 
 Public matches, public decklists, and missing and flagged decklists use the
-[virtual list](../../apps/web/src/components/shared/virtual-list.tsx). Up to
-100 rows render whole. Longer lists download a windowed version, showing the
-first 100 rows until it arrives and every row if it fails. It keeps only the
-rows near the view, the focused row and its neighbors, and the two ends, and
-gives each row its position and the total for screen readers. Browser Find
-reaches only the rendered rows, so public matches have their own search. The
-player meeting roster has pages of 100 and a search. Draft seating keeps every
-pod and seat on the page for Find, but Chromium's accessibility tree omits
-seats until their pod is near the view. Pod headings are always there.
+[long list](../../apps/web/src/components/shared/long-list.tsx). Every row
+stays on the page for browser Find and Tab. Above 100 rows the browser skips
+layout and paint for groups of 50 outside the view, and each row gives its
+position and the total for screen readers. Focus follows a row that a live
+update moves. The player meeting roster has pages of 100 and a search. Draft
+seating skips whole pods the same way. Chromium's accessibility tree omits the
+rows or seats of a skipped group until it is near the view. Pod headings are
+always there. Check with a real screen reader that reading on past the view
+brings the next group in.
 
 Run `node scripts/large-lists/run.mjs` for these lists at 2,048 players in
 Chromium and WebKit. To compare rendering cost between two revisions, run

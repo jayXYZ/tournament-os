@@ -935,6 +935,19 @@ test.each(["inactive", "background"])(
   },
 );
 
+test("leaving the app retries a save that failed", () => {
+  render();
+  mocks.file.writeSync.mockImplementationOnce(() => {
+    throw new Error("Disk full");
+  });
+  act(() => button("Decrease top life").click());
+  act(() => vi.advanceTimersByTime(300));
+  expect(document.body.textContent).toContain("19");
+  leave("background");
+  expect(mocks.file.writeSync).toHaveBeenCalledTimes(2);
+  expect(savedTotals()).toEqual({ top: 19, bottom: 20 });
+});
+
 test("closing the tracker saves the last tap and stops listening", () => {
   render();
   act(() => button("Decrease top life").click());

@@ -47,7 +47,7 @@ import { parseDecklist, boardCardCount } from "@paper-pairings/shared/decklist";
 import { issueText } from "@paper-pairings/shared/decklist-legality";
 import { nativePreview } from "@/lib/card-preview";
 import { useDeckClock } from "@/lib/client-clock";
-import { nativeDecklistActions } from "@/lib/decklist";
+import { nativeDecklistActions, previewDecklist } from "@/lib/decklist";
 import { tabClearance } from "@/lib/tab-spacing";
 import { palette } from "@/lib/palette";
 import { Action, RetryBoundary, ui } from "./controls";
@@ -449,13 +449,15 @@ function EditDeck({
     list && nativeDecklistActions(submit, list, saved, now, catalog);
   // Let the typed letter show first. The card check follows when the keyboard
   // is idle, and reads the same draft once typing stops.
-  const checked = useDeferredValue(draft);
+  const { maindeck, sideboard, companionId, expectedRevision } =
+    useDeferredValue(draft);
   const preview = useMemo(() => {
-    const list = submission(checked, tournamentId, saved.registrationId);
+    const cards = reviewCards({ maindeck, sideboard, companionId });
     return (
-      list && nativeDecklistActions(submit, list, saved, now, catalog).preview
+      cards &&
+      previewDecklist({ ...cards, expectedRevision }, saved, now, catalog)
     );
-  }, [checked, tournamentId, submit, saved, now, catalog]);
+  }, [maindeck, sideboard, companionId, expectedRevision, saved, now, catalog]);
   const issue =
     !main || !side
       ? "Enter a card name and a positive whole quantity for every row."
@@ -629,26 +631,37 @@ function EditDeck({
 }
 
 // Null until every row is complete and the maindeck has a card.
+function reviewCards({
+  maindeck,
+  sideboard,
+  companionId,
+}: Pick<DeckEntry, "maindeck" | "sideboard" | "companionId">) {
+  const main = reviewBoard(maindeck);
+  const side = reviewBoard(sideboard);
+  if (!main?.total || !side) return null;
+  return {
+    maindeck: main.cards,
+    sideboard: side.cards,
+    companion: sideboard.find((row) => row.id === companionId)?.name.trim(),
+  };
+}
+
 function submission(
   draft: DeckEntry,
   tournamentId: Seat["tournamentId"],
   expectedRegistrationId: Seat["registrationId"],
 ): DecklistSubmission | null {
-  const main = reviewBoard(draft.maindeck);
-  const side = reviewBoard(draft.sideboard);
-  if (!main?.total || !side) return null;
-  return {
-    tournamentId,
-    expectedRegistrationId,
-    expectedRevision: draft.expectedRevision,
-    deckName: draft.deckName.trim() || undefined,
-    maindeck: main.cards,
-    sideboard: side.cards,
-    companion: draft.sideboard
-      .find((row) => row.id === draft.companionId)
-      ?.name.trim(),
-    rawText: draft.rawText,
-  };
+  const cards = reviewCards(draft);
+  return (
+    cards && {
+      ...cards,
+      tournamentId,
+      expectedRegistrationId,
+      expectedRevision: draft.expectedRevision,
+      deckName: draft.deckName.trim() || undefined,
+      rawText: draft.rawText,
+    }
+  );
 }
 
 function PasteDeck({

@@ -798,31 +798,27 @@ Playwright Chromium 161.0.8219.4 at 390 × 844 with the CPU slowed four times.
 turn. Each figure is the lower and higher of the two medians. Other work was
 running on the computer, so compare the columns, not the absolute times.
 
-| List              | Main thread before (ms) | After (ms) | Elements before → after |
-| ----------------- | ----------------------: | ---------: | ----------------------: |
-| Standings         |                 722–739 |    423–448 |         20,492 → 18,444 |
-| Public matches    |                 305–310 |    166–174 |             9,235 → 172 |
-| Player meeting    |                 344–357 |    160–161 |             7,225 → 741 |
-| Draft seating     |                 346–355 |    160–162 |           6,962 → 6,962 |
-| Public decklists  |                 278–284 |    114–128 |             6,167 → 100 |
-| Missing decklists |                 238–245 |      66–73 |              6,152 → 57 |
-| Flagged decklists |                 328–351 |      77–79 |              8,199 → 64 |
+| List              | Main thread before (ms) | After (ms) | Layout and style before (ms) | After (ms) |
+| ----------------- | ----------------------: | ---------: | ---------------------------: | ---------: |
+| Standings         |                 755–809 |    393–474 |                      510–556 |    184–227 |
+| Public matches    |                 318–347 |    150–172 |                      202–218 |      54–61 |
+| Player meeting    |                 366–368 |    146–183 |                      217–221 |      55–69 |
+| Draft seating     |                 358–385 |    151–176 |                      228–244 |      59–68 |
+| Public decklists  |                 283–301 |    175–181 |                      121–128 |         21 |
+| Missing decklists |                 243–264 |     96–101 |                      133–134 |      10–11 |
+| Flagged decklists |                 347–348 |    116–119 |                      193–194 |         13 |
 
-This covers showing the list with data already loaded. It leaves out the
-network, and the download of the windowed list on a first visit.
+This covers showing the list with data already loaded, not the network.
 
-The virtualizer is a 50 kB chunk (about 15 kB gzipped) that loads only for a
-list of more than 100 rows. Importing it directly put `/tournaments/demo` at
-169,273 bytes, 9,273 over its limit. `pnpm check:performance` passes with no
-limit changed.
+The player meeting has pages of 100. The others keep every row on the page and
+let the browser skip groups outside the view. A first version used
+`@tanstack/react-virtual`. It was faster for the last three lists (114–128,
+66–73 and 77–79 ms), but added 50 kB, put `/tournaments/demo` over its limit,
+and lost browser Find and, when a list grew past 100 rows, keyboard focus.
 
-| Asset                                   |    Raw before → after | Gzip before → after |
-| --------------------------------------- | --------------------: | ------------------: |
-| All client JS + CSS                     | 2,585,085 → 2,638,553 |   814,565 → 830,502 |
-| `/tournaments/demo`                     |     118,802 → 120,759 |     46,270 → 47,101 |
-| `/tournaments/demo/play`                |     110,713 → 112,386 |     44,379 → 45,093 |
-| `/tournaments/demo/decklist`            |     101,263 → 102,983 |     38,361 → 39,057 |
-| `/admin/tournaments/demo/registrations` |     407,702 → 408,987 |   143,408 → 144,020 |
+`pnpm check:performance` passes with no limit changed. Total client JS and CSS
+went from 2,585,085 to 2,589,091 bytes, and `/tournaments/demo` from
+118,802 to 120,776.
 
 ## Maintaining the checks
 
