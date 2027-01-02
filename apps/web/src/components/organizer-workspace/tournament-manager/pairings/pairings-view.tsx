@@ -137,6 +137,7 @@ export function PairingsView({
                   <PairingsTable
                     tournamentId={board.tournament._id}
                     roundId={selectedRound._id}
+                    matchSlices={selectedRound.matchSlices}
                     bestOf={activePhase?.bestOf ?? DEFAULT_BEST_OF}
                     allowDraws={allowDraws}
                     heldRevision={

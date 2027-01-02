@@ -66,10 +66,13 @@ await local(async (env) => {
     ).find((s) => s.standing.playerId === late.registrationId);
     assert.partialDeepStrictEqual(miss.standing, {
       matchPoints: 0,
-      gameWins: 0,
-      gameLosses: 2,
       matchLosses: 1,
     });
+    // Staff standings leave game totals on the server.
+    assert.partialDeepStrictEqual(
+      env.histories(first).get(late.registrationId),
+      { gameWins: 0, gameLosses: 2 },
+    );
     const old = table(original, 1);
     const stale = new Set();
     async function draw(drops) {

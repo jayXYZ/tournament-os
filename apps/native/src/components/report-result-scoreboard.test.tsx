@@ -13,8 +13,7 @@ import {
 const dimensions = vi.hoisted(() => ({ fontScale: 1 }));
 const report = vi.hoisted(() => vi.fn());
 const focus = vi.hoisted(() => vi.fn());
-vi.mock("@paper-pairings/core", async (original) => ({
-  ...(await original<typeof import("@paper-pairings/core")>()),
+vi.mock("@paper-pairings/core/player-writes", () => ({
   useReportResult: () => report,
 }));
 vi.mock("@/lib/typography", () => ({ useNumeralFont: () => null }));

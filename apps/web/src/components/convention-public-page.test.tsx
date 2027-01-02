@@ -44,13 +44,15 @@ vi.mock('@/lib/use-app-auth', () => ({
   useAppAuth: () => ({ refreshAuth: queries.signIn }),
 }))
 vi.mock('@/hooks/use-my-order', () => ({ useMyBadgeOrder: queries.order }))
+vi.mock('@/hooks/use-ticket-types', () => ({
+  usePublicTicketTypes: queries.tickets,
+}))
 vi.mock(import('@paper-pairings/core'), async (original) => ({
   ...(await original()),
   useViewerAuthGate: () => auth.viewer,
   useMyBadge: queries.badge,
   useRestartConvexAuth: () => vi.fn(),
   useMyBadgeRefundFlag: queries.flag,
-  useStableQuery: queries.tickets,
 }))
 // Each write reports the function it called and the arguments it was given.
 function write(ref: FunctionReference<'mutation' | 'action'>) {
@@ -249,7 +251,7 @@ test.each([
       invite,
     )
     expect(queries.children).toHaveBeenLastCalledWith(invite)
-    expect(queries.tickets).toHaveBeenLastCalledWith(expect.anything(), invite)
+    expect(queries.tickets).toHaveBeenLastCalledWith(invite)
     await click(label)
     expect(queries.write).toHaveBeenCalledExactlyOnceWith(write_, {
       conventionId: 'convention',
@@ -265,6 +267,24 @@ test('the route keeps a string invite and drops anything else', () => {
   )
   expect(route.validateSearch({ invite: 1 }).invite).toBeUndefined()
   expect(route.validateSearch({}).invite).toBeUndefined()
+})
+
+test('a description shows once its renderer has loaded', async () => {
+  mockReviewed(null)
+  const result = queries.convention()
+  queries.convention.mockReturnValue({
+    ...result,
+    convention: { ...result.convention, detailsMarkdown: '**Bring** water.' },
+  })
+  act(() => root.render(<ConventionPublicPage publicCode="CONV01" />))
+  // Nothing is shown and then pushed down.
+  expect(container.textContent).toContain('Loading convention')
+  await act(async () => {
+    await import('@/components/shared/markdown-content')
+  })
+  expect(container.querySelector('strong')?.textContent).toBe('Bring')
+  expect(container.textContent).toContain('Summer Con')
+  expect(container.textContent).not.toContain('Loading convention')
 })
 
 test('a signed-out visitor sees the invited convention and is sent to sign in', async () => {

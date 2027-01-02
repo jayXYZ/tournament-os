@@ -206,8 +206,10 @@ export function TournamentTable({
   // state itself.
   search?: TournamentTableSearchParams
   onSearchChange?: (next: TournamentTableSearchParams) => void
-  // Server-paged searches keep the toolbar mounted across empty and
-  // loading windows, including while a debounced search has focus.
+  // Until the first answer arrives the table is only a skeleton, which keeps
+  // its toolbar and headers out of server-rendered pages. After that,
+  // server-paged searches keep the toolbar mounted across empty and loading
+  // windows, including while a debounced search has focus.
   paging?: EventPaging
   // The public list's clock: on-demand events that are open go first, a
   // series is shown by its next session, and an action waits for its opening.
@@ -242,7 +244,14 @@ export function TournamentTable({
     [variant, grouped],
   )
 
-  if (rows === undefined) {
+  const answered =
+    paging?.status !== 'LoadingFirstPage' ||
+    !!items?.length ||
+    !!conventions?.length
+  const [everAnswered, setEverAnswered] = React.useState(answered)
+  if (answered && !everAnswered) setEverAnswered(true)
+
+  if (rows === undefined || !(answered || everAnswered)) {
     return (
       <TournamentSection title={title} description={loadingCopy[variant]}>
         <TableLoadingSkeleton rows={variant === 'registered' ? 2 : 3} />

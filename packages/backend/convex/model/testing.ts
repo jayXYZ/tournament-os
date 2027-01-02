@@ -7,6 +7,7 @@ import {
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { applyMatchResult } from "./matchResults";
+import { MatchTallies } from "./matchTally";
 import { createGuestParticipant } from "./participants";
 import { requirePhase } from "./phases";
 import { createSeededRandom, tiebreakRandom } from "./random";
@@ -16,11 +17,11 @@ import {
   registrationNameStamp,
 } from "./registrations";
 import {
-  matchPlayers,
   requireTestTournament,
   requireTournament,
-  roundMatches,
+  roundMatchesWithPlayers,
 } from "./tournaments";
+import { seatsTaken } from "./seats";
 
 export type SimulatedMatchResult = {
   playerOneGameWins: number;
@@ -106,7 +107,7 @@ export async function seedTestPlayers(
   }
 
   const remainingCapacity = Math.max(
-    tournament.playerCapacity - tournament.confirmedRegistrationCount,
+    tournament.playerCapacity - (await seatsTaken(ctx, tournamentId)),
     0,
   );
   const playersToCreate = Math.min(requestedCount, remainingCapacity);
@@ -172,15 +173,25 @@ export async function seedTestPlayers(
     created += 1;
     playerNumber += 1;
   }
-  await adjustConfirmedRegistrationCount(ctx, tournament, created, now);
+  await adjustConfirmedRegistrationCount(ctx, tournament, created);
   return created;
 }
 
+// Each result costs several reads and writes, so one transaction cannot score
+// the 1,024 tables of a full field. Rounds up to this many matches still
+// finish in the caller's own transaction.
+export const SIMULATED_RESULTS_PER_BATCH = 256;
+
+// Scores the round's open matches, at most `limit` of them, and reports
+// whether any are left. Repeat the call to continue: each pass redraws the
+// whole sequence and skips what is already scored, so a seed gives the same
+// results however many transactions they take.
 export async function generateTestResults(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,
-) {
+  limit = Infinity,
+): Promise<{ done: boolean }> {
   requireTestTournament(tournament);
   if (round.tournamentId !== tournament._id) {
     throw new Error("Round does not belong to this tournament");
@@ -196,14 +207,21 @@ export async function generateTestResults(
   const config = await getTestConfig(ctx, tournament._id);
   const seed = config?.seed ?? Math.trunc(tournament._creationTime);
   const phase = await requirePhase(ctx, round.tournamentPhaseId);
-  const matches = await roundMatches(ctx, round._id);
+  const matches = await roundMatchesWithPlayers(ctx, round._id);
   const random = createSeededRandom(seed + round.roundNumber * 1000);
+  let applied = 0;
+  let done = true;
 
-  for (const match of matches) {
-    const players = await matchPlayers(ctx, match._id);
-    if (players.length !== 2) {
+  const tallies = new MatchTallies(round._id);
+  for (const { match, players: seats } of matches) {
+    if (seats.length !== 2) {
       continue;
     }
+    // Seats come back in ID order, which differs between databases. The
+    // pairing inserted playerOne first, so this order repeats with the seed.
+    const players = [...seats].sort(
+      (a, b) => a._creationTime - b._creationTime,
+    );
     // Always drawn, even for matches the writer then skips as already
     // completed, so a given seed produces the same result sequence
     // regardless of how many rounds were simulated before.
@@ -211,7 +229,12 @@ export async function generateTestResults(
       bestOf: phase.bestOf,
       allowDraws: phase.phaseType !== "single_elimination",
     });
-    await applyMatchResult(ctx, {
+    if (applied === limit) {
+      if (match.matchStatus === "completed") continue;
+      done = false;
+      break;
+    }
+    const outcome = await applyMatchResult(ctx, {
       match,
       phase,
       round,
@@ -220,6 +243,10 @@ export async function generateTestResults(
       playerTwoGameWins: result.playerTwoGameWins,
       gameDraws: result.draws,
       policy: { kind: "simulation", audit: "none" },
+      tallies,
     });
+    if (outcome === "applied") applied++;
   }
+  await tallies.apply(ctx);
+  return { done };
 }

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   clock: vi.fn(),
   pages: vi.fn(),
   mine: vi.fn(),
+  table: vi.fn(),
   user: null as { email: string } | null,
 }))
 vi.mock('@/hooks/use-client-clock', () => ({ useClientClock: mocks.clock }))
@@ -25,6 +26,16 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children?: ReactNode }) => <a>{children}</a>,
   useNavigate: () => vi.fn(),
 }))
+vi.mock(import('@/components/tournaments'), async (original) => {
+  const actual = await original()
+  return {
+    ...actual,
+    TournamentTable: (props) => {
+      mocks.table(props)
+      return <actual.TournamentTable {...props} />
+    },
+  }
+})
 vi.mock('@paper-pairings/core', () => ({
   useMyTournaments: mocks.mine,
   useEventPages: mocks.pages,
@@ -90,25 +101,29 @@ test('the schedule knows every entry either my tournaments query has loaded', ()
     playerCapacity: 8,
     registeredCount: 1,
   }
-  const page = { status: 'Exhausted', results: [], loadMore: vi.fn() }
+  // Convex keeps a list's identity until its rows change.
+  const none: Array<never> = []
+  const listed = [tournament]
+  const page = { status: 'Exhausted', results: none, loadMore: vi.fn() }
   mocks.user = { email: 'casey@example.test' }
   mocks.clock.mockReturnValue(now)
   mocks.pages.mockImplementation((query: FunctionReference<'query'>) => ({
     ...page,
     results:
       getFunctionName(query) === 'tournaments/lifecycle:listPublic'
-        ? [tournament]
-        : [],
+        ? listed
+        : none,
   }))
   const entry = {
     registration: { _id: 'entry', entryStatus: 'confirmed' },
     tournament,
   }
+  const entered = [entry]
   // The toolbar's own query finds nothing. The other still has the entry.
   let inFullList = true
   mocks.mine.mockImplementation((filters?: object | null) => ({
     ...page,
-    results: filters !== null && !filters === inFullList ? [entry] : [],
+    results: filters !== null && !filters === inFullList ? entered : none,
   }))
   const tables = () =>
     [...container.querySelectorAll('table')].map((table) => table.textContent)
@@ -133,6 +148,22 @@ test('the schedule knows every entry either my tournaments query has loaded', ()
     )
     expect(mocks.mine).toHaveBeenLastCalledWith(null)
     expect(tables()[1]).toContain('Open my player view')
+    // A minute passing hands both tables the same lists.
+    const lists = () =>
+      mocks.table.mock.calls
+        .slice(-2)
+        .map(([{ items, conventions }]) => ({ items, conventions }))
+    const before = lists()
+    mocks.clock.mockReturnValue(now + 60_000)
+    act(() =>
+      root.render(
+        <PlayerHome scheduleSearch={{}} onScheduleSearchChange={vi.fn()} />,
+      ),
+    )
+    lists().forEach(({ items, conventions }, index) => {
+      expect(items).toBe(before[index].items)
+      expect(conventions).toBe(before[index].conventions)
+    })
     searchMine('nothing')
     expect(mocks.mine).toHaveBeenLastCalledWith(
       expect.objectContaining({ q: 'nothing' }),

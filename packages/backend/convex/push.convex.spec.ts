@@ -1,4 +1,5 @@
 import { adjudicate } from "./adjudicationFixtures.runtime";
+import * as clocks from "./model/clock";
 import { deliverySlots, pushBatchSize } from "./model/delivery";
 import { MAX_TOURNAMENT_PLAYERS } from "./model/registrations";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -364,6 +365,30 @@ async function timed() {
     (await f.deliveries()).filter((d) => d.notice === "reminder");
   return { ...f, roundId, matchId, check, reminders };
 }
+// Until the match is reported, the clock decides whether a reminder holds.
+test("alerts stop following the clock once the result is in", async () => {
+  const { player, matchId, check, reminders } = await timed();
+  vi.setSystemTime(now + 180_000);
+  await check();
+  expect(await reminders()).toHaveLength(2);
+  const clockRead = vi.spyOn(clocks, "tournamentClock");
+  const alerts = () => player.query(api.tournaments.player.getMyAlerts, {});
+  try {
+    expect(await alerts()).toMatchObject([{ alerts: { reminder: true } }]);
+    expect(clockRead).toHaveBeenCalled();
+    await player.mutation(api.tournaments.player.reportMyMatchResult, {
+      matchId,
+      myGameWins: 2,
+      opponentGameWins: 0,
+    });
+    clockRead.mockClear();
+    expect(await alerts()).toMatchObject([{ alerts: { reminder: false } }]);
+    expect(clockRead).not.toHaveBeenCalled();
+  } finally {
+    clockRead.mockRestore();
+  }
+});
+
 test("15:00 + five minutes + two minutes, pause, reopen and single delivery after restart", async () => {
   const {
     t,

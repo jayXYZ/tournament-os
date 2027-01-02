@@ -1,5 +1,5 @@
-import type { TournamentLifecycle } from '@/components/tournaments/tournament-display'
-import { isTournamentEnded } from '@/components/tournaments/tournament-display'
+import type { TournamentLifecycle } from '@/components/tournaments/tournament-lifecycle'
+import { isTournamentEnded } from '@/components/tournaments/tournament-lifecycle'
 
 // Only players who already entered can still open a suspended event.
 export function SuspendedEventNotice({

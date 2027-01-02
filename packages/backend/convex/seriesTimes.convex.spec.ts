@@ -7,6 +7,8 @@ import {
   rawSeed,
   seedOrganizer,
   wholeDay,
+  tournamentState,
+  patchTournament,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -64,21 +66,24 @@ async function setup(options: { publish?: boolean; onDemand?: boolean } = {}) {
   const addTimes = (...startDates: number[]) =>
     owner.mutation(api.series.addTimes, { tournamentId, startDates });
   const read = async (id = tournamentId) =>
-    (await t.run((ctx) => ctx.db.get("tournaments", id)))!;
+    (await t.run((ctx) => tournamentState(ctx, id)))!;
   // In the order they were added.
   const sessions = async () => {
     const { seriesId } = await read();
-    return await t.run((ctx) =>
-      ctx.db
+    return await t.run(async (ctx) => {
+      const rows = await ctx.db
         .query("tournaments")
         .withIndex("by_seriesId", (q) => q.eq("seriesId", seriesId!))
-        .take(100),
-    );
+        .take(100);
+      return await Promise.all(
+        rows.map(async (row) => (await tournamentState(ctx, row._id))!),
+      );
+    });
   };
-  const patch = (fields: object, id = tournamentId) =>
-    rawSeed(t, "session state", (ctx) =>
-      ctx.db.patch("tournaments", id, fields),
-    );
+  const patch = (
+    fields: Parameters<typeof patchTournament>[2],
+    id = tournamentId,
+  ) => rawSeed(t, "session state", (ctx) => patchTournament(ctx, id, fields));
   return { t, owner, event, tournamentId, addTimes, read, sessions, patch };
 }
 

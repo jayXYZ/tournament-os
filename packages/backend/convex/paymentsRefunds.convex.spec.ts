@@ -16,6 +16,7 @@ import {
   playerIdentity,
   seedOrganizer,
   orderNow,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 import type { TestConvex } from "convex-test";
@@ -474,7 +475,7 @@ test("Staff can set fees and remove entrants with a policy refund, but only mana
   );
   const [ticket] = await staff.query(
     api.conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   await staff.mutation(api.conventions.ticketTypes.updateTicketType, {
     ticketTypeId: ticket._id,
@@ -755,7 +756,7 @@ test("restoring a refunded entry re-requests payment instead of reseating for fr
     purpose: "post_approval",
   });
   const tournament = await t.run(
-    async (ctx) => (await ctx.db.get("tournaments", tournamentId))!,
+    async (ctx) => (await tournamentState(ctx, tournamentId))!,
   );
   expect(tournament.confirmedRegistrationCount).toBe(0);
 });
@@ -803,7 +804,7 @@ test("restoring an entry whose order is still paid and unrefunded reseats direct
   ).rejects.toThrow("review");
   expect(registration.entryStatus).toBe("confirmed");
   const tournament = await t.run(
-    async (ctx) => (await ctx.db.get("tournaments", tournamentId))!,
+    async (ctx) => (await tournamentState(ctx, tournamentId))!,
   );
   expect(tournament.confirmedRegistrationCount).toBe(1);
 });

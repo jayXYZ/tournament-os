@@ -45,6 +45,7 @@ import {
   badgeFilterValidator,
   paymentOrderStatusValidator,
 } from "../validators";
+import { hasSeats, spreadSeats } from "../model/seats";
 
 const managedBadge = storedDoc("conventionRegistrations").pick(
   "_id",
@@ -113,12 +114,16 @@ async function badgeRows(
   const typeIds = [...new Set(badges.map((badge) => badge.ticketTypeId))];
   const ticketTypes = new Map(
     await Promise.all(
-      typeIds.map(
-        async (typeId) =>
-          [typeId, await ctx.db.get("conventionTicketTypes", typeId)] as const,
-      ),
+      typeIds.map(async (typeId) => {
+        const type = await ctx.db.get("conventionTicketTypes", typeId);
+        return [
+          typeId,
+          type && { name: type.name, hasRoom: await hasSeats(ctx, type) },
+        ] as const;
+      }),
     ),
   );
+  const hasRoom = await hasSeats(ctx, convention);
   return await mapAsyncInBatches(
     badges,
     DATABASE_IO_BATCH_SIZE,
@@ -133,7 +138,7 @@ async function badgeRows(
         ticketTypeName: ticketTypes.get(badge.ticketTypeId)?.name ?? null,
         ...badgeReviewActions(
           convention,
-          ticketTypes.get(badge.ticketTypeId) ?? null,
+          hasRoom && !!ticketTypes.get(badge.ticketTypeId)?.hasRoom,
           badge,
           isGuest,
         ),
@@ -163,6 +168,7 @@ export const registerSelfForConvention = mutation({
   returns: v.id("conventionRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "registerSelf");
+    spreadSeats(ctx);
     const user = await ensureCurrentUser(ctx);
     const convention = await requireConvention(ctx, args.conventionId);
     // Before the ticket: its errors would describe a hidden one.
@@ -202,6 +208,7 @@ export const cancelMyBadge = mutation({
   returns: v.id("conventionRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "cancelRegistration");
+    spreadSeats(ctx);
     const user = await requireCurrentUser(ctx);
     const convention = await requireConvention(ctx, args.conventionId);
     const badge = await badgeForUser(ctx, args.conventionId, user._id);

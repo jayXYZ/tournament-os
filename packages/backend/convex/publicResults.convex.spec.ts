@@ -25,6 +25,7 @@ import {
   seedTournamentWithPlayers,
   playerStandings,
   storeEmailName,
+  storedStanding,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -562,7 +563,10 @@ test("a final cannot reorder the two Swiss players who missed the cut", async ()
   });
   // Both losers have 100% OMW. Make fourth's opponent win the final so
   // recalculating the order on playoff OMW would reverse third and fourth.
-  const winner = swiss[3].standing.opponentIds![0];
+  const fourth = await t.run((ctx) =>
+    storedStanding(ctx, round._id, swiss[3].standing.playerId),
+  );
+  const winner = fourth!.opponentIds[0];
   const roundId = await owner.mutation(rounds.generateNextRound, {
     tournamentId,
   });

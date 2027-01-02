@@ -5834,3 +5834,82 @@ and showed the account holder as the only tester, with email status
 `INVITED`. External testing remained at `READY_FOR_BETA_SUBMISSION`.
 Invitation acceptance, installation and the [physical device checks](pilot-device-checks.md)
 remain unverified.
+
+## Full-field transitions without full-table patches, 2027-01-02
+
+On `t3/perf-2-2048-player-competitive-snapshots`, based on `ab8b17a4d`,
+replacing a round's standings writes a new snapshot and moves one pointer.
+The old rows are deleted afterwards in batches. The organizer board reads
+up to 32 tally rows in place of every match, plus up to 32 seating rows while
+a Swiss round is held. Round lists load in parts.
+
+**Setup.** The [field-size runner](rehearsals.md#milestone-4-local-field-sizes)
+played the same 2,048-player events on both revisions with
+`precompiled-2026-12-21-26984c6`, Node 26.13.1 and
+`--metrics --paced`, once each with `--late`, `--dq`, `--bracket-first` and no
+probe. The base needed three attempts at `--dq`. One timed out in the client
+and one hit Convex's one-second function limit, both under load. Other work
+kept the machine busy, so timings are not comparable and are left out.
+Queries and bytes do not depend on load. The limits are 4,096 queries and
+16 MiB read. The "after" column was measured at `082a4f8e3`, before review
+fixes. Approval was measured after them, with `--late --review-standings` on
+both revisions. The same run put the late rewind at 1,150 queries and pairing
+a round at 120, against 70 on the base. The extra queries are the tally and
+seating rows each round now keeps. The cut to 1,025 came from a separate
+script, also after the fixes.
+
+| Transaction at 2,048 players      | Queries before | Queries after | MB read before | MB read after |
+| --------------------------------- | -------------: | ------------: | -------------: | ------------: |
+| Rewind round 3 after a late entry |          3,147 |         1,133 |            8.7 |           5.7 |
+| Recomplete a bracket round        |          2,632 |         1,097 |            4.4 |           2.4 |
+| Admit a late player               |          2,129 |            84 |            6.1 |           3.5 |
+| Rewind a bracket round            |          2,121 |         1,642 |            2.7 |           2.0 |
+| Disqualify a player               |          2,124 |            97 |            2.8 |           2.1 |
+| Approve reviewed standings        |          2,114 |            84 |            3.5 |           2.7 |
+| Recomplete a Swiss round          |          2,120 |            74 |            6.1 |           3.5 |
+| Rewind a held round 3             |          1,096 |         1,130 |            4.1 |           4.9 |
+| Cut to Top 8                      |          2,111 |         2,116 |            3.8 |           3.4 |
+| Rewind the cut                    |          2,119 |         2,125 |            3.3 |           3.0 |
+| Cut to 1,025, with 1,023 byes     |          2,117 |         2,165 |            3.8 |           3.6 |
+| Rewind that cut                   |   not measured |         2,171 |   not measured |           2.6 |
+
+The cut and its rewind still patch every registration they eliminate or
+restore, in one transaction. A separate script measured two paths the runner
+does not reach. Undoing a 1,024-player draft took 1,089 queries before and 65
+after. Importing 100 late players into 256 took 436 before and 181 after, and
+still 181 into 1,024.
+
+`reads.mjs 2048 --metrics` measured what one change makes a client read again.
+One match slice is 60 KB and 197 documents, against 929 KB and 3,077 for the
+whole round. One chunk of staff standings is 238 KB, against 1.9 MB for the
+whole table.
+
+None of the result waves of 1,024 mutations, eight at a time, lost a write to
+a conflict, so the sharded tallies held up. `registerSelf` did exhaust its
+retries 100 to 187 times per event on this revision and 6 to 14 times on the
+base. This branch does not touch that path, and the two ran under different
+load. Two side-by-side runs at 512 players lost 19 and 18 sign-ups on the base
+and 15 and 13 on this revision. Side by side at 2,048 the base lost 1 and this
+revision 3. The runner recovered them serially and exits
+nonzero whenever that happens.
+
+**JavaScript time was not measured.** Convex allows a function one second.
+Under load, `advance` and `getPublicMatches` both logged warnings close to it
+at 2,048 players, and neither failed. One run of the separate script on this
+revision did fail on the limit while it set up or simulated a 512-player
+round. The log does not name the function. The base came within 75 ms of the
+limit simulating the same round, and later runs at 256 and 1,024 passed. Check
+`advance` and `getPublicMatches` on the hosted deployment before a full-size
+event.
+
+`--automatic-third --delay-cleanup` at 2,048 held 4,096 standings rows, 32
+histories and 2 snapshots from two rewinds. `--late --delay-cleanup` held 4,095
+rows, 32 histories and 2 snapshots from one. All of them were gone after the
+delay. Of the first run's 1,024 concurrent concessions, 15 exhausted their retries and
+were recovered serially.
+
+Headless Chromium passed the public results at 512 players, where a round
+loads in four parts.
+
+**Reset older pre-production databases.** Rounds, matches, draft seats and
+standings all have new required fields.

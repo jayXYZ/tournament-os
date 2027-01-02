@@ -24,15 +24,19 @@ const db = vi.hoisted(() => ({
   board: undefined as { nextStartingTable: number } | undefined,
   save: vi.fn().mockResolvedValue('match'),
 }))
-vi.mock('convex/react', () => ({
-  useQuery: (query: Parameters<typeof getFunctionName>[0]) =>
-    getFunctionName(query) === 'tournaments/rounds:getPairingsBoard'
-      ? db.board
-      : getFunctionName(query) === 'tournaments/rounds:listRoundPlayerLabels'
-        ? db.labels
-        : db.rows,
-  useMutation: () => db.save,
-}))
+vi.mock('convex/react', async () => {
+  const { queriesThrough } = await import('@/test/queries-through')
+  const mock = {
+    useQuery: (query: Parameters<typeof getFunctionName>[0]) =>
+      getFunctionName(query) === 'tournaments/rounds:getPairingsBoard'
+        ? db.board
+        : getFunctionName(query) === 'tournaments/rounds:listRoundPlayerLabels'
+          ? db.labels
+          : db.rows,
+    useMutation: () => db.save,
+  }
+  return { ...mock, useQueries: queriesThrough(mock.useQuery) }
+})
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <span>{children}</span>,
 }))
@@ -89,6 +93,7 @@ function renderTables(timer: RoundTimerState | null, round = roundId) {
         <PairingsTable
           tournamentId={tournamentId}
           roundId={round}
+          matchSlices={1}
           bestOf={3}
           allowDraws
           canEditPairings={false}
@@ -468,6 +473,7 @@ function held(revision: number, swiss = true) {
       <PairingsTable
         tournamentId={tournamentId}
         roundId={roundId}
+        matchSlices={1}
         bestOf={3}
         allowDraws={swiss}
         canEditPairings={swiss}

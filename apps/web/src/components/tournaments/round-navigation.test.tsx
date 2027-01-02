@@ -30,6 +30,7 @@ const played = phase(
       roundName: 'Round 1',
       roundNumber: 1,
       roundStatus: 'completed',
+      matchSlices: 1,
     },
   ],
 )

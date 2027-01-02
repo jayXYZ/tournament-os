@@ -15,55 +15,59 @@ import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 
 const opened = vi.hoisted((): Array<unknown> => [])
 
-vi.mock('convex/react', () => ({
-  useMutation: () => vi.fn(),
-  useQuery: (query: FunctionReference<'query'>, args: unknown) => {
-    const seat = (n: number, name: string) => ({
-      _id: `seat-${n}`,
-      registrationId: `seated-${n}`,
-      playerName: name,
-      podNumber: 1,
-      seatNumber: n,
-      registrationStatus: n === 1 ? 'active' : 'dropped',
-    })
-    switch (getFunctionName(query)) {
-      case 'tournaments/registrations:getRegistrationDetail':
-        opened.push((args as { registrationId: string }).registrationId)
-        return undefined
-      case 'tournaments/rounds:listRoundPairings':
-        return [
-          {
-            match: { _id: 'bye-1', matchStatus: 'completed' },
-            players: [{ playerId: 'bye-one', playerName: 'Bo', isBye: true }],
-          },
-          {
-            match: { _id: 'bye-2', matchStatus: 'completed' },
-            players: [{ playerId: 'bye-two', playerName: 'Cy', isBye: true }],
-          },
-          {
-            match: {
-              _id: 'match-1',
-              matchStatus: 'completed',
-              tableNumber: 1,
-              reportedByRegistrationId: 'reporter',
+vi.mock('convex/react', async () => {
+  const { queriesThrough } = await import('@/test/queries-through')
+  const mock = {
+    useMutation: () => vi.fn(),
+    useQuery: (query: FunctionReference<'query'>, args: unknown) => {
+      const seat = (n: number, name: string) => ({
+        _id: `seat-${n}`,
+        registrationId: `seated-${n}`,
+        playerName: name,
+        podNumber: 1,
+        seatNumber: n,
+        registrationStatus: n === 1 ? 'active' : 'dropped',
+      })
+      switch (getFunctionName(query)) {
+        case 'tournaments/registrations:getRegistrationDetail':
+          opened.push((args as { registrationId: string }).registrationId)
+          return undefined
+        case 'tournaments/rounds:listRoundPairings':
+          return [
+            {
+              match: { _id: 'bye-1', matchStatus: 'completed' },
+              players: [{ playerId: 'bye-one', playerName: 'Bo', isBye: true }],
             },
-            players: [
-              { playerId: 'reporter', playerName: 'Di', gameWins: 0 },
-              { playerId: 'winner', playerName: 'Ed', gameWins: 2 },
-            ],
-          },
-        ]
-      // Bo has a name only staff see. It still opens Bo's own dialog.
-      case 'tournaments/rounds:listRoundPlayerLabels':
-        return [{ registrationId: 'bye-one', label: 'Bo Ray (Bo)' }]
-      case 'tournaments/registrations:roundFavorites':
-        return []
-      case 'tournaments/draft:listDraftSeats':
-        return { seats: [seat(1, 'Flo'), seat(2, 'Gus')] }
-    }
-    throw new Error(`Unexpected query ${getFunctionName(query)}`)
-  },
-}))
+            {
+              match: { _id: 'bye-2', matchStatus: 'completed' },
+              players: [{ playerId: 'bye-two', playerName: 'Cy', isBye: true }],
+            },
+            {
+              match: {
+                _id: 'match-1',
+                matchStatus: 'completed',
+                tableNumber: 1,
+                reportedByRegistrationId: 'reporter',
+              },
+              players: [
+                { playerId: 'reporter', playerName: 'Di', gameWins: 0 },
+                { playerId: 'winner', playerName: 'Ed', gameWins: 2 },
+              ],
+            },
+          ]
+        // Bo has a name only staff see. It still opens Bo's own dialog.
+        case 'tournaments/rounds:listRoundPlayerLabels':
+          return [{ registrationId: 'bye-one', label: 'Bo Ray (Bo)' }]
+        case 'tournaments/registrations:roundFavorites':
+          return []
+        case 'tournaments/draft:listDraftSeats':
+          return { seats: [seat(1, 'Flo'), seat(2, 'Gus')] }
+      }
+      throw new Error(`Unexpected query ${getFunctionName(query)}`)
+    },
+  }
+  return { ...mock, useQueries: queriesThrough(mock.useQuery) }
+})
 vi.mock('@tanstack/react-router', () => ({ Link: 'a' }))
 
 let host: HTMLDivElement
@@ -99,6 +103,7 @@ test('byes and both seats of a pairing open their own dialog', async () => {
     <PairingsTable
       tournamentId={'tournament-1' as Id<'tournaments'>}
       roundId={'round-1' as Id<'tournamentRounds'>}
+      matchSlices={1}
       bestOf={3}
       allowDraws
       canEditPairings={false}

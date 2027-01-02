@@ -9,13 +9,14 @@ import { RegistrationControls } from './registration-controls'
 import type * as Convex from 'convex/react'
 import type * as Router from '@tanstack/react-router'
 import type { Root } from 'react-dom/client'
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { FunctionReference } from 'convex/server'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { Route } from '@/routes/admin.tournaments.$tournamentId'
 
 const mocks = vi.hoisted(() => ({
   preload: vi.fn(),
   managed: vi.fn(),
+  pending: vi.fn(() => ({ count: 0 })),
   route: '',
   close: vi.fn(),
   download: vi.fn(),
@@ -36,8 +37,9 @@ vi.mock('convex/react', async (original) => ({
     const name = getFunctionName(ref)
     if (name.endsWith(':getTournamentSetup')) return { tournament, phases: [] }
     if (name.endsWith(':getInviteLink')) return null
+    if (name.endsWith(':getDetailsMarkdown')) return null
     if (name.endsWith(':getManagedTournament')) return mocks.managed()
-    if (name.endsWith(':getPendingReviewCount')) return { count: 0 }
+    if (name.endsWith(':getPendingReviewCount')) return mocks.pending()
     if (name === 'cardCatalog:latest') return null
     if (name === 'organizations:listSuspended') return []
     throw new Error(name)
@@ -78,7 +80,7 @@ const tournament = {
   registration: 'open',
   playerCapacity: 12,
   confirmedRegistrationCount: 1,
-} as Doc<'tournaments'>
+} as ManagedTournament
 let root: Root
 beforeEach(() => {
   vi.stubGlobal(
@@ -133,6 +135,29 @@ test.each(['pairings', 'timer', 'standings'])(
   },
 )
 
+// Approval can be turned off while applications still wait for a decision.
+test.each([
+  ['setup', false],
+  ['upcoming', true],
+  ['in_progress', false],
+  ['completed', false],
+] as const)(
+  'applications are counted only while they can be decided (%s)',
+  (lifecycle, counted) => {
+    const Page = Route.options.component!
+    mocks.route = '/admin/tournaments/$tournamentId/registrations'
+    mocks.managed.mockReturnValue({
+      tournament: {
+        ...tournament,
+        lifecycle,
+        registrationRequiresApproval: false,
+      },
+    })
+    act(() => root.render(<Page />))
+    expect(mocks.pending.mock.calls.length > 0).toBe(counted)
+  },
+)
+
 test('download uses a fresh server response and close needs confirmation', async () => {
   const csv = 'Row,Display name\r\n1,"Test"\r\n'
   mocks.download.mockResolvedValue(csv)
@@ -142,7 +167,7 @@ test('download uses a fresh server response and close needs confirmation', async
     .spyOn(HTMLAnchorElement.prototype, 'click')
     .mockImplementation(() => {})
   function render(
-    lifecycle: Doc<'tournaments'>['lifecycle'],
+    lifecycle: ManagedTournament['lifecycle'],
     confirmedRegistrationCount = 1,
   ) {
     act(() =>

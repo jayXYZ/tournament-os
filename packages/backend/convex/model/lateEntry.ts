@@ -20,6 +20,7 @@ import {
 } from "./roster";
 import { refreshSwissStandings } from "./standings";
 import type { TournamentAccess } from "./tournaments";
+import { seatsTaken } from "./seats";
 
 export const latePlayer = v.object({
   answers: v.optional(registrationAnswers),
@@ -79,7 +80,7 @@ export async function lateEntryWindow(
     phase,
     rounds,
     seatsRemaining:
-      tournament.playerCapacity - tournament.confirmedRegistrationCount,
+      tournament.playerCapacity - (await seatsTaken(ctx, tournament._id)),
   };
 }
 
@@ -106,7 +107,7 @@ export async function reviewLateEntry(
   batchWindow?: LateWindow,
 ) {
   const window = batchWindow ?? (await requireLateWindow(ctx, tournament));
-  if (!batchWindow) requireCapacityAvailable(tournament);
+  if (!batchWindow) await requireCapacityAvailable(ctx, tournament);
   const answers = validateAnswers(tournament, player.answers);
   const name = requireEnrollmentName(player.displayName);
   const email =
@@ -230,8 +231,11 @@ export async function seatLatePlayer(
     existing,
   }: Awaited<ReturnType<typeof reviewLateEntry>>,
   reason: string,
+  // Set for a batch: how many of it came before this player. Its caller counts
+  // all their seats at once.
+  seatedBefore?: number,
 ) {
-  requireCapacityAvailable(tournament);
+  await requireCapacityAvailable(ctx, tournament);
   const entrant =
     participant ??
     (await requireParticipant(
@@ -252,10 +256,12 @@ export async function seatLatePlayer(
     nameStamp: registrationNameStamp(account ?? { name }),
     tiebreakKey: String(entrant._id),
     by: email ? "email" : "name",
+    deferSeatCount: seatedBefore !== undefined,
     late: {
       reason,
       missed: {
-        seatNumber: tournament.confirmedRegistrationCount + 1,
+        seatNumber:
+          (await seatsTaken(ctx, tournament._id)) + (seatedBefore ?? 0) + 1,
         roundIds: preview.rounds.map((round) => round.roundId),
         gameLossesPerRound: preview.gameLossesPerRound,
       },

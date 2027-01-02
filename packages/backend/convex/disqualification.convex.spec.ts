@@ -25,6 +25,7 @@ import {
   reviewAndDrop,
   seedTournamentWithPlayers,
   playerStandings,
+  storedStandings as readStandings,
 } from "./specHelpers";
 import {
   createConvexTest,
@@ -258,7 +259,7 @@ test("a disqualified player takes no place in the standings and everyone below m
     assertRankOrder: false,
   });
   expect(
-    roundTwoRows.find((row) => row.opponentIds?.includes(disqualifiedId)),
+    roundTwoRows.find((row) => row.opponentIds.includes(disqualifiedId)),
   ).toBeDefined();
 });
 
@@ -667,15 +668,7 @@ async function storedStandings(
   t: TestConvex<typeof schema>,
   roundId: Id<"tournamentRounds">,
 ) {
-  return await t.run(
-    async (ctx) =>
-      await ctx.db
-        .query("roundStandings")
-        .withIndex("by_tournamentRoundId_and_rank", (q) =>
-          q.eq("tournamentRoundId", roundId),
-        )
-        .collect(),
-  );
+  return await t.run(async (ctx) => await readStandings(ctx, roundId));
 }
 
 async function revisionCount(

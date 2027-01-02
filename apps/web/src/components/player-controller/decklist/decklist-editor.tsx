@@ -19,9 +19,9 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import {
   mutationErrorMessage,
   savePlayerDecklist,
-  useCardCatalog,
   usePreviousDecklists,
 } from '@paper-pairings/core'
+import { useCardCatalog } from '@paper-pairings/core/card-catalog'
 import { MAX_DECK_NAME_LENGTH } from '@paper-pairings/shared/decklist-limits'
 import { PlayerPageEmpty } from '../player-access-shell'
 import { PasteList } from './paste-list'
@@ -60,6 +60,7 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
+import './decklist-editor.css'
 
 type MyDecklist = NonNullable<
   FunctionReturnType<typeof api.tournaments.decklists.getMyDecklist>
@@ -163,7 +164,7 @@ export function DecklistEditor({
   }, [dirty, onDirtyChange])
 
   // The flash is one-shot: clear it once the 0.9s highlight animation (see
-  // .deck-row-added in styles/app.css) has finished, so the row returns to
+  // .deck-row-added in decklist-editor.css) has finished, so the row returns to
   // its resting key/class and a later remount (e.g. switching board tabs)
   // doesn't replay the animation or re-scroll.
   useEffect(() => {
@@ -510,7 +511,11 @@ export function DecklistEditor({
           </TabsTrigger>
         </TabsList>
         {submissionOpen ? (
-          <CardSearchInput board={board} onAdd={handleAdd} />
+          <CardSearchInput
+            board={board}
+            cards={catalog?.cards}
+            onAdd={handleAdd}
+          />
         ) : null}
         {(['maindeck', 'sideboard'] as const).map((boardId) => (
           <TabsContent key={boardId} value={boardId}>

@@ -31,6 +31,7 @@ import { useClientClock } from '@/hooks/use-client-clock'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { usePairingsBoard } from '@/components/organizer-workspace/tournament-manager/use-pairings-board'
+import './tournament-progress-bar.css'
 
 // The live clock and the tournament's one advance action, which travel with
 // the section tabs on every page.

@@ -5,7 +5,7 @@ import { requireIdentity } from "../auth";
 import { isOperating } from "./access";
 import { userError } from "./errors";
 import { claimGuestParticipants } from "./participants";
-import { nextPublicCode } from "./publicCodes";
+import { mintUserPublicCode } from "./publicCodes";
 import {
   registrationNameStamp,
   syncRegistrationNameStamps,
@@ -19,20 +19,6 @@ import {
   parsePlayerNames,
   usernameKey,
 } from "@paper-pairings/shared/player-name";
-
-export const USER_PUBLIC_CODE_COUNTER_KEY = "userPublicCode";
-// Player codes are purely cosmetic and namespaced by their own route/table, so
-// they start at 1 (no offset to hide the user count).
-export const FIRST_USER_PUBLIC_CODE = 1;
-
-export async function nextUserPublicCode(ctx: MutationCtx, now = Date.now()) {
-  return await nextPublicCode(
-    ctx,
-    USER_PUBLIC_CODE_COUNTER_KEY,
-    FIRST_USER_PUBLIC_CODE,
-    now,
-  );
-}
 
 export type UserIdentityFields = {
   tokenIdentifier: string;
@@ -214,7 +200,7 @@ export async function upsertUser(
   } else {
     userId = await ctx.db.insert("users", {
       tokenIdentifier: identity.tokenIdentifier,
-      publicCode: await nextUserPublicCode(ctx, now),
+      publicCode: await mintUserPublicCode(ctx),
       profileVisibility: "public",
       historyVisibility: "public",
       ...patch,

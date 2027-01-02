@@ -99,7 +99,7 @@ test("tournament schema includes operational indexes and test config tables", ()
   );
   expect(schemaSource).toMatch(/\.index\("by_playerId", \["playerId"\]\)/);
   expect(schemaSource).toMatch(
-    /\.index\("by_tournamentRoundId_and_rank", \[\s*"tournamentRoundId",\s*"rank",?\s*\]\)/,
+    /\.index\("by_snapshotId_and_rank", \[\s*"snapshotId",\s*"rank",?\s*\]\)/,
   );
   expect(schemaSource).toMatch(/tournamentTestConfigs: defineTable/);
   expect(schemaSource).toMatch(/testTournamentPlayers: defineTable/);

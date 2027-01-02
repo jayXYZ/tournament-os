@@ -1,10 +1,9 @@
 import { formatVenue } from '@paper-pairings/shared'
-import { useState } from 'react'
+import { Suspense, useDeferredValue, useState } from 'react'
 import {
   mutationErrorMessage,
   useMyBadge,
   useMyBadgeRefundFlag,
-  useStableQuery,
   useViewerAuthGate,
 } from '@paper-pairings/core'
 import {
@@ -18,6 +17,7 @@ import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { FunctionReturnType } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { PublicTicketType } from '@/hooks/use-ticket-types'
 import { SuspendedEventNotice } from '@/components/suspended-event-notice'
 import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
 import {
@@ -26,9 +26,9 @@ import {
   formatSaleWindow,
 } from '@/components/conventions/convention-display'
 import { DetailLine } from '@/components/shared/detail-line'
+import { LazyMarkdownContent } from '@/components/shared/lazy-markdown-content'
 import { LoadMoreButton } from '@/components/shared/load-more-button'
 import { LoadingCard } from '@/components/shared/loading-card'
-import { MarkdownContent } from '@/components/shared/markdown-content'
 import { PageNotFound } from '@/components/shared/page-not-found'
 import {
   CancelRegistrationButton,
@@ -43,6 +43,7 @@ import {
 } from '@/components/tournaments'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { useClientClock } from '@/hooks/use-client-clock'
+import { usePublicTicketTypes } from '@/hooks/use-ticket-types'
 import { useMyBadgeOrder } from '@/hooks/use-my-order'
 import { useAppAuth } from '@/lib/use-app-auth'
 import {
@@ -112,10 +113,7 @@ function ConventionPublicPageContent({
   const viewer = useViewerAuthGate({ user, loading })
 
   return result === undefined || (result === null && viewer === 'pending') ? (
-    <LoadingCard
-      title="Loading convention"
-      description="Fetching convention details."
-    />
+    <LoadingConvention />
   ) : result === null && viewer === 'signedOut' ? (
     <SignInToViewEvent className="min-h-80 border bg-card" />
   ) : result === null && viewer === 'unverified' ? (
@@ -126,14 +124,27 @@ function ConventionPublicPageContent({
       description="This convention does not exist or is not open to the public."
     />
   ) : (
-    <ConventionDetails
-      convention={result.convention}
-      inviteCode={inviteCode}
-      invited={result.invited}
-      organizationName={result.organizationName}
-      organizerReviewed={result.organizerReviewed}
-      suspended={result.suspended}
-      registeredCount={result.registeredCount}
+    // Hold the page for the Markdown renderer, as the tournament page does, so
+    // a late description can't push the events down.
+    <Suspense fallback={<LoadingConvention />}>
+      <ConventionDetails
+        convention={result.convention}
+        inviteCode={inviteCode}
+        invited={result.invited}
+        organizationName={result.organizationName}
+        organizerReviewed={result.organizerReviewed}
+        suspended={result.suspended}
+        registeredCount={result.registeredCount}
+      />
+    </Suspense>
+  )
+}
+
+function LoadingConvention() {
+  return (
+    <LoadingCard
+      title="Loading convention"
+      description="Fetching convention details."
     />
   )
 }
@@ -155,6 +166,9 @@ function ConventionDetails({
   suspended: boolean
   registeredCount: number
 }) {
+  // A description added while the page is open keeps the page up while its
+  // renderer loads.
+  const details = useDeferredValue(convention.detailsMarkdown)
   const badgesLeft = Math.max(convention.playerCapacity - registeredCount, 0)
   const {
     results: children,
@@ -258,10 +272,10 @@ function ConventionDetails({
             invited={invited}
             suspended={suspended}
           />
-          {convention.detailsMarkdown ? (
+          {details ? (
             <>
               <Separator />
-              <MarkdownContent markdown={convention.detailsMarkdown} />
+              <LazyMarkdownContent markdown={details} />
             </>
           ) : null}
         </CardContent>
@@ -313,15 +327,14 @@ function BadgePanel({
 }) {
   const { user, loading, refreshAuth } = useAppAuth()
   const viewer = useViewerAuthGate({ user, loading })
-  const now = useClientClock()
   // The badge, order, and refund flag stay `undefined` until Convex has
   // validated the viewer's token, so a registered player never sees a flash
   // of the register buttons.
   const badge = useMyBadge(convention._id)
-  const ticketTypes = useStableQuery(
-    api.conventions.ticketTypes.listPublicTicketTypes,
-    { conventionId: convention._id, inviteCode, now },
-  )
+  const ticketTypes = usePublicTicketTypes({
+    conventionId: convention._id,
+    inviteCode,
+  })
   const cancelBadge = useMutation(api.conventions.registrations.cancelMyBadge)
   const myOrder = useMyBadgeOrder(convention._id)
   const refundFlag = useMyBadgeRefundFlag(convention._id)
@@ -608,10 +621,6 @@ function BadgePanel({
     </div>
   )
 }
-
-type PublicTicketType = FunctionReturnType<
-  typeof api.conventions.ticketTypes.listPublicTicketTypes
->[number]
 
 // One purchasable pass: name, dates it admits, price with the fee breakdown
 // (the same shared math the checkout snapshots), and its availability.

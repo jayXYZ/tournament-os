@@ -25,6 +25,25 @@ function requireSentrySlug(name: string, value: string | undefined): string {
   return value
 }
 
+// By default each set of pages that share a module gets its own chunk, which
+// left organizer pages loading about 100 small files. See
+// docs/performance.md#core-package-and-chunk-groups-on-2027-01-02.
+const chunkGroups = [
+  // Everything the entry needs, claimed first so that the groups below only
+  // ever hold lazy code. Without this they pull the entry apart.
+  {
+    name: 'index',
+    tags: ['$initial' as const],
+    priority: 3,
+    includeDependenciesRecursively: false,
+  },
+  // About 250 bytes each, and most pages use a dozen or more.
+  { name: 'icons', test: /node_modules[\\/]lucide-react[\\/]/, priority: 2 },
+  // Code that at least 14 of the lazy chunks (about a third) use. A lower
+  // number costs small pages bytes, and a higher one adds files to large ones.
+  { name: 'shared', minShareCount: 14, priority: 1 },
+]
+
 export default defineConfig(({ mode }) => {
   const budget = process.env.PP_BUNDLE_CHECK === '1'
   const env: Record<string, string | undefined> = budget
@@ -35,11 +54,18 @@ export default defineConfig(({ mode }) => {
   const sentryAuthToken = env.SENTRY_AUTH_TOKEN
 
   return {
-    // Only the isolated CI measurement needs the client dependency graph.
-    ...(budget && {
-      envDir: false,
-      environments: { client: { build: { manifest: true } } },
-    }),
+    ...(budget && { envDir: false }),
+    environments: {
+      client: {
+        build: {
+          // Only the isolated CI measurement needs the client dependency graph.
+          manifest: budget,
+          rolldownOptions: {
+            output: { codeSplitting: { groups: chunkGroups } },
+          },
+        },
+      },
+    },
     server: {
       port: 3000,
     },

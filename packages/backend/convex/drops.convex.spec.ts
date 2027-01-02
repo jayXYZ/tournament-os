@@ -28,6 +28,7 @@ import {
   reviewAndDrop,
   reviewOrganizerDrop,
   reviewReinstatement,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -814,7 +815,7 @@ test.each([false, true])(
         ),
       ).toEqual(before);
       expect(
-        await t.run((ctx) => ctx.db.get("tournaments", tournamentId)),
+        await t.run((ctx) => tournamentState(ctx, tournamentId)),
       ).toMatchObject({ confirmedRegistrationCount: 4 });
       const dropped = () =>
         t.run(
@@ -856,7 +857,7 @@ test.each([false, true])(
         participationStatus: "active",
       });
       expect(
-        await t.run((ctx) => ctx.db.get("tournaments", tournamentId)),
+        await t.run((ctx) => tournamentState(ctx, tournamentId)),
       ).toMatchObject({ confirmedRegistrationCount: 4 });
       expect(await dropped()).toBe(0);
       expect(

@@ -18,6 +18,7 @@ import {
   seedOrganizer,
   seedTournamentWithPlayers,
   reviewAndDrop,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -538,11 +539,9 @@ describe("round timer", () => {
     }
     expect(adjusted.remainingMs - paused.remainingMs).toBe(60_000);
     expect(timerChanges.at(-1)?.timer).toBeNull();
-    const { tournament } = await organizer.query(
-      api.tournaments.lifecycle.getTournamentSetup,
-      { tournamentId },
-    );
-    expect(tournament.roundTimer).toBeUndefined();
+    expect(
+      (await t.run((ctx) => tournamentState(ctx, tournamentId)))?.roundTimer,
+    ).toBeUndefined();
 
     // Clearing an absent timer and every refused control append nothing.
     await organizer.mutation(api.tournaments.timer.clearTimer, {
@@ -602,11 +601,9 @@ describe("round timer", () => {
     const afterCancel = await auditEvents(t, tournamentId);
     expect(afterCancel.slice(1)).toEqual(beforeCancel);
     expect(afterCancel[0].event.type).toBe("tournament_cancelled");
-    const { tournament } = await organizer.query(
-      api.tournaments.lifecycle.getTournamentSetup,
-      { tournamentId },
-    );
-    expect(tournament.roundTimer).toBeUndefined();
+    expect(
+      (await t.run((ctx) => tournamentState(ctx, tournamentId)))?.roundTimer,
+    ).toBeUndefined();
   });
 });
 

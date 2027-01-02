@@ -11,6 +11,7 @@ import {
   seedOrganizer,
   playerStandings,
   storeEmailName,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -1184,7 +1185,7 @@ test("copying a closed list keeps scheduling and admission settings only", async
     isTestEvent: false,
     autoPublishPairings: false,
   });
-  const draft = await t.run((ctx) => ctx.db.get("tournaments", tournamentId));
+  const draft = await t.run((ctx) => tournamentState(ctx, tournamentId));
   for (const key of [
     "conventionId",
     "detailsMarkdown",
@@ -1697,7 +1698,7 @@ test("staff cannot bypass waiting players and a delayed promotion retires ticket
     }
     await advance();
     expect(
-      await t.run((ctx) => ctx.db.get("tournaments", event.tournamentId)),
+      await t.run((ctx) => tournamentState(ctx, event.tournamentId)),
     ).toMatchObject({
       lifecycle: "cancelled",
       closedThrough: 2,
@@ -1854,7 +1855,7 @@ test("personal invitations and automatic tickets admit in order and copy only th
       expectedCount: 2,
     });
     expect(
-      await t.run((ctx) => ctx.db.get("tournaments", event.tournamentId)),
+      await t.run((ctx) => tournamentState(ctx, event.tournamentId)),
     ).toMatchObject({
       lifecycle: "completed",
       closedThrough: 2,
@@ -1889,9 +1890,7 @@ test("personal invitations and automatic tickets admit in order and copy only th
       registrationClosesAt: null,
       refundDeadline: null,
     });
-    const draft = await t.run((ctx) =>
-      ctx.db.get("tournaments", copy.tournamentId),
-    );
+    const draft = await t.run((ctx) => tournamentState(ctx, copy.tournamentId));
     expect(draft).toMatchObject({
       ...policies,
       registrationFields: requiredFields,
@@ -1901,7 +1900,7 @@ test("personal invitations and automatic tickets admit in order and copy only th
       startDate: Date.parse("2027-03-14T14:30:12.345Z"),
       confirmedRegistrationCount: 0,
     });
-    expect(draft?.lastTicket).toBeUndefined();
+    expect(draft?.lastTicket).toBe(0);
     expect(
       await t.run((ctx) =>
         ctx.db

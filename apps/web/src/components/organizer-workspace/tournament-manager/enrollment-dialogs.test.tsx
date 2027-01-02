@@ -13,10 +13,8 @@ import {
   EnrollPlayerDialog,
 } from './enrollment-dialogs'
 import type { FunctionReference } from 'convex/server'
-import type {
-  Doc,
-  Id,
-} from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 // The two enrollments and the naming follow-up each ask for exactly one
@@ -68,7 +66,7 @@ const openTournament = {
   registration: 'open',
   confirmedRegistrationCount: 3,
   playerCapacity: 8,
-} as unknown as Doc<'tournaments'>
+} as unknown as ManagedTournament
 
 let container: HTMLDivElement
 let root: ReturnType<typeof createRoot>

@@ -25,22 +25,28 @@ export function useSettledQuery<TQuery extends FunctionReference<"query">>(
     settled && args !== "skip"
       ? JSON.stringify([getFunctionName(query), args])
       : null;
-  const [kept, setKept] = useState<{
-    key: string;
-    result: TQuery["_returnType"];
-  } | null>(null);
-  const hit = key !== null && kept?.key === key ? kept : null;
+  const [hit, keep] = useKeptResult<TQuery["_returnType"]>(key);
   const live = useQuery(
     query,
     ...([hit ? "skip" : args] as OptionalRestArgsOrSkip<TQuery>),
   );
   if (hit) return hit.result;
-  if (key === null) {
-    if (kept) setKept(null);
-  } else if (live !== undefined && isFinal(live)) {
-    setKept({ key, result: live });
-  }
+  if (live !== undefined && isFinal(live)) keep(live);
   return live;
+}
+
+// The state behind useSettledQuery, for a result put together from several
+// subscriptions. Call `keep` while rendering with a final result, and skip the
+// subscriptions once `hit` holds one. It is dropped when `key` changes, and a
+// null key keeps nothing.
+export function useKeptResult<T>(key: string | null) {
+  const [kept, setKept] = useState<{ key: string; result: T } | null>(null);
+  if (key === null && kept) setKept(null);
+  const hit = key !== null && kept?.key === key ? kept : null;
+  const keep = (result: T) => {
+    if (key !== null && !hit) setKept({ key, result });
+  };
+  return [hit, keep] as const;
 }
 
 // Nothing competitive changes once an event has ended: a Rewind, a result and

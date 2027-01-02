@@ -28,7 +28,9 @@ import {
 } from "./paidEventOwner";
 import type { eventConventionDetails } from "./conventions";
 import { intakeComplete } from "./registrationFields";
-import { hasCapacityAvailable, admissionOpen } from "./registrations";
+import { admissionOpen } from "./registrations";
+import { hasSeats } from "./seats";
+import { changeWaitlist, waitlistState } from "./waitlistState";
 import { stripeAccountForOrganization } from "./stripeAccounts";
 
 // Paid-event domain rules. Everything money-shaped hangs off order records
@@ -172,21 +174,23 @@ export const retryBlock = v.optional(
 
 // An open order can outlive the conditions that allowed it. These are
 // display hints only. Checkout checks the current admission transactionally.
-export function paymentRetryBlock(
+export async function paymentRetryBlock(
+  ctx: QueryCtx,
   event: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
   order: Doc<"paymentOrders">,
   details: Awaited<ReturnType<typeof eventConventionDetails>> | null,
-): Infer<typeof retryBlock> {
+): Promise<Infer<typeof retryBlock>> {
   if (!admissionOpen(event)) return "closed";
-  if (!hasCapacityAvailable(event)) return "full";
+  if (!(await hasSeats(ctx, event))) return "full";
   if (details?.badgeGate) return "badge";
   if (
     registration.entryStatus !== "pending" ||
     !intakeComplete(event, registration) ||
     (event.automaticWaitlist &&
       (!order.offerExpiresAt ||
-        order.offerGeneration !== (event.offerGeneration ?? 0)))
+        order.offerGeneration !==
+          (await waitlistState(ctx, event)).offerGeneration))
   )
     return "review";
   return undefined;
@@ -251,9 +255,9 @@ export async function patchOrder(
     ) {
       const t = await ctx.db.get("tournaments", order.tournamentId);
       if (t?.automaticWaitlist) {
-        await ctx.db.patch("tournaments", t._id, {
-          openOffers: Math.max(0, (t.openOffers ?? 0) - 1),
-        });
+        await changeWaitlist(ctx, t._id, ({ openOffers }) => ({
+          openOffers: Math.max(0, openOffers - 1),
+        }));
         if (t.lifecycle === "upcoming")
           await ctx.scheduler.runAfter(
             0,
@@ -902,7 +906,9 @@ export async function createEntryOrder(
     : undefined;
   const orderId = await ctx.db.insert("paymentOrders", {
     offerExpiresAt,
-    offerGeneration: waitlist ? (waitlist.offerGeneration ?? 0) : undefined,
+    offerGeneration: waitlist
+      ? (await waitlistState(ctx, waitlist)).offerGeneration
+      : undefined,
     ...paidEventOwnerColumns(args.owner),
     organizationId: args.owner.event.organizationId,
     registrationId: args.registration._id,
@@ -915,9 +921,9 @@ export async function createEntryOrder(
     updatedAt: now,
   });
   if (waitlist && offerExpiresAt) {
-    await ctx.db.patch("tournaments", waitlist._id, {
-      openOffers: (waitlist.openOffers ?? 0) + 1,
-    });
+    await changeWaitlist(ctx, waitlist._id, ({ openOffers }) => ({
+      openOffers: openOffers + 1,
+    }));
     await ctx.scheduler.runAt(
       offerExpiresAt,
       internal.tournaments.registrations.expireOffer,

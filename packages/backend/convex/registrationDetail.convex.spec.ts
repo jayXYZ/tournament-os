@@ -10,6 +10,7 @@ import {
   playerIdentity,
   rawSeed,
   seedTournamentWithPlayers,
+  storedStanding,
 } from "./specHelpers";
 import {
   adjudicate,
@@ -255,13 +256,7 @@ test("the standing is the player's row in the latest completed round", async () 
       { registrationId },
     );
     const expected = await t.run(
-      async (ctx) =>
-        await ctx.db
-          .query("roundStandings")
-          .withIndex("by_tournamentRoundId_and_playerId", (q) =>
-            q.eq("tournamentRoundId", round._id).eq("playerId", registrationId),
-          )
-          .unique(),
+      async (ctx) => await storedStanding(ctx, round._id, registrationId),
     );
     expect(detail?.standing).toEqual({
       rank: expected!.rank,

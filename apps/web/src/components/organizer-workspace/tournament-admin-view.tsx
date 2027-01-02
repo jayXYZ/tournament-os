@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import { useEventPages } from '@paper-pairings/core'
@@ -26,9 +27,11 @@ function useLifecyclePages(
     api.tournaments.lifecycle.listForOrganization,
     selected ? { organizationId, lifecycle, ...datesAndName, formats } : 'skip',
   )
+  const listsConventions =
+    selected && lifecycle !== 'in_progress' && !formats.length
   const conventions = useEventPages(
     api.conventions.lifecycle.listForOrganization,
-    selected && lifecycle !== 'in_progress' && !formats.length
+    listsConventions
       ? {
           organizationId,
           // A published convention is the one still taking registrations.
@@ -37,14 +40,33 @@ function useLifecyclePages(
         }
       : 'skip',
   )
-  if (!selected) return []
-  return [
-    {
-      tournaments,
-      conventions:
-        lifecycle === 'in_progress' || formats.length ? null : conventions,
-    },
-  ]
+  const items = useMemo(
+    () =>
+      tournaments.results.map((tournament) => ({
+        key: tournament._id,
+        registeredCount: tournament.registeredCount,
+        tournament,
+      })),
+    [tournaments.results],
+  )
+  const conventionItems = useMemo(
+    () =>
+      conventions.results.map((convention) => ({
+        key: convention._id,
+        registeredCount: convention.registeredCount,
+        convention,
+      })),
+    [conventions.results],
+  )
+  return {
+    items,
+    conventions: conventionItems,
+    // A skipped list never stops loading, so it stays out of the pager.
+    paging: [
+      ...(selected ? [tournaments] : []),
+      ...(listsConventions ? [conventions] : []),
+    ],
+  }
 }
 
 export function TournamentAdminView({
@@ -56,13 +78,42 @@ export function TournamentAdminView({
 }) {
   const { organizations, selectedOrganization } = useOrganization()
   const filters = eventFilters(search, 'manage')
-  const pages = [
-    ...useLifecyclePages('setup', filters),
-    ...useLifecyclePages('upcoming', filters),
-    ...useLifecyclePages('in_progress', filters),
-    ...useLifecyclePages('completed', filters),
-    ...useLifecyclePages('cancelled', filters),
-  ]
+  const setup = useLifecyclePages('setup', filters)
+  const upcoming = useLifecyclePages('upcoming', filters)
+  const inProgress = useLifecyclePages('in_progress', filters)
+  const completed = useLifecyclePages('completed', filters)
+  const cancelled = useLifecyclePages('cancelled', filters)
+  const items = useMemo(
+    () => [
+      ...setup.items,
+      ...upcoming.items,
+      ...inProgress.items,
+      ...completed.items,
+      ...cancelled.items,
+    ],
+    [
+      setup.items,
+      upcoming.items,
+      inProgress.items,
+      completed.items,
+      cancelled.items,
+    ],
+  )
+  // No convention is ever in progress.
+  const conventions = useMemo(
+    () => [
+      ...setup.conventions,
+      ...upcoming.conventions,
+      ...completed.conventions,
+      ...cancelled.conventions,
+    ],
+    [
+      setup.conventions,
+      upcoming.conventions,
+      completed.conventions,
+      cancelled.conventions,
+    ],
+  )
   if (!selectedOrganization) {
     return (
       <OrganizationEventsPlaceholder
@@ -71,10 +122,6 @@ export function TournamentAdminView({
       />
     )
   }
-  const tournaments = pages.map((page) => page.tournaments)
-  const conventions = pages
-    .map((page) => page.conventions)
-    .filter((page) => page !== null)
 
   return (
     <section className="flex flex-col gap-4">
@@ -91,23 +138,15 @@ export function TournamentAdminView({
       />
       <TournamentTable
         variant="manage"
-        items={tournaments.flatMap((page) =>
-          page.results.map((tournament) => ({
-            key: tournament._id,
-            registeredCount: tournament.registeredCount,
-            tournament,
-          })),
-        )}
-        conventions={conventions.flatMap((page) =>
-          page.results.map((convention) => ({
-            key: convention._id,
-            registeredCount: convention.registeredCount,
-            convention,
-          })),
-        )}
+        items={items}
+        conventions={conventions}
         search={search}
         onSearchChange={onSearchChange}
-        paging={eventPaging([...tournaments, ...conventions])}
+        paging={eventPaging(
+          [setup, upcoming, inProgress, completed, cancelled].flatMap(
+            (pages) => pages.paging,
+          ),
+        )}
       />
     </section>
   )

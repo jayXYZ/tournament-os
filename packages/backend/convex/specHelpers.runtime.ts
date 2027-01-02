@@ -8,15 +8,18 @@
 // files themselves.
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
+import { matchHasEnteredResult, roundProgress } from "./model/matchTally";
+import { loadPhaseBoards } from "./model/progression";
 import {
   comparableFromStats,
   compareStandingRows,
   recomputeStatsThroughRound,
 } from "./model/standings";
 import schema from "./schema";
+import { storedStandings } from "./specHelpers";
 
 const modules = import.meta.glob("./**/*.ts");
 
@@ -37,6 +40,13 @@ export function createConvexTest(transactionLimits = false) {
   return t;
 }
 
+// Makes spreadSeats (model/seats.ts) try an event's last row of seats first, so
+// a mutation that forgets it shows by writing the first. Restore when done.
+export function lastSeatRowFirst() {
+  let draw = 1;
+  return vi.spyOn(Math, "random").mockImplementation(() => (draw -= 1e-6));
+}
+
 // Asserts a completed round's standings rows against the full-history oracle
 // (recomputeStatsThroughRound). Rank order is asserted for Swiss rounds;
 // single-elimination rounds order by playoff advancement, which callers check
@@ -49,12 +59,7 @@ export async function expectStandingsMatchOracle(
   options: { assertRankOrder: boolean },
 ) {
   await t.run(async (ctx) => {
-    const standings = await ctx.db
-      .query("roundStandings")
-      .withIndex("by_tournamentRoundId_and_rank", (q) =>
-        q.eq("tournamentRoundId", roundId),
-      )
-      .collect();
+    const standings = await storedStandings(ctx, roundId);
     const oracle = await recomputeStatsThroughRound(
       ctx,
       tournamentId,
@@ -89,7 +94,7 @@ export async function expectStandingsMatchOracle(
       expect(standing.gameDraws).toBe(stats!.gameDraws);
       expect(standing.byeCount).toBe(stats!.byeCount);
       expect(standing.byeGameWins).toBe(stats!.byeGameWins);
-      expect([...(standing.opponentIds ?? [])].sort()).toEqual(
+      expect([...standing.opponentIds].sort()).toEqual(
         [...stats!.opponentIds].sort(),
       );
       expect(standing.opponentMatchWinPct).toBeCloseTo(
@@ -102,5 +107,90 @@ export async function expectStandingsMatchOracle(
         12,
       );
     }
+  });
+}
+
+// Recounts every round of a tournament from its matches and compares the
+// running tallies the organizer's board trusts instead.
+export async function expectTalliesMatch(
+  t: ReturnType<typeof createConvexTest>,
+  tournamentId: Id<"tournaments">,
+) {
+  await t.run(async (ctx) => {
+    const boards = await loadPhaseBoards(ctx, tournamentId);
+    for (const round of boards.flatMap(({ rounds }) => rounds)) {
+      const matches = await ctx.db
+        .query("tournamentMatches")
+        .withIndex("by_tournamentRoundId", (q) =>
+          q.eq("tournamentRoundId", round._id),
+        )
+        .collect();
+      const count = (holds: (match: Doc<"tournamentMatches">) => boolean) =>
+        matches.filter(holds).length;
+      const unfinished = (match: Doc<"tournamentMatches">) =>
+        match.matchStatus !== "completed";
+      expect(
+        await roundProgress(ctx, round._id),
+        `round ${round.roundNumber}`,
+      ).toEqual({
+        matches: matches.length,
+        byes: count((match) => match.currentResultKind === "bye"),
+        outstanding: count(unfinished),
+        empty: count((match) => unfinished(match) && !!match.tableEmpty),
+        entered: count(matchHasEnteredResult),
+      });
+      const seats = await ctx.db
+        .query("tournamentMatchPlayers")
+        .withIndex(
+          "by_tournamentRoundId_and_tournamentMatchId_and_playerId",
+          (q) => q.eq("tournamentRoundId", round._id),
+        )
+        .collect();
+      const sliceOf = new Map(matches.map(({ _id, slice }) => [_id, slice]));
+      const seatings = await ctx.db
+        .query("roundSeatings")
+        .withIndex("by_tournamentRoundId_and_slice", (q) =>
+          q.eq("tournamentRoundId", round._id),
+        )
+        .collect();
+      expect(
+        seatings
+          .flatMap(({ slice, playerIds }) =>
+            playerIds.map((id) => `${slice} ${id}`),
+          )
+          .sort(),
+        `round ${round.roundNumber}`,
+      ).toEqual(
+        seats
+          .map(
+            (seat) => `${sliceOf.get(seat.tournamentMatchId)} ${seat.playerId}`,
+          )
+          .sort(),
+      );
+    }
+  });
+}
+
+// Once the scheduled cleanup has run, the standings left are exactly the ones
+// some round still points at.
+export async function expectOnlyCurrentStandings(
+  t: ReturnType<typeof createConvexTest>,
+) {
+  await t.run(async (ctx) => {
+    const rounds = await ctx.db.query("tournamentRounds").collect();
+    const current = rounds.flatMap(({ standingsId }) => standingsId ?? []);
+    const snapshots = await ctx.db.query("standingsSnapshots").collect();
+    expect(snapshots.map(({ _id }) => _id).sort()).toEqual([...current].sort());
+    for (const table of ["roundStandings", "standingsHistories"] as const) {
+      const rows = await ctx.db.query(table).collect();
+      expect(new Set(rows.map(({ snapshotId }) => snapshotId))).toEqual(
+        new Set(current),
+      );
+    }
+    for (const round of rounds)
+      if (round.standingsId)
+        expect(await storedStandings(ctx, round._id)).toHaveLength(
+          round.standingsCount!,
+        );
   });
 }

@@ -87,6 +87,8 @@ screen and disables both checkout and the button that pays on the web. Reports
 and drops keep their own authenticated preflight, and a deck submission is
 checked by the server as it saves.
 
+Once Clerk and Convex agree on a signed-in session, Home subscribes to its
+tournament list during this check and draws it only after the answer.
 Each query still enforces its own permissions.
 Ship the query with the backend before using this native build. Recheck
 socket ordering, query retention and token refresh on Convex upgrades.
@@ -117,15 +119,21 @@ Report and drop use the existing authenticated HTTP preflight and server
 transaction. Deck submission goes straight to that transaction, which checks
 the seat, the saved revision and the deadline together. Registration,
 withdrawal, Claim, sharing or withdrawing consent, deleting answers and
-notification preference changes also use bounded HTTP on native. They verify
-the caller and wait for a new socket read after acceptance. A lost response, a
-timeout or a change of connection during preflight never schedules an app
-replay. Android's HTTP transport can independently retry a POST. Rebuild Android
+notification preference changes also use bounded HTTP on native. They check
+that the Clerk token belongs to the viewer who opened the form, without a
+separate request, and wait for a new socket read after acceptance. The server
+verifies that token when it runs the change. Checkout still asks the server
+first. A lost response, a timeout or a change of connection during preflight
+never schedules an app replay. Android's HTTP transport can independently
+retry a POST. Rebuild Android
 with the target Convex origin to apply the mutation guard. See the
 [loopback socket checks and build requirements](native-socket-audit.md)
 and the [Convex 1.52 results](convex-pilot-checks.md#player-reconnect).
 The existing push installation binding, refresh and detachment lifecycle
 still uses Convex realtime mutations and may finish after reconnection.
+A refresh runs at launch, on return from the background and when the device
+token changes. It sends nothing if the account, permission, environment and
+device token match what the server accepted within the last hour.
 External checkout and OS permission prompts have their own lifetimes.
 During an access check, the app suppresses foreground notification banners.
 Automatic sign-in can claim a guest entry. If transport interrupted setup,

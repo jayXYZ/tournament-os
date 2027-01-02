@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import {
   Navigate,
   Outlet,
@@ -27,6 +28,12 @@ function TournamentManagerLayout() {
   const managed = useQuery(api.tournaments.lifecycle.getManagedTournament, {
     publicCode,
   })
+  const tournament = managed?.tournament
+  const context = useMemo(
+    () =>
+      tournament && { publicCode, tournamentId: tournament._id, tournament },
+    [publicCode, tournament],
+  )
   const registrationOnly = managed?.tournament.format === 'registration only'
   usePreloadPairingsBoard(
     managed === null || registrationOnly ? null : publicCode,
@@ -50,6 +57,7 @@ function TournamentManagerLayout() {
             registrationOnly={registrationOnly}
             publicCode={publicCode}
             tournamentId={managed.tournament._id}
+            lifecycle={managed.tournament.lifecycle}
             actions={
               registrationOnly ? null : (
                 <TournamentProgressBar publicCode={publicCode} />
@@ -63,21 +71,15 @@ function TournamentManagerLayout() {
         >
           {managed === undefined ? (
             <Skeleton className="h-72" />
-          ) : managed === null ? (
+          ) : !context ? (
             <p className="text-sm text-muted-foreground">
               Tournament not found.
             </p>
           ) : (
-            <ManagedTournamentProvider
-              value={{
-                publicCode,
-                tournamentId: managed.tournament._id,
-                tournament: managed.tournament,
-              }}
-            >
+            <ManagedTournamentProvider value={context}>
               {/* Inside the tournament context: the dialog reads the event's
                   settings from it. Keyed so it never outlives its event. */}
-              <PlayerDialogProvider key={managed.tournament._id}>
+              <PlayerDialogProvider key={context.tournamentId}>
                 {registrationOnly ? (
                   competitionRoute ? (
                     <Navigate
@@ -90,7 +92,7 @@ function TournamentManagerLayout() {
                   )
                 ) : (
                   <PrintedRounds
-                    key={managed.tournament._id}
+                    key={context.tournamentId}
                     publicCode={publicCode}
                   >
                     <Outlet />

@@ -9,11 +9,17 @@ import type { FunctionReference } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
-const state = vi.hoisted(() => ({ board: {}, send: vi.fn() }))
+const state = vi.hoisted(() => ({
+  board: {},
+  send: vi.fn(),
+  useMutation: vi.fn(),
+}))
 vi.mock('convex/react', () => ({
   useQuery: () => state.board,
-  useMutation: (ref: FunctionReference<'mutation'>) => (args: unknown) =>
-    state.send(getFunctionName(ref), args),
+  useMutation: (ref: FunctionReference<'mutation'>) => {
+    state.useMutation(getFunctionName(ref))
+    return (args: unknown) => state.send(getFunctionName(ref), args)
+  },
 }))
 vi.mock('@tanstack/react-router', () => ({
   useLocation: () => ({ pathname: '/pairings' }),
@@ -75,6 +81,12 @@ test('a remote timer reset while reviewing focuses the new timer status', async 
   }
   try {
     render(true)
+    // The clock ticks without rendering the card's controls.
+    expect(host.textContent).toContain('1:00')
+    state.useMutation.mockClear()
+    act(() => void vi.advanceTimersByTime(2000))
+    expect(host.textContent).toContain('0:58')
+    expect(state.useMutation).not.toHaveBeenCalled()
     act(() =>
       host
         .querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!

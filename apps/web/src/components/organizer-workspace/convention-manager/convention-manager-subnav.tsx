@@ -8,17 +8,24 @@ import {
 import { useQuery } from 'convex/react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type {
+  Doc,
+  Id,
+} from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { WorkspaceSubnavItem } from '@/components/shared/workspace-subnav'
 import { WorkspaceSubnav } from '@/components/shared/workspace-subnav'
 
-// The Registrations tab's notification: badge requests awaiting a decision.
+// The Registrations tab's notification: badge requests awaiting a decision,
+// which can only be made while badges are open. As on a tournament, requests
+// outlast the approval setting.
 function usePendingReviewNotification(
   conventionId: Id<'conventions'>,
+  lifecycle: Doc<'conventions'>['lifecycle'],
 ): WorkspaceSubnavItem['notification'] {
-  const pending = useQuery(api.conventions.badgeReview.getPendingReviewCount, {
-    conventionId,
-  })
+  const pending = useQuery(
+    api.conventions.badgeReview.getPendingReviewCount,
+    lifecycle === 'registration' ? { conventionId } : 'skip',
+  )
   if (pending === undefined || pending.count === 0) {
     return undefined
   }
@@ -32,11 +39,13 @@ function usePendingReviewNotification(
 export function ConventionManagerSubnav({
   publicCode,
   conventionId,
+  lifecycle,
 }: {
   publicCode: string
   conventionId: Id<'conventions'>
+  lifecycle: Doc<'conventions'>['lifecycle']
 }) {
-  const pendingReview = usePendingReviewNotification(conventionId)
+  const pendingReview = usePendingReviewNotification(conventionId, lifecycle)
   const base = `/admin/conventions/${publicCode}`
   const items: Array<WorkspaceSubnavItem> = [
     { label: 'Overview', href: base, icon: LayoutDashboard },

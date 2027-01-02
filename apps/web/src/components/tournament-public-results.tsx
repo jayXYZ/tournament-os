@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { useQuery } from 'convex/react'
 import { ChevronLeft, ChevronRight, ListOrdered, Swords } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
@@ -6,10 +7,11 @@ import {
   displayPlayerName,
   isEnded,
   standingsAreFinal,
+  useKeptResult,
   useSettledQuery,
 } from '@paper-pairings/core'
 import type { PlayerTournamentEvent } from '@paper-pairings/core'
-import type { FunctionReturnType } from 'convex/server'
+import type { FunctionArgs, FunctionReturnType } from 'convex/server'
 import type {
   Doc,
   Id,
@@ -28,6 +30,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useQueryParts } from '@/hooks/use-query-parts'
+import { inTableOrder } from '@/lib/table-order'
 import { cn } from '@/lib/utils'
 
 type Lifecycle = Doc<'tournaments'>['lifecycle']
@@ -197,6 +201,50 @@ function PublicStandingsView({
   )
 }
 
+// A large round loads in slices, so a reported result re-sends one of them to
+// each visitor and not every match. The first slice names the round, and the
+// others follow it there. Once the event has ended, the whole round is kept and
+// its subscriptions end, as useSettledQuery does for a single query.
+function usePublicMatches(
+  args: FunctionArgs<typeof api.tournaments.publicResults.getPublicMatches>,
+  ended: boolean,
+) {
+  const query = api.tournaments.publicResults.getPublicMatches
+  const [hit, keep] = useKeptResult<PublicMatches>(
+    ended ? JSON.stringify(args) : null,
+  )
+  const first = useQuery(query, hit ? 'skip' : { ...args, slice: 0 })
+  const round = first?.round
+  const rest = useQueryParts(
+    query,
+    Array.from({ length: (round?.slices ?? 1) - 1 }, (_, index) => ({
+      ...args,
+      roundId: round?.roundId,
+      slice: index + 1,
+    })),
+    JSON.stringify([args.publicCode, args.inviteCode, round?.roundId]),
+  )
+  const live = useMemo(() => {
+    if (!first?.round) return first
+    // A slice of a round that was just withdrawn answers for another one.
+    const current = first.round.roundId
+    if (!rest || rest.some((part) => part?.round?.roundId !== current))
+      return undefined
+    if (rest.length === 0) return first
+    return {
+      ...first,
+      matches: inTableOrder(
+        [first, ...rest].flatMap((part) => part?.matches ?? []),
+        (match) => match,
+      ),
+    }
+  }, [first, rest])
+  if (hit) return { live: hit.result, phases: hit.result.phases }
+  // Null can be a refusal, so it is never kept.
+  if (live) keep(live)
+  return { live, phases: first?.phases }
+}
+
 function PublicMatchesView({
   publicCode,
   inviteCode,
@@ -212,8 +260,7 @@ function PublicMatchesView({
   cancelled: boolean
   ended: boolean
 }) {
-  const live = useSettledQuery(
-    api.tournaments.publicResults.getPublicMatches,
+  const { live, phases } = usePublicMatches(
     { publicCode, inviteCode, roundId },
     ended,
   )
@@ -221,8 +268,16 @@ function PublicMatchesView({
   // the previous round's matches keeps the list (and the viewer's place on
   // the page) steady through the switch. The event page remounts this view
   // per public code, so one event's matches never stand in for another's.
+  // A round the organizer has withdrawn is never held: the new round index
+  // can arrive before the rest of the round that replaces it.
   const held = useRef<PublicMatches | null | undefined>(undefined)
-  if (live !== undefined) {
+  const heldRound = held.current?.round?.roundId
+  const withdrawn =
+    phases !== undefined &&
+    !phases.some(({ rounds }) =>
+      rounds.some((round) => round.roundId === heldRound),
+    )
+  if (live !== undefined || withdrawn) {
     held.current = live
   }
   const result = live ?? held.current
