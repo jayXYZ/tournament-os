@@ -186,6 +186,10 @@ export function PairingsTable({
       ),
     [pairings, favorites.only, favorites.seats, outstandingOnly],
   )
+  const outstanding = useMemo(
+    () => pairings?.filter(isOutstanding).length ?? 0,
+    [pairings],
+  )
   // A match's dialogs live in its row, and results keep arriving while staff
   // use them. Hold the list as it was when they opened: dropping any settled
   // table could take the row away or move it to another page.
@@ -236,8 +240,6 @@ export function PairingsTable({
       />
     )
   }
-
-  const outstanding = pairings.filter(isOutstanding).length
 
   // On narrow screens the result sits below the players so the table
   // number and the Manage button both stay in reach.

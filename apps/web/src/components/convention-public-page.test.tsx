@@ -44,13 +44,15 @@ vi.mock('@/lib/use-app-auth', () => ({
   useAppAuth: () => ({ refreshAuth: queries.signIn }),
 }))
 vi.mock('@/hooks/use-my-order', () => ({ useMyBadgeOrder: queries.order }))
+vi.mock('@/hooks/use-ticket-types', () => ({
+  usePublicTicketTypes: queries.tickets,
+}))
 vi.mock(import('@paper-pairings/core'), async (original) => ({
   ...(await original()),
   useViewerAuthGate: () => auth.viewer,
   useMyBadge: queries.badge,
   useRestartConvexAuth: () => vi.fn(),
   useMyBadgeRefundFlag: queries.flag,
-  useStableQuery: queries.tickets,
 }))
 // Each write reports the function it called and the arguments it was given.
 function write(ref: FunctionReference<'mutation' | 'action'>) {
@@ -249,7 +251,7 @@ test.each([
       invite,
     )
     expect(queries.children).toHaveBeenLastCalledWith(invite)
-    expect(queries.tickets).toHaveBeenLastCalledWith(expect.anything(), invite)
+    expect(queries.tickets).toHaveBeenLastCalledWith(invite)
     await click(label)
     expect(queries.write).toHaveBeenCalledExactlyOnceWith(write_, {
       conventionId: 'convention',

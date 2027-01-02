@@ -82,9 +82,11 @@ function SignedInMenu({
   const trigger = useRef<HTMLButtonElement>(null)
   const [creating, setCreating] = useState(false)
   const [failedPhoto, setFailedPhoto] = useState<string>()
-  // Until Convex has the session these answer with empty lists, which would
-  // offer a member a first organization.
-  const args = useAuthedQueryArgs({})
+  // Only the menu shows these, so nothing is read until it first opens. Until
+  // Convex has the session they answer with empty lists, which would offer a
+  // member a first organization.
+  const [opened, setOpened] = useState(false)
+  const args = useAuthedQueryArgs(opened ? {} : null)
   // listMine leaves out suspended organizations. Their members still need the
   // workspace, which tells them why it is suspended.
   const organizations = useQuery(api.organizations.listMine, args)
@@ -94,7 +96,7 @@ function SignedInMenu({
 
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu onOpenChange={(open) => open && setOpened(true)}>
         <DropdownMenuTrigger asChild>
           <Button
             ref={trigger}
@@ -126,6 +128,14 @@ function SignedInMenu({
             {user.email ?? 'Player account'}
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
+          {args !== 'skip' && memberships === undefined && (
+            // Holds the place of the item below, so the rest of the menu
+            // doesn't move under the pointer when the answer arrives.
+            <DropdownMenuItem disabled>
+              <Spinner />
+              Loading organizations
+            </DropdownMenuItem>
+          )}
           {!!memberships && (
             <DropdownMenuItem asChild>
               <Link to="/admin">

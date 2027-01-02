@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { isOnSale } from "@paper-pairings/shared/ticket-sales";
+
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
@@ -150,7 +152,7 @@ async function seedUpcomingConvention(
   });
   const ticketTypes = await organizer.query(
     api.conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   return {
     conventionId,
@@ -229,37 +231,35 @@ test("sale windows: door sales stay open, a pass for a finished day is not purch
     { conventionId, ticketTypeId: defaultTicketTypeId },
   );
 
+  // The listing has no clock of its own. The same rows judged at different
+  // times give the verdict a purchase made then would get.
   const publicTypes = await t.query(
     api.conventions.ticketTypes.listPublicTicketTypes,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
-  expect(
-    Object.fromEntries(publicTypes.map((row) => [row.name, row.onSale])),
-  ).toEqual({
-    "General admission": true,
-    "Yesterday pass": false,
-    "Late-drop pass": false,
-  });
-
-  // The verdict follows the client's clock: the same rows read with a time
-  // past the late pass's sale start (and past the convention's end) flip,
-  // with no write in between.
-  const afterSaleStart = await t.query(
-    api.conventions.ticketTypes.listPublicTicketTypes,
-    { conventionId, now: Date.now() + DAY + 60_000 },
+  const managedTypes = await organizer.query(
+    api.conventions.ticketTypes.listTicketTypesForOrganizer,
+    { conventionId },
   );
-  expect(
-    Object.fromEntries(afterSaleStart.map((row) => [row.name, row.onSale])),
-  ).toEqual({
-    "General admission": true,
-    "Yesterday pass": false,
-    "Late-drop pass": true,
-  });
-  const afterEnd = await t.query(
-    api.conventions.ticketTypes.listPublicTicketTypes,
-    { conventionId, now: endDate + 60_000 },
-  );
-  expect(afterEnd.every((row) => !row.onSale)).toBe(true);
+  const onSaleAt = (now: number) => {
+    const names = publicTypes
+      .filter((row) => isOnSale(row, now))
+      .map((row) => row.name);
+    expect(
+      managedTypes
+        .filter((row) =>
+          isOnSale({ ...row, saleEndDate: row.effectiveSaleEndDate }, now),
+        )
+        .map((row) => row.name),
+    ).toEqual(names);
+    return names;
+  };
+  expect(onSaleAt(Date.now())).toEqual(["General admission"]);
+  expect(onSaleAt(Date.now() + DAY + 60_000)).toEqual([
+    "General admission",
+    "Late-drop pass",
+  ]);
+  expect(onSaleAt(endDate + 60_000)).toEqual([]);
 });
 
 test("per-type capacity: a full pass refuses registration and releases its seat on cancel", async () => {

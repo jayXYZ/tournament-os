@@ -8,7 +8,7 @@ const admin = "Sign in to manage your organization";
 // prettier-ignore
 export const routes = [
   // path, TanStack split component, expected SSR shell, raw bytes, gzip bytes, files, HTML bytes
-  ["/", "index", "Player tournament finder", 306000, 106000, 54, 45000],
+  ["/", "index", "Player tournament finder", 306000, 106000, 54, 23000],
   ["/tournaments/demo", "tournaments.$tournamentId.index", "Tournament details", 160000, 62000, 60, 23000],
   ["/tournaments/demo/play", "tournaments.$tournamentId.play", "Player controller", 168000, 67000, 57, 24000],
   ["/tournaments/demo/decklist", "tournaments.$tournamentId.decklist", ">Decklist<", 160000, 61500, 44, 24000],

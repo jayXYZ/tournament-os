@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => {
     authenticated: vi.fn(),
     create: vi.fn(),
     navigate: vi.fn(),
+    read: vi.fn(),
     signOut: vi.fn(),
     refreshAuth: vi.fn(),
     setTheme: vi.fn(),
@@ -23,8 +24,11 @@ const mocks = vi.hoisted(() => {
   }
 })
 vi.mock('convex/react', () => ({
-  useQuery: (ref: FunctionReference<'query'>, args: unknown) =>
-    args === 'skip' ? undefined : mocks.queries[getFunctionName(ref)],
+  useQuery: (ref: FunctionReference<'query'>, args: unknown) => {
+    if (args === 'skip') return undefined
+    mocks.read(getFunctionName(ref))
+    return mocks.queries[getFunctionName(ref)]
+  },
   useMutation: () => mocks.create,
   useConvexAuth: () => ({ isAuthenticated: mocks.authenticated() }),
 }))
@@ -196,6 +200,24 @@ test('membership stays unstated until Convex has the session', async () => {
   await openMenu()
   expect(links()).toEqual(['/settings'])
   expect(item('Create an organization')).toBeUndefined()
+})
+
+test('organizations are read only once the menu opens, without moving it', async () => {
+  const { queries } = mocks
+  mocks.queries = {}
+  await render(casey)
+  expect(mocks.read).not.toHaveBeenCalled()
+  await openMenu()
+  expect(mocks.read).toHaveBeenCalledWith('organizations:listMine')
+  expect(mocks.read).toHaveBeenCalledWith('organizations:listSuspended')
+  const items = () => document.querySelectorAll('[role=menuitem]').length
+  const held = items()
+  expect(item('Loading organizations').ariaDisabled).toBe('true')
+  mocks.queries = queries
+  await render(casey)
+  expect(item('Loading organizations')).toBeUndefined()
+  expect(item('Create an organization')).toBeDefined()
+  expect(items()).toBe(held)
 })
 
 test.each(['organizations:listMine', 'organizations:listSuspended'])(

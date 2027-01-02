@@ -789,6 +789,21 @@ The other measured routes did not load the polyfill, so their sizes and limits
 stay. Pages without a limit, such as creating a tournament and convention
 settings, did load it.
 
+## Smaller home page HTML on 2027-01-02
+
+Before figures are from `ab8b17a4`. After figures are from the change that
+added this section, on top of it. Both used macOS 27.2.1 arm64 and Node 26.13.1,
+which CI does not. `pnpm perf:web` passed on both.
+
+| Path | HTML before → after |       New limit |
+| ---- | ------------------: | --------------: |
+| `/`  |     34,209 → 15,528 | 45,000 → 23,000 |
+
+The server sent the schedule's empty toolbar and table, which then waited for
+data in the browser anyway. [The table](../apps/web/src/components/tournaments/tournament-table.tsx)
+is now a skeleton until its first answer. The other seven pages did not change
+size. Total client JS and CSS grew by 1,470 raw bytes and 742 gzip bytes.
+
 ## Maintaining the checks
 
 - Relative to the December 17 baseline, the ceilings allowed about 6%

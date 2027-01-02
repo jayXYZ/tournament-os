@@ -450,7 +450,7 @@ const answers: Record<string, unknown> = {
             description: 'Admission for all convention days.',
             priceCents: 2000,
             totalWithFeesCents: 2194,
-            onSale: true,
+            salesOpen: true,
             soldOut: false,
             saleStartDate: null,
             saleEndDate: convention.endDate,

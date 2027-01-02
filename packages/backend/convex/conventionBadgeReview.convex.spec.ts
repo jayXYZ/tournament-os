@@ -116,7 +116,7 @@ async function setup(
   });
   const [ticket] = await organizer.query(
     ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   const ticketTypeId = ticket!._id;
   await organizer.mutation(ticketTypes.updateTicketType, {
