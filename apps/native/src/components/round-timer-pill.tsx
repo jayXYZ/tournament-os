@@ -22,15 +22,19 @@ export function RoundTimerPill({
   extension,
   style,
   textStyle,
+  visible,
 }: {
   timer: RoundTimer | null | undefined;
   extension?: MatchTimeExtension | null;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
+  /** False stops the clock while the pill is mounted out of sight. */
+  visible?: boolean;
 }) {
   const { phase, remainingMs, formatted, extensionMs } = useRoundTimer(
     timer,
     extension,
+    visible,
   );
   if (phase === "idle") {
     return null;
