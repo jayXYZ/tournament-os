@@ -9,10 +9,11 @@ this page describes the single count it replaced.
 ## After the split, 2027-01-02
 
 Each row is one run on the same host, one at a time. "Before" is `ab8b17a4d`.
-"After" is the split on top of it, and "Final" adds the changes its review
-asked for. Every run used Node 26.13.1, HTTP clients
-and the backend binary named below. Other work kept the host busy throughout,
-so compare conflicts and failures rather than times.
+"After" is the first commit of the split and "Final" adds its first round of
+review fixes. Later review changes don't touch registering and were not measured
+again. Every run used Node 26.13.1, HTTP clients and the backend binary named
+below. Other work kept the host busy throughout, so compare conflicts and
+failures rather than times.
 
 | Players | Together | Accounts | Code   | Conflicts | Exhausted |  p50 / p95 / max (ms) | Load           | Exit |
 | ------: | -------: | -------- | ------ | --------: | --------: | --------------------: | -------------- | ---: |
