@@ -75,3 +75,19 @@ export function schedule(
     due: timer.endsAt + (tournament.reminderMinutes ?? 0) * 60000,
   };
 }
+
+// Whether this seat has been sent a reminder that still holds.
+export function reminderIsDue(
+  tournament: Doc<"tournaments">,
+  match: Doc<"tournamentMatches">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  const plan = schedule(tournament, match);
+  return (
+    !!plan &&
+    !!match.inAppReminders?.some(
+      (row) =>
+        row.registrationId === registrationId && row.schedule === plan.key,
+    )
+  );
+}

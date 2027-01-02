@@ -535,6 +535,59 @@ async function exercise(page, size, engine) {
   )
 }
 
+// An alert reaches any page, opens the match and clears the phone's tab bar.
+async function exerciseAlerts(page) {
+  await page.goto('https://layout.test/')
+  await page.getByText('Event schedule').waitFor()
+  await resize(page, sizes[0])
+  const publish = (table) =>
+    page.evaluate(
+      (detail) =>
+        window.dispatchEvent(new CustomEvent('layout-alert', { detail })),
+      table,
+    )
+  const notice = page.locator('[data-sonner-toast][data-removed=false]')
+  const view = notice.getByRole('button', { name: 'View match', exact: true })
+  await publish(7)
+  await notice.getByText('Round 2 · Table 7').waitFor()
+  assert.equal(await notice.count(), 1)
+  await view.click()
+  await page.waitForURL('**/tournaments/LOCAL/play')
+  await page.getByRole('button', { name: 'Standings', exact: true }).click()
+  await publish(8)
+  await notice.getByText('Round 2 · Table 8').waitFor()
+  assert.equal(await notice.count(), 1)
+  // Wait for the entrance to settle above the tab bar.
+  await page.waitForFunction(() => {
+    const toast = document.querySelector('[data-sonner-toast]')
+    const bar = document.querySelector('[data-site-footer]')
+    return (
+      toast.getBoundingClientRect().bottom <= bar.getBoundingClientRect().top
+    )
+  })
+  await view.click()
+  const match = page.getByRole('button', { name: 'Match', exact: true })
+  assert.equal(await match.getAttribute('aria-current'), 'page')
+  // Match is on screen now, so the next one is only read out.
+  await publish(9)
+  await page
+    .getByRole('status')
+    .filter({ hasText: 'Round 2 · Table 9' })
+    .waitFor({ state: 'attached' })
+  assert.equal(await notice.count(), 0)
+  // An open dialog takes the pointer from the page, but not from the alert.
+  await page.goto(
+    'https://layout.test/admin/tournaments/LOCAL/standings?review',
+  )
+  await page.getByRole('button', { name: 'My favorites' }).click()
+  await page.getByRole('button', { name: 'Browse ranks', exact: true }).click()
+  await page.getByRole('dialog').waitFor()
+  await publish(10)
+  await notice.getByText('Round 2 · Table 10').waitFor()
+  await view.click({ timeout: 5000 })
+  await page.waitForURL('**/tournaments/LOCAL/play')
+}
+
 // The phase editor uses crypto.randomUUID, available on secure origins.
 async function exerciseCreation(page) {
   await page.goto('https://layout.test/admin')
@@ -819,6 +872,7 @@ async function run(engine) {
     }
 
     await exerciseCreation(page)
+    await exerciseAlerts(page)
     for (const [index, size] of [
       sizes[0],
       sizes[1],

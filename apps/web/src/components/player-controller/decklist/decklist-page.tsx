@@ -196,7 +196,6 @@ function DecklistFrame({
       // The shell frame is the shared page column; only the form column
       // below caps the content itself at lg:max-w-2xl.
       subtitle="Decklist"
-      toaster
       bottomBar={
         bottomBar ? (
           <div className={formColumnClasses}>{bottomBar}</div>

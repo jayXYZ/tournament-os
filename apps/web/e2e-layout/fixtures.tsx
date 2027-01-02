@@ -1,5 +1,6 @@
 import { ConvexError } from 'convex/values'
 import { getFunctionName } from 'convex/server'
+import { useSyncExternalStore } from 'react'
 import type { FunctionReference } from 'convex/server'
 import type { PropsWithChildren } from 'react'
 
@@ -548,6 +549,7 @@ const answers: Record<string, unknown> = {
     me: { isBye: false, name: player.name },
     opponent: { name: 'Avery Player' },
   },
+  'tournaments/player:getMyAlerts': [alertEvent()],
   'tournaments/player:getMyStanding': { version: '1.0', rank: 1 },
   'tournaments/player:getMyMatchHistory': [],
   'tournaments/decklists:getMyDecklistStatus': {
@@ -687,6 +689,33 @@ const answers: Record<string, unknown> = {
       ]
     : [],
 }
+// Publishes another pairing at the given table, for the alerts at the root.
+const alertListeners = new Set<() => void>()
+window.addEventListener('layout-alert', (published) => {
+  const { detail } = published as CustomEvent<number>
+  answers['tournaments/player:getMyAlerts'] = [alertEvent(detail)]
+  for (const listener of alertListeners) listener()
+})
+function alertEvent(tableNumber?: number) {
+  return {
+    publicCode: 'LOCAL',
+    tournament: { name: tournament.name, lifecycle: 'in_progress' },
+    myRegistrationId: 'reg',
+    myRegistrationStatus: 'active',
+    ...(tableNumber === undefined
+      ? { kind: 'pairings_pending' }
+      : {
+          kind: 'match',
+          round: { roundNumber: 2 },
+          match: {
+            _id: 'alert-' + tableNumber,
+            tableNumber,
+            matchStatus: 'upcoming',
+          },
+          me: { isBye: false },
+        }),
+  }
+}
 // The CSV rehearsal supplies synthetic results from the Convex specs.
 const replay = (
   window as Window & {
@@ -716,7 +745,13 @@ export function useQuery_experimental({
   query: FunctionReference<'query'>
   args: unknown
 }) {
-  const data = useQuery(query, args)
+  const data = useSyncExternalStore(
+    (listener) => {
+      alertListeners.add(listener)
+      return () => alertListeners.delete(listener)
+    },
+    () => useQuery(query, args),
+  )
   return data === undefined
     ? { status: 'pending' }
     : { status: 'success', data }

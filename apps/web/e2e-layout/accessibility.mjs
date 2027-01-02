@@ -182,11 +182,11 @@ async function scan(root) {
             !!document.querySelector('[role="dialog"]:focus-within') &&
             ((r.id === 'aria-hidden-focus' &&
               element.matches(
-                'span[data-radix-focus-guard][aria-hidden="true"], [data-slot="sidebar-inset"][aria-hidden="true"], [data-slot="sidebar"][aria-hidden="true"]',
+                'span[data-radix-focus-guard][aria-hidden="true"], body > main[aria-hidden="true"]',
               )) ||
               (r.id === 'color-contrast' &&
                 !!element.closest(
-                  '[data-slot="sidebar"][aria-hidden="true"]',
+                  'body > main[aria-hidden="true"] [data-slot="sidebar"]',
                 ))),
         }
       }),
@@ -364,7 +364,7 @@ async function exercise(page, session, [path, , role, name, controls], id) {
         await audit(page, id + ' ' + label + suffix, {
           modal: true,
           limits: new Map([
-            ['aria-hidden-focus', page.viewportSize().width < 768 ? 3 : 4],
+            ['aria-hidden-focus', 3],
             ['color-contrast', page.viewportSize().width < 768 ? 0 : 7],
           ]),
         })

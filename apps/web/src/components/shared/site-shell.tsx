@@ -9,11 +9,10 @@ import {
 } from '@/components/shared/page-column'
 import { PublicSiteHeader } from '@/components/shared/public-site-header'
 import { Button } from '@/components/ui/button'
-import { Toaster } from '@/components/ui/sonner'
 import { cn } from '@/lib/utils'
 
 // Shared shell for the player-facing pages: the public site header over a
-// centered content column, with the page-level Toaster.
+// centered content column.
 //
 // Every page renders the same `pageColumnClasses` column for its header rail,
 // content and any pinned bars, so nothing shifts sideways when navigating
@@ -35,7 +34,6 @@ export function SiteShell({
   bottomBar,
   bottomBarLgHidden = false,
   contentClassName,
-  toaster = false,
   children,
 }: {
   subtitle: string
@@ -57,7 +55,6 @@ export function SiteShell({
   // there), for bars that belong to the phone chrome only.
   bottomBarLgHidden?: boolean
   contentClassName?: string
-  toaster?: boolean
   children: ReactNode
 }) {
   const siteHeader = (
@@ -131,7 +128,6 @@ export function SiteShell({
           </section>
         </>
       )}
-      {toaster ? <Toaster /> : null}
     </main>
   )
 }

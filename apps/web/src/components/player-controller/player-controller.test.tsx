@@ -7,12 +7,16 @@ import type * as Core from '@paper-pairings/core'
 import type * as Convex from 'convex/react'
 import type * as Router from '@tanstack/react-router'
 import type { ReactNode } from 'react'
+import { MatchSurfaceProvider } from '@/components/player-alerts/match-surface'
+import { PlayerAlerts } from '@/components/player-alerts/player-alerts'
+import { Toaster } from '@/components/ui/sonner'
 
 const mocks = vi.hoisted(() => ({
   current: vi.fn(),
   access: vi.fn(),
   connection: vi.fn(),
   desktop: vi.fn(() => false),
+  navigate: vi.fn(),
 }))
 vi.mock('@/lib/use-app-auth', () => ({
   useAppAuth: () => ({ userId: 'player' }),
@@ -28,6 +32,11 @@ vi.mock('convex/react', async (original) => ({
 vi.mock('@paper-pairings/core', async (original) => ({
   ...(await original<typeof Core>()),
   useMyCurrentMatch: mocks.current,
+  // The root's alerts watch the same event from their own, smaller query.
+  useMyAlerts: () => {
+    const view = mocks.current()
+    return view && [{ publicCode: 'ABC123', ...view }]
+  },
   useMyDecklistStatus: () => null,
   useRoundTimer: () => null,
 }))
@@ -56,6 +65,9 @@ vi.mock('@/components/shared/site-shell', () => ({
     </>
   ),
   SiteShellBackLink: () => null,
+}))
+vi.mock('@/components/theme-provider', () => ({
+  useTheme: () => ({ theme: 'light' }),
 }))
 vi.mock('./player-access-shell', () => ({ PlayerAccessShell: () => null }))
 
@@ -89,17 +101,35 @@ test('held release announces once without stealing focus and the live tab remain
   const held = { ...match, kind: 'pairings_pending' }
   function render(value: unknown) {
     mocks.current.mockReturnValue(value)
-    act(() => root.render(<PlayerController publicCode="ABC123" />))
+    act(() =>
+      root.render(
+        <MatchSurfaceProvider>
+          <PlayerController publicCode="ABC123" />
+          <PlayerAlerts />
+          <Toaster />
+        </MatchSurfaceProvider>,
+      ),
+    )
+    settle()
+  }
+  // Sonner adds and removes toasts on timers.
+  function settle() {
+    act(() => vi.advanceTimersByTime(300))
   }
   function click(label: string) {
     const button = [...container.querySelectorAll('button')].find(
-      (el) => el.textContent === label,
+      (el) => el.textContent === label && !el.closest('[data-removed=true]'),
     )
     if (!button) throw new Error('Missing ' + label)
     act(() => button.click())
+    settle()
   }
-  const status = () => container.querySelector('[role=status]')?.textContent
-  const hasToast = () => container.textContent.includes('View match')
+  // A toast keeps its place for a moment while it animates out.
+  const onScreen = '[data-sonner-toast][data-removed=false]'
+  const status = () =>
+    container.querySelector(onScreen + ' [data-title]')?.textContent ??
+    container.querySelector('[role=status]')?.textContent
+  const hasToast = () => container.querySelector(onScreen) !== null
   try {
     render(held)
     expect(container.textContent).not.toContain('Table 7')
@@ -120,6 +150,7 @@ test('held release announces once without stealing focus and the live tab remain
     expect(hasToast()).toBe(true)
     act(() => action.blur())
     act(() => vi.advanceTimersByTime(6001))
+    settle()
     expect(hasToast()).toBe(false)
     click('Match')
     expect(container.textContent).toContain('Table 7')
@@ -238,6 +269,8 @@ test('held release announces once without stealing focus and the live tab remain
     act(() => setVisible(false))
     render(next)
     expect(hasToast()).toBe(true)
+    expect(container.querySelectorAll(onScreen)).toHaveLength(1)
+    expect(mocks.navigate).not.toHaveBeenCalled()
     mocks.access.mockReturnValue({ state: 'signedOut' })
     render(undefined)
     expect(hasToast()).toBe(false)
@@ -252,6 +285,7 @@ test('held release announces once without stealing focus and the live tab remain
 
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<typeof Router>()),
+  useNavigate: () => mocks.navigate,
   Navigate: ({ to }: { to: string }) => <span>Redirect {to}</span>,
 }))
 

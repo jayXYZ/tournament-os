@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect } from "@playwright/test";
 import { api, internal } from "../../packages/backend/convex/_generated/api.js";
-import { browse, print } from "../pilot/browser.mjs";
+import { browse, print, watchAlerts } from "../pilot/browser.mjs";
 import { local } from "../pilot/local.mjs";
 
 const {
@@ -316,21 +316,7 @@ async function screens(open, { page }) {
     const p = await open(name, undefined, true);
     await p.setViewportSize({ width: 390, height: 844 });
     // Retain each distinct announcement, including ones that fade.
-    await p.addInitScript(() => {
-      window.announced = [];
-      let last = "";
-      new MutationObserver(() => {
-        const text =
-          document.querySelector('[role="status"][aria-atomic="true"].sr-only')
-            ?.textContent ?? "";
-        if (text !== last && text) window.announced.push(text);
-        last = text;
-      }).observe(document, {
-        subtree: true,
-        childList: true,
-        characterData: true,
-      });
-    });
+    await p.addInitScript(watchAlerts);
     await p.goto(play);
     await expect(p.getByText("Waiting for round one")).toBeVisible();
     if (tab) await button(p, tab).click();
@@ -495,6 +481,9 @@ async function publication(ctx, open) {
 
   // 2. Release. B uses the documented capture route to refuse once.
   await ctx.route(1, "temporary");
+  // A page outside the player controller hears about it too.
+  const home = await open("Delta", "/");
+  await expect(home.getByText("Open my player view").first()).toBeVisible();
   const released = performance.now();
   await ctx.publish(first);
   await expect(title(ui.a, own.match.tableNumber, "Bravo")).toBeVisible();
@@ -508,6 +497,10 @@ async function publication(ctx, open) {
   ).toBeVisible();
   await expect(title(ui.d, slip.match.tableNumber, "Charlie")).toBeVisible();
   await expect(toast(ui.d)).toHaveCount(0);
+  await toast(home).click();
+  await expect(title(home, slip.match.tableNumber, "Charlie")).toBeVisible();
+  await expect(toast(home)).toHaveCount(0);
+  await home.close();
   await checkRestricted(ctx, first);
   state = await settled();
   assert.deepEqual(
@@ -555,7 +548,7 @@ async function publication(ctx, open) {
     board,
     preferred,
   );
-  // Disconnecting clears the live region, so a replay would add an entry.
+  // Disconnecting withdraws the alert, so a replay would add an entry.
   assert.deepEqual(await announced(ui.a), [
     "Tournament started. Waiting for pairings.",
     "Round 1 · Table " + own.match.tableNumber,

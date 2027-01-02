@@ -42,7 +42,7 @@ function InvitationPage() {
   if (viewer === 'ready' && reference && state?.kind === 'entry')
     return <TournamentPublicPage publicCode={state.publicCode} />
   return (
-    <SiteShell subtitle="Tournament invitation" readingColumn toaster>
+    <SiteShell subtitle="Tournament invitation" readingColumn>
       {viewer === 'pending' ||
       reference === undefined ||
       (reference && viewer === 'ready' && state === undefined) ? (
