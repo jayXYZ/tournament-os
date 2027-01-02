@@ -1,11 +1,11 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useQuery } from 'convex/react'
 import { ChevronLeft, ChevronRight, ListOrdered, Swords } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
 import type { PlayerTournamentEvent } from '@paper-pairings/core'
-import type { FunctionReturnType } from 'convex/server'
+import type { FunctionArgs, FunctionReturnType } from 'convex/server'
 import type {
   Doc,
   Id,
@@ -24,6 +24,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useQueryParts } from '@/hooks/use-query-parts'
+import { inTableOrder } from '@/lib/table-order'
 import { cn } from '@/lib/utils'
 
 type Lifecycle = Doc<'tournaments'>['lifecycle']
@@ -181,6 +183,41 @@ function PublicStandingsView({
   )
 }
 
+// A large round loads in slices, so a reported result re-sends one of them to
+// each visitor and not every match. The first slice names the round, and the
+// others follow it there.
+function usePublicMatches(
+  args: FunctionArgs<typeof api.tournaments.publicResults.getPublicMatches>,
+) {
+  const query = api.tournaments.publicResults.getPublicMatches
+  const first = useQuery(query, { ...args, slice: 0 })
+  const round = first?.round
+  const rest = useQueryParts(
+    query,
+    Array.from({ length: (round?.slices ?? 1) - 1 }, (_, index) => ({
+      ...args,
+      roundId: round?.roundId,
+      slice: index + 1,
+    })),
+    `${round?.roundId}`,
+  )
+  return useMemo(() => {
+    if (!first?.round) return first
+    // A slice of a round that was just withdrawn answers for another one.
+    const current = first.round.roundId
+    if (!rest || rest.some((part) => part?.round?.roundId !== current))
+      return undefined
+    if (rest.length === 0) return first
+    return {
+      ...first,
+      matches: inTableOrder(
+        [first, ...rest].flatMap((part) => part?.matches ?? []),
+        (match) => match,
+      ),
+    }
+  }, [first, rest])
+}
+
 function PublicMatchesView({
   publicCode,
   inviteCode,
@@ -194,11 +231,7 @@ function PublicMatchesView({
   onSelectRound: (roundId: Id<'tournamentRounds'> | undefined) => void
   cancelled: boolean
 }) {
-  const live = useQuery(api.tournaments.publicResults.getPublicMatches, {
-    publicCode,
-    inviteCode,
-    roundId,
-  })
+  const live = usePublicMatches({ publicCode, inviteCode, roundId })
   // Convex answers undefined while a changed round argument loads; holding
   // the previous round's matches keeps the list (and the viewer's place on
   // the page) steady through the switch. The event page remounts this view

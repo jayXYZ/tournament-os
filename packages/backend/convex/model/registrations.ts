@@ -580,6 +580,21 @@ export async function droppedRegistrations(
     .take(MAX_TOURNAMENT_PLAYERS);
 }
 
+export async function disqualifiedRegistrations(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  return await ctx.db
+    .query("tournamentRegistrations")
+    .withIndex("by_tournamentId_and_entryStatus_and_participationStatus", (q) =>
+      q
+        .eq("tournamentId", tournamentId)
+        .eq("entryStatus", "confirmed")
+        .eq("participationStatus", "disqualified"),
+    )
+    .take(MAX_TOURNAMENT_PLAYERS);
+}
+
 // Private round views need the account label and current participation
 // status. Use one bounded index range instead of one lookup per seat.
 export async function organizerRoundEntries(

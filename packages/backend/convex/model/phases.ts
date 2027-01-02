@@ -9,6 +9,7 @@ import {
   MAX_TOURNAMENT_PHASES,
 } from "@paper-pairings/shared/tournament-creation-utils";
 
+import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { phaseDrafts } from "@paper-pairings/shared/draft";
@@ -278,7 +279,7 @@ export async function latestCompletedRoundContext(
   tournamentId: Id<"tournaments">,
   approvedOnly = false,
 ) {
-  let latestCompletedId: Id<"tournamentRounds"> | undefined;
+  let latestCompleted: Doc<"tournamentRounds"> | undefined;
   const phases = await phasesInOrder(ctx, tournamentId);
   for (const phase of [...phases].reverse()) {
     const rounds = await ctx.db
@@ -289,12 +290,11 @@ export async function latestCompletedRoundContext(
       .order("desc")
       .take(MAX_ROUNDS);
     for (const round of rounds) {
-      if (round.roundStatus !== "completed" || round.retainedStandings)
-        continue;
+      if (round.roundStatus !== "completed") continue;
       // Even when publication lags, this round carries current name stamps.
-      latestCompletedId ??= round._id;
+      latestCompleted ??= round;
       if (!approvedOnly || round.standingsRelease)
-        return { round, latestCompletedId };
+        return { round, latestCompleted };
     }
   }
   return null;
@@ -465,10 +465,11 @@ export async function writePhases(
 //                     cut boundary must be re-drawn); any ─writePhases
 //                     reshape→ undefined, seats deleted.
 //
-//   draftStatus       undefined ─setDraftStatus→ "drafting" → "building";
+//   draftStatus       undefined ─openDraft→ "drafting" ─startBuilding→
+//                     "building";
 //                     from there the same "completed" and "superseded"
-//                     stamps as a meeting. Undoing the draft returns it to
-//                     undefined and deletes the seats. Phases cannot be
+//                     stamps as a meeting. closeDraft undoes the draft: it
+//                     returns to undefined and the seats are deleted. Phases cannot be
 //                     reshaped while a first draft stands.
 //
 // Every phase status stamp in the app is one of these transitions;
@@ -592,15 +593,47 @@ export async function openPlayerMeeting(
   });
 }
 
-export async function setDraftStatus(
+// The phase's draft is the seats written under this seating
+// (model/draft.ts writeDraftSeats).
+export async function openDraft(
   ctx: MutationCtx,
   phaseId: Id<"tournamentPhases">,
-  draftStatus: "drafting" | "building" | undefined,
+  draftSeating: number,
 ) {
   await ctx.db.patch("tournamentPhases", phaseId, {
-    draftStatus,
+    draftStatus: "drafting",
+    draftSeating,
     updatedAt: Date.now(),
   });
+}
+
+export async function startBuilding(
+  ctx: MutationCtx,
+  phaseId: Id<"tournamentPhases">,
+) {
+  await ctx.db.patch("tournamentPhases", phaseId, {
+    draftStatus: "building",
+    updatedAt: Date.now(),
+  });
+}
+
+// The phase has not drafted. Its seats stop counting here and are deleted
+// in the background.
+export async function closeDraft(
+  ctx: MutationCtx,
+  phase: Doc<"tournamentPhases">,
+) {
+  await ctx.db.patch("tournamentPhases", phase._id, {
+    draftStatus: undefined,
+    draftSeating: undefined,
+    updatedAt: Date.now(),
+  });
+  if (phase.draftSeating !== undefined)
+    await ctx.scheduler.runAfter(
+      0,
+      internal.tournaments.draft.drainDraftSeats,
+      { phaseId: phase._id, seating: phase.draftSeating },
+    );
 }
 
 export async function resolvePhaseTotalRounds(

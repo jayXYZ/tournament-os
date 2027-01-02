@@ -19,7 +19,11 @@ import {
 } from "./lateEntry";
 import { recipient } from "./invitationMail";
 import { requireOnDemandOpen } from "./onDemand";
-import { registrationKnownNames, requireRegistration } from "./registrations";
+import {
+  adjustConfirmedRegistrationCount,
+  registrationKnownNames,
+  requireRegistration,
+} from "./registrations";
 import {
   addGuest,
   continueAsGuest,
@@ -320,7 +324,13 @@ export async function confirmImport(
   const actor = access.user;
   for (const { name, email, emailKey, late, answers, existing } of admissions) {
     const registrationId = late
-      ? await seatLatePlayer(ctx, { tournament, user: actor }, late, reason)
+      ? await seatLatePlayer(
+          ctx,
+          { tournament, user: actor },
+          late,
+          reason,
+          true,
+        )
       : email
         ? await enrollPlayerByEmail(ctx, {
             tournament,
@@ -328,12 +338,14 @@ export async function confirmImport(
             email,
             answers,
             expectedRevision: existing?.admissionRevision,
+            deferSeatCount: true,
           })
         : await addGuest(ctx, {
             tournament,
             actor,
             displayName: name,
             answers,
+            deferSeatCount: true,
           });
     if (emailKey && tournament.format !== "registration only")
       await ctx.db.patch("tournamentRegistrations", registrationId, {
@@ -349,10 +361,15 @@ export async function confirmImport(
           displayName: name,
         });
     }
-    // The shared seat writer takes a snapshot, including the counter used
-    // for late print numbering. Advance it before the next seat.
+    // Capacity and late print numbers read this copy, so it advances with
+    // each seat. The stored count is written once, below.
     tournament.confirmedRegistrationCount++;
   }
+  await adjustConfirmedRegistrationCount(
+    ctx,
+    access.tournament,
+    admissions.length,
+  );
   if (window) await refreshLateStandings(ctx, tournament, window);
   return admissions.length;
 }

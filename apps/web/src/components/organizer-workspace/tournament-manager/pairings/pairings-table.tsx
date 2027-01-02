@@ -130,6 +130,7 @@ function isOutstanding({ match, players }: PairingRow) {
 export function PairingsTable({
   tournamentId,
   roundId,
+  matchSlices,
   heldRevision,
   bestOf,
   allowDraws,
@@ -139,6 +140,7 @@ export function PairingsTable({
 }: {
   tournamentId: Id<'tournaments'>
   roundId: Id<'tournamentRounds'>
+  matchSlices: number
   heldRevision?: number
   bestOf: BestOf
   allowDraws: boolean
@@ -146,7 +148,7 @@ export function PairingsTable({
   canEnterResults: boolean
   isPublishedLiveRound: boolean
 }) {
-  const pairings = useRoundPairings(tournamentId, roundId)
+  const pairings = useRoundPairings(tournamentId, roundId, matchSlices)
   // Holds the round rather than a flag, so the next round opens unfiltered.
   const [outstandingIn, setOutstandingIn] = useState<typeof roundId | null>(
     null,

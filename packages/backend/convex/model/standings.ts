@@ -1,5 +1,13 @@
+import type { WithoutSystemFields } from "convex/server";
+
+import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import {
+  CLEANUP_BATCH_SIZE,
+  DATABASE_IO_BATCH_SIZE,
+  mapAsyncInBatches,
+} from "./batching";
 import {
   latestCompletedRound,
   MAX_ROUNDS,
@@ -10,6 +18,7 @@ import {
 } from "./phases";
 import {
   MAX_TOURNAMENT_PLAYERS,
+  disqualifiedRegistrations,
   participantRegistrations,
 } from "./registrations";
 import { playerSeatHistory, roundMatchesWithPlayers } from "./tournaments";
@@ -108,28 +117,136 @@ export function matchPointsForResult(result: MatchResultInput) {
   return [MATCH_DRAW_POINTS, MATCH_DRAW_POINTS] as const;
 }
 
-export function hasCumulativeTotals(standing: Doc<"roundStandings">) {
-  return (
-    standing.gameWins !== undefined &&
-    standing.gameLosses !== undefined &&
-    standing.gameDraws !== undefined &&
-    standing.opponentIds !== undefined &&
-    standing.byeCount !== undefined &&
-    standing.byeGameWins !== undefined
+// Standings are written as whole snapshots and read only through the round's
+// standingsId. Replacing one inserts the new rows and moves the pointer in one
+// transaction, so nobody ever reads half a table, and the old rows are deleted
+// afterwards in scheduled batches. Inserts are also the cheap half: Convex
+// counts each patch and delete against a transaction's 4,096 queries, and a
+// full field's rows are half of that.
+type SnapshotOf = Pick<Doc<"tournamentRounds">, "standingsId">;
+
+// A round's standings rows in rank order (the index sorts by rank). Empty
+// while the round has none, as when it is in progress or was reopened.
+export async function standingsInRankOrder(ctx: QueryCtx, round: SnapshotOf) {
+  const snapshotId = round.standingsId;
+  if (!snapshotId) return [];
+  return await ctx.db
+    .query("roundStandings")
+    .withIndex("by_snapshotId_and_rank", (q) => q.eq("snapshotId", snapshotId))
+    .take(MAX_TOURNAMENT_PLAYERS);
+}
+
+// One player's row in the round's standings.
+export async function standingFor(
+  ctx: QueryCtx,
+  round: SnapshotOf,
+  playerId: Id<"tournamentRegistrations">,
+) {
+  const snapshotId = round.standingsId;
+  if (!snapshotId) return null;
+  return await ctx.db
+    .query("roundStandings")
+    .withIndex("by_snapshotId_and_playerId", (q) =>
+      q.eq("snapshotId", snapshotId).eq("playerId", playerId),
+    )
+    .unique();
+}
+
+export type StandingHistory = Doc<"standingsHistories">["players"][number];
+
+const HISTORY_CHUNK = 128;
+
+function historyChunks(ctx: QueryCtx, snapshotId: Id<"standingsSnapshots">) {
+  return ctx.db
+    .query("standingsHistories")
+    .withIndex("by_snapshotId", (q) => q.eq("snapshotId", snapshotId))
+    .take(MAX_TOURNAMENT_PLAYERS / HISTORY_CHUNK);
+}
+
+// What every player had done through the round, for folding the next one.
+export async function standingsHistory(ctx: QueryCtx, round: SnapshotOf) {
+  const chunks = round.standingsId
+    ? await historyChunks(ctx, round.standingsId)
+    : [];
+  return new Map(
+    chunks.flatMap(({ players }) =>
+      players.map((player) => [player.playerId, player] as const),
+    ),
   );
 }
 
-// A round's standings rows in rank order (the index sorts by rank).
-export async function standingsInRankOrder(
-  ctx: QueryCtx,
-  roundId: Id<"tournamentRounds">,
+type NewStanding = Omit<
+  WithoutSystemFields<Doc<"roundStandings">>,
+  "snapshotId"
+>;
+
+// Makes these rows the round's standings. `history` carries the players'
+// totals, or "keep" when only places and stamps changed.
+async function writeSnapshot(
+  ctx: MutationCtx,
+  round: Doc<"tournamentRounds">,
+  rows: NewStanding[],
+  history: StandingHistory[] | "keep",
 ) {
-  return await ctx.db
+  const snapshotId = await ctx.db.insert("standingsSnapshots", {
+    tournamentId: round.tournamentId,
+    tournamentRoundId: round._id,
+    readKey: crypto.randomUUID(),
+  });
+  await mapAsyncInBatches(rows, DATABASE_IO_BATCH_SIZE, (row) =>
+    ctx.db.insert("roundStandings", { ...row, snapshotId }),
+  );
+  if (history !== "keep") {
+    for (let i = 0; i < history.length; i += HISTORY_CHUNK)
+      await ctx.db.insert("standingsHistories", {
+        snapshotId,
+        players: history.slice(i, i + HISTORY_CHUNK),
+      });
+  } else if (round.standingsId) {
+    for (const chunk of await historyChunks(ctx, round.standingsId))
+      await ctx.db.patch("standingsHistories", chunk._id, { snapshotId });
+  }
+  await retireSnapshot(ctx, round);
+  await ctx.db.patch("tournamentRounds", round._id, {
+    standingsId: snapshotId,
+    standingsCount: rows.length,
+  });
+}
+
+async function retireSnapshot(ctx: MutationCtx, round: SnapshotOf) {
+  if (round.standingsId)
+    await ctx.scheduler.runAfter(
+      0,
+      internal.tournaments.rounds.drainStandings,
+      { snapshotId: round.standingsId },
+    );
+}
+
+// Deletes a retired snapshot a batch at a time, its own document last.
+export async function drainStandings(
+  ctx: MutationCtx,
+  { snapshotId }: { snapshotId: Id<"standingsSnapshots"> },
+) {
+  const rows = await ctx.db
     .query("roundStandings")
-    .withIndex("by_tournamentRoundId_and_rank", (q) =>
-      q.eq("tournamentRoundId", roundId),
-    )
-    .take(MAX_TOURNAMENT_PLAYERS);
+    .withIndex("by_snapshotId_and_rank", (q) => q.eq("snapshotId", snapshotId))
+    .take(CLEANUP_BATCH_SIZE);
+  await mapAsyncInBatches(rows, DATABASE_IO_BATCH_SIZE, (row) =>
+    ctx.db.delete("roundStandings", row._id),
+  );
+  if (rows.length === CLEANUP_BATCH_SIZE) {
+    await ctx.scheduler.runAfter(
+      0,
+      internal.tournaments.rounds.drainStandings,
+      { snapshotId },
+    );
+    return;
+  }
+  for (const chunk of await historyChunks(ctx, snapshotId))
+    await ctx.db.delete("standingsHistories", chunk._id);
+  // Deleting the tournament can get here first.
+  if (await ctx.db.get("standingsSnapshots", snapshotId))
+    await ctx.db.delete("standingsSnapshots", snapshotId);
 }
 
 export type StandingStamps = Pick<
@@ -145,12 +262,13 @@ function disqualifiedMark({
   return participationStatus === "disqualified" ? true : undefined;
 }
 
-// Rewrites a round's rows so the given names and disqualifications are stamped
-// and every disqualified row sits after the ranked ones, each group keeping its
-// existing order. Patches only the rows that change. `standings` must be the
-// round's rows in rank order.
+// Restamps a round's names and disqualifications and puts every disqualified
+// row after the ranked ones, each group keeping its existing order. Writes
+// nothing when the rows already read that way. `standings` must be the round's
+// rows in rank order.
 async function restackStandings(
   ctx: MutationCtx,
+  round: Doc<"tournamentRounds">,
   standings: Doc<"roundStandings">[],
   stampsFor: (
     standing: Doc<"roundStandings">,
@@ -162,23 +280,25 @@ async function restackStandings(
     (stampsFor(standing).disqualified ? tail : ranked).push(standing);
   }
   const now = Date.now();
-  for (const [index, standing] of [...ranked, ...tail].entries()) {
+  let changed = false;
+  const rows = [...ranked, ...tail].map((standing, index) => {
     const { disqualified, playerName } = stampsFor(standing);
-    if (
+    changed ||=
       standing.rank !== index + 1 ||
       standing.sortKey !== index + 1 ||
       standing.playerName !== playerName ||
-      standing.disqualified !== disqualified
-    ) {
-      await ctx.db.patch("roundStandings", standing._id, {
-        rank: index + 1,
-        sortKey: index + 1,
-        playerName,
-        disqualified,
-        updatedAt: now,
-      });
-    }
-  }
+      standing.disqualified !== disqualified;
+    const { _id, _creationTime, snapshotId: _retired, ...row } = standing;
+    return {
+      ...row,
+      rank: index + 1,
+      sortKey: index + 1,
+      playerName,
+      disqualified,
+      updatedAt: now,
+    };
+  });
+  if (changed) await writeSnapshot(ctx, round, rows, "keep");
 }
 
 // Takes a just-disqualified player out of the places in the standings every
@@ -214,7 +334,8 @@ export async function moveDisqualifiedToStandingsTail(
   }
   await restackStandings(
     ctx,
-    await standingsInRankOrder(ctx, latestRound._id),
+    latestRound,
+    await standingsInRankOrder(ctx, latestRound),
     (standing) =>
       standing.playerId === registrationId
         ? { disqualified: true, playerName: standing.playerName }
@@ -239,9 +360,55 @@ export async function standingsForDisplay(
   tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,
 ) {
-  if (round.retainedStandings) return [];
-  const rows = await standingsInRankOrder(ctx, round._id);
+  const rows = await standingsInRankOrder(ctx, round);
   return displayRows(ctx, tournament, round, rows);
+}
+
+const STAFF_CHUNK = 256;
+
+// The table staff read, or one chunk of it by rank. Historic snapshots
+// predate any later disqualification, so live statuses leave those players
+// out and close their gaps. A chunk reads its own entries and the disqualified
+// ones alone, so a full field's table loads in parts that change separately.
+export async function staffStandings(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  round: Doc<"tournamentRounds">,
+  chunk?: number,
+) {
+  const snapshotId = round.standingsId;
+  if (!snapshotId) return [];
+  const first = (chunk ?? 0) * STAFF_CHUNK + 1;
+  const last =
+    chunk === undefined ? MAX_TOURNAMENT_PLAYERS : first + STAFF_CHUNK - 1;
+  const [stored, disqualified] = await Promise.all([
+    ctx.db
+      .query("roundStandings")
+      .withIndex("by_snapshotId_and_rank", (q) =>
+        q.eq("snapshotId", snapshotId).gte("rank", first).lte("rank", last),
+      )
+      .take(last - first + 1),
+    disqualifiedRegistrations(ctx, tournament._id),
+  ]);
+  const removed = (
+    await mapAsyncInBatches(disqualified, DATABASE_IO_BATCH_SIZE, (entry) =>
+      standingFor(ctx, round, entry._id),
+    )
+  ).flatMap((row) => (row ? [row.rank] : []));
+  const rows = await mapAsyncInBatches(
+    await displayRows(ctx, tournament, round, stored),
+    DATABASE_IO_BATCH_SIZE,
+    async (row) => ({
+      standing: {
+        ...row,
+        rank: row.rank - removed.filter((rank) => rank < row.rank).length,
+      },
+      entry: await ctx.db.get("tournamentRegistrations", row.playerId),
+    }),
+  );
+  return rows.filter(
+    ({ entry }) => entry?.participationStatus !== "disqualified",
+  );
 }
 
 // A disqualified player keeps a row at the tail but no place in the table.
@@ -278,19 +445,6 @@ export type DisplayStanding = Awaited<
   ReturnType<typeof standingsForDisplay>
 >[number];
 
-// Only discard a snapshot during replacement, invalidation, or removal of
-// the round itself. Rewind also repairs the promoted round below.
-export async function deleteStandingsForRound(
-  ctx: MutationCtx,
-  roundId: Id<"tournamentRounds">,
-) {
-  const standings = await standingsInRankOrder(ctx, roundId);
-  for (const standing of standings) {
-    await ctx.db.delete("roundStandings", standing._id);
-  }
-  return standings;
-}
-
 // Only the latest completed standings follow name changes, disqualifications
 // and late entries. On rewind, give the promoted round the ones it missed in
 // the same transaction. It otherwise reads as it did when it ended. Pairing
@@ -301,49 +455,30 @@ export async function invalidateReopenedStandings(
   round: Doc<"tournamentRounds">,
   stamps: ReadonlyMap<Id<"tournamentRegistrations">, StandingStamps>,
 ) {
-  // Invalidate large snapshots atomically. Deleting all 2,048 rows on
-  // top of the registration or seat writes cannot fit in one rewind.
-  if (tournament.confirmedRegistrationCount > MAX_TOURNAMENT_PLAYERS / 2) {
-    // In a bracket, recompletion must also stamp every departing registration
-    // (potentially both players at a table). Leave at most 1,536 deletes
-    // for that mutation so even 2,048 departures leave 512 queries for
-    // progression, access and audit. Swiss has no such departure batch.
-    const phase = await requirePhase(ctx, round.tournamentPhaseId);
-    if (phase.phaseType === "single_elimination") {
-      const tail = await ctx.db
-        .query("roundStandings")
-        .withIndex("by_tournamentRoundId_and_rank", (q) =>
-          q.eq("tournamentRoundId", round._id),
-        )
-        .order("desc")
-        .take(MAX_TOURNAMENT_PLAYERS / 4);
-      for (const row of tail) await ctx.db.delete("roundStandings", row._id);
-    }
-    await ctx.db.patch("tournamentRounds", round._id, {
-      retainedStandings: true,
-    });
-  } else {
-    await deleteStandingsForRound(ctx, round._id);
-  }
+  await retireSnapshot(ctx, round);
+  await ctx.db.patch("tournamentRounds", round._id, {
+    standingsId: undefined,
+    standingsCount: undefined,
+  });
   const promoted = await previousTournamentRound(ctx, round);
   if (!promoted) {
     return;
   }
-  const standings = await standingsInRankOrder(ctx, promoted._id);
-  if (standings.length === 0) {
+  if (!promoted.standingsCount) {
     return;
   }
   // A late admission updated the then-latest snapshot only. If this one
   // predates it, rank the enlarged field before exposing it again. The
   // confirmed field only grows during play because drops keep their seats.
-  if (standings.length < tournament.confirmedRegistrationCount) {
+  if (promoted.standingsCount < tournament.confirmedRegistrationCount) {
     const phase = await requirePhase(ctx, promoted.tournamentPhaseId);
     if (phase.phaseOrder === 1 && phase.phaseType === "swiss") {
       await refreshSwissStandings(ctx, tournament, phase, promoted);
       return;
     }
   }
-  await restackStandings(ctx, standings, (row) => {
+  const standings = await standingsInRankOrder(ctx, promoted);
+  await restackStandings(ctx, promoted, standings, (row) => {
     const registration = stamps.get(row.playerId);
     if (!registration) throw new Error("Standing missing its registration");
     return {
@@ -378,17 +513,15 @@ export async function replaceStandingsForRound(
   round: Doc<"tournamentRounds">,
   prefetchedMatches?: RoundMatchWithPlayers[],
 ) {
-  const replaced = await deleteStandingsForRound(ctx, round._id);
-  // Carry an approval across a late admission, never across a rewind.
-  // Large reopened rounds still have old rows until this replacement.
-  const approved =
-    round.standingsRelease && !round.retainedStandings
-      ? new Map(replaced.map((row) => [row.playerId, row.released]))
-      : undefined;
-  if (round.retainedStandings)
-    await ctx.db.patch("tournamentRounds", round._id, {
-      retainedStandings: undefined,
-    });
+  // Carry an approval across a late admission. A rewind withdraws it.
+  const approved = round.standingsRelease
+    ? new Map(
+        (await standingsInRankOrder(ctx, round)).map((row) => [
+          row.playerId,
+          row.released,
+        ]),
+      )
+    : undefined;
 
   const matchesWithPlayers =
     prefetchedMatches ?? (await roundMatchesWithPlayers(ctx, round._id));
@@ -422,9 +555,8 @@ export async function replaceStandingsForRound(
 
   const active: Doc<"tournamentRegistrations">[] = [];
   const dropped: Doc<"tournamentRegistrations">[] = [];
-  for (let index = 0; index < ranked.length; index += 1) {
-    const { playerStats, playoffStatus, eliminatedInRoundNumber } =
-      ranked[index];
+  const rows = ranked.map((entry, index): NewStanding => {
+    const { playerStats, playoffStatus, eliminatedInRoundNumber } = entry;
     const comparable = keys.get(playerStats)!;
     const { registration } = playerStats;
     // Only the winners (including byes) advance. This also covers a
@@ -437,7 +569,7 @@ export async function replaceStandingsForRound(
         dropped.push(registration);
       }
     }
-    await ctx.db.insert("roundStandings", {
+    return {
       released: approved?.get(registration._id),
       tournamentId: tournament._id,
       tournamentPhaseId: phase._id,
@@ -449,12 +581,6 @@ export async function replaceStandingsForRound(
       matchWins: playerStats.matchWins,
       matchLosses: playerStats.matchLosses,
       matchDraws: playerStats.matchDraws,
-      gameWins: playerStats.gameWins,
-      gameLosses: playerStats.gameLosses,
-      gameDraws: playerStats.gameDraws,
-      opponentIds: playerStats.opponentIds,
-      byeCount: playerStats.byeCount,
-      byeGameWins: playerStats.byeGameWins,
       opponentMatchWinPct: comparable.opponentMatchWinPct,
       gameWinPct: comparable.gameWinPct,
       opponentGameWinPct: comparable.opponentGameWinPct,
@@ -463,8 +589,22 @@ export async function replaceStandingsForRound(
       disqualified: disqualifiedMark(registration),
       sortKey: index + 1,
       updatedAt: now,
-    });
-  }
+    };
+  });
+  await writeSnapshot(
+    ctx,
+    round,
+    rows,
+    ranked.map(({ playerStats }) => ({
+      playerId: playerStats.registration._id,
+      opponentIds: playerStats.opponentIds,
+      gameWins: playerStats.gameWins,
+      gameLosses: playerStats.gameLosses,
+      gameDraws: playerStats.gameDraws,
+      byeCount: playerStats.byeCount,
+      byeGameWins: playerStats.byeGameWins,
+    })),
+  );
   return { active, dropped };
 }
 
@@ -524,7 +664,7 @@ async function rankedStatsForRound(
 
   const previousRound = await previousTournamentRound(ctx, round);
   const previousStandings = previousRound
-    ? await standingsInRankOrder(ctx, previousRound._id)
+    ? await standingsInRankOrder(ctx, previousRound)
     : [];
   const previousByPlayer = new Map(
     previousStandings.map((standing) => [standing.playerId, standing]),
@@ -641,11 +781,14 @@ async function cumulativeStatsThroughRound(
   if (round.roundNumber > 1) {
     const previousRound = await previousTournamentRound(ctx, round);
     const previousStandings = previousRound
-      ? await standingsInRankOrder(ctx, previousRound._id)
+      ? await standingsInRankOrder(ctx, previousRound)
       : [];
     const standingByPlayer = new Map(
       previousStandings.map((standing) => [standing.playerId, standing]),
     );
+    const histories = previousRound
+      ? await standingsHistory(ctx, previousRound)
+      : new Map<Id<"tournamentRegistrations">, StandingHistory>();
 
     for (const registration of registrations) {
       const playerStats = stats.get(registration._id);
@@ -653,24 +796,25 @@ async function cumulativeStatsThroughRound(
         continue;
       }
       const standing = standingByPlayer.get(registration._id);
-      if (standing && hasCumulativeTotals(standing)) {
+      const history = histories.get(registration._id);
+      if (standing && history) {
         playerStats.matchPoints = standing.matchPoints;
         playerStats.matchWins = standing.matchWins;
         playerStats.matchLosses = standing.matchLosses;
         playerStats.matchDraws = standing.matchDraws;
-        playerStats.gameWins = standing.gameWins ?? 0;
-        playerStats.gameLosses = standing.gameLosses ?? 0;
-        playerStats.gameDraws = standing.gameDraws ?? 0;
-        playerStats.opponentIds = [...(standing.opponentIds ?? [])];
-        playerStats.byeCount = standing.byeCount ?? 0;
-        playerStats.byeGameWins = standing.byeGameWins ?? 0;
+        playerStats.gameWins = history.gameWins;
+        playerStats.gameLosses = history.gameLosses;
+        playerStats.gameDraws = history.gameDraws;
+        playerStats.opponentIds = [...history.opponentIds];
+        playerStats.byeCount = history.byeCount;
+        playerStats.byeGameWins = history.byeGameWins;
         playerStats.missedRoundCount = Math.min(
           registration.lateEntry?.roundIds.length ?? 0,
           round.roundNumber - 1,
         );
       } else {
-        // Legacy standings row or a player without one (e.g. reinstated
-        // after a drop): rebuild this player's totals from match history.
+        // No row in the previous round: rebuild this player's totals from
+        // match history.
         await accumulatePlayerHistory(
           ctx,
           tournament._id,
@@ -710,7 +854,7 @@ function applyMisses(stats: PlayerStats, count: number) {
 
 // Full-history recompute for a single player. Round numbers are global across
 // phases, so a plain number bounds history anywhere in the tournament. Used as
-// the fallback when cumulative totals are unavailable, and by tests as an
+// the fallback for a player the previous round has no row for, and by tests as an
 // oracle for the fold-forward path.
 export async function accumulatePlayerHistory(
   ctx: QueryCtx,

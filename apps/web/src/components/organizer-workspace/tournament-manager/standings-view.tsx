@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { useQuery } from 'convex/react'
 import { Trophy } from 'lucide-react'
 
@@ -31,6 +32,7 @@ import { StandingsRows } from '@/components/shared/standings-rows'
 import { TableEmptyState } from '@/components/shared/table-empty-state'
 import { TableLoadingSkeleton } from '@/components/shared/table-loading-skeleton'
 import { useTournamentRoundNavigation } from '@/components/tournaments'
+import { useQueryParts } from '@/hooks/use-query-parts'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -128,7 +130,7 @@ export function StandingsView({
           description="Standings are generated when a round is completed. Finish a round to see the leaderboard here."
         />
       ) : (
-        <StandingsTable roundId={navigation.selectedRound._id} />
+        <StandingsTable round={navigation.selectedRound} />
       )}
     </section>
   )
@@ -267,10 +269,21 @@ function FavoriteRanks({
   )
 }
 
-function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
-  const standings = useQuery(api.tournaments.rounds.listRoundStandings, {
+// listRoundStandings answers this many ranks at a time.
+const RANKS_PER_CHUNK = 256
+
+function StandingsTable({
+  round: { _id: roundId, standingsCount = 0 },
+}: {
+  round: { _id: Id<'tournamentRounds'>; standingsCount?: number }
+}) {
+  const chunks = Math.max(1, Math.ceil(standingsCount / RANKS_PER_CHUNK))
+  const loaded = useQueryParts(
+    api.tournaments.rounds.listRoundStandings,
+    Array.from({ length: chunks }, (_, chunk) => ({ roundId, chunk })),
     roundId,
-  })
+  )
+  const standings = useMemo(() => loaded?.flat(), [loaded])
 
   const favorites = useRoundFavorites(roundId)
 

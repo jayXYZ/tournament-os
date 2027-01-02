@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import assert from "node:assert/strict";
+import { privateStandings } from "./local.mjs";
 import { api } from "../../packages/backend/convex/_generated/api.js";
 const { rounds, registrations, player, adjudication, publicResults } =
   api.tournaments;
@@ -62,6 +63,7 @@ export async function recovery({
   pendingData,
   client,
   roster,
+  histories,
   ids,
   entrants,
   event,
@@ -125,13 +127,15 @@ export async function recovery({
       assert.equal(visible.rows.length, expected.length);
     }
     assert.equal(staff.length, expected.length);
+    const played = histories(roundIds[n - 1]);
     for (const [i, s] of expected.entries()) {
       const row = staff[i].standing;
+      const past = played.get(s.id);
       assert.equal(row.playerId, s.id);
-      assert.deepEqual(row.opponentIds, s.opponents);
-      assert.equal(row.byeCount, s.byes);
-      assert.equal(row.gameWins, s.wins * 2);
-      assert.equal(row.gameLosses, (n - s.wins) * 2);
+      assert.deepEqual(past.opponentIds, s.opponents);
+      assert.equal(past.byeCount, s.byes);
+      assert.equal(past.gameWins, s.wins * 2);
+      assert.equal(past.gameLosses, (n - s.wins) * 2);
       for (const r of visible ? [row, visible.rows[i]] : [row]) {
         assert.equal(r.rank, i + 1);
         assert.equal(r.matchPoints, s.wins * 3);
@@ -194,7 +198,7 @@ export async function recovery({
       probe === "--manual-byes" && ids.length > 1024 ? ids.length : 0,
       removed.flat().reduce((n, row) => n + row.players.length, 0),
       removed.flat().filter((row) => row.match.currentResultRevisionId).length,
-      automatic && field.length > 1024 ? field.length - (bracket ? 512 : 0) : 0,
+      automatic ? field.length : 0,
     ]);
     console.log("pending matches, seats, revisions, standings", before);
     await sleep(Math.max(0, drainAt - Date.now()));
@@ -505,10 +509,7 @@ export async function recovery({
       owner.mutation(rounds.breakPairing, { matchId: history[2][0].match._id }),
       /Match not found/,
     );
-  const promoted = await entrants[index].query(
-    player.getLatestStandings,
-    event,
-  );
+  const promoted = await privateStandings(entrants[index], event);
   assert.equal(promoted.roundNumber, 1);
   const place = await entrants[index].query(player.getMyStanding, event);
   assert.equal(place.version, promoted.version);
@@ -564,9 +565,7 @@ export async function recovery({
     [1, 2],
   );
   assert.deepEqual(
-    (await entrant.query(player.getLatestStandings, event)).rows.map(
-      (r) => r.name,
-    ),
+    (await privateStandings(entrant, event)).rows.map((r) => r.name),
     ranking.map((s) => s.name),
   );
   if (dq)

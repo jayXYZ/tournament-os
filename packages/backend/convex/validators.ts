@@ -452,6 +452,19 @@ export const tournamentRoundStatusValidator = v.union(
   v.literal("cancelled"),
 );
 
+// One shard of a round's progress (schema.ts matchTallies). Every count is of
+// matches.
+export const matchTallyFields = {
+  matches: v.number(),
+  byes: v.number(),
+  // No result yet. A bye has one from pairing time.
+  outstanding: v.number(),
+  // Of those, the tables staff marked empty.
+  empty: v.number(),
+  // Carrying a result somebody entered (matchHasEnteredResult).
+  entered: v.number(),
+};
+
 // No "confirmed" status: a Reported Result counts immediately and there is
 // no opponent-confirmation step (see CONTEXT.md); disputes resolve through
 // organizer override.

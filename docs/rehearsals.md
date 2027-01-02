@@ -575,17 +575,20 @@ done
 - Above 512 confirmed players, both formats remove the round and
   two-player matches immediately. A draw with more than 1,024 matches
   also retires all its byes by removing their round. Each scheduled
-  mutation deletes up to 512 seats, 512 automatic revisions, 512 bye
-  matches and 512 retired standings rows by immutable ID. The standings
-  rows belong to removed rounds with a retained snapshot (above
-  1,024 players). `--delay-cleanup` changes
-  only the disposable schedule from zero to 30 seconds. It checks that
-  retired rows still exist after regeneration or the
-  second rewind, verifies their removal and rechecks replacement seats.
+  mutation deletes up to 512 seats, 512 automatic revisions and 512 bye
+  matches by immutable ID.
+- At every size, completing, rewinding or restacking a round points it at
+  new standings or at none. The replaced rows drain separately in batches
+  of 512. Undoing a draft lets go of its seats the same way.
+  `--delay-cleanup` changes only the disposable schedule of both drains from
+  zero to 30 seconds. It checks that retired rows still exist after
+  regeneration or the second rewind, verifies their removal and rechecks
+  replacement seats.
   Omit the flag to exercise normal scheduling.
 - Check scheduled job failures separately. A permanently failed batch
-  leaves its rows hidden but still stored. Tournament deletion follows
-  surviving rounds and matches and cannot reclaim those rows.
+  leaves its rows hidden but still stored. Tournament deletion finds retired
+  standings by tournament. It follows surviving rounds and matches for the
+  rest and cannot reclaim the seats, revisions or byes of a removed round.
 
 Record failures separately from recovered runs. Include the revision, local
 binary, timings and untested paths in [delivery status](delivery-status.md).

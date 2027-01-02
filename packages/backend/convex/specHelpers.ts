@@ -12,8 +12,9 @@ import { markOwnRow } from "@paper-pairings/shared/standings";
 
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { MutationCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { registrationForOrder } from "./model/paidEvents";
+import { standingsHistory, standingsInRankOrder } from "./model/standings";
 import { nextUserPublicCode } from "./model/users";
 import { PUBLIC_CODE_LENGTH } from "./model/publicCodes";
 import type schema from "./schema";
@@ -37,9 +38,47 @@ export async function playerStandings(
   viewer: Pick<TestConvex<typeof schema>, "query">,
   args: { tournamentId: Id<"tournaments"> },
 ) {
-  const { getLatestStandings, getMyStanding } = api.tournaments.player;
-  const table = await viewer.query(getLatestStandings, args);
-  return markOwnRow(table, await viewer.query(getMyStanding, args));
+  const table = await privateStandings(viewer, args);
+  return markOwnRow(
+    table,
+    await viewer.query(api.tournaments.player.getMyStanding, args),
+  );
+}
+
+// The table alone, read the way an entrant reads one that isn't public.
+export async function privateStandings(
+  viewer: Pick<TestConvex<typeof schema>, "query">,
+  args: { tournamentId: Id<"tournaments"> },
+) {
+  const { getStandingsKey, getStandingsTable } = api.tournaments.player;
+  const key = await viewer.query(getStandingsKey, args);
+  return key === null
+    ? null
+    : await viewer.query(getStandingsTable, { ...args, key });
+}
+
+// A round's stored standings in rank order, each with the history the next
+// round folds from.
+export async function storedStandings(
+  ctx: QueryCtx,
+  roundId: Id<"tournamentRounds">,
+) {
+  const round = await ctx.db.get("tournamentRounds", roundId);
+  if (!round) return [];
+  const histories = await standingsHistory(ctx, round);
+  return (await standingsInRankOrder(ctx, round)).map((row) => ({
+    ...row,
+    ...histories.get(row.playerId)!,
+  }));
+}
+
+export async function storedStanding(
+  ctx: QueryCtx,
+  roundId: Id<"tournamentRounds">,
+  playerId: Id<"tournamentRegistrations">,
+) {
+  const rows = await storedStandings(ctx, roundId);
+  return rows.find((row) => row.playerId === playerId) ?? null;
 }
 
 // The labeled escape hatch for fixture state the public mutations cannot

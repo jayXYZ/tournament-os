@@ -73,6 +73,8 @@ export function useMyMatchHistory(tournamentId: Id<"tournaments"> | null) {
 // The standings with the viewer's own row marked. When anyone may read them,
 // every player and the event page must use the same query and arguments, so
 // Convex runs it once for all of them. Never add an invite code or a clock.
+// Otherwise each entrant first asks for the key that opens the table, and they
+// share that table's query in the same way.
 export function useLatestStandings({
   tournament,
   publication,
@@ -87,10 +89,17 @@ export function useLatestStandings({
     api.tournaments.publicResults.getPublicStandings,
     open ? { publicCode } : "skip",
   );
-  const restricted = useQuery(
-    api.tournaments.player.getLatestStandings,
+  const key = useQuery(
+    api.tournaments.player.getStandingsKey,
     open ? "skip" : args,
   );
+  const keyed = useQuery(
+    api.tournaments.player.getStandingsTable,
+    args !== "skip" && key ? { ...args, key } : "skip",
+  );
+  // The key is null until a round is released. The table is null once its key
+  // is out of date, so keep loading until the next key arrives.
+  const restricted = key === null ? null : (keyed ?? undefined);
   const own = useQuery(api.tournaments.player.getMyStanding, args);
   // A refusal here means the event has just closed to the public. Keep
   // loading until its page reports that and the other query takes over.

@@ -16,13 +16,17 @@ import {
   deleteResultRevisionsForMatch,
   materializeAwardedByeMatch,
 } from "./matchResults";
+import {
+  MatchTallies,
+  matchHasEnteredResult,
+  recordMatchChange,
+} from "./matchTally";
 import { insertPairedMatch } from "./pairing";
 import { SWISS_FORMAT, requirePhase } from "./phases";
 import { activeRegistrations } from "./registrations";
 import { tablesInUseByOthers } from "./startingTable";
 import {
   isPairingsVisibleToPlayers,
-  matchHasEnteredResult,
   matchPlayers,
   playerMatchInRound,
   requireCompetition,
@@ -124,6 +128,7 @@ export async function breakPairing(
     await ctx.db.delete("tournamentMatchPlayers", player._id);
   }
   await deleteResultRevisionsForMatch(ctx, match._id);
+  await recordMatchChange(ctx, match, null);
   await ctx.db.delete("tournamentMatches", match._id);
 
   await markPairingsEdited(ctx, round);
@@ -178,7 +183,10 @@ export async function pairPlayersManually(
   const fixed = playerOne.fixedTable ?? playerTwo.fixedTable;
   const tableNumber =
     fixed ?? (await nextFreeTableNumber(ctx, tournament, round));
+  const tallies = new MatchTallies(round._id);
   const matchId = await insertPairedMatch(ctx, {
+    slice: nextSlice(round),
+    tallies,
     tournament,
     phase,
     roundId: round._id,
@@ -187,6 +195,7 @@ export async function pairPlayersManually(
     tableNumber,
     now: Date.now(),
   });
+  await tallies.apply(ctx);
   if (fixed !== undefined) {
     // Resolve any other occupant of the requested table in this transaction.
     await seatHeldRound(ctx, round);
@@ -234,13 +243,17 @@ export async function assignByeManually(
     args.registrationId,
   );
 
+  const tallies = new MatchTallies(round._id);
   const matchId = await materializeAwardedByeMatch(ctx, {
+    slice: nextSlice(round),
+    tallies,
     tournament,
     phase,
     roundId: round._id,
     registration,
     now: Date.now(),
   });
+  await tallies.apply(ctx);
   await markPairingsEdited(ctx, round);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
@@ -256,6 +269,12 @@ export async function assignByeManually(
     },
   });
   return matchId;
+}
+
+// Each edit advances the revision, so hand-made pairings go around the slices
+// and none of them grows much larger than the rest.
+function nextSlice(round: Doc<"tournamentRounds">) {
+  return (round.pairingRevision ?? 0) % round.matchSlices;
 }
 
 // The active players holding no pairing in the round — the pool manual

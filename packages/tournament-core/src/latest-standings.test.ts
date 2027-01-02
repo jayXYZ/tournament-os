@@ -6,7 +6,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const OPEN = "tournaments/publicResults:getPublicStandings";
-const RESTRICTED = "tournaments/player:getLatestStandings";
+const KEY = "tournaments/player:getStandingsKey";
+const RESTRICTED = "tournaments/player:getStandingsTable";
 const OWN = "tournaments/player:getMyStanding";
 const auth = { isAuthenticated: true, isLoading: false };
 const results = new Map<string, unknown>();
@@ -62,20 +63,36 @@ test("open standings use the event page's query with only the public code", () =
   expect(render(true)).toEqual([false, true]);
   expect(asked).toEqual({
     [OPEN]: { publicCode: "ABC123" },
+    [KEY]: "skip",
     [RESTRICTED]: "skip",
     [OWN]: { tournamentId: _id },
   });
 });
 
 test("restricted standings use only authorized queries", () => {
-  results.set(RESTRICTED, table);
   results.set(OWN, { version: "1.5", rank: 1 });
+  expect(render(false)).toBeUndefined();
+  expect(asked[RESTRICTED]).toBe("skip");
+  results.set(KEY, "first");
+  results.set(RESTRICTED, table);
   expect(render(false)).toEqual([true, false]);
   expect(asked).toEqual({
     [OPEN]: "skip",
-    [RESTRICTED]: { tournamentId: _id },
+    [KEY]: { tournamentId: _id },
+    [RESTRICTED]: { tournamentId: _id, key: "first" },
     [OWN]: { tournamentId: _id },
   });
+});
+
+test("restricted standings are empty without a key and loading with an old one", () => {
+  results.set(OWN, null);
+  results.set(KEY, null);
+  render(false);
+  expect(latest).toBeNull();
+  results.set(KEY, "first");
+  results.set(RESTRICTED, null);
+  render(false);
+  expect(latest).toBeUndefined();
 });
 
 test("loads until both reads arrive, then marks nobody without a place", () => {
@@ -114,6 +131,7 @@ test.each([
   ["reconnecting", { isAuthenticated: false, isLoading: true }],
 ])("%s keeps no previous marker or restricted rows", (_name, state) => {
   results.set(OPEN, { standings: table });
+  results.set(KEY, "first");
   results.set(RESTRICTED, table);
   results.set(OWN, { version: "1.5", rank: 1 });
   expect(render(true)).toEqual([true, false]);
@@ -121,5 +139,6 @@ test.each([
   expect(render(true)).toBeUndefined();
   expect(asked[OWN]).toBe("skip");
   expect(render(false)).toBeUndefined();
+  expect(asked[KEY]).toBe("skip");
   expect(asked[RESTRICTED]).toBe("skip");
 });

@@ -12,7 +12,7 @@ import {
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ConvexClient, ConvexHttpClient } from "convex/browser";
-import { internal } from "../../packages/backend/convex/_generated/api.js";
+import { api, internal } from "../../packages/backend/convex/_generated/api.js";
 
 const port = Number(process.env.FIELD_PORT ?? 43781);
 if (!Number.isInteger(port) || port < 1024 || port > 65534)
@@ -21,6 +21,16 @@ if (!Number.isInteger(port) || port < 1024 || port > 65534)
   );
 const url = `http://127.0.0.1:${port}`;
 const issuer = "https://field.invalid";
+
+// The released table as an entrant of a private event reads it: the key their
+// seat earns, then the table it opens.
+export async function privateStandings(entrant, event) {
+  const { getStandingsKey, getStandingsTable } = api.tournaments.player;
+  const key = await entrant.query(getStandingsKey, event);
+  return key === null
+    ? null
+    : await entrant.query(getStandingsTable, { ...event, key });
+}
 
 // Organizations start unreviewed and cannot publish openly. Rehearsals sign
 // off their own, as the platform operator does. Needs an admin client.
@@ -173,14 +183,23 @@ export async function isolated(run, { instrument, captureMail = false } = {}) {
     }
     const delayCleanup = process.argv.includes("--delay-cleanup");
     if (delayCleanup) {
-      const path = cwd + "/convex/model/progression.ts";
-      const source = readFileSync(path, "utf8");
-      const delayed = source.replace(
-        /runAfter\(\s*0,(\s*internal\.tournaments\.rounds\.cleanupRewoundRows,)/,
-        "runAfter(30000,$1",
-      );
-      if (source === delayed) throw Error("Missing cleanup schedule");
-      writeFileSync(path, delayed);
+      // Only the first drainStandings schedule starts a cleanup. The second
+      // continues it.
+      for (const [file, job] of [
+        ["progression", "cleanupRewoundRows"],
+        ["standings", "drainStandings"],
+      ]) {
+        const path = cwd + "/convex/model/" + file + ".ts";
+        const source = readFileSync(path, "utf8");
+        const delayed = source.replace(
+          RegExp(
+            `runAfter\\(\\s*0,(\\s*internal\\.tournaments\\.rounds\\.${job},)`,
+          ),
+          "runAfter(30000,$1",
+        );
+        if (source === delayed) throw Error("Missing " + job + " schedule");
+        writeFileSync(path, delayed);
+      }
     }
     instrument?.(cwd + "/convex");
     symlinkSync(
@@ -277,6 +296,18 @@ export async function isolated(run, { instrument, captureMail = false } = {}) {
         cli("data", table, "--format", "json", "--limit", String(limit)),
       );
     }
+    // What each player had done through a round. No function returns it.
+    function histories(roundId) {
+      const { standingsId } = data("tournamentRounds", 64).find(
+        (round) => round._id === roundId,
+      );
+      return new Map(
+        data("standingsHistories", 256)
+          .filter((chunk) => chunk.snapshotId === standingsId)
+          .flatMap((chunk) => chunk.players)
+          .map((player) => [player.playerId, player]),
+      );
+    }
     const roster = (limit = 2048) => data("tournamentRegistrations", limit);
     function initialRanking() {
       const rows = roster(17);
@@ -295,6 +326,7 @@ export async function isolated(run, { instrument, captureMail = false } = {}) {
         url,
         initialRanking,
         roster,
+        histories,
         socket,
         functionLogs,
         data,

@@ -100,8 +100,8 @@ async function expectStoredProgress(manager: string, name: string) {
       q => q.eq("tournamentPhaseId", phase._id)).take(3);
     const standings = [];
     for (const round of rounds) {
-      const rows = await ctx.db.query("roundStandings").withIndex("by_tournamentRoundId_and_rank",
-        q => q.eq("tournamentRoundId", round._id)).take(5);
+      const rows = await ctx.db.query("roundStandings").withIndex("by_snapshotId_and_rank",
+        q => q.eq("snapshotId", round.standingsId)).take(5);
       standings.push([round.roundStatus, rows.length]);
     }
     return { lifecycle: tournament.lifecycle, actors: roles.size, actions, standings };

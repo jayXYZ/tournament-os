@@ -126,7 +126,7 @@ export async function readRoundPrint(
   if (kind === "standings") {
     const standings = rankedForPrint(
       field,
-      await standingsInRankOrder(ctx, round._id),
+      await standingsInRankOrder(ctx, round),
     );
     return {
       ...header,
@@ -183,7 +183,7 @@ export async function readRoundPrint(
     byeLabel:
       bracket &&
       ((await roundNumberInPhase(ctx, round)) > 1 ||
-        draftSeatsFormBracket(await draftSeats(ctx, phase._id)))
+        draftSeatsFormBracket(await draftSeats(ctx, phase)))
         ? "Walkover"
         : "Bye",
   };

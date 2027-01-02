@@ -16,25 +16,29 @@ import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 const state = vi.hoisted(() => {
   const answers: {
     standings: unknown
-    matches: (args: { roundId?: string }) => unknown
+    matches: (args: { roundId?: string; slice?: number }) => unknown
     calls: Array<{ name: string; args: unknown }>
   } = { standings: undefined, matches: () => undefined, calls: [] }
   return answers
 })
 
-vi.mock('convex/react', () => ({
-  useQuery: (query: FunctionReference<'query'>, args: unknown) => {
-    const name = getFunctionName(query)
-    state.calls.push({ name, args })
-    if (name === 'tournaments/publicResults:getPublicStandings') {
-      return state.standings
-    }
-    if (name === 'tournaments/publicResults:getPublicMatches') {
-      return state.matches(args as { roundId?: string })
-    }
-    throw new Error(`Unexpected query ${name}`)
-  },
-}))
+vi.mock('convex/react', async () => {
+  const { queriesThrough } = await import('@/test/queries-through')
+  const mock = {
+    useQuery: (query: FunctionReference<'query'>, args: unknown) => {
+      const name = getFunctionName(query)
+      state.calls.push({ name, args })
+      if (name === 'tournaments/publicResults:getPublicStandings') {
+        return state.standings
+      }
+      if (name === 'tournaments/publicResults:getPublicMatches') {
+        return state.matches(args as { roundId?: string; slice?: number })
+      }
+      throw new Error(`Unexpected query ${name}`)
+    },
+  }
+  return { ...mock, useQueries: queriesThrough(mock.useQuery) }
+})
 
 const { TournamentPublicResults } = await import('./tournament-public-results')
 
@@ -73,6 +77,7 @@ function matchesFor(selected: number, roundCount = 2) {
       roundStatus: selected < roundCount ? 'completed' : 'in_progress',
       phaseOrder: 1,
       phaseType: 'swiss',
+      slices: 1,
     },
     matches: [
       {
@@ -219,6 +224,7 @@ describe('matches', () => {
         publicCode: '7K3M9Q',
         inviteCode: 'ABCDEFGHJK',
         roundId: undefined,
+        slice: 0,
       },
     })
     expect(text()).toContain('Round 2')
@@ -379,6 +385,35 @@ test('restricted matches leave the last completed standings open', () => {
   expect(
     state.calls.every((call) => call.name.endsWith('getPublicStandings')),
   ).toBe(true)
+})
+
+test('a large round loads in parts and reads as one list', () => {
+  const whole = matchesFor(2)
+  const [ada, cal, eve] = whole.matches
+  const sliced = { ...whole, round: { ...whole.round, slices: 2 } }
+  let second: unknown
+  state.matches = ({ roundId: asked, slice }) =>
+    slice === 0
+      ? { ...sliced, matches: [ada] }
+      : asked === sliced.round.roundId
+        ? second
+        : null
+  render('in_progress')
+  // Half a round would read as the whole of it.
+  expect(rows()).toEqual([])
+
+  // Withdrawn meanwhile, so this part answers for the round before.
+  second = { ...matchesFor(1), phases: [], matches: [cal] }
+  render('in_progress')
+  expect(rows()).toEqual([])
+
+  second = { ...sliced, phases: [], matches: [eve, cal] }
+  render('in_progress')
+  expect(rows()).toEqual([
+    'ByeEve has the byeEve wins 2–0',
+    '1Ada vs BrookAda wins 2–1Player-reported',
+    '2Cal vs DeeAwaiting',
+  ])
 })
 
 test('a completed event with restricted standings opens on the matches', () => {

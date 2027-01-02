@@ -4,7 +4,13 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { organizerDrop, organizerIdentity, seedOrganizer } from "./specHelpers";
+import {
+  organizerDrop,
+  organizerIdentity,
+  seedOrganizer,
+  storedStandings,
+  rawSeed,
+} from "./specHelpers";
 import {
   createConvexTest,
   expectStandingsMatchOracle,
@@ -102,15 +108,8 @@ test("odd-sized Swiss events give byes to distinct players and stay consistent",
   // fall back to the 0.33 floor instead of 0, which would rank the bye below
   // every real win.
   await t.run(async (ctx) => {
-    const roundOneStandings = await ctx.db
-      .query("roundStandings")
-      .withIndex("by_tournamentRoundId_and_rank", (q) =>
-        q.eq("tournamentRoundId", firstRoundId!),
-      )
-      .collect();
-    const byeStanding = roundOneStandings.find(
-      (row) => (row.byeCount ?? 0) > 0,
-    );
+    const roundOneStandings = await storedStandings(ctx, firstRoundId!);
+    const byeStanding = roundOneStandings.find((row) => row.byeCount > 0);
     expect(byeStanding).toBeDefined();
     expect(byeStanding!.opponentMatchWinPct).toBe(0.33);
     expect(byeStanding!.opponentGameWinPct).toBe(0.33);
@@ -135,7 +134,7 @@ test("odd-sized Swiss events give byes to distinct players and stay consistent",
   });
 });
 
-test("standings and pairings fall back to match history for legacy rows", async () => {
+test("standings and pairings rebuild from match history when none is stored", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const authed = t.withIdentity(organizerIdentity);
@@ -144,7 +143,7 @@ test("standings and pairings fall back to match history for legacy rows", async 
     api.tournaments.testing.createTestTournament,
     {
       organizationId,
-      name: "Legacy Rows Event",
+      name: "Missing History Event",
       dummyPlayerCount: 8,
       roundsToGenerate: 2,
       seed: 21,
@@ -162,25 +161,14 @@ test("standings and pairings fall back to match history for legacy rows", async 
     roundId: roundOne!._id,
   });
 
-  // Simulate standings rows written before the cumulative fields existed.
-  await t.run(async (ctx) => {
-    const standings = await ctx.db
-      .query("roundStandings")
-      .withIndex("by_tournamentRoundId_and_rank", (q) =>
-        q.eq("tournamentRoundId", roundOne!._id),
-      )
-      .collect();
-    for (const standing of standings) {
-      await ctx.db.patch("roundStandings", standing._id, {
-        gameWins: undefined,
-        gameLosses: undefined,
-        gameDraws: undefined,
-        opponentIds: undefined,
-        byeCount: undefined,
-        byeGameWins: undefined,
-      });
-    }
-  });
+  await rawSeed(
+    t,
+    "Every completed round stores its history, so only a raw delete leaves players without one",
+    async (ctx) => {
+      for (const chunk of await ctx.db.query("standingsHistories").collect())
+        await ctx.db.delete("standingsHistories", chunk._id);
+    },
+  );
 
   const roundTwoId = await authed.mutation(
     api.tournaments.rounds.generateNextRound,
@@ -273,12 +261,7 @@ test("dropped players keep feeding their opponents' tiebreakers", async () => {
   });
 
   await t.run(async (ctx) => {
-    const standings = await ctx.db
-      .query("roundStandings")
-      .withIndex("by_tournamentRoundId_and_rank", (q) =>
-        q.eq("tournamentRoundId", roundTwoId),
-      )
-      .collect();
+    const standings = await storedStandings(ctx, roundTwoId);
 
     // The dropped player stays ranked with their record frozen at the drop
     // (1-0 from round one), alongside everyone who kept playing.
@@ -327,11 +310,11 @@ test("dropped players keep feeding their opponents' tiebreakers", async () => {
     expect(opponentStanding!.opponentIds).toContain(droppedId);
 
     let omwSum = 0;
-    for (const oppId of opponentStanding!.opponentIds ?? []) {
+    for (const oppId of opponentStanding!.opponentIds) {
       omwSum += Math.max(0.33, await matchWinPctFromHistory(oppId));
     }
     expect(opponentStanding!.opponentMatchWinPct).toBeCloseTo(
-      omwSum / (opponentStanding!.opponentIds ?? []).length,
+      omwSum / opponentStanding!.opponentIds.length,
       12,
     );
   });

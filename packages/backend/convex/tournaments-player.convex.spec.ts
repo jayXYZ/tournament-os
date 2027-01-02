@@ -27,6 +27,7 @@ import {
   seedTournamentWithPlayers,
   reviewAndDrop,
   playerStandings,
+  storedStandings as readStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -1120,14 +1121,7 @@ async function storedStandings(
   t: TestConvex<typeof schema>,
   roundId: Id<"tournamentRounds">,
 ) {
-  return await t.run((ctx) =>
-    ctx.db
-      .query("roundStandings")
-      .withIndex("by_tournamentRoundId_and_rank", (q) =>
-        q.eq("tournamentRoundId", roundId),
-      )
-      .collect(),
-  );
+  return await t.run((ctx) => readStandings(ctx, roundId));
 }
 
 test("player queries reject users who never registered", async () => {

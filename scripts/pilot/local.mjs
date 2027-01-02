@@ -52,7 +52,7 @@ export async function local(
     );
   }
   await isolated(
-    async ({ client, url }) => {
+    async ({ client, url, histories }) => {
       const fixture = client("Fixture");
       const actor = (sub) => {
         // No subject means the guarded local client gets no admin identity.
@@ -94,6 +94,7 @@ export async function local(
         actor,
         url,
         token,
+        histories,
         seed: (args) => fixture.mutation(internal.fixture.seed, args),
         remove: (args) => fixture.mutation(internal.fixture.remove, args),
         counts: () => fixture.query(internal.fixture.counts, {}),

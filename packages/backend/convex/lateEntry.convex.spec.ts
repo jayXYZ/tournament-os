@@ -2,7 +2,6 @@ import { expect, test } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { createEntryOrder } from "./model/payments";
-import { standingsInRankOrder } from "./model/standings";
 import {
   organizerDrop,
   organizerIdentity,
@@ -11,6 +10,7 @@ import {
   rawSeed,
   seedTournamentWithPlayers,
   playerStandings,
+  storedStandings,
 } from "./specHelpers";
 import {
   createConvexTest,
@@ -60,7 +60,7 @@ async function field(
     return result.registrationId;
   };
   const standings = (roundId: Id<"tournamentRounds">) =>
-    t.run((ctx) => standingsInRankOrder(ctx, roundId));
+    t.run((ctx) => storedStandings(ctx, roundId));
   const oracle = (
     id: Id<"tournamentRounds">,
     n: number,

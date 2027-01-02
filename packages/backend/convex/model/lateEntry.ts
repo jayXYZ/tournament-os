@@ -230,6 +230,7 @@ export async function seatLatePlayer(
     existing,
   }: Awaited<ReturnType<typeof reviewLateEntry>>,
   reason: string,
+  deferSeatCount?: boolean,
 ) {
   requireCapacityAvailable(tournament);
   const entrant =
@@ -252,6 +253,7 @@ export async function seatLatePlayer(
     nameStamp: registrationNameStamp(account ?? { name }),
     tiebreakKey: String(entrant._id),
     by: email ? "email" : "name",
+    deferSeatCount,
     late: {
       reason,
       missed: {

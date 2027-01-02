@@ -116,6 +116,8 @@ open until they pass on the intended build and equipment.
 - [Full-field cuts and rewinds](docs/delivery-status.md#milestone-4-field-sizes-2026-12-18)
   (#117). Paced local runs reached 2,048 players, including a regenerated
   Top 8 and bracket recompletion. See #131 for later Swiss rewind checks.
+  Snapshots [later cut](docs/delivery-status.md#full-field-transitions-without-full-table-patches-2027-01-02)
+  the largest transaction from 3,147 to 2,125 of 4,096 queries.
   Hosted capacity remains unverified. Reset and
   reseed older pre-production databases for seat round IDs and
   registration version counters before deploying.

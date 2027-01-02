@@ -5834,3 +5834,48 @@ and showed the account holder as the only tester, with email status
 `INVITED`. External testing remained at `READY_FOR_BETA_SUBMISSION`.
 Invitation acceptance, installation and the [physical device checks](pilot-device-checks.md)
 remain unverified.
+
+## Full-field transitions without full-table patches, 2027-01-02
+
+On `t3/perf-2-2048-player-competitive-snapshots`, based on `ab8b17a4d`,
+replacing a round's standings writes a new snapshot and moves one pointer.
+The old rows are deleted afterwards in batches. The organizer board reads
+up to 32 tally rows in place of every match, and round lists load in parts.
+
+**Setup.** The [field-size runner](rehearsals.md#milestone-4-local-field-sizes)
+played the same 2,048-player events on both revisions with
+`precompiled-2026-12-21-26984c6`, Node 26.13.1 and
+`--metrics --paced`, once each with `--late`, `--dq`, `--bracket-first` and no
+probe. Other work kept the machine busy, so timings are not comparable and
+are left out. Queries and bytes do not depend on load. The limits are 4,096
+queries and 16 MiB read.
+
+| Transaction at 2,048 players      | Queries before | Queries after | MB read before | MB read after |
+| --------------------------------- | -------------: | ------------: | -------------: | ------------: |
+| Rewind round 3 after a late entry |          3,147 |         1,133 |            8.7 |           5.7 |
+| Recomplete a bracket round        |          2,632 |         1,097 |            4.4 |           2.4 |
+| Admit a late player               |          2,129 |            84 |            6.1 |           3.5 |
+| Rewind a bracket round            |          2,121 |         1,642 |            2.7 |           2.0 |
+| Recomplete a Swiss round          |          2,120 |            74 |            6.1 |           3.5 |
+| Rewind a held round 3             |          1,096 |         1,130 |            4.1 |           4.9 |
+| Cut to Top 8                      |          2,111 |         2,116 |            3.8 |           3.4 |
+| Rewind the cut                    |          2,119 |         2,125 |            3.3 |           3.0 |
+
+The cut and its rewind still patch every registration they eliminate or
+restore, in one transaction. A separate script measured two paths the runner
+does not reach. Undoing a 1,024-player draft took 1,089 queries before and 65
+after. Importing 100 late players into 256 took 436 before and 181 after, and
+still 181 into 1,024.
+
+None of the result waves of 1,024 mutations, eight at a time, lost a write to
+a conflict, so the sharded tallies held up. `registerSelf` did exhaust its
+retries 100 to 187 times per event on this revision and 6 to 14 times on the
+base. This branch does not touch that path. Run side by side at 128 players,
+the base lost 1 and this revision 3. The runner recovered them serially and
+exits nonzero whenever that happens.
+
+Headless Chromium passed the public results at 512 players, where a round
+loads in four parts.
+
+**Reset older pre-production databases.** Rounds, matches, draft seats and
+standings all have new required fields.

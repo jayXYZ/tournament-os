@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { api } from "../../packages/backend/convex/_generated/api.js";
-import { approveOrganization, isolated } from "./local.mjs";
+import { approveOrganization, isolated, privateStandings } from "./local.mjs";
 
 // Only instrument the disposable copy. Keep argument/return validation and
 // measure the actual adapters, including their normal authorization paths.
@@ -109,7 +109,7 @@ async function readField({ client }) {
   const standings = async (number) => {
     const posted = (await visitor.query(publicResults.getPublicStandings, page))
       .standings;
-    const mine = await entrant.query(player.getLatestStandings, event);
+    const mine = await privateStandings(entrant, event);
     for (const view of [posted, mine]) {
       assert.equal(view.roundNumber, number);
       assert.equal(view.rows.length, size);

@@ -7,7 +7,11 @@ import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { StandingsRows } from '@/components/shared/standings-rows'
 
 const query = vi.hoisted(() => vi.fn())
-vi.mock('convex/react', () => ({ useQuery: query }))
+vi.mock('convex/react', async () => {
+  const { queriesThrough } = await import('@/test/queries-through')
+  const mock = { useQuery: query }
+  return { ...mock, useQueries: queriesThrough(mock.useQuery) }
+})
 vi.mock('./printing/round-print-dialog', () => ({
   RoundPrintDialog: () => null,
 }))

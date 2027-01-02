@@ -54,6 +54,8 @@ export type TournamentRoundNavigationPhase = {
       | 'pairingRevision'
       | 'roundName'
       | 'roundNumber'
+      | 'matchSlices'
+      | 'standingsCount'
       | 'roundStatus'
     >
   >
