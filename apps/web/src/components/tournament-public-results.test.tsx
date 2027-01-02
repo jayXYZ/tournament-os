@@ -213,6 +213,102 @@ describe('before the event starts', () => {
   })
 })
 
+describe('a finished event', () => {
+  const asked = (name: string) =>
+    state.calls.filter((call) => call.name.endsWith(name)).at(-1)?.args
+
+  test.each(['completed', 'cancelled'] as const)(
+    'that is %s reads its standings once',
+    (lifecycle) => {
+      const publication = {
+        pairings: false,
+        standings: true,
+        standingsOpen: true,
+      }
+      state.standings = standings
+      render('in_progress', publication)
+      render('in_progress', publication)
+      expect(asked('getPublicStandings')).toMatchObject({
+        publicCode: '7K3M9Q',
+      })
+      render(lifecycle, publication)
+      render(lifecycle, publication)
+      expect(asked('getPublicStandings')).toBe('skip')
+      expect(text()).toContain('Brook')
+    },
+  )
+
+  test('reads each round of matches once', () => {
+    const publication = {
+      pairings: true,
+      standings: false,
+      standingsOpen: false,
+    }
+    state.matches = (args) =>
+      (args as unknown) === 'skip'
+        ? undefined
+        : matchesFor(args.roundId === roundId(1) ? 1 : 2)
+    render('completed', publication)
+    render('completed', publication)
+    expect(asked('getPublicMatches')).toBe('skip')
+    expect(text()).toContain('2 of 2 rounds')
+    act(() => button('Previous round').click())
+    expect(
+      state.calls.filter(
+        ({ args }) => (args as { roundId?: string }).roundId === roundId(1),
+      ),
+    ).not.toHaveLength(0)
+    expect(asked('getPublicMatches')).toBe('skip')
+    expect(text()).toContain('1 of 2 rounds')
+  })
+
+  test('keeps a round that loads in parts only once all of it is there', () => {
+    const publication = {
+      pairings: true,
+      standings: false,
+      standingsOpen: false,
+    }
+    const whole = matchesFor(2)
+    const [ada, cal, eve] = whole.matches
+    const sliced = { ...whole, round: { ...whole.round, slices: 2 } }
+    let second: unknown
+    state.matches = (args) =>
+      (args as unknown) === 'skip'
+        ? undefined
+        : args.slice === 0
+          ? { ...sliced, matches: [ada] }
+          : second
+    render('completed', publication)
+    render('completed', publication)
+    expect(rows()).toEqual([])
+    expect(asked('getPublicMatches')).toMatchObject({ slice: 1 })
+
+    second = { ...sliced, phases: [], matches: [eve, cal] }
+    render('completed', publication)
+    state.calls = []
+    render('completed', publication)
+    // Neither part is still subscribed.
+    expect(state.calls.map(({ args }) => args)).toEqual(['skip'])
+    expect(rows()).toHaveLength(3)
+
+    // Under way again, it goes back to every part and shows no half round.
+    second = undefined
+    render('in_progress', publication)
+    expect(asked('getPublicMatches')).toMatchObject({ slice: 1 })
+    expect(rows()).toHaveLength(3)
+  })
+
+  test('keeps listening while reviewed standings are still to be released', () => {
+    state.standings = { standings: null }
+    render('completed')
+    render('completed')
+    expect(asked('getPublicStandings')).not.toBe('skip')
+    state.standings = standings
+    render('completed')
+    expect(text()).toContain('Final standings')
+  })
+})
+
 describe('matches', () => {
   test('a live event opens on the latest round, with each match as a score slip', () => {
     state.matches = () => matchesFor(2)

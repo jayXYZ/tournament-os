@@ -138,6 +138,7 @@ test('the roster shows the request and opens the tagged editor from Manage', asy
         <RegistrationsView
           tournament={
             {
+              publicCode: 'ABC123',
               _id: 'event',
               format: 'standard',
               lifecycle: 'in_progress',

@@ -19,6 +19,7 @@ const connection = { isWebSocketConnected: true, connectionCount: 1 };
 const observe = vi.fn();
 const guest = vi.fn();
 const setupDue = vi.fn();
+const accountDue = vi.fn();
 const convex = {
   url: "https://demo.convex.cloud",
   connectionState: () => connection,
@@ -34,7 +35,9 @@ vi.mock("convex/react", () => ({
       ? undefined
       : getFunctionName(query) === "users:needsPlayerNames"
         ? setupDue()
-        : guest(),
+        : getFunctionName(query) === "users:signInDue"
+          ? accountDue()
+          : guest(),
   useMutation: () => () => {
     throw new Error("Unexpected realtime mutation");
   },
@@ -73,6 +76,8 @@ beforeEach(() => {
   observe.mockReset();
   guest.mockReset().mockReturnValue(false);
   setupDue.mockReset().mockReturnValue(false);
+  // Every account below has something to settle, unless a test says not.
+  accountDue.mockReset().mockReturnValue("new account");
   connection.connectionCount = 1;
   connection.isWebSocketConnected = true;
   request.mockReset();

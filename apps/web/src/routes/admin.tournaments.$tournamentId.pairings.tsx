@@ -11,12 +11,13 @@ export const Route = createFileRoute(
 })
 
 function RouteComponent() {
-  const { tournamentId } = useManagedTournament()
+  const { publicCode, tournamentId } = useManagedTournament()
   const roundSelection = Route.useSearch()
   const navigate = Route.useNavigate()
   return (
     <PairingsView
       tournamentId={tournamentId}
+      publicCode={publicCode}
       roundSelection={roundSelection}
       onRoundSelectionChange={(selection) =>
         void navigate({ search: selection, replace: true })

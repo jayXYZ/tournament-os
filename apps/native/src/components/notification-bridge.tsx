@@ -48,13 +48,13 @@ if (Platform.OS !== "web")
 export function NotificationBridge() {
   const { isLoaded, userId } = useAuth();
   const { isAuthenticated } = useConvexAuth();
-  const { live, scope } = usePlayerConnection();
+  const { live, rechecking, scope } = usePlayerConnection();
   useEffect(() => {
-    if (live && isAuthenticated) foregroundSession = Symbol();
+    if (live && !rechecking && isAuthenticated) foregroundSession = Symbol();
     return () => {
       foregroundSession = null;
     };
-  }, [live, scope, isAuthenticated]);
+  }, [live, rechecking, scope, isAuthenticated]);
   useEffect(() => {
     if (!isLoaded || Platform.OS === "web") return;
     const refresh = (token?: Notifications.DevicePushToken) => {

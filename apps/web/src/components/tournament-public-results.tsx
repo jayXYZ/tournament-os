@@ -3,7 +3,13 @@ import { useQuery } from 'convex/react'
 import { ChevronLeft, ChevronRight, ListOrdered, Swords } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { displayPlayerName } from '@paper-pairings/core'
+import {
+  displayPlayerName,
+  isEnded,
+  standingsAreFinal,
+  useKeptResult,
+  useSettledQuery,
+} from '@paper-pairings/core'
 import type { PlayerTournamentEvent } from '@paper-pairings/core'
 import type { FunctionArgs, FunctionReturnType } from 'convex/server'
 import type {
@@ -40,9 +46,13 @@ type PublicRound = PublicMatches['phases'][number]['rounds'][number] & {
 // Public Results (CONTEXT.md) on the event page: the released rounds'
 // matches and the latest standings, each for its own audience.
 // Both read reactive queries, so a result the organizer enters or a round
-// they complete shows here without a reload. The queries take the page's
-// public code and invite code and apply the page's own access rule
-// server-side; nothing here decides who may see what.
+// they complete shows here without a reload. Once the event has ended the
+// results are final, so each is read once and its subscription ends
+// (useSettledQuery). A player renamed later shows the next time it opens. The
+// page's own event query stays live and takes this section away if the viewer
+// loses access. The queries take the page's public code and invite code and
+// apply the page's own access rule server-side; nothing here decides who may
+// see what.
 export function TournamentPublicResults({
   publicCode,
   inviteCode,
@@ -95,6 +105,7 @@ export function TournamentPublicResults({
       roundId={roundId}
       onSelectRound={setRoundId}
       cancelled={lifecycle === 'cancelled'}
+      ended={isEnded(lifecycle)}
     />
   )
   const standingsView = (
@@ -141,10 +152,17 @@ function PublicStandingsView({
   final: boolean
   cancelled: boolean
 }) {
-  const result = useQuery(api.tournaments.publicResults.getPublicStandings, {
-    publicCode,
-    inviteCode,
-  })
+  const result = useSettledQuery(
+    api.tournaments.publicResults.getPublicStandings,
+    { publicCode, inviteCode },
+    final || cancelled,
+    (answer) =>
+      answer !== null &&
+      standingsAreFinal(
+        cancelled ? 'cancelled' : 'completed',
+        answer.standings,
+      ),
+  )
 
   if (result === undefined) {
     return <Skeleton className="h-56" />
@@ -185,12 +203,17 @@ function PublicStandingsView({
 
 // A large round loads in slices, so a reported result re-sends one of them to
 // each visitor and not every match. The first slice names the round, and the
-// others follow it there.
+// others follow it there. Once the event has ended, the whole round is kept and
+// its subscriptions end, as useSettledQuery does for a single query.
 function usePublicMatches(
   args: FunctionArgs<typeof api.tournaments.publicResults.getPublicMatches>,
+  ended: boolean,
 ) {
   const query = api.tournaments.publicResults.getPublicMatches
-  const first = useQuery(query, { ...args, slice: 0 })
+  const [hit, keep] = useKeptResult<PublicMatches>(
+    ended ? JSON.stringify(args) : null,
+  )
+  const first = useQuery(query, hit ? 'skip' : { ...args, slice: 0 })
   const round = first?.round
   const rest = useQueryParts(
     query,
@@ -216,6 +239,9 @@ function usePublicMatches(
       ),
     }
   }, [first, rest])
+  if (hit) return { live: hit.result, phases: hit.result.phases }
+  // Null can be a refusal, so it is never kept.
+  if (live) keep(live)
   return { live, phases: first?.phases }
 }
 
@@ -225,14 +251,19 @@ function PublicMatchesView({
   roundId,
   onSelectRound,
   cancelled,
+  ended,
 }: {
   publicCode: string
   inviteCode?: string
   roundId: Id<'tournamentRounds'> | undefined
   onSelectRound: (roundId: Id<'tournamentRounds'> | undefined) => void
   cancelled: boolean
+  ended: boolean
 }) {
-  const { live, phases } = usePublicMatches({ publicCode, inviteCode, roundId })
+  const { live, phases } = usePublicMatches(
+    { publicCode, inviteCode, roundId },
+    ended,
+  )
   // Convex answers undefined while a changed round argument loads; holding
   // the previous round's matches keeps the list (and the viewer's place on
   // the page) steady through the switch. The event page remounts this view

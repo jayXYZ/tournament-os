@@ -1,6 +1,6 @@
 import { formatVenue, normalizeCity } from '@paper-pairings/shared'
 import * as React from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useHydrated, useNavigate } from '@tanstack/react-router'
 import {
   ArrowDownUp,
   CalendarDays,
@@ -1046,10 +1046,12 @@ function TournamentStartCell({
   const local =
     onDemandStartLabel({ ...tournament, timeZone: undefined }, 'short') ??
     formatTournamentDateShort(startDate)
+  // The server can't know the viewer's zone, so the first render leaves it out.
+  const hydrated = useHydrated()
   // Hours that cross midnight name two days, so they wrap.
   return (
     <div className={cn(tournament.onDemand && 'max-w-64 whitespace-normal')}>
-      {venue === local ? (
+      {venue === local || !hydrated ? (
         venue
       ) : (
         <>
@@ -1424,10 +1426,11 @@ function ConventionStartCell({
 }) {
   const { startDate, endDate, timeZone } = convention
   const local = formatTournamentDateShort(startDate)
+  const hydrated = useHydrated()
   return (
     <div className="max-w-72 whitespace-normal">
       {formatConventionDateRange(startDate, endDate, timeZone)}
-      {local !== formatTournamentDateShort(startDate, timeZone) && (
+      {hydrated && local !== formatTournamentDateShort(startDate, timeZone) && (
         <span className="block text-xs text-muted-foreground">
           Your time · {local}
         </span>

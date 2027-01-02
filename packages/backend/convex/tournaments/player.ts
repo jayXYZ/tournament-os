@@ -6,6 +6,7 @@ import { v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import { mutation, query } from "../_generated/server";
 import type { MutationCtx } from "../_generated/server";
+import { requireCurrentUser } from "../model/access";
 import { userError } from "../model/errors";
 import { applyMatchResult } from "../model/matchResults";
 import { requirePhase } from "../model/phases";
@@ -35,7 +36,6 @@ import {
   requireCompetition,
   requireTournament,
 } from "../model/tournaments";
-import { ensureCurrentUser } from "../model/users";
 import { enforceRateLimit } from "../rateLimits";
 import { matchHistory } from "../model/views";
 
@@ -185,7 +185,7 @@ export const dropSelf = mutation({
   returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "dropSelf");
-    const user = await ensureCurrentUser(ctx);
+    const user = await requireCurrentUser(ctx);
     const tournament = await requireTournament(ctx, args.tournamentId);
     const registration = await registrationForUser(
       ctx,
@@ -213,7 +213,7 @@ async function requireMatchParticipant(
   ctx: MutationCtx,
   matchId: Id<"tournamentMatches">,
 ) {
-  const user = await ensureCurrentUser(ctx);
+  const user = await requireCurrentUser(ctx);
   const match = await requireMatch(ctx, matchId);
   // Participation is settled first, and as a plain Error: anyone else holding
   // a match id — unregistered or seated elsewhere — gets production's generic

@@ -91,6 +91,7 @@ test("reportMyMatchResult rejects outsiders, byes, re-reports, and bad scores", 
   // authorization refusals, settled before any lifecycle or pairing state is
   // read, and stay plain Errors so production redacts them instead of
   // forwarding them as ConvexError data.
+  await t.withIdentity(playerIdentity(99)).mutation(api.users.upsertMe, {});
   for (const identity of [playerIdentity(outsider), playerIdentity(99)]) {
     const refusal = await rejection(
       t

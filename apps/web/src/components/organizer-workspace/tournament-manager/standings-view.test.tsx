@@ -52,6 +52,7 @@ test.each([
     container.innerHTML = renderToStaticMarkup(
       <StandingsView
         onRoundSelectionChange={vi.fn()}
+        publicCode="T"
         tournamentId={'event' as Id<'tournaments'>}
         roundSelection={{}}
       />,
@@ -127,6 +128,7 @@ test('a large field loads its standings a chunk at a time', () => {
     <StandingsView
       onRoundSelectionChange={vi.fn()}
       tournamentId={'event' as Id<'tournaments'>}
+      publicCode="T"
       roundSelection={{}}
     />,
   )
@@ -180,6 +182,7 @@ test('an open quarterfinal selected in Pairings still offers the completed Swiss
   const markup = renderToStaticMarkup(
     <StandingsView
       onRoundSelectionChange={vi.fn()}
+      publicCode="T"
       tournamentId={'event' as Id<'tournaments'>}
       roundSelection={{ phase: 2, round: 2 }}
     />,

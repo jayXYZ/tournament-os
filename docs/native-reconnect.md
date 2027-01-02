@@ -72,8 +72,23 @@ observation on that same socket at startup, on reconnect, on return to the
 foreground while signed in and when rechecking the session. It waits for
 the authenticated subject to match Clerk, or for an anonymous answer when
 signed out. The counter changes the subscription key and grants no access.
-Once Clerk and Convex agree on a signed-in session, Home subscribes to its
-tournament list during this check and draws it only after the answer.
+
+A return from the background is the one check that doesn't close the screen
+first. If this session was live on the same socket before the app left, and
+that socket is still connected, the app stays live for up to three seconds
+while the observation is pending. Mounted screens and their subscriptions
+carry on. A different viewer, an error, a disconnect, a new socket, a lost
+token or a session change ends live access at once, as before. So does the
+three-second limit, because a socket can die in the background without the app
+noticing. Returning again doesn't extend the limit, and only a matching answer
+restores live access. During the check the app treats pairing changes as a
+silent baseline, suppresses foreground notification banners, hides the payment
+screen and disables both checkout and the button that pays on the web. Reports
+and drops keep their own authenticated preflight, and a deck submission is
+checked by the server as it saves.
+
+During any other check, once Clerk and Convex agree on a signed-in session,
+Home subscribes to its tournament list and draws it only after the answer.
 Each query still enforces its own permissions.
 Ship the query with the backend before using this native build. Recheck
 socket ordering, query retention and token refresh on Convex upgrades.

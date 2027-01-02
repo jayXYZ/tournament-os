@@ -233,10 +233,13 @@ test("submitMyDecklist rejects signed-out, unregistered, and malformed submissio
     t.mutation(api.tournaments.decklists.submitMyDecklist, validBoards),
   ).rejects.toThrow("Not authenticated");
 
+  const unregistered = t.withIdentity(playerIdentity(99));
+  await unregistered.mutation(api.users.upsertMe, {});
   await expect(
-    t
-      .withIdentity(playerIdentity(99))
-      .mutation(api.tournaments.decklists.submitMyDecklist, validBoards),
+    unregistered.mutation(
+      api.tournaments.decklists.submitMyDecklist,
+      validBoards,
+    ),
   ).rejects.toThrow("You are not registered for this tournament");
 
   const player = t.withIdentity(playerIdentity(1));

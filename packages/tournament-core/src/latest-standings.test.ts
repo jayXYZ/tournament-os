@@ -33,6 +33,7 @@ const table = {
   ],
 };
 let latest: ReturnType<typeof useLatestStandings>;
+let lifecycle: "in_progress" | "completed" | "cancelled" = "in_progress";
 function Probe({
   standingsOpen,
   id,
@@ -41,7 +42,7 @@ function Probe({
   id: Id<"tournaments">;
 }) {
   latest = useLatestStandings({
-    tournament: { _id: id, publicCode: "ABC123" },
+    tournament: { _id: id, publicCode: "ABC123", lifecycle },
     publication: { standingsOpen },
   });
   return null;
@@ -56,6 +57,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   Object.assign(auth, { isAuthenticated: true, isLoading: false });
   results.clear();
+  lifecycle = "in_progress";
   root = createRoot(document.createElement("div"));
 });
 afterEach(() => {
@@ -192,4 +194,82 @@ test.each([
   expect(render(false)).toBeUndefined();
   expect(asked[KEY]).toBe("skip");
   expect(asked[RESTRICTED]).toBe("skip");
+});
+
+test.each([
+  [true, OPEN, { standings: table }, { publicCode: "ABC123" }],
+  [false, RESTRICTED, table, { tournamentId: _id, key: "first" }],
+])(
+  "a finished event reads its table once (open %s) and keeps the place live",
+  (open, query, answer, args) => {
+    results.set(query, answer);
+    results.set(KEY, { key: "first", roundNumber: 1 });
+    results.set(OWN, { version: "1.5", rank: 2 });
+    render(open);
+    render(open);
+    expect(asked[query]).toEqual(args);
+    lifecycle = "completed";
+    render(open);
+    expect(render(open)).toEqual([false, true]);
+    expect(asked).toMatchObject({
+      [query]: "skip",
+      [KEY]: open ? "skip" : { tournamentId: _id },
+      [OWN]: { tournamentId: _id },
+    });
+    // Losing access still takes the table away, and returning reads it again.
+    Object.assign(auth, { isAuthenticated: false });
+    expect(render(open)).toBeUndefined();
+    Object.assign(auth, { isAuthenticated: true });
+    expect(render(open)).toEqual([false, true]);
+  },
+);
+
+test("a finished event stays live until its standings are final", () => {
+  lifecycle = "completed";
+  results.set(OWN, null);
+  for (const standings of [null, { ...table, final: false }]) {
+    results.set(OPEN, { standings });
+    render(true);
+    render(true);
+    expect(asked[OPEN]).toEqual({ publicCode: "ABC123" });
+  }
+  results.set(OPEN, { standings: { ...table, final: true } });
+  render(true);
+  render(true);
+  expect(asked[OPEN]).toBe("skip");
+  expect(latest?.rows).toHaveLength(2);
+});
+
+test("a cancelled event releases nothing more, so a provisional table settles", () => {
+  lifecycle = "cancelled";
+  results.set(OWN, null);
+  results.set(OPEN, { standings: { ...table, final: false } });
+  render(true);
+  render(true);
+  expect(asked[OPEN]).toBe("skip");
+  expect(latest?.rows).toHaveLength(2);
+});
+
+test("a finished event asks again for a restricted table whose key has changed", () => {
+  lifecycle = "completed";
+  results.set(OWN, { version: "1.5", rank: 1 });
+  results.set(KEY, { key: "first", roundNumber: 1 });
+  // Out of date, so not an answer to keep.
+  results.set(RESTRICTED, null);
+  render(false);
+  render(false);
+  expect(latest).toBeUndefined();
+  expect(asked[RESTRICTED]).toEqual({ tournamentId: _id, key: "first" });
+  results.set(RESTRICTED, table);
+  render(false);
+  expect(render(false)).toEqual([true, false]);
+  expect(asked[RESTRICTED]).toBe("skip");
+  results.set(KEY, { key: "second", roundNumber: 1 });
+  results.delete(RESTRICTED);
+  expect(render(false)).toEqual([true, false]);
+  expect(asked[RESTRICTED]).toEqual({ tournamentId: _id, key: "second" });
+  // Losing the key takes the kept table away at once.
+  results.set(KEY, null);
+  render(false);
+  expect(latest).toBeNull();
 });

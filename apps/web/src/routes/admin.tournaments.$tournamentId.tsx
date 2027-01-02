@@ -15,6 +15,7 @@ import { PrintedRounds } from '@/components/organizer-workspace/tournament-manag
 import { ManagedTournamentProvider } from '@/components/organizer-workspace/tournament-manager/tournament-manager-context'
 import { TournamentManagerSubnav } from '@/components/organizer-workspace/tournament-manager/tournament-manager-subnav'
 import { TournamentProgressBar } from '@/components/organizer-workspace/tournament-manager/tournament-progress-bar'
+import { usePreloadPairingsBoard } from '@/components/organizer-workspace/tournament-manager/use-pairings-board'
 import { Skeleton } from '@/components/ui/skeleton'
 
 export const Route = createFileRoute('/admin/tournaments/$tournamentId')({
@@ -34,6 +35,9 @@ function TournamentManagerLayout() {
     [publicCode, tournament],
   )
   const registrationOnly = managed?.tournament.format === 'registration only'
+  usePreloadPairingsBoard(
+    managed === null || registrationOnly ? null : publicCode,
+  )
   const competitionRoute = useChildMatches({
     select: (matches) =>
       matches.some((match) =>
@@ -56,10 +60,7 @@ function TournamentManagerLayout() {
             lifecycle={managed.tournament.lifecycle}
             actions={
               registrationOnly ? null : (
-                <TournamentProgressBar
-                  tournamentId={managed.tournament._id}
-                  publicCode={publicCode}
-                />
+                <TournamentProgressBar publicCode={publicCode} />
               )
             }
           />
@@ -92,7 +93,7 @@ function TournamentManagerLayout() {
                 ) : (
                   <PrintedRounds
                     key={context.tournamentId}
-                    tournamentId={context.tournamentId}
+                    publicCode={publicCode}
                   >
                     <Outlet />
                   </PrintedRounds>

@@ -1,6 +1,7 @@
 // Only the data seams are synthetic. Use the same display helpers as the app.
 export * from "../../packages/tournament-core/src/format";
 export { mutationErrorMessage } from "../../packages/tournament-core/src/mutation-error";
+export * from "../../packages/tournament-core/src/use-settled-query";
 import { getFunctionName } from "convex/server";
 
 function standings(playerView) {

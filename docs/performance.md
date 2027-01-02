@@ -18,6 +18,11 @@ ignores app dotenv files, disables Sentry uploads and isolates Metro's
 transform cache. Omitting the URL lets Vite remove most routes. A reused
 Metro transform can also retain a previous build's environment.
 
+The runner has no backend, so the server's reads for `/` and the event page
+([server-prefetch.ts](../apps/web/src/lib/server-prefetch.ts)) fail and the
+HTML sizes below are for pages without events. With a backend, each of those
+pages waits up to one second for its public data and includes it in the HTML.
+
 ## Local baseline on 2026-12-17
 
 Revision `9f79a2489d274bf2c76337085f8caea30dff69e0`, macOS 27.2.1 arm64,

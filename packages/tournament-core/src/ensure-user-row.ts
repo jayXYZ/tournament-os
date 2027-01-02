@@ -13,17 +13,24 @@ import { mutationErrorMessage } from "./mutation-error";
 export const ACCOUNT_SETUP_FAILED_MESSAGE =
   "Something went wrong while setting up your player account. Check your connection and try again.";
 
-// The app's sign-in: runs the backend's upsertMe once Convex has verified
-// the viewer, again after every later sign-in, and again whenever a Guest
-// appears under the viewer's email while the app stays open. Mounted once
-// per app at the root (web's EnsureUserRowProvider, native's root layout),
-// so opening the app signed in — and keeping it open — is enough for
-// everything the sign-in triggers:
+// How long before one session may sign in again for the same thing. A session's
+// token lasts about a minute, so by then one that was out of date has caught up.
+const SIGN_IN_AGAIN_MS = 2 * 60_000;
+
+// The app's sign-in: runs the backend's upsertMe when Convex has verified the
+// viewer and their account has something to settle, and again whenever that
+// becomes true while the app stays open. An account already in order is only
+// read, so an ordinary page load writes nothing. Mounted once per app at the
+// root (web's EnsureUserRowProvider, native's root layout), so opening the app
+// signed in — and keeping it open — is enough for everything the sign-in
+// triggers:
 //
 // - a Clerk session can exist before its users row does (first visit), so
 //   api.users.me stays null until something creates the row — this does,
 //   and Convex reactivity re-renders any subscribed query once it lands;
-// - name and avatar are refreshed from the identity on later visits;
+// - name, avatar and email follow the identity, and invitations to an
+//   organization are accepted (users.ts signInDue names what there is of
+//   this to do);
 // - the Claim (CONTEXT.md "Claim") hands the account every Guest entry an
 //   organizer enrolled under its email. Player pages only query, so without
 //   this the enrolled player opening their event page would read as not
@@ -45,10 +52,8 @@ export const ACCOUNT_SETUP_FAILED_MESSAGE =
 //
 // It waits for the viewer auth readiness (auth-readiness.ts): a mutation
 // fired during the token-lag window would run unauthenticated and be
-// refused. It also waits for the signal's first answer before the first
-// sign-in — one pipelined round trip — so that sign-in sees every
-// enrollment the answer saw; run first, an enrollment landing between the
-// two could be reported by the answer and claimed by nobody. `failure`
+// refused. It also waits for both signals' first answers — one pipelined
+// round trip — since they decide whether to sign in at all. `failure`
 // holds the message when the upsert rejects — the backend's own refusal
 // when it is one written for the user (an account with no name), else
 // ACCOUNT_SETUP_FAILED_MESSAGE — so a surface whose UI blocks on the row
@@ -68,6 +73,10 @@ export function useEnsureUserRow(
     api.users.hasUnclaimedGuest,
     readiness === "ready" ? {} : "skip",
   );
+  const accountDue = useQuery(
+    api.users.signInDue,
+    readiness === "ready" ? {} : "skip",
+  );
   const setupDue = useQuery(
     api.users.needsPlayerNames,
     readiness === "ready" ? {} : "skip",
@@ -76,16 +85,23 @@ export function useEnsureUserRow(
     message: string;
     failedConnection?: number;
   } | null>(null);
-  // The signal's answer at the last sign-in this session ran, null before
-  // the first: a sign-in is due on the first answer, and again when the
-  // answer turns true from false.
-  const signedInWith = useRef<boolean | null>(null);
+  // What this session has signed in for. A Guest signal that stays true is one
+  // the Claim leaves alone. An account key can come back when another session
+  // with a different token writes its own version. Answering at once would have
+  // the two undo each other, so the same key waits, by when it last ran.
+  const signedInWith = useRef({
+    guest: false,
+    accounts: new Map<string, number>(),
+  });
+  const [rechecks, recheck] = useState(0);
 
   const [settingUp, setSettingUp] = useState(false);
   const retry = useCallback(() => {
     if (settingUp) return;
     setFailure(null);
-    if (write) setSettingUp(true);
+    // One at a time. Offline, Convex queues each call and sends them all once
+    // it reconnects.
+    setSettingUp(true);
     (write ? write(api.users.upsertMe, {}) : upsertMe())
       .catch((error: unknown) =>
         setFailure({
@@ -94,9 +110,7 @@ export function useEnsureUserRow(
             error instanceof ConvexError ? undefined : connectionCount,
         }),
       )
-      .finally(() => {
-        if (write) setSettingUp(false);
-      });
+      .finally(() => setSettingUp(false));
   }, [upsertMe, write, connectionCount, settingUp]);
 
   useEffect(() => {
@@ -107,36 +121,57 @@ export function useEnsureUserRow(
       // Signed out, or not yet verified: nothing to run, and a failure from
       // an earlier session does not carry into the next.
       setFailure(null);
-      signedInWith.current = null;
+      signedInWith.current = { guest: false, accounts: new Map() };
       return;
     }
-    if (unclaimedGuest === undefined || setupDue !== false) {
+    if (
+      unclaimedGuest === undefined ||
+      accountDue === undefined ||
+      setupDue !== false
+    ) {
       return;
     }
+    const last = signedInWith.current;
     // A Guest can arrive between the HTTP commit and the socket read.
     // Remember a falling edge, but consume a new Guest only once the active
     // setup has settled and the latest signal still calls for a sign-in.
     if (settingUp) {
-      if (!unclaimedGuest) signedInWith.current = false;
+      last.guest &&= unclaimedGuest;
       return;
     }
     // A transport failure permits fresh automatic sign-in only after a
     // different socket verifies this session and the Guest signal resolves.
     // Keep native server refusals for manual retry, even when a new
     // Guest arrived while the failed request was in flight.
+    const now = Date.now();
+    const ranAt =
+      accountDue === null ? undefined : last.accounts.get(accountDue);
+    const wait = ranAt === undefined ? 0 : ranAt + SIGN_IN_AGAIN_MS - now;
     const due =
       write && failure
         ? failure.failedConnection !== undefined &&
           failure.failedConnection !== connectionCount
-        : signedInWith.current === null ||
-          (unclaimedGuest && !signedInWith.current);
-    signedInWith.current = unclaimedGuest;
+        : (unclaimedGuest && !last.guest) ||
+          (accountDue !== null &&
+            (ranAt === undefined || (wait <= 0 && !failure)));
+    last.guest = unclaimedGuest;
+    if (accountDue !== null && (due || ranAt === undefined))
+      last.accounts.set(accountDue, now);
     if (due) {
       retry();
     }
+    // Look again then, in case it is still due. A refusal waits for a manual
+    // retry instead.
+    if (accountDue === null || failure) return;
+    const timer = setTimeout(
+      () => recheck((count) => count + 1),
+      due || wait <= 0 ? SIGN_IN_AGAIN_MS : wait,
+    );
+    return () => clearTimeout(timer);
   }, [
     readiness,
     unclaimedGuest,
+    accountDue,
     setupDue,
     retry,
     live,
@@ -144,6 +179,7 @@ export function useEnsureUserRow(
     connectionCount,
     settingUp,
     write,
+    rechecks,
   ]);
 
   return { failure: failure?.message ?? null, retry };

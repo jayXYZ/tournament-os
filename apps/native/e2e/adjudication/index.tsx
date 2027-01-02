@@ -48,7 +48,11 @@ function Replay() {
           ) : (
             <Standings
               event={{
-                tournament: { _id: frame.tournamentId, publicCode: "ABC123" },
+                tournament: {
+                  _id: frame.tournamentId,
+                  publicCode: "ABC123",
+                  lifecycle: "in_progress",
+                },
                 publication: { standingsOpen: true },
               }}
             />

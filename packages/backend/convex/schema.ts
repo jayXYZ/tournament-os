@@ -1253,8 +1253,8 @@ export default defineSchema({
     // When a Claim last started (or advanced) a scheduled walk over this
     // guest's history — set only on a guest too large to merge inside the
     // sign-in (model/participants.ts startGuestClaimWalk). It throttles
-    // re-scheduling: every authenticated mutation runs the sign-in claim,
-    // and one walk per guest at a time is enough.
+    // re-scheduling: the apps can sign in again while it runs, and one walk
+    // per guest at a time is enough.
     claimWalkAt: v.optional(v.number()),
     updatedAt: v.number(),
   })
@@ -1488,6 +1488,15 @@ export default defineSchema({
     .index("by_participantId_and_tournamentEnded_and_tournamentStartDate", [
       "participantId",
       "tournamentEnded",
+      "tournamentStartDate",
+    ])
+    // A player's seats in events still to come or under way, for the website's
+    // alerts (model/playerAlerts.ts). The full column list is too long a name.
+    .index("by_participantId_and_ended_and_statuses_and_start", [
+      "participantId",
+      "tournamentEnded",
+      "entryStatus",
+      "participationStatus",
       "tournamentStartDate",
     ])
     .index("by_participantId_and_entryStatus_and_tournamentStartDate", [

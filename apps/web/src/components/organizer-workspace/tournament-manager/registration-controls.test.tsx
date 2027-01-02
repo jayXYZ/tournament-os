@@ -14,6 +14,7 @@ import type { ManagedTournament } from '@/components/organizer-workspace/managed
 import { Route } from '@/routes/admin.tournaments.$tournamentId'
 
 const mocks = vi.hoisted(() => ({
+  preload: vi.fn(),
   managed: vi.fn(),
   pending: vi.fn(() => ({ count: 0 })),
   route: '',
@@ -30,6 +31,7 @@ vi.mock('convex/react', async (original) => ({
     getFunctionName(ref).endsWith(':exportRoster')
       ? mocks.download
       : mocks.close,
+  useQuery_experimental: mocks.preload,
   useQuery: (ref: FunctionReference<'query'>, args: unknown) => {
     if (args === 'skip') return undefined
     const name = getFunctionName(ref)
@@ -105,7 +107,18 @@ test.each(['pairings', 'timer', 'standings'])(
   (child) => {
     const Page = Route.options.component!
     mocks.route = '/admin/tournaments/$tournamentId/' + child
+    // Until the event is known to have no rounds, its board loads beside it.
+    mocks.managed.mockReturnValueOnce(undefined)
     act(() => root.render(<Page />))
+    expect(mocks.preload).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        args: { publicCode: expect.any(String) as string },
+      }),
+    )
+    act(() => root.render(<Page />))
+    expect(mocks.preload).toHaveBeenLastCalledWith(
+      expect.objectContaining({ args: 'skip' }),
+    )
     expect(document.body.textContent).toContain(
       'Registrations,Activity,Settings',
     )

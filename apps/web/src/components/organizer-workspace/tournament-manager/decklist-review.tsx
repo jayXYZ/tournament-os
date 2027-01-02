@@ -29,6 +29,7 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { useClientClock, useDeckClock } from '@/hooks/use-client-clock'
+import { usePairingsBoard } from '@/components/organizer-workspace/tournament-manager/use-pairings-board'
 
 // Load the local card index only when staff open a submitted list.
 const DecklistEditor = lazy(async () => ({
@@ -61,10 +62,7 @@ export function MissingDecklists({
   // under way.
   const drafting =
     tournament.format === 'draft' && tournament.lifecycle === 'in_progress'
-  const board = useQuery(
-    api.tournaments.rounds.getPairingsBoard,
-    drafting ? { tournamentId: tournament._id } : 'skip',
-  )
+  const board = usePairingsBoard(drafting ? tournament.publicCode : null)
   const missing = useQuery(
     api.tournaments.decklists.listMissingDecklists,
     open ? { tournamentId: tournament._id } : 'skip',

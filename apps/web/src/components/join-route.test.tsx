@@ -71,6 +71,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
     useParams: () => ({ code: '7K3M9Q', tournamentId: '7K3M9Q' }),
     useSearch: () => state.search,
     useNavigate: () => state.navigate,
+    useLoaderData: () => undefined,
   }),
   useLocation: ({
     select,

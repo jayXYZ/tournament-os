@@ -75,6 +75,7 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { cn } from '@/lib/utils'
+import { usePairingsBoard } from '@/components/organizer-workspace/tournament-manager/use-pairings-board'
 import './registrations-view.css'
 
 const REGISTRATION_PAGE_SIZE = 100
@@ -179,9 +180,8 @@ export function RegistrationsView({
           tournamentId,
         },
   )
-  const board = useQuery(
-    api.tournaments.rounds.getPairingsBoard,
-    registrationOnly ? 'skip' : { tournamentId },
+  const board = usePairingsBoard(
+    registrationOnly ? null : tournament.publicCode,
   )
   // A saved awaiting link must not hide the field after play starts or
   // another organizer turns check-in off.

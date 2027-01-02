@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { useMutation, useQuery } from 'convex/react'
+import { useMutation } from 'convex/react'
 import { Minus, Pause, Play, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -19,7 +19,6 @@ import { describeCurrentRound } from './next-step'
 import { inProgressRound, liveDraft } from './pairings-board'
 import { activeRoundTimer } from './round-timer-chip'
 import type { FormEvent, RefObject } from 'react'
-import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { PairingsBoard } from './pairings-board'
 import { SectionHeader } from '@/components/shared/section-header'
 import { SectionStack } from '@/components/shared/section-stack'
@@ -30,18 +29,13 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { cn } from '@/lib/utils'
+import { usePairingsBoard } from '@/components/organizer-workspace/tournament-manager/use-pairings-board'
 
 const MIN_MINUTES = durationMsToMinutes(MIN_ROUND_DURATION_MS)
 const MAX_MINUTES = durationMsToMinutes(MAX_ROUND_DURATION_MS)
 
-export function RoundTimerView({
-  tournamentId,
-}: {
-  tournamentId: Id<'tournaments'>
-}) {
-  const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
-    tournamentId,
-  })
+export function RoundTimerView({ publicCode }: { publicCode: string }) {
+  const board = usePairingsBoard(publicCode)
 
   return (
     <section className="flex flex-col gap-4">

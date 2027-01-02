@@ -36,7 +36,7 @@ import {
   fieldFavorites,
   setFavorite,
 } from "../model/favorites";
-import { currentUserOrNull } from "../model/access";
+import { currentUserOrNull, requireCurrentUser } from "../model/access";
 import { userError } from "../model/errors";
 import {
   playerPage,
@@ -99,7 +99,6 @@ import {
   type RosterTransitionArgs,
 } from "../model/roster";
 import { hasSeats, spreadSeats } from "../model/seats";
-import { ensureCurrentUser } from "../model/users";
 import {
   requireCompetition,
   requireOrganizerAccess,
@@ -447,7 +446,7 @@ export const cancelMyRegistration = mutation({
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "cancelRegistration");
     spreadSeats(ctx);
-    const user = await ensureCurrentUser(ctx);
+    const user = await requireCurrentUser(ctx);
     const tournament = await requireTournament(ctx, args.tournamentId);
     const registration = await registrationForUser(
       ctx,

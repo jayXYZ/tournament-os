@@ -7,7 +7,7 @@ import { v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import { internalMutation, mutation, query } from "../_generated/server";
 import type { QueryCtx } from "../_generated/server";
-import { currentUserOrNull } from "../model/access";
+import { currentUserOrNull, requireCurrentUser } from "../model/access";
 import {
   decklistStatusView,
   getDecklist,
@@ -39,7 +39,6 @@ import {
   requireOrganizerAccess,
   requireTournament,
 } from "../model/tournaments";
-import { ensureCurrentUser } from "../model/users";
 import { enforceRateLimit } from "../rateLimits";
 import {
   decklistCardEntryValidator,
@@ -87,7 +86,7 @@ export const submitMyDecklist = mutation({
   returns: v.id("tournamentDecklists"),
   handler: async (ctx, args): Promise<Id<"tournamentDecklists">> => {
     await enforceRateLimit(ctx, "submitDecklist");
-    const user = await ensureCurrentUser(ctx);
+    const user = await requireCurrentUser(ctx);
     const tournament = await requireTournament(ctx, args.tournamentId);
     const registration = await registrationForUser(
       ctx,

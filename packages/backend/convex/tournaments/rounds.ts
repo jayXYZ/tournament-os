@@ -62,6 +62,7 @@ import {
   requireRound,
   matchesWithPlayers,
   setTableEmpty as setTableEmptyTransition,
+  tournamentByPublicCode,
 } from "../model/tournaments";
 import {
   publicStanding,
@@ -497,8 +498,13 @@ export const listRoundPlayerLabels = query({
   },
 });
 
+// Takes either name for the event. The website asks by public code, which its
+// URL carries, so the board loads beside the event rather than after it.
 export const getPairingsBoard = query({
-  args: { tournamentId: v.id("tournaments") },
+  args: {
+    tournamentId: v.optional(v.id("tournaments")),
+    publicCode: v.optional(v.string()),
+  },
   returns: v.object({
     tournament: managedTournament.extend({
       ...schema.tables.tournamentClocks.validator.pick(
@@ -549,8 +555,14 @@ export const getPairingsBoard = query({
     ),
   }),
   handler: async (ctx, args) => {
-    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
-    const phaseBoards = await loadPhaseBoards(ctx, args.tournamentId);
+    const tournamentId =
+      args.tournamentId ??
+      (await tournamentByPublicCode(ctx, args.publicCode ?? ""))?._id;
+    // Not a userError: that text would reach the caller, and a refusal for an
+    // event they can't manage doesn't. An unknown code has to look the same.
+    if (!tournamentId) throw new Error("Tournament not found");
+    const { tournament } = await requireOrganizerAccess(ctx, tournamentId);
+    const phaseBoards = await loadPhaseBoards(ctx, tournamentId);
     const analysis = await analyzeProgression(ctx, tournament, { phaseBoards });
 
     const { facts, nextStep, actions } = analysis;

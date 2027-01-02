@@ -1015,7 +1015,8 @@ test("a player's own re-entry drops the enrollment's fee exemption", async () =>
     { tournamentId, email: playerIdentity(1).email },
   );
   const player = t.withIdentity(playerIdentity(1));
-  // Cancelling is an authenticated action, so it claims the entry first.
+  // The app's sign-in claims the entry before the player can see it.
+  await player.mutation(api.users.upsertMe, {});
   await player.mutation(api.tournaments.registrations.cancelMyRegistration, {
     tournamentId,
   });
