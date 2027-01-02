@@ -349,6 +349,7 @@ test("a player's match view reads each document once", async () => {
   expect(result.rows).toMatchObject({
     match: { tournamentId },
     round: { roundNumber: 1 },
+    players: [{ isBye: false }, { isBye: false }],
     opponent: { _id: registrationIds[1] },
   });
   expect(got).toHaveLength(new Set(got).size);

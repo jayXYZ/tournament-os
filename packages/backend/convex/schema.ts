@@ -345,7 +345,6 @@ export default defineSchema({
     approvedNameKey: v.optional(v.string()),
     updatedAt: v.number(),
   })
-    .index("by_slug", ["slug"])
     .index("by_reviewRequestedAt", ["reviewRequestedAt"])
     .index("by_approvedNameKey", ["approvedNameKey"]),
 

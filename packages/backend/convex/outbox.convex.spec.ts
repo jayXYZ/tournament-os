@@ -788,8 +788,8 @@ test("a worker lost after its handoff frees its slot without the sweep", async (
   await loseWorker(t);
   vi.advanceTimersByTime(leaseMs - 1000);
   await t.mutation(jobs.begin, lease);
-  // The handoff renewed the lease, so its first end passes.
-  vi.advanceTimersByTime(2000);
+  // The handoff renewed the lease, so it outlives its first end.
+  vi.advanceTimersByTime(leaseMs - 1000);
   await t.finishInProgressScheduledFunctions();
   expect(await deliveries()).toMatchObject([{ state: "sending" }]);
   await drainDeliveries(t);
