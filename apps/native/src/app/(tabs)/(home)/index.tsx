@@ -33,27 +33,30 @@ import { useAppAuth } from "@/lib/use-app-auth";
 
 export default function HomeScreen() {
   usePublishTabTournament();
-  const { live, scope } = usePlayerConnection();
+  const { live, session, status } = usePlayerConnection();
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
-      {live ? (
-        <RetryBoundary key={scope}>
-          <HomeContent />
+      {!live && <ConnectionStatus />}
+      {/* Mount while the server is still confirming the session, so the list
+          loads alongside that check. It draws nothing until live. */}
+      {(live || (session !== null && status === "checking")) && (
+        <RetryBoundary key={session} hideFallback={!live}>
+          <HomeContent live={live} />
         </RetryBoundary>
-      ) : (
-        <ConnectionStatus />
       )}
     </SafeAreaView>
   );
 }
 
-function HomeContent() {
+function HomeContent({ live }: { live: boolean }) {
   // The shared viewer auth gate (see @paper-pairings/core auth-readiness.ts):
   // the list below reads authed queries, so it mounts only once Convex has
   // verified the viewer, and every other state gets its own screen.
   const tabInset = useTabScrollInset();
   const viewer = useViewerAuthGate(useAppAuth());
   const router = useRouter();
+
+  if (!live && viewer !== "ready") return null;
 
   if (viewer === "pending") {
     return (
@@ -144,6 +147,7 @@ function HomeContent() {
   );
   return (
     <RetryBoundary
+      hideFallback={!live}
       fallback={(retry) => (
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
@@ -159,8 +163,8 @@ function HomeContent() {
         </ScrollView>
       )}
     >
-      {header}
-      <TournamentList openScanner={openScanner} />
+      {live && header}
+      <TournamentList live={live} openScanner={openScanner} />
     </RetryBoundary>
   );
 }
@@ -205,7 +209,13 @@ const TournamentCard = memo(function TournamentCard({
   );
 });
 
-function TournamentList({ openScanner }: { openScanner: () => void }) {
+function TournamentList({
+  live,
+  openScanner,
+}: {
+  live: boolean;
+  openScanner: () => void;
+}) {
   const tabInset = useTabScrollInset();
   const router = useRouter();
   const { results: tournaments, status, loadMore } = useMyTournaments();
@@ -222,6 +232,7 @@ function TournamentList({ openScanner }: { openScanner: () => void }) {
     ),
     [open],
   );
+  if (!live) return null;
   return status === "LoadingFirstPage" ? (
     <View style={styles.centered}>
       <ActivityIndicator

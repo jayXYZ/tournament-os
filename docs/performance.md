@@ -1116,6 +1116,69 @@ is now a skeleton until its first answer. `/conventions/demo` grew by 130 bytes
 and the other seven pages did not change size. Total client JS and CSS grew by
 1,647 raw bytes and 873 gzip bytes.
 
+## Native bundle and launch work on 2027-01-02
+
+Before figures are from `ab8b17a4`. After figures are from the change that
+added this section, on top of it. Both used macOS 27.2.0 arm64, Node 26.13.1
+and `pnpm perf:native`, which passed on both. Merging `3749bcb1` from `main`
+afterwards moved Hermes to 8,295,851 bytes on iOS and 8,268,959 on Android.
+
+| Asset          |    Before |     After |     Change |  Old limit → new limit |
+| -------------- | --------: | --------: | ---------: | ---------------------: |
+| iOS Hermes     | 9,290,910 | 8,294,141 |   -996,769 | 10,000,000 → 8,700,000 |
+| Android Hermes | 9,388,487 | 8,267,421 | -1,121,066 | 10,200,000 → 8,700,000 |
+| iOS assets     |   120,775 |   120,775 |          0 |    130,000 (unchanged) |
+| Android assets | 1,095,678 |   122,550 |   -973,128 |    1,170,000 → 131,000 |
+
+- **Reanimated and Worklets** are gone from both apps, and account for most of
+  the smaller bytecode. The app used them only for the Android tab bar, which
+  now uses React Native's `Animated`, but Gesture Handler bundles both whenever
+  they are installed. Expo Router's Drawer dependency would still install them,
+  so `pnpm-workspace.yaml` marks Reanimated optional for it. Worklets came with
+  Reanimated.
+- **Lazy evaluation.** Metro's `inlineRequires` is on. It costs bytecode: the
+  same code without it measured 8,113,487 bytes on iOS and 8,092,023 on
+  Android. In exchange, far less runs at launch. Gesture Handler's own imports
+  stay eager in `metro.config.js`: a release build crashed when Life Tracker
+  opened on Android, because the package's root view needs its native module
+  loaded first. `expo-notifications` stays eager too, so its retry of a failed
+  token update starts at launch. A package that depends on import order can
+  fail the same way, only on a device and only when its screen opens. After
+  adding or upgrading a native package, open its screens in an Android release
+  build.
+- **Android icons.** The full Material Symbols font was 976,956 bytes. A
+  subset with the app's 17 icons is 3,828.
+- **Other packages.** `expo-device` and `expo-auth-session` are gone. Clerk needs
+  the second only for its browser sign-in hooks, and this app uses the native
+  sign-in view. `expo-glass-effect` and `@expo/dom-webview` are no longer direct
+  dependencies, but Expo Router and Expo still link them.
+
+### What runs at launch
+
+These counts come from reading unminified exports of the same two revisions.
+They cover modules whose top-level code runs when the entry, the root, tab and
+Home layouts, and the Home screen load. They leave out modules that a
+component first uses while rendering, so they show the work that no longer
+happens up front. They are not a launch time.
+
+| Platform | Modules before | Modules after | Source before | Source after |
+| -------- | -------------: | ------------: | ------------: | -----------: |
+| iOS      | 1,853 of 2,954 |  111 of 2,589 |       10.8 MB |       0.3 MB |
+| Android  | 2,202 of 2,949 |  111 of 2,575 |       12.6 MB |       0.3 MB |
+
+Expo Router already loaded each screen on first visit, so the scanner and its
+camera code never ran at launch. The cost was in shared packages.
+
+### Requests
+
+- **Settings, registration and consent changes** send one HTTP request instead
+  of two. In a browser against the dev deployment, switching a profile setting
+  sent only its mutation and survived a reload.
+- **Push registration** sends nothing on return to the app unless the account,
+  permission, environment or device token changed, or an hour has passed.
+- **Home** loads the tournament list while the server confirms the session, which
+  removes one round trip from a signed-in launch.
+
 ## Native startup on a physical device
 
 No startup time has been recorded yet, and no check here measures one. Exports
@@ -1197,8 +1260,9 @@ within either build. Agree on a target after the first baseline.
   growth in entry JS and total client code, 12–19% in HTML, 3.5% in Hermes
   per platform and 6–7% in native assets. File ceilings catch extra
   requests even when bytes stay flat.
-- Check the latest [bundle](#core-package-and-chunk-groups-on-2027-01-02) and
-  [home page HTML](#smaller-home-page-html-on-2027-01-02) measurements before
+- Check the latest [bundle](#core-package-and-chunk-groups-on-2027-01-02),
+  [home page HTML](#smaller-home-page-html-on-2027-01-02) and
+  [native](#native-bundle-and-launch-work-on-2027-01-02) measurements before
   adding dependencies or global styles. Do venue-time arithmetic with
   `venue-time.ts`, not a date library.
   Import styles used only by lazy views from their component, then

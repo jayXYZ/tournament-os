@@ -41,6 +41,12 @@ vi.mock("convex/react", () => ({
   useConvex: () => convex,
 }));
 const token = vi.fn();
+const jwt = (sub: string) =>
+  [
+    "header",
+    btoa(JSON.stringify({ sub })).replace(/=+$/, ""),
+    "signature",
+  ].join(".");
 vi.mock("./convex-clerk-auth", () => ({
   usePlayerToken: () => token,
 }));
@@ -70,7 +76,7 @@ beforeEach(() => {
   connection.connectionCount = 1;
   connection.isWebSocketConnected = true;
   request.mockReset();
-  token.mockReset().mockResolvedValue("test");
+  token.mockReset().mockResolvedValue(jwt("player"));
   vi.stubGlobal("fetch", request);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(document.createElement("div"));
@@ -200,10 +206,11 @@ test("a stalled session times out, frees the lock and never resumes the original
 test("native registration waits for the realtime read after server acceptance and rejects a changed subject", async () => {
   const join = () =>
     write(api.tournaments.registrations.registerSelf, { tournamentId });
-  respond("other");
-  await expect(join()).rejects.toThrow(/session changed/);
-  expect(request).toHaveBeenCalledTimes(1);
-  respond("player");
+  for (const other of [jwt("other"), "not a token"]) {
+    token.mockResolvedValueOnce(other);
+    await expect(join()).rejects.toThrow(/session changed/);
+  }
+  expect(request).not.toHaveBeenCalled();
   respond(registrationId);
   let refresh!: (subject: string) => void;
   observe.mockReturnValue(
@@ -219,27 +226,24 @@ test("native registration waits for the realtime read after server acceptance an
   await pending;
   expect(accepted).toHaveBeenCalledWith(registrationId);
   expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
-    "/api/query",
-    "/api/query",
     "/api/mutation",
   ]);
 });
 
-test("a reconnect between preflight and a decision never resumes that write", async () => {
-  let answer!: (response: Response) => void;
-  request.mockReturnValueOnce(
-    new Promise<Response>((resolve) => {
-      answer = resolve;
+test("a reconnect while the token loads never resumes that write", async () => {
+  let release!: (token: string) => void;
+  token.mockReturnValueOnce(
+    new Promise<string>((resolve) => {
+      release = resolve;
     }),
   );
   const pending = write(api.tournaments.registrations.cancelMyRegistration, {
     tournamentId,
   });
-  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
   connection.connectionCount++;
-  answer(Response.json({ status: "success", value: "player" }));
+  release(jwt("player"));
   await expect(pending).rejects.toThrow(/disconnected/);
-  expect(request).toHaveBeenCalledOnce();
+  expect(request).not.toHaveBeenCalled();
   expect(observe).not.toHaveBeenCalled();
 });
 
@@ -250,13 +254,12 @@ test("a late token after sign-out cannot start a preference mutation", async () 
       release = resolve;
     }),
   );
-  respond("player");
   const pending = write(api.push.override, {
     ownerId: tournamentId,
     channels: null,
   });
   act(() => root.render(null));
-  release("fixture");
+  release(jwt("player"));
   await expect(pending).rejects.toThrow(/disconnected/);
   expect(request).not.toHaveBeenCalled();
   expect(observe).not.toHaveBeenCalled();
@@ -275,11 +278,9 @@ test("registration privacy cannot queue offline or send a previous viewer’s de
   expect(request).not.toHaveBeenCalled();
   connection.connectionCount++;
   connection.isWebSocketConnected = true;
-  respond("different-viewer");
+  token.mockResolvedValueOnce(jwt("different-viewer"));
   await expect(decide()).rejects.toThrow(/session changed/);
-  expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
-    "/api/query",
-  ]);
+  expect(request).not.toHaveBeenCalled();
   expect(observe).not.toHaveBeenCalled();
 });
 
@@ -349,13 +350,10 @@ test("HTTP keeps private intake separate from Claim and rejects a viewer swap af
     .mockResolvedValueOnce("player")
     .mockResolvedValueOnce("player")
     .mockResolvedValueOnce("new-viewer");
-  respond("player");
   respond(registrationId);
   await write(register, admission);
-  respond("player");
   respond("claimed-seat");
   await write(register, claim);
-  respond("player");
   respond(null);
   await expect(
     write(api.tournaments.registrationFields.decide, consent),
@@ -364,27 +362,21 @@ test("HTTP keeps private intake separate from Claim and rejects a viewer swap af
   const bodies = request.mock.calls.map(([, options]) =>
     JSON.parse(options.body),
   );
-  const preflight = expect.objectContaining({ path: "users:viewerSubject" });
   expect(bodies).toEqual([
-    preflight,
     expect.objectContaining({
       path: "tournaments/registrations:registerSelf",
       args: [admission],
     }),
-    preflight,
     expect.objectContaining({
       path: "tournaments/registrations:registerSelf",
       args: [claim],
     }),
-    preflight,
     expect.objectContaining({
       path: "tournaments/registrationFields:decide",
       args: [consent],
     }),
   ]);
-  expect(JSON.stringify([bodies[0], ...bodies.slice(2)])).not.toContain(
-    "SYN-PRIVATE",
-  );
+  expect(JSON.stringify(bodies.slice(1))).not.toContain("SYN-PRIVATE");
 });
 
 test("native automatic setup recovers once on a fresh verified socket and keeps a server refusal for manual retry", async () => {
