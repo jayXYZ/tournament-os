@@ -460,6 +460,35 @@ test('same-name entries keep their identity from missing queue to guest exceptio
   })
 })
 
+test('closing a review returns focus to its opener, unless focus has moved on', async () => {
+  const [opener, other] = ['opener', 'other'].map((name) => {
+    const button = document.createElement('button')
+    button.textContent = name
+    return container.parentElement!.appendChild(button)
+  })
+  const closeReview = async (then: () => void) => {
+    act(() =>
+      root.render(
+        <DecklistReview
+          registrationId={'first' as Id<'tournamentRegistrations'>}
+          opener={opener}
+          close={() => {}}
+        />,
+      ),
+    )
+    act(() => root.render(null))
+    then()
+    // Radix returns focus on a timer.
+    await new Promise((done) => setTimeout(done))
+  }
+  await closeReview(() => {})
+  expect(document.activeElement).toBe(opener)
+  await closeReview(() => other.focus())
+  expect(document.activeElement).toBe(other)
+  opener.remove()
+  other.remove()
+})
+
 test('a new page of flagged rows does not redraw the rows before it', () => {
   query.mockReturnValue({ version: 'v1', updatedAt: Date.now() })
   let drawn: Array<string> = []

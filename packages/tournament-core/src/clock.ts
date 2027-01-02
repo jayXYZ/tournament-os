@@ -22,8 +22,9 @@ export type Clock = {
   ) => () => void;
 };
 
-// Longer delays overflow setTimeout and fire at once.
-const MAX_DELAY_MS = 2 ** 31 - 1;
+// The device clock can be corrected without any event to say so, and then the
+// wait already under way is wrong. This bounds how long that can show.
+const MAX_DELAY_MS = 60_000;
 
 export function createClock(host: ClockHost): Clock {
   type Subscriber = {
@@ -35,17 +36,20 @@ export function createClock(host: ClockHost): Clock {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stop: (() => void) | undefined;
 
-  // Measures the delay afresh each time, as the clock may have been corrected
-  // since the last one. A moment already past comes round at once.
   function arm() {
     clearTimeout(timer);
-    const due = host.isVisible()
-      ? Math.min(...Array.from(subscribers, (subscriber) => subscriber.due))
-      : Infinity;
+    if (!host.isVisible()) return;
+    const at = Date.now();
+    let due = Infinity;
+    for (const subscriber of subscribers) {
+      // A next change that is not the one noted means the clock was corrected,
+      // or has passed it. Refresh at once.
+      const moved = subscriber.nextChange(at) !== subscriber.due;
+      due = Math.min(due, moved ? at : subscriber.due);
+    }
     if (due === Infinity) return;
     // A hair past the instant, in case the platform rounds the delay down.
-    const delay = Math.min(due - Date.now() + 1, MAX_DELAY_MS);
-    timer = setTimeout(refresh, delay);
+    timer = setTimeout(refresh, Math.min(due - at + 1, MAX_DELAY_MS));
   }
 
   // A clock correction can leave the timer early or move the time back, and a

@@ -218,6 +218,28 @@ test("a minute rendered again after the clock steps back still moves on", () => 
   expect(latest).toBe(BOUNDARY);
 });
 
+test("a reader leaving after the clock steps back does not hold up the rest", () => {
+  const second = createElement(Probe, { key: 1, resolutionMs: 1000 });
+  const other = createElement(Probe, { key: 2 });
+  act(() => root.render([other, second]));
+  vi.setSystemTime(T0 - 10 * MINUTE);
+  act(() => root.render([second]));
+  advance(1001);
+  expect(latest).toBe(T0 - 10 * MINUTE + 1000);
+});
+
+test("a distant deadline notices a clock correction within a minute", () => {
+  let passed: boolean | undefined;
+  function Deadline() {
+    passed = useHasPassed(clock, T0 + 10 * MINUTE);
+    return null;
+  }
+  act(() => root.render(createElement(Deadline)));
+  vi.setSystemTime(T0 + 10 * MINUTE);
+  advance(MINUTE);
+  expect(passed).toBe(true);
+});
+
 test("a deadline passes again after the clock steps back", () => {
   let passed: boolean | undefined;
   function Deadline(_: { update: number }) {
