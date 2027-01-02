@@ -13,6 +13,7 @@ import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ConvexClient, ConvexHttpClient } from "convex/browser";
 import { api, internal } from "../../packages/backend/convex/_generated/api.js";
+import { diskUsage, retrySetup } from "./guards.mjs";
 
 const port = Number(process.env.FIELD_PORT ?? 43781);
 if (!Number.isInteger(port) || port < 1024 || port > 65534)
@@ -64,7 +65,13 @@ export async function approveOrganization(admin, organizationId) {
 
 // No deployment selector, project env files, or shared database. The temporary
 // project lives under the repo so the bundler can resolve workspace dependencies.
-export async function isolated(
+// On CI, `convex deploy` has occasionally hung for its full minute instead of
+// taking seconds, so a setup that times out gets one more try from scratch.
+export function isolated(run, options) {
+  return retrySetup((tracked) => attempt(tracked, options), run);
+}
+
+async function attempt(
   run,
   { instrument, captureMail = false, quiet = false } = {},
 ) {
@@ -124,30 +131,11 @@ export async function isolated(
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   let peak = 0;
-  const diskUsage = () =>
-    execFileSync("du", ["-sk", cwd, scratch], {
-      encoding: "utf8",
-      stdio: "pipe",
-    });
   const guard = setInterval(() => {
     try {
-      let sample;
-      try {
-        sample = diskUsage();
-      } catch (error) {
-        // SQLite can remove its journal between directory listing and stat.
-        // Retry that race once and still fail closed if disk usage is unknown.
-        if (!String(error.stderr).includes("sqlite3-journal: No such file"))
-          throw error;
-        sample = diskUsage();
-      }
-      const dirs = sample.trim().split("\n");
-      peak = Math.max(
-        peak,
-        dirs.reduce((sum, line) => sum + parseInt(line, 10), 0),
-      );
-    } catch {
-      console.error("Unable to measure disposable data");
+      peak = Math.max(peak, diskUsage(cwd, scratch));
+    } catch (error) {
+      console.error("Unable to measure disposable data:", error.message);
       stop();
     }
     if (peak > 1024 * 1024) {
@@ -239,7 +227,14 @@ export async function isolated(
         maxBuffer: 64 * 1024 * 1024,
         stdio: "pipe",
       });
-      if (result.error) throw result.error;
+      if (result.error) {
+        // Without the output, a timeout gives no clue where the command hung.
+        const { code, message } = result.error;
+        throw Object.assign(
+          Error([message, result.stdout, result.stderr].join("\n")),
+          { code },
+        );
+      }
       if (result.status !== 0) throw Error(result.stderr);
       // Convex data writes only a diagnostic for an empty table, even
       // with JSON requested. Require that diagnostic before accepting [].
@@ -346,10 +341,11 @@ export async function isolated(
     }
   } finally {
     clearInterval(guard);
-    process.off("SIGINT", stop);
-    process.off("SIGTERM", stop);
     killGroup();
     await stopped;
+    // A signal that arrived during a blocking command is delivered by now.
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
     backend.stderr.destroy();
     rmSync(cwd, { recursive: true, force: true });
     rmSync(scratch, { recursive: true, force: true });

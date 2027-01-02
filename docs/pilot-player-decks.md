@@ -1,7 +1,7 @@
 # Player decklists in Chromium
 
 Run this [rehearsal](../scripts/pilot/player-decks.mjs) separately from the
-weekly and roster checks. Use Node 24, the installed pnpm workspace, Playwright
+weekly and roster checks. [CI](ci.md) also runs it on every pull request. Use Node 24, the installed pnpm workspace, Playwright
 Chromium and a cached Convex local backend. Choose two free consecutive ports.
 From the repository root, with no credentials or deployment settings required, run
 

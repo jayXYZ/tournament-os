@@ -164,6 +164,11 @@ async function reuse(
     page.getByText(/Correct the illegal list.*Your draft is still here/),
   ).toBeVisible();
   await unsaved();
+  // The same message in a toast covers the menu until it expires. Pointing at
+  // it would keep it open, so wait before opening the menu.
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, {
+    timeout: 10000,
+  });
   await button(page, "More actions for Lightning Bolt").click();
   await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
   await expect(page.getByText("Draft · Unable to verify")).toBeVisible();

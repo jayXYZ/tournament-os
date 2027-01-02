@@ -13,7 +13,7 @@ also works for forks.
 | `web-build`    | Build errors, [bundle budgets](performance.md) and signed-out pages                                                    | `pnpm perf:web`                                                                                                                                                                             |
 | `native-smoke` | iOS and Android export errors and bundle budgets                                                                       | `pnpm perf:native`                                                                                                                                                                          |
 | `browser (…)`  | Overflow, [safe areas](design/web-safe-areas.md), keyboard focus, reduced motion, axe rules and contrast on real pages | `test:layout`, `test:layout --focus`, `test:motion`, `test:accessibility` in `apps/web`, and `node scripts/standings-keyboard/run.mjs` and `node scripts/large-lists/run.mjs` from the root |
-| `rehearsals`   | Whole events played through the web app on a disposable local Convex backend                                           | [Combined rehearsal](rehearsals.md#combined-local-rehearsal), [weekly event](weekly-venues.md)                                                                                              |
+| `rehearsals`   | Whole events played through the web app on a disposable local Convex backend                                           | [Combined rehearsal](rehearsals.md#combined-local-rehearsal), [weekly event](weekly-venues.md), [player decklists](pilot-player-decks.md)                                                   |
 | `ci`           | Fails unless every job above passed                                                                                    |                                                                                                                                                                                             |
 
 Checks that depend on something other than the commit don't block a pull
@@ -66,6 +66,11 @@ curl -fsSI -H 'Accept: application/vnd.oci.image.index.v1+json' \
 ```
 
 `resolute` is Ubuntu 26.04, the release `ubuntu-latest` uses.
+
+The `rehearsals` job runs on the plain runner instead, because the image lacks
+`pdftotext`. If setting up its local Convex backend times out, the job prints
+the command's output and retries once on a fresh backend. Look for `Setup timed
+out` in the log, even in a passing run. The cause of that hang is still unknown.
 
 With [uv](https://docs.astral.sh/uv/) installed, run both linters from the root:
 
