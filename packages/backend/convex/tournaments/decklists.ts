@@ -323,6 +323,7 @@ export const recheckActive = internalMutation({
   args: {
     lifecycle: v.union(v.literal("upcoming"), v.literal("in_progress")),
     cursor: v.union(v.string(), v.null()),
+    generation: v.optional(v.number()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {

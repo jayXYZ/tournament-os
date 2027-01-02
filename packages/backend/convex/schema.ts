@@ -269,6 +269,8 @@ export default defineSchema({
     counts: v.array(v.number()),
     // Which cardEntries rows belong to this release.
     generation: v.number(),
+    // Set until recheckActive has reached every event in use.
+    rechecking: v.optional(v.boolean()),
   }),
   // One row per accepted card name or alias. A whole catalog exceeds one
   // transaction, so each import writes a new generation in batches and the

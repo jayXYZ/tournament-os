@@ -236,6 +236,15 @@ test("scheduled refresh streams JSONL, skips unchanged data and recovers from a 
     .mockResolvedValueOnce(new Response(new Uint8Array(small)));
   await expect(retry(updatedAt + 3000)).rejects.toThrow("Incomplete");
   expect((await stored()).size).toBe(entries.size);
+  // An older release must not hide the export that is still missing, even if
+  // Scryfall lists that release again. Keep it delayed and keep retrying.
+  await t.run(async (ctx) => {
+    const current = (await ctx.db.query("cardReleases").first())!;
+    await ctx.db.patch("cardReleases", current._id, { delayed: undefined });
+  });
+  fetchMock.mockResolvedValueOnce(metadata(updatedAt + 2000));
+  await expect(retry(updatedAt + 3000)).rejects.toThrow("backwards");
+  expect((await latest())?.delayed).toBe(true);
 });
 
 test("an existing release without a preview can be initialized at the same timestamp", async () => {

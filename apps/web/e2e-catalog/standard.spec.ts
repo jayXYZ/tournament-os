@@ -130,7 +130,8 @@ test('Standard refuses an illegal draft and preserves the player submission afte
     if (new URL(request.url()).hostname.endsWith('scryfall.com'))
       scryfall.push(request.url())
   })
-  await add.fill('Forest')
+  // Typed text is offered as it is, so the capital proves it was found.
+  await add.fill('forest')
   await expect(review.getByRole('option').first()).toHaveText('Forest')
   await add.press('Enter')
   await expect(

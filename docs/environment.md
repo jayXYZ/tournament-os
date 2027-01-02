@@ -38,7 +38,8 @@ a different zone from its convention. No migration is provided.
 The card catalog also stores a required field that older rows lack, and
 Convex refuses a push that existing rows don't match. Decklists saved before
 this schema have no review flag, so they would look legal. Run `pnpm db:wipe`
-**before** pushing, then push and run `pnpm cards:refresh`.
+**before** pushing, then push and run `pnpm cards:refresh`. Never wipe while a
+refresh is running, or it can publish an incomplete catalog.
 
 In event creation or settings, choose a saved venue or **Add a new venue**.
 Saving the event adds the new address and zone to the organization's list.

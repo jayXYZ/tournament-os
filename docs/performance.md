@@ -813,7 +813,7 @@ The work moved to the moments when a flag can change. A catalog with new
 gameplay content takes about 19 writes of up to 2,000 rows each. They are
 250 ms apart because the local backend refuses more than 4 MiB of writes per
 second, and unpaced imports sometimes passed that. A whole refresh from
-Scryfall, download included, took 16 to 29 seconds locally. Checks use the old
+Scryfall, download included, took 16 to 39 seconds locally. Checks use the old
 catalog until it finishes. Each recheck batch of 25 lists read 219,988 bytes.
 A field of 2,048 took about 40 seconds and 300 lists took 7.
 

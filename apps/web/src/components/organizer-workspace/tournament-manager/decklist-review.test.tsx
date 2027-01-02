@@ -504,6 +504,15 @@ test('an empty queue is not an all-clear while stored flags are being rechecked'
   expect(container.textContent).toContain('Checking submissions')
   expect(container.textContent).toContain('may still change')
   expect(container.textContent).not.toContain('No submitted lists need review')
+  // New card data is out, but the recheck has not reached this event yet.
+  query.mockReturnValue({
+    version: 'v2',
+    updatedAt: Date.now(),
+    rechecking: true,
+  })
+  render()
+  expect(container.textContent).not.toContain('No submitted lists need review')
+  query.mockReturnValue({ version: 'v2', updatedAt: Date.now() })
   render()
   expect(container.textContent).toContain('needing review (0)')
   expect(container.textContent).toContain('No submitted lists need review')
@@ -559,6 +568,12 @@ test('a long list stops loading by itself and shows the verdict at save', () => 
   expect(loadMore).not.toHaveBeenCalled()
   act(() => more()!.click())
   expect(loadMore).toHaveBeenCalled()
+  // The button keeps its place, and keyboard focus, while the page loads.
+  paginate.mockReturnValue({ results, status: 'LoadingMore', loadMore })
+  loadMore.mockClear()
+  render()
+  act(() => more()!.click())
+  expect(loadMore).not.toHaveBeenCalled()
   paginate.mockReturnValue({ results, status: 'Exhausted', loadMore })
   render()
   expect(container.textContent).toContain('needing review (2)')

@@ -141,7 +141,11 @@ data, starts a background recheck in batches of 25 lists. Until it finishes,
 usually within seconds, the queue can still show the earlier result, and the
 panel says it is rechecking. An event holds its recheck's ID in
 `decklistRecheck`, and a newer change replaces it so the older recheck stops.
-Undoing an event's start also starts one. A field
+Undoing an event's start also starts one. After a catalog change,
+`rechecking` on the release covers events the recheck has not reached. If a
+recheck ever stops partway, the panel keeps saying so. Run the internal
+mutation `tournaments/decklists:recheckActive` with
+`{"lifecycle":"upcoming","cursor":null}` to recheck every active event. A field
 of 2,048 took under a minute in a [local test](performance.md#card-catalog-and-decklist-review-on-2027-01-02).
 New card data rechecks upcoming events and events in progress. A finished
 event keeps the flags it ended with. Opening a list always checks it live.

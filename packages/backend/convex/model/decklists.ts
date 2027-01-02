@@ -503,12 +503,22 @@ export async function recheckLists(
 
 // New card data can change any list still in use. Finished events keep their
 // flags. An event that returns to upcoming behind this scan starts its own
-// recheck.
+// recheck. The release says so until the scan ends, because an event it has
+// not reached yet does not know that its flags are old. To repair flags by
+// hand, run tournaments/decklists:recheckActive without a generation.
 export async function recheckActive(
   ctx: MutationCtx,
-  args: { lifecycle: "upcoming" | "in_progress"; cursor: string | null },
+  args: {
+    lifecycle: "upcoming" | "in_progress";
+    cursor: string | null;
+    generation?: number;
+  },
 ) {
   const { lifecycle, cursor } = args;
+  const release = await currentRelease(ctx);
+  const generation = args.generation ?? release?.generation;
+  // A newer release has its own scan.
+  if (!release || release.generation !== generation) return;
   const result = await ctx.db
     .query("tournaments")
     .withIndex("by_lifecycle", (q) => q.eq("lifecycle", lifecycle))
@@ -518,15 +528,17 @@ export async function recheckActive(
       await startRecheck(ctx, tournament);
   const next = result.isDone
     ? lifecycle === "upcoming"
-      ? { lifecycle: "in_progress" as const, cursor: null }
+      ? { lifecycle: "in_progress" as const, cursor: null, generation }
       : null
-    : { lifecycle, cursor: result.continueCursor };
+    : { lifecycle, cursor: result.continueCursor, generation };
   if (next)
     await ctx.scheduler.runAfter(
       0,
       internal.tournaments.decklists.recheckActive,
       next,
     );
+  else
+    await ctx.db.patch("cardReleases", release._id, { rechecking: undefined });
 }
 
 function requireRevision(registration: Registration, expectedRevision: number) {

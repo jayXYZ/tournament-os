@@ -986,7 +986,28 @@ test("a format or card change rechecks every list in an active event", async () 
     version: "test-2",
     updatedAt: release.updatedAt + 1,
   };
-  await publishCards(t, rows, next);
+  const generation = await t.mutation(internal.cardCatalog.stage, {
+    entries: cardEntries(rows),
+  });
+  await t.mutation(internal.cardCatalog.publish, {
+    ...release,
+    ...next,
+    generation,
+  });
+  // Before the scan reaches an event, only the release knows.
+  const scanning = async () =>
+    (await t.query(api.cardCatalog.latest, {}))?.rechecking;
+  expect(await recheck()).toBeNull();
+  expect(await scanning()).toBe(true);
+  // A scan for a replaced release stops without clearing that.
+  await t.mutation(internal.tournaments.decklists.recheckActive, {
+    lifecycle: "in_progress",
+    cursor: null,
+    generation: generation - 1,
+  });
+  expect(await scanning()).toBe(true);
+  await settle(t);
+  expect(await scanning()).toBeUndefined();
   expect(await flags(t)).toEqual({ cards: 61 });
   for (const lifecycle of ["completed", "in_progress"] as const) {
     await rawSeed(t, "skip playing the event", (ctx) =>

@@ -299,10 +299,13 @@ export function FlaggedDecklists({
     api.tournaments.decklists.listDecklistsForReview,
     !open || now === undefined ? 'skip' : { tournamentId: tournament._id, now },
   )
-  const more = status === 'CanLoadMore'
+  const release = useQuery(api.cardCatalog.latest, open ? {} : 'skip')
+  const loading = status === 'LoadingMore'
+  const more = loading || status === 'CanLoadMore'
   // After a format or card change, stored flags are brought up to date in the
   // background. Until then an empty list doesn't mean nothing needs review.
-  const rechecking = tournament.decklistRecheck !== undefined
+  const rechecking =
+    tournament.decklistRecheck !== undefined || !!release?.rechecking
   const complete = status === 'Exhausted' && !rechecking
   return (
     <details
@@ -367,7 +370,11 @@ export function FlaggedDecklists({
           className="mt-2"
           size="sm"
           variant="outline"
-          onClick={() => loadMore()}
+          // Stay focusable, so a keyboard keeps its place while a page loads.
+          aria-disabled={loading}
+          onClick={() => {
+            if (!loading) loadMore()
+          }}
         >
           Load more
         </Button>

@@ -67,7 +67,7 @@ export const refresh = internalAction({
       )
         throw new Error("Invalid Scryfall bulk metadata");
       missed = Math.max(missed, updatedAt);
-      if (previous && updatedAt < previous.updatedAt)
+      if (updatedAt < Math.max(missed, previous?.updatedAt ?? 0))
         throw new Error("Scryfall release moved backwards");
       if (previous?.contentHash && updatedAt === previous.updatedAt) {
         if (previous.delayed)
@@ -133,10 +133,18 @@ export const refresh = internalAction({
         counts,
       });
     } catch (error) {
-      if (previous)
+      // Another job may have published since. That release is fine unless it
+      // is older than the export this one failed to import.
+      const current = await ctx.runQuery(api.cardCatalog.latest, {});
+      if (
+        current &&
+        (current.updatedAt < missed ||
+          (current.version === previous?.version &&
+            current.contentHash === previous.contentHash))
+      )
         await ctx.runMutation(internal.cardCatalog.setDelayed, {
-          version: previous.version,
-          contentHash: previous.contentHash,
+          version: current.version,
+          contentHash: current.contentHash,
           delayed: true,
         });
       if (retry < retryHours.length) {

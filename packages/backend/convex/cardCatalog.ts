@@ -26,7 +26,10 @@ export async function currentRelease(ctx: QueryCtx) {
 // Lightweight public provenance for organizers and refresh comparisons.
 export const latest = query({
   args: {},
-  returns: v.union(v.object(release), v.null()),
+  returns: v.union(
+    v.object({ ...release, rechecking: v.optional(v.boolean()) }),
+    v.null(),
+  ),
   handler: async (ctx) => {
     const row = await currentRelease(ctx);
     return (
@@ -34,6 +37,7 @@ export const latest = query({
         contentHash: row.contentHash,
         version: row.version,
         delayed: row.delayed,
+        rechecking: row.rechecking,
         updatedAt: row.updatedAt,
         source: row.source,
         counts: row.counts,
@@ -118,6 +122,7 @@ export const publish = internalMutation({
       await ctx.db.replace("cardReleases", previous._id, {
         ...next,
         generation: previous.generation,
+        rechecking: previous.rechecking,
       });
       return next.version;
     }
@@ -131,7 +136,7 @@ export const publish = internalMutation({
     const data = { contentHash: next.contentHash, gzip };
     if (preview) await ctx.db.replace("cardPreviews", preview._id, data);
     else await ctx.db.insert("cardPreviews", data);
-    const row = { ...next, generation };
+    const row = { ...next, generation, rechecking: true };
     if (previous) await ctx.db.replace("cardReleases", previous._id, row);
     else await ctx.db.insert("cardReleases", row);
     await ctx.scheduler.runAfter(0, internal.cardCatalog.clearStale, {});

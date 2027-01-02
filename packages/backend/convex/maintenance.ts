@@ -14,6 +14,7 @@ const allTables = Object.keys(schema.tables) as TableNames[];
 // alone has more rows than one transaction may delete.
 export const wipeAll = internalAction({
   args: {},
+  returns: v.object({ deleted: v.number() }),
   handler: async (ctx) => {
     let deleted = 0;
     for (const table of allTables)
@@ -22,6 +23,8 @@ export const wipeAll = internalAction({
           await ctx.runMutation(internal.maintenance.wipeBatch, { table });
         deleted += batch.deleted;
         if (batch.isDone) break;
+        // Stay under the write limit: see stagePauseMs in catalogRefresh.ts.
+        await new Promise((resolve) => setTimeout(resolve, 250));
       }
     return { deleted };
   },
@@ -36,7 +39,7 @@ export const wipeBatch = internalMutation({
     const table = args.table as TableNames;
     const { page, isDone } = await ctx.db.query(table).paginate({
       cursor: null,
-      numItems: 4000,
+      numItems: 2000,
       maximumBytesRead: 4 * 1024 * 1024,
     });
     for (const row of page) await ctx.db.delete(table, row._id);
