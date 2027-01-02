@@ -114,7 +114,6 @@ export {
   type PlayerNamesForm,
 } from "./player-names";
 export { useRoundTimer } from "./use-round-timer";
-export { useStableQuery } from "./use-stable-query";
 export type {
   LatestStandings,
   MyAlertEvent,

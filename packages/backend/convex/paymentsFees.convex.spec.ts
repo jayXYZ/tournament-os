@@ -135,7 +135,7 @@ async function fixture() {
     );
     const [ticket] = await owner.query(
       api.conventions.ticketTypes.listTicketTypesForOrganizer,
-      { conventionId, now: Date.now() },
+      { conventionId },
     );
     const ticketTypeId = ticket!._id;
     await owner.mutation(api.conventions.ticketTypes.updateTicketType, {

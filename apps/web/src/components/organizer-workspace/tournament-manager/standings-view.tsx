@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { useQuery } from 'convex/react'
 import { Trophy } from 'lucide-react'
 
@@ -273,8 +274,15 @@ function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
   })
 
   const favorites = useRoundFavorites(roundId)
+  const rows = useMemo(
+    () =>
+      favorites.only
+        ? standings?.filter((row) => favorites.seats.has(row.standing.playerId))
+        : standings,
+    [standings, favorites.only, favorites.seats],
+  )
 
-  if (standings === undefined) {
+  if (standings === undefined || rows === undefined) {
     return <TableLoadingSkeleton />
   }
 
@@ -287,13 +295,7 @@ function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
       <DataTable
         columns={standingColumns}
         getRowId={(row) => row.standing.playerId}
-        data={
-          favorites.only
-            ? standings.filter((row) =>
-                favorites.seats.has(row.standing.playerId),
-              )
-            : standings
-        }
+        data={rows}
         className="min-w-[640px]"
         noResultsLabel={
           !hasPlacements ? (

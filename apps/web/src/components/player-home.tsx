@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useEventPages, useMyTournaments } from '@paper-pairings/core'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 
@@ -43,11 +43,26 @@ export function PlayerHome({
       : null,
   )
   const myTournaments = isFiltered ? filtered : entries
-  const registrations = new Map(
-    // A search can find an entry on a page the full list hasn't loaded.
-    [...entries.results, ...filtered.results].map(
-      ({ registration, tournament }) => [tournament._id, registration],
-    ),
+  const myItems = useMemo(
+    () =>
+      myTournaments.results.map(
+        ({
+          registration,
+          tournament,
+          organizationName,
+          organizerReviewed,
+          suspended,
+        }) => ({
+          key: registration._id,
+          organizationName,
+          organizerReviewed,
+          suspended,
+          registeredCount: tournament.registeredCount,
+          registration,
+          tournament,
+        }),
+      ),
+    [myTournaments.results],
   )
   const now = useClientClock()
   // Changes only at midnight, so the pages already loaded stay put.
@@ -66,6 +81,29 @@ export function PlayerHome({
     api.conventions.lifecycle.listPublic,
     formats.length ? 'skip' : schedule,
   )
+  const scheduleItems = useMemo(() => {
+    const registrations = new Map(
+      // A search can find an entry on a page the full list hasn't loaded.
+      [...entries.results, ...filtered.results].map(
+        ({ registration, tournament }) => [tournament._id, registration],
+      ),
+    )
+    return publicItems(tournaments.results, onDemand.results).map((item) => ({
+      ...item,
+      registration: registrations.get(item.tournament._id),
+    }))
+  }, [entries.results, filtered.results, tournaments.results, onDemand.results])
+  const scheduleConventions = useMemo(
+    () =>
+      conventions.results.map((convention) => ({
+        key: convention._id,
+        organizationName: convention.organizationName,
+        registeredCount: convention.registeredCount,
+        sales: convention.sales,
+        convention,
+      })),
+    [conventions.results],
+  )
   const paging = eventPaging(
     formats.length
       ? [tournaments, onDemand]
@@ -80,23 +118,7 @@ export function PlayerHome({
       {user ? (
         <TournamentTable
           variant="registered"
-          items={myTournaments.results.map(
-            ({
-              registration,
-              tournament,
-              organizationName,
-              organizerReviewed,
-              suspended,
-            }) => ({
-              key: registration._id,
-              organizationName,
-              organizerReviewed,
-              suspended,
-              registeredCount: tournament.registeredCount,
-              registration,
-              tournament,
-            }),
-          )}
+          items={myItems}
           paging={myTournaments}
           search={mySearch}
           onSearchChange={setMySearch}
@@ -115,19 +137,8 @@ export function PlayerHome({
         <TournamentTable
           variant="public"
           now={now}
-          items={publicItems(tournaments.results, onDemand.results).map(
-            (item) => ({
-              ...item,
-              registration: registrations.get(item.tournament._id),
-            }),
-          )}
-          conventions={conventions.results.map((convention) => ({
-            key: convention._id,
-            organizationName: convention.organizationName,
-            registeredCount: convention.registeredCount,
-            sales: convention.sales,
-            convention,
-          }))}
+          items={scheduleItems}
+          conventions={scheduleConventions}
           search={scheduleSearch}
           onSearchChange={onScheduleSearchChange}
           paging={paging}

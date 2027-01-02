@@ -82,7 +82,7 @@ async function seed(
   );
   const [ticket] = await organizer.query(
     api.conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   const ticketTypeId = ticket!._id;
   await organizer.mutation(api.conventions.ticketTypes.updateTicketType, {

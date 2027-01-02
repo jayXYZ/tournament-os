@@ -51,7 +51,8 @@ const free = {
   _id: 'free',
   name: 'Day pass',
   priceCents: 0,
-  onSale: true,
+  salesOpen: true,
+  effectiveSaleEndDate: Infinity,
   confirmedCount: 0,
 }
 const paid = { ...free, _id: 'paid', name: 'Weekend', priceCents: 2000 }
@@ -158,7 +159,7 @@ test('a paid ticket states the organizer-settled fee and submits the price shown
 
 test('unavailable tickets cannot be chosen, and the only available one is', async () => {
   tickets.mockReturnValue([
-    { ...paid, _id: 'early', onSale: false },
+    { ...paid, _id: 'early', salesOpen: false },
     { ...paid, _id: 'full', capacity: 2, confirmedCount: 2 },
     free,
   ])
@@ -195,11 +196,11 @@ test('a price change while the form is open needs the ticket chosen again', asyn
 })
 
 test('a sole ticket that goes off sale is never swapped for another', async () => {
-  tickets.mockReturnValue([free, { ...paid, onSale: false }])
+  tickets.mockReturnValue([free, { ...paid, salesOpen: false }])
   await open()
   await typeName('Jordan Lee')
   expect(radio('free').getAttribute('aria-checked')).toBe('true')
-  tickets.mockReturnValue([{ ...free, onSale: false }, paid])
+  tickets.mockReturnValue([{ ...free, salesOpen: false }, paid])
   await act(() => root.render(<AddGuestBadgeDialog convention={convention} />))
   expect(radio('paid').getAttribute('aria-checked')).toBe('false')
   expect(dialog().textContent).toContain('Choose a ticket again')

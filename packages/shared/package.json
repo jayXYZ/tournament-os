@@ -29,6 +29,7 @@
     "./scan-intake": "./src/scan-intake.ts",
     "./standings": "./src/standings.ts",
     "./venue": "./src/venue.ts",
+    "./ticket-sales": "./src/ticket-sales.ts",
     "./timer-utils": "./src/timer-utils.ts",
     "./tournament-creation-utils": "./src/tournament-creation-utils.ts",
     "./tournament-structures": "./src/tournament-structures.ts",
