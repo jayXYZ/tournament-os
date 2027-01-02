@@ -1,5 +1,6 @@
 {
   "aiFiles": {
+    "enabled": false,
     "skills": {
       "agents": []
     }
