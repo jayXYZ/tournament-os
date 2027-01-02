@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react'
+import { useHydrated } from '@tanstack/react-router'
 import { useEventPages, useMyTournaments } from '@paper-pairings/core'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 
 import type { TournamentTableSearchParams } from '@/components/tournaments'
+import type { PrefetchedSchedule } from '@/lib/server-prefetch'
 import { AccountMenu } from '@/components/shared/account-menu'
 import { SiteShell } from '@/components/shared/site-shell'
 import { eventPaging } from '@/components/tournaments/event-paging'
@@ -17,7 +19,10 @@ import { useAppAuth } from '@/lib/use-app-auth'
 export function PlayerHome({
   scheduleSearch,
   onScheduleSearchChange,
+  prefetched,
 }: {
+  // Rows the server read for the first render (server-prefetch.ts).
+  prefetched?: PrefetchedSchedule
   // Only the public schedule's toolbar is addressable from the URL; the
   // registered list shares the page and keeps its own state.
   scheduleSearch: TournamentTableSearchParams
@@ -64,22 +69,28 @@ export function PlayerHome({
       ),
     [myTournaments.results],
   )
-  const now = useClientClock()
+  const clock = useClientClock()
+  const hydrated = useHydrated()
+  // The browser's first render has to match the server's, minutes included.
+  const now = prefetched && !hydrated ? prefetched.now : clock
   // Changes only at midnight, so the pages already loaded stay put.
-  const today = new Date(now).setHours(0, 0, 0, 0)
+  const today = new Date(clock).setHours(0, 0, 0, 0)
   const { datesAndName, formats } = eventFilters(scheduleSearch, 'public')
   const schedule = { ...datesAndName, today }
-  const tournaments = useEventPages(api.tournaments.lifecycle.listPublic, {
-    ...schedule,
-    formats,
-  })
-  const onDemand = useEventPages(api.tournaments.lifecycle.listPublicOnDemand, {
-    ...schedule,
-    formats,
-  })
+  const tournaments = useEventPages(
+    api.tournaments.lifecycle.listPublic,
+    { ...schedule, formats },
+    prefetched?.tournaments,
+  )
+  const onDemand = useEventPages(
+    api.tournaments.lifecycle.listPublicOnDemand,
+    { ...schedule, formats },
+    prefetched?.onDemand,
+  )
   const conventions = useEventPages(
     api.conventions.lifecycle.listPublic,
     formats.length ? 'skip' : schedule,
+    prefetched?.conventions,
   )
   const scheduleItems = useMemo(() => {
     const registrations = new Map(

@@ -24,7 +24,7 @@ export const defaults: Settings = {
   push: initial,
 };
 
-function account(ctx: QueryCtx, userId: User) {
+export function account(ctx: QueryCtx, userId: User) {
   return ctx.db
     .query("notificationSettings")
     .withIndex("by_userId", (q) => q.eq("userId", userId))
@@ -73,8 +73,14 @@ export function narrow(settings: Settings, limits?: Choices): Choices {
   return { inApp: channel("inApp"), push: channel("push") };
 }
 
-export async function choices(ctx: QueryCtx, userId: User, ownerId?: Owner) {
-  const row = await account(ctx, userId);
+// Pass the account's row when it is already read, as for several events at once.
+export async function choices(
+  ctx: QueryCtx,
+  userId: User,
+  ownerId?: Owner,
+  saved?: Doc<"notificationSettings"> | null,
+) {
+  const row = saved === undefined ? await account(ctx, userId) : saved;
   const settings = row?.preferences ?? defaults;
   const limits = ownerId
     ? (await override(ctx, userId, ownerId))?.channels

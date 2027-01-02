@@ -1,10 +1,9 @@
 import { createContext, useCallback, useContext, useState } from 'react'
-import { useQuery } from 'convex/react'
-import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { ReactNode } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { RoundPrint } from './round-sheet'
 import { Button } from '@/components/ui/button'
+import { usePairingsBoard } from '@/components/organizer-workspace/tournament-manager/use-pairings-board'
 
 type Copy = Pick<RoundPrint, 'kind' | 'round' | 'revision'> & {
   roundId: Id<'tournamentRounds'>
@@ -21,17 +20,14 @@ export function useTrackPrint() {
 // The browser cannot distinguish printing from cancelling. A subsequent
 // attempt must never acknowledge a warning on the operator's behalf.
 export function PrintedRounds({
-  tournamentId,
+  publicCode,
   children,
 }: {
-  tournamentId: Id<'tournaments'>
+  publicCode: string
   children: ReactNode
 }) {
   const [copies, setCopies] = useState<Record<string, Copy>>({})
-  const board = useQuery(
-    api.tournaments.rounds.getPairingsBoard,
-    Object.keys(copies).length ? { tournamentId } : 'skip',
-  )
+  const board = usePairingsBoard(Object.keys(copies).length ? publicCode : null)
   const rounds = new Map(
     board?.phases.flatMap((p) => p.rounds.map((r) => [r._id, r] as const)),
   )

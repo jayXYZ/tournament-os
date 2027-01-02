@@ -1,7 +1,5 @@
-import { useQuery } from 'convex/react'
 import { Swords } from 'lucide-react'
 
-import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { DEFAULT_BEST_OF } from '@paper-pairings/shared/match-structure'
 import { RoundPrintDialog } from '../printing/round-print-dialog'
 import { RoundPicker } from '../round-picker'
@@ -19,19 +17,20 @@ import {
   isTournamentEnded,
   useTournamentRoundNavigation,
 } from '@/components/tournaments'
+import { usePairingsBoard } from '@/components/organizer-workspace/tournament-manager/use-pairings-board'
 
 export function PairingsView({
   tournamentId,
+  publicCode,
   roundSelection,
   onRoundSelectionChange,
 }: {
   tournamentId: Id<'tournaments'>
+  publicCode: string
   roundSelection: RoundSelection
   onRoundSelectionChange: (selection: RoundSelection) => void
 }) {
-  const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
-    tournamentId,
-  })
+  const board = usePairingsBoard(publicCode)
 
   const phases = board?.phases ?? []
   const ended =
@@ -138,6 +137,7 @@ export function PairingsView({
                   <PairingsTable
                     tournamentId={board.tournament._id}
                     roundId={selectedRound._id}
+                    matchSlices={selectedRound.matchSlices}
                     bestOf={activePhase?.bestOf ?? DEFAULT_BEST_OF}
                     allowDraws={allowDraws}
                     heldRevision={

@@ -1,6 +1,7 @@
 // Only the data seams are synthetic. Use the same display helpers as the app.
 export * from "../../packages/tournament-core/src/format";
 export { mutationErrorMessage } from "../../packages/tournament-core/src/mutation-error";
+export * from "../../packages/tournament-core/src/use-settled-query";
 import { getFunctionName } from "convex/server";
 
 function standings(playerView) {
@@ -55,7 +56,7 @@ export function useQuery(query) {
     case "tournaments/publicResults:getPublicStandings":
       return { standings: standings(false) };
     case "tournaments/publicResults:getPublicMatches": {
-      const round = { roundId: "r1", roundName: "Round 1" };
+      const round = { roundId: "r1", roundName: "Round 1", slices: 1 };
       return {
         phases: [{ rounds: [round] }],
         round,
@@ -68,6 +69,12 @@ export function useQuery(query) {
     default:
       throw new Error("Unexpected query");
   }
+}
+
+export function useQueries(queries) {
+  return Object.fromEntries(
+    Object.entries(queries).map(([key, { query }]) => [key, useQuery(query)]),
+  );
 }
 
 export function useMutation() {

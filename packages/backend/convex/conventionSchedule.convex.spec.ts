@@ -8,6 +8,8 @@ import {
   rawSeed,
   seedOrganizer,
   specPublicCode,
+  patchTournament,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -52,7 +54,7 @@ async function fixture() {
   for (const tournamentId of [a, b])
     await owner.mutation(lifecycle.publishTournament, { tournamentId });
   const get = async (id: typeof a) =>
-    (await t.run((ctx) => ctx.db.get("tournaments", id)))!;
+    (await t.run((ctx) => tournamentState(ctx, id)))!;
   const page = { publicCode: (await get(a)).publicCode };
   const read = (client = player) =>
     client.query(lifecycle.getPublicTournament, page);
@@ -384,7 +386,7 @@ test("closed automatic waitlist tickets stop counting before the cleanup worker 
   const { t, b, register, warning } = await fixture();
   const id = await register(b);
   await rawSeed(t, "Automatic queue ticket waiting for a seat", async (ctx) => {
-    await ctx.db.patch("tournaments", b, {
+    await patchTournament(ctx, b, {
       automaticWaitlist: true,
       lastTicket: 1,
     });
@@ -395,7 +397,7 @@ test("closed automatic waitlist tickets stop counting before the cleanup worker 
   });
   expect(await warning()).toBe("same_start");
   await rawSeed(t, "Registration reopened after queue closure", (ctx) =>
-    ctx.db.patch("tournaments", b, { closedThrough: 1 }),
+    patchTournament(ctx, b, { closedThrough: 1 }),
   );
   expect(await warning()).toBeUndefined();
 });

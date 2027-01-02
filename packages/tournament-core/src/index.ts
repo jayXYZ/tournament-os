@@ -11,6 +11,12 @@ export {
   usePairingAlert,
   useMatchDuringReconnect,
 } from "./pairing-alert";
+export {
+  isEnded,
+  standingsAreFinal,
+  useKeptResult,
+  useSettledQuery,
+} from "./use-settled-query";
 export { useMyAlerts } from "./my-alerts";
 export {
   useCancelMyRegistration,

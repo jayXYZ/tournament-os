@@ -4,8 +4,8 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { CancelTournamentButton } from './cancel-tournament-button'
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { Root } from 'react-dom/client'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const hour = 3_600_000
@@ -30,7 +30,7 @@ afterEach(async () => {
 })
 
 // The same rule as the backend's sessionTakenAway.
-test.each<[string, Partial<Doc<'tournaments'>>, boolean]>([
+test.each<[string, Partial<ManagedTournament>, boolean]>([
   ['with room', {}, true],
   ['with room, its registration closed', { registration: 'closed' }, true],
   ['not yet published', { lifecycle: 'setup' }, true],
@@ -58,7 +58,7 @@ test.each<[string, Partial<Doc<'tournaments'>>, boolean]>([
             confirmedRegistrationCount: 1,
             playerCapacity: 2,
             ...change,
-          } as Doc<'tournaments'>
+          } as ManagedTournament
         }
       />,
     ),

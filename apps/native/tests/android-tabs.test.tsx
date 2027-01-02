@@ -1,4 +1,4 @@
-import { act, type ComponentProps, type ReactElement } from "react";
+import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -10,7 +10,12 @@ const navigation = vi.hoisted(() => ({
   navigateToTab: vi.fn(),
   selected: 0,
   eventOpen: false,
-  exits: [] as unknown[],
+  reduced: false,
+  slides: [] as {
+    toValue: number;
+    done: (result: { finished: boolean }) => void;
+  }[],
+  springs: [] as number[],
 }));
 vi.mock("expo-router", () => ({
   usePathname: () => (navigation.eventOpen ? "/tournaments/demo" : "/"),
@@ -48,22 +53,28 @@ vi.mock("expo-symbols", () => ({
     <span data-icon={name.android} />
   ),
 }));
-vi.mock("react-native-reanimated", async () => {
-  const { View } = await import("react-native");
+// react-native-web finishes animations at once. Hold each one until the test
+// ends it.
+vi.mock("react-native", async (original) => {
+  const native = await original<typeof import("react-native")>();
   return {
-    default: {
-      View: ({
-        exiting,
-        ...props
-      }: ComponentProps<typeof View> & { exiting?: unknown }) => {
-        if (exiting) navigation.exits.push(exiting);
-        return <View {...props} />;
-      },
+    ...native,
+    AccessibilityInfo: {
+      isReduceMotionEnabled: async () => navigation.reduced,
+      addEventListener: () => ({ remove: () => {} }),
     },
-    FadeInDown: { duration: () => undefined },
-    FadeOutDown: { duration: (ms: number) => `down ${ms}` },
-    useAnimatedStyle: () => ({}),
-    withSpring: (value: number) => value,
+    Animated: {
+      ...native.Animated,
+      timing: (_: unknown, { toValue }: { toValue: number }) => ({
+        start: (done: (result: { finished: boolean }) => void) =>
+          navigation.slides.push({ toValue, done }),
+        stop: () => {},
+      }),
+      spring: (_: unknown, { toValue }: { toValue: number }) => ({
+        start: () => navigation.springs.push(toValue),
+        stop: () => {},
+      }),
+    },
   };
 });
 vi.mock("react-native-safe-area-context", () => ({
@@ -71,19 +82,24 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 
 let root: Root;
-beforeEach(() => {
+const show = (hidden: boolean) =>
+  act(async () =>
+    root.render(
+      <PlayerTabs hidden={hidden} trackerListeners={trackerListeners} />,
+    ),
+  );
+const bar = () => document.querySelector('[role="tablist"]');
+beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.resetAllMocks();
   navigation.selected = 0;
   navigation.eventOpen = false;
-  navigation.exits = [];
+  navigation.reduced = false;
+  navigation.slides = [];
+  navigation.springs = [];
   navigation.emit.mockReturnValue({ defaultPrevented: false });
   root = createRoot(document.body.appendChild(document.createElement("div")));
-  act(() =>
-    root.render(
-      <PlayerTabs hidden={false} trackerListeners={trackerListeners} />,
-    ),
-  );
+  await show(false);
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -112,15 +128,44 @@ test("the Android bar exposes the selected tab and hides for full-screen routes"
   expect(document.querySelector('[role="tablist"]')).toBeNull();
 });
 
-test("the bar animates away only from the tracker", () => {
-  expect(navigation.exits).toEqual([]);
+test("the bar slides out only over the tracker and stays until it has left", async () => {
+  expect(navigation.slides).toEqual([]);
   navigation.selected = 1;
-  act(() =>
-    root.render(
-      <PlayerTabs hidden={false} trackerListeners={trackerListeners} />,
-    ),
-  );
-  expect(navigation.exits).toEqual(["down 240"]);
+  await show(false);
+  await show(true);
+  expect(navigation.slides.at(-1)!.toValue).toBe(0);
+  expect(bar()!.closest('[aria-hidden="true"]')).toBeTruthy();
+  // Shown again before it left.
+  await show(false);
+  const [exit, entrance] = navigation.slides.slice(-2);
+  expect(entrance.toValue).toBe(1);
+  act(() => exit.done({ finished: false }));
+  expect(bar()!.closest('[aria-hidden="true"]')).toBeNull();
+  await show(true);
+  // The first exit had finished natively, but reports it only now.
+  act(() => exit.done({ finished: true }));
+  expect(bar()).toBeTruthy();
+  act(() => navigation.slides.at(-1)!.done({ finished: true }));
+  expect(bar()).toBeNull();
+});
+
+test("the highlight moves to the selected tab and jumps with reduced motion", async () => {
+  navigation.selected = 1;
+  await show(false);
+  // The initial position, then the move.
+  expect(navigation.springs).toHaveLength(2);
+  act(() => root.unmount());
+  navigation.reduced = true;
+  navigation.springs = [];
+  navigation.slides = [];
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  await show(false);
+  navigation.selected = 2;
+  await show(false);
+  await show(true);
+  expect(bar()).toBeNull();
+  expect(navigation.springs).toEqual([]);
+  expect(navigation.slides).toEqual([]);
 });
 
 test("Tournament resumes the existing stack and reselecting it leaves the event open", () => {

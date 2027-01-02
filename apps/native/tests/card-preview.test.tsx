@@ -25,6 +25,19 @@ vi.mock("expo-file-system", () => ({
   },
 }));
 
+// Hermes has no stream decompression. Hashing goes through native code.
+const { digest } = vi.hoisted(() => ({ digest: vi.fn() }));
+vi.mock("expo-crypto", () => ({
+  CryptoDigestAlgorithm: { SHA256: "SHA-256" },
+  digest: digest.mockImplementation(
+    async (algorithm: string, bytes: Uint8Array) =>
+      new Uint8Array(
+        createHash(algorithm.replace("-", "")).update(bytes).digest(),
+      ).buffer,
+  ),
+}));
+vi.stubGlobal("DecompressionStream", undefined);
+
 test("the native adapter reuses public gzip bytes after restart and recovers from a partial write", async () => {
   const json = JSON.stringify([["Island", "LLLLLL", 0]]);
   const hash = createHash("sha256").update(json).digest("hex");
@@ -43,4 +56,6 @@ test("the native adapter reuses public gzip bytes after restart and recovers fro
   files.set(path, gzip.slice(0, 8));
   await restart();
   expect(download).toHaveBeenCalledTimes(2);
+  // The partial file fails before hashing, so only its replacement is hashed.
+  expect(digest).toHaveBeenCalledTimes(3);
 });

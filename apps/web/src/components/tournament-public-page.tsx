@@ -5,7 +5,7 @@ import {
   onDemandHours,
   registrationClosing,
 } from '@paper-pairings/shared'
-import { Link } from '@tanstack/react-router'
+import { Link, useHydrated } from '@tanstack/react-router'
 import { Suspense, useDeferredValue, useState } from 'react'
 import {
   decklistSharingLabel,
@@ -39,6 +39,7 @@ import type {
   PlayerTournamentEvent,
   ViewerAuthGate,
 } from '@paper-pairings/core'
+import type { PrefetchedEvent } from '@/lib/server-prefetch'
 import { SuspendedEventNotice } from '@/components/suspended-event-notice'
 import { DetailLine } from '@/components/shared/detail-line'
 import { LazyMarkdownContent } from '@/components/shared/lazy-markdown-content'
@@ -85,11 +86,14 @@ export function TournamentPublicPage({
   joinCode,
   inviteCode,
   decklist,
+  prefetched,
 }: {
   decklist?: DecklistSelection
   publicCode: string
   joinCode?: string
   inviteCode?: string
+  // What the server read for the first render (server-prefetch.ts).
+  prefetched?: PrefetchedEvent
 }) {
   return (
     <SiteShell
@@ -102,6 +106,7 @@ export function TournamentPublicPage({
         joinCode={joinCode}
         inviteCode={inviteCode}
         decklist={decklist}
+        prefetched={prefetched}
       />
     </SiteShell>
   )
@@ -132,8 +137,10 @@ export function TournamentPublicPageContent({
   inviteCode,
   invitation,
   decklist,
+  prefetched,
 }: {
   decklist?: DecklistSelection
+  prefetched?: PrefetchedEvent
   publicCode: string
   joinCode?: string
   inviteCode?: string
@@ -148,7 +155,10 @@ export function TournamentPublicPageContent({
           inviteCode,
         },
   )
-  const event = invitation?.event ?? standardEvent
+  // Only until the live query answers, whatever it answers.
+  const event =
+    invitation?.event ??
+    (standardEvent === undefined ? prefetched?.event : standardEvent)
   // A private event answers null to a viewer it doesn't admit, and to its
   // own players until Convex has verified them, so a null waits on the auth
   // gate (as the player access ladder does): a signed-out viewer is offered
@@ -196,6 +206,7 @@ export function TournamentPublicPageContent({
         personalInvitation={invitation?.reference}
         decklist={decklist}
         viewer={viewer}
+        servedAt={prefetched?.now}
       />
     </Suspense>
   )
@@ -217,6 +228,7 @@ function TournamentDetails({
   personalInvitation,
   decklist,
   viewer,
+  servedAt,
 }: {
   decklist?: DecklistSelection
   publication: PlayerTournamentEvent['publication']
@@ -240,7 +252,12 @@ function TournamentDetails({
   personalInvitation?: string
   // The viewer auth gate the notice waits on (below) and the panel reads.
   viewer: ViewerAuthGate
+  // The clock the server rendered with.
+  servedAt?: number
 }) {
+  // The browser's first render has to match the server's.
+  const hydrated = useHydrated()
+  const firstNow = hydrated ? undefined : servedAt
   // A description added while the page is open waits for its renderer without
   // hiding a registration form someone is filling in.
   const details = useDeferredValue(tournament.detailsMarkdown)
@@ -261,8 +278,9 @@ function TournamentDetails({
           <TournamentStatusBadge
             tournament={tournament}
             suspended={suspended}
+            now={firstNow}
           />
-          {viewer !== 'pending' && (
+          {hydrated && viewer !== 'pending' && (
             <RoundTimerIndicator timer={tournament.roundTimer} />
           )}
         </div>
@@ -450,6 +468,7 @@ function TournamentDetails({
           badgeGate={badgeGate}
           joinAccess={joinAccess}
           viewer={viewer}
+          firstNow={firstNow}
         />
         {details ? (
           <>
@@ -563,7 +582,10 @@ function RegistrationPanel({
   joinAccess,
   suspended,
   viewer,
+  firstNow,
 }: {
+  // Replaces the clock for the first render of a page the server rendered.
+  firstNow?: number
   tournament: Tournament
   spotsLeft: number
   suspended: boolean
@@ -599,7 +621,8 @@ function RegistrationPanel({
 
   // Registration for an on-demand event opens and closes with its hours.
   const waiting = awaitsOnDemandStart(tournament)
-  const now = useClientClock({ enabled: waiting })
+  const clock = useClientClock({ enabled: waiting })
+  const now = firstNow ?? clock
 
   // The one decision of what to offer, shared with the native join screen
   // (@paper-pairings/core deriveRegistrationAction). This component only

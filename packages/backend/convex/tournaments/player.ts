@@ -6,6 +6,7 @@ import { v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import { mutation, query } from "../_generated/server";
 import type { MutationCtx } from "../_generated/server";
+import { requireCurrentUser } from "../model/access";
 import { userError } from "../model/errors";
 import { applyMatchResult } from "../model/matchResults";
 import { requirePhase } from "../model/phases";
@@ -15,7 +16,8 @@ import { matchLogForRegistration } from "../model/playerResults";
 import {
   ownPlace,
   ownPlaceValidator,
-  publicStandings,
+  standingsForKey,
+  standingsKey,
   publicStandingsValidator,
   publishedDecklistValidator,
 } from "../model/publicResults";
@@ -34,7 +36,6 @@ import {
   requireCompetition,
   requireTournament,
 } from "../model/tournaments";
-import { ensureCurrentUser } from "../model/users";
 import { enforceRateLimit } from "../rateLimits";
 import { matchHistory } from "../model/views";
 
@@ -70,7 +71,9 @@ export const getMyCurrentMatch = query({
       alerts: {
         inApp: effective.inApp,
         clockStarted: !!round?.clockStarted,
-        reminder: !!match && reminderIsDue(tournament, match, registration._id),
+        reminder:
+          !!match &&
+          (await reminderIsDue(ctx, tournament, match, registration._id)),
       },
     };
   },
@@ -106,19 +109,31 @@ export const getMyMatchHistory = query({
   },
 });
 
-// The public table for an event whose standings not everyone may read: a
-// private or suspended one, or registered-only standings. Otherwise the apps
-// share getPublicStandings.
-export const getLatestStandings = query({
+// How an entrant reads the public table when not everyone may: in a private or
+// suspended event, or one with registered-only standings. Otherwise the apps
+// share getPublicStandings. Null until a round is released.
+export const getStandingsKey = query({
   args: { tournamentId: v.id("tournaments") },
-  returns: publicStandingsValidator,
+  returns: v.union(
+    v.null(),
+    v.object({ key: v.string(), roundNumber: v.number() }),
+  ),
   handler: async (ctx, args) => {
     const { tournament } = await requireRegisteredPlayer(
       ctx,
       args.tournamentId,
     );
-    return await publicStandings(ctx, tournament);
+    return await standingsKey(ctx, tournament);
   },
+});
+
+// The table that key opens, or null once the key is out of date. It must not
+// read the viewer's identity: the key is the authorization, and every entrant
+// shares one cached result.
+export const getStandingsTable = query({
+  args: { tournamentId: v.id("tournaments"), key: v.string() },
+  returns: publicStandingsValidator,
+  handler: (ctx, args) => standingsForKey(ctx, args.tournamentId, args.key),
 });
 
 // Which row of either table is the viewer's. Kept apart so that the table
@@ -170,7 +185,7 @@ export const dropSelf = mutation({
   returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "dropSelf");
-    const user = await ensureCurrentUser(ctx);
+    const user = await requireCurrentUser(ctx);
     const tournament = await requireTournament(ctx, args.tournamentId);
     const registration = await registrationForUser(
       ctx,
@@ -198,7 +213,7 @@ async function requireMatchParticipant(
   ctx: MutationCtx,
   matchId: Id<"tournamentMatches">,
 ) {
-  const user = await ensureCurrentUser(ctx);
+  const user = await requireCurrentUser(ctx);
   const match = await requireMatch(ctx, matchId);
   // Participation is settled first, and as a plain Error: anyone else holding
   // a match id — unregistered or seated elsewhere — gets production's generic

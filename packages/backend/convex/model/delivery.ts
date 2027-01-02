@@ -1,5 +1,6 @@
 import { choices, preferred, retire, liveEnvironment } from "./push";
 import { schedule } from "./reminders";
+import { tournamentClock } from "./clock";
 import { resultsAudience } from "./publication";
 import type { Infer } from "convex/values";
 import { internal } from "../_generated/api";
@@ -252,7 +253,7 @@ export async function checkDeadline(
   if (!match) return;
   const tournament = await ctx.db.get("tournaments", match.tournamentId);
   if (!tournament) return;
-  const plan = schedule(tournament, match);
+  const plan = await schedule(ctx, tournament, match);
   if (!plan || (expected && expected !== plan.key)) return;
   const roundId = match.tournamentRoundId;
   const round = await ctx.db.get("tournamentRounds", roundId);
@@ -357,7 +358,7 @@ export async function fanOutPage(ctx: MutationCtx, id: Id<"outboxConsumers">) {
     round.roundStatus !== "in_progress" ||
     tournament.lifecycle !== "in_progress" ||
     (job.consumer === "result_deadline" &&
-      tournament.reminderClock !== event._id)
+      (await tournamentClock(ctx, tournament._id)).reminderClock !== event._id)
   ) {
     await ctx.db.patch("outboxConsumers", id, { dueAt: undefined });
     return;
@@ -615,12 +616,14 @@ async function check(
       return "finished";
     if (
       d.notice === "round" &&
-      (!round.clockStarted || tournament.roundTimer?.roundId !== round._id)
+      (!round.clockStarted ||
+        (await tournamentClock(ctx, tournament._id)).roundTimer?.roundId !==
+          round._id)
     )
       return "assignment";
     if (d.notice === "reminder") {
       const match = await ctx.db.get("tournamentMatches", assignment.match._id);
-      const plan = match && schedule(tournament, match);
+      const plan = match && (await schedule(ctx, tournament, match));
       if (
         !plan ||
         plan.key !== d.schedule ||

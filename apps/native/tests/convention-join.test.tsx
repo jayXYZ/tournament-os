@@ -135,9 +135,29 @@ test.each([
     connection.mockReturnValue({ live: true, scope: "session", subject: "a" });
     show(event);
     expect(document.body.textContent).toContain("starts at the same time");
-    const action = Array.from(
-      document.querySelectorAll<HTMLElement>("[role=button]"),
-    ).find((el) => el.textContent === label);
+    const find = () =>
+      Array.from(document.querySelectorAll<HTMLElement>("[role=button]")).find(
+        (el) => el.textContent === label,
+      );
+    if (paid && !approval) {
+      // Back from the background, this offer hasn't been checked again yet.
+      connection.mockReturnValue({
+        live: true,
+        rechecking: true,
+        scope: "session",
+        subject: "a",
+      });
+      show({ ...event });
+      await act(async () => find()!.click());
+      expect(open).not.toHaveBeenCalled();
+      connection.mockReturnValue({
+        live: true,
+        scope: "session",
+        subject: "a",
+      });
+      show({ ...event });
+    }
+    const action = find();
     await act(async () => action!.click());
     if (paid && !approval) {
       expect(open).toHaveBeenCalledWith(

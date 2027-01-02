@@ -118,6 +118,38 @@ export function checkDecklist(
   return result;
 }
 
+// Why staff must look at a saved list. Stored with it, so finding flagged
+// lists needs no card data. Time alone never changes a stored flag: a card
+// violation is confirmed only while the catalog is current, and flaggedStatus
+// applies that on read.
+export const reviewFlags = ["cards", "size", "unverified"] as const;
+export type ReviewFlag = (typeof reviewFlags)[number];
+
+export function reviewFlag(
+  boards: Boards,
+  policy: DecklistPolicy,
+  catalog: Catalog | null,
+): ReviewFlag | undefined {
+  const { status, issues } = checkDecklist(
+    boards,
+    policy,
+    0,
+    catalog?.updatedAt ?? 0,
+    catalog && { ...catalog, delayed: undefined },
+  );
+  if (status === "legal") return undefined;
+  if (status === "unverified") return "unverified";
+  return issues.some(({ rule }) => rule === "minimum" || rule === "sideboard")
+    ? "size"
+    : "cards";
+}
+
+export function flaggedStatus(flag: ReviewFlag, delayed: boolean): CheckStatus {
+  return flag === "unverified" || (flag === "cards" && delayed)
+    ? "unverified"
+    : "illegal";
+}
+
 function checkCards(
   boards: Boards,
   position: number,

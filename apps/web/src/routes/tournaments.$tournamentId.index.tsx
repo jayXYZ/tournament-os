@@ -1,6 +1,7 @@
 import { createFileRoute, useLocation } from '@tanstack/react-router'
 import { TournamentPublicPage } from '@/components/tournament-public-page'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { prefetchEvent } from '@/lib/server-prefetch'
 
 export const Route = createFileRoute('/tournaments/$tournamentId/')({
   // The invite search param carries a private event's join code from a
@@ -14,6 +15,10 @@ export const Route = createFileRoute('/tournaments/$tournamentId/')({
     decklist: typeof search.decklist === 'string' ? search.decklist : undefined,
     invite: typeof search.invite === 'string' ? search.invite : undefined,
   }),
+  loaderDeps: ({ search: { invite } }) => ({ invite }),
+  loader: ({ params, deps }) => prefetchEvent(params.tournamentId, deps.invite),
+  // Coming back later must not show the first load's event again.
+  gcTime: 0,
   component: RouteComponent,
 })
 
@@ -29,6 +34,7 @@ function RouteComponent() {
     <TournamentPublicPage
       publicCode={publicCode}
       inviteCode={invite}
+      prefetched={Route.useLoaderData()}
       joinCode={
         mobile && joinCode === (invite ?? publicCode) ? joinCode : undefined
       }

@@ -13,8 +13,8 @@ import { VisibilitySelect } from './visibility-select'
 import type { PublicationDraft } from './publication-fields'
 import type { FormEvent } from 'react'
 import type { CompetitiveFormat } from '@paper-pairings/shared/tournament-creation-utils'
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { TournamentBasicsValue } from '@/components/tournaments'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { SectionHeader } from '@/components/shared/section-header'
 import {
   RegistrationClosesField,
@@ -54,7 +54,7 @@ import { useBusyAction } from '@/hooks/use-busy-action'
 export function TournamentSettingsCard({
   tournament,
 }: {
-  tournament: Doc<'tournaments'>
+  tournament: ManagedTournament
 }) {
   // Starting play elsewhere closes this form's draft. A
   // rewind must reopen the saved settings, including the actual collection and
@@ -73,7 +73,7 @@ function SettingsForm({
   tournament,
   locked,
 }: {
-  tournament: Doc<'tournaments'>
+  tournament: ManagedTournament
   locked: boolean
 }) {
   const updateTournamentSetup = useMutation(
@@ -154,7 +154,7 @@ function SettingsForm({
   const { busy, run } = useBusyAction()
 
   const registrationOnly = tournament.format === 'registration only'
-  type Fields = NonNullable<Doc<'tournaments'>['registrationFields']>
+  type Fields = NonNullable<ManagedTournament['registrationFields']>
   const [change, setChange] = useState<{
     expected: Fields | null
     next: Fields

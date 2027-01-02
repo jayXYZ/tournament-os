@@ -5,10 +5,8 @@ import { UserPen, UserPlus, UserRoundPlus } from 'lucide-react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { toast } from 'sonner'
 import type { FormEvent, ReactNode } from 'react'
-import type {
-  Doc,
-  Id,
-} from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { useRegistrationInputs } from '@/components/registration-fields'
 import { Button } from '@/components/ui/button'
 import {
@@ -48,7 +46,7 @@ export const ENROLLMENT_NAME_MAX_LENGTH = 80
 // Whether the server would accept an enrollment right now: it takes a seat,
 // so only before the event starts and while a seat is free. Registration can be
 // closed to players meanwhile.
-export function canEnroll(tournament: Doc<'tournaments'> | undefined) {
+export function canEnroll(tournament: ManagedTournament | undefined) {
   return (
     tournament !== undefined &&
     tournament.lifecycle === 'upcoming' &&
@@ -122,12 +120,12 @@ export function EnrollmentDialog({
 // "Enroll player": seat a player by email. The entry is confirmed now and
 // shows as "Awaiting player details" until it has a name.
 type EmailEnrollment =
-  | { tournament: Doc<'tournaments'> | undefined; review?: never }
+  | { tournament: ManagedTournament | undefined; review?: never }
   | {
       tournament?: never
       review: {
         tournamentId: Id<'tournaments'>
-        fields: Doc<'tournaments'>['registrationFields']
+        fields: ManagedTournament['registrationFields']
         name: string
         registrationOnly: boolean
         revision: string
@@ -244,7 +242,7 @@ export function EnrollPlayerDialog({ tournament, review }: EmailEnrollment) {
 export function AddGuestDialog({
   tournament,
 }: {
-  tournament: Doc<'tournaments'> | undefined
+  tournament: ManagedTournament | undefined
 }) {
   const addGuest = useMutation(api.tournaments.registrations.addGuest)
   const [open, setOpen] = useState(false)

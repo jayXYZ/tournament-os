@@ -6,7 +6,7 @@ import { api } from "../../packages/backend/convex/_generated/api.js";
 import { isolated } from "./local.mjs";
 import { costs, logMetrics, organizer, scoreRound } from "./steps.mjs";
 
-// Play a full field deep into Swiss. Every standings row carries its player's
+// Play a full field deep into Swiss. Every player's stored history lists their
 // opponents, so each round reads and folds more than the last.
 const { values } = parseArgs({
   options: {
@@ -25,7 +25,7 @@ const { rounds, testing, publicResults } = api.tournaments;
 const settle = () => sleep(size === 2048 ? 2000 : 100);
 const pairKey = (a, b) => [a, b].sort().join("/");
 
-async function rehearse({ client, functionLogs }) {
+async function rehearse({ client, functionLogs, histories }) {
   const { owner, organizationId } = await organizer(client);
   const event = {
     tournamentId: await owner.mutation(testing.createTestTournament, {
@@ -114,12 +114,14 @@ async function rehearse({ client, functionLogs }) {
       () => owner.query(rounds.listRoundStandings, { roundId }),
     );
     assert.equal(standings.length, size);
+    const played = histories(roundId);
     let previous = Infinity;
     for (const [i, { standing }] of standings.entries()) {
       assert.equal(standing.rank, i + 1);
       assert(standing.matchPoints <= previous);
       previous = standing.matchPoints;
-      assert.deepEqual(standing.opponentIds, opponents.get(standing.playerId));
+      const { opponentIds } = played.get(standing.playerId);
+      assert.deepEqual(opponentIds, opponents.get(standing.playerId));
     }
     const posted = await cost(
       "public standings",

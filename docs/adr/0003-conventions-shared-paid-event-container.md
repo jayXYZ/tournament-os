@@ -29,7 +29,8 @@ idempotency, sweeps, and the greedy payout deduction are the subtlest code in
 the repo; duplicating them per entity would double the audit surface of money
 code and split webhook dispatch. The convention document reuses the tournament
 paid-event field names (`entryFeeCents`, `refundDeadline`, `startDate`,
-`lifecycle`, `playerCapacity`, `confirmedRegistrationCount`) so the payment
+`lifecycle`, `playerCapacity`), and both count seats in `seatCounts`
+([ADR 0006](0006-split-event-documents.md)), so the payment
 rules generalize structurally (`model/payments.ts`), and
 `model/paidEvents.ts` is the single seam that resolves a money row back to
 its owning entity — every cross-entity cast lives there.

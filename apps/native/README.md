@@ -417,6 +417,12 @@ redirects, wallets or settlement. See the separate
   Expo/Metro's recommended pnpm layout.
 - `metro.config.js` uses `getSentryExpoConfig` with browser replay and
   feedback excluded from native bundles. Expo detects the monorepo.
+- Metro evaluates a module when one of its exports is first used
+  (`inlineRequires`). Code that must run at launch belongs in
+  `src/app/_layout.tsx` or a bare `import "./file"`.
+- Android icons come from a subset of Material Symbols. To add one, add it to
+  `src/lib/android-symbols.ts` and run `node scripts/subset-symbols.mjs`,
+  which needs `brew install harfbuzz`. iOS uses SF Symbols.
 
 ## Delivery and next steps
 

@@ -15,13 +15,10 @@ import { requestPromotion } from "./waitlist";
 import type { PaidEventRef } from "./payments";
 import {
   adjustConfirmedRegistrationCount,
-  hasCapacityAvailable,
   admissionOpen,
 } from "./registrations";
-import {
-  adjustTicketTypeConfirmedCount,
-  hasTicketTypeCapacity,
-} from "./ticketTypes";
+import { adjustTicketTypeConfirmedCount } from "./ticketTypes";
+import { hasSeats } from "./seats";
 
 // The seam that resolves a money row back to the paid event and entry row it
 // belongs to, and performs the webhook's per-entity seat operations. The
@@ -93,7 +90,7 @@ export async function isEntrySeatable(
       entry.kind === "tournament" &&
       !intakeComplete(owner.event, entry.registration)) ||
     entry.registration.entryStatus !== "pending" ||
-    !hasCapacityAvailable(owner.event)
+    !(await hasSeats(ctx, owner.event))
   ) {
     return false;
   }
@@ -102,7 +99,7 @@ export async function isEntrySeatable(
       "conventionTicketTypes",
       entry.registration.ticketTypeId,
     );
-    if (!ticketType || !hasTicketTypeCapacity(ticketType)) {
+    if (!ticketType || !(await hasSeats(ctx, ticketType))) {
       return false;
     }
   }
@@ -133,7 +130,7 @@ export async function confirmPaidEntry(
       tournamentStartDate: args.owner.event.startDate,
       updatedAt: args.now,
     });
-    await adjustConfirmedRegistrationCount(ctx, args.owner.event, 1, args.now);
+    await adjustConfirmedRegistrationCount(ctx, args.owner.event, 1);
     await logAuditEvent(ctx, {
       tournamentId: args.owner.event._id,
       ...actorArgs,
@@ -150,7 +147,7 @@ export async function confirmPaidEntry(
       seatOrderId: args.orderId,
       updatedAt: args.now,
     });
-    await adjustConfirmedRegistrationCount(ctx, args.owner.event, 1, args.now);
+    await adjustConfirmedRegistrationCount(ctx, args.owner.event, 1);
     // The type's counter moves with the convention's — the isEntrySeatable
     // check just proved the type still had room.
     const ticketType = await ctx.db.get(
@@ -158,7 +155,7 @@ export async function confirmPaidEntry(
       args.entry.registration.ticketTypeId,
     );
     if (ticketType) {
-      await adjustTicketTypeConfirmedCount(ctx, ticketType, 1, args.now);
+      await adjustTicketTypeConfirmedCount(ctx, ticketType, 1);
     }
     await logConventionAuditEvent(ctx, {
       conventionId: args.owner.event._id,
@@ -191,7 +188,7 @@ export async function releaseLapsedSeat(
     cancellationFact: "checkout_closed",
     updatedAt: now,
   });
-  await adjustConfirmedRegistrationCount(ctx, tournament, -1, now);
+  await adjustConfirmedRegistrationCount(ctx, tournament, -1);
   await requestPromotion(ctx, tournament);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,

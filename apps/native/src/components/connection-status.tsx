@@ -11,6 +11,7 @@ export function ConnectionStatus() {
   const focused = useIsFocused();
   const booting = useBooting();
   const [slow, setSlow] = useState(false);
+  // The payment screen also shows this while a live session is rechecked.
   const waiting = status === "checking" || status === "connecting";
   if (!waiting && slow) setSlow(false);
   useEffect(() => {

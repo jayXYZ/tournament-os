@@ -5,11 +5,11 @@ import {
   effectiveRegistrationStatus,
 } from "@paper-pairings/shared/registration-status";
 
-import { mutation, query } from "../_generated/server";
+import { internalMutation, mutation, query } from "../_generated/server";
 import type { MutationCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "../model/batching";
-import { draftSeats } from "../model/draft";
+import { drainDraftSeats as drainSeats, draftSeats } from "../model/draft";
 import { requirePhase } from "../model/phases";
 import * as progression from "../model/progression";
 import { organizerPlayerName } from "../model/registrations";
@@ -51,7 +51,7 @@ export const startDeckBuilding = mutation({
 });
 
 export const undoDraft = mutation({
-  // The tournament's progressionRevision as the organizer saw it, so a late
+  // The clock's progressionRevision as the organizer saw it, so a late
   // request cannot remove a draft seated since.
   args: { ...phaseArgs, expectedRevision: v.number() },
   returns: v.id("tournamentPhases"),
@@ -63,6 +63,15 @@ export const undoDraft = mutation({
       phase,
       args.expectedRevision,
     );
+  },
+});
+
+export const drainDraftSeats = internalMutation({
+  args: { ...phaseArgs, seating: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await drainSeats(ctx, args);
+    return null;
   },
 });
 
@@ -92,7 +101,7 @@ export const listDraftSeats = query({
     return {
       draftStatus: phase.draftStatus ?? null,
       seats: await mapAsyncInBatches(
-        await draftSeats(ctx, args.phaseId),
+        await draftSeats(ctx, phase),
         DATABASE_IO_BATCH_SIZE,
         async ({ _id, registrationId, podNumber, seatNumber }) => {
           const registration = await ctx.db.get(

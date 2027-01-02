@@ -47,7 +47,9 @@ const views = {
       tournament={{ _id: "t1", lifecycle: "upcoming", format: "modern" }}
     />
   ),
-  flagged: () => <Inspected list={FlaggedDecklists} tournamentId="t1" />,
+  flagged: () => (
+    <Inspected list={FlaggedDecklists} tournament={{ _id: "t1" }} />
+  ),
 };
 
 const root = createRoot(document.getElementById("root"));

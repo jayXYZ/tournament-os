@@ -1,4 +1,5 @@
 import { getFunctionName } from "convex/server";
+import { useMemo } from "react";
 
 // Synthetic answers for the full field. Only the data seams are replaced.
 // Each result keeps its identity between renders, as a Convex query does.
@@ -27,12 +28,19 @@ const standings = () => ({
     opponentGameWinPct: 0.5,
   })),
 });
-const matches = () => {
-  const round = { roundId: "r1", roundName: "Round 1", roundStatus: "active" };
+const matches = ({ slice }) => {
+  const count = size() / 2;
+  const first = slice * 64;
+  const round = {
+    roundId: "r1",
+    roundName: "Round 1",
+    roundStatus: "active",
+    slices: Math.ceil(count / 64),
+  };
   return {
     phases: [{ phaseName: "Swiss", rounds: [round] }],
     round,
-    matches: Array.from({ length: size() / 2 }, (_, i) => ({
+    matches: Array.from({ length: count }, (_, i) => ({
       matchId: `m${i + 1}`,
       tableNumber: i + 1,
       // Player 8 has won, so the result repeats the long name.
@@ -43,7 +51,7 @@ const matches = () => {
         { name: name(i * 2), gameWins: 0, gameDraws: 0 },
         { name: name(i * 2 + 1), gameWins: 2, gameDraws: 0 },
       ],
-    })),
+    })).slice(first, first + 64),
   };
 };
 const answers = {
@@ -92,6 +100,17 @@ const nothing = () => {};
 export const ConvexProviderWithAuth = nothing;
 export const useConvexConnectionState = nothing;
 export const useQuery = answer;
+export const useQueries = (queries) =>
+  useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(queries).map(([key, { query, args }]) => [
+          key,
+          answer(query, args),
+        ]),
+      ),
+    [queries],
+  );
 export const useQuery_experimental = () => ({ status: "pending" });
 export const useMutation = () => () => {
   throw new Error("Reading a list must not write");

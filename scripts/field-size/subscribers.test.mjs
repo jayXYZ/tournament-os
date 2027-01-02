@@ -6,12 +6,14 @@ import {
   EVENT,
   eventPage,
   holders,
+  MATCHES,
   pairingsPage,
   playerView,
+  SHEET,
   UNPAIRED,
 } from "./watchers.mjs";
 
-const at = { tournamentId: "t", publicCode: "CODE", roundId: "r" };
+const at = { tournamentId: "t", publicCode: "CODE", roundId: "r", slices: 3 };
 
 test("a subscriber that has already died fails the step and still closes", async () => {
   // Nothing listens there. The worker dies on the missing query list first.
@@ -43,7 +45,7 @@ test("dropping a query waits for every worker, and fails if one has died", async
   await broken.close();
 });
 
-test("holders counts each page's queries once per watcher", () => {
+test("holders counts each page's queries once per watcher, or once per slice", () => {
   const counts = holders([
     { queries: playerView(at) },
     { queries: playerView(at) },
@@ -54,11 +56,13 @@ test("holders counts each page's queries once per watcher", () => {
   assert.equal(counts[BOARD], 1);
   assert.equal(counts["tournaments/player:getMyAlerts"], 3);
   assert.equal(counts[UNPAIRED], 1);
+  assert.equal(counts[MATCHES], 3);
+  assert.equal(counts[SHEET], 3);
 });
 
 test("no page holds the same query twice", () => {
   for (const page of [playerView, eventPage, pairingsPage]) {
-    const names = page(at).map(([name]) => name);
-    assert.equal(new Set(names).size, names.length);
+    const queries = page(at).map((query) => JSON.stringify(query));
+    assert.equal(new Set(queries).size, queries.length);
   }
 });

@@ -4,8 +4,12 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   fixtureRelease,
   fixtureCatalog,
+  fixtureRows,
 } from "../../shared/src/decklist.fixture";
-import { reviewAfter } from "@paper-pairings/shared/decklist-coverage";
+import {
+  previewJson,
+  reviewAfter,
+} from "@paper-pairings/shared/decklist-coverage";
 import {
   nativeDecklistActions,
   previewDecklist,
@@ -18,6 +22,7 @@ import {
   registerPlayers,
   seedOrganizer,
 } from "./specHelpers";
+import { cardEntries } from "./model/scryfall";
 import { createConvexTest } from "./specHelpers.runtime";
 
 const lists = api.tournaments.decklists;
@@ -43,19 +48,35 @@ beforeEach(() =>
 );
 afterEach(() => vi.useRealTimers());
 
-const previewJson = JSON.stringify(
-  fixtureRelease.parts.flatMap((part) => JSON.parse(part)),
-);
+const json = previewJson(fixtureRows);
 const release = {
-  contentHash: createHash("sha256").update(previewJson).digest("hex"),
-  gzip: new Uint8Array(gzipSync(previewJson)).buffer,
+  contentHash: createHash("sha256").update(json).digest("hex"),
+  gzip: new Uint8Array(gzipSync(json)).buffer,
   ...fixtureRelease,
   source: "fixture",
   counts: [5459, 23003, 15371, 32427, 32445, 5375],
 };
+type Backend = ReturnType<typeof createConvexTest>;
+// Only Date is fake, so scheduled work runs on real timers.
+const settle = (t: Backend) => t.finishAllScheduledFunctions(() => {});
+async function publishCards(
+  t: Backend,
+  rows = fixtureRows,
+  next: Partial<typeof release> = {},
+) {
+  const generation = await t.mutation(internal.cardCatalog.stage, {
+    entries: cardEntries(rows),
+  });
+  await t.mutation(internal.cardCatalog.publish, {
+    ...release,
+    ...next,
+    generation,
+  });
+  await settle(t);
+}
 async function event(seed = true) {
   const t = createConvexTest(true);
-  if (seed) await t.mutation(internal.cardCatalog.publish, release);
+  if (seed) await publishCards(t);
   const { organizationId } = await seedOrganizer(t, 999);
   const owner = t.withIdentity(organizerIdentity);
   const player = t.withIdentity(playerIdentity(1));
@@ -616,7 +637,7 @@ Sideboard
     expectedRevision: 1,
     exception: null,
   });
-  await t.mutation(internal.cardCatalog.publish, release);
+  await publishCards(t);
   await expect(player.mutation(lists.submitMyDecklist, draft)).rejects.toThrow(
     "changed",
   );
@@ -832,9 +853,15 @@ test.each([pasted, banned])(
   },
 );
 
-test("a clean first page does not hide a later flagged submission", async () => {
-  const { owner, tournamentId, player, other } = await event();
+test("the queue reads only flagged lists, a page at a time", async () => {
+  const { t, owner, tournamentId, player, other } = await event();
   await owner.mutation(setup, { tournamentId, enforceDecklistLegality: false });
+  const page = (cursor: string | null, numItems = 1) =>
+    owner.query(lists.listDecklistsForReview, {
+      tournamentId,
+      now: Date.now(),
+      paginationOpts: { numItems, cursor },
+    });
   await player.mutation(lists.submitMyDecklist, {
     ...legal,
     tournamentId,
@@ -845,17 +872,262 @@ test("a clean first page does not hide a later flagged submission", async () => 
     tournamentId,
     expectedRevision: 0,
   });
-  const page = (cursor: string | null) =>
-    owner.query(lists.listDecklistsForReview, {
-      tournamentId,
-      now: Date.now(),
-      paginationOpts: { numItems: 1, cursor },
-    });
-  const first = await page(null);
-  expect(first).toMatchObject({ isDone: false, page: [] });
-  expect((await page(first.continueCursor)).page).toMatchObject([
+  // The legal list submitted first takes no place in the page.
+  expect((await page(null)).page).toMatchObject([
     { playerName: "Player 2", status: "illegal" },
   ]);
+  await player.mutation(lists.submitMyDecklist, {
+    ...unknown,
+    tournamentId,
+    expectedRevision: 1,
+  });
+  const first = await page(null);
+  expect(first).toMatchObject({
+    isDone: false,
+    page: [{ playerName: "Player 2", status: "illegal" }],
+  });
+  expect((await page(first.continueCursor)).page).toMatchObject([
+    { playerName: "Player 1", status: "unverified" },
+  ]);
+  await expect(page(null, 26)).rejects.toThrow("Page size");
+  // Dropping the flagged card clears the flag with the save.
+  await other.mutation(lists.submitMyDecklist, {
+    ...legal,
+    tournamentId,
+    expectedRevision: 1,
+  });
+  expect((await page(null, 25)).page).toMatchObject([
+    { playerName: "Player 1" },
+  ]);
+  expect(await flags(t)).toEqual({ legal: 1, unverified: 1 });
+});
+
+// Fill an event past one recheck batch without playing out each registration.
+async function addLists(
+  { t, tournamentId, registrationId }: Awaited<ReturnType<typeof event>>,
+  lists: { name: string; quantity: number }[][],
+) {
+  await rawSeed(t, "a field of saved lists", async (ctx) => {
+    const { _id, _creationTime, ...entry } = (await ctx.db.get(
+      "tournamentRegistrations",
+      registrationId,
+    ))!;
+    for (const [i, maindeck] of lists.entries())
+      await ctx.db.insert("tournamentDecklists", {
+        tournamentId,
+        registrationId: await ctx.db.insert("tournamentRegistrations", {
+          ...entry,
+          tiebreakRandom: 100 + i,
+        }),
+        maindeck,
+        sideboard: [],
+        verdict: {
+          revision: 1,
+          format: "standard",
+          enforceDecklistLegality: true,
+          dataVersion: fixtureRelease.version,
+          status: "legal",
+        },
+        updatedAt: Date.now(),
+      });
+  });
+}
+const flags = (t: Backend) =>
+  t.run(async (ctx) => {
+    const counts: Record<string, number> = {};
+    for (const { review } of await ctx.db
+      .query("tournamentDecklists")
+      .collect())
+      counts[review ?? "legal"] = (counts[review ?? "legal"] ?? 0) + 1;
+    return counts;
+  });
+
+test("a format or card change rechecks every list in an active event", async () => {
+  const setupEvent = await event();
+  const { t, owner, tournamentId } = setupEvent;
+  const bolt = [
+    { name: "Island", quantity: 56 },
+    { name: "Lightning Bolt", quantity: 4 },
+  ];
+  await addLists(setupEvent, [
+    ...Array.from({ length: 60 }, () => legal.maindeck),
+    bolt,
+  ]);
+  // Staff see that flags may still change until every batch has run.
+  const recheck = async () =>
+    (
+      await owner.query(api.tournaments.lifecycle.getTournamentSetup, {
+        tournamentId,
+      })
+    ).tournament.decklistRecheck ?? null;
+  expect(await recheck()).toBeNull();
+  await owner.mutation(setup, { tournamentId, format: "pioneer" });
+  const first = (await recheck())!;
+  expect(first).toBeGreaterThan(0);
+  // A later change takes over, and the first recheck stops.
+  await owner.mutation(setup, { tournamentId, format: "modern" });
+  await owner.mutation(setup, { tournamentId, format: "pioneer" });
+  const last = (await recheck())!;
+  expect(last).toBeGreaterThan(first);
+  await t.mutation(internal.tournaments.decklists.recheckLists, {
+    tournamentId,
+    recheck: first,
+    cursor: null,
+  });
+  expect(await flags(t)).toEqual({ legal: 61 });
+  expect(await recheck()).toBe(last);
+  await settle(t);
+  expect(await recheck()).toBeNull();
+  expect(await flags(t)).toEqual({ legal: 60, cards: 1 });
+  await owner.mutation(setup, { tournamentId, format: "modern" });
+  await settle(t);
+  expect(await flags(t)).toEqual({ legal: 61 });
+
+  // Ban Island in Modern. Only content changes start a recheck.
+  const rows = fixtureRows.map((row): typeof row =>
+    row[0] === "Island" ? ["Island", "LBLLLL-", 0] : row,
+  );
+  const next = {
+    contentHash: "a".repeat(64),
+    version: "test-2",
+    updatedAt: release.updatedAt + 1,
+  };
+  const generation = await t.mutation(internal.cardCatalog.stage, {
+    entries: cardEntries(rows),
+  });
+  await t.mutation(internal.cardCatalog.publish, {
+    ...release,
+    ...next,
+    generation,
+  });
+  // Before the scan reaches an event, only the release knows.
+  const scanning = async () =>
+    (await t.query(api.cardCatalog.latest, {}))?.rechecking;
+  expect(await recheck()).toBeNull();
+  expect(await scanning()).toBe(true);
+  // A scan for a replaced release stops without clearing that.
+  await t.mutation(internal.tournaments.decklists.recheckActive, {
+    lifecycle: "in_progress",
+    cursor: null,
+    generation: generation - 1,
+  });
+  expect(await scanning()).toBe(true);
+  await settle(t);
+  expect(await scanning()).toBeUndefined();
+  expect(await flags(t)).toEqual({ cards: 61 });
+  for (const lifecycle of ["completed", "in_progress"] as const) {
+    await rawSeed(t, "skip playing the event", (ctx) =>
+      ctx.db.patch("tournaments", tournamentId, { lifecycle }),
+    );
+    const at = lifecycle === "completed" ? 2 : 3;
+    await publishCards(t, fixtureRows, {
+      contentHash: String(at).repeat(64),
+      version: `test-${at + 1}`,
+      updatedAt: release.updatedAt + at,
+    });
+    // A finished event keeps the flags it ended with.
+    expect(await flags(t)).toEqual(
+      lifecycle === "completed" ? { cards: 61 } : { legal: 61 },
+    );
+  }
+});
+
+// A catalog recheck visits upcoming events first, so one that moves back there
+// could be missed.
+test("undoing the start rechecks an event's lists", async () => {
+  const { t, owner, tournamentId, player, other } = await event();
+  for (const entrant of [player, other])
+    await entrant.mutation(lists.submitMyDecklist, {
+      ...legal,
+      tournamentId,
+      expectedRevision: 0,
+    });
+  await owner.mutation(api.tournaments.rounds.startTournament, {
+    tournamentId,
+  });
+  await rawSeed(t, "flags left by replaced card data", async (ctx) => {
+    for (const { _id } of await ctx.db.query("tournamentDecklists").collect())
+      await ctx.db.patch("tournamentDecklists", _id, { review: "cards" });
+  });
+  await owner.mutation(api.tournaments.rounds.rewindLatestRound, {
+    tournamentId,
+  });
+  await settle(t);
+  expect(await flags(t)).toEqual({ legal: 2 });
+});
+
+test("a recheck of the largest lists stays inside one transaction's reads", async () => {
+  const setupEvent = await event();
+  const { t, owner, tournamentId } = setupEvent;
+  // Nine lists of 500 different names would need 4,500 index reads at once.
+  await addLists(
+    setupEvent,
+    Array.from({ length: 9 }, (_, list) =>
+      Array.from({ length: 500 }, (_, card) => ({
+        name: `Invented ${list}/${card}`,
+        quantity: 1,
+      })),
+    ),
+  );
+  await owner.mutation(setup, { tournamentId, format: "modern" });
+  await settle(t);
+  expect(await flags(t)).toEqual({ unverified: 9 });
+});
+
+test("an import is invisible until it finishes, and a failed one is cleared by the next", async () => {
+  const { t, tournamentId, player, view } = await event();
+  await player.mutation(lists.submitMyDecklist, {
+    ...legal,
+    tournamentId,
+    expectedRevision: 0,
+  });
+  const generations = () =>
+    t.run(async (ctx) => [
+      ...new Set(
+        (await ctx.db.query("cardEntries").collect()).map(
+          (row) => row.generation,
+        ),
+      ),
+    ]);
+  const banIsland = cardEntries([["Island", "BBBBBB-", 0]]);
+  const stage = (generation?: number) =>
+    t.mutation(internal.cardCatalog.stage, { generation, entries: banIsland });
+  const abandoned = await stage();
+  expect(abandoned).toBe(2);
+  expect(await generations()).toEqual([1, abandoned]);
+  expect((await view())?.check?.status).toBe("legal");
+
+  const slow = await stage();
+  await publishCards(t, fixtureRows, {
+    contentHash: "b".repeat(64),
+    version: "test-2",
+    updatedAt: release.updatedAt + 1,
+  });
+  expect(await generations()).toEqual([slow + 1]);
+  expect((await view())?.check).toMatchObject({
+    status: "legal",
+    dataVersion: "test-2",
+  });
+  // The slow import's rows are gone, so it must not become current.
+  await expect(
+    t.mutation(internal.cardCatalog.publish, {
+      ...release,
+      contentHash: "c".repeat(64),
+      updatedAt: release.updatedAt + 2,
+      generation: slow,
+    }),
+  ).rejects.toThrow("Superseded");
+  // A price-only export keeps the rows it already has.
+  await t.mutation(internal.cardCatalog.publish, {
+    ...release,
+    contentHash: "b".repeat(64),
+    version: "test-3",
+    updatedAt: release.updatedAt + 3,
+  });
+  expect((await view())?.check).toMatchObject({
+    status: "legal",
+    dataVersion: "test-3",
+  });
 });
 
 test("review work follows active entries and collection without deleting submissions", async () => {
@@ -890,7 +1162,7 @@ test("a cold start accepts lists, then a catalog refresh rechecks without rewrit
     expectedRevision: 0,
   });
   expect((await review()).page[0].status).toBe("unverified");
-  await t.mutation(internal.cardCatalog.publish, release);
+  await publishCards(t);
   expect(await view()).toMatchObject({
     decklist: { verdict: { status: "unverified" } },
     check: { status: "legal", dataVersion: release.version },
@@ -900,7 +1172,7 @@ test("a cold start accepts lists, then a catalog refresh rechecks without rewrit
     t.mutation(internal.cardCatalog.publish, {
       ...release,
       version: "bad",
-      parts: [],
+      counts: [],
       updatedAt: Date.now(),
     }),
   ).rejects.toThrow("Incomplete");
@@ -1184,7 +1456,7 @@ test("table checks follow both declarations and reject time drafts after a decla
     ).rejects.toThrow();
   }
   expect(await t.query(lists.getTableDeckCheck, pairing)).toBeNull();
-  await t.mutation(internal.cardCatalog.publish, release);
+  await publishCards(t);
   const current = await read();
   const info = current?.players.find((p) => p.registrationId === registrationId)
     ?.list?.companionInfo;

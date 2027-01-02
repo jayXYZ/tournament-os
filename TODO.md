@@ -117,6 +117,8 @@ open until they pass on the intended build and equipment.
 - [Full-field cuts and rewinds](docs/delivery-status.md#milestone-4-field-sizes-2026-12-18)
   (#117). Paced local runs reached 2,048 players, including a regenerated
   Top 8 and bracket recompletion. See #131 for later Swiss rewind checks.
+  Snapshots [later cut](docs/delivery-status.md#full-field-transitions-without-full-table-patches-2027-01-02)
+  the largest transaction from 3,147 to about 2,170 of 4,096 queries.
   Hosted capacity remains unverified. Reset and
   reseed older pre-production databases for seat round IDs and
   registration version counters before deploying.
@@ -494,8 +496,10 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
       advertising capacity. Include keyboard, screen-reader and small-screen
       workflows at those sizes (§10).
       [Local registration bursts](docs/registration-bursts.md) kept every
-      seat correct at all four sizes. Simultaneous entries can exhaust
-      Convex's retries. The web client resends. Hosted load is untested.
+      seat correct at all four sizes. Simultaneous entries rarely exhaust
+      Convex's retries since the seat count was
+      [split](docs/adr/0006-split-event-documents.md): one did in ten runs.
+      Hosted load is untested.
 - [ ] Decide whether native registration should resend after an
       [exhausted write conflict](docs/registration-bursts.md), which stores
       nothing. Today the player sees an error and must tap Register again.

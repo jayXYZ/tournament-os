@@ -1,6 +1,6 @@
 import { ConvexError } from 'convex/values'
 import { getFunctionName } from 'convex/server'
-import { useSyncExternalStore } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import type { FunctionReference } from 'convex/server'
 import type { PropsWithChildren } from 'react'
 
@@ -250,6 +250,7 @@ const phase = {
 const manualPairing = location.search.includes('unpaired')
 const round = {
   _id: 'r2',
+  matchSlices: 1,
   tournamentPhaseId: 'phase',
   roundNumber: 2,
   roundName: 'Round 2',
@@ -406,6 +407,7 @@ const answers: Record<string, unknown> = {
       push: { tournament: true, pairing: true, round: false, reminder: false },
     },
   },
+  'users:signInDue': null,
   'users:needsPlayerNames': location.search.includes('setup'),
   'users:viewerSubject': signedIn ? 'fixture-player' : null,
   'users:getPublicPlayer': player,
@@ -506,6 +508,7 @@ const answers: Record<string, unknown> = {
         },
   'tournaments/lifecycle:getManagedTournament': { tournament },
   'tournaments/lifecycle:getPublicTournament': event,
+  'tournaments/lifecycle:getDetailsMarkdown': null,
   'tournaments/lifecycle:getTournamentSetup': {
     tournament,
     phases: [phase],
@@ -659,7 +662,7 @@ const answers: Record<string, unknown> = {
   },
   'tournaments/publicResults:getPublicMatches': {
     phases: [{ ...phase, rounds: [{ ...round, roundId: round._id }] }],
-    round: { ...round, ...phase, roundId: round._id },
+    round: { ...round, ...phase, roundId: round._id, slices: 1 },
     matches: [
       {
         ...match,
@@ -742,6 +745,20 @@ export function useQuery(ref: FunctionReference<'query'>, args: unknown) {
   const key = getFunctionName(ref)
   if (!(key in answers)) throw new Error('Missing layout fixture: ' + key)
   return answers[key] ?? null
+}
+export function useQueries(
+  queries: Record<string, { query: FunctionReference<'query'>; args: unknown }>,
+) {
+  return useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(queries).map(([key, { query, args }]) => [
+          key,
+          useQuery(query, args),
+        ]),
+      ),
+    [queries],
+  )
 }
 export function useQuery_experimental({
   query,

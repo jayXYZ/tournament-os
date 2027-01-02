@@ -13,6 +13,8 @@ import {
   playerStandings,
   playOutCurrentRound,
   seedTournamentWithPlayers,
+  privateStandings,
+  storedStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -119,7 +121,7 @@ test("open standings never read the viewer, even when pairings and decklists do"
     ).toBe(viewer === entrant);
   }
   // Every entrant's own query returns the identical table.
-  expect(await entrant.query(player.getLatestStandings, args)).toEqual(shared);
+  expect(await privateStandings(entrant, args)).toEqual(shared);
 });
 
 test("a private, suspended or registered-only event keeps its table to those allowed", async () => {
@@ -148,7 +150,7 @@ test("a private, suspended or registered-only event keeps its table to those all
   for (const viewer of [t, stranger])
     expect(await read(viewer)).toBeUndefined();
   expect(await read(entrant)).toEqual(table);
-  expect(await entrant.query(player.getLatestStandings, args)).toEqual(table);
+  expect(await privateStandings(entrant, args)).toEqual(table);
   expect(await read(stranger, { ...page, inviteCode })).toEqual(table);
 
   await staff.mutation(lifecycle.updateTournamentVisibility, {
@@ -164,7 +166,7 @@ test("a private, suspended or registered-only event keeps its table to those all
   await patch({ suspended: true });
   expect(await open()).toBe(false);
   expect(await read(t)).toBeUndefined();
-  expect(await entrant.query(player.getLatestStandings, args)).toEqual(table);
+  expect(await privateStandings(entrant, args)).toEqual(table);
   await patch({ suspended: undefined, standingsAudience: "registered" });
   expect(await open()).toBe(false);
   for (const viewer of [t, stranger, staff])
@@ -208,7 +210,7 @@ test("the shared table and the own place carry no identifiers", async () => {
     expect(JSON.stringify([table, own])).not.toContain(id);
 });
 
-type Table = FunctionReturnType<typeof player.getLatestStandings>;
+type Table = FunctionReturnType<typeof player.getStandingsTable>;
 type Own = FunctionReturnType<typeof player.getMyStanding>;
 
 // Two players share a name here, so a marker placed by name would be wrong.
@@ -240,12 +242,7 @@ test.each([
         const round = (
           await ctx.db.query("tournamentRounds").order("desc").take(20)
         ).find((r) => r.roundNumber === roundNumber)!;
-        return await ctx.db
-          .query("roundStandings")
-          .withIndex("by_tournamentRoundId_and_playerId", (q) =>
-            q.eq("tournamentRoundId", round._id),
-          )
-          .take(20);
+        return await storedStandings(ctx, round._id);
       });
       return new Map(rows.map((row) => [row.playerId, row.rank]));
     };

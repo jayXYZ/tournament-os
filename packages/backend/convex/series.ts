@@ -15,6 +15,7 @@ import {
   splitSessionName,
   upcomingSessions,
 } from "./model/series";
+import { seatsTaken } from "./model/seats";
 import {
   addSessionTimes,
   conventionEnded,
@@ -23,7 +24,12 @@ import {
   viewSeries,
 } from "./model/seriesSessions";
 import { requireOrganizerAccess } from "./model/tournaments";
-import { managedTournament, project, storedDoc } from "./model/views";
+import {
+  managedTournament,
+  managedTournamentView,
+  project,
+  storedDoc,
+} from "./model/views";
 import { onDemandHoursValidator } from "./validators";
 
 const upcomingSession = storedDoc("tournaments").pick(
@@ -38,7 +44,6 @@ const upcomingSession = storedDoc("tournaments").pick(
   "onDemand",
   "timeZone",
   "playerCapacity",
-  "confirmedRegistrationCount",
 );
 
 // The page a series link opens (CONTEXT.md "Series"). Unknown and hidden
@@ -69,7 +74,9 @@ export const forTournament = query({
       // joined.
       registering: v.union(v.null(), managedTournament),
       // Those that have not started, soonest first.
-      upcoming: v.array(upcomingSession),
+      upcoming: v.array(
+        upcomingSession.extend({ confirmedRegistrationCount: v.number() }),
+      ),
     }),
   ),
   handler: async (ctx, { tournamentId }) => {
@@ -80,15 +87,22 @@ export const forTournament = query({
     if (!series) return null;
     const newest = (await newestSession(ctx, series._id)) ?? tournament;
     const registering = await registeringSession(ctx, newest);
+    const newestView = await managedTournamentView(ctx, newest);
     return {
       name: splitSessionName(newest.name).base,
       publicCode: series.publicCode,
       repeats: series.repeats,
       repeatHours: (await repeatSource(ctx, series._id))?.onDemand ?? null,
-      newest: project(managedTournament, newest),
-      registering: registering ? project(managedTournament, registering) : null,
-      upcoming: (await upcomingSessions(ctx, series._id)).map((event) =>
-        project(upcomingSession, event),
+      newest: newestView,
+      registering:
+        registering?._id === newest._id
+          ? newestView
+          : registering && (await managedTournamentView(ctx, registering)),
+      upcoming: await Promise.all(
+        (await upcomingSessions(ctx, series._id)).map(async (event) => ({
+          ...project(upcomingSession, event),
+          confirmedRegistrationCount: await seatsTaken(ctx, event._id),
+        })),
       ),
     };
   },

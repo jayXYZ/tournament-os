@@ -8,8 +8,8 @@ import { mintUniqueCode, normalizeCode } from "./codes";
 // - Events (tournaments and conventions) carry a random code (CONTEXT.md
 //   "Public Code"). It is the only way to reach an unlisted event, so it must
 //   not be guessable from its neighbours the way a counter would be.
-// - Users carry a counter-allocated number (see model/users.ts). Profile
-//   URLs and each player's tiebreakRandom key on it.
+// - Users carry a random number. Profile URLs and each player's
+//   tiebreakRandom key on it.
 
 // 6 characters × 5 bits = 30 bits, short enough to read aloud or type from a
 // poster. Random codes stop anyone counting from one event to the next, but
@@ -51,33 +51,20 @@ export function parsePublicCode(value: string) {
   return normalizeCode(value, PUBLIC_CODE_LENGTH);
 }
 
-// Allocates the next value from a per-entity counter in `appCounters`. Only
-// users still number their public codes this way.
-export async function nextPublicCode(
-  ctx: MutationCtx,
-  key: string,
-  first: number,
-  now = Date.now(),
-) {
-  const counter = await ctx.db
-    .query("appCounters")
-    .withIndex("by_key", (q) => q.eq("key", key))
-    .unique();
-
-  if (!counter) {
-    await ctx.db.insert("appCounters", {
-      key,
-      nextValue: first + 1,
-      updatedAt: now,
-    });
-    return first;
+// Nine digits, so a code never starts with a zero and profiles cannot be
+// counted through. Random because one counter made accounts created together
+// overwrite the same document. With a million accounts one draw in 900 is
+// taken.
+export async function mintUserPublicCode(ctx: MutationCtx): Promise<number> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const publicCode = 100_000_000 + Math.floor(Math.random() * 900_000_000);
+    const taken = await ctx.db
+      .query("users")
+      .withIndex("by_publicCode", (q) => q.eq("publicCode", publicCode))
+      .first();
+    if (!taken) return publicCode;
   }
-
-  await ctx.db.patch("appCounters", counter._id, {
-    nextValue: counter.nextValue + 1,
-    updatedAt: now,
-  });
-  return counter.nextValue;
+  throw new Error("Could not generate a unique player code");
 }
 
 // Parses a user's public code as it arrives from a profile URL. Returns null

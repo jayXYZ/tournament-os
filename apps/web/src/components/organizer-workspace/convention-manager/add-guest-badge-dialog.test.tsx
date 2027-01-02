@@ -6,10 +6,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { AddGuestBadgeDialog } from './add-guest-badge-dialog'
 import { BadgeRosterView } from './badge-roster-view'
 import type { FunctionReference } from 'convex/server'
-import type {
-  Doc,
-  Id,
-} from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedConvention } from '@/components/organizer-workspace/managed-event'
 import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const { mutate, error, tickets, roster, managed } = vi.hoisted(() => ({
@@ -46,7 +44,7 @@ const convention = {
   confirmedRegistrationCount: 3,
   playerCapacity: 8,
   timeZone: 'America/New_York',
-} as Doc<'conventions'>
+} as ManagedConvention
 const free = {
   _id: 'free',
   name: 'Day pass',
@@ -242,7 +240,7 @@ test('a guest who takes the last place is added without a sold-out message', asy
     })
     return style
   })
-  const render = (event: Doc<'conventions'>) =>
+  const render = (event: ManagedConvention) =>
     act(() => root.render(<AddGuestBadgeDialog convention={event} />))
   const quiet = () =>
     expect(dialog().textContent).not.toMatch(

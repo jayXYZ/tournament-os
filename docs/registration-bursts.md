@@ -1,4 +1,50 @@
-# Registration bursts on loopback, 2026-12-29
+# Registration bursts on loopback
+
+Players who register together conflict far less, and very rarely run out of
+retries, since the seat count was
+[split over several rows](adr/0006-split-event-documents.md). The
+[January 2 runs](#after-the-split-2027-01-02) show the change. The rest of
+this page describes the single count it replaced.
+
+## After the split, 2027-01-02
+
+Each row is one run on the same host, one at a time. "Before" is `ab8b17a4d`.
+"After" is the first commit of the split and "Final" adds its first round of
+review fixes. Later review changes don't touch registering and were not measured
+again. Every run used Node 26.13.1, HTTP clients and the backend binary named
+below. Other work kept the host busy throughout, so compare conflicts and
+failures rather than times.
+
+| Players | Together | Accounts | Code   | Conflicts | Exhausted |  p50 / p95 / max (ms) | Load           | Exit |
+| ------: | -------: | -------- | ------ | --------: | --------: | --------------------: | -------------- | ---: |
+|   2,048 |        8 | New      | Before |     3,633 |        22 |   221 / 1,164 / 6,227 | 48.3 to 50.8   |    1 |
+|   2,048 |        8 | New      | After  |       484 |         0 |      92 / 329 / 2,575 | 35.3 to 30.4   |    0 |
+|   2,048 |        8 | Existing | Before |     4,014 |        58 |   313 / 1,678 / 4,442 | 48.2 to 40.1   |    1 |
+|   2,048 |        8 | Existing | After  |       463 |         0 |      68 / 288 / 4,695 | 57.3 to 38.6   |    0 |
+|     512 |        8 | New      | Before |     1,121 |        13 |   456 / 1,443 / 3,099 | 108.7 to 85.3  |    1 |
+|     512 |        8 | New      | After  |       137 |         0 |     160 / 812 / 2,371 | 119.8 to 120.3 |    0 |
+|     512 |        8 | New      | After  |       107 |         0 |        63 / 184 / 610 | 29.5 to 26.4   |    0 |
+|     512 |       16 | New      | Before |     1,627 |       136 | 1,036 / 2,733 / 3,807 | 87.1 to 75.3   |    1 |
+|     512 |       16 | New      | After  |       235 |         0 |     196 / 560 / 1,558 | 113.6 to 109.4 |    0 |
+|     512 |       16 | New      | After  |       240 |         0 |       110 / 299 / 681 | 28.1 to 28.4   |    0 |
+|   2,048 |        8 | New      | Final  |       466 |         1 |      75 / 319 / 3,696 | 21.9 to 24.8   |    1 |
+|   2,048 |        8 | New      | Final  |       449 |         0 |      69 / 206 / 5,054 | 56.4 to 40.2   |    0 |
+|   2,048 |        8 | New      | Final  |       451 |         0 |      66 / 233 / 2,346 | 40.7 to 35.2   |    0 |
+|     512 |        8 | New      | Final  |       104 |         0 |        41 / 189 / 356 | 15.6 to 15.1   |    0 |
+
+- Every remaining conflict was on a seat row.
+- A request can still run out of retries, but rarely: one did in the ten runs
+  after the split, against 229 in the four before it. It stored nothing, and
+  the same player registered on the next try.
+- About four in five of the 2,048 committed on the first attempt. Before, one
+  in each group of eight did.
+- Every run passed the same seat, roster and confirmation checks, and one of
+  eight requests won the last seat each time.
+- The limits below still apply. In particular, paid entry, badges and
+  waitlists were not measured. An automatic waitlist still hands out its
+  numbers from one document.
+
+## The single count, 2026-12-29
 
 At 2,048 players, groups of eight registering together can still exhaust
 Convex's conflict retries. It happened in three of five runs in the main
@@ -17,7 +63,7 @@ What the player gets depends on the app:
 No application change was made. Whether native should resend after this
 specific refusal, which stores nothing, is an open decision.
 
-## Cause
+### Cause
 
 Every confirmed entry reads and updates the seat count on the tournament
 document. That makes the capacity check exact, and it also means only one
@@ -37,7 +83,7 @@ simultaneous arrival. The clean runs at 17 to 512 players do not show a
 lower risk. Their 657 calls are too few to expect a failure at the rate
 seen at 2,048.
 
-## Results
+### Results
 
 `8cb70b820879a3d3ac594b81b6794df6a29187d6` contains the application code
 of `main` at `242273298f741f18e0bcd9500a0981e80a8ef4f7` and adds only
@@ -135,7 +181,6 @@ instance, listener or temporary directory remained.
   but skips its account checks. Browsers, phones, venue networks and what a
   player sees were not tested.
 - At most 16 requests ran at once. Paid entry, approval, waitlists, private
-  events, badges and sign-in itself were not measured. First sign-ins share
-  the profile counter and could conflict the same way.
+  events, badges and sign-in itself were not measured.
 - The [field-size release task](../TODO.md#milestone-4--discovery-and-scale)
   stays open for hosted load and the remaining workflows.

@@ -28,7 +28,6 @@ import {
 import { mintUniquePublicCode } from "./publicCodes";
 import {
   adjustConfirmedRegistrationCount,
-  hasCapacityAvailable,
   registrationNameStamp,
   registrationForParticipant,
 } from "./registrations";
@@ -44,6 +43,8 @@ import {
   isPubliclyViewable,
   validStartDate,
 } from "./tournaments";
+import { hasSeats } from "./seats";
+import { waitlistState } from "./waitlistState";
 
 // The convention entity module (CONTEXT.md "Convention"): a first-class
 // umbrella event that holds child tournaments and sells its own
@@ -275,7 +276,6 @@ export async function createConvention(
     isTestEvent: args.isTestEvent,
     badgeRequiredForChildEvents: false,
     availableTicketWindows: [],
-    confirmedRegistrationCount: 0,
     updatedAt: now,
   });
   // Seeded free pass (ADR 0004): the free-registration flow works out of
@@ -284,8 +284,11 @@ export async function createConvention(
   return conventionId;
 }
 
-export function requireBadgeCapacityAvailable(convention: Doc<"conventions">) {
-  if (!hasCapacityAvailable(convention)) {
+export async function requireBadgeCapacityAvailable(
+  ctx: QueryCtx,
+  convention: Doc<"conventions">,
+) {
+  if (!(await hasSeats(ctx, convention))) {
     throw userError("Convention badges are sold out");
   }
 }
@@ -506,8 +509,8 @@ export async function registerBadge(
     throw userError("This ticket has a fee — pay through checkout");
   }
   requireTicketTypeOnSale(args.convention, args.ticketType);
-  requireBadgeCapacityAvailable(args.convention);
-  requireTicketTypeCapacityAvailable(args.ticketType);
+  await requireBadgeCapacityAvailable(ctx, args.convention);
+  await requireTicketTypeCapacityAvailable(ctx, args.ticketType);
   const badge = await upsertBadgeRow(ctx, {
     convention: args.convention,
     ticketType: args.ticketType,
@@ -555,8 +558,8 @@ export async function addGuestBadge(
     throw userError("Convention registration is not open");
   }
   requireTicketTypeOnSale(convention, ticketType, now);
-  requireBadgeCapacityAvailable(convention);
-  requireTicketTypeCapacityAvailable(ticketType);
+  await requireBadgeCapacityAvailable(ctx, convention);
+  await requireTicketTypeCapacityAvailable(ctx, ticketType);
   if (args.expectedFeeCents !== ticketType.priceCents) {
     throw userError(
       `The price of ${ticketType.name} changed. Review the fee and try again.`,
@@ -574,8 +577,8 @@ export async function addGuestBadge(
     organizerSettledFeeCents,
     now,
   });
-  await adjustConfirmedRegistrationCount(ctx, convention, 1, now);
-  await adjustTicketTypeConfirmedCount(ctx, ticketType, 1, now);
+  await adjustConfirmedRegistrationCount(ctx, convention, 1);
+  await adjustTicketTypeConfirmedCount(ctx, ticketType, 1);
   await logConventionAuditEvent(ctx, {
     conventionId: convention._id,
     actor,
@@ -595,15 +598,14 @@ export async function releaseBadgeSeat(
   ctx: MutationCtx,
   convention: Doc<"conventions">,
   badge: Doc<"conventionRegistrations">,
-  now: number,
 ) {
-  await adjustConfirmedRegistrationCount(ctx, convention, -1, now);
+  await adjustConfirmedRegistrationCount(ctx, convention, -1);
   const ticketType = await ctx.db.get(
     "conventionTicketTypes",
     badge.ticketTypeId,
   );
   if (ticketType) {
-    await adjustTicketTypeConfirmedCount(ctx, ticketType, -1, now);
+    await adjustTicketTypeConfirmedCount(ctx, ticketType, -1);
   }
 }
 
@@ -634,7 +636,7 @@ async function exitBadge(
     args.auditType === "badge_removed" ? "removed" : "withdrawn",
   );
   if (heldSeat) {
-    await releaseBadgeSeat(ctx, args.convention, args.badge, now);
+    await releaseBadgeSeat(ctx, args.convention, args.badge);
   }
   await logConventionAuditEvent(ctx, {
     conventionId: args.convention._id,
@@ -839,13 +841,14 @@ export async function badgeChildEventAdmission(
   };
 }
 
-function activeEntry(
+async function activeEntry(
+  ctx: QueryCtx,
   entry: Doc<"tournamentRegistrations">,
   tournament: Doc<"tournaments">,
 ) {
   if (
     entry.waitlistTicket !== undefined &&
-    entry.waitlistTicket <= (tournament.closedThrough ?? 0)
+    entry.waitlistTicket <= (await waitlistState(ctx, tournament)).closedThrough
   )
     return false;
   if (entry.entryStatus === "confirmed")
@@ -872,7 +875,7 @@ async function scheduleWarning(
   // cancellation. Once play starts only an active seat can conflict.
   if (!mine || mine.entryStatus === "cancelled") {
     if (target.lifecycle !== "upcoming") return;
-  } else if (!activeEntry(mine, target)) return;
+  } else if (!(await activeEntry(ctx, mine, target))) return;
 
   // Start near the target for large accounts. Read BOTH sides: batch
   // rescheduling can leave the indexed start on either side of the truth.
@@ -919,7 +922,7 @@ async function scheduleWarning(
         other.pendingCleanup ||
         other.conventionId !== target.conventionId ||
         (other.lifecycle !== "upcoming" && other.lifecycle !== "in_progress") ||
-        !activeEntry(entry, other)
+        !(await activeEntry(ctx, entry, other))
       )
         return;
       if (

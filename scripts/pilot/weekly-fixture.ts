@@ -57,6 +57,12 @@ export const activity = internalQuery({
   args: {},
   handler: async (ctx) => {
     const entries = [];
+    // Replaced standings wait for cleanup, which can run between two calls.
+    const current = new Set(
+      (await ctx.db.query("tournamentRounds").take(10)).map(
+        (round) => round.standingsId,
+      ),
+    );
     for (const table of [
       "tournamentRegistrations",
       "registrationAnswers",
@@ -68,11 +74,15 @@ export const activity = internalQuery({
       "matchResultRevisions",
       "roundStandings",
     ] as const) {
-      const rows = await ctx.db.query(table).take(10);
-      if (rows.length === 10) throw Error("Unexpected fixture size");
+      const rows = await ctx.db.query(table).take(20);
+      if (rows.length === 20) throw Error("Unexpected fixture size");
       entries.push([
         table,
-        rows.map((row) => ("ownerId" in row ? row.ownerId : row.tournamentId)),
+        rows
+          .filter(
+            (row) => !("snapshotId" in row) || current.has(row.snapshotId),
+          )
+          .map((row) => ("ownerId" in row ? row.ownerId : row.tournamentId)),
       ]);
     }
     return Object.fromEntries(entries);

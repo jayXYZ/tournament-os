@@ -1,7 +1,7 @@
 import { usePlayerConnection } from "@/lib/player-connection";
 import { useKeepAwake } from "expo-keep-awake";
 import { useIsFocused } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { ControlSymbol } from "@/components/control-symbol";
 import {
   memo,
   useCallback,
@@ -313,7 +313,7 @@ const LifePanel = memo(function LifePanel({
         onPress={() => onSettings(side)}
         style={({ pressed }) => [styles.gear, pressed && styles.pressed]}
       >
-        <SymbolView
+        <ControlSymbol
           name={{ ios: "gearshape.fill", android: "settings" }}
           size={23}
           tintColor={palette.foreground}

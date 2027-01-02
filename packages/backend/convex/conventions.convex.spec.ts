@@ -80,7 +80,6 @@ test("a convention is created in setup with its own public code and publishes in
     lifecycle: "setup",
     visibility: "public",
     publicCode: expect.stringMatching(PUBLIC_CODE_SHAPE),
-    confirmedRegistrationCount: 0,
     badgeRequiredForChildEvents: false,
   });
 

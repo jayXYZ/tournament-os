@@ -528,7 +528,11 @@ export function DecklistEditor({
           </TabsTrigger>
         </TabsList>
         {submissionOpen ? (
-          <CardSearchInput board={board} onAdd={handleAdd} />
+          <CardSearchInput
+            board={board}
+            cards={catalog?.cards}
+            onAdd={handleAdd}
+          />
         ) : null}
         {(['maindeck', 'sideboard'] as const).map((boardId) => (
           <TabsContent key={boardId} value={boardId}>

@@ -19,7 +19,11 @@ import {
 } from "./lateEntry";
 import { recipient } from "./invitationMail";
 import { requireOnDemandOpen } from "./onDemand";
-import { registrationKnownNames, requireRegistration } from "./registrations";
+import {
+  adjustConfirmedRegistrationCount,
+  registrationKnownNames,
+  requireRegistration,
+} from "./registrations";
 import {
   addGuest,
   continueAsGuest,
@@ -31,6 +35,7 @@ import {
   resolveEnrollmentEmail,
 } from "./roster";
 import type { TournamentAccess } from "./tournaments";
+import { seatsTaken } from "./seats";
 
 const MAX_IMPORT_HISTORY = 4096;
 
@@ -122,7 +127,7 @@ export async function reviewImport(
   const seatsRemaining =
     !window && (await queueMoving(ctx, tournament))
       ? 0
-      : tournament.playerCapacity - tournament.confirmedRegistrationCount;
+      : tournament.playerCapacity - (await seatsTaken(ctx, tournament._id));
   // Include cancelled and review rows. Never let a partial scan admit a
   // second name-only guest, even when two imports race.
   const history = await ctx.db
@@ -316,11 +321,18 @@ export async function confirmImport(
     throw userError("Fix errors and include at least one new entrant.");
   const reason = window ? requireLateReason(args.reason ?? "") : "";
   await enforceRateLimit(ctx, "enrollPlayer", admissions.length);
-  const tournament = { ...access.tournament };
-  const actor = access.user;
-  for (const { name, email, emailKey, late, answers, existing } of admissions) {
+  const { tournament, user: actor } = access;
+  // The review found a seat for every row, so the batch takes them together.
+  for (const [seated, admission] of admissions.entries()) {
+    const { name, email, emailKey, late, answers, existing } = admission;
     const registrationId = late
-      ? await seatLatePlayer(ctx, { tournament, user: actor }, late, reason)
+      ? await seatLatePlayer(
+          ctx,
+          { tournament, user: actor },
+          late,
+          reason,
+          seated,
+        )
       : email
         ? await enrollPlayerByEmail(ctx, {
             tournament,
@@ -328,12 +340,14 @@ export async function confirmImport(
             email,
             answers,
             expectedRevision: existing?.admissionRevision,
+            deferSeatCount: true,
           })
         : await addGuest(ctx, {
             tournament,
             actor,
             displayName: name,
             answers,
+            deferSeatCount: true,
           });
     if (emailKey && tournament.format !== "registration only")
       await ctx.db.patch("tournamentRegistrations", registrationId, {
@@ -349,10 +363,8 @@ export async function confirmImport(
           displayName: name,
         });
     }
-    // The shared seat writer takes a snapshot, including the counter used
-    // for late print numbering. Advance it before the next seat.
-    tournament.confirmedRegistrationCount++;
   }
+  await adjustConfirmedRegistrationCount(ctx, tournament, admissions.length);
   if (window) await refreshLateStandings(ctx, tournament, window);
   return admissions.length;
 }

@@ -72,6 +72,23 @@ observation on that same socket at startup, on reconnect, on return to the
 foreground while signed in and when rechecking the session. It waits for
 the authenticated subject to match Clerk, or for an anonymous answer when
 signed out. The counter changes the subscription key and grants no access.
+
+A return from the background is the one check that doesn't close the screen
+first. If this session was live on the same socket before the app left, and
+that socket is still connected, the app stays live for up to three seconds
+while the observation is pending. Mounted screens and their subscriptions
+carry on. A different viewer, an error, a disconnect, a new socket, a lost
+token or a session change ends live access at once, as before. So does the
+three-second limit, because a socket can die in the background without the app
+noticing. Returning again doesn't extend the limit, and only a matching answer
+restores live access. During the check the app treats pairing changes as a
+silent baseline, suppresses foreground notification banners, hides the payment
+screen and disables both checkout and the button that pays on the web. Reports
+and drops keep their own authenticated preflight, and a deck submission is
+checked by the server as it saves.
+
+During any other check, once Clerk and Convex agree on a signed-in session,
+Home subscribes to its tournament list and draws it only after the answer.
 Each query still enforces its own permissions.
 Ship the query with the backend before using this native build. Recheck
 socket ordering, query retention and token refresh on Convex upgrades.
@@ -102,15 +119,21 @@ Report and drop use the existing authenticated HTTP preflight and server
 transaction. Deck submission goes straight to that transaction, which checks
 the seat, the saved revision and the deadline together. Registration,
 withdrawal, Claim, sharing or withdrawing consent, deleting answers and
-notification preference changes also use bounded HTTP on native. They verify
-the caller and wait for a new socket read after acceptance. A lost response, a
-timeout or a change of connection during preflight never schedules an app
-replay. Android's HTTP transport can independently retry a POST. Rebuild Android
+notification preference changes also use bounded HTTP on native. They check
+that the Clerk token belongs to the viewer who opened the form, without a
+separate request, and wait for a new socket read after acceptance. The server
+verifies that token when it runs the change. Checkout still asks the server
+first. A lost response, a timeout or a change of connection during preflight
+never schedules an app replay. Android's HTTP transport can independently
+retry a POST. Rebuild Android
 with the target Convex origin to apply the mutation guard. See the
 [loopback socket checks and build requirements](native-socket-audit.md)
 and the [Convex 1.52 results](convex-pilot-checks.md#player-reconnect).
 The existing push installation binding, refresh and detachment lifecycle
 still uses Convex realtime mutations and may finish after reconnection.
+A refresh runs at launch, on return from the background and when the device
+token changes. It sends nothing if the account, permission, environment and
+device token match what the server accepted within the last hour.
 External checkout and OS permission prompts have their own lifetimes.
 During an access check, the app suppresses foreground notification banners.
 Automatic sign-in can claim a guest entry. If transport interrupted setup,

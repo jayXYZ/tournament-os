@@ -18,6 +18,11 @@ ignores app dotenv files, disables Sentry uploads and isolates Metro's
 transform cache. Omitting the URL lets Vite remove most routes. A reused
 Metro transform can also retain a previous build's environment.
 
+The runner has no backend, so the server's reads for `/` and the event page
+([server-prefetch.ts](../apps/web/src/lib/server-prefetch.ts)) fail and the
+HTML sizes below are for pages without events. With a backend, each of those
+pages waits up to one second for its public data and includes it in the HTML.
+
 ## Local baseline on 2026-12-17
 
 Revision `9f79a2489d274bf2c76337085f8caea30dff69e0`, macOS 27.2.1 arm64,
@@ -808,7 +813,9 @@ running on the computer, so compare the columns, not the absolute times.
 | Missing decklists |                 243–264 |     96–101 |                      133–134 |      10–11 |
 | Flagged decklists |                 347–348 |    116–119 |                      193–194 |         13 |
 
-This covers showing the list with data already loaded, not the network.
+This covers showing the list with data already loaded, not the network. The
+flagged decklists now load 25 at a time, so their row is the cost once staff
+have loaded all 2,048.
 
 The [page probe](#pages-in-chromium) also ran twice on `c6284843` and twice on
 this change merged with it, at loads of 4–9 and 9–13. Each figure is the lower
@@ -988,16 +995,21 @@ budget or CI limit was added.
   or about 6,000 on phones. Those totals and the phone's share come from the
   code and arithmetic, not a measurement. An event that collects decklists adds
   one more query per player, also not measured.
+  Since the clock moved to its own document, only a round's first start still
+  does this ([results](#subscribers-with-a-separate-clock)).
 - **Each result rereads the whole round.** The public match list, the board
   and the pairing list read about 1.27 MiB each. Visitors share one cached
   answer. Organizers do not, so every organizer on the Pairings page adds 2.5
   MiB per result. 64 results made subscribers read between 27 and 42 MiB in
-  three runs.
+  three runs. Rounds now load in slices, so a result rereads one of 16
+  ([results](#subscribers-with-sliced-rounds)).
 - **Three calls use half of the database call limit.** `listDraftSeats` and
   `undoDraft` make about 2,110 of 4,096 calls at 256 pods. The first looks up
   each player separately. The second deletes each seat separately. Completing a
   round again after a rewind makes 2,119 calls and also reads 53% of the byte
   limit.
+  Completing again no longer does. With versioned standings it made 77 calls in
+  a four-round event, merged with `49a5538b`.
 - **Completing a round can run out of time on a busy machine.** Convex allows
   one second of JavaScript. Completion used 78 ms in round 1 and 116 ms in
   round 16 on a quiet machine. With other work running, two calls took 592 and
@@ -1036,6 +1048,46 @@ neighbours. Real browsers would not.
 | Score 959 tables in bulk  | 121, lists and their players   |        185 |    252 |      29.19 |    1,560 / 1,606 / 1,614 |
 | Complete, standings held  | 2, organizers only             |        399 |    189 |       7.20 |      1,116 for the later |
 | Release standings         | 64, players                    |        264 |    126 |       7.30 |      693 / 1,167 / 1,623 |
+
+#### Subscribers with a separate clock
+
+The figures above predate [splitting the event documents](adr/0006-split-event-documents.md).
+The same probe on that change merged with `87e5ee25`, one run at a load of 2–5:
+
+| Step         | Query runs | Cached | Read (MiB) | p50 / p95 / slowest (ms) |
+| ------------ | ---------: | -----: | ---------: | -----------------------: |
+| Start timer  |        329 |    189 |       7.57 |      541 / 1,772 / 2,161 |
+| Pause timer  |         67 |     63 |       2.84 |           62 / 155 / 196 |
+| Resume timer |         67 |     63 |       2.84 |          113 / 157 / 181 |
+
+Pausing and resuming now rerun only the event header and the organizer's board.
+The first start also marks the round as started, so its other queries still
+rerun once. The run counts repeat, but this machine was quieter than in the
+earlier runs, so don't compare the times closely.
+
+#### Subscribers with sliced rounds
+
+The match lists now load a round in slices of 64 matches, so 2,048 players take
+16 subscriptions per list, and the 130 sockets hold 1,782 in all. The same probe
+on that change merged with `49a5538b`, one run at a load of 5–8:
+
+| Step                      | Query runs | Cached | Read (MiB) | p50 / p95 / slowest (ms) |
+| ------------------------- | ---------: | -----: | ---------: | -----------------------: |
+| Publish pairings          |        311 |  1,071 |       6.57 |      676 / 2,288 / 3,358 |
+| One result                |          8 |     63 |       0.28 |             58 / 59 / 59 |
+| 64 results, eight at once |        161 |  1,099 |       9.26 |          184 / 244 / 254 |
+| Start timer               |        374 |  1,134 |       5.01 |      596 / 2,850 / 3,800 |
+| Pause timer               |         67 |     63 |       0.32 |           80 / 149 / 154 |
+| Resume timer              |         67 |     63 |       0.32 |           98 / 148 / 153 |
+| Score 959 tables in bulk  |        223 |  1,113 |       5.81 |    1,073 / 1,620 / 1,905 |
+| Complete, standings held  |        374 |  1,134 |       5.49 |      2,115 for the later |
+| Release standings         |        309 |  1,071 |       7.06 |    1,104 / 3,461 / 4,537 |
+
+One result now reads 0.28 MiB instead of 6.29. A change to the round itself,
+such as publishing it or its first timer start, reruns every slice: more
+queries, mostly answered from the cache, for fewer bytes in total. The slowest
+watchers waited longer for those steps and for released standings than in the
+first runs. This is one run at a different load, so that may be noise.
 
 ### Late rounds
 
@@ -1110,6 +1162,17 @@ look, but it checks eight at a time in turn, so finding 128 among 2,048 took
 with the missing list open reads the whole roster again as lists arrive. Convex
 combined the 256 groups of submissions into 149 rereads.
 
+These figures predate the
+[catalog and review redesign](#card-catalog-and-decklist-review-on-2027-01-02).
+The same probe on the merge of the two, at a load of 3–5, with the review
+loading 25 lists at a time as the page now does:
+
+| Work                     |  Runs | Read in total (MiB) | Largest run (MiB) | Time                              |
+| ------------------------ | ----: | ------------------: | ----------------: | --------------------------------- |
+| Submit                   | 2,048 |               14.47 |              0.01 | p50 43, p95 53, slowest 69 ms     |
+| Who is missing, live     |   130 |              133.90 |              1.15 | Last submission shown after 94 ms |
+| Open and load the review |     6 |                0.38 |              0.07 | 106 ms for all pages              |
+
 ### Pages in Chromium
 
 ```sh
@@ -1163,6 +1226,106 @@ data in the browser anyway. [The table](../apps/web/src/components/tournaments/t
 is now a skeleton until its first answer. `/conventions/demo` grew by 130 bytes
 and the other seven pages did not change size. Total client JS and CSS grew by
 1,647 raw bytes and 873 gzip bytes.
+
+## Native bundle and launch work on 2027-01-02
+
+Before figures are from `ab8b17a4`. After figures are from the change that
+added this section, on top of it. Both used macOS 27.2.0 arm64, Node 26.13.1
+and `pnpm perf:native`, which passed on both. Merging `3749bcb1` from `main`
+afterwards moved Hermes to 8,295,851 bytes on iOS and 8,268,959 on Android.
+
+| Asset          |    Before |     After |     Change |  Old limit → new limit |
+| -------------- | --------: | --------: | ---------: | ---------------------: |
+| iOS Hermes     | 9,290,910 | 8,294,141 |   -996,769 | 10,000,000 → 8,700,000 |
+| Android Hermes | 9,388,487 | 8,267,421 | -1,121,066 | 10,200,000 → 8,700,000 |
+| iOS assets     |   120,775 |   120,775 |          0 |    130,000 (unchanged) |
+| Android assets | 1,095,678 |   122,550 |   -973,128 |    1,170,000 → 131,000 |
+
+- **Reanimated and Worklets** are gone from both apps, and account for most of
+  the smaller bytecode. The app used them only for the Android tab bar, which
+  now uses React Native's `Animated`, but Gesture Handler bundles both whenever
+  they are installed. Expo Router's Drawer dependency would still install them,
+  so `pnpm-workspace.yaml` marks Reanimated optional for it. Worklets came with
+  Reanimated.
+- **Lazy evaluation.** Metro's `inlineRequires` is on. It costs bytecode: the
+  same code without it measured 8,113,487 bytes on iOS and 8,092,023 on
+  Android. In exchange, far less runs at launch. Gesture Handler's own imports
+  stay eager in `metro.config.js`: a release build crashed when Life Tracker
+  opened on Android, because the package's root view needs its native module
+  loaded first. `expo-notifications` stays eager too, so its retry of a failed
+  token update starts at launch. A package that depends on import order can
+  fail the same way, only on a device and only when its screen opens. After
+  adding or upgrading a native package, open its screens in an Android release
+  build.
+- **Android icons.** The full Material Symbols font was 976,956 bytes. A
+  subset with the app's 17 icons is 3,828.
+- **Other packages.** `expo-device` and `expo-auth-session` are gone. Clerk needs
+  the second only for its browser sign-in hooks, and this app uses the native
+  sign-in view. `expo-glass-effect` and `@expo/dom-webview` are no longer direct
+  dependencies, but Expo Router and Expo still link them.
+
+### What runs at launch
+
+These counts come from reading unminified exports of the same two revisions.
+They cover modules whose top-level code runs when the entry, the root, tab and
+Home layouts, and the Home screen load. They leave out modules that a
+component first uses while rendering, so they show the work that no longer
+happens up front. They are not a launch time.
+
+| Platform | Modules before | Modules after | Source before | Source after |
+| -------- | -------------: | ------------: | ------------: | -----------: |
+| iOS      | 1,853 of 2,954 |  111 of 2,589 |       10.8 MB |       0.3 MB |
+| Android  | 2,202 of 2,949 |  111 of 2,575 |       12.6 MB |       0.3 MB |
+
+Expo Router already loaded each screen on first visit, so the scanner and its
+camera code never ran at launch. The cost was in shared packages.
+
+### Requests
+
+- **Settings, registration and consent changes** send one HTTP request instead
+  of two. In a browser against the dev deployment, switching a profile setting
+  sent only its mutation and survived a reload.
+- **Push registration** sends nothing on return to the app unless the account,
+  permission, environment or device token changed, or an hour has passed.
+- **Home** loads the tournament list while the server confirms the session, which
+  removes one round trip from a signed-in launch.
+
+## Card catalog and decklist review on 2027-01-02
+
+Before figures are from `ab8b17a4`. After figures are from the change that
+added this section. Both used the Scryfall export of 10:06 UTC that day, with
+36,698 names, on macOS 27.2.0 arm64.
+
+Database figures come from an isolated local backend. Each event is Modern
+with one list per player. Every list names 35 different cards drawn at random,
+so lists share fewer cards than real ones would. Ten lists hold a banned card.
+
+| Read                                    |                Before |           After |
+| --------------------------------------- | --------------------: | --------------: |
+| One list, checked against the catalog   |             326,123 B |         9,030 B |
+| Flagged-list panel, opened, 300 lists   | 38 runs, 44,726,297 B | 1 run, 33,623 B |
+| Flagged-list panel, opened, 2,048 lists |          not measured | 1 run, 33,547 B |
+
+The panel now reads only flagged lists, so its cost follows their number and
+not the size of the field. It loads 25 at a time and stops. Before, it kept
+loading until it held every page of the field.
+
+The work moved to the moments when a flag can change. A catalog with new
+gameplay content takes about 19 writes of up to 2,000 rows each. They are
+250 ms apart because the local backend refuses more than 4 MiB of writes per
+second, and unpaced imports sometimes passed that. A whole refresh from
+Scryfall, download included, took 16 to 39 seconds locally. Checks use the old
+catalog until it finishes. Each recheck batch of 25 lists read 219,988 bytes.
+A field of 2,048 took about 40 seconds and 300 lists took 7.
+
+Decoding the downloaded catalog, median of five in headless Chromium:
+
+| CPU         | Longest block before → after | Total before → after |
+| ----------- | ---------------------------: | -------------------: |
+| Full speed  |                29.8 → 8.4 ms |       30.3 → 19.7 ms |
+| 4× slowdown |              125.1 → 10.2 ms |     126.5 → 111.7 ms |
+
+The native decoder uses the same slices. It has not been timed on a device.
 
 ## Native startup on a physical device
 
@@ -1245,8 +1408,9 @@ within either build. Agree on a target after the first baseline.
   growth in entry JS and total client code, 12–19% in HTML, 3.5% in Hermes
   per platform and 6–7% in native assets. File ceilings catch extra
   requests even when bytes stay flat.
-- Check the latest [bundle](#core-package-and-chunk-groups-on-2027-01-02) and
-  [home page HTML](#smaller-home-page-html-on-2027-01-02) measurements before
+- Check the latest [bundle](#core-package-and-chunk-groups-on-2027-01-02),
+  [home page HTML](#smaller-home-page-html-on-2027-01-02) and
+  [native](#native-bundle-and-launch-work-on-2027-01-02) measurements before
   adding dependencies or global styles. Do venue-time arithmetic with
   `venue-time.ts`, not a date library.
   Import styles used only by lazy views from their component, then

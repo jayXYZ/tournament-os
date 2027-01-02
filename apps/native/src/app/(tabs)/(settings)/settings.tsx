@@ -5,7 +5,7 @@ import { useClerk, useUser } from "@clerk/expo";
 import { UserProfileView } from "@clerk/expo/native-components";
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
-import { SymbolView, type SymbolViewProps } from "expo-symbols";
+import { ControlSymbol, type SymbolName } from "@/components/control-symbol";
 import { useState } from "react";
 import {
   Alert,
@@ -196,7 +196,7 @@ function SettingsRow({
   external,
 }: {
   title: string;
-  icon: SymbolViewProps["name"];
+  icon: SymbolName;
   color: string;
   onPress: () => void;
   external?: boolean;
@@ -210,7 +210,7 @@ function SettingsRow({
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
       <View style={[styles.icon, { backgroundColor: color }]}>
-        <SymbolView name={icon} size={18} tintColor={palette.foreground} />
+        <ControlSymbol name={icon} size={18} tintColor={palette.foreground} />
       </View>
       <Text style={[ui.fill, styles.label]}>{title}</Text>
       <Accessory external={external} />
@@ -220,7 +220,7 @@ function SettingsRow({
 
 function Accessory({ external }: { external?: boolean }) {
   return (
-    <SymbolView
+    <ControlSymbol
       name={
         external
           ? { ios: "arrow.up.right", android: "open_in_new" }

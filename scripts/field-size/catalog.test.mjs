@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { UNKNOWN, deckFor, syntheticRelease } from "./catalog.mjs";
+import { UNKNOWN, deckFor, syntheticCatalog } from "./catalog.mjs";
 
 const count = (board) => board.reduce((sum, card) => sum + card.quantity, 0);
 
@@ -17,11 +17,9 @@ test("a seat always brings the same legal-sized deck", () => {
 });
 
 test("only the played cards are in decks, and the unknown one is asked for", async () => {
-  const release = await syntheticRelease(0);
-  assert.equal(release.parts.length, 128);
-  const listed = new Set(
-    release.parts.flatMap((part) => JSON.parse(part).map(([name]) => name)),
-  );
+  const { entries } = await syntheticCatalog(0);
+  const listed = new Set(entries.map(({ name }) => name));
+  assert.equal(listed.size, entries.length);
   assert(!listed.has(UNKNOWN));
   for (let seat = 0; seat < 64; seat++) {
     const { maindeck, sideboard } = deckFor(seat);

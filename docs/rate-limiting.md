@@ -15,7 +15,7 @@ treated as a scarcity gate because any account can mint its own organization.
 
 | Bucket                                | Mutations                                                                                                      |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `upsertMe`                            | `users.upsertMe` (runs on every sign-in)                                                                       |
+| `upsertMe`                            | `users.upsertMe` (runs when a sign-in has something to settle)                                                 |
 | `pushDevice`                          | `push.register` and `push.prefer`                                                                              |
 | `notifications`                       | `push.save`, `push.override` and `push.setAlert`                                                               |
 | `updateProfileSettings`               | `users.updateMyProfileSettings`                                                                                |

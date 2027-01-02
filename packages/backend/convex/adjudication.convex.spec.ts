@@ -12,7 +12,11 @@ import { matchLogForRegistration } from "./model/playerResults";
 import { currentMatchForPlayer } from "./model/playerView";
 import { tiebreakRandom } from "./model/random";
 import { matchPlayers } from "./model/tournaments";
-import { organizerIdentity, seedOrganizer } from "./specHelpers";
+import {
+  organizerIdentity,
+  seedOrganizer,
+  storedStandings,
+} from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
 test("tiebreakRandom is a pure function of seed and key", () => {
@@ -255,11 +259,7 @@ test("standings compute point-based percentages with draws and bye-excluded feed
     roundId: roundTwoId,
   });
 
-  const standings = (
-    await organizer.query(api.tournaments.rounds.listRoundStandings, {
-      roundId: roundTwoId,
-    })
-  ).map(({ standing }) => standing);
+  const standings = await t.run((ctx) => storedStandings(ctx, roundTwoId));
   const byPlayer = new Map(standings.map((row) => [row.playerId, row]));
   const x = byPlayer.get(xId)!;
   const y = byPlayer.get(yId)!;

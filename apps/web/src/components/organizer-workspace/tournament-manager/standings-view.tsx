@@ -1,5 +1,4 @@
 import { useMemo } from 'react'
-import { useQuery } from 'convex/react'
 import { Trophy } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
@@ -9,6 +8,7 @@ import {
   formatRecord,
   standingStatusLabel,
 } from '@paper-pairings/core'
+import { STANDINGS_PER_CHUNK } from '@paper-pairings/shared/standings'
 import {
   FavoriteMark,
   FavoritesFilter,
@@ -32,6 +32,7 @@ import { StandingsRows } from '@/components/shared/standings-rows'
 import { TableEmptyState } from '@/components/shared/table-empty-state'
 import { TableLoadingSkeleton } from '@/components/shared/table-loading-skeleton'
 import { useTournamentRoundNavigation } from '@/components/tournaments'
+import { useQueryParts } from '@/hooks/use-query-parts'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -46,6 +47,7 @@ import {
   DataTableToolbar,
   columnSearch,
 } from '@/components/ui/data-table-toolbar'
+import { usePairingsBoard } from '@/components/organizer-workspace/tournament-manager/use-pairings-board'
 
 type StandingRow = FunctionReturnType<
   typeof api.tournaments.rounds.listRoundStandings
@@ -53,16 +55,16 @@ type StandingRow = FunctionReturnType<
 
 export function StandingsView({
   tournamentId,
+  publicCode,
   roundSelection,
   onRoundSelectionChange,
 }: {
   tournamentId: Id<'tournaments'>
+  publicCode: string
   roundSelection: RoundSelection
   onRoundSelectionChange: (selection: RoundSelection) => void
 }) {
-  const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
-    tournamentId,
-  })
+  const board = usePairingsBoard(publicCode)
 
   const tournament = board?.tournament
   const phases = board?.phases ?? []
@@ -129,7 +131,7 @@ export function StandingsView({
           description="Standings are generated when a round is completed. Finish a round to see the leaderboard here."
         />
       ) : (
-        <StandingsTable roundId={navigation.selectedRound._id} />
+        <StandingsTable round={navigation.selectedRound} />
       )}
     </section>
   )
@@ -268,10 +270,18 @@ function FavoriteRanks({
   )
 }
 
-function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
-  const standings = useQuery(api.tournaments.rounds.listRoundStandings, {
+function StandingsTable({
+  round: { _id: roundId, standingsCount = 0 },
+}: {
+  round: { _id: Id<'tournamentRounds'>; standingsCount?: number }
+}) {
+  const chunks = Math.max(1, Math.ceil(standingsCount / STANDINGS_PER_CHUNK))
+  const loaded = useQueryParts(
+    api.tournaments.rounds.listRoundStandings,
+    Array.from({ length: chunks }, (_, chunk) => ({ roundId, chunk })),
     roundId,
-  })
+  )
+  const standings = useMemo(() => loaded?.flat(), [loaded])
 
   const favorites = useRoundFavorites(roundId)
   const rows = useMemo(

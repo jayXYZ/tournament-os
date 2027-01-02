@@ -133,18 +133,21 @@ export function TournamentLifecycleBadge({
 export function TournamentStatusBadge({
   tournament,
   suspended,
+  now,
 }: {
   tournament: Pick<
     Doc<'tournaments'>,
     'lifecycle' | 'registration' | 'registrationOpensAt' | 'onDemand'
   >
   suspended?: boolean
+  // Replaces the clock while a page the server rendered hydrates.
+  now?: number
 }) {
-  const now = useClientClock({ enabled: awaitsOnDemandStart(tournament) })
+  const clock = useClientClock({ enabled: awaitsOnDemandStart(tournament) })
   return (
     <TournamentLifecycleBadge
       lifecycle={tournament.lifecycle}
-      registration={registrationStatus(tournament, now)}
+      registration={registrationStatus(tournament, now ?? clock)}
       suspended={suspended}
     />
   )
