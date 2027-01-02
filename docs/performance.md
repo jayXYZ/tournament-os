@@ -810,6 +810,23 @@ running on the computer, so compare the columns, not the absolute times.
 
 This covers showing the list with data already loaded, not the network.
 
+The [page probe](#pages-in-chromium) also ran twice on `c6284843` and twice on
+this change merged with it, at loads of 4–9 and 9–13. Each figure is the lower
+and higher of the two runs, at 2,048 players.
+
+| Public page                             | Before (ms) | After (ms) |
+| --------------------------------------- | ----------: | ---------: |
+| Pairings shown, median                  |     701–706 |    519–565 |
+| Standings shown, median                 |     454–455 |    294–348 |
+| Clear the pairings search, median       |         152 |         16 |
+| Expand a standing, median               |          80 |      40–56 |
+| Move between standings, median          |       24–32 |      24–32 |
+| Move between standings, 95th percentile |          40 |     72–120 |
+
+The cleared search box now responds first and the rows follow, so 16 ms is the
+box alone. A jump to the far end of the standings is slower because the browser
+draws rows it had skipped.
+
 The player meeting has pages of 100. The others keep every row on the page and
 let the browser skip groups outside the view. A first version used
 `@tanstack/react-virtual`. It was faster for the last three lists (114–128,
