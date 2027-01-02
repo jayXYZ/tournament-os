@@ -810,17 +810,19 @@ not the size of the field. It loads 25 at a time and stops. Before, it kept
 loading until it held every page of the field.
 
 The work moved to the moments when a flag can change. A catalog with new
-gameplay content takes about 18 writes of 2,000 rows each. The local test took
-9 to 16 seconds, and checks used the old catalog until it finished. Each
-recheck batch of 25 lists read 219,988 bytes. A field of 2,048 took about 40
-seconds and 300 lists took 7.
+gameplay content takes about 19 writes of up to 2,000 rows each. They are
+250 ms apart because the local backend refuses more than 4 MiB of writes per
+second, and unpaced imports sometimes passed that. A whole refresh from
+Scryfall, download included, took 16 to 29 seconds locally. Checks use the old
+catalog until it finishes. Each recheck batch of 25 lists read 219,988 bytes.
+A field of 2,048 took about 40 seconds and 300 lists took 7.
 
 Decoding the downloaded catalog, median of five in headless Chromium:
 
 | CPU         | Longest block before → after | Total before → after |
 | ----------- | ---------------------------: | -------------------: |
-| Full speed  |                31.8 → 8.3 ms |       32.6 → 20.8 ms |
-| 4× slowdown |              137.1 → 14.1 ms |     136.9 → 116.6 ms |
+| Full speed  |                29.8 → 8.4 ms |       30.3 → 19.7 ms |
+| 4× slowdown |              125.1 → 10.2 ms |     126.5 → 111.7 ms |
 
 The native decoder uses the same slices. It has not been timed on a device.
 

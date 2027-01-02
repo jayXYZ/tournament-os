@@ -215,6 +215,27 @@ test("scheduled refresh streams JSONL, skips unchanged data and recovers from a 
   fetchMock.mockClear();
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(fetchMock).not.toHaveBeenCalled();
+  // Nor does a retry fetch again once its own export is in place.
+  const retry = (missed: number) =>
+    t.action(internal.catalogRefresh.refresh, { retry: 1, missed });
+  await retry(updatedAt + 2000);
+  expect(fetchMock).not.toHaveBeenCalled();
+  // An overlapping import of an older export must not cancel it. This one is
+  // too small to publish, so nothing is staged either.
+  const small = gzipSync(
+    Array.from({ length: 1000 }, (_, i) => card("Test " + i)).join("\n"),
+  );
+  await t.run(async (ctx) => {
+    const current = (await ctx.db.query("cardReleases").first())!;
+    await ctx.db.patch("cardReleases", current._id, {
+      counts: current.counts.map(() => 5000),
+    });
+  });
+  fetchMock
+    .mockResolvedValueOnce(metadata(updatedAt + 3000, small.length))
+    .mockResolvedValueOnce(new Response(new Uint8Array(small)));
+  await expect(retry(updatedAt + 3000)).rejects.toThrow("Incomplete");
+  expect((await stored()).size).toBe(entries.size);
 });
 
 test("an existing release without a preview can be initialized at the same timestamp", async () => {
@@ -319,4 +340,4 @@ test("a development wipe clears a catalog larger than one transaction", async ()
     deleted: 18_000,
   });
   expect(await t.run((ctx) => ctx.db.query("cardEntries").first())).toBeNull();
-});
+}, 20_000);

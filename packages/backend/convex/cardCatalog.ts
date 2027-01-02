@@ -1,6 +1,5 @@
 import { v } from "convex/values";
 import {
-  constructedFormats,
   maxCompressedBytes,
   type Catalog,
   type CatalogRow,
@@ -9,6 +8,7 @@ import { cardNameKey, type Boards } from "@paper-pairings/shared/decklist";
 import { internal } from "./_generated/api";
 import { internalMutation, query, type QueryCtx } from "./_generated/server";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./model/batching";
+import { completeCounts } from "./model/scryfall";
 import { cardEntry } from "./validators";
 
 const release = {
@@ -110,11 +110,7 @@ export const publish = internalMutation({
       !/^[0-9a-f]{64}$/.test(next.contentHash) ||
       gzip.byteLength < 18 ||
       gzip.byteLength > maxCompressedBytes ||
-      next.counts.length !== constructedFormats.length ||
-      next.counts.some(
-        (count, i) =>
-          count < 1000 || (previous && count < previous.counts[i] * 0.6),
-      )
+      !completeCounts(next.counts, previous?.counts)
     )
       throw new Error("Incomplete card release");
     // A price-only export advances provenance and keeps the same rows.
@@ -148,8 +144,9 @@ export const publish = internalMutation({
   },
 });
 
-// Drops replaced rows and any left by an import that failed partway. Newer
-// generations may belong to an import still in progress.
+// Drops replaced rows and any left by an import that never published. Newer
+// generations may belong to an import still in progress, so if one is
+// abandoned it stays unread until the next release with new content.
 const clearBatch = 2000;
 export const clearStale = internalMutation({
   args: {},
@@ -164,8 +161,9 @@ export const clearStale = internalMutation({
       )
       .take(clearBatch);
     for (const row of rows) await ctx.db.delete("cardEntries", row._id);
+    // Leave room for other writes: see stagePauseMs in catalogRefresh.ts.
     if (rows.length === clearBatch)
-      await ctx.scheduler.runAfter(0, internal.cardCatalog.clearStale, {});
+      await ctx.scheduler.runAfter(250, internal.cardCatalog.clearStale, {});
     return null;
   },
 });

@@ -947,8 +947,31 @@ test("a format or card change rechecks every list in an active event", async () 
     ...Array.from({ length: 60 }, () => legal.maindeck),
     bolt,
   ]);
+  // Staff see that flags may still change until every batch has run.
+  const recheck = async () =>
+    (
+      await owner.query(api.tournaments.lifecycle.getTournamentSetup, {
+        tournamentId,
+      })
+    ).tournament.decklistRecheck ?? null;
+  expect(await recheck()).toBeNull();
   await owner.mutation(setup, { tournamentId, format: "pioneer" });
+  const first = (await recheck())!;
+  expect(first).toBeGreaterThan(0);
+  // A later change takes over, and the first recheck stops.
+  await owner.mutation(setup, { tournamentId, format: "modern" });
+  await owner.mutation(setup, { tournamentId, format: "pioneer" });
+  const last = (await recheck())!;
+  expect(last).toBeGreaterThan(first);
+  await t.mutation(internal.tournaments.decklists.recheckLists, {
+    tournamentId,
+    recheck: first,
+    cursor: null,
+  });
+  expect(await flags(t)).toEqual({ legal: 61 });
+  expect(await recheck()).toBe(last);
   await settle(t);
+  expect(await recheck()).toBeNull();
   expect(await flags(t)).toEqual({ legal: 60, cards: 1 });
   await owner.mutation(setup, { tournamentId, format: "modern" });
   await settle(t);
@@ -980,6 +1003,30 @@ test("a format or card change rechecks every list in an active event", async () 
       lifecycle === "completed" ? { cards: 61 } : { legal: 61 },
     );
   }
+});
+
+// A catalog recheck visits upcoming events first, so one that moves back there
+// could be missed.
+test("undoing the start rechecks an event's lists", async () => {
+  const { t, owner, tournamentId, player, other } = await event();
+  for (const entrant of [player, other])
+    await entrant.mutation(lists.submitMyDecklist, {
+      ...legal,
+      tournamentId,
+      expectedRevision: 0,
+    });
+  await owner.mutation(api.tournaments.rounds.startTournament, {
+    tournamentId,
+  });
+  await rawSeed(t, "flags left by replaced card data", async (ctx) => {
+    for (const { _id } of await ctx.db.query("tournamentDecklists").collect())
+      await ctx.db.patch("tournamentDecklists", _id, { review: "cards" });
+  });
+  await owner.mutation(api.tournaments.rounds.rewindLatestRound, {
+    tournamentId,
+  });
+  await settle(t);
+  expect(await flags(t)).toEqual({ legal: 2 });
 });
 
 test("a recheck of the largest lists stays inside one transaction's reads", async () => {

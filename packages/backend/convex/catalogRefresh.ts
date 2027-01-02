@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { createGunzip, gzipSync } from "node:zlib";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { setTimeout } from "node:timers/promises";
 import { v } from "convex/values";
 import { internalAction } from "./_generated/server";
 import { api, internal } from "./_generated/api";
@@ -10,7 +11,7 @@ import {
   maxPreviewBytes,
   previewJson,
 } from "@paper-pairings/shared/decklist-coverage";
-import { buildCatalog, cardEntries } from "./model/scryfall";
+import { buildCatalog, cardEntries, completeCounts } from "./model/scryfall";
 
 const headers = {
   "User-Agent": "PaperPairings/1.0 (tournament decklist checks)",
@@ -31,13 +32,22 @@ async function get(url: string) {
 const retryHours = [1, 6, 24];
 // Well under the 8,192 array items and 16,000 writes one mutation allows.
 const stageBatch = 2000;
+// A deployment may write only 4 MiB per second. Back to back, these batches
+// can pass that, and every retry would fail the same way.
+const stagePauseMs = 250;
 export const refresh = internalAction({
-  args: { retry: v.optional(v.number()) },
+  args: {
+    retry: v.optional(v.number()),
+    // The export whose import failed.
+    missed: v.optional(v.number()),
+  },
   returns: v.string(),
-  handler: async (ctx, { retry = 0 }): Promise<string> => {
+  handler: async (ctx, { retry = 0, missed = 0 }): Promise<string> => {
     const previous = await ctx.runQuery(api.cardCatalog.latest, {});
-    // A successful manual run or another job may have recovered the feed.
-    if (retry && previous && !previous.delayed) return previous.version;
+    // A successful manual run or another job may have recovered the feed. An
+    // overlapping import of an older export has not.
+    if (retry && previous && !previous.delayed && previous.updatedAt >= missed)
+      return previous.version;
     try {
       const metadata = await (
         await get("https://api.scryfall.com/bulk-data/default-cards")
@@ -56,6 +66,7 @@ export const refresh = internalAction({
         updatedAt > Date.now()
       )
         throw new Error("Invalid Scryfall bulk metadata");
+      missed = Math.max(missed, updatedAt);
       if (previous && updatedAt < previous.updatedAt)
         throw new Error("Scryfall release moved backwards");
       if (previous?.contentHash && updatedAt === previous.updatedAt) {
@@ -92,7 +103,7 @@ export const refresh = internalAction({
         createGunzip().setEncoding("utf8"),
         async (source) => buildCatalog(lines(source)),
       );
-      if (bytes !== size || counts.some((count) => count < 1000))
+      if (bytes !== size || !completeCounts(counts, previous?.counts))
         throw new Error("Incomplete Scryfall catalog");
       const json = Buffer.from(previewJson(sorted));
       if (json.length > maxPreviewBytes)
@@ -104,11 +115,13 @@ export const refresh = internalAction({
       let generation: number | undefined;
       if (previous?.contentHash !== contentHash) {
         const entries = cardEntries(sorted);
-        for (let i = 0; i < entries.length; i += stageBatch)
+        for (let i = 0; i < entries.length; i += stageBatch) {
+          if (i) await setTimeout(stagePauseMs);
           generation = await ctx.runMutation(internal.cardCatalog.stage, {
             generation,
             entries: entries.slice(i, i + stageBatch),
           });
+        }
       }
       return await ctx.runMutation(internal.cardCatalog.publish, {
         updatedAt,
@@ -130,7 +143,7 @@ export const refresh = internalAction({
         await ctx.scheduler.runAfter(
           retryHours[retry] * 60 * 60 * 1000,
           internal.catalogRefresh.refresh,
-          { retry: retry + 1 },
+          { retry: retry + 1, missed },
         );
       }
       throw error;

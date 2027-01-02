@@ -16,39 +16,30 @@ export const wipeAll = internalAction({
   args: {},
   handler: async (ctx) => {
     let deleted = 0;
-    for (;;) {
-      const batch: number = await ctx.runMutation(
-        internal.maintenance.wipeBatch,
-        {},
-      );
-      if (batch === 0) return { deleted };
-      deleted += batch;
-    }
+    for (const table of allTables)
+      for (;;) {
+        const batch: { deleted: number; isDone: boolean } =
+          await ctx.runMutation(internal.maintenance.wipeBatch, { table });
+        deleted += batch.deleted;
+        if (batch.isDone) break;
+      }
+    return { deleted };
   },
 });
 
-// Deletes what fits in one transaction. Returns zero once nothing is left.
+// Deletes what fits in one transaction. Some rows are large, so bound the
+// bytes as well as the count.
 export const wipeBatch = internalMutation({
-  args: {},
-  returns: v.number(),
-  handler: async (ctx) => {
-    let deleted = 0;
-    for (const table of allTables) {
-      for (;;) {
-        const rows = await ctx.db.query(table).take(500);
-        for (const row of rows) await ctx.db.delete(table, row._id);
-        deleted += rows.length;
-        const { documentsWritten, bytesRead } =
-          await ctx.meta.getTransactionMetrics();
-        if (
-          deleted >= 4000 ||
-          documentsWritten.remaining < 1000 ||
-          bytesRead.remaining < 8 * 1024 * 1024
-        )
-          return deleted;
-        if (rows.length < 500) break;
-      }
-    }
-    return deleted;
+  args: { table: v.string() },
+  returns: v.object({ deleted: v.number(), isDone: v.boolean() }),
+  handler: async (ctx, args) => {
+    const table = args.table as TableNames;
+    const { page, isDone } = await ctx.db.query(table).paginate({
+      cursor: null,
+      numItems: 4000,
+      maximumBytesRead: 4 * 1024 * 1024,
+    });
+    for (const row of page) await ctx.db.delete(table, row._id);
+    return { deleted: page.length, isDone };
   },
 });

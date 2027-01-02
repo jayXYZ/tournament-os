@@ -20,6 +20,10 @@ test('ranks names that start with the query, then words that do, then the rest',
   expect(suggestCards(cards, 'ajani pariah')).toEqual([
     'Ajani, Nacatl Pariah // Ajani, Nacatl Avenger',
   ])
+  expect(suggestCards(cards, 'agadeems')).toEqual([
+    "Agadeem's Awakening // Agadeem, the Undercrypt",
+  ])
+  expect(suggestCards(cards, 'abuelo’s')).toEqual(["Abuelo's Awakening"])
   expect(suggestCards(cards, 'i')).toEqual([])
   expect(suggestCards(cards, 'zzz')).toEqual([])
   const many = new Map(

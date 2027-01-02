@@ -263,14 +263,15 @@ export async function getDecklist(
   return decklistView(ctx, tournament, registration, now, list);
 }
 
-// Limited checks only need card data for a declaration.
-function listsNeedingCards<T extends Boards>(
-  tournament: Tournament,
-  lists: T[],
-) {
+// The cards a check looks up. In Limited that is only a declaration.
+function checkedCards(tournament: Tournament, lists: Boards[]): Boards[] {
   return isConstructed(tournament.format)
     ? lists
-    : lists.filter((list) => list.companion);
+    : lists.flatMap(({ companion }) =>
+        companion
+          ? { maindeck: [], sideboard: [{ name: companion, quantity: 1 }] }
+          : [],
+      );
 }
 
 async function decklistView(
@@ -282,7 +283,7 @@ async function decklistView(
 ) {
   const catalog = await catalogFor(
     ctx,
-    listsNeedingCards(tournament, list ? [list] : []),
+    checkedCards(tournament, list ? [list] : []),
   );
   return {
     registrationId: registration._id,
@@ -407,7 +408,7 @@ export async function reviewDecklists(
     )
     .paginate({ ...paginationOpts, maximumBytesRead: maxListBytes });
   const release = await currentRelease(ctx);
-  const delayed = !!release && isCatalogDelayed(release, now);
+  const delayed = !release || isCatalogDelayed(release, now);
   const page = [];
   for (const list of result.page) {
     const registration = await ctx.db.get(
@@ -435,24 +436,39 @@ export async function reviewDecklists(
 // Brings stored flags up to date after a format or catalog change. Each batch
 // judges its lists by the format and catalog current in its own transaction,
 // and so does every submission. Whatever order they commit in, the recheck
-// scheduled by the last change leaves every flag right. Nothing here reads
-// the clock: see reviewFlag.
+// started by the last change leaves every flag right. The event holds that
+// recheck's ID until it finishes, so staff can see that flags may still change
+// and an overtaken recheck can stop.
 const recheckBatch = 25;
 // A list has up to 1,000 distinct names and a transaction 4,096 index reads.
 const smallRecheckBatch = 3;
 const maxRecheckNames = 3000;
 
+export async function startRecheck(
+  ctx: MutationCtx,
+  { _id, decklistRecheck = 0 }: Tournament,
+) {
+  const recheck = Math.max(Date.now(), decklistRecheck + 1);
+  await ctx.db.patch("tournaments", _id, { decklistRecheck: recheck });
+  await ctx.scheduler.runAfter(0, internal.tournaments.decklists.recheckLists, {
+    tournamentId: _id,
+    recheck,
+    cursor: null,
+  });
+}
+
 export async function recheckLists(
   ctx: MutationCtx,
   args: {
     tournamentId: Tournament["_id"];
+    recheck: number;
     cursor: string | null;
     small?: boolean;
   },
 ) {
-  const { tournamentId, cursor, small } = args;
+  const { tournamentId, recheck, cursor, small } = args;
   const tournament = await ctx.db.get("tournaments", tournamentId);
-  if (!tournament) return;
+  if (tournament?.decklistRecheck !== recheck) return;
   const result = await ctx.db
     .query("tournamentDecklists")
     .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
@@ -461,7 +477,7 @@ export async function recheckLists(
       numItems: small ? smallRecheckBatch : recheckBatch,
       maximumBytesRead: maxListBytes,
     });
-  const lists = listsNeedingCards(tournament, result.page);
+  const lists = checkedCards(tournament, result.page);
   const next = internal.tournaments.decklists.recheckLists;
   if (!small && submittedKeys(lists).size > maxRecheckNames) {
     await ctx.scheduler.runAfter(0, next, { ...args, small: true });
@@ -473,15 +489,21 @@ export async function recheckLists(
     if (review !== list.review)
       await ctx.db.patch("tournamentDecklists", list._id, { review });
   }
-  if (!result.isDone)
+  if (result.isDone)
+    await ctx.db.patch("tournaments", tournamentId, {
+      decklistRecheck: undefined,
+    });
+  else
     await ctx.scheduler.runAfter(0, next, {
       tournamentId,
+      recheck,
       cursor: result.continueCursor,
     });
 }
 
-// New card data can change any list still in use. Finished events keep the
-// flags they ended with.
+// New card data can change any list still in use. Finished events keep their
+// flags. An event that returns to upcoming behind this scan starts its own
+// recheck.
 export async function recheckActive(
   ctx: MutationCtx,
   args: { lifecycle: "upcoming" | "in_progress"; cursor: string | null },
@@ -491,13 +513,9 @@ export async function recheckActive(
     .query("tournaments")
     .withIndex("by_lifecycle", (q) => q.eq("lifecycle", lifecycle))
     .paginate({ cursor, numItems: 100 });
-  for (const { _id, format } of result.page)
-    if (format !== "registration only")
-      await ctx.scheduler.runAfter(
-        0,
-        internal.tournaments.decklists.recheckLists,
-        { tournamentId: _id, cursor: null },
-      );
+  for (const tournament of result.page)
+    if (tournament.format !== "registration only")
+      await startRecheck(ctx, tournament);
   const next = result.isDone
     ? lifecycle === "upcoming"
       ? { lifecycle: "in_progress" as const, cursor: null }
@@ -822,12 +840,7 @@ export async function decklistSettingsPatch(
       },
     });
     // Enforcement decides what is refused, never whether a list is flagged.
-    if (format !== tournament.format)
-      await ctx.scheduler.runAfter(
-        0,
-        internal.tournaments.decklists.recheckLists,
-        { tournamentId: tournament._id, cursor: null },
-      );
+    if (format !== tournament.format) await startRecheck(ctx, tournament);
   }
   const policy = policyChanged ? { enforceDecklistLegality: enforced } : {};
   if (

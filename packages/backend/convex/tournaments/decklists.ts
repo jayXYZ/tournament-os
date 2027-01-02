@@ -308,6 +308,7 @@ export const listDecklistsForReview = query({
 export const recheckLists = internalMutation({
   args: {
     tournamentId: v.id("tournaments"),
+    recheck: v.number(),
     cursor: v.union(v.string(), v.null()),
     small: v.optional(v.boolean()),
   },

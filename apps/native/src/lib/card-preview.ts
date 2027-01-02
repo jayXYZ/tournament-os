@@ -5,7 +5,8 @@ async function cacheFile() {
   return new File(Paths.cache, "card-preview-v1.gz");
 }
 
-// Hash in native code. In JS it would block every tap while it ran.
+// Hash in native code. It may still run on the JS thread, but takes far less
+// of it than hashing in JS.
 async function nativeDigest(bytes: Uint8Array<ArrayBuffer>) {
   const { CryptoDigestAlgorithm, digest } = await import("expo-crypto");
   const hash = await digest(CryptoDigestAlgorithm.SHA256, bytes);

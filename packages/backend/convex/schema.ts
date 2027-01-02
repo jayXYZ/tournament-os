@@ -257,7 +257,7 @@ export default defineSchema({
     .index("by_ownerId", ["ownerId"])
     .index("by_deliveryId_and_attempt", ["deliveryId", "attempt"]),
 
-  // One active release. Its bounded name buckets change in the same transaction.
+  // One active release and its compressed download, replaced together.
   cardPreviews: defineTable({ contentHash: v.string(), gzip: v.bytes() }),
   cardReleases: defineTable({
     // Absent until the first compressed publication on an existing deployment.
@@ -1070,6 +1070,9 @@ export default defineSchema({
     enforceDecklistLegality: v.boolean(),
     // Players submit before this optional cutoff and before round one.
     decklistDeadline: v.optional(v.number()),
+    // Identifies the recheck bringing stored review flags up to date after a
+    // format or catalog change. Absent when they all are. See startRecheck.
+    decklistRecheck: v.optional(v.number()),
     // When enabled, registerSelf files a "pending" application instead of a
     // confirmed seat, and an organizer decides it through the entry-review
     // verbs (approve/reject/waitlist — see model/roster.ts). Toggleable

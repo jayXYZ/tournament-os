@@ -138,7 +138,10 @@ list for a pool check, so their queue covers the whole field.
 Each list stores whether it needs review. Saving a list updates that in the
 same transaction. Changing the event's format, or publishing different card
 data, starts a background recheck in batches of 25 lists. Until it finishes,
-usually within seconds, the queue can still show the earlier result. A field
+usually within seconds, the queue can still show the earlier result, and the
+panel says it is rechecking. An event holds its recheck's ID in
+`decklistRecheck`, and a newer change replaces it so the older recheck stops.
+Undoing an event's start also starts one. A field
 of 2,048 took under a minute in a [local test](performance.md#card-catalog-and-decklist-review-on-2027-01-02).
 New card data rechecks upcoming events and events in progress. A finished
 event keeps the flags it ended with. Opening a list always checks it live.
@@ -262,11 +265,12 @@ verify the uncompressed JSON.
 
 The server keeps one row per name or alias in `cardEntries`, so a check reads
 only the cards in the list. A whole catalog is too large for one transaction.
-The importer writes a new generation of rows in batches of 2,000, and
+The importer writes a new generation of rows in paced batches of 2,000, and
 [publication](../packages/backend/convex/cardCatalog.ts) then switches the
 release to it along with a separate gzip preview. That switch is atomic, so
-no check mixes two releases and a failed import changes nothing. Replaced and
-abandoned rows are deleted afterwards. Price-only updates advance source
+no check mixes two releases and a failed import changes nothing. Replaced
+rows are deleted afterwards. Rows from an abandoned import are never read, and
+go no later than the next release with new content. Price-only updates advance source
 metadata without rewriting either index.
 The preview is bounded to 1,000,000 compressed bytes and 4 MiB decoded.
 Publication rejects incomplete results and ignores out-of-order writes. Each format needs at least 1,000 legal
@@ -319,10 +323,10 @@ once with the expected hash. The query reads only the compressed document
 and returns null if publication overtook the request. Concurrent readers
 share the download and decoded map in each app instance.
 
-Decoding must never freeze the screen. Browsers inflate and hash the file off
-the main thread, and the app hashes it in native code. The remaining work runs
-in slices of a few milliseconds. To allow that, `previewJson` ends each row
-with a newline.
+Decoding must never freeze the screen. Browsers hash the file off the main
+thread, and the app hashes it in native code. Inflating and parsing run in
+slices of a few milliseconds. To allow that, `previewJson` puts a newline
+between rows.
 
 Only public gzip bytes persist in IndexedDB or Expo's cache directory.
 The [client](../packages/tournament-core/src/card-preview.ts) verifies

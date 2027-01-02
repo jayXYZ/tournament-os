@@ -34,6 +34,11 @@ function pacer(): Pause {
   };
 }
 
+function* slices(bytes: Bytes, size = 8 * 1024) {
+  for (let at = 0; at < bytes.length; at += size)
+    yield bytes.subarray(at, at + size);
+}
+
 // Inflates into exactly `size` bytes, so a lying header cannot grow memory.
 async function inflate(bytes: Bytes, size: number, pause: Pause) {
   const json = new Uint8Array(size);
@@ -44,11 +49,18 @@ async function inflate(bytes: Bytes, size: number, pause: Pause) {
     length += chunk.length;
   };
   if (typeof DecompressionStream === "function") {
-    // The browser inflates on another thread. Reading reports any failure.
+    // A browser may inflate each chunk on this thread, so keep them small.
     const gzip = new DecompressionStream("gzip");
     const writer = gzip.writable.getWriter();
-    void writer.write(bytes).catch(() => {});
-    void writer.close().catch(() => {});
+    const feed = async () => {
+      for (const chunk of slices(bytes)) {
+        await writer.write(chunk);
+        await pause();
+      }
+      await writer.close();
+    };
+    // Reading reports any failure.
+    void feed().catch(() => {});
     const reader = gzip.readable.getReader();
     try {
       for (;;) {
@@ -63,18 +75,18 @@ async function inflate(bytes: Bytes, size: number, pause: Pause) {
   } else {
     // React Native and older browsers.
     const gunzip = new Gunzip(append);
-    const step = 8 * 1024;
-    for (let at = 0; at < bytes.length; at += step) {
-      gunzip.push(bytes.subarray(at, at + step), at + step >= bytes.length);
+    for (const chunk of slices(bytes)) {
+      gunzip.push(chunk);
       await pause();
     }
+    gunzip.push(new Uint8Array(0), true);
   }
   if (length !== size) throw new Error("Truncated card catalog");
   return json;
 }
 
-// previewJson ends every row with a newline. Each piece runs to one of them,
-// so it never splits a row or a character.
+// previewJson puts a newline between rows. Each piece runs to one of them, so
+// it never splits a row or a character.
 async function parse(json: Uint8Array, pause: Pause): Promise<Cards> {
   const cards = new Map<string, CatalogRow>();
   const step = 32 * 1024;
@@ -118,7 +130,13 @@ async function webDigest(bytes: Bytes) {
     return bytesToHex(
       new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
     );
-  return bytesToHex(sha256(bytes));
+  const hash = sha256.create();
+  const pause = pacer();
+  for (const chunk of slices(bytes, 64 * 1024)) {
+    hash.update(chunk);
+    await pause();
+  }
+  return bytesToHex(hash.digest());
 }
 
 async function cachedCards(store: Store, hash: string, digest: Digest) {

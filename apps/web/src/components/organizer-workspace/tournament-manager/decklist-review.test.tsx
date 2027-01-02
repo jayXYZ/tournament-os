@@ -95,9 +95,7 @@ test('a closed review panel checks nothing and does not read as nothing to revie
     status: args === 'skip' ? 'LoadingFirstPage' : 'Exhausted',
   }))
   act(() =>
-    root.render(
-      <FlaggedDecklists tournamentId={tournament._id} inspect={vi.fn()} />,
-    ),
+    root.render(<FlaggedDecklists tournament={tournament} inspect={vi.fn()} />),
   )
   const summary = () => container.querySelector('summary')?.textContent
   expect(paginate.mock.lastCall![1]).toBe('skip')
@@ -490,12 +488,33 @@ test('constructed events allow unverified lists for staff review', () => {
   expect(container.textContent).toContain('Card updates are delayed')
 })
 
+test('an empty queue is not an all-clear while stored flags are being rechecked', () => {
+  query.mockReturnValue({ version: 'v1', updatedAt: Date.now() })
+  const render = (decklistRecheck?: number) =>
+    act(() =>
+      root.render(
+        <FlaggedDecklists
+          tournament={{ ...tournament, decklistRecheck }}
+          inspect={vi.fn()}
+        />,
+      ),
+    )
+  render(1)
+  toggle(true)
+  expect(container.textContent).toContain('Checking submissions')
+  expect(container.textContent).toContain('may still change')
+  expect(container.textContent).not.toContain('No submitted lists need review')
+  render()
+  expect(container.textContent).toContain('needing review (0)')
+  expect(container.textContent).toContain('No submitted lists need review')
+})
+
 test('a long list stops loading by itself and shows the verdict at save', () => {
   const loadMore = vi.fn()
   const render = () =>
     act(() =>
       root.render(
-        <FlaggedDecklists tournamentId={tournament._id} inspect={vi.fn()} />,
+        <FlaggedDecklists tournament={tournament} inspect={vi.fn()} />,
       ),
     )
   const more = () =>

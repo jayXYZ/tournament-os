@@ -44,9 +44,9 @@ function entryLabel(name: string | undefined, id: RegistrationId) {
   return `${displayPlayerName(name)} · ${decklistTag(id)}`
 }
 
-// Both lists below read every entry, and again on each change to the event, so
-// they load only while staff have them open. A closed panel says so: silence
-// would read as nothing to review.
+// Both lists below read again as entries change, so they load only while staff
+// have them open. A closed panel says so: silence would read as nothing to
+// review.
 const unchecked = '· Open to check'
 
 export function MissingDecklists({
@@ -285,10 +285,10 @@ export function DecklistReview({
 }
 
 export function FlaggedDecklists({
-  tournamentId,
+  tournament,
   inspect,
 }: {
-  tournamentId: Id<'tournaments'>
+  tournament: Pick<Doc<'tournaments'>, '_id' | 'decklistRecheck'>
   inspect: (id: RegistrationId) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -297,10 +297,13 @@ export function FlaggedDecklists({
   // past an empty one. Staff ask for the rest of a long list.
   const { results, status, loadMore } = useEventPages(
     api.tournaments.decklists.listDecklistsForReview,
-    !open || now === undefined ? 'skip' : { tournamentId, now },
+    !open || now === undefined ? 'skip' : { tournamentId: tournament._id, now },
   )
   const more = status === 'CanLoadMore'
-  const complete = status === 'Exhausted'
+  // After a format or card change, stored flags are brought up to date in the
+  // background. Until then an empty list doesn't mean nothing needs review.
+  const rechecking = tournament.decklistRecheck !== undefined
+  const complete = status === 'Exhausted' && !rechecking
   return (
     <details
       className="rounded-lg border p-3 text-sm"
@@ -310,7 +313,7 @@ export function FlaggedDecklists({
         Submitted lists needing review{' '}
         {!open
           ? unchecked
-          : complete || more
+          : !rechecking && (complete || more)
             ? `(${results.length}${more ? '+' : ''})`
             : '· Checking submissions…'}
       </summary>
@@ -318,6 +321,12 @@ export function FlaggedDecklists({
         Current format checks include staff corrections. Previously accepted
         lists stay on file.
       </p>
+      {rechecking && (
+        <p role="status">
+          Rechecking every list after a format or card update. This list may
+          still change.
+        </p>
+      )}
       {complete && !results.length && <p>No submitted lists need review.</p>}
       <ul className="-mx-1 max-h-64 scroll-py-1 divide-y overflow-y-auto px-1">
         {[...results]

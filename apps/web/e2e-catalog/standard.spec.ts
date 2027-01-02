@@ -130,10 +130,12 @@ test('Standard refuses an illegal draft and preserves the player submission afte
     if (new URL(request.url()).hostname.endsWith('scryfall.com'))
       scryfall.push(request.url())
   })
-  await add.fill('Fores')
+  await add.fill('Forest')
   await expect(review.getByRole('option').first()).toHaveText('Forest')
   await add.press('Enter')
-  await expect(review.getByText('Forest', { exact: true })).toBeVisible()
+  await expect(
+    review.getByRole('button', { name: 'Add one Forest' }),
+  ).toBeVisible()
   expect(scryfall).toEqual([])
   await expect(
     review.getByRole('button', { name: 'Save correction' }),
@@ -156,7 +158,9 @@ test('Standard refuses an illegal draft and preserves the player submission afte
     player.getByText(/Staff corrected the list on file/),
   ).toBeVisible()
   await player.getByRole('tab', { name: /Sideboard · 1/ }).click()
-  await expect(player.getByText('Forest', { exact: true })).toBeVisible()
+  await expect(
+    player.getByRole('button', { name: 'Add one Forest' }),
+  ).toBeVisible()
   await expect(player.getByText('On file · Legal')).toBeVisible()
   await player.close()
 
