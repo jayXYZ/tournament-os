@@ -528,7 +528,7 @@ async function matchDecklistLink(
   if (
     tournament.lifecycle !== "in_progress" ||
     tournament.pendingCleanup ||
-    !(await listsReleased(ctx, tournament)) ||
+    !(await listsReleased(ctx, tournament, phases)) ||
     phase.phaseStatus !== "in_progress" ||
     round.roundStatus !== "in_progress" ||
     round.tournamentId !== tournament._id ||

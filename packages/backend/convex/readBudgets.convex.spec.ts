@@ -203,7 +203,9 @@ test("deletion doesn't read the whole round again on each pass", async () => {
     );
   }
   expect(await left()).toBe(0);
-  // Reading the whole round on every pass would total over 3,500.
+  // Each is read at least once. Reading the whole round on every pass would
+  // total over 3,500.
+  expect(matchesRead).toBeGreaterThanOrEqual(1024);
   expect(matchesRead).toBeLessThan(2 * 1024);
 });
 
@@ -336,7 +338,7 @@ test("a player's match view reads each document once", async () => {
       decklistRevision: 1,
     });
   });
-  const { result, got } = await reads(t, async (ctx) => {
+  const { result, got, queried } = await reads(t, async (ctx) => {
     const tournament = (await ctx.db.get("tournaments", tournamentId))!;
     const me = (await ctx.db.get(
       "tournamentRegistrations",
@@ -350,6 +352,7 @@ test("a player's match view reads each document once", async () => {
     opponent: { _id: registrationIds[1] },
   });
   expect(got).toHaveLength(new Set(got).size);
+  expect(count(queried, "tournamentPhases")).toBe(1);
   const link = result.kind === "match" && result.opponent?.decklist;
   if (!link) throw new Error("Expected a link to the opponent's list");
 

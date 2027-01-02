@@ -450,33 +450,31 @@ export function currentAttempt(ctx: QueryCtx, d: Delivery) {
 
 // The indexed lease set is also the concurrency limit. Concurrent pumps
 // conflict transactionally on the same ranges and cannot overbook the pool.
-export async function pump(
-  ctx: MutationCtx,
-  channel?: Delivery["channel"],
-  watch = false,
-) {
-  if (channel) return pumpChannel(ctx, channel, watch);
+export async function pump(ctx: MutationCtx, channel?: Delivery["channel"]) {
+  if (channel) return pumpChannel(ctx, channel);
   await pumpChannel(ctx, "push");
   await pumpChannel(ctx, "email");
 }
 
 // An action runs at most once, so a worker can vanish without releasing its
-// lease. While any lease is out, one wake per lease length watches for that.
-// The pump that leases from an empty pool starts it, and it stops once the pool
-// is empty again. A wake for every pump would add hundreds to a large release,
-// each finding work waiting and competing with the workers.
-async function pumpChannel(
+// lease. While any lease is out, one pump per channel is set for the moment the
+// first of them ends. The pump that leases from an empty pool sets it, and it
+// sets the next until it finds the pool empty. A watch that is no longer the
+// one on record is an ordinary pump.
+export async function pumpChannel(
   ctx: MutationCtx,
   channel: Delivery["channel"],
-  watch = false,
+  watchAt?: number,
 ) {
   const now = Date.now();
   const slots = deliverySlots[channel];
   let live = 0;
+  let firstEnd = now + leaseMs;
   for (const state of ["leased", "sending"] as const) {
     for (const d of await byState(ctx, channel, state).take(slots)) {
       if (d.dueAt! > now) {
         live += 1;
+        firstEnd = Math.min(firstEnd, d.dueAt!);
         continue;
       }
       const attempt = await currentAttempt(ctx, d);
@@ -554,14 +552,29 @@ async function pumpChannel(
       leases: pushes.slice(i, i + pushBatchSize),
     });
   }
-  if (live ? watch : leased)
-    await ctx.scheduler.runAt(now + leaseMs, internal.outbox.pump, {
-      channel,
-      watch: true,
-    });
+  // Other pumps leave the watch alone, so a large release never waits on it.
+  if (live ? watchAt !== undefined : leased)
+    await setWatch(ctx, channel, firstEnd, watchAt);
   // A skipped delivery has no worker to release its slot and continue.
   if (skipped && ready.length === available)
     await ctx.scheduler.runAfter(0, internal.outbox.pump, { channel });
+}
+
+async function setWatch(
+  ctx: MutationCtx,
+  channel: Delivery["channel"],
+  at: number,
+  previous: number | undefined,
+) {
+  const watch = await ctx.db
+    .query("deliveryWatches")
+    .withIndex("by_channel", (q) => q.eq("channel", channel))
+    .unique();
+  // Another is still to come, in time for every lease out now.
+  if (watch && watch.at !== previous && watch.at > Date.now()) return;
+  if (watch) await ctx.db.patch("deliveryWatches", watch._id, { at });
+  else await ctx.db.insert("deliveryWatches", { channel, at });
+  await ctx.scheduler.runAt(at, internal.outbox.watch, { channel, at });
 }
 
 type Suppression = Infer<typeof suppression>;

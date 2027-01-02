@@ -253,6 +253,12 @@ export default defineSchema({
   })
     .index("by_ownerId", ["ownerId"])
     .index("by_deliveryId_and_attempt", ["deliveryId", "attempt"]),
+  // When each channel next looks for lost workers. One row per channel, so a
+  // pool that empties and fills again keeps the watch it has.
+  deliveryWatches: defineTable({
+    channel: v.union(v.literal("push"), v.literal("email")),
+    at: v.number(),
+  }).index("by_channel", ["channel"]),
 
   // One active release. Its bounded name buckets change in the same transaction.
   cardPreviews: defineTable({ contentHash: v.string(), gzip: v.bytes() }),

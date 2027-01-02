@@ -84,12 +84,12 @@ isolated test event. All functions below are
    `confirmed` or `undeliverable`. No outcome proves a real device received it.
 3. Use `diagnostics` with the current epoch milliseconds in `now` for a
    bounded sample of queued, leased, sending, failed, suppressed and parked
-   work. While any lease is out, a check runs every 15 seconds. It resends work
-   whose worker was lost before the handoff and parks work lost after it. A
-   sweep every five minutes resumes unfinished pages. A temporary refusal gets
-   one automatic retry
-   after at least ten seconds within the publication minute. An uncertain
-   handoff parks until a receipt resolves it.
+   work. While any lease is out, one check per channel runs as the next lease
+   ends. It resends work whose worker was lost before the handoff and parks
+   work lost after it. A sweep every five minutes resumes unfinished pages. A
+   temporary refusal gets one automatic retry after at least ten seconds within
+   the publication minute. An uncertain handoff parks until a receipt resolves
+   it.
 4. For a definite failure, correct the simulated response and call `retry`
    with the original delivery ID. Provider delays, expiry and eligibility
    still apply. A parked or accepted delivery cannot be retried.

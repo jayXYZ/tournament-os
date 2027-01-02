@@ -50,13 +50,20 @@ export const fanOut = internalMutation({
   },
 });
 export const pump = internalMutation({
+  args: { channel: v.optional(v.union(v.literal("push"), v.literal("email"))) },
+  returns: v.null(),
+  handler: async (ctx, { channel }) => {
+    await delivery.pump(ctx, channel);
+  },
+});
+export const watch = internalMutation({
   args: {
-    channel: v.optional(v.union(v.literal("push"), v.literal("email"))),
-    watch: v.optional(v.boolean()),
+    channel: v.union(v.literal("push"), v.literal("email")),
+    at: v.number(),
   },
   returns: v.null(),
-  handler: async (ctx, { channel, watch }) => {
-    await delivery.pump(ctx, channel, watch);
+  handler: async (ctx, { channel, at }) => {
+    await delivery.pumpChannel(ctx, channel, at);
   },
 });
 // A backstop for scheduled work that failed outright. Pages, retries and lost

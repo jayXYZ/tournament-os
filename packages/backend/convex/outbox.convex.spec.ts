@@ -793,28 +793,79 @@ test("a worker lost after its handoff frees its slot without the sweep", async (
   expect(Date.now() - leasedAt).toBeLessThan(2 * leaseMs + 1000);
 });
 
+const watches = (t: ReturnType<typeof createConvexTest>) =>
+  t.run(async (ctx) =>
+    (await ctx.db.system.query("_scheduled_functions").collect()).filter(
+      ({ name, state }) =>
+        name.endsWith("outbox:watch") && state.kind === "pending",
+    ),
+  );
+
 test("one watch covers every lease in a release, and ends with them", async () => {
   const { t, configure, start, pages, deliveries } = await fixture(40);
   for (let i = 0; i < 40; i++) await configure(i);
   await start();
   const [{ _id }] = await pages();
-  const watches = () =>
-    t.run(async (ctx) =>
-      (await ctx.db.system.query("_scheduled_functions").collect()).filter(
-        ({ args, state }) => args[0].watch && state.kind === "pending",
-      ),
-    );
   for (const leased of [32, 40]) {
     await t.mutation(jobs.fanOut, { id: _id });
     await t.mutation(jobs.pump, { channel: "push" });
     const rows = await deliveries();
     expect(rows.filter((d) => d.state === "leased")).toHaveLength(leased);
     // A large release runs hundreds of pumps, which must not add one each.
-    expect(await watches()).toHaveLength(1);
+    expect(await watches(t)).toHaveLength(1);
   }
   await drainDeliveries(t);
   for (const d of await deliveries()) expect(d.state).toBe("accepted");
-  expect(await watches()).toEqual([]);
+  expect(await watches(t)).toEqual([]);
+});
+
+test("a channel that empties and fills again keeps its one watch", async () => {
+  const { t, configure, start, claim, deliveries } = await fixture();
+  await configure(0);
+  await start();
+  const lease = await claim();
+  await loseWorker(t);
+  await t.mutation(jobs.begin, lease);
+  await t.mutation(jobs.finish, { ...lease, response: "accepted" });
+  const [first] = await watches(t);
+
+  vi.advanceTimersByTime(10_000);
+  await t.finishInProgressScheduledFunctions();
+  await t.run((ctx) =>
+    ctx.db.patch("deliveries", lease.id, { state: "ready", dueAt: Date.now() }),
+  );
+  await t.mutation(jobs.pump, { channel: "push" });
+  await loseWorker(t);
+  expect(await watches(t)).toEqual([first]);
+
+  // It finds the new lease, and comes back just as that one ends.
+  vi.advanceTimersByTime(first.scheduledTime - Date.now());
+  await t.finishInProgressScheduledFunctions();
+  const [held] = await deliveries();
+  expect(held).toMatchObject({ state: "leased", attempt: 2 });
+  expect(await watches(t)).toMatchObject([{ scheduledTime: held.dueAt }]);
+  vi.advanceTimersByTime(held.dueAt! - Date.now());
+  await t.finishInProgressScheduledFunctions();
+  expect((await deliveries())[0].attempt).toBe(3);
+  expect(await watches(t)).toHaveLength(1);
+});
+
+test("a pump that reclaims a lease before its watch leaves one watch", async () => {
+  const { t, configure, start, claim, deliveries } = await fixture();
+  await configure(0);
+  await start();
+  await claim();
+  await loseWorker(t);
+  const [old] = await watches(t);
+  vi.setSystemTime(old.scheduledTime);
+  await t.mutation(jobs.pump, { channel: "push" });
+  await loseWorker(t);
+  const [held] = await deliveries();
+  expect(held).toMatchObject({ state: "leased", attempt: 2 });
+  // The old one still runs, late, and sets nothing.
+  await t.mutation(jobs.watch, old.args[0]);
+  await t.run((ctx) => ctx.scheduler.cancel(old._id));
+  expect(await watches(t)).toMatchObject([{ scheduledTime: held.dueAt }]);
 });
 
 test("diagnostics sample both channels together, newest failure first", async () => {
