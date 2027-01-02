@@ -38,7 +38,6 @@ import {
   ActivityIndicator,
   Keyboard,
   Pressable,
-  useWindowDimensions,
   ScrollView,
   StyleSheet,
   Text,
@@ -68,6 +67,7 @@ import { usePublishTabTournament } from "@/lib/tab-tournament";
 import { useAppAuth } from "@/lib/use-app-auth";
 import { RetryBoundary, ui } from "@/components/player/controls";
 import { Standings, History, useDropReview } from "@/components/player/results";
+import { TabBar } from "@/components/player/tab-bar";
 import { Deck } from "@/components/player/deck";
 
 export default function TournamentScreen() {
@@ -289,51 +289,9 @@ function TournamentContent({
   );
   const [visitedDeck, setVisitedDeck] = useState(false);
   const [drafting, setDrafting] = useState(false);
-  const { fontScale, width } = useWindowDimensions();
   const collects = event.tournament.decklistRequired;
   const tabs: Tab[] = ["Match", "Standings", "History"];
   if (collects || hasDeckRecord || visitedDeck) tabs.push("Deck");
-
-  // Remeasure native labels after a live type change. Let wider labels
-  // claim more room before wrapping, keeping the active panel mounted.
-  const tabBar = (
-    <View
-      key={fontScale}
-      accessibilityRole="tablist"
-      style={{
-        flexDirection: "row",
-        flexWrap: "wrap",
-        paddingHorizontal: 8,
-        gap: 4,
-      }}
-    >
-      {tabs.map((name) => (
-        <Pressable
-          key={name}
-          accessibilityRole="tab"
-          accessibilityState={{ selected: tab === name }}
-          onPress={() => {
-            Keyboard.dismiss();
-            if (name === "Deck") setVisitedDeck(true);
-            setTab(name);
-          }}
-          style={[
-            ui.button,
-            {
-              paddingHorizontal: 3,
-              flexGrow: 1,
-              flexBasis: width / fontScale < 375 ? "45%" : "auto",
-            },
-            tab === name && ui.selected,
-          ]}
-        >
-          <Text style={[ui.buttonText, tab === name && ui.selectedText]}>
-            {name}
-          </Text>
-        </Pressable>
-      ))}
-    </View>
-  );
 
   const panels = (
     <View style={ui.fill}>
@@ -401,7 +359,14 @@ function TournamentContent({
               : "This event is suspended. To withdraw before it starts, open it on the web."}
           </Text>
         )}
-      {tabBar}
+      <TabBar
+        tabs={tabs}
+        tab={tab}
+        select={(name) => {
+          if (name === "Deck") setVisitedDeck(true);
+          setTab(name);
+        }}
+      />
       {live && (event.publication.decklists?.canView || decklist) && (
         <View style={{ paddingHorizontal: 8, paddingTop: 4 }}>
           <PublicDecklists
@@ -670,11 +635,14 @@ function Play({
                 Refreshing pairing. Previous score entry only.
               </Text>
             )}
-            {event.tournament.forming ? (
-              view &&
-              tab === "Match" && <SessionSeat tournament={event.tournament} />
-            ) : review?.status === "pending" ||
-              review?.status === "submitted" ? (
+            {event.tournament.forming && view && tab === "Match" && (
+              <SessionSeat tournament={event.tournament} />
+            )}
+            {/* The seat above says what happens next, unless a Player Meeting
+                has given the player a table. */}
+            {event.tournament.forming &&
+            view?.kind !== "player_meeting" ? null : review?.status ===
+                "pending" || review?.status === "submitted" ? (
               <Text accessibilityLiveRegion="polite" style={ui.muted}>
                 Dropping from event…
               </Text>

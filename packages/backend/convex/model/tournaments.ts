@@ -28,7 +28,7 @@ import {
 } from "./phases";
 import { matchHasEnteredResult, recordMatchChange } from "./matchTally";
 import { inviteCodeGrantsAccess } from "./invites";
-import { enteredThroughLine } from "./lineEntries";
+import { enteredThroughLine, hasLineEntry } from "./lineEntries";
 import { onDemandStart, requireSessionSize } from "./onDemand";
 import { mintUniquePublicCode, parsePublicCode } from "./publicCodes";
 import { validRegistrationClosing } from "./registrationState";
@@ -715,11 +715,17 @@ export async function tournamentViewAccess(
     tournament._id,
     viewer._id,
   );
+  // Their earlier entry stands in for the invite, so they can join again.
+  const invited =
+    registration === null &&
+    (await enteredThroughLine(ctx, tournament, viewer._id));
   return {
     allowed:
       registration !== null ||
-      (await enteredThroughLine(ctx, tournament, viewer._id)),
+      invited ||
+      (await hasLineEntry(ctx, tournament, viewer._id)),
     confirmed: registration?.entryStatus === "confirmed",
+    invited,
     viewer,
   };
 }

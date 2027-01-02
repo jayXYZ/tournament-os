@@ -55,6 +55,8 @@ import {
   MissedSeat,
   SeatCard,
 } from "@/components/on-demand";
+import { Deck } from "@/components/player/deck";
+import { TabBar } from "@/components/player/tab-bar";
 import { SeriesLink } from "@/components/series-link";
 import { SignInButton } from "@/components/sign-in-button";
 import { Toast, useToast } from "@/components/toast";
@@ -98,16 +100,55 @@ export function JoinEventView(props: JoinProps) {
       </EventMessage>
     );
   const { tournament } = props.event;
+  const key = JSON.stringify([
+    scope,
+    tournament._id,
+    props.inviteCode,
+    tournament.registrationFields,
+  ]);
+  return tournament.onDemand && tournament.decklistRequired ? (
+    <LineTabs key={key} {...props} />
+  ) : (
+    <JoinDraft key={key} {...props} />
+  );
+}
+
+// Players submit their decklist while they wait in line. A session can start as
+// soon as it is created, which closes submissions.
+function LineTabs(props: JoinProps) {
+  const { event, registration } = props;
+  const [tab, setTab] = useState<"Line" | "Deck">("Line");
+  const waiting =
+    props.signedIn && registration?.entryStatus === "confirmed"
+      ? registration
+      : null;
+  const deck = waiting !== null && tab === "Deck";
+  const [drafting, setDrafting] = useState(false);
   return (
-    <JoinDraft
-      key={JSON.stringify([
-        scope,
-        tournament._id,
-        props.inviteCode,
-        tournament.registrationFields,
-      ])}
-      {...props}
-    />
+    <View style={styles.container}>
+      {waiting && <TabBar tabs={["Line", "Deck"]} tab={tab} select={setTab} />}
+      <View style={deck ? styles.hidden : styles.container}>
+        <JoinDraft {...props} />
+      </View>
+      {waiting && (deck || drafting) && (
+        <View style={deck ? styles.container : styles.hidden}>
+          <Deck
+            key={waiting._id}
+            tournamentId={event.tournament._id}
+            registrationId={waiting._id}
+            collects
+            onDraft={setDrafting}
+            sharing={
+              event.publication.decklists &&
+              decklistSharingLabel(
+                event.publication.decklists,
+                event.tournament.lifecycle,
+              )
+            }
+          />
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -1067,6 +1108,7 @@ function capitalize(text: string) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: palette.background },
+  hidden: { display: "none" },
   content: { padding: 20, gap: 16 },
   card: {
     backgroundColor: palette.card,

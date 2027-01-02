@@ -90,6 +90,7 @@ export async function seatLine(
     const seats = await checkSeats(ctx, session);
     if (seats.missed.length) {
       for (const entry of seats.missed) await missCheckIn(ctx, session, entry);
+      await releaseSeats(ctx, session, seats.missed.length);
       return await again(ctx, lineId);
     }
     checkingIn ||= seats.awaiting;

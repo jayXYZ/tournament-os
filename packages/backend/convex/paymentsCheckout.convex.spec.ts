@@ -2258,6 +2258,7 @@ test("native private entry returns only to the public code and observes the curr
     tournamentId,
     name: "Paid Cup",
     confirmed: false,
+    line: false,
     session: null,
     repeatDropFeesKept: false,
     order: { orderId: order._id, totalCents: 2194, status: "awaiting_payment" },
@@ -2269,12 +2270,14 @@ test("native private entry returns only to the public code and observes the curr
   );
   expect(await player.query(query, view)).toMatchObject({
     confirmed: false,
+    line: false,
     order: { status: "requires_payment" },
   });
   await completePayment(t, order, "late");
   await completePayment(t, order, "late");
   expect(await player.query(query, view)).toMatchObject({
     confirmed: true,
+    line: false,
     order: { status: "paid" },
   });
   await expect(player.action(checkout, retry)).rejects.toThrow();

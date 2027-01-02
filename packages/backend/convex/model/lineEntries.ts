@@ -8,8 +8,8 @@ import { heldOrderForRegistration, moveOrders } from "./payments";
 import { participantForUser } from "./participants";
 import { tiebreakRandom } from "./random";
 import {
-  adjustConfirmedRegistrationCount,
   registrationForParticipant,
+  registrationForUser,
 } from "./registrations";
 
 // Entries moving between a line and its sessions (model/line.ts). The row keeps
@@ -111,6 +111,7 @@ export async function requireOwnEntries(ctx: QueryCtx, tournament: Tournament) {
     );
 }
 
+// The caller releases the session's seat.
 export async function missCheckIn(
   ctx: MutationCtx,
   session: Tournament,
@@ -130,7 +131,6 @@ export async function missCheckIn(
     missedCheckIn: { session: session.name, held: held !== null },
   });
   if (held) await releaseHold(ctx, held, entry);
-  await adjustConfirmedRegistrationCount(ctx, session, -1);
   await returnToLine(ctx, session, entry._id);
 }
 
@@ -168,20 +168,8 @@ export async function missedSeat(
   return null;
 }
 
-// More unfinished events than anyone plays at once.
-const MAX_UNFINISHED = 50;
-
-function unfinishedEntries(ctx: QueryCtx, participantId: Id<"participants">) {
-  return ctx.db
-    .query("tournamentRegistrations")
-    .withIndex(
-      "by_participantId_and_tournamentEnded_and_tournamentStartDate",
-      (q) =>
-        q.eq("participantId", participantId).eq("tournamentEnded", undefined),
-    )
-    .order("desc")
-    .take(MAX_UNFINISHED);
-}
+// More events than anyone plays in at once, or has entered lately.
+const MAX_ENTRIES = 50;
 
 // Where a player already has a place in an on-demand event: its line, or a
 // session they are still playing in or about to. Dropping or being eliminated
@@ -191,13 +179,19 @@ export async function placeInSeries(
   event: Pick<Tournament, "_id" | "seriesId">,
   participantId: Id<"participants">,
 ) {
-  for (const entry of await unfinishedEntries(ctx, participantId)) {
-    if (
-      entry.tournamentId === event._id ||
-      entry.entryStatus !== "confirmed" ||
-      entry.participationStatus !== "active"
+  const entries = await ctx.db
+    .query("tournamentRegistrations")
+    .withIndex("by_participantId_and_ended_and_statuses_and_start", (q) =>
+      q
+        .eq("participantId", participantId)
+        .eq("tournamentEnded", undefined)
+        .eq("entryStatus", "confirmed")
+        .eq("participationStatus", "active"),
     )
-      continue;
+    .order("desc")
+    .take(MAX_ENTRIES);
+  for (const entry of entries) {
+    if (entry.tournamentId === event._id) continue;
     const other = await ctx.db.get("tournaments", entry.tournamentId);
     if (
       other &&
@@ -233,7 +227,8 @@ export async function currentEntry(
 }
 
 // Whether a line already let this player in, so they can rejoin a private one
-// without its invite. Their row left with them when they got a seat.
+// without its invite, even after their session is over. Their row left with them
+// when they got a seat.
 export async function enteredThroughLine(
   ctx: QueryCtx,
   event: Pick<Tournament, "_id" | "onDemand" | "seriesId">,
@@ -241,15 +236,39 @@ export async function enteredThroughLine(
 ) {
   const participant = event.onDemand && (await participantForUser(ctx, userId));
   if (!participant) return false;
-  for (const entry of await unfinishedEntries(ctx, participant._id))
+  const entries = await ctx.db
+    .query("tournamentRegistrations")
+    .withIndex(
+      "by_participantId_and_entryStatus_and_tournamentStartDate",
+      (q) =>
+        q.eq("participantId", participant._id).eq("entryStatus", "confirmed"),
+    )
+    .order("desc")
+    .take(MAX_ENTRIES);
+  for (const entry of entries)
     if (
-      entry.entryStatus === "confirmed" &&
       entry.tournamentId !== event._id &&
       (await ctx.db.get("tournaments", entry.tournamentId))?.seriesId ===
         event.seriesId
     )
       return true;
   return false;
+}
+
+// A session's page stays open to a player whose entry went back to the line, so
+// it can tell them why they lost the seat.
+export async function hasLineEntry(
+  ctx: QueryCtx,
+  { onDemand, seriesId }: Pick<Tournament, "onDemand" | "seriesId">,
+  userId: Id<"users">,
+) {
+  const series =
+    !onDemand && seriesId && (await ctx.db.get("eventSeries", seriesId));
+  return (
+    !!series &&
+    series.lineId !== undefined &&
+    (await registrationForUser(ctx, series.lineId, userId)) !== null
+  );
 }
 
 // One place at a time in an on-demand event. A series of scheduled sessions has

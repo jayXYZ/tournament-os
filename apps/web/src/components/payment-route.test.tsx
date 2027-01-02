@@ -235,6 +235,7 @@ test('paying for an on-demand event says they are in line, then that they have a
   })
   queries.order.mockReturnValue({ status: 'authorized' })
   queries.entry.mockReturnValue({ entryStatus: 'confirmed' })
+  queries.missed.mockReturnValue(null)
   queries.seat.mockReturnValue(undefined)
   expect(renderTournament().textContent).toBe('Checking your payment')
   queries.seat.mockReturnValue(null)
@@ -261,6 +262,8 @@ test('paying for an on-demand event says they are in line, then that they have a
   queries.entry.mockReturnValue({ entryStatus: 'cancelled' })
   queries.order.mockReturnValue({ status: 'canceled' })
   queries.seat.mockReturnValue(null)
+  queries.missed.mockReturnValue(undefined)
+  expect(renderTournament().textContent).toBe('Checking your payment')
   queries.missed.mockReturnValue({ session: 'Friday Draft #3', held: true })
   const missed = renderTournament().textContent
   expect(missed).toContain('so you lost your seat. Your card wasn’t charged.')

@@ -517,6 +517,11 @@ export async function restoreEntry(
     isPaidEvent(tournament) &&
     !paidOrder &&
     !(await entrySettlesFeeOutsideApp(ctx, registration));
+  // A session can't hold a card, and a player still has to check in to it.
+  if (payable && tournament.formingFrom)
+    throw userError(
+      "This session can't take a payment before it starts. Enroll the player instead and settle the fee with them.",
+    );
   if (payable) {
     await setRegistrationState(ctx, registration._id, {
       entryStatus: "pending",

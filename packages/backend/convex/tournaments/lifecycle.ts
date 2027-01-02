@@ -54,6 +54,7 @@ import {
   validCheckInMinutes,
   requireWithinDay,
   scheduleOnDemandHours,
+  wakeLine,
 } from "../model/onDemand";
 import {
   deleteTournamentDocument,
@@ -991,6 +992,7 @@ export const deleteTournament = mutation({
       visibility: "private",
       updatedAt: Date.now(),
     });
+    await wakeLine(ctx, tournament);
 
     // Small tournaments clear within one transaction; larger ones continue in
     // self-rescheduled batches to stay within transaction limits.

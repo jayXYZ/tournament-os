@@ -58,7 +58,7 @@ export async function mySeat(
   return {
     ...seat,
     checkIn: {
-      by: entry.attendance ? undefined : entry.checkInBy,
+      by: entry.attendance || event.suspended ? undefined : entry.checkInBy,
       done: !!entry.attendance,
       waitingFor: awaiting + Math.max(empty, 0),
     },

@@ -172,6 +172,8 @@ export const getMyEntryPayment = query({
       // An on-demand event takes payment only within these hours. The client
       // holds the clock.
       onDemandHours: v.optional(onDemandHoursValidator),
+      // Paid to join an on-demand event, whether or not its line has closed.
+      line: v.boolean(),
       scheduleWarning: scheduleWarningValidator,
       repeatDropFeesKept: v.optional(v.boolean()),
       order: v.union(
@@ -224,6 +226,7 @@ export const getMyEntryPayment = query({
             )
           : undefined,
       onDemandHours: onDemandHours(tournament) ?? undefined,
+      line: tournament.onDemand !== undefined,
       admissionRevision: registration?.admissionRevision,
       scheduleWarning: details?.convention?.scheduleWarning,
       // A card hold costs nothing to leave, however often.

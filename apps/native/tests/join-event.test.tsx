@@ -66,6 +66,26 @@ vi.mock("@/lib/client-clock", () => ({ useClientClock: () => 0 }));
 vi.mock("@/components/public-decklists", () => ({
   PublicDecklists: () => null,
 }));
+vi.mock("@/components/player/deck", async () => {
+  const { useState } = await import("react");
+  const { Pressable, Text } = await import("react-native");
+  return {
+    Deck: ({ onDraft }: { onDraft: (drafting: boolean) => void }) => {
+      const [cards, setCards] = useState(0);
+      return (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            setCards(cards + 1);
+            onDraft(true);
+          }}
+        >
+          <Text>{`Cards: ${cards}`}</Text>
+        </Pressable>
+      );
+    },
+  };
+});
 vi.mock("@/components/sign-in-button", () => ({ SignInButton: () => null }));
 vi.mock("@/components/toast", () => ({
   Toast: () => null,
@@ -379,6 +399,33 @@ test("a player joins an on-demand event's line, sees their place and can leave",
       expectedCancellation: { orderId: "order", outcome: "hold_released" },
     },
   );
+});
+
+test("a player submits their decklist while they wait in line", async () => {
+  line.page = page(5, 3);
+  const collects = {
+    ...waiting,
+    tournament: { ...waiting.tournament, decklistRequired: true },
+  };
+  render(collects);
+  expect(document.querySelector('[role="tab"]')).toBeNull();
+  render(collects, inLine);
+  const tab = async (name: string) => {
+    const found = [
+      ...document.querySelectorAll<HTMLElement>('[role="tab"]'),
+    ].find((item) => item.textContent === name)!;
+    await act(async () => found.click());
+  };
+  expect(text()).toContain("You’re number 3 in line.");
+  expect(text()).not.toContain("Cards");
+  await tab("Deck");
+  await press("Cards: 0");
+  // A draft survives a look at the line.
+  await tab("Line");
+  await tab("Deck");
+  expect(text()).toContain("Cards: 1");
+  render(waiting, inLine);
+  expect(document.querySelector('[role="tab"]')).toBeNull();
 });
 
 test("a seat from the line replaces joining, and a missed check-in says so", async () => {

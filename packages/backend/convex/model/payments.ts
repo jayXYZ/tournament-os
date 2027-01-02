@@ -856,6 +856,19 @@ export async function requireEntryFeeEditable(
       "Entry fee settings are locked once a payment exists for this event",
     );
   }
+  // A line's orders leave it with their players. Its fee and its waiting
+  // sessions' have to match while any of them can still take a replacement.
+  const feeding =
+    tournament.formingFrom !== undefined ||
+    (tournament.onDemand !== undefined &&
+      (await ctx.db
+        .query("tournaments")
+        .withIndex("by_formingFrom", (q) => q.eq("formingFrom", tournament._id))
+        .first()) !== null);
+  if (feeding)
+    throw userError(
+      "Entry fee settings are locked while a session is waiting to start.",
+    );
 }
 
 // The PaidEventRef extended with each kind's price source — ADR 0004's

@@ -830,6 +830,25 @@ test("a copy starts its own series that repeats like the original", async () => 
   expect(copy!.repeats).toBe(true);
 });
 
+test("deleting a test session that hasn't started lets the next one form", async () => {
+  const { owner, event, join, sessions, settle } = await setup({
+    isTestEvent: true,
+    repeats: false,
+  });
+  await owner.mutation(registrations.setCheckInEnabled, {
+    ...event,
+    enabled: true,
+  });
+  await join(1, 2, 3, 4);
+  const [{ _id: tournamentId }, ...others] = await sessions();
+  expect(others).toEqual([]);
+  await owner.mutation(lifecycle.deleteTournament, { tournamentId });
+  await settle();
+  const [next] = await sessions();
+  expect(next._id).not.toBe(tournamentId);
+  expect(next.formingFrom).toBeDefined();
+});
+
 test("deleting a test event's line leaves its sessions playing", async () => {
   const { t, owner, as, event, tournamentId, join, read, series, settle } =
     await setup({ isTestEvent: true });

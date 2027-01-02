@@ -2500,6 +2500,16 @@ test("a seat from a line can be checked in to or given up before play, and a pla
     "You have a seat in Friday Draft #3You’re checked in. Waiting for 2 more players.",
   );
   expect(document.body.textContent).not.toContain("Session details");
+  expect(document.body.textContent).not.toContain("Player meeting");
+  // A Player Meeting comes before the start, and they need its table.
+  mocks.current.mockReturnValue({
+    ...match,
+    kind: "player_meeting",
+    meeting: { phaseName: "Phase 1", tableNumber: 3, seatmateName: "Bob" },
+  });
+  render();
+  expect(document.body.textContent).toContain("You have a seat in");
+  expect(document.body.textContent).toContain("Table 3");
   await act(async () => button("Give up my seat").click());
   await act(async () => button("Confirm: give up my seat").click());
   expect(mocks.cancel).toHaveBeenCalledWith({

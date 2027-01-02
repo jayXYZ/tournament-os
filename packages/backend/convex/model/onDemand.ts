@@ -94,6 +94,19 @@ export async function requestSeating(
     await ctx.scheduler.runAfter(0, internal.series.seat, { lineId });
 }
 
+// Called when a session's players stop playing in it, or it ends or goes away. One
+// of them can be waiting in the line, passed over until now.
+export async function wakeLine(
+  ctx: MutationCtx,
+  { seriesId }: Pick<Doc<"tournaments">, "seriesId">,
+) {
+  const series = seriesId && (await ctx.db.get("eventSeries", seriesId));
+  const line =
+    series?.lineId && (await ctx.db.get("tournaments", series.lineId));
+  if (line && line.pendingCleanup === undefined)
+    await requestSeating(ctx, line);
+}
+
 // Whether the event's players have only had their cards held. A session charges
 // them once it starts, and an event that ends first never does.
 export function holdsCards(

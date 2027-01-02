@@ -31,6 +31,7 @@ import {
   requireHoursAhead,
   requirePlayable,
   scheduleOnDemandHours,
+  wakeLine,
 } from "./onDemand";
 import { openLineOf } from "./lineEntries";
 import { mayActAlone } from "./access";
@@ -1759,6 +1760,7 @@ async function executeCompleteTournament(
     actorRole: "organizer",
     event: { type: "tournament_completed" },
   });
+  await wakeLine(ctx, tournament);
   // Completion is the payout trigger for paid events: the refund window is
   // long closed and every charge has settled, so the entry fees sweep to the
   // organization (payments/payouts.ts).
@@ -1849,8 +1851,7 @@ export async function cancelTournament(
       : { actorRole: "system" as const }),
     event: { type: "tournament_cancelled" },
   });
-  const line = await openLineOf(ctx, tournament);
-  if (line) await requestSeating(ctx, line);
+  await wakeLine(ctx, tournament);
   if ((tournament.entryFeeCents ?? 0) > 0) {
     await syncOrganizationPaymentHold(ctx, {
       kind: "tournament",

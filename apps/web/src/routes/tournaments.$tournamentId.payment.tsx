@@ -161,7 +161,9 @@ function OrderOutcome({
 
   const seat = useMySeat(line ? tournamentId : null)
   const missed = useMissedCheckIn(line ? tournamentId : null)
-  const loading = registration === undefined || (line && seat === undefined)
+  const loading =
+    registration === undefined ||
+    (line && (seat === undefined || missed === undefined))
   // Its released hold would read as a payment that never went through.
   if (missed)
     return (

@@ -609,6 +609,43 @@ describe("checking in", () => {
     expect(await field(_id)).toEqual([2, 3]);
   });
 
+  test("a private session still opens for a player who lost their seat in it", async () => {
+    const { t, owner, event, join, checkIn, sessions, wait } = await twoSeats();
+    await join(1, 2, 3);
+    await owner.mutation(lifecycle.updateTournamentVisibility, {
+      ...event,
+      visibility: "private",
+    });
+    const [{ _id, publicCode }] = await sessions();
+    await t.run((ctx) =>
+      ctx.db.patch("tournaments", _id, { visibility: "private" }),
+    );
+    const page = (n: number) =>
+      t
+        .withIdentity(playerIdentity(n))
+        .query(lifecycle.getPublicTournament, { publicCode });
+    await wait(5 * MINUTE);
+    expect(await page(2)).not.toBeNull();
+    expect(await page(4)).toBeNull();
+    await join(1);
+    await checkIn(_id, 3, 1);
+    expect((await sessions())[0].lifecycle).toBe("in_progress");
+    expect(await page(2)).not.toBeNull();
+  });
+
+  test("a session's registration stays closed once its line has", async () => {
+    const { owner, event, join, sessions } = await twoSeats();
+    await join(1, 2);
+    const [{ _id }] = await sessions();
+    await owner.mutation(lifecycle.cancelTournament, event);
+    await expect(
+      owner.mutation(lifecycle.setRegistration, {
+        tournamentId: _id,
+        registration: "open",
+      }),
+    ).rejects.toThrow("players come from the line");
+  });
+
   test("turning it on or off for a session already forming applies at once", async () => {
     const { owner, event, join, sessions, field, settle, wait } = await setup({
       checkIn: true,
@@ -633,6 +670,11 @@ describe("checking in", () => {
     await turn(false);
     await wait(2 * MINUTE);
     expect(await field(tournamentId)).toEqual([1, 2]);
+    // Their old deadline has passed. Turning it back on gives them a new one.
+    await turn(true);
+    await wait(4 * MINUTE);
+    expect(await field(tournamentId)).toEqual([1, 2]);
+    await turn(false);
     await join(3, 4);
     expect(await sessions()).toMatchObject([{ lifecycle: "in_progress" }]);
   });
@@ -680,7 +722,7 @@ describe("checking in", () => {
         tournamentId: _id,
         registration: "open",
       }),
-    ).rejects.toThrow("takes its players from the line");
+    ).rejects.toThrow("players come from the line");
   });
 
   test("a player meeting leaves the start to the organizer and fixes who is in", async () => {
@@ -727,8 +769,15 @@ describe("checking in", () => {
           ...(reason && { reason }),
         } as never,
       );
+    const deadline = async () =>
+      (await t
+        .withIdentity(playerIdentity(1))
+        .query(api.tournaments.player.getMySeat, { tournamentId: _id }))!
+        .checkIn!.by;
     await wait(3 * MINUTE);
+    expect(await deadline()).toBeGreaterThan(Date.now());
     await review("Checking");
+    expect(await deadline()).toBeUndefined();
     await wait(30 * MINUTE);
     expect(await field(_id)).toEqual([1, 2]);
     await review();
@@ -834,21 +883,59 @@ describe("playing again", () => {
     expect(await field()).toEqual([1]);
   });
 
-  test("a private line lets its own players back in without the invite", async () => {
-    const { t, owner, event, join, sessions, field } = await setup({
+  test("a player passed over is seated as soon as they stop playing elsewhere", async () => {
+    const { t, owner, join, sessions, field, settle } = await setup({
       playerCapacity: 2,
       repeats: true,
     });
-    await join(1, 2);
+    const [first] = await join(1, 2);
+    await organizerDrop(owner, first);
+    await join(1);
+    await t.run(async (ctx) => {
+      await ctx.db.patch("tournamentRegistrations", first, {
+        participationStatus: "active",
+      });
+    });
+    await join(3);
+    expect(await sessions()).toHaveLength(1);
+    await organizerDrop(owner, first);
+    await settle();
+    expect(await field((await sessions())[1]._id)).toEqual([1, 3]);
+  });
+
+  test("a private line lets its own players back in without the invite", async () => {
+    const { t, owner, event, join, read, sessions, field } = await setup({
+      playerCapacity: 2,
+      repeats: true,
+    });
+    const [, second] = await join(1, 2);
     await owner.mutation(lifecycle.updateTournamentVisibility, {
       ...event,
       visibility: "private",
     });
     const [{ _id }] = await sessions();
     await reviewAndDrop(t.withIdentity(playerIdentity(1)), _id);
+    // The apps offer to join only what the server says they may.
+    const { publicCode } = await read();
+    const page = (n: number) =>
+      t
+        .withIdentity(playerIdentity(n))
+        .query(lifecycle.getPublicTournament, { publicCode });
+    expect((await page(1))!.joinAccess.invited).toBe(true);
     await join(1);
     expect(await field()).toEqual([1]);
+    expect(await page(3)).toBeNull();
     await expect(join(3)).rejects.toThrow("not open for registration");
+    // Nor does their session ending shut them out.
+    await t.run(async (ctx) => {
+      await ctx.db.patch("tournaments", _id, { lifecycle: "completed" });
+      await ctx.db.patch("tournamentRegistrations", second, {
+        tournamentEnded: true,
+      });
+    });
+    expect((await page(2))!.joinAccess.invited).toBe(true);
+    await join(2);
+    expect(await sessions()).toHaveLength(2);
   });
 });
 

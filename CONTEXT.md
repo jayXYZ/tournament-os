@@ -955,7 +955,7 @@ holds at most 500.
 - **Creating a session.** Once enough players are waiting to fill one, the
   first of them get seats in a new session. Unless the event keeps running, it
   creates one only when no other is waiting to start. An organizer can create
-  one early with at least two players.
+  one early with at least two players, even while another is waiting.
 - **A seat is the player's** from the moment the session is created. Checking in
   sooner than others gains nothing.
 - **Order.** Empty seats in sessions that haven't started fill first, oldest
@@ -966,6 +966,8 @@ holds at most 500.
   active in an unfinished session of the same event. Dropping or being eliminated
   frees them at once, so they can join again while that session plays on. Staff
   add players to the Line, never straight into a session that it still fills.
+  Once the Line has closed, they can enroll a player in a session that hasn't
+  started, and settle any fee with the player directly.
 - **Closing.** The Line closes when the organizer closes it, or after the last
   start. If the event doesn't keep running, it also closes once a session
   starts and no other is waiting to. After the last start it keeps its players
@@ -984,7 +986,7 @@ themselves in, and staff can do it for them or undo it.
 - **Missing it** loses the seat, releases the Card Hold and gives the seat to the
   next player in the Line, who gets the full time. So does leaving, or staff
   skipping the player. The player can rejoin at the back, even for the same
-  session, and sees what happened until they do.
+  session, and the Line's page says what happened until they do.
 - **Nobody to replace them.** Players who checked in keep their seats, and the
   session waits for the next player to join or for staff to start it short.
 - **Turned off,** a session starts as soon as it is full, and nobody is replaced

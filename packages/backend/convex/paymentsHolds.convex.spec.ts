@@ -483,6 +483,59 @@ test("a player who misses check-in is never charged, and can pay to rejoin", asy
   expect(stripe.refunds).toEqual([]);
 });
 
+test("a fee can't change while a session still takes players from its line", async () => {
+  const { t, owner, event, pay, sessions, checkIn, settle } = await setup({
+    checkIn: true,
+    repeats: true,
+  });
+  const fee = (tournamentId: Id<"tournaments">, entryFeeCents: number) =>
+    owner.mutation(lifecycle.updateTournamentSetup, {
+      tournamentId,
+      entryFeeCents,
+    });
+  await pay(1);
+  await pay(2);
+  await settle();
+  // Both orders left the line with their players.
+  const [{ _id }] = await sessions();
+  for (const tournamentId of [event.tournamentId, _id])
+    await expect(fee(tournamentId, 0)).rejects.toThrow("locked");
+  await checkIn(_id, 1, 2);
+  await fee(event.tournamentId, 0);
+  // Nor can a free session be sent players who paid.
+  for (const n of [3, 4])
+    await t
+      .withIdentity(playerIdentity(n))
+      .mutation(registrations.registerSelf, event);
+  await settle();
+  await expect(fee(event.tournamentId, 2000)).rejects.toThrow(
+    "while a session is waiting to start",
+  );
+  await expect(fee((await sessions())[1]._id, 2000)).rejects.toThrow(
+    "while a session is waiting to start",
+  );
+});
+
+test("a session takes no payment before it starts, even once its line has closed", async () => {
+  const { owner, event, pay, order, sessions, settle } = await setup({
+    checkIn: true,
+  });
+  await pay(1);
+  const gone = await pay(2);
+  await settle();
+  const [{ _id }] = await sessions();
+  await owner.mutation(lifecycle.cancelTournament, event);
+  await settle(5 * 60_000);
+  // With no line to go back to, their entry stays in the session.
+  const { registrationId, ...rest } = await order(gone.orderId);
+  expect(rest).toMatchObject({ tournamentId: _id, entryStatus: "cancelled" });
+  await expect(
+    owner.mutation(registrations.reinstateRegistration, {
+      registrationId: registrationId as Id<"tournamentRegistrations">,
+    }),
+  ).rejects.toThrow("can't take a payment before it starts");
+});
+
 test("the line's link follows a held card into its session, and leaving there frees it", async () => {
   const { t, event, pay, order, sessions, settle } = await setup({
     checkIn: true,

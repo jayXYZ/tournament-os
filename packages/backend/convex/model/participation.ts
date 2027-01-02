@@ -5,6 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
 import type { CutoffPartition } from "./cutoffs";
+import { wakeLine } from "./onDemand";
 import { syncRegistrationPaymentStatusFor } from "./payments";
 import { activeRegistrations } from "./registrations";
 import {
@@ -337,6 +338,12 @@ export async function setRegistrationState(
     await moveDisqualifiedToStandingsTail(ctx, tournamentId, registrationId);
   }
   await delta.apply(ctx, tournamentId);
+  if (
+    registration.participationStatus === "active" &&
+    update.entryStatus === "confirmed" &&
+    update.participationStatus !== "active"
+  )
+    await wakeLineOf(ctx, tournamentId);
   // The payment-status mirror reads differently on a confirmed seat (a
   // closed unpaid order owes nothing there), so a row entering or leaving
   // the confirmed state re-derives it — an enrollment or free restore of a
@@ -367,6 +374,12 @@ async function applyStateBatch(
     (registration) => patchRegistrationRow(ctx, registration, update, delta),
   );
   await delta.apply(ctx, registrations[0].tournamentId);
+  await wakeLineOf(ctx, registrations[0].tournamentId);
+}
+
+async function wakeLineOf(ctx: MutationCtx, tournamentId: Id<"tournaments">) {
+  const tournament = await ctx.db.get("tournaments", tournamentId);
+  if (tournament) await wakeLine(ctx, tournament);
 }
 
 // Dropped players whose elimination is not yet on record. Rows already

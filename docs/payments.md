@@ -331,6 +331,10 @@ the webhook confirms the entry. The order moves with the registration into the
 session, and back to the Line if the player loses the seat before the start. Both
 keep their IDs, so a webhook that arrives after a move still finds its order.
 
+A session takes no payments before it starts. While one is waiting to, neither
+its entry fee settings nor the Line's can change, because players and their
+orders still move between the two.
+
 - **Taking one.** Each checkout attempt reads whether the event is a Line. If
   so, the order stores `hold: "requested"` and its Checkout Session uses manual
   capture. Changing the event's opening time expires the sessions already open,

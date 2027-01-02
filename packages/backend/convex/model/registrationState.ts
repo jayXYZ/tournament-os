@@ -5,7 +5,6 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
-import { requireOwnEntries } from "./lineEntries";
 import { closingPassed } from "./registrations";
 import { validStartDate } from "./tournaments";
 import { requestPromotion } from "./waitlist";
@@ -147,7 +146,12 @@ export async function setRegistration(
     throw userError(
       "Registration can only open or close while the event is upcoming.",
     );
-  if (choice !== "closed") await requireOwnEntries(ctx, tournament);
+  // Its players come from a line, which holds their cards. Anyone joining here
+  // would be charged at once, and could still lose the seat by not checking in.
+  if (choice !== "closed" && tournament.formingFrom)
+    throw userError(
+      "This session's players come from the line, so its registration stays closed.",
+    );
   // Opening again after the closing time sets that time aside.
   const reopens = choice !== "closed" && closingPassed(tournament);
   const fields = registrationFieldsFor(

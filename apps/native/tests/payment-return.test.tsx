@@ -1486,7 +1486,11 @@ test("paying for an on-demand event leads to a place in line, a seat, or why it 
       name: "Cup",
       confirmed,
       session,
-      onDemandHours: { opensAt: 0, closesAt: Number.MAX_SAFE_INTEGER },
+      // Its hours no longer show once the line has closed.
+      onDemandHours: confirmed
+        ? { opensAt: 0, closesAt: Number.MAX_SAFE_INTEGER }
+        : undefined,
+      line: true,
       order: { status: order, orderId: "order", totalCents: 2194 },
     });
     render();

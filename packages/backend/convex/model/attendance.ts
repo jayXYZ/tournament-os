@@ -3,7 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { auditPlayerRef, logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
-import { startCheckIn } from "./line";
+import { restartCheckIn, startCheckIn } from "./line";
 import { requestSeating } from "./onDemand";
 import {
   activeRegistrations,
@@ -75,7 +75,9 @@ export async function configureCheckIn(
     actorRole: "organizer",
     event: { type: "check_in_setting_changed", enabled },
   });
-  // Each player in a session from a line now gets a deadline, or needs none.
+  // Each player in a session from a line now gets a deadline, or needs none. One
+  // left from before check-in was turned off may have passed.
+  if (enabled) await restartCheckIn(ctx, tournament);
   await requestSeating(ctx, tournament);
 }
 

@@ -214,9 +214,7 @@ function Order({ code, subject }: { code: string; subject: string }) {
   // The line may have given them a seat, or even taken it back, while they were
   // in Checkout.
   const seat = useMySeat(event?.session ? event.tournamentId : null);
-  const missed = useMissedCheckIn(
-    event?.onDemandHours ? event.tournamentId : null,
-  );
+  const missed = useMissedCheckIn(event?.line ? event.tournamentId : null);
   const pending = state === "awaiting" || state === "required";
   const checkout = useEntryCheckout(
     code,
