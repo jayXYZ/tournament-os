@@ -161,6 +161,31 @@ test('an account already in order writes nothing, until its identity changes', a
   expect(upsertMe).toHaveBeenCalledTimes(2)
 })
 
+test('a sign-in still on its way is not sent again', async () => {
+  vi.useFakeTimers()
+  let refuse!: (error: Error) => void
+  upsertMe.mockReturnValueOnce(
+    new Promise((_, reject) => {
+      refuse = reject
+    }),
+  )
+  // Offline, the call waits for the connection to return.
+  await renderWith('ready', false, true)
+  await settle(() => vi.advanceTimersByTime(600_000))
+  await settle(() => latest?.retry())
+  expect(upsertMe).toHaveBeenCalledTimes(1)
+  await settle(() =>
+    refuse(new Error('[CONVEX M(users:upsertMe)] Server Error')),
+  )
+  expect(latest?.failure).toBe(ACCOUNT_SETUP_FAILED_MESSAGE)
+  // A late manual retry is one call too.
+  await settle(() => vi.advanceTimersByTime(600_000))
+  upsertMe.mockReturnValueOnce(new Promise(() => {}))
+  await settle(() => latest?.retry())
+  expect(upsertMe).toHaveBeenCalledTimes(2)
+  vi.useRealTimers()
+})
+
 test('two sessions with different tokens do not keep undoing each other', async () => {
   await renderWith('ready', false, 'old picture')
   expect(upsertMe).toHaveBeenCalledTimes(1)

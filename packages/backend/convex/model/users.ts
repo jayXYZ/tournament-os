@@ -304,8 +304,8 @@ export async function signInCurrentUser(
 // hasUnclaimedGuest reports: null for nothing, else a key that names it. The
 // apps don't repeat a key for a while. Two open sessions can hold different
 // tokens for one account until both refresh, and each would otherwise keep
-// undoing the other's write. It must turn null once upsertUser has run, or the apps would
-// sign in again on every page load.
+// undoing the other's write. It must turn null once upsertUser has run, or the
+// apps would sign in again on every page load.
 export async function signInDue(ctx: QueryCtx): Promise<string | null> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) return null;

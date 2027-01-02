@@ -99,7 +99,9 @@ export function useEnsureUserRow(
   const retry = useCallback(() => {
     if (settingUp) return;
     setFailure(null);
-    if (write) setSettingUp(true);
+    // One at a time. Offline, Convex queues each call and sends them all once
+    // it reconnects.
+    setSettingUp(true);
     (write ? write(api.users.upsertMe, {}) : upsertMe())
       .catch((error: unknown) =>
         setFailure({
@@ -108,9 +110,7 @@ export function useEnsureUserRow(
             error instanceof ConvexError ? undefined : connectionCount,
         }),
       )
-      .finally(() => {
-        if (write) setSettingUp(false);
-      });
+      .finally(() => setSettingUp(false));
   }, [upsertMe, write, connectionCount, settingUp]);
 
   useEffect(() => {

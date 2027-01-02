@@ -27,14 +27,15 @@ export function DecklistPolicyField({
 }) {
   const automatic = checked && isConstructed(format)
   // Read once. This only explains the setting, and the clock still notices a
-  // release growing old while the form is open.
+  // release growing old while the form is open. With none published yet this
+  // stays live, so the first one clears the warning.
   const release = useSettledQuery(
     api.cardCatalog.latest,
     automatic ? {} : 'skip',
     true,
   )
   const now = useDeckClock({
-    enabled: automatic && release !== undefined,
+    enabled: automatic && !!release,
     updatedAt: release?.updatedAt,
   })
   const delayed =
