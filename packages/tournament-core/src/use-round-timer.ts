@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 
 import {
   extendRoundTimer,
@@ -34,7 +34,8 @@ export function useRoundTimer(
   const [now, setNow] = useState(() => Date.now());
 
   const running = visible && timer?.kind === "running";
-  useEffect(() => {
+  // Before paint, so a clock coming back never shows the time it stopped at.
+  useLayoutEffect(() => {
     if (!running) {
       return;
     }

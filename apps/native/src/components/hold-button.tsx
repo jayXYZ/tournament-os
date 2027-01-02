@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Animated,
@@ -322,15 +322,15 @@ export function HoldButton({
   const armed = phase === "armed";
   // The sweep slides in from the left while its face slides back by the same
   // amount, so the label stays put as the edge moves across it. The native
-  // driver can move a view but not resize one.
-  const sweep = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-width, 0],
-  });
-  const hold = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [width, 0],
-  });
+  // driver can move a view but not resize one. Kept across renders, because a
+  // new one in the middle of a hold can flash the empty button.
+  const [sweep, hold] = useMemo(
+    () =>
+      [-width, width].map((from) =>
+        progress.interpolate({ inputRange: [0, 1], outputRange: [from, 0] }),
+      ),
+    [progress, width],
+  );
 
   const face =
     phase === "success"

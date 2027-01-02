@@ -569,7 +569,7 @@ function Play({
     // An obsolete notification doesn't revoke access to the match log.
     // Keep drop actions unavailable until the player reopens the event.
     if (tab === "History" && !changedSeat && view)
-      return (
+      return focused ? (
         <History
           round={round}
           reporting={!!score?.busy}
@@ -577,7 +577,7 @@ function Play({
           tournamentId={tournamentId}
           current={undefined}
         />
-      );
+      ) : null;
     if (!view)
       return (
         <Text accessibilityLiveRegion="polite" style={[ui.content, ui.muted]}>

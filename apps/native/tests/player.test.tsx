@@ -1579,6 +1579,14 @@ test("a notification opens only its resolved match, without inheriting a decklis
   expect(document.body.textContent).not.toMatch(
     /Drop from event|This pairing is no longer available/,
   );
+  mocks.focused.mockReturnValue(false);
+  openNotice();
+  expect(document.body.textContent).not.toMatch(
+    /Match history|This pairing is no longer available/,
+  );
+  mocks.focused.mockReturnValue(true);
+  openNotice();
+  expect(document.body.textContent).toContain("Match history");
   await tap("Match");
   await tap("Back to tournaments");
   expect(mocks.dismissTo).toHaveBeenCalledExactlyOnceWith("/");
