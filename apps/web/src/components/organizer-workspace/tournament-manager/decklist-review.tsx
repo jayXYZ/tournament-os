@@ -376,7 +376,7 @@ export function FlaggedDecklists({
             if (!loading) loadMore()
           }}
         >
-          Load more
+          {loading ? 'Loading…' : 'Load more'}
         </Button>
       )}
     </details>

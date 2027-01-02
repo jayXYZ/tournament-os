@@ -164,7 +164,11 @@ test("scheduled refresh streams JSONL, skips unchanged data and recovers from a 
   await expect(refresh()).rejects.toThrow();
   const stale = await latest();
   expect(await preview()).toEqual(gzip);
-  expect(stale).toEqual({ ...release, delayed: true });
+  expect(stale).toEqual({
+    ...release,
+    delayed: true,
+    missed: updatedAt + 1000,
+  });
   expect(check({ ...stale!, cards }).status).toBe("unverified");
   // A new archive with different prices and order still has identical gameplay.
   const reordered = gzipSync(
@@ -236,15 +240,45 @@ test("scheduled refresh streams JSONL, skips unchanged data and recovers from a 
     .mockResolvedValueOnce(new Response(new Uint8Array(small)));
   await expect(retry(updatedAt + 3000)).rejects.toThrow("Incomplete");
   expect((await stored()).size).toBe(entries.size);
-  // An older release must not hide the export that is still missing, even if
-  // Scryfall lists that release again. Keep it delayed and keep retrying.
-  await t.run(async (ctx) => {
-    const current = (await ctx.db.query("cardReleases").first())!;
-    await ctx.db.patch("cardReleases", current._id, { delayed: undefined });
-  });
-  fetchMock.mockResolvedValueOnce(metadata(updatedAt + 2000));
-  await expect(retry(updatedAt + 3000)).rejects.toThrow("backwards");
+  // An older import that finishes later must not hide the missing export.
+  const publishAt = async (at: number, contentHash: string) => {
+    const {
+      version: _version,
+      delayed: _delayed,
+      ...current
+    } = (await latest())!;
+    const { rechecking: _rechecking, missed: _missed, ...row } = current;
+    await t.mutation(internal.cardCatalog.publish, {
+      ...row,
+      updatedAt: at,
+      contentHash,
+      version: `test-${at}`,
+      gzip,
+      generation:
+        contentHash === row.contentHash
+          ? undefined
+          : await t.mutation(internal.cardCatalog.stage, { entries: [] }),
+    });
+  };
   expect((await latest())?.delayed).toBe(true);
+  const unchanged = (await latest())!.contentHash!;
+  await publishAt(updatedAt + 2400, unchanged);
+  expect((await latest())?.delayed).toBe(true);
+  await publishAt(updatedAt + 2500, "b".repeat(64));
+  expect((await latest())?.delayed).toBe(true);
+  // Nor may a refresh that finds only that older release.
+  fetchMock.mockResolvedValueOnce(metadata(updatedAt + 2500));
+  await expect(refresh()).rejects.toThrow("backwards");
+  expect((await latest())?.delayed).toBe(true);
+  await t.mutation(internal.cardCatalog.setDelayed, {
+    version: `test-${updatedAt + 2500}`,
+    contentHash: "b".repeat(64),
+    delayed: false,
+  });
+  expect((await latest())?.delayed).toBe(true);
+  // The missing export itself ends the delay.
+  await publishAt(updatedAt + 3000, "b".repeat(64));
+  expect((await latest())?.delayed).toBeUndefined();
 });
 
 test("an existing release without a preview can be initialized at the same timestamp", async () => {

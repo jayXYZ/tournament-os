@@ -64,7 +64,6 @@ function companionRestriction(card: Card) {
   return line?.split(" (")[0].trim();
 }
 
-// The full bulk export is larger than the action's memory budget.
 // A short or shrunken export is more likely broken than true.
 export function completeCounts(counts: number[], previous?: number[]) {
   return (
@@ -75,6 +74,7 @@ export function completeCounts(counts: number[], previous?: number[]) {
   );
 }
 
+// The full bulk export is larger than the action's memory budget.
 export async function buildCatalog(lines: AsyncIterable<string>) {
   const cards = new Map<
     string,

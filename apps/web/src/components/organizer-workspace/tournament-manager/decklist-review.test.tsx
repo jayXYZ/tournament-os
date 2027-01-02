@@ -527,8 +527,8 @@ test('a long list stops loading by itself and shows the verdict at save', () => 
       ),
     )
   const more = () =>
-    Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent === 'Load more',
+    Array.from(container.querySelectorAll('button')).find((button) =>
+      /^Load(ing…| more)$/.test(button.textContent),
     )
   query.mockReturnValue({ version: 'v1', updatedAt: Date.now() })
   paginate.mockImplementation((_query, args) => ({
@@ -572,6 +572,7 @@ test('a long list stops loading by itself and shows the verdict at save', () => 
   paginate.mockReturnValue({ results, status: 'LoadingMore', loadMore })
   loadMore.mockClear()
   render()
+  expect(more()!.textContent).toBe('Loading…')
   act(() => more()!.click())
   expect(loadMore).not.toHaveBeenCalled()
   paginate.mockReturnValue({ results, status: 'Exhausted', loadMore })

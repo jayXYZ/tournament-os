@@ -44,6 +44,7 @@ export const refresh = internalAction({
   returns: v.string(),
   handler: async (ctx, { retry = 0, missed = 0 }): Promise<string> => {
     const previous = await ctx.runQuery(api.cardCatalog.latest, {});
+    missed = Math.max(missed, previous?.missed ?? 0);
     // A successful manual run or another job may have recovered the feed. An
     // overlapping import of an older export has not.
     if (retry && previous && !previous.delayed && previous.updatedAt >= missed)
@@ -133,20 +134,12 @@ export const refresh = internalAction({
         counts,
       });
     } catch (error) {
-      // Another job may have published since. That release is fine unless it
-      // is older than the export this one failed to import.
-      const current = await ctx.runQuery(api.cardCatalog.latest, {});
-      if (
-        current &&
-        (current.updatedAt < missed ||
-          (current.version === previous?.version &&
-            current.contentHash === previous.contentHash))
-      )
-        await ctx.runMutation(internal.cardCatalog.setDelayed, {
-          version: current.version,
-          contentHash: current.contentHash,
-          delayed: true,
-        });
+      await ctx.runMutation(internal.cardCatalog.setDelayed, {
+        version: previous?.version,
+        contentHash: previous?.contentHash,
+        delayed: true,
+        missed,
+      });
       if (retry < retryHours.length) {
         await ctx.scheduler.runAfter(
           retryHours[retry] * 60 * 60 * 1000,

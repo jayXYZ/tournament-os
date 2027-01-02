@@ -27,7 +27,11 @@ export async function currentRelease(ctx: QueryCtx) {
 export const latest = query({
   args: {},
   returns: v.union(
-    v.object({ ...release, rechecking: v.optional(v.boolean()) }),
+    v.object({
+      ...release,
+      missed: v.optional(v.number()),
+      rechecking: v.optional(v.boolean()),
+    }),
     v.null(),
   ),
   handler: async (ctx) => {
@@ -37,6 +41,7 @@ export const latest = query({
         contentHash: row.contentHash,
         version: row.version,
         delayed: row.delayed,
+        missed: row.missed,
         rechecking: row.rechecking,
         updatedAt: row.updatedAt,
         source: row.source,
@@ -48,23 +53,27 @@ export const latest = query({
 
 // A failed download must never make a previous release authoritative for
 // refusals. Check both identifiers because the first preview publication
-// can upgrade a release without changing the archive version.
+// can upgrade a release without changing the archive version. Another import
+// may have published meanwhile. That release is fine unless it is older than
+// the export that failed.
 export const setDelayed = internalMutation({
   args: {
-    version: v.string(),
+    version: v.optional(v.string()),
     contentHash: v.optional(v.string()),
     delayed: v.boolean(),
+    missed: v.optional(v.number()),
   },
   returns: v.null(),
-  handler: async (ctx, { version, contentHash, delayed }) => {
+  handler: async (ctx, { version, contentHash, delayed, ...args }) => {
     const row = await currentRelease(ctx);
-    if (
-      row?.version === version &&
-      row.contentHash === contentHash &&
-      !!row.delayed !== delayed
-    )
+    if (!row) return null;
+    const missed = Math.max(args.missed ?? 0, row.missed ?? 0);
+    const behind = missed > row.updatedAt;
+    const same = row.version === version && row.contentHash === contentHash;
+    if (delayed ? same || behind : same && !behind)
       await ctx.db.patch("cardReleases", row._id, {
         delayed: delayed || undefined,
+        missed: behind ? missed : undefined,
       });
     return null;
   },
@@ -117,10 +126,13 @@ export const publish = internalMutation({
       !completeCounts(next.counts, previous?.counts)
     )
       throw new Error("Incomplete card release");
+    const missed = previous?.missed ?? 0;
+    const behind = missed > next.updatedAt && { delayed: true, missed };
     // A price-only export advances provenance and keeps the same rows.
     if (previous && previous.contentHash === next.contentHash) {
       await ctx.db.replace("cardReleases", previous._id, {
         ...next,
+        ...behind,
         generation: previous.generation,
         rechecking: previous.rechecking,
       });
@@ -136,14 +148,14 @@ export const publish = internalMutation({
     const data = { contentHash: next.contentHash, gzip };
     if (preview) await ctx.db.replace("cardPreviews", preview._id, data);
     else await ctx.db.insert("cardPreviews", data);
-    const row = { ...next, generation, rechecking: true };
+    const row = { ...next, ...behind, generation, rechecking: true };
     if (previous) await ctx.db.replace("cardReleases", previous._id, row);
     else await ctx.db.insert("cardReleases", row);
     await ctx.scheduler.runAfter(0, internal.cardCatalog.clearStale, {});
     await ctx.scheduler.runAfter(
       0,
       internal.tournaments.decklists.recheckActive,
-      { lifecycle: "upcoming", cursor: null },
+      { lifecycle: "upcoming", cursor: null, generation },
     );
     return next.version;
   },

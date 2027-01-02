@@ -147,8 +147,9 @@ recheck ever stops partway, the panel keeps saying so. Run the internal
 mutation `tournaments/decklists:recheckActive` with
 `{"lifecycle":"upcoming","cursor":null}` to recheck every active event. A field
 of 2,048 took under a minute in a [local test](performance.md#card-catalog-and-decklist-review-on-2027-01-02).
-New card data rechecks upcoming events and events in progress. A finished
-event keeps the flags it ended with. Opening a list always checks it live.
+New card data rechecks upcoming events and events in progress. A recheck
+already running when an event finishes still completes, and after that the
+event keeps its flags. Opening a list always checks it live.
 
 Compare the declared card and the starting deck against the current Oracle text.
 The checker displays the restriction when available. It does **not**
@@ -287,7 +288,10 @@ is part of routine refreshes.
 - A failed refresh leaves the last good catalog in place and marks it delayed.
   On a caught failure, the importer retries up to three times, waiting one,
   six and then 24 hours between attempts. A successful manual refresh
-  makes pending retries skip the download. The weekly schedule stays fixed.
+  makes pending retries skip the download. If an older export is imported
+  after a newer one failed, it stays delayed until one at least as new as the
+  failed export is in place. Until then, a refresh that finds only older
+  exports fails with "Scryfall release moved backwards". The weekly schedule stays fixed.
   The app also treats a catalog as delayed
   nine days after Scryfall exported it, allowing two days beyond the weekly
   interval for publication and scheduling lag. There is no submission expiry.

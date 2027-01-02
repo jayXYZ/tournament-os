@@ -263,6 +263,9 @@ export default defineSchema({
     // Absent until the first compressed publication on an existing deployment.
     contentHash: v.optional(v.string()),
     delayed: v.optional(v.boolean()),
+    // The newest export that failed to import, while this release is older.
+    // It stays delayed until an export at least that new is in place.
+    missed: v.optional(v.number()),
     version: v.string(),
     updatedAt: v.number(),
     source: v.string(),
