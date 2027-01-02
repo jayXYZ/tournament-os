@@ -32,6 +32,7 @@ const sameAlert = (a: PlayerAlert | null, b: PlayerAlert | null) =>
     a.id === b.id &&
     a.text === b.text &&
     a.detail === b.detail &&
+    a.action.label === b.action.label &&
     a.deadline === b.deadline &&
     a.persist === b.persist &&
     a.announceOnly === b.announceOnly)
@@ -47,12 +48,17 @@ export function AlertToast({
   onClose,
 }: {
   alert: PlayerAlert | null | undefined
-  // The alert's time ran out, or the player closed it or used its action.
-  // Never called when the source withdraws it.
+  // The toast's six seconds ran out, or the player closed it or used its
+  // action. Never called when the source or the deadline withdraws it.
   onClose?: () => void
 }) {
   const [alert, setAlert] = useState<PlayerAlert | null>(null)
-  if (current !== undefined && !sameAlert(current, alert)) setAlert(current)
+  const [clock, setClock] = useState(0)
+  if (current !== undefined && !sameAlert(current, alert)) {
+    setAlert(current)
+    // It may have been late to arrive, and past its deadline already.
+    setClock(Date.now())
+  }
 
   const latest = useRef({ action: current?.action, onClose })
   useEffect(() => {
@@ -63,7 +69,6 @@ export function AlertToast({
   })
 
   const deadline = alert?.deadline
-  const [clock, setClock] = useState(0)
   useEffect(() => {
     if (deadline === undefined || clock >= deadline) return
     const timer = setTimeout(
@@ -99,6 +104,8 @@ export function AlertToast({
       document.removeEventListener('focusout', focusOut)
       if (toastKey.current) toast.dismiss(toastKey.current)
       toastKey.current = null
+      // A removed button takes focus with it, often without a focusout.
+      setFocusedId(null)
     }
   }, [id])
 
@@ -128,6 +135,8 @@ export function AlertToast({
       action: {
         label,
         onClick: () => {
+          // A withdrawn toast can still be pressed while it animates out.
+          if (toastKey.current !== key) return
           const { action } = latest.current
           close()
           action?.run()

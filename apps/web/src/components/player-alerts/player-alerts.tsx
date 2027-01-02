@@ -26,15 +26,17 @@ export function PlayerAlerts() {
 // is in.
 function PlayingAlerts() {
   const { connectionCount, isWebSocketConnected } = useConvexConnectionState()
-  const visible = useTabVisible()
+  const visit = useTabVisit()
   // A hidden tab stops listening. Coming back sets a new baseline, as a
-  // reconnect does, so nothing it missed is replayed.
-  const events = useMyAlerts(visible ? Math.max(1, connectionCount) : null)
+  // reconnect does, so nothing it missed is replayed. Both numbers only grow,
+  // so each baseline is a new subscription. Repeating an earlier one could
+  // start from the result Convex still holds for it.
+  const events = useMyAlerts(visit === null ? null : visit + connectionCount)
   return events?.map((event) => (
     <EventAlert
       key={event.myRegistrationId}
       event={event}
-      active={visible && isWebSocketConnected}
+      active={visit !== null && isWebSocketConnected}
     />
   ))
 }
@@ -80,14 +82,17 @@ function EventAlert({
   )
 }
 
-function useTabVisible() {
-  const [visible, setVisible] = useState(
-    () => typeof document !== 'undefined' && !document.hidden,
+let visits = 0
+
+// A new number each time the tab comes into view, and null while it is hidden.
+function useTabVisit() {
+  const [visit, setVisit] = useState(() =>
+    typeof document === 'undefined' || document.hidden ? null : ++visits,
   )
   useEffect(() => {
-    const update = () => setVisible(!document.hidden)
+    const update = () => setVisit(document.hidden ? null : ++visits)
     document.addEventListener('visibilitychange', update)
     return () => document.removeEventListener('visibilitychange', update)
   }, [])
-  return visible
+  return visit
 }

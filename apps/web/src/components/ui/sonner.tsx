@@ -17,6 +17,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
       theme={theme}
+      // Timers run on every toast, so one behind another could expire unread.
+      expand
+      visibleToasts={6}
       offset={{
         bottom: 'calc(var(--bottom-clearance) + 24px)',
         right: 'calc(var(--safe-right) + 24px)',

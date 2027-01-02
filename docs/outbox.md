@@ -17,8 +17,8 @@ player controller. An open controller reports whether Match is in view, so
 pairings, start and clock alerts are then read to screen readers without a
 toast. The missing result reminder still shows.
 
-All events come from one query, `getMyAlerts`. It reads up to 64 entries that
-haven't ended and, for each event under way, the player's own seat, round and
+All events come from one query, `getMyAlerts`. It reads up to 64 entries,
+cancelled ones included, whose events haven't ended, earliest start first, and, for each event under way, the player's own seat, round and
 settings. It never reads the opponent, decklists or roster, and a held round
 says only that pairings are pending. A hidden tab unsubscribes. First load,
 reconnecting and returning to the tab set a baseline, so nothing missed is

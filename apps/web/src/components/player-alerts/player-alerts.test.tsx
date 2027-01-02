@@ -95,6 +95,7 @@ const toasts = () =>
       ' | ' +
       (el.querySelector('[data-description]')?.textContent ?? ''),
   )
+const observation = (): number => mocks.events.mock.lastCall![0]
 const action = () =>
   document.querySelector<HTMLButtonElement>(onScreen + ' [data-action]')!
 const spoken = () =>
@@ -163,6 +164,12 @@ test('two events alert separately, and losing one withdraws only its toast', () 
   }
   show(held, { ...other, kind: 'pairings_pending' })
   show(match, other)
+  // Side by side. A stacked one would expire behind the other, unread.
+  expect(
+    document.querySelectorAll(
+      onScreen + '[data-visible=true][data-expanded=true]',
+    ),
+  ).toHaveLength(2)
   expect(toasts().sort()).toEqual(
     [
       'Round 1 · Table 7 | Friday Modern',
@@ -190,12 +197,14 @@ test('a first load, a reconnect and a return to the tab replay nothing', () => {
     connectionCount: 2,
   })
   mocks.events.mockReturnValue(undefined)
+  const connected = observation()
   render(<PlayerAlerts />)
-  expect(mocks.events).toHaveBeenLastCalledWith(2)
+  expect(observation()).toBeGreaterThan(connected)
   show(match)
   expect(toasts()).toEqual([])
 
   show(held)
+  const before = observation()
   hidden = true
   act(() => document.dispatchEvent(new Event('visibilitychange')))
   expect(mocks.events).toHaveBeenLastCalledWith(null)
@@ -203,6 +212,14 @@ test('a first load, a reconnect and a return to the tab replay nothing', () => {
   hidden = false
   act(() => document.dispatchEvent(new Event('visibilitychange')))
   settle()
+  expect(toasts()).toEqual([])
+  // Never a number used before, or Convex could answer from its cache with
+  // the held round, and the pairing would then look new.
+  const returned = observation()
+  expect(returned).toBeGreaterThan(before)
+  mocks.user.mockReturnValue('another')
+  show(match)
+  expect(observation()).toBeGreaterThan(returned)
   expect(toasts()).toEqual([])
 })
 
@@ -346,6 +363,93 @@ test('a lasting alert stays until it is withdrawn, closed or past its deadline',
   expect(toasts()).toEqual(ready)
   render(null)
   expect(toasts()).toEqual([])
+})
+
+test('an alert that arrives past its deadline is never shown or read out', async () => {
+  const late: PlayerAlert = {
+    id: 'session/1',
+    kind: 'session',
+    text: 'Check in by 7:42 PM.',
+    action: { label: 'Check in', run: vi.fn() },
+    persist: true,
+    deadline: Date.now() - 1000,
+  }
+  const added = vi.fn()
+  const observer = new MutationObserver(added)
+  render(null)
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+  })
+  render(<AlertToast alert={late} />)
+  await Promise.resolve()
+  const text = added.mock.calls
+    .flatMap(([records]) => records as Array<MutationRecord>)
+    .flatMap(({ addedNodes }) => [...addedNodes])
+    .map((node) => node.textContent)
+  observer.disconnect()
+  // The empty status region was added, so the observer was listening.
+  expect(text).toEqual([''])
+})
+
+test('a withdrawn toast leaves no working button or focus hold behind', () => {
+  const run = vi.fn()
+  const next = vi.fn()
+  const alert: PlayerAlert = {
+    id: 'reminder/1',
+    kind: 'reminder',
+    text: 'Your match still needs a result.',
+    action: { label: 'View match', run },
+  }
+  render(<AlertToast alert={alert} />)
+  const old = action()
+  act(() => old.focus())
+  // Replaced, but still animating out.
+  act(() =>
+    root.render(
+      <>
+        <AlertToast
+          alert={{
+            ...alert,
+            id: 'pairing/2',
+            action: { label: 'Open', run: next },
+          }}
+        />
+        <Toaster />
+      </>,
+    ),
+  )
+  act(() => old.click())
+  expect(run).not.toHaveBeenCalled()
+  expect(next).not.toHaveBeenCalled()
+  settle()
+
+  render(<AlertToast alert={alert} />)
+  act(() => action().focus())
+  render(<AlertToast alert={null} />)
+  render(<AlertToast alert={alert} />)
+  expect(toasts()).toHaveLength(1)
+  settle(6000)
+  settle()
+  expect(toasts()).toEqual([])
+})
+
+test('an alert keeps its button label and action together', () => {
+  const run = vi.fn()
+  const alert: PlayerAlert = {
+    id: 'session/1',
+    kind: 'session',
+    text: 'Your session is ready.',
+    action: { label: 'Check in', run: vi.fn() },
+    persist: true,
+  }
+  render(<AlertToast alert={alert} />)
+  render(<AlertToast alert={{ ...alert, action: { label: 'Open', run } }} />)
+  expect(action().textContent).toBe('Open')
+  act(() => action().click())
+  settle()
+  expect(run).toHaveBeenCalledOnce()
 })
 
 test('an alert for what is already on screen is only read out', () => {
