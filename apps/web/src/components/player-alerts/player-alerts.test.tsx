@@ -98,6 +98,21 @@ const toasts = () =>
 const observation = (): number => mocks.events.mock.lastCall![0]
 const action = () =>
   document.querySelector<HTMLButtonElement>(onScreen + ' [data-action]')!
+// Moves the pointer onto or off a toast, with the mouse events that follow.
+const point = (
+  type: 'pointerover' | 'pointerout',
+  to: Element | null,
+  name = '',
+) =>
+  act(() => {
+    const target = [...document.querySelectorAll(onScreen)].find((el) =>
+      el.textContent.includes(name),
+    )!
+    for (const event of [type, type.replace('pointer', 'mouse')])
+      target.dispatchEvent(
+        new MouseEvent(event, { bubbles: true, relatedTarget: to }),
+      )
+  })
 const spoken = () =>
   [...document.querySelectorAll('[role=status]')]
     .map((el) => el.textContent)
@@ -265,21 +280,13 @@ test('a toast lasts six seconds, and longer under the pointer or focus', () => {
 
   show(held)
   show(match)
-  const list = document.querySelector('[data-sonner-toaster]')!
-  act(() => {
-    list.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
-  })
+  point('pointerover', null)
   settle(20_000)
   expect(toasts()).toHaveLength(1)
-  act(() => {
-    list.dispatchEvent(
-      new MouseEvent('mouseout', {
-        bubbles: true,
-        relatedTarget: document.body,
-      }),
-    )
-  })
-  settle(6000)
+  point('pointerout', document.body)
+  settle(5000)
+  expect(toasts()).toHaveLength(1)
+  settle(1000)
   settle()
   expect(toasts()).toEqual([])
 
@@ -302,18 +309,12 @@ test('the pointer holds a toast when its neighbor leaves or focus moves on', () 
     myRegistrationId: 'other',
     tournament: { name: 'Sunday Draft', lifecycle: 'in_progress' },
   }
-  const point = (type: string, to: Element | null) =>
-    act(() => {
-      const event = { bubbles: true, relatedTarget: to }
-      action().dispatchEvent(new MouseEvent(type, event))
-      const plain = type === 'pointerover' ? 'mouseover' : 'mouseout'
-      action().dispatchEvent(new MouseEvent(plain, event))
-    })
   show({ ...other, kind: 'pairings_pending' }, held)
   show(other, match)
+  expect(toasts()).toHaveLength(2)
+  point('pointerover', null, 'Friday Modern')
   show(match)
-  expect(toasts()).toHaveLength(1)
-  point('pointerover', null)
+  settle()
   settle(20_000)
   expect(toasts()).toHaveLength(1)
   act(() => action().focus())
@@ -321,6 +322,23 @@ test('the pointer holds a toast when its neighbor leaves or focus moves on', () 
   settle(20_000)
   expect(toasts()).toHaveLength(1)
   point('pointerout', document.body)
+  settle(6000)
+  settle()
+  expect(toasts()).toEqual([])
+})
+
+test('a press that is cut short does not hold the alerts after it', () => {
+  // Sonner captures the pointer, and a made-up press has none to capture.
+  vi.spyOn(Element.prototype, 'setPointerCapture').mockReturnValue()
+  show(held)
+  show(match)
+  act(() => {
+    action().dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+  })
+  // Withdrawn under the finger, so the toast never sees it lift.
+  show(held)
+  show(match)
+  expect(toasts()).toHaveLength(1)
   settle(6000)
   settle()
   expect(toasts()).toEqual([])

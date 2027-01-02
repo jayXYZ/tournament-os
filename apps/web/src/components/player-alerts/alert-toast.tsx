@@ -81,8 +81,7 @@ export function AlertToast({
   const shown = live && !alert.announceOnly ? alert : null
   const spoken = live && alert.announceOnly ? alert : null
 
-  // The alert in use, which must not leave. Sonner pauses for the pointer
-  // only, and stops when a toast beside this one leaves.
+  // The alert in use, which must not leave.
   const [focusedId, setFocusedId] = useState<string | null>(null)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   const toastKey = useRef<string | null>(null)
@@ -141,7 +140,7 @@ export function AlertToast({
       id: key,
       testId: key,
       description: detail,
-      duration: held ? Infinity : ALERT_MS,
+      duration: Infinity,
       closeButton: persist,
       classNames: { actionButton: 'h-8! px-3!' },
       action: {
@@ -155,9 +154,20 @@ export function AlertToast({
         },
       },
       onDismiss: close,
-      onAutoClose: close,
     })
-  }, [id, text, detail, label, persist, held])
+  }, [id, text, detail, label, persist])
+
+  // Not Sonner's timer. That one ignores the keyboard, runs under the pointer
+  // once a neighboring toast leaves, and stops for good after a press that
+  // never ends.
+  useEffect(() => {
+    if (id === undefined || held) return
+    const timer = setTimeout(() => {
+      // No key once the player has closed it.
+      if (toastKey.current) toast.dismiss(toastKey.current)
+    }, ALERT_MS)
+    return () => clearTimeout(timer)
+  }, [id, held])
 
   const spokenId = spoken?.id
   useEffect(() => {
