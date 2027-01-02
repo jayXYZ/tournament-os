@@ -14,12 +14,17 @@ export function restoreDialogFocus(
   // starting point on the destination without adding a permanent tab stop.
   if (document.activeElement !== document.body) return
   const main = document.querySelector('main')
-  if (!main) return
-  if (!main.hasAttribute('tabindex')) {
-    main.tabIndex = -1
-    main.addEventListener('blur', () => main.removeAttribute('tabindex'), {
+  if (main) focusRegion(main)
+}
+
+// Left focusable, a region would take every click on its blank space and send
+// Tab back to its top.
+export function focusRegion(region: HTMLElement) {
+  if (!region.hasAttribute('tabindex')) {
+    region.tabIndex = -1
+    region.addEventListener('blur', () => region.removeAttribute('tabindex'), {
       once: true,
     })
   }
-  main.focus({ preventScroll: true })
+  region.focus({ preventScroll: true })
 }

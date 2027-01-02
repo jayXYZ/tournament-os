@@ -10,7 +10,10 @@ import {
   previewJson,
   reviewAfter,
 } from "@paper-pairings/shared/decklist-coverage";
-import { nativeDecklistActions } from "../../../apps/native/src/lib/decklist";
+import {
+  nativeDecklistActions,
+  previewDecklist,
+} from "../../../apps/native/src/lib/decklist";
 import { api, internal } from "./_generated/api";
 import {
   organizerIdentity,
@@ -831,8 +834,11 @@ test.each([pasted, banned])(
         Date.now(),
         fixtureCatalog,
       );
+    expect(
+      previewDecklist(draft, (await view())!, Date.now(), fixtureCatalog)
+        .status,
+    ).toBe("illegal");
     const before = await actions();
-    expect(before.preview.status).toBe("illegal");
     expect(await before.submit()).toMatchObject({
       ok: false,
       refusal: { status: "illegal", rules: ["banned"] },

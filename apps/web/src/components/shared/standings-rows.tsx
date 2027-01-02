@@ -16,6 +16,9 @@ import type { StandingRow } from '@paper-pairings/core'
 import type { KeyboardEvent, RefCallback } from 'react'
 import { cn } from '@/lib/utils'
 
+// Most events fit under this, and have nothing worth skipping.
+const SKIP_FROM = 100
+
 // One standings row: the public projection (model/publicResults.ts
 // standingRowProjection), plus the player view's own "is this me" marker or,
 // in the staff list, who has left the event.
@@ -27,6 +30,8 @@ export type StandingsRowData = Omit<StandingRow, 'isMe'> & {
 }
 
 // Keep every rank available to browser Find and screen-reader list navigation.
+// In a long list the browser skips the layout and paint of rows outside the
+// view instead (content-visibility), so the whole field stays on the page.
 // Only the last focused disclosure participates in the page's Tab order.
 export function StandingsRows({
   rows,
@@ -132,6 +137,7 @@ function RankedList({
           <StandingsRow
             key={row.rank}
             row={row}
+            skippable={rows.length > SKIP_FROM}
             onFocusRow={setRank}
             tabStop={active === i ? tabStop : undefined}
             hintId={active === i ? hintId : undefined}
@@ -151,11 +157,13 @@ function revealFocusedRow(element: HTMLElement | null) {
 // Moving focus only needs to update two buttons, even in a full field.
 const StandingsRow = memo(function StandingsRow({
   row,
+  skippable,
   onFocusRow,
   tabStop,
   hintId,
 }: {
   row: StandingsRowData
+  skippable: boolean
   onFocusRow: (rank: number) => void
   tabStop?: RefCallback<HTMLButtonElement>
   hintId?: string
@@ -166,7 +174,20 @@ const StandingsRow = memo(function StandingsRow({
   const record = formatRecord(row.matchWins, row.matchLosses, row.matchDraws)
   const points =
     row.matchPoints === 1 ? '1 match point' : `${row.matchPoints} match points`
-  // Keep the visible row text contiguous in the name for voice commands.
+  const tiebreakers = `OMW ${formatPercent(row.opponentMatchWinPct)} · GW ${formatPercent(row.gameWinPct)} · OGW ${formatPercent(row.opponentGameWinPct)}`
+  // Chromium leaves skipped content out of the accessibility tree, so name the
+  // row here. Voice commands need the visible text inside that name, so the
+  // spaces between the parts below match these.
+  const label = [
+    `Rank ${row.rank}`,
+    row.isMe ? `${name} (you)` : name,
+    statusLabel,
+    record,
+    row.matchPoints,
+    expanded ? tiebreakers : null,
+  ]
+    .filter((part) => part !== null)
+    .join(' ')
   // Explain the compact scores separately, including on non-tab-stop rows.
   const detailsId = useId()
   const details = [`record ${record}`, points]
@@ -193,6 +214,7 @@ const StandingsRow = memo(function StandingsRow({
           event.currentTarget.focus({ preventScroll: true })
           setExpanded((value) => !value)
         }}
+        aria-label={label}
         aria-expanded={expanded}
         aria-describedby={hintId ? `${detailsId} ${hintId}` : detailsId}
         className={cn(
@@ -200,39 +222,46 @@ const StandingsRow = memo(function StandingsRow({
           row.isMe ? 'border-primary bg-primary/5' : 'border-border',
         )}
       >
-        <span className="flex items-center gap-3">
-          <span className="sr-only">Rank </span>
+        <span
+          className={cn(
+            'flex items-center gap-3',
+            // An open row's name can wrap, and its height must be right as soon
+            // as it opens for the scroll that reveals it.
+            skippable && !expanded && '[content-visibility:auto]',
+            statusLabel
+              ? '[contain-intrinsic-block-size:auto_2.25rem]'
+              : '[contain-intrinsic-block-size:auto_1.25rem]',
+          )}
+        >
           <span className="w-9 shrink-0 text-sm font-semibold tabular-nums text-muted-foreground">
             {row.rank}
-          </span>
+          </span>{' '}
           <span className="min-w-0 flex-1 text-sm font-medium">
             <span className={expanded ? 'wrap-anywhere' : 'block truncate'}>
               {name}
               {row.isMe ? (
                 <span className="text-muted-foreground"> (you)</span>
               ) : null}
-            </span>
+            </span>{' '}
             {statusLabel ? (
               <span className="block text-xs font-normal text-muted-foreground">
                 {statusLabel}
               </span>
             ) : null}
-          </span>
+          </span>{' '}
           <span className="text-sm tabular-nums text-muted-foreground">
             {record}
-          </span>
+          </span>{' '}
           <span className="w-10 text-right text-sm font-semibold tabular-nums">
             {row.matchPoints}
           </span>
-        </span>
+        </span>{' '}
         {expanded ? (
           <span
             ref={revealFocusedRow}
             className="mt-1.5 block pl-12 text-xs text-muted-foreground"
           >
-            OMW {formatPercent(row.opponentMatchWinPct)} · GW{' '}
-            {formatPercent(row.gameWinPct)} · OGW{' '}
-            {formatPercent(row.opponentGameWinPct)}
+            {tiebreakers}
           </span>
         ) : null}
       </button>

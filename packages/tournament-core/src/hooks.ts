@@ -3,6 +3,7 @@ import { orderAt } from "@paper-pairings/shared/cancel-outcome";
 import { onDemandStartLabel } from "@paper-pairings/shared/event-start";
 import { markOwnRow } from "@paper-pairings/shared/standings";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -23,10 +24,8 @@ import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 
 import { useAuthedQueryArgs } from "./auth-readiness";
 import type { PlayerTournamentEvent } from "./player-access";
-import {
-  CLIENT_CLOCK_RESOLUTION_MS,
-  type SubscribeToWake,
-} from "./client-clock";
+import { CLIENT_CLOCK_RESOLUTION_MS } from "./client-clock";
+import type { Clock } from "./clock";
 import {
   isEnded,
   standingsAreFinal,
@@ -238,16 +237,9 @@ export function useMyTournaments(
 // contains a boundary. Pass `updatedAt` when the view already has it, so its
 // first render is right without waiting for the release query.
 export function useDeckClock(
+  clock: Clock,
   minute: number,
-  {
-    enabled = true,
-    updatedAt,
-    subscribeToWake,
-  }: {
-    enabled?: boolean;
-    updatedAt?: number;
-    subscribeToWake?: SubscribeToWake;
-  } = {},
+  { enabled = true, updatedAt }: { enabled?: boolean; updatedAt?: number } = {},
 ) {
   const latest = useQuery(
     api.cardCatalog.latest,
@@ -260,30 +252,21 @@ export function useDeckClock(
       : [release, release + reviewAfter].find(
           (at) => at > minute && at < minute + CLIENT_CLOCK_RESOLUTION_MS,
         );
-  // Not memoized, so each render in a boundary minute re-arms the timer. A
-  // device clock can step back even after the boundary has passed.
-  const subscribe = (refresh: () => void) => {
-    if (boundary === undefined) return () => {};
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    // A clock correction or coarse clock can leave a timer early. Wait out
-    // whatever remains instead of the rest of the minute.
-    const arm = () => {
-      clearTimeout(timer);
-      const remaining = boundary - Date.now();
-      if (remaining > 0) timer = setTimeout(check, remaining + 1);
-    };
-    // Arm first. If the boundary passes in between, refresh sees it.
-    const check = () => {
-      arm();
-      refresh();
-    };
-    arm();
-    const unsubscribe = subscribeToWake?.(check);
-    return () => {
-      clearTimeout(timer);
-      unsubscribe?.();
-    };
-  };
+  const passed = boundary !== undefined && Date.now() >= boundary;
+  const subscribe = useCallback(
+    (notify: () => void) =>
+      boundary === undefined
+        ? () => {}
+        : clock.subscribe(
+            (at) => (at < boundary ? boundary : Infinity),
+            notify,
+          ),
+    // A device clock can step back after the boundary has passed. Listening on
+    // through the minute notices that on the next wake, and `passed` on the
+    // next render. Neither holds a timer until then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [clock, boundary, passed],
+  );
   return useSyncExternalStore(
     subscribe,
     () =>

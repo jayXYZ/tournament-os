@@ -155,14 +155,16 @@ verification remain separately tracked in roadmap section 8.
 
 ### Public and player standings
 
-The shared [standings list](../../apps/web/src/components/shared/standings-rows.tsx)
-keeps all ranks on the page for browser Find. Tab enters at the first player
-or the last focused rank. Use Up and Down to move one rank, Page Up and
-Page Down to move ten, and Home and End to jump to the first and last.
-Enter or Space toggles tiebreakers. Tab and Shift+Tab leave the list.
-Screen readers can also browse the ordered list and activate individual
-disclosure buttons. Find can locate names, but focus after Find depends on
-the browser.
+The shared [standings
+list](../../apps/web/src/components/shared/standings-rows.tsx) keeps all ranks
+on the page for browser Find. Above 100 ranks the browser skips layout and
+paint for collapsed rows outside the view. Each row carries its own label
+because Chromium drops skipped text from the accessibility tree. Tab enters at the first player
+or the last focused rank. Use Up and Down to move one rank, Page Up and Page
+Down to move ten, and Home and End to jump to the first and last. Enter or
+Space toggles tiebreakers. Tab and Shift+Tab leave the list. Screen readers
+can also browse the ordered list and activate individual disclosure buttons.
+Find can locate names, but focus after Find depends on the browser.
 
 If results change, focus and expansion stay with the rank. A different
 player may now occupy that rank. A cut can add status lines above it, so
@@ -182,3 +184,21 @@ More opens the options, and returning through Standings restores the
 expanded rank on reverse Tab. The [field-size rehearsal](../rehearsals.md#milestone-4-local-field-sizes)
 uses a disposable local backend for public results. Check the full routes
 with real assistive technology separately.
+
+### Other long lists
+
+Public matches, public decklists, and missing and flagged decklists use the
+[long list](../../apps/web/src/components/shared/long-list.tsx). Every row
+stays on the page for browser Find and Tab. Above 100 rows the browser skips
+layout and paint for groups of 50 outside the view, and each row gives its
+position and the total for screen readers. Focus follows a row that a live
+update moves. The player meeting roster has pages of 100 and a search, and
+turning a page moves focus back to the top of the table. Draft seating skips
+whole pods the same way. Chromium's accessibility tree omits the rows or seats
+of a skipped group until it is near the view. Pod headings are always there.
+The check below reads public matches to the end through that tree. Check with a
+real screen reader too.
+
+Run `node scripts/large-lists/run.mjs` for these lists at 2,048 players in
+Chromium and WebKit. To compare rendering cost between two revisions, run
+`node scripts/large-lists/bench.mjs` on each.

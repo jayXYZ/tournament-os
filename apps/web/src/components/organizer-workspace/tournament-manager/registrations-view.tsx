@@ -33,6 +33,7 @@ import { AddGuestDialog, EnrollPlayerDialog } from './enrollment-dialogs'
 import { PlayerNameButton } from './player/player-dialog'
 import { useRegistrationActions } from './player/registration-actions'
 import { registrationStatusTone } from './player/registration-status'
+import type { Inspection } from './decklist-review'
 import type { Mode } from './conduct/conduct-dialog'
 import type { PairingsBoard } from './pairings-board'
 import type { RegistrationRow } from './player/registration-actions'
@@ -163,8 +164,7 @@ export function RegistrationsView({
   filter: RegistrationFilter | undefined
   setFilter: (value: RegistrationFilter | undefined) => void
 }) {
-  const [inspecting, setInspecting] =
-    useState<Id<'tournamentRegistrations'> | null>(null)
+  const [inspecting, setInspecting] = useState<Inspection | null>(null)
   const tournamentId = tournament._id
   const registrationOnly = tournament.format === 'registration only'
   const live = !registrationOnly && tournament.lifecycle === 'in_progress'
@@ -340,8 +340,8 @@ export function RegistrationsView({
       ) : null}
       {!registrationOnly && inspecting ? (
         <DecklistReview
-          key={inspecting}
-          registrationId={inspecting}
+          key={inspecting.registrationId}
+          {...inspecting}
           close={() => setInspecting(null)}
         />
       ) : null}
@@ -558,7 +558,7 @@ function getRegistrationColumns({
   checkIn: boolean
   fields: ManagedTournament['registrationFields']
   collectsDecklists: boolean
-  inspect: (id: Id<'tournamentRegistrations'>) => void
+  inspect: (inspection: Inspection) => void
   actionsDisabled: boolean
   returnFocus?: React.RefObject<HTMLButtonElement | null>
   showPaymentColumn: boolean
@@ -644,7 +644,12 @@ function getRegistrationColumns({
               size="sm"
               variant="outline"
               disabled={actionsDisabled}
-              onClick={() => inspect(row.original.registration._id)}
+              onClick={({ currentTarget: opener }) =>
+                inspect({
+                  registrationId: row.original.registration._id,
+                  opener,
+                })
+              }
             >
               {row.original.registration.decklistId
                 ? 'View decklist'
@@ -745,7 +750,7 @@ function RegistrationsTable({
   checkIn: boolean
   fields: ManagedTournament['registrationFields']
   collectsDecklists: boolean
-  inspect: (id: Id<'tournamentRegistrations'>) => void
+  inspect: (inspection: Inspection) => void
   registrations: Array<RegistrationRow> | undefined
   favoritesOnly: boolean
   onFavoritesChange: (next: boolean) => void

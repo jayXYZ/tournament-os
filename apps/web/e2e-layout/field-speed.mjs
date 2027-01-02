@@ -39,7 +39,7 @@ const pages = {
   'public pairings': {
     path: '/tournaments/LOCAL',
     viewport: phone,
-    rows: '[role=tabpanel] li',
+    rows: '[role=tabpanel] [role=listitem]',
     shown: (players) => players / 2,
     search: 'Find a player',
   },
@@ -134,10 +134,12 @@ async function measure(browser, page, players) {
     await tab.goto('https://layout.test' + page.path)
     if (page.tab) await tab.getByRole('tab', { name: page.tab }).click()
     // Waits for the rows with the page's own time limit.
-    await tab.waitForFunction(
-      ([rows, count]) => document.querySelectorAll(rows).length === count,
-      [page.rows, page.shown(players)],
-    )
+    const expectRows = (count) =>
+      tab.waitForFunction(
+        ([rows, wanted]) => document.querySelectorAll(rows).length === wanted,
+        [page.rows, count],
+      )
+    await expectRows(page.shown(players))
     const shownMs = await tab.evaluate(() => window.probe.shown)
     const counted = await tab.evaluate(
       (rows) => ({
@@ -169,14 +171,15 @@ async function measure(browser, page, players) {
       const type = await press([...words].map((c) => (c === ' ' ? 'Space' : c)))
       const filter = await press([...digits])
       assert.equal(await box.inputValue(), name)
+      // The public list can follow a frame or more after the typed letter.
+      await expectRows(1)
       // An empty table also has one row, which says so.
-      assert.equal(await tab.locator(page.rows).count(), 1)
       assert((await tab.locator(page.rows).innerText()).includes(name))
       await box.selectText()
       await tab.evaluate(() => window.probe.take())
       // Clearing the box brings every row back at once.
       const clear = await press(['Backspace'])
-      assert.equal(await tab.locator(page.rows).count(), counted.rows)
+      await expectRows(counted.rows)
       keys = { type, filter, clear }
     } else {
       await tab

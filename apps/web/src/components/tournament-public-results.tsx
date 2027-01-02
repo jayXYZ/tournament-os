@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { memo, useDeferredValue, useMemo, useRef, useState } from 'react'
 import { useQuery } from 'convex/react'
 import { ChevronLeft, ChevronRight, ListOrdered, Swords } from 'lucide-react'
 
@@ -22,6 +22,7 @@ import {
   ScoreSlipResult,
   ScoreSlipTable,
 } from '@/components/shared/score-slip'
+import { LongList } from '@/components/shared/long-list'
 import { SectionHeader } from '@/components/shared/section-header'
 import { StandingsRows } from '@/components/shared/standings-rows'
 import { TableEmptyState } from '@/components/shared/table-empty-state'
@@ -30,6 +31,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { useQueryParts } from '@/hooks/use-query-parts'
 import { inTableOrder } from '@/lib/table-order'
 import { cn } from '@/lib/utils'
@@ -282,6 +284,8 @@ function PublicMatchesView({
   }
   const result = live ?? held.current
   const [filter, setFilter] = useState('')
+  // The typed letter shows first and the list catches up with it.
+  const search = useDeferredValue(filter)
 
   if (result === undefined) {
     return <Skeleton className="h-56" />
@@ -326,15 +330,6 @@ function PublicMatchesView({
       round.roundId === rounds.at(-1)?.roundId ? undefined : round.roundId,
     )
   const selected = rounds.at(selectedIndex)
-
-  const needle = filter.trim().toLowerCase()
-  const matches = needle
-    ? result.matches.filter((match) =>
-        match.players.some((player) =>
-          displayPlayerName(player.name).toLowerCase().includes(needle),
-        ),
-      )
-    : result.matches
 
   return (
     <div
@@ -390,23 +385,62 @@ function PublicMatchesView({
           className="ml-auto h-8 w-full sm:w-48"
         />
       </div>
-      {matches.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted-foreground">
-          {/* A round can be released with nobody left to pair. */}
-          {result.matches.length === 0
-            ? 'No matches in this round.'
-            : 'No players match your search.'}
-        </p>
-      ) : (
-        <ul className="divide-y rounded-md border">
-          {matches.map((match) => (
-            <MatchRow key={match.matchId} match={match} cancelled={cancelled} />
-          ))}
-        </ul>
-      )}
+      <MatchList
+        matches={result.matches}
+        search={search}
+        cancelled={cancelled}
+      />
     </div>
   )
 }
+
+const MatchList = memo(function MatchList({
+  matches,
+  search,
+  cancelled,
+}: {
+  matches: PublicMatches['matches']
+  search: string
+  cancelled: boolean
+}) {
+  // Tailwind's `sm`, where the result moves up beside the names.
+  const oneLine = useMediaQuery('(min-width: 40rem)')
+  const needle = search.trim().toLowerCase()
+  const shown = useMemo(
+    () =>
+      needle
+        ? matches.filter((match) =>
+            match.players.some((player) =>
+              displayPlayerName(player.name).toLowerCase().includes(needle),
+            ),
+          )
+        : matches,
+    [matches, needle],
+  )
+  if (shown.length === 0)
+    return (
+      <p className="py-6 text-center text-sm text-muted-foreground">
+        {/* A round can be released with nobody left to pair. */}
+        {matches.length === 0
+          ? 'No matches in this round.'
+          : 'No players match your search.'}
+      </p>
+    )
+  return (
+    <LongList
+      items={shown}
+      getKey={(match) => match.matchId}
+      rowHeight={oneLine ? 45 : 69}
+      className="rounded-md border"
+      betweenClassName="border-t"
+      // Names first, whole: on a phone the result drops under them rather
+      // than truncating them, since a name is what a visitor scans for.
+      rowClassName="flex items-start gap-3 px-3 py-2.5 text-sm sm:items-center"
+    >
+      {(match) => <MatchRow match={match} cancelled={cancelled} />}
+    </LongList>
+  )
+})
 
 function RoundStatusBadge({
   status,
@@ -432,9 +466,7 @@ function MatchRow({
   cancelled: boolean
 }) {
   return (
-    // Names first, whole: on a phone the result drops under them rather
-    // than truncating them, since a name is what a visitor scans for.
-    <li className="flex items-start gap-3 px-3 py-2.5 text-sm sm:items-center">
+    <>
       <span className="w-8 shrink-0 text-right">
         <ScoreSlipTable row={match} />
       </span>
@@ -444,10 +476,11 @@ function MatchRow({
         </span>
         <ScoreSlipResult
           row={match}
-          className="shrink-0"
+          // It names the winner, and a skipped group clips what overflows it.
+          className="shrink-0 wrap-anywhere sm:max-w-1/2"
           pendingLabel={cancelled ? 'No result recorded' : 'Awaiting'}
         />
       </div>
-    </li>
+    </>
   )
 }

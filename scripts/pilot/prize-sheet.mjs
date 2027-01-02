@@ -169,7 +169,7 @@ export async function published(region, rows) {
       .split("\n")
       .map((s) => s.trim())
       .filter(Boolean);
-    assert.deepEqual(lines.slice(0, 3), ["Rank", String(i + 1), name]);
+    assert.deepEqual(lines.slice(0, 2), [String(i + 1), name]);
     assert.deepEqual(lines.slice(-3), [
       [w, l, 0].join("–"),
       String(w * 3),

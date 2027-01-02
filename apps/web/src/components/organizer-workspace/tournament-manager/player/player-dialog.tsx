@@ -39,6 +39,7 @@ import {
 } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { focusRegion } from '@/lib/restore-dialog-focus'
 import { cn } from '@/lib/utils'
 
 type RegistrationId = Id<'tournamentRegistrations'>
@@ -91,19 +92,10 @@ export function PlayerDialogProvider({
             }
             // The change made here can take the name off its list, such as a
             // player approved from a filtered roster. Stay on the page.
-            // The page's scroller takes focus only for this: left focusable,
-            // it would take every click on blank space and send Tab to the top.
             const view = document.querySelector<HTMLElement>(
               '[data-slot=admin-view]',
             )
-            if (!view) return
-            view.tabIndex = -1
-            view.addEventListener(
-              'blur',
-              () => view.removeAttribute('tabindex'),
-              { once: true },
-            )
-            view.focus({ preventScroll: true })
+            if (view) focusRegion(view)
           }}
         />
       ) : null}

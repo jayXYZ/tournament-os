@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { useMutation, useQuery } from 'convex/react'
 import { Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -44,10 +45,15 @@ export function DraftSeatingCard({
   })
   const undoDraft = useMutation(api.tournaments.draft.undoDraft)
 
-  const pods = new Map<number, Array<DraftSeat>>()
-  for (const seat of seating?.seats ?? []) {
-    pods.set(seat.podNumber, [...(pods.get(seat.podNumber) ?? []), seat])
-  }
+  const pods = useMemo(() => {
+    const byNumber = new Map<number, Array<DraftSeat>>()
+    for (const seat of seating?.seats ?? []) {
+      const pod = byNumber.get(seat.podNumber)
+      if (pod) pod.push(seat)
+      else byNumber.set(seat.podNumber, [seat])
+    }
+    return [...byNumber]
+  }, [seating])
 
   return (
     <section className="flex flex-col gap-4">
@@ -101,7 +107,7 @@ export function DraftSeatingCard({
         <TableLoadingSkeleton />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {[...pods.entries()].map(([podNumber, seats]) => (
+          {pods.map(([podNumber, seats]) => (
             <section
               key={podNumber}
               aria-labelledby={`pod-${podNumber}`}
@@ -110,7 +116,11 @@ export function DraftSeatingCard({
               <h3 id={`pod-${podNumber}`} className="font-semibold">
                 Pod {podNumber}
               </h3>
-              <ol className="mt-2 flex flex-col">
+              {/* Every seat stays on the page for browser Find, which is how
+                  staff look one up. The browser skips the layout of pods out
+                  of view, and a screen reader can still jump between their
+                  headings. The padding leaves room for focus outlines. */}
+              <ol className="-mx-1 mt-2 flex flex-col px-1 [contain-intrinsic-block-size:auto_17rem] [content-visibility:auto]">
                 {seats.map((seat) => {
                   const left = seat.registrationStatus !== 'active'
                   return (

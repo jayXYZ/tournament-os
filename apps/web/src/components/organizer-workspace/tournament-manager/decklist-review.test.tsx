@@ -427,7 +427,10 @@ test('same-name entries keep their identity from missing queue to guest exceptio
   expect(container.textContent).toContain('#first')
   expect(container.textContent).toContain('#second')
   act(() => container.querySelectorAll('button')[1].click())
-  expect(inspect).toHaveBeenCalledWith(registrationId)
+  expect(inspect).toHaveBeenCalledWith({
+    registrationId,
+    opener: container.querySelectorAll('button')[1],
+  })
   query.mockReturnValue({
     playerName: 'Alex',
     revision: 0,
@@ -437,7 +440,11 @@ test('same-name entries keep their identity from missing queue to guest exceptio
   })
   act(() =>
     root.render(
-      <DecklistReview registrationId={registrationId} close={() => {}} />,
+      <DecklistReview
+        registrationId={registrationId}
+        opener={document.body}
+        close={() => {}}
+      />,
     ),
   )
   expect(document.body.textContent).toContain('#second')
@@ -450,6 +457,97 @@ test('same-name entries keep their identity from missing queue to guest exceptio
     expectedRevision: 0,
     exception: 'guest',
   })
+})
+
+test('closing a review returns focus to its opener, unless focus has moved on', async () => {
+  const [opener, other] = ['opener', 'other'].map((name) => {
+    const button = document.createElement('button')
+    button.textContent = name
+    return container.parentElement!.appendChild(button)
+  })
+  const closeReview = async (then: () => void) => {
+    act(() =>
+      root.render(
+        <DecklistReview
+          registrationId={'first' as Id<'tournamentRegistrations'>}
+          opener={opener}
+          close={() => {}}
+        />,
+      ),
+    )
+    act(() => root.render(null))
+    then()
+    // Radix returns focus on a timer.
+    await new Promise((done) => setTimeout(done))
+  }
+  await closeReview(() => {})
+  expect(document.activeElement).toBe(opener)
+  await closeReview(() => other.focus())
+  expect(document.activeElement).toBe(other)
+  opener.remove()
+  other.remove()
+})
+
+test('a new page of flagged rows does not redraw the rows before it', () => {
+  query.mockReturnValue({ version: 'v1', updatedAt: Date.now() })
+  let drawn: Array<string> = []
+  const flagged = (registrationId: string) => ({
+    registrationId,
+    get playerName() {
+      drawn.push(registrationId)
+      return 'Alex'
+    },
+    status: 'illegal',
+    acceptedStatus: 'illegal',
+  })
+  const first = flagged('first')
+  const inspect = vi.fn()
+  const show = (results: Array<unknown>) => {
+    paginate.mockReturnValue({ results, status: 'Exhausted' })
+    act(() =>
+      root.render(
+        <FlaggedDecklists tournament={tournament} inspect={inspect} />,
+      ),
+    )
+  }
+  show([first])
+  toggle(true)
+  expect(drawn).toContain('first')
+  drawn = []
+  show([first, flagged('second')])
+  expect(container.querySelectorAll('[role=listitem]')).toHaveLength(2)
+  expect(new Set(drawn)).toEqual(new Set(['second']))
+})
+
+test('missing rows are not drawn again when only the panel changes', () => {
+  let drawn = 0
+  const rows = [
+    {
+      registrationId: 'first',
+      get playerName() {
+        drawn++
+        return 'Alex'
+      },
+    },
+  ]
+  query.mockReturnValue(rows)
+  const inspect = vi.fn()
+  const show = (lifecycle: 'upcoming' | 'completed') =>
+    act(() =>
+      root.render(
+        <MissingDecklists
+          tournament={{ ...tournament, lifecycle }}
+          inspect={inspect}
+        />,
+      ),
+    )
+  show('upcoming')
+  toggle(true)
+  expect(drawn).toBeGreaterThan(0)
+  drawn = 0
+  show('completed')
+  expect(container.textContent).toContain('Player submissions closed.')
+  expect(drawn).toBe(0)
 })
 
 test('Limited events explain pool review and allow staff to opt out of the minimum', async () => {
@@ -580,7 +678,7 @@ test('a long list stops loading by itself and shows the verdict at save', () => 
   render()
   expect(container.textContent).toContain('needing review (2)')
   expect(more()).toBeUndefined()
-  expect(container.querySelector('li')?.textContent).toContain(
+  expect(container.querySelector('[role=listitem]')?.textContent).toContain(
     'Now unverified · At save illegal',
   )
 })

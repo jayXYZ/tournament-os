@@ -13,7 +13,7 @@ import {
   formatTimer,
   minutesToDurationMs,
 } from '@paper-pairings/shared/timer-utils'
-import { mutationErrorMessage, useRoundTimer } from '@paper-pairings/core'
+import { mutationErrorMessage } from '@paper-pairings/core'
 
 import { describeCurrentRound } from './next-step'
 import { inProgressRound, liveDraft } from './pairings-board'
@@ -28,6 +28,7 @@ import { HoldButton } from '@/components/ui/hold-button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useBusyAction } from '@/hooks/use-busy-action'
+import { useRoundTimer } from '@/hooks/use-client-clock'
 import { cn } from '@/lib/utils'
 import { usePairingsBoard } from '@/components/organizer-workspace/tournament-manager/use-pairings-board'
 
@@ -249,7 +250,7 @@ function TimerCard({ board }: { board: PairingsBoard }) {
   )
 }
 
-// Ticks twice a second. Keep the clock in here so that the card's inputs and
+// Ticks every second. Keep the clock in here so that the card's inputs and
 // buttons, a held Reset included, don't render with it.
 function TimerReadout({
   statusRef,

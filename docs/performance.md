@@ -794,6 +794,56 @@ The other measured routes did not load the polyfill, so their sizes and limits
 stay. Pages without a limit, such as creating a tournament and convention
 settings, did load it.
 
+## Long lists at 2,048 players on 2027-01-02
+
+Before figures are from `ab8b17a4`. After figures are from the change that
+added this section, on top of it. Both used macOS 27.2.0 arm64, Node 26.13.1 and
+Playwright Chromium 161.0.8219.4 at 390 × 844 with the CPU slowed four times.
+[bench.mjs](../scripts/large-lists/bench.mjs) ran twice on each revision in
+turn. Each figure is the lower and higher of the two medians. Other work was
+running on the computer, so compare the columns, not the absolute times.
+
+| List              | Main thread before (ms) | After (ms) | Layout and style before (ms) | After (ms) |
+| ----------------- | ----------------------: | ---------: | ---------------------------: | ---------: |
+| Standings         |                 755–809 |    393–474 |                      510–556 |    184–227 |
+| Public matches    |                 318–347 |    150–172 |                      202–218 |      54–61 |
+| Player meeting    |                 366–368 |    146–183 |                      217–221 |      55–69 |
+| Draft seating     |                 358–385 |    151–176 |                      228–244 |      59–68 |
+| Public decklists  |                 283–301 |    175–181 |                      121–128 |         21 |
+| Missing decklists |                 243–264 |     96–101 |                      133–134 |      10–11 |
+| Flagged decklists |                 347–348 |    116–119 |                      193–194 |         13 |
+
+This covers showing the list with data already loaded, not the network. The
+flagged decklists now load 25 at a time, so their row is the cost once staff
+have loaded all 2,048.
+
+The [page probe](#pages-in-chromium) also ran twice on `c6284843` and twice on
+this change merged with it, at loads of 4–9 and 9–13. Each figure is the lower
+and higher of the two runs, at 2,048 players.
+
+| Public page                             | Before (ms) | After (ms) |
+| --------------------------------------- | ----------: | ---------: |
+| Pairings shown, median                  |     701–706 |    519–565 |
+| Standings shown, median                 |     454–455 |    294–348 |
+| Clear the pairings search, median       |         152 |         16 |
+| Expand a standing, median               |          80 |      40–56 |
+| Move between standings, median          |       24–32 |      24–32 |
+| Move between standings, 95th percentile |          40 |     72–120 |
+
+The cleared search box now responds first and the rows follow, so 16 ms is the
+box alone. A jump to the far end of the standings is slower because the browser
+draws rows it had skipped.
+
+The player meeting has pages of 100. The others keep every row on the page and
+let the browser skip groups outside the view. A first version used
+`@tanstack/react-virtual`. It was faster for the last three lists (114–128,
+66–73 and 77–79 ms), but added 50 kB, put `/tournaments/demo` over its limit,
+and lost browser Find and, when a list grew past 100 rows, keyboard focus.
+
+`pnpm check:performance` passes with no limit changed. Against `382ef473`, the
+later `main` this change was merged with, total client JS and CSS went from
+2,582,637 to 2,587,262 bytes, and `/tournaments/demo` from 251,673 to 254,299.
+
 ## Core package and chunk groups on 2027-01-02
 
 The entry still held code few pages need. The alerts on every page imported

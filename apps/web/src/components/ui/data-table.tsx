@@ -52,6 +52,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { focusRegion } from '@/lib/restore-dialog-focus'
 import { cn } from '@/lib/utils'
 
 const DEFAULT_PAGE_SIZE_OPTIONS = [10, 25, 50, 100]
@@ -179,6 +180,8 @@ interface DataTableProps<TData extends RowData> {
   manualPagination?: boolean
   pageSize?: number
   pageSizeOptions?: Array<number>
+  // For long pages read in order: turning one goes back up to its first row.
+  pagesStartAtTop?: boolean
   noResultsLabel?: React.ReactNode
   onRowClick?: (row: TData) => void
   toolbar?: (table: DataTableInstance<TData>) => React.ReactNode
@@ -206,6 +209,7 @@ export function DataTable<TData extends RowData>({
   manualPagination = false,
   pageSize = 25,
   pageSizeOptions = DEFAULT_PAGE_SIZE_OPTIONS,
+  pagesStartAtTop = false,
   noResultsLabel = 'No results.',
   onRowClick,
   toolbar,
@@ -289,6 +293,13 @@ export function DataTable<TData extends RowData>({
     setPagination((previous) => ({ ...previous, pageIndex }))
   }
 
+  const tableElement = React.useRef<HTMLTableElement>(null)
+  function turned() {
+    if (!pagesStartAtTop || !tableElement.current) return
+    focusRegion(tableElement.current)
+    tableElement.current.scrollIntoView({ block: 'start' })
+  }
+
   const rows = table.getRowModel().rows
   const pageCount = table.getPageCount()
   const currentPageSize = table.state.pagination.pageSize
@@ -303,7 +314,11 @@ export function DataTable<TData extends RowData>({
     <div className="flex flex-col gap-4">
       {toolbar ? toolbar(table) : null}
 
-      <Table className={className} size={size}>
+      <Table
+        ref={tableElement}
+        className={cn('focus-visible:focus-ring-inset', className)}
+        size={size}
+      >
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
             <TableRow key={headerGroup.id}>
@@ -394,7 +409,10 @@ export function DataTable<TData extends RowData>({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => table.previousPage()}
+                onClick={() => {
+                  table.previousPage()
+                  turned()
+                }}
                 disabled={!table.getCanPreviousPage()}
               >
                 Previous
@@ -403,7 +421,10 @@ export function DataTable<TData extends RowData>({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => table.nextPage()}
+                onClick={() => {
+                  table.nextPage()
+                  turned()
+                }}
                 disabled={!table.getCanNextPage()}
               >
                 Next

@@ -190,9 +190,23 @@ const clean = (value: string) => value.replace(/\s+/g, ' ').trim()
 const text = () => clean(container.textContent)
 
 function rows() {
-  return Array.from(container.querySelectorAll('li')).map((item) =>
+  return Array.from(container.querySelectorAll('[role=listitem]')).map((item) =>
     clean(item.textContent),
   )
+}
+
+function search(value: string) {
+  const input = container.querySelector<HTMLInputElement>(
+    'input[aria-label="Find a player"]',
+  )!
+  act(() => {
+    const setValue = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!
+    setValue.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
 }
 
 function button(label: string) {
@@ -361,18 +375,22 @@ describe('matches', () => {
   test('the player search narrows the list by name', () => {
     state.matches = () => matchesFor(2)
     render('in_progress')
-    const input = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Find a player"]',
-    )!
-    act(() => {
-      const setValue = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value',
-      )!.set!
-      setValue.call(input, 'dee')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
+    search('dee')
     expect(rows()).toEqual(['2Cal vs DeeAwaiting'])
+  })
+
+  test('a typed letter draws the matches once, not again before they change', () => {
+    const answer = matchesFor(2)
+    let drawn = 0
+    Object.defineProperty(answer.matches[0], 'tableNumber', {
+      get: () => ++drawn,
+    })
+    state.matches = () => answer
+    render('in_progress')
+    const once = drawn
+    expect(once).toBeGreaterThan(0)
+    search('a')
+    expect(drawn).toBe(once * 2)
   })
 
   test('a released round with no matches says so, not that a search missed', () => {
@@ -419,7 +437,7 @@ describe('standings', () => {
     const standingRows = Array.from(
       container.querySelectorAll('button[aria-expanded]'),
     ).map((row) => clean(row.textContent))
-    expect(standingRows).toEqual(['Rank 1Ada1–0–03', 'Rank 2Brook0–1–00'])
+    expect(standingRows).toEqual(['1 Ada 1–0–0 3', '2 Brook 0–1–0 0'])
   })
 
   test('a completed event does not call an earlier release final', () => {

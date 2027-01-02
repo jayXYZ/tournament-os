@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
+
+import type { Clock } from "./clock";
 
 // A minute is coarse enough that every client asking for the same screen in
 // the same minute shares one Convex query-cache entry, and fine enough for
@@ -14,20 +16,11 @@ export type ClientClockOptions = {
   // generous than the one a mutation run right now would reach — the
   // choice for anything that reads as a promise, like a refund outcome.
   round?: "down" | "up";
-  // False keeps the clock still — no ticks, no wake re-reads — so a surface
-  // whose only time-dependent query is skipped (a free event's join screen,
-  // a signed-out viewer's) does not re-render once a minute for nothing.
-  // The value is then whatever was last read; the clock reads the time
-  // afresh the moment it is enabled. Default true.
+  // False stops the ticks, so a surface whose only time-dependent query is
+  // skipped (a free event's join screen, a signed-out viewer's) does not
+  // re-render once a minute for nothing. Default true.
   enabled?: boolean;
 };
-
-// The platform's "the app is in front again" signal: calls `refresh` each
-// time it fires and returns the unsubscribe. Timers stall while a browser
-// tab is in the background or a native app is suspended, so the clock
-// re-reads the real time on wake instead of waiting out a late timer. Pass a
-// module-level function: a new one each render re-subscribes every render.
-export type SubscribeToWake = (refresh: () => void) => () => void;
 
 export function roundedClock(
   at: number,
@@ -45,45 +38,48 @@ export function roundedClock(
 // write re-executed it; passing `now` as an argument makes the client
 // responsible for refreshing it instead.
 //
-// Ticks are scheduled on the bucket boundary (not `resolutionMs` after
-// mount), so the value changes the moment the real clock crosses it, and
-// re-checked whenever `subscribeToWake` fires. The value only changes when
-// the rounded clock does, so re-renders (and query re-subscriptions) happen
-// at most once per bucket. Each app binds its own wake source in a thin
-// wrapper (the web's visibility and focus, native's AppState).
-export function useClientClock({
-  resolutionMs = CLIENT_CLOCK_RESOLUTION_MS,
-  round = "down",
-  enabled = true,
-  subscribeToWake,
-}: ClientClockOptions & { subscribeToWake: SubscribeToWake }) {
-  const [now, setNow] = useState(() =>
-    roundedClock(Date.now(), resolutionMs, round),
+// The value changes the moment the real clock crosses a bucket boundary, and
+// catches up as soon as a hidden app is visible again (see clock.ts). It
+// changes, and re-renders, at most once per bucket. Each app passes its own
+// clock in a thin wrapper.
+export function useClientClock(
+  clock: Clock,
+  {
+    resolutionMs = CLIENT_CLOCK_RESOLUTION_MS,
+    round = "down",
+    enabled = true,
+  }: ClientClockOptions = {},
+) {
+  const subscribe = useCallback(
+    (notify: () => void) =>
+      enabled
+        ? clock.subscribe(
+            // Rounded up, the time still reads as the boundary on the boundary
+            // itself and changes just after it.
+            (at) =>
+              round === "up"
+                ? roundedClock(at, resolutionMs, "up")
+                : roundedClock(at, resolutionMs, "down") + resolutionMs,
+            notify,
+          )
+        : () => {},
+    [clock, enabled, resolutionMs, round],
   );
+  const read = () => roundedClock(Date.now(), resolutionMs, round);
+  return useSyncExternalStore(subscribe, read, read);
+}
 
-  useEffect(() => {
-    if (!enabled) {
-      return;
-    }
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    const tick = () => {
-      const at = Date.now();
-      setNow(roundedClock(at, resolutionMs, round));
-      // Next boundary, plus a hair so the timer fires on its far side even
-      // if the platform rounds the delay.
-      const next = Math.floor(at / resolutionMs) * resolutionMs + resolutionMs;
-      timeout = setTimeout(tick, next - at + 1);
-    };
-    tick();
-    const unsubscribe = subscribeToWake(() => {
-      clearTimeout(timeout);
-      tick();
-    });
-    return () => {
-      clearTimeout(timeout);
-      unsubscribe();
-    };
-  }, [enabled, resolutionMs, round, subscribeToWake]);
-
-  return now;
+// Whether an instant has passed. Re-renders once, when it does.
+export function useHasPassed(clock: Clock, instant: number) {
+  const read = () => Date.now() > instant;
+  const passed = read();
+  const subscribe = useCallback(
+    (notify: () => void) =>
+      clock.subscribe((at) => (at > instant ? Infinity : instant), notify),
+    // A device clock can step back after the instant has passed. A render that
+    // notices waits for it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [clock, instant, passed],
+  );
+  return useSyncExternalStore(subscribe, read, read);
 }
