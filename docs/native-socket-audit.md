@@ -182,6 +182,9 @@ keeps registration open, requires Standard lists and starts with enforcement
 on and no catalog. Deck saves no longer read the server before they write, so
 the current runner has no `preflight` command here and expects no HTTP reads.
 The device runs above and the totals below used the earlier client, which did.
+On January 2, 2027, an iOS 26.5 simulator passed the current runner at
+`13afe5836` with no reads, three saves sent and two accepted. Android has not
+been run this way.
 Each runner command reads both players' lists directly.
 Compare those reads and the relay counts with the visible controls. Enter
 commands one at a time. After each socket cut use `hold`, inspect **checking**,
