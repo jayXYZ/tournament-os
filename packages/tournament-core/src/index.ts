@@ -66,8 +66,11 @@ export {
   CLIENT_CLOCK_RESOLUTION_MS,
   roundedClock,
   useClientClock,
+  useHasPassed,
 } from "./client-clock";
-export type { ClientClockOptions, SubscribeToWake } from "./client-clock";
+export type { ClientClockOptions } from "./client-clock";
+export { createClock } from "./clock";
+export type { Clock, ClockHost } from "./clock";
 export {
   decklistSharingLabel,
   scheduleWarningText,

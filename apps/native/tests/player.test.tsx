@@ -9,6 +9,7 @@ import { reviewAfter } from "@paper-pairings/shared/decklist-coverage";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { Action } from "@/components/player/controls";
 import TournamentScreen, {
   EventScreen,
 } from "@/app/(tabs)/(home)/tournaments/[code]";
@@ -90,7 +91,17 @@ vi.mock("react-native-safe-area-context", async () => ({
   SafeAreaView: (await import("react-native")).View,
 }));
 vi.mock("@/lib/use-app-auth", () => ({ useAppAuth: mocks.appAuth }));
-vi.mock("@/lib/client-clock", () => ({ useClientClock: mocks.clock }));
+vi.mock("@/lib/client-clock", async () => {
+  const { createClock, useDeckClock } = await import("@paper-pairings/core");
+  const clock = createClock({
+    isVisible: () => true,
+    subscribe: () => () => {},
+  });
+  return {
+    useClientClock: mocks.clock,
+    useDeckClock: () => useDeckClock(clock, mocks.clock()),
+  };
+});
 vi.mock("expo-web-browser", () => ({ openBrowserAsync: vi.fn() }));
 vi.mock("@/components/join-event-view", async (original) => {
   const { JoinEventView } =
@@ -119,6 +130,11 @@ vi.mock("@/components/toast", () => ({
   Toast: () => null,
   useToast: () => ({ show: vi.fn() }),
 }));
+vi.mock("@/components/player/controls", async (original) => {
+  const controls =
+    await original<typeof import("@/components/player/controls")>();
+  return { ...controls, Action: vi.fn(controls.Action) };
+});
 vi.mock("@/lib/typography", () => ({ useNumeralFont: () => null }));
 vi.mock("@/components/hold-button", () => ({
   HoldButton: ({
@@ -556,6 +572,18 @@ test("an iOS text size change keeps the unsaved deck and card entries", async ()
   expect(input("Maindeck card 1 quantity").value).toBe("60");
   expect(input("Sideboard card 1 name").value).toBe("Island");
   expect(mocks.submit).not.toHaveBeenCalled();
+});
+
+test("typing in one card row re-renders no other row", async () => {
+  await build();
+  act(() => button("Add maindeck card").click());
+  const action = vi.mocked(Action).mockClear();
+  type("Maindeck card 2 name", "Plains");
+  const rows = action.mock.calls.map(([props]) => props.accessibilityLabel);
+  expect(rows).toContain("Remove Maindeck card 2");
+  expect(rows).not.toContain("Remove Maindeck card 1");
+  expect(rows).not.toContain("Remove Sideboard card 1");
+  expect(input("Maindeck card 2 name").value).toBe("Plains");
 });
 
 test("a new catalog changes the preview and saved read within the current minute", async () => {

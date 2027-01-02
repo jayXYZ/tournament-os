@@ -1,5 +1,6 @@
 import { File, Paths } from "expo-file-system";
 import { useSyncExternalStore } from "react";
+import { AppState } from "react-native";
 
 import {
   inProgress,
@@ -12,7 +13,16 @@ import {
 } from "./life-history";
 
 type Save = { current: LifeGame; archives: number[]; revision: number };
-type Snapshot = Save & { saved: boolean; resetCount: number };
+// `saved` is false only after a write failed, not while one is waiting.
+type Snapshot = Omit<Save, "revision"> & {
+  saved: boolean;
+  resetCount: number;
+};
+
+// Encoding and writing the game on every tap would hold up the next one. Save
+// once the taps pause, or after this long when they don't.
+const SAVE_PAUSE_MS = 300;
+const SAVE_LIMIT_MS = 2000;
 
 // Alternate slots so even an interrupted write leaves the last successful
 // game and its complete archive index intact. Odd revisions use the original file.
@@ -61,18 +71,39 @@ function readSave(): Save {
 // A notification can open another tracker above an existing one. Both
 // screens must read and update the same device game.
 let game: Snapshot | undefined;
+// The last revision on disk.
+let revision = 0;
 const listeners = new Set<() => void>();
 const pendingArchives = new Map<number, LifeGame>();
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+// When the oldest tap still waiting to be saved happened.
+let unsavedSince: number | undefined;
 
 function snapshot(): Snapshot {
-  return (game ??= { ...readSave(), saved: true, resetCount: 0 });
+  if (!game) {
+    const { current, archives, revision: last } = readSave();
+    revision = last;
+    game = { current, archives, saved: true, resetCount: 0 };
+  }
+  return game;
 }
+
+// The system can end a backgrounded app without another word. iOS can also
+// end an inactive one from the app switcher, so save on leaving either way.
+let appState: ReturnType<typeof AppState.addEventListener> | undefined;
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
+  appState ??= AppState.addEventListener("change", (state) => {
+    if (state !== "active") saveNow();
+  });
   return () => {
     listeners.delete(listener);
-    if (!listeners.size && game?.saved) game = undefined;
+    if (listeners.size) return;
+    saveNow();
+    appState?.remove();
+    appState = undefined;
+    if (game?.saved) game = undefined;
   };
 }
 
@@ -98,8 +129,28 @@ function write(file: File, data: Save | LifeGame) {
   return encoded;
 }
 
-function update(current: LifeGame, archives: number[], resetCount: number) {
-  let { revision } = snapshot();
+function publish(next: Snapshot) {
+  game = next;
+  for (const notify of listeners) notify();
+}
+
+function update(change: Partial<Snapshot>) {
+  const now = Date.now();
+  unsavedSince ??= now;
+  publish({ ...snapshot(), ...change });
+  clearTimeout(saveTimer);
+  const wait = Math.min(SAVE_PAUSE_MS, unsavedSince + SAVE_LIMIT_MS - now);
+  saveTimer = setTimeout(saveNow, Math.max(0, wait));
+}
+
+// The write itself is synchronous, so a save can never overlap the next one
+// or be cut short by the app suspending.
+function saveNow() {
+  clearTimeout(saveTimer);
+  if (unsavedSince === undefined) return;
+  unsavedSince = undefined;
+  const last = snapshot();
+  const { current, archives } = last;
   let saved = false;
   try {
     // Save completed games once, before publishing their IDs. Ordinary
@@ -122,22 +173,21 @@ function update(current: LifeGame, archives: number[], resetCount: number) {
   } catch {
     // Keep counting in memory and retry persistence on the next change.
   }
-  game = { current, archives, saved, revision, resetCount };
-  for (const notify of listeners) notify();
+  if (saved !== last.saved) publish({ ...last, saved });
 }
 
 export function changeLife(side: Side, amount: 1 | -1) {
-  const { current, archives, resetCount } = snapshot();
-  update(recordTap(current, side, amount), archives, resetCount);
+  update({ current: recordTap(snapshot().current, side, amount) });
 }
 
 export function resetLife() {
   const { current, archives, resetCount } = snapshot();
-  if (!inProgress(current)) {
-    update(newGame(), archives, resetCount + 1);
-    return;
-  }
-  const id = Math.max(Date.now(), (archives.at(-1) ?? 0) + 1);
-  pendingArchives.set(id, current);
-  update(newGame(), [...archives, id], resetCount + 1);
+  const next = { current: newGame(), resetCount: resetCount + 1 };
+  if (inProgress(current)) {
+    const id = Math.max(Date.now(), (archives.at(-1) ?? 0) + 1);
+    pendingArchives.set(id, current);
+    update({ ...next, archives: [...archives, id] });
+  } else update(next);
+  // A finished game is never left waiting.
+  saveNow();
 }

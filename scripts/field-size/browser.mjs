@@ -21,6 +21,7 @@ async function bundle() {
         entry: resolve("scripts/field-size/results.jsx"),
         formats: ["es"],
       },
+      rolldownOptions: { output: { codeSplitting: false } },
     },
   });
   return result.output;
@@ -79,9 +80,17 @@ export async function browserCheck(url, publicCode, size, rounds) {
       ).toBeLessThanOrEqual(360);
     const tab = (name) => page.getByRole("tab", { name });
     const search = page.getByRole("searchbox", { name: "Find a player" });
-    await expect(page.getByRole("listitem")).toHaveCount(
-      rounds === 4 ? 4 : Math.ceil(size / 2),
-    );
+    // Over 100 matches, only those near the view are on the page. Each still
+    // gives its place in the whole round.
+    const matches = page.getByRole("listitem");
+    async function expectMatches(count) {
+      if (count <= 100) return expect(matches).toHaveCount(count);
+      const total = String(count);
+      await expect(matches.last()).toHaveAttribute("aria-posinset", total);
+      await expect(matches.last()).toHaveAttribute("aria-setsize", total);
+      expect(await matches.count()).toBeLessThan(100);
+    }
+    await expectMatches(rounds === 4 ? 4 : Math.ceil(size / 2));
     await fits();
     await key("Tab");
     await expect(tab("Matches")).toBeFocused();
@@ -93,7 +102,7 @@ export async function browserCheck(url, publicCode, size, rounds) {
     await expect(
       page.getByText(`${rounds - 1} of ${rounds} rounds`),
     ).toBeVisible();
-    await expect(page.getByRole("listitem")).toHaveCount(Math.ceil(size / 2));
+    await expectMatches(Math.ceil(size / 2));
     await fits();
     await key("Tab");
     await expect(

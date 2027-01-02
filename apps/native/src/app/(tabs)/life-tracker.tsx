@@ -3,6 +3,7 @@ import { useKeepAwake } from "expo-keep-awake";
 import { useIsFocused } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import {
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -157,7 +158,7 @@ function Tracker({
                 change={current.changes.findLast(
                   (entry) => entry.side === side,
                 )}
-                onSettings={() => setSettings(side)}
+                onSettings={setSettings}
               />
             )}
           </View>
@@ -232,7 +233,8 @@ function FadingDelta({ change }: { change: LifeChange }) {
   );
 }
 
-function LifePanel({
+// A tap changes one player's props. The other half keeps its last render.
+const LifePanel = memo(function LifePanel({
   side,
   total,
   change,
@@ -243,7 +245,7 @@ function LifePanel({
   total: number;
   change?: LifeChange;
   inset: number;
-  onSettings: () => void;
+  onSettings: (side: Side) => void;
 }) {
   const numeral = useNumeralFont();
   const { width, height } = useWindowDimensions();
@@ -308,7 +310,7 @@ function LifePanel({
         accessibilityLabel={
           side === "top" ? "Player 2 settings" : "Player 1 settings"
         }
-        onPress={onSettings}
+        onPress={() => onSettings(side)}
         style={({ pressed }) => [styles.gear, pressed && styles.pressed]}
       >
         <SymbolView
@@ -320,7 +322,7 @@ function LifePanel({
       </Pressable>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: palette.background },

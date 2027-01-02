@@ -789,13 +789,48 @@ The other measured routes did not load the polyfill, so their sizes and limits
 stay. Pages without a limit, such as creating a tournament and convention
 settings, did load it.
 
+## Long lists at 2,048 players on 2027-01-02
+
+Before figures are from `ab8b17a4`. After figures are from the change that
+added this section, on top of it. Both used macOS 27.2.0 arm64, Node 26.13.1 and
+Playwright Chromium 161.0.8219.4 at 390 × 844 with the CPU slowed four times.
+[bench.mjs](../scripts/large-lists/bench.mjs) ran twice on each revision in
+turn. Each figure is the lower and higher of the two medians. Other work was
+running on the computer, so compare the columns, not the absolute times.
+
+| List              | Main thread before (ms) | After (ms) | Elements before → after |
+| ----------------- | ----------------------: | ---------: | ----------------------: |
+| Standings         |                 722–739 |    423–448 |         20,492 → 18,444 |
+| Public matches    |                 305–310 |    166–174 |             9,235 → 172 |
+| Player meeting    |                 344–357 |    160–161 |             7,225 → 741 |
+| Draft seating     |                 346–355 |    160–162 |           6,962 → 6,962 |
+| Public decklists  |                 278–284 |    114–128 |             6,167 → 100 |
+| Missing decklists |                 238–245 |      66–73 |              6,152 → 57 |
+| Flagged decklists |                 328–351 |      77–79 |              8,199 → 64 |
+
+This covers showing the list with data already loaded. It leaves out the
+network, and the download of the windowed list on a first visit.
+
+The virtualizer is a 50 kB chunk (about 15 kB gzipped) that loads only for a
+list of more than 100 rows. Importing it directly put `/tournaments/demo` at
+169,273 bytes, 9,273 over its limit. `pnpm check:performance` passes with no
+limit changed.
+
+| Asset                                   |    Raw before → after | Gzip before → after |
+| --------------------------------------- | --------------------: | ------------------: |
+| All client JS + CSS                     | 2,585,085 → 2,638,553 |   814,565 → 830,502 |
+| `/tournaments/demo`                     |     118,802 → 120,759 |     46,270 → 47,101 |
+| `/tournaments/demo/play`                |     110,713 → 112,386 |     44,379 → 45,093 |
+| `/tournaments/demo/decklist`            |     101,263 → 102,983 |     38,361 → 39,057 |
+| `/admin/tournaments/demo/registrations` |     407,702 → 408,987 |   143,408 → 144,020 |
+
 ## Maintaining the checks
 
 - Relative to the December 17 baseline, the ceilings allowed about 6%
   growth in entry JS and total client code, 12–19% in HTML, 3.5% in Hermes
   per platform and 6–7% in native assets. File ceilings catch extra
   requests even when bytes stay flat.
-- Check the [latest measurements](#temporal-polyfill-removed-on-2027-01-01)
+- Check the [latest measurements](#long-lists-at-2048-players-on-2027-01-02)
   before adding dependencies or global styles. Do venue-time arithmetic with
   `venue-time.ts`, not a date library.
   Import styles used only by lazy views from their component, then

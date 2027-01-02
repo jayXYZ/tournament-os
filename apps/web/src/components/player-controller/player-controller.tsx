@@ -8,7 +8,6 @@ import {
   useMatchDuringReconnect,
   useMyCurrentMatch,
   useMyDecklistStatus,
-  useRoundTimer,
 } from '@paper-pairings/core'
 import {
   ChevronRight,
@@ -36,7 +35,7 @@ import { SectionStack } from '@/components/shared/section-stack'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
 import { decklistWindow } from '@/components/shared/decklist-window'
-import { useClientClock } from '@/hooks/use-client-clock'
+import { useClientClock, useRoundTimer } from '@/hooks/use-client-clock'
 import { useLiveConvention } from '@/hooks/use-live-convention'
 import { useIsDesktop } from '@/hooks/use-desktop'
 
@@ -383,14 +382,10 @@ function ControllerReady({
 }
 
 // The page's only ticking round-timer state. Keeping the useRoundTimer call
-// (and its 500ms setNow interval) inside this provider instead of
-// ControllerReady means a tick re-renders just the provider — and, because
-// ControllerReady hands it an unchanged `children` element, React bails out
-// of the whole layout subtree and re-renders only the LiveTimerPill context
-// consumers in the two status slots. F12's one-interval property still holds:
-// this is the /play subtree's single useRoundTimer, mounted once around the
-// confirmed-entry layout; the earlier states render no status slot and no
-// provider, so no timer state ticks there at all.
+// inside this provider instead of ControllerReady means a tick re-renders just
+// the provider. ControllerReady hands it an unchanged `children` element, so
+// React bails out of the whole layout subtree and re-renders only the
+// LiveTimerPill context consumers in the two status slots.
 const RoundTimerContext = createContext<ReturnType<
   typeof useRoundTimer
 > | null>(null)

@@ -26,6 +26,7 @@ const [bundle] = await build({
       entry: resolve("scripts/standings-keyboard/fixture.jsx"),
       formats: ["es"],
     },
+    rolldownOptions: { output: { codeSplitting: false } },
   },
 });
 

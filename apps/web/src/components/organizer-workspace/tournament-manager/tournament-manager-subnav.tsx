@@ -1,6 +1,5 @@
 import { useLocation, useSearch } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
-import { useRoundTimer } from '@paper-pairings/core'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { activeRoundTimer } from './round-timer-chip'
@@ -12,6 +11,7 @@ import {
   isTournamentEnded,
   parseRoundSelectionSearch,
 } from '@/components/tournaments'
+import { useRoundTimer } from '@/hooks/use-client-clock'
 import { cn } from '@/lib/utils'
 
 // The Registrations tab's notification: applications awaiting a decision.
@@ -116,7 +116,7 @@ function RoundTimerRail({ tournamentId }: { tournamentId: Id<'tournaments'> }) {
     <div
       data-slot="round-timer-rail"
       className={cn(
-        'h-full origin-right ease-linear motion-safe:transition-[transform,background-color] motion-safe:duration-500',
+        'h-full origin-right ease-linear motion-safe:transition-[transform,background-color] motion-safe:duration-1000',
         remainingMs < 0
           ? 'bg-destructive'
           : phase === 'paused'

@@ -23,13 +23,16 @@ export function nativeDecklistActions(
 ) {
   return {
     policyKey: decklistPolicyKey(policy, now, catalog),
-    preview: checkDecklist(
-      draft,
-      policy,
-      draft.expectedRevision + 1,
-      now,
-      catalog,
-    ),
+    // Reads every card, so only when asked.
+    get preview() {
+      return checkDecklist(
+        draft,
+        policy,
+        draft.expectedRevision + 1,
+        now,
+        catalog,
+      );
+    },
     submit: () => savePlayerDecklist(submit, draft),
   };
 }

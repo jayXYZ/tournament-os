@@ -12,17 +12,27 @@ import {
   useMyDecklist,
   usePreviousDecklists,
   useCardCatalog,
-  useDeckClock,
   useSubmitMyDecklist,
   type Board,
+  type CardInput,
   type DeckEntry,
+  type DecklistSubmission,
   type PlayerDeck,
 } from "@paper-pairings/core";
 import {
   MAX_CARD_NAME_LENGTH,
   MAX_DECK_NAME_LENGTH,
 } from "@paper-pairings/shared/decklist-limits";
-import { useEffect, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import {
   Keyboard,
   Platform,
@@ -36,8 +46,8 @@ import {
 import { parseDecklist, boardCardCount } from "@paper-pairings/shared/decklist";
 import { issueText } from "@paper-pairings/shared/decklist-legality";
 import { nativePreview } from "@/lib/card-preview";
+import { useDeckClock } from "@/lib/client-clock";
 import { nativeDecklistActions } from "@/lib/decklist";
-import { useClientClock } from "@/lib/client-clock";
 import { tabClearance } from "@/lib/tab-spacing";
 import { palette } from "@/lib/palette";
 import { Action, RetryBoundary, ui } from "./controls";
@@ -54,7 +64,11 @@ type Editor = {
   saving?: "pending" | "submitted";
   error?: { message: string; policyKey?: string };
 };
-type Update = (editor: Editor | null) => void;
+type Update = Dispatch<SetStateAction<Editor | null>>;
+type Submit = ReturnType<typeof useSubmitMyDecklist>;
+type Actions = ReturnType<typeof nativeDecklistActions>;
+type Save = (draft: DeckEntry, actions: Actions) => void;
+type Edit = (change: (draft: DeckEntry) => DeckEntry) => void;
 const boards = ["maindeck", "sideboard"] as const;
 const labels = { maindeck: "Maindeck", sideboard: "Sideboard" };
 
@@ -63,10 +77,7 @@ export function Deck(props: Seat & { collects: boolean }) {
   // to the registration above that boundary and survives the retry.
   const [editor, setEditor] = useState<Editor | null>(null);
   const submit = useSubmitMyDecklist(props.registrationId);
-  async function save(
-    draft: DeckEntry,
-    actions: ReturnType<typeof nativeDecklistActions>,
-  ) {
+  async function save(draft: DeckEntry, actions: Actions) {
     if (editor?.saving) return;
     Keyboard.dismiss();
     const attempt: Editor = { draft, saving: "pending" };
@@ -126,16 +137,13 @@ type DeckContentProps = Seat & {
   collects: boolean;
   editor: Editor | null;
   update: Update;
-  save: (
-    draft: DeckEntry,
-    actions: ReturnType<typeof nativeDecklistActions>,
-  ) => void;
-  submit: ReturnType<typeof useSubmitMyDecklist>;
+  save: Save;
+  submit: Submit;
 };
 
 function DeckContent(props: DeckContentProps) {
   const { live } = usePlayerConnection();
-  const now = useDeckClock(useClientClock());
+  const now = useDeckClock();
   const saved = useMyDecklist(props.tournamentId, now);
   return (
     <MountedRead
@@ -407,20 +415,17 @@ function SavedDeck({ saved }: { saved: PlayerDeck }) {
 function EditDeck({
   tournamentId,
   now,
-  submit,
   saved,
   editor,
   update,
   open,
   save,
+  submit,
 }: {
   tournamentId: Seat["tournamentId"];
   now: number;
-  save: (
-    draft: DeckEntry,
-    actions: ReturnType<typeof nativeDecklistActions>,
-  ) => void;
-  submit: ReturnType<typeof useSubmitMyDecklist>;
+  save: Save;
+  submit: Submit;
   saved: PlayerDeck;
   editor: Editor;
   update: Update;
@@ -432,8 +437,25 @@ function EditDeck({
   const [discarding, setDiscarding] = useState(false);
   const busy = !!editor.saving;
   const changed = live && draft.expectedRevision !== saved.revision;
+  const edit = useCallback<Edit>(
+    (change) =>
+      update((current) => current && { draft: change(current.draft) }),
+    [update],
+  );
   const main = reviewBoard(draft.maindeck);
   const side = reviewBoard(draft.sideboard);
+  const list = submission(draft, tournamentId, saved.registrationId);
+  const actions =
+    list && nativeDecklistActions(submit, list, saved, now, catalog);
+  // Let the typed letter show first. The card check follows when the keyboard
+  // is idle, and reads the same draft once typing stops.
+  const checked = useDeferredValue(draft);
+  const preview = useMemo(() => {
+    const list = submission(checked, tournamentId, saved.registrationId);
+    return (
+      list && nativeDecklistActions(submit, list, saved, now, catalog).preview
+    );
+  }, [checked, tournamentId, submit, saved, now, catalog]);
   const issue =
     !main || !side
       ? "Enter a card name and a positive whole quantity for every row."
@@ -487,77 +509,18 @@ function EditDeck({
       </>
     );
 
-  if (editor.paste !== undefined) {
-    const text = editor.paste;
-    const parsed = parseDecklist(text, catalog?.cards);
+  if (editor.paste !== undefined)
     return (
-      <View style={ui.card}>
-        <Text style={ui.text}>
-          Paste one quantity and name per line. Use Deck and Sideboard headings.
-          Under Companion, list one copy included in the sideboard total.
-        </Text>
-        <TextInput
-          accessibilityLabel="Paste list"
-          multiline
-          style={[ui.input, { minHeight: 120, maxHeight: 240 }]}
-          autoCorrect={false}
-          editable={open}
-          value={text}
-          onChangeText={(paste) => update({ ...editor, paste })}
-        />
-        {parsed.errors.slice(0, 50).map((item) => (
-          <Text key={item.line} style={ui.error}>
-            Line {item.line} · {item.message}
-          </Text>
-        ))}
-        <Text style={ui.text}>
-          Maindeck {boardCardCount(parsed.maindeck)} · Sideboard{" "}
-          {boardCardCount(parsed.sideboard)}
-        </Text>
-        {parsed.companion && (
-          <Text style={ui.text}>Declared Companion · {parsed.companion}</Text>
-        )}
-        <Text style={ui.muted}>
-          Replacing the draft discards both current boards. Review the new cards
-          before submitting.
-        </Text>
-        <Action
-          label="Replace draft"
-          disabled={!open || !!parsed.errors.length || !parsed.maindeck.length}
-          onPress={() =>
-            update({ draft: { ...draft, ...deckRows(parsed, text) } })
-          }
-        />
-        <Action label="Cancel paste" onPress={() => update({ draft, error })} />
-      </View>
+      <PasteDeck
+        text={editor.paste}
+        cards={catalog?.cards}
+        open={open}
+        change={(paste) => update({ ...editor, paste })}
+        replace={(rows) => update({ draft: { ...draft, ...rows } })}
+        cancel={() => update({ draft, error })}
+      />
     );
-  }
 
-  const actions =
-    main?.total && side
-      ? nativeDecklistActions(
-          submit,
-          {
-            tournamentId,
-            expectedRegistrationId: saved.registrationId,
-            expectedRevision: draft.expectedRevision,
-            deckName: draft.deckName.trim() || undefined,
-            maindeck: main.cards,
-            sideboard: side.cards,
-            companion: draft.sideboard
-              .find((row) => row.id === draft.companionId)
-              ?.name.trim(),
-            rawText: draft.rawText,
-          },
-          saved,
-          now,
-          catalog,
-        )
-      : null;
-
-  function change(next: DeckEntry) {
-    update({ draft: next });
-  }
   return (
     <>
       <Text style={ui.muted}>
@@ -587,7 +550,7 @@ function EditDeck({
         style={ui.input}
         editable={open && !busy}
         value={draft.deckName}
-        onChangeText={(deckName) => change({ ...draft, deckName })}
+        onChangeText={(deckName) => edit((last) => ({ ...last, deckName }))}
       />
       {open && (
         <Action
@@ -600,8 +563,9 @@ function EditDeck({
         <BoardEditor
           key={board}
           board={board}
-          draft={draft}
-          change={change}
+          rows={draft[board]}
+          companionId={draft.companionId}
+          edit={edit}
           editable={open && !busy}
         />
       ))}
@@ -610,17 +574,16 @@ function EditDeck({
           Maindeck {main?.total ?? "—"} · Sideboard {side?.total ?? "—"}
         </Text>
         {issue && <Text style={ui.muted}>{issue}</Text>}
-        {actions && actions.preview.status !== "legal" && (
+        {!issue && preview && preview.status !== "legal" && (
           <View style={ui.stack}>
             <Text style={ui.text}>
               {!live
                 ? "Local preview using the last known rules."
-                : saved.enforceDecklistLegality &&
-                    actions.preview.status === "illegal"
+                : saved.enforceDecklistLegality && preview.status === "illegal"
                   ? "Correct these violations before submitting."
                   : "You can submit this list for staff review."}
             </Text>
-            {actions.preview.issues.map((item, index) => (
+            {preview.issues.map((item, index) => (
               <Text key={index} style={ui.muted}>
                 {issueText(item)}
               </Text>
@@ -656,7 +619,7 @@ function EditDeck({
                   : "Submit decklist"
             }
             onPress={() => {
-              if (actions) void save(draft, actions);
+              if (actions) save(draft, actions);
             }}
           />
         )}
@@ -665,15 +628,103 @@ function EditDeck({
   );
 }
 
+// Null until every row is complete and the maindeck has a card.
+function submission(
+  draft: DeckEntry,
+  tournamentId: Seat["tournamentId"],
+  expectedRegistrationId: Seat["registrationId"],
+): DecklistSubmission | null {
+  const main = reviewBoard(draft.maindeck);
+  const side = reviewBoard(draft.sideboard);
+  if (!main?.total || !side) return null;
+  return {
+    tournamentId,
+    expectedRegistrationId,
+    expectedRevision: draft.expectedRevision,
+    deckName: draft.deckName.trim() || undefined,
+    maindeck: main.cards,
+    sideboard: side.cards,
+    companion: draft.sideboard
+      .find((row) => row.id === draft.companionId)
+      ?.name.trim(),
+    rawText: draft.rawText,
+  };
+}
+
+function PasteDeck({
+  text,
+  cards,
+  open,
+  change,
+  replace,
+  cancel,
+}: {
+  text: string;
+  cards: Parameters<typeof parseDecklist>[1];
+  open: boolean;
+  change: (text: string) => void;
+  replace: (rows: ReturnType<typeof deckRows>) => void;
+  cancel: () => void;
+}) {
+  const shown = useDeferredValue(text);
+  const parsed = useMemo(() => parseDecklist(shown, cards), [shown, cards]);
+  return (
+    <View style={ui.card}>
+      <Text style={ui.text}>
+        Paste one quantity and name per line. Use Deck and Sideboard headings.
+        Under Companion, list one copy included in the sideboard total.
+      </Text>
+      <TextInput
+        accessibilityLabel="Paste list"
+        multiline
+        style={[ui.input, { minHeight: 120, maxHeight: 240 }]}
+        autoCorrect={false}
+        editable={open}
+        value={text}
+        onChangeText={change}
+      />
+      {parsed.errors.slice(0, 50).map((item) => (
+        <Text key={item.line} style={ui.error}>
+          Line {item.line} · {item.message}
+        </Text>
+      ))}
+      <Text style={ui.text}>
+        Maindeck {boardCardCount(parsed.maindeck)} · Sideboard{" "}
+        {boardCardCount(parsed.sideboard)}
+      </Text>
+      {parsed.companion && (
+        <Text style={ui.text}>Declared Companion · {parsed.companion}</Text>
+      )}
+      <Text style={ui.muted}>
+        Replacing the draft discards both current boards. Review the new cards
+        before submitting.
+      </Text>
+      <Action
+        label="Replace draft"
+        disabled={!open || !!parsed.errors.length || !parsed.maindeck.length}
+        onPress={() => {
+          // The preview can trail the text by a moment. Use what was typed.
+          const latest = shown === text ? parsed : parseDecklist(text, cards);
+          if (!latest.errors.length && latest.maindeck.length)
+            replace(deckRows(latest, text));
+        }}
+      />
+      <Action label="Cancel paste" onPress={cancel} />
+    </View>
+  );
+}
+
 function BoardEditor({
   board,
-  draft,
-  change,
+  rows,
+  companionId,
+  edit,
   editable,
 }: {
   board: Board;
-  draft: DeckEntry;
-  change: (draft: DeckEntry) => void;
+  rows: CardInput[];
+  companionId?: number;
+  edit: Edit;
   editable: boolean;
 }) {
   const label = labels[board];
@@ -682,75 +733,98 @@ function BoardEditor({
       <Text accessibilityRole="header" style={ui.title}>
         {label}
       </Text>
-      {draft[board].map((row, index) => {
-        const prefix = label + " card " + (index + 1);
-        return (
-          <View key={row.id} style={ui.stack}>
-            <TextInput
-              accessibilityLabel={prefix + " name"}
-              editable={editable}
-              style={ui.input}
-              maxLength={MAX_CARD_NAME_LENGTH}
-              autoCorrect={false}
-              placeholder="Card name"
-              placeholderTextColor={palette.mutedForeground}
-              value={row.name}
-              onChangeText={(name) =>
-                change(editCard(draft, board, row, { name }))
-              }
-            />
-            {board === "sideboard" && !!row.name.trim() && (
-              <Action
-                label={
-                  draft.companionId === row.id
-                    ? "Clear Companion"
-                    : "Declare as Companion"
-                }
-                accessibilityLabel={
-                  draft.companionId === row.id
-                    ? "Clear Companion"
-                    : "Declare " + row.name + " as Companion"
-                }
-                disabled={!editable}
-                onPress={() =>
-                  change({
-                    ...draft,
-                    rawText: undefined,
-                    companionId:
-                      draft.companionId === row.id ? undefined : row.id,
-                  })
-                }
-              />
-            )}
-            <View style={ui.row}>
-              <Text style={ui.muted}>Copies</Text>
-              <TextInput
-                accessibilityLabel={prefix + " quantity"}
-                editable={editable}
-                keyboardType="number-pad"
-                selectTextOnFocus
-                style={[ui.input, { minWidth: 64 }]}
-                value={row.quantity}
-                onChangeText={(quantity) =>
-                  change(editCard(draft, board, row, { quantity }))
-                }
-              />
-              <Action
-                label="Remove"
-                disabled={!editable}
-                accessibilityLabel={"Remove " + prefix}
-                onPress={() => change(editCard(draft, board, row, null))}
-              />
-            </View>
-          </View>
-        );
-      })}
+      {rows.map((row, index) => (
+        <CardRow
+          key={row.id}
+          board={board}
+          row={row}
+          position={index + 1}
+          companion={companionId === row.id}
+          edit={edit}
+          editable={editable}
+        />
+      ))}
       {editable && (
         <Action
           label={"Add " + label.toLowerCase() + " card"}
-          onPress={() => change(addCard(draft, board))}
+          onPress={() => edit((draft) => addCard(draft, board))}
         />
       )}
     </View>
   );
 }
+
+// Typing in one row must not re-render the rest of a long list. `editCard`
+// keeps every other row's object.
+const CardRow = memo(function CardRow({
+  board,
+  row,
+  position,
+  companion,
+  edit,
+  editable,
+}: {
+  board: Board;
+  row: CardInput;
+  position: number;
+  companion: boolean;
+  edit: Edit;
+  editable: boolean;
+}) {
+  const prefix = labels[board] + " card " + position;
+  return (
+    <View style={ui.stack}>
+      <TextInput
+        accessibilityLabel={prefix + " name"}
+        editable={editable}
+        style={ui.input}
+        maxLength={MAX_CARD_NAME_LENGTH}
+        autoCorrect={false}
+        placeholder="Card name"
+        placeholderTextColor={palette.mutedForeground}
+        value={row.name}
+        onChangeText={(name) =>
+          edit((draft) => editCard(draft, board, row, { name }))
+        }
+      />
+      {board === "sideboard" && !!row.name.trim() && (
+        <Action
+          label={companion ? "Clear Companion" : "Declare as Companion"}
+          accessibilityLabel={
+            companion
+              ? "Clear Companion"
+              : "Declare " + row.name + " as Companion"
+          }
+          disabled={!editable}
+          onPress={() =>
+            edit((draft) => ({
+              ...draft,
+              rawText: undefined,
+              companionId: companion ? undefined : row.id,
+            }))
+          }
+        />
+      )}
+      <View style={ui.row}>
+        <Text style={ui.muted}>Copies</Text>
+        <TextInput
+          accessibilityLabel={prefix + " quantity"}
+          editable={editable}
+          keyboardType="number-pad"
+          selectTextOnFocus
+          style={[ui.input, { minWidth: 64 }]}
+          value={row.quantity}
+          onChangeText={(quantity) =>
+            edit((draft) => editCard(draft, board, row, { quantity }))
+          }
+        />
+        <Action
+          label="Remove"
+          disabled={!editable}
+          accessibilityLabel={"Remove " + prefix}
+          onPress={() => edit((draft) => editCard(draft, board, row, null))}
+        />
+      </View>
+    </View>
+  );
+});

@@ -1,10 +1,11 @@
-import { useRoundTimer } from "@paper-pairings/core";
 import type { RoundTimer } from "@paper-pairings/core";
 import { formatTimeExtension } from "@paper-pairings/shared/timer-utils";
 import type { MatchTimeExtension } from "@paper-pairings/shared/timer-utils";
+import { useIsFocused } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
 import type { StyleProp, TextStyle, ViewStyle } from "react-native";
 
+import { useRoundTimer } from "@/lib/client-clock";
 import { palette } from "@/lib/palette";
 
 // The Figma "Player / App bar" timer pill: outlined, tabular digits, ticked
@@ -20,18 +21,23 @@ import { palette } from "@/lib/palette";
 export function RoundTimerPill({
   timer,
   extension,
+  visible = true,
   style,
   textStyle,
 }: {
   timer: RoundTimer | null | undefined;
   extension?: MatchTimeExtension | null;
+  // False while the screen keeps this mounted but hidden. The screen's own
+  // focus is already covered here.
+  visible?: boolean;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
 }) {
-  const { phase, remainingMs, formatted, extensionMs } = useRoundTimer(
-    timer,
+  const focused = useIsFocused();
+  const { phase, remainingMs, formatted, extensionMs } = useRoundTimer(timer, {
     extension,
-  );
+    enabled: visible && focused,
+  });
   if (phase === "idle") {
     return null;
   }

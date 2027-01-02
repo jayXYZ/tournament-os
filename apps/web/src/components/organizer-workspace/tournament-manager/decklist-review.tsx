@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { useMutation, usePaginatedQuery, useQuery } from 'convex/react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
@@ -17,6 +17,7 @@ import {
   decklistTag,
   decklistWindow,
 } from '@/components/shared/decklist-window'
+import { BoxVirtualList } from '@/components/shared/virtual-list'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -47,6 +48,12 @@ function entryLabel(name: string | undefined, id: RegistrationId) {
 // they load only while staff have them open. A closed panel says so: silence
 // would read as nothing to review.
 const unchecked = '· Open to check'
+
+const reviewListClasses = {
+  boxClassName: '-mx-1 max-h-64 scroll-py-1 px-1',
+  className: 'divide-y',
+  rowClassName: 'flex items-center justify-between gap-2 py-1',
+}
 
 export function MissingDecklists({
   tournament,
@@ -95,12 +102,14 @@ export function MissingDecklists({
         Active players without a list or an exception. Guests need an account to
         submit online. Missing lists never block play.
       </p>
-      <ul className="-mx-1 max-h-64 scroll-py-1 divide-y overflow-y-auto px-1">
-        {missing?.map((row) => (
-          <li
-            key={row.registrationId}
-            className="flex items-center justify-between gap-2 py-1"
-          >
+      <BoxVirtualList
+        items={missing ?? []}
+        getKey={(row) => row.registrationId}
+        rowHeight={33}
+        {...reviewListClasses}
+      >
+        {(row) => (
+          <>
             <PlayerNameButton
               registrationId={row.registrationId}
               name={entryLabel(row.playerName, row.registrationId)}
@@ -112,9 +121,9 @@ export function MissingDecklists({
             >
               Review
             </Button>
-          </li>
-        ))}
-      </ul>
+          </>
+        )}
+      </BoxVirtualList>
     </details>
   )
 }
@@ -302,6 +311,15 @@ export function FlaggedDecklists({
     if (status === 'CanLoadMore') loadMore(8)
   }, [status, loadMore])
   const complete = status === 'Exhausted'
+  const sorted = useMemo(
+    () =>
+      [...results].sort(
+        (a, b) =>
+          Number(a.acceptedStatus === 'legal') -
+          Number(b.acceptedStatus === 'legal'),
+      ),
+    [results],
+  )
   return (
     <details
       className="rounded-lg border p-3 text-sm"
@@ -320,40 +338,34 @@ export function FlaggedDecklists({
         lists stay on file.
       </p>
       {complete && !results.length && <p>No submitted lists need review.</p>}
-      <ul className="-mx-1 max-h-64 scroll-py-1 divide-y overflow-y-auto px-1">
-        {[...results]
-          .sort(
-            (a, b) =>
-              Number(a.acceptedStatus === 'legal') -
-              Number(b.acceptedStatus === 'legal'),
-          )
-          .map((row) => (
-            <li
-              key={row.registrationId}
-              className="flex items-center justify-between gap-2 py-1"
+      <BoxVirtualList
+        items={sorted}
+        getKey={(row) => row.registrationId}
+        rowHeight={33}
+        {...reviewListClasses}
+      >
+        {(row) => (
+          <>
+            <span>
+              <PlayerNameButton
+                registrationId={row.registrationId}
+                name={entryLabel(row.playerName, row.registrationId)}
+              />{' '}
+              · Now {row.status} · At save {row.acceptedStatus}
+            </span>
+            {row.companion && (
+              <span className="wrap-anywhere">Companion · {row.companion}</span>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => inspect(row.registrationId)}
             >
-              <span>
-                <PlayerNameButton
-                  registrationId={row.registrationId}
-                  name={entryLabel(row.playerName, row.registrationId)}
-                />{' '}
-                · Now {row.status} · At save {row.acceptedStatus}
-              </span>
-              {row.companion && (
-                <span className="wrap-anywhere">
-                  Companion · {row.companion}
-                </span>
-              )}
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => inspect(row.registrationId)}
-              >
-                Review
-              </Button>
-            </li>
-          ))}
-      </ul>
+              Review
+            </Button>
+          </>
+        )}
+      </BoxVirtualList>
     </details>
   )
 }

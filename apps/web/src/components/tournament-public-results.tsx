@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useDeferredValue, useMemo, useRef, useState } from 'react'
 import { useQuery } from 'convex/react'
 import { ChevronLeft, ChevronRight, ListOrdered, Swords } from 'lucide-react'
 
@@ -19,11 +19,13 @@ import {
 import { SectionHeader } from '@/components/shared/section-header'
 import { StandingsRows } from '@/components/shared/standings-rows'
 import { TableEmptyState } from '@/components/shared/table-empty-state'
+import { PageVirtualList } from '@/components/shared/virtual-list'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
 
 type Lifecycle = Doc<'tournaments'>['lifecycle']
@@ -254,15 +256,6 @@ function PublicMatchesView({
     )
   const selected = rounds.at(selectedIndex)
 
-  const needle = filter.trim().toLowerCase()
-  const matches = needle
-    ? result.matches.filter((match) =>
-        match.players.some((player) =>
-          displayPlayerName(player.name).toLowerCase().includes(needle),
-        ),
-      )
-    : result.matches
-
   return (
     <div
       className={cn(
@@ -317,21 +310,60 @@ function PublicMatchesView({
           className="ml-auto h-8 w-full sm:w-48"
         />
       </div>
-      {matches.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted-foreground">
-          {/* A round can be released with nobody left to pair. */}
-          {result.matches.length === 0
-            ? 'No matches in this round.'
-            : 'No players match your search.'}
-        </p>
-      ) : (
-        <ul className="divide-y rounded-md border">
-          {matches.map((match) => (
-            <MatchRow key={match.matchId} match={match} cancelled={cancelled} />
-          ))}
-        </ul>
-      )}
+      <MatchList
+        matches={result.matches}
+        filter={filter}
+        cancelled={cancelled}
+      />
     </div>
+  )
+}
+
+function MatchList({
+  matches,
+  filter,
+  cancelled,
+}: {
+  matches: PublicMatches['matches']
+  filter: string
+  cancelled: boolean
+}) {
+  // Tailwind's `sm`, where the result moves up beside the names.
+  const oneLine = useMediaQuery('(min-width: 40rem)')
+  // The typed letter shows first and the list catches up with it.
+  const needle = useDeferredValue(filter).trim().toLowerCase()
+  const shown = useMemo(
+    () =>
+      needle
+        ? matches.filter((match) =>
+            match.players.some((player) =>
+              displayPlayerName(player.name).toLowerCase().includes(needle),
+            ),
+          )
+        : matches,
+    [matches, needle],
+  )
+  if (shown.length === 0)
+    return (
+      <p className="py-6 text-center text-sm text-muted-foreground">
+        {/* A round can be released with nobody left to pair. */}
+        {matches.length === 0
+          ? 'No matches in this round.'
+          : 'No players match your search.'}
+      </p>
+    )
+  return (
+    <PageVirtualList
+      items={shown}
+      getKey={(match) => match.matchId}
+      rowHeight={oneLine ? 45 : 69}
+      className="divide-y rounded-md border"
+      // Names first, whole: on a phone the result drops under them rather
+      // than truncating them, since a name is what a visitor scans for.
+      rowClassName="flex items-start gap-3 px-3 py-2.5 text-sm sm:items-center"
+    >
+      {(match) => <MatchRow match={match} cancelled={cancelled} />}
+    </PageVirtualList>
   )
 }
 
@@ -359,9 +391,7 @@ function MatchRow({
   cancelled: boolean
 }) {
   return (
-    // Names first, whole: on a phone the result drops under them rather
-    // than truncating them, since a name is what a visitor scans for.
-    <li className="flex items-start gap-3 px-3 py-2.5 text-sm sm:items-center">
+    <>
       <span className="w-8 shrink-0 text-right">
         <ScoreSlipTable row={match} />
       </span>
@@ -375,6 +405,6 @@ function MatchRow({
           pendingLabel={cancelled ? 'No result recorded' : 'Awaiting'}
         />
       </div>
-    </li>
+    </>
   )
 }

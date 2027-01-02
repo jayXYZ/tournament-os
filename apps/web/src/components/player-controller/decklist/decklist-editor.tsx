@@ -3,7 +3,7 @@ import {
   decklistPolicyKey,
   issueText,
 } from '@paper-pairings/shared/decklist-legality'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { CatchBoundary, useBlocker } from '@tanstack/react-router'
 import { useMutation } from 'convex/react'
 import {
@@ -136,10 +136,22 @@ export function DecklistEditor({
   const dirty = draftChanged || !!paste || !!reason
   const stale = revision !== data.revision
   const checkingDraft = draftChanged || stale
-  const check =
-    !checkingDraft && data.check
-      ? data.check
-      : checkDecklist(draft, data, revision + 1, now, catalog)
+  const savedCheck = checkingDraft ? null : data.check
+  // Only the cards decide this. Typing a deck name, a reason or a search must
+  // not check the whole list again.
+  const { maindeck, sideboard, companion: declared } = draft
+  const check = useMemo(
+    () =>
+      savedCheck ??
+      checkDecklist(
+        { maindeck, sideboard, companion: declared },
+        data,
+        revision + 1,
+        now,
+        catalog,
+      ),
+    [savedCheck, maindeck, sideboard, declared, data, revision, now, catalog],
+  )
   const mismatch =
     catalog &&
     data.dataVersion !== catalog.version &&

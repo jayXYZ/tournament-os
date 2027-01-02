@@ -1,8 +1,8 @@
 import { Timer } from 'lucide-react'
-import { useRoundTimer } from '@paper-pairings/core'
 import { formatTimeExtension } from '@paper-pairings/shared/timer-utils'
 
 import type { RoundTimer } from '@paper-pairings/core'
+import { useRoundTimer } from '@/hooks/use-client-clock'
 import { cn } from '@/lib/utils'
 
 // Compact read-only live countdown for the tournament's round timer, shared by
@@ -29,7 +29,7 @@ export function RoundTimerIndicator({
 // Presentational half of RoundTimerIndicator, for surfaces that show one
 // timer in several slots at once (the player controller's phone app bar and
 // desktop status strip): call useRoundTimer once and hand its snapshot to a
-// pill per slot, instead of mounting a ticking interval per copy. Returns
+// pill per slot, instead of ticking once per copy. Returns
 // null — no wrapper element — while idle, so `:empty`-collapsed containers
 // still see nothing. A snapshot taken with a match time extension counts
 // down to that match's deadline and carries a "+5 min" marker so the player

@@ -627,6 +627,7 @@ function Play({
             <RoundTimerPill
               timer={view === undefined ? null : event.tournament.roundTimer}
               extension={myMatchTimeExtension(current)}
+              visible={tab === "Match"}
             />
             {view?.myRegistrationStatus === "dropped" && (
               <Text style={ui.muted}>You dropped from this event.</Text>

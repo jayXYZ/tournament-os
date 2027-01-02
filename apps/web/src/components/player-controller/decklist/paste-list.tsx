@@ -1,6 +1,6 @@
 import { useCardCatalog } from '@paper-pairings/core'
 import { constructedFormats } from '@paper-pairings/shared/decklist-coverage'
-import { useId, useState } from 'react'
+import { useDeferredValue, useId, useMemo, useState } from 'react'
 import {
   checkDecklist,
   issueText,
@@ -32,19 +32,27 @@ export function PasteList({
   const freeCatalog = useCardCatalog(!replace)
   const catalog = replace ? (editorCatalog ?? null) : freeCatalog
   const [format, setFormat] = useState<ConstructedFormat>('standard')
-  const preview = parseDecklist(text, catalog?.cards)
+  // Let the typed letter show first. Reading and checking the list follows
+  // when the keyboard is idle.
+  const shown = useDeferredValue(text)
+  const cards = catalog?.cards
+  const preview = useMemo(() => parseDecklist(shown, cards), [shown, cards])
   const errors = preview.errors
   const now = useDeckClock({ enabled: !replace })
-  const check =
-    !replace && !errors.length && text.trim()
-      ? checkDecklist(
-          preview,
-          { format, enforceDecklistLegality: false },
-          0,
-          now,
-          catalog,
-        )
-      : null
+  const checks = !replace && !errors.length && !!shown.trim()
+  const check = useMemo(
+    () =>
+      checks
+        ? checkDecklist(
+            preview,
+            { format, enforceDecklistLegality: false },
+            0,
+            now,
+            catalog,
+          )
+        : null,
+    [checks, preview, format, now, catalog],
+  )
   return (
     <section className="grid min-w-0 gap-3 rounded-lg border p-3 text-sm">
       {!replace && (
@@ -148,6 +156,14 @@ export function PasteList({
               !(preview.maindeck.length + preview.sideboard.length)
             }
             onClick={() => {
+              // The preview can trail the text by a moment. Use what was typed.
+              const latest =
+                shown === text ? preview : parseDecklist(text, cards)
+              if (
+                latest.errors.length ||
+                !(latest.maindeck.length + latest.sideboard.length)
+              )
+                return
               if (
                 !hasCards ||
                 window.confirm(
@@ -155,9 +171,9 @@ export function PasteList({
                 )
               ) {
                 replace({
-                  maindeck: preview.maindeck,
-                  sideboard: preview.sideboard,
-                  companion: preview.companion,
+                  maindeck: latest.maindeck,
+                  sideboard: latest.sideboard,
+                  companion: latest.companion,
                 })
               }
             }}

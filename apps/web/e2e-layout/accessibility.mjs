@@ -152,12 +152,20 @@ async function scan(root) {
       rules: { 'target-size': { enabled: true } },
     },
   )
+  // Axe can't judge the color of a row scrolled out of a box but still behind
+  // the edge of its dialog. Only skip rows that are completely out of view.
+  const scrolledAway = (element) => {
+    const box = element.closest('.overflow-y-auto')?.getBoundingClientRect()
+    const { top, bottom } = element.getBoundingClientRect()
+    return !!box && (top >= box.bottom || bottom <= box.top)
+  }
   return {
     failures: violations.flatMap((r) =>
       r.nodes.map((n) => r.id + ' ' + n.target + ' ' + n.failureSummary),
     ),
     review: incomplete.flatMap((r) =>
-      r.nodes.map(({ element, target }) => {
+      r.nodes.flatMap(({ element, target }) => {
+        if (r.id === 'color-contrast' && scrolledAway(element)) return []
         const tab = element.closest('[role=tab]')
         let control
         if (

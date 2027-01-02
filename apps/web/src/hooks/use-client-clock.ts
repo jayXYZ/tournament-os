@@ -1,32 +1,41 @@
 import {
+  createClock,
   useClientClock as useSharedClientClock,
   useDeckClock as useSharedDeckClock,
+  useHasPassed as useSharedHasPassed,
+  useRoundTimer as useSharedRoundTimer,
 } from '@paper-pairings/core'
-import type { ClientClockOptions, SubscribeToWake } from '@paper-pairings/core'
+import type { ClientClockOptions, RoundTimer } from '@paper-pairings/core'
+import type { MatchTimeExtension } from '@paper-pairings/shared/timer-utils'
 
-// Browsers throttle timers in background tabs, so the clock re-reads the
-// time when the tab becomes visible or the window regains focus.
-const subscribeToBrowserWake: SubscribeToWake = (refresh) => {
-  const onWake = () => {
-    if (document.visibilityState === 'visible') {
-      refresh()
+// The one clock behind every countdown and deadline on the website (see
+// @paper-pairings/core clock.ts). It stops while the tab is hidden. Focus
+// covers a computer that slept with the tab in view.
+const clock = createClock({
+  isVisible: () => document.visibilityState === 'visible',
+  subscribe: (onChange) => {
+    document.addEventListener('visibilitychange', onChange)
+    window.addEventListener('focus', onChange)
+    return () => {
+      document.removeEventListener('visibilitychange', onChange)
+      window.removeEventListener('focus', onChange)
     }
-  }
-  document.addEventListener('visibilitychange', onWake)
-  window.addEventListener('focus', onWake)
-  return () => {
-    document.removeEventListener('visibilitychange', onWake)
-    window.removeEventListener('focus', onWake)
-  }
+  },
+})
+
+export function useClientClock(options?: ClientClockOptions) {
+  return useSharedClientClock(clock, options)
 }
 
-// Web's binding of the shared client clock (see @paper-pairings/core
-// client-clock.ts) to the browser's wake signals.
-export function useClientClock(options: ClientClockOptions = {}) {
-  return useSharedClientClock({
-    ...options,
-    subscribeToWake: subscribeToBrowserWake,
-  })
+export function useHasPassed(instant: number) {
+  return useSharedHasPassed(clock, instant)
+}
+
+export function useRoundTimer(
+  timer: RoundTimer | null | undefined,
+  extension?: MatchTimeExtension | null,
+) {
+  return useSharedRoundTimer(clock, timer, { extension })
 }
 
 // The clock for anything judged against the card catalog. It also changes
@@ -35,9 +44,8 @@ export function useDeckClock({
   enabled = true,
   updatedAt,
 }: { enabled?: boolean; updatedAt?: number } = {}) {
-  return useSharedDeckClock(useClientClock({ enabled }), {
+  return useSharedDeckClock(clock, useClientClock({ enabled }), {
     enabled,
     updatedAt,
-    subscribeToWake: subscribeToBrowserWake,
   })
 }

@@ -317,7 +317,7 @@ describe('standings', () => {
     const standingRows = Array.from(
       container.querySelectorAll('button[aria-expanded]'),
     ).map((row) => clean(row.textContent))
-    expect(standingRows).toEqual(['Rank 1Ada1–0–03', 'Rank 2Brook0–1–00'])
+    expect(standingRows).toEqual(['1 Ada 1–0–0 3', '2 Brook 0–1–0 0'])
   })
 
   test('a completed event does not call an earlier release final', () => {
