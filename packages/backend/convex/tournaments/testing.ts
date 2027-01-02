@@ -320,7 +320,10 @@ export const resetTestTournament = mutation({
     });
     // This clock belongs to the run whose rounds and facts are being
     // purged. It must not generate timer events against a deleted round.
-    await reviseProgression(ctx, args.tournamentId, { roundTimer: undefined });
+    await reviseProgression(ctx, args.tournamentId, {
+      roundTimer: undefined,
+      reminderClock: undefined,
+    });
     await resetTestTournamentBatch(ctx, {
       configId: config._id,
       tournamentId: args.tournamentId,

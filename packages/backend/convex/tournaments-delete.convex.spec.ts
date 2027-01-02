@@ -407,6 +407,13 @@ test("repeated reset and stale work leave one consistent test roster", async () 
     tournamentId,
     detailsMarkdown: "Doors at ten.",
   });
+  const round = await organizer.query(api.tournaments.rounds.getCurrentRound, {
+    tournamentId,
+  });
+  await organizer.mutation(api.tournaments.rounds.publishPairings, {
+    roundId: round!._id,
+  });
+  await organizer.mutation(api.tournaments.timer.startTimer, { tournamentId });
   const played = await countTournamentRows(t, tournamentId);
   const [config] = played.configs;
   const reset = () =>
@@ -426,14 +433,18 @@ test("repeated reset and stale work leave one consistent test roster", async () 
 
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   const rebuilt = await countTournamentRows(t, tournamentId);
-  // The roster's seats and queue go with it. The details stay, and the
-  // revision only rises, so nothing confirmed before the reset still applies.
+  // The roster's seats, queue and clock go with it. The details stay, and the
+  // revision rises, so nothing confirmed before the reset still applies.
   expect(rebuilt.tournament).toMatchObject({
     confirmedRegistrationCount: 2,
     lastTicket: 0,
     detailsMarkdown: "Doors at ten.",
   });
-  expect(rebuilt.tournament!.progressionRevision).toBeGreaterThanOrEqual(
+  expect(played.tournament).toHaveProperty("roundTimer");
+  expect(played.tournament).toHaveProperty("reminderClock");
+  expect(rebuilt.tournament).not.toHaveProperty("roundTimer");
+  expect(rebuilt.tournament).not.toHaveProperty("reminderClock");
+  expect(rebuilt.tournament!.progressionRevision).toBeGreaterThan(
     played.tournament!.progressionRevision,
   );
   expect(rebuilt.registrations).toHaveLength(2);

@@ -201,7 +201,10 @@ test("the clock never writes the event, and lists and standings never read it", 
   const stored = () => t.run((ctx) => ctx.db.get("tournaments", tournamentId));
   await organizer.mutation(api.tournaments.rounds.startTournament, args);
   await playOutCurrentRound(t, tournamentId);
-  await organizer.mutation(api.tournaments.rounds.generateNextRound, args);
+  const roundId = await organizer.mutation(
+    api.tournaments.rounds.generateNextRound,
+    args,
+  );
   const before = await stored();
   const { startTimer, pauseTimer, resumeTimer, clearTimer } =
     api.tournaments.timer;
@@ -233,6 +236,11 @@ test("the clock never writes the event, and lists and standings never read it", 
     await player.query(api.tournaments.registrations.listMyTournaments, {
       paginationOpts,
     });
+    const pairings = await organizer.query(
+      api.tournaments.rounds.listRoundPairings,
+      { roundId },
+    );
+    expect(pairings).toHaveLength(2);
     expect(clockRead).not.toHaveBeenCalled();
     expect(detailsRead).not.toHaveBeenCalled();
     const publicCode = before!.publicCode;
@@ -249,7 +257,7 @@ test("the clock never writes the event, and lists and standings never read it", 
   }
 });
 
-test("the event's page reads the clock only for those shown the pairings", async () => {
+test("the event's page reads the clock only in play, for those shown the pairings", async () => {
   const t = createConvexTest();
   const { tournamentId } = await seedTournamentWithPlayers(t, {
     name: "Players only",
@@ -265,13 +273,24 @@ test("the event's page reads the clock only for those shown the pairings", async
     ctx.db.get("tournaments", tournamentId),
   ))!;
   const { getPublicTournament } = api.tournaments.lifecycle;
+  const player = t.withIdentity(playerIdentity(1));
   const clockRead = vi.spyOn(clock, "tournamentClock");
   try {
-    await t.query(getPublicTournament, { publicCode });
+    // Discovery lists only events still to start.
+    const listed = await t.query(api.tournaments.lifecycle.listPublic, {
+      today: 0,
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(listed.page).toHaveLength(1);
+    await player.query(getPublicTournament, { publicCode });
     expect(clockRead).not.toHaveBeenCalled();
     await t
-      .withIdentity(playerIdentity(1))
-      .query(getPublicTournament, { publicCode });
+      .withIdentity(organizerIdentity)
+      .mutation(api.tournaments.rounds.startTournament, { tournamentId });
+    clockRead.mockClear();
+    await t.query(getPublicTournament, { publicCode });
+    expect(clockRead).not.toHaveBeenCalled();
+    await player.query(getPublicTournament, { publicCode });
     expect(clockRead).toHaveBeenCalledTimes(1);
   } finally {
     clockRead.mockRestore();

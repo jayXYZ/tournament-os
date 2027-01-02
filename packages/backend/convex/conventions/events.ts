@@ -64,7 +64,7 @@ export const listChildEvents = query({
         q.eq("conventionId", args.conventionId),
       )
       .order("asc")
-      .paginate(args.paginationOpts);
+      .paginate(pageOptions(args, 50));
     return {
       ...result,
       page: await Promise.all(

@@ -47,11 +47,11 @@ async function writeClock(
 }
 
 // Any change that should invalidate what an organizer is about to confirm.
-// Setting roundTimer to undefined clears it.
+// Setting a field to undefined clears it.
 export async function reviseProgression(
   ctx: MutationCtx,
   tournamentId: Id<"tournaments">,
-  change: Pick<ClockChange, "roundTimer"> = {},
+  change: ClockChange = {},
 ) {
   await writeClock(ctx, tournamentId, change, 1);
 }

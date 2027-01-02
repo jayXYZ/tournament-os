@@ -158,9 +158,12 @@ export async function publicTournamentView(
     ...project(tournamentDetails, tournament),
     detailsMarkdown: await detailsMarkdown(ctx, tournament._id),
   };
-  const timer = showTimer
-    ? (await tournamentClock(ctx, tournament._id)).roundTimer
-    : undefined;
+  // No clock runs before the event starts or once it has ended.
+  const running = tournament.lifecycle === "in_progress";
+  const timer =
+    showTimer && running
+      ? (await tournamentClock(ctx, tournament._id)).roundTimer
+      : undefined;
   if (!timer) return details;
   return {
     ...details,

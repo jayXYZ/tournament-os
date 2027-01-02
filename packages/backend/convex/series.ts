@@ -87,15 +87,17 @@ export const forTournament = query({
     if (!series) return null;
     const newest = (await newestSession(ctx, series._id)) ?? tournament;
     const registering = await registeringSession(ctx, newest);
+    const newestView = await managedTournamentView(ctx, newest);
     return {
       name: splitSessionName(newest.name).base,
       publicCode: series.publicCode,
       repeats: series.repeats,
       repeatHours: (await repeatSource(ctx, series._id))?.onDemand ?? null,
-      newest: await managedTournamentView(ctx, newest),
-      registering: registering
-        ? await managedTournamentView(ctx, registering)
-        : null,
+      newest: newestView,
+      registering:
+        registering?._id === newest._id
+          ? newestView
+          : registering && (await managedTournamentView(ctx, registering)),
       upcoming: await Promise.all(
         (await upcomingSessions(ctx, series._id)).map(async (event) => ({
           ...project(upcomingSession, event),

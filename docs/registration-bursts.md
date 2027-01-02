@@ -1,6 +1,7 @@
 # Registration bursts on loopback
 
-Players who register together rarely conflict since the seat count was
+Players who register together conflict far less, and very rarely run out of
+retries, since the seat count was
 [split over several rows](adr/0006-split-event-documents.md). The
 [January 2 runs](#after-the-split-2027-01-02) show the change. The rest of
 this page describes the single count it replaced.

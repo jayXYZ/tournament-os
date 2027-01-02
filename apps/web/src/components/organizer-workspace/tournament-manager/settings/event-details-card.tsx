@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { FormEvent } from 'react'
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { SectionHeader } from '@/components/shared/section-header'
 import { Button } from '@/components/ui/button'
 import { FieldGroup } from '@/components/ui/field'
@@ -28,7 +28,7 @@ const placeholder = (
 export function EventDetailsCard({
   tournament,
 }: {
-  tournament: Doc<'tournaments'>
+  tournament: ManagedTournament
 }) {
   const titleId = useId()
   const saved = useQuery(api.tournaments.lifecycle.getDetailsMarkdown, {
@@ -58,7 +58,7 @@ function DetailsForm({
   saved,
   titleId,
 }: {
-  tournament: Doc<'tournaments'>
+  tournament: ManagedTournament
   saved: string
   titleId: string
 }) {

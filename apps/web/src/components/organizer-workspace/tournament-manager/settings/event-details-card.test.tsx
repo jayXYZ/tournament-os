@@ -4,7 +4,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, test, vi } from 'vitest'
 import { EventDetailsCard } from './event-details-card'
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { MarkdownContent } from '@/components/shared/markdown-content'
 
 const save =
@@ -38,7 +38,7 @@ test('organizer edits and pasted links survive saving, reopening and public rend
       _id: 'event',
       lifecycle: 'upcoming',
       registration: 'open',
-    } as Doc<'tournaments'>
+    } as ManagedTournament
     await act(() => {
       root.render(<EventDetailsCard tournament={tournament} />)
     })

@@ -139,7 +139,7 @@ export async function takeSeats(
     left -= here;
     if (left === 0) return;
   }
-  throw new Error("No seat left to take");
+  if (left > 0) throw new Error("No seat left to take");
 }
 
 // Any row can give the seat back, since none records who took it.
