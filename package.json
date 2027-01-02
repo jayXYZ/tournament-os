@@ -25,7 +25,7 @@
     "perf:native": "node scripts/performance/run.mjs native",
     "check:deps": "node scripts/check-single-version.js && node scripts/advisories/check.mjs --offline",
     "test": "pnpm run test:scripts && pnpm -r test",
-    "test:scripts": "node --test scripts/performance/budgets.test.mjs scripts/advisories/check.test.mjs scripts/field-size/attempts.test.mjs scripts/native-life.test.mjs apps/native/e2e/ci.test.mjs",
+    "test:scripts": "node --test scripts/performance/budgets.test.mjs scripts/advisories/check.test.mjs scripts/field-size/attempts.test.mjs scripts/field-size/burst.test.mjs scripts/field-size/catalog.test.mjs scripts/field-size/pages.test.mjs scripts/field-size/subscribers.test.mjs scripts/field-size/usage.test.mjs scripts/native-life.test.mjs apps/native/e2e/ci.test.mjs",
     "test:e2e": "pnpm --filter @paper-pairings/web test:e2e",
     "test:e2e:stripe": "pnpm --filter @paper-pairings/web test:e2e:stripe",
     "lint": "pnpm run lint:web && pnpm run lint:native && pnpm run lint:backend && pnpm run lint:packages",
