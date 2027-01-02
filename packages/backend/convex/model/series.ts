@@ -1,7 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
-  hasOpenSeat,
+  onDemandRegistration,
   type OnDemandHours,
   unstartedOnDemandHours,
 } from "@paper-pairings/shared/event-start";
@@ -9,7 +9,7 @@ import { internal } from "../_generated/api";
 import { userError } from "./errors";
 import { swissPhaseByOrder } from "./phases";
 import { mintUniquePublicCode, parsePublicCode } from "./publicCodes";
-import { hasSeats, seatsTaken } from "./seats";
+import { hasSeats } from "./seats";
 
 // A Series (CONTEXT.md "Series") is the parent of an event that runs more than
 // once. Each run is a Session: an ordinary tournament with its own players,
@@ -155,14 +155,12 @@ async function takesPlayers(
   { opensAt }: OnDemandHours,
 ) {
   return (
+    event.lifecycle === "upcoming" &&
     event.pendingCleanup === undefined &&
     event.onDemand !== undefined &&
     !event.inviteOnly &&
-    hasOpenSeat(
-      { ...event, registration: "open" },
-      await seatsTaken(ctx, event._id),
-      Math.max(Date.now(), opensAt),
-    )
+    onDemandRegistration(event, Math.max(Date.now(), opensAt)) === "open" &&
+    (await hasSeats(ctx, event))
   );
 }
 

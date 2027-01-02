@@ -94,7 +94,6 @@ import { currentUserOrNull } from "./access";
 import { requireTournament } from "./tournaments";
 import { draftSeatFor, draftToReturnTo } from "./draft";
 import { normalizeEmail, presentText } from "../validators";
-import { hasSeats } from "./seats";
 
 // The roster workflow module: the named verbs that change who is in the
 // event. Entry Status and Participation Status are independent (see
@@ -1409,6 +1408,7 @@ export async function canReenrollByEmail(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
+  hasRoom: boolean,
   queueBlocked: boolean,
 ) {
   if (
@@ -1416,7 +1416,7 @@ export async function canReenrollByEmail(
     !admissionOpen(tournament) ||
     registration.entryStatus !== "cancelled" ||
     queueBlocked ||
-    !(await hasSeats(ctx, tournament))
+    !hasRoom
   )
     return false;
   const participant = await ctx.db.get(

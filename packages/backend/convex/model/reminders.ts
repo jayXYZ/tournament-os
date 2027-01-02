@@ -51,11 +51,6 @@ export async function schedule(
   tournament: Doc<"tournaments">,
   match: Doc<"tournamentMatches">,
 ) {
-  const { roundTimer, reminderClock } = await tournamentClock(
-    ctx,
-    tournament._id,
-  );
-  const timer = extendRoundTimer(roundTimer, match.timeExtension);
   if (
     tournament.pendingCleanup ||
     tournament.suspended ||
@@ -63,7 +58,15 @@ export async function schedule(
     match.tableEmpty ||
     match.matchStatus !== "upcoming" ||
     match.currentResultRevisionId ||
-    match.tableNumber === undefined ||
+    match.tableNumber === undefined
+  )
+    return null;
+  const { roundTimer, reminderClock } = await tournamentClock(
+    ctx,
+    tournament._id,
+  );
+  const timer = extendRoundTimer(roundTimer, match.timeExtension);
+  if (
     timer?.kind !== "running" ||
     !timer.roundId ||
     timer.roundId !== match.tournamentRoundId
@@ -83,7 +86,8 @@ export async function schedule(
 }
 
 // Whether this seat has been sent a reminder that still holds. The player's
-// alerts subscribe to this, so the clock is read only once one was sent.
+// alerts subscribe to this, so the clock is read only for a match still to be
+// reported that was sent one.
 export async function reminderIsDue(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,

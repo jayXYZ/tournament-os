@@ -8,7 +8,8 @@ this page describes the single count it replaced.
 ## After the split, 2027-01-02
 
 Each row is one run on the same host, one at a time. "Before" is `ab8b17a4d`.
-"After" is the split on top of it. Every run used Node 26.13.1, HTTP clients
+"After" is the split on top of it, and "Final" adds the changes its review
+asked for. Every run used Node 26.13.1, HTTP clients
 and the backend binary named below. Other work kept the host busy throughout,
 so compare conflicts and failures rather than times.
 
@@ -24,9 +25,15 @@ so compare conflicts and failures rather than times.
 |     512 |       16 | New      | Before |     1,627 |       136 | 1,036 / 2,733 / 3,807 | 87.1 to 75.3   |    1 |
 |     512 |       16 | New      | After  |       235 |         0 |     196 / 560 / 1,558 | 113.6 to 109.4 |    0 |
 |     512 |       16 | New      | After  |       240 |         0 |       110 / 299 / 681 | 28.1 to 28.4   |    0 |
+|   2,048 |        8 | New      | Final  |       466 |         1 |      75 / 319 / 3,696 | 21.9 to 24.8   |    1 |
+|   2,048 |        8 | New      | Final  |       449 |         0 |      69 / 206 / 5,054 | 56.4 to 40.2   |    0 |
+|   2,048 |        8 | New      | Final  |       451 |         0 |      66 / 233 / 2,346 | 40.7 to 35.2   |    0 |
+|     512 |        8 | New      | Final  |       104 |         0 |        41 / 189 / 356 | 15.6 to 15.1   |    0 |
 
-- Every remaining conflict was on a seat row. No request needed more than five
-  attempts.
+- Every remaining conflict was on a seat row.
+- A request can still run out of retries, but rarely: one did in the ten runs
+  after the split, against 229 in the four before it. It stored nothing, and
+  the same player registered on the next try.
 - About four in five of the 2,048 committed on the first attempt. Before, one
   in each group of eight did.
 - Every run passed the same seat, roster and confirmation checks, and one of
@@ -172,7 +179,6 @@ instance, listener or temporary directory remained.
   but skips its account checks. Browsers, phones, venue networks and what a
   player sees were not tested.
 - At most 16 requests ran at once. Paid entry, approval, waitlists, private
-  events, badges and sign-in itself were not measured. First sign-ins share
-  the profile counter and could conflict the same way.
+  events, badges and sign-in itself were not measured.
 - The [field-size release task](../TODO.md#milestone-4--discovery-and-scale)
   stays open for hosted load and the remaining workflows.

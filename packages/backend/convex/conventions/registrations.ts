@@ -208,6 +208,7 @@ export const cancelMyBadge = mutation({
   returns: v.id("conventionRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "cancelRegistration");
+    spreadSeats(ctx);
     const user = await ensureCurrentUser(ctx);
     const convention = await requireConvention(ctx, args.conventionId);
     const badge = await badgeForUser(ctx, args.conventionId, user._id);

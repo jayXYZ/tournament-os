@@ -238,18 +238,19 @@ async function tournamentDetails(
     "organizations",
     tournament.organizationId,
   );
+  const registeredCount = await seatsTaken(ctx, tournament._id);
 
   return {
     tournament: {
       ...(await publicTournamentView(ctx, tournament, publication.pairings)),
       ...(tournament.automaticWaitlist
-        ? { queueBusy: await queueBusy(ctx, tournament) }
+        ? { queueBusy: await queueBusy(ctx, tournament, registeredCount) }
         : {}),
     },
     publication,
     ...playerFacingOrganizer(organization),
     series: await linkToSeries(ctx, tournament, inviteCode),
-    registeredCount: await seatsTaken(ctx, tournament._id),
+    registeredCount,
     joinAccess: {
       invited: access.invited,
       ...(await guestJoinAccess(ctx, tournament, access.viewer)),

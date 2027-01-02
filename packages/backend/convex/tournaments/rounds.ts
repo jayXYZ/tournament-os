@@ -74,7 +74,6 @@ import {
   participationCountsValidator,
   tournamentParticipationStatusValidator,
 } from "../validators";
-import { seatsTaken } from "../model/seats";
 
 // Every mutation here is an adapter: auth + args + one call into
 // model/progression, which owns the sequencing and the readiness rules.
@@ -548,7 +547,8 @@ export const getPairingsBoard = query({
     // read. Every manager route subscribes to this board, and after a cut the
     // non-active roster it would otherwise scan is nearly the whole field.
     const counts = await participationCounts(ctx, tournament._id);
-    const confirmed = await seatsTaken(ctx, tournament._id);
+    const managed = await managedTournamentView(ctx, tournament);
+    const confirmed = managed.confirmedRegistrationCount;
     const field = {
       confirmed,
       active:
@@ -576,7 +576,7 @@ export const getPairingsBoard = query({
     );
     return {
       tournament: {
-        ...(await managedTournamentView(ctx, tournament)),
+        ...managed,
         roundTimer: facts.clock.roundTimer,
         progressionRevision: facts.clock.progressionRevision,
       },

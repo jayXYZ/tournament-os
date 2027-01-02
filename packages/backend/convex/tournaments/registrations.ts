@@ -221,7 +221,7 @@ async function registrationRows(
   const reenrollment = requiresEmailReview(tournament)
     ? await Promise.all(
         registrations.map((row) =>
-          canReenrollByEmail(ctx, tournament, row, busy),
+          canReenrollByEmail(ctx, tournament, row, hasRoom, busy),
         ),
       )
     : null;
@@ -446,6 +446,7 @@ export const cancelMyRegistration = mutation({
   returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "cancelRegistration");
+    spreadSeats(ctx);
     const user = await ensureCurrentUser(ctx);
     const tournament = await requireTournament(ctx, args.tournamentId);
     const registration = await registrationForUser(

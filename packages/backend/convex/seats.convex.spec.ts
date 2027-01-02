@@ -20,7 +20,7 @@ import {
   seedOrganizer,
   seedTournamentWithPlayers,
 } from "./specHelpers";
-import { createConvexTest } from "./specHelpers.runtime";
+import { createConvexTest, lastSeatRowFirst } from "./specHelpers.runtime";
 
 async function event(playerCapacity: number) {
   const t = createConvexTest();
@@ -142,6 +142,33 @@ test("players registering together never oversell the event", async () => {
   expect((await rows()).map((row) => row.taken)).toEqual([14, 13, 13]);
 });
 
+test("players registering and cancelling together use different rows", async () => {
+  const { t, tournamentId, rows } = await event(40);
+  const shares = async () =>
+    (await rows()).map(({ shard, taken }) => [shard, taken]);
+  await t.run((ctx) => takeSeats(ctx, owner(tournamentId, 40), 1));
+  const player = t.withIdentity(playerIdentity(1));
+  const random = lastSeatRowFirst();
+  try {
+    const args = { tournamentId };
+    await player.mutation(api.tournaments.registrations.registerSelf, args);
+    expect(await shares()).toEqual([
+      [0, 1],
+      [2, 1],
+    ]);
+    await player.mutation(
+      api.tournaments.registrations.cancelMyRegistration,
+      args,
+    );
+    expect(await shares()).toEqual([
+      [0, 1],
+      [2, 0],
+    ]);
+  } finally {
+    random.mockRestore();
+  }
+});
+
 // What the split is for: nearly every query of an event reads its document, so
 // that stays as it was while players register and the clock runs.
 test("registering and editing the details never write the event itself", async () => {
@@ -208,11 +235,45 @@ test("the clock never writes the event, and lists and standings never read it", 
     });
     expect(clockRead).not.toHaveBeenCalled();
     expect(detailsRead).not.toHaveBeenCalled();
+    const publicCode = before!.publicCode;
+    const { getPublicTournament } = api.tournaments.lifecycle;
+    await player.query(getPublicTournament, { publicCode });
+    expect(clockRead).toHaveBeenCalled();
+    clockRead.mockClear();
     // The board is where an organizer runs the clock.
     await organizer.query(api.tournaments.rounds.getPairingsBoard, args);
     expect(clockRead).toHaveBeenCalled();
   } finally {
     clockRead.mockRestore();
     detailsRead.mockRestore();
+  }
+});
+
+test("the event's page reads the clock only for those shown the pairings", async () => {
+  const t = createConvexTest();
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Players only",
+    playerCount: 2,
+  });
+  await t
+    .withIdentity(organizerIdentity)
+    .mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+      tournamentId,
+      pairingsAudience: "registered",
+    });
+  const { publicCode } = (await t.run((ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  ))!;
+  const { getPublicTournament } = api.tournaments.lifecycle;
+  const clockRead = vi.spyOn(clock, "tournamentClock");
+  try {
+    await t.query(getPublicTournament, { publicCode });
+    expect(clockRead).not.toHaveBeenCalled();
+    await t
+      .withIdentity(playerIdentity(1))
+      .query(getPublicTournament, { publicCode });
+    expect(clockRead).toHaveBeenCalledTimes(1);
+  } finally {
+    clockRead.mockRestore();
   }
 });

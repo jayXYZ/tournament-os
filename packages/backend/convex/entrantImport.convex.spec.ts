@@ -1,8 +1,9 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import { parseEntrants } from "./model/entrantCsv";
 import { createEntryOrder } from "./model/payments";
 import { participantRegistrations } from "./model/registrations";
+import { seatsTaken, takeSeats } from "./model/seats";
 import {
   organizerDrop,
   organizerIdentity,
@@ -10,6 +11,7 @@ import {
   playOutCurrentRound,
   rawSeed,
   seedTournamentWithPlayers,
+  wholeDay,
 } from "./specHelpers";
 import {
   createConvexTest,
@@ -349,6 +351,49 @@ test("a 100-row pre-start batch charges one enrollment per seat", async () => {
   expect((await preview(more)).seatsRemaining).toBe(50);
   expect(await field()).toHaveLength(100);
 });
+
+// Staff take seats from the first row on, so these players find every row but
+// the last ones full. Each also asks whether the on-demand event is complete.
+test.each(["name", "email"])(
+  "100 players by %s fill the last seats of the largest event",
+  async (by) => {
+    vi.useFakeTimers();
+    try {
+      const { t, owner, args, preview, confirm } = await event(0);
+      const { tournamentId } = args;
+      await owner.mutation(lifecycle.updateTournamentSetup, {
+        ...args,
+        playerCapacity: 2048,
+      });
+      await rawSeed(
+        t,
+        "1,948 players take too long to register, and a scheduled event can't go on demand",
+        async (ctx) => {
+          await ctx.db.patch("tournaments", tournamentId, {
+            onDemand: wholeDay(Date.now()),
+          });
+          await takeSeats(
+            ctx,
+            { _id: tournamentId, playerCapacity: 2048 },
+            1948,
+          );
+        },
+      );
+      const csv =
+        header +
+        Array.from({ length: 100 }, (_, i) =>
+          by === "name" ? `Guest ${i},` : `Guest ${i},p${i}@example.test`,
+        ).join("\n");
+      expect(await confirm(csv, (await preview(csv)).token)).toBe(100);
+      expect(await t.run((ctx) => seatsTaken(ctx, tournamentId))).toBe(2048);
+      expect((await preview(header + "One more,")).rows[0]).toMatchObject({
+        status: "error",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
 
 test("cancelled email seats are reused, pending entries stay pending and name-only cancellations require review", async () => {
   const { owner, args, registrationIds, preview, confirm, field, t } =

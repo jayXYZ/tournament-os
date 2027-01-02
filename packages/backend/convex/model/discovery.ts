@@ -333,13 +333,16 @@ export async function publicListing(
 ) {
   const series =
     event.seriesId && (await ctx.db.get("eventSeries", event.seriesId));
+  const summary = await tournamentRowSummary(ctx, event);
   return {
-    ...(await tournamentRowSummary(ctx, event)),
+    ...summary,
     conventionId: event.conventionId,
     organizationName: organizer,
     inviteOnly: event.inviteOnly,
     automaticWaitlist: event.automaticWaitlist,
-    queueBusy: event.lifecycle === "upcoming" && (await queueBusy(ctx, event)),
+    queueBusy:
+      event.lifecycle === "upcoming" &&
+      (await queueBusy(ctx, event, summary.registeredCount)),
     registrationRequiresApproval: event.registrationRequiresApproval,
     series: series
       ? {

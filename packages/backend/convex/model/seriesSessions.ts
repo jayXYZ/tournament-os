@@ -602,6 +602,7 @@ export async function viewSeries(
       sessions.map(async (event) => {
         const entry =
           viewer && (await registrationForUser(ctx, event._id, viewer._id));
+        const registeredCount = await seatsTaken(ctx, event._id);
         return {
           ...project(
             session.omit(
@@ -614,7 +615,7 @@ export async function viewSeries(
             ),
             event,
           ),
-          registeredCount: await seatsTaken(ctx, event._id),
+          registeredCount,
           entryStatus: entry?.entryStatus,
           participationStatus: entry?.participationStatus,
           awaitingReview: !!entry?.awaitingReview,
@@ -624,7 +625,8 @@ export async function viewSeries(
               event.lifecycle === "upcoming") &&
             (await guestJoinAccess(ctx, event, viewer)).canClaim,
           queueBusy:
-            event.lifecycle === "upcoming" && (await queueBusy(ctx, event)),
+            event.lifecycle === "upcoming" &&
+            (await queueBusy(ctx, event, registeredCount)),
         };
       }),
     ),

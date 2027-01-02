@@ -28,7 +28,11 @@ import { userError } from "../model/errors";
 import { playerFacingOrganizer } from "../model/organizationReview";
 import { enforceRateLimit } from "../rateLimits";
 import { tournamentCreationArgs } from "../validators";
-import { managedTournament, managedTournamentView } from "../model/views";
+import {
+  managedTournament,
+  managedTournamentView,
+  project,
+} from "../model/views";
 
 const childEvent = managedTournament
   .omit("confirmedRegistrationCount")
@@ -156,13 +160,23 @@ export const countChildEvents = query({
   },
 });
 
+const attachable = managedTournament.pick(
+  "_id",
+  "name",
+  "venue",
+  "startDate",
+  "timeZone",
+  "onDemand",
+  "lifecycle",
+);
+
 // The organization's tournaments an attach dialog can offer: unattached,
 // not started, in the convention's time zone, newest start first. The
 // conventionId filter is in memory
 // over a bounded read — no index can express "field absent".
 export const listAttachableTournaments = query({
   args: { conventionId: v.id("conventions") },
-  returns: v.array(childEvent),
+  returns: v.array(attachable),
   handler: async (ctx, args) => {
     const { convention } = await requireConventionOrganizerAccess(
       ctx,
@@ -184,16 +198,14 @@ export const listAttachableTournaments = query({
       )
     ).flat();
     rows.sort((left, right) => right.startDate - left.startDate);
-    return await Promise.all(
-      rows
-        .filter(
-          (tournament) =>
-            tournament.conventionId === undefined &&
-            tournament.timeZone === convention.timeZone &&
-            tournament.format !== "registration only",
-        )
-        .map((tournament) => childEventView(ctx, tournament)),
-    );
+    return rows
+      .filter(
+        (tournament) =>
+          tournament.conventionId === undefined &&
+          tournament.timeZone === convention.timeZone &&
+          tournament.format !== "registration only",
+      )
+      .map((tournament) => project(attachable, tournament));
   },
 });
 

@@ -22,7 +22,6 @@ const managedReads = new Set([
   "./tournaments/registrationFields.ts:shared",
   "./venues.ts:list",
   "./conventions/auditLog.ts:listAuditEvents",
-  "./conventions/events.ts:listAttachableTournaments",
   "./conventions/events.ts:listChildEvents",
   "./conventions/lifecycle.ts:getManagedConvention",
   "./conventions/registrations.ts:listBadgePage",

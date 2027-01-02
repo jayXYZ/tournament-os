@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { patchOrder } from "./model/payments";
+import * as seats from "./model/seats";
 import { ACCOUNT_NAME_REQUIRED } from "./model/users";
 import type { EntryCheckoutOutcome } from "./payments/checkout";
 import {
@@ -17,7 +18,7 @@ import {
   seedOrganizer,
   tournamentState,
 } from "./specHelpers";
-import { createConvexTest } from "./specHelpers.runtime";
+import { createConvexTest, lastSeatRowFirst } from "./specHelpers.runtime";
 import type { TestConvex } from "convex-test";
 import type schema from "./schema";
 
@@ -339,6 +340,33 @@ test("registerSelf refuses direct registration on a paid event", async () => {
       .withIdentity(playerIdentity(1))
       .mutation(api.tournaments.registrations.registerSelf, { tournamentId }),
   ).rejects.toThrow("register through the payment checkout");
+});
+
+test("players paying together use different rows of seats", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId, {
+    playerCapacity: 40,
+  });
+  await insertPlayerUser(t, 1);
+  const random = lastSeatRowFirst();
+  const spread = vi.spyOn(seats, "spreadSeats");
+  try {
+    const player = t.withIdentity(playerIdentity(1));
+    await beginCheckout(player, { tournamentId });
+    expect(spread).toHaveBeenCalledTimes(1);
+    checkoutUrl(
+      await player.action(api.payments.checkout.createEntryCheckout, {
+        tournamentId,
+      }),
+    );
+    await completePayment(t, await latestOrderFor(t, tournamentId, 1), "one");
+  } finally {
+    random.mockRestore();
+    spread.mockRestore();
+  }
+  const rows = await t.run((ctx) => ctx.db.query("seatCounts").collect());
+  expect(rows).toMatchObject([{ ownerId: tournamentId, shard: 2, taken: 1 }]);
 });
 
 test("direct paid registration: checkout, webhook confirm, idempotent redelivery", async () => {

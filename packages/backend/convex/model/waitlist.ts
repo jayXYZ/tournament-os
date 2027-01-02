@@ -79,9 +79,15 @@ export async function currentOffer(
 }
 
 // Offers pace admission, never increment the seat count. Only the payment
-// webhook can convert a payable offer into a confirmed registration.
-export async function roomForOffer(ctx: QueryCtx, t: Tournament) {
+// webhook can convert a payable offer into a confirmed registration. A caller
+// that has the exact count passes it.
+export async function roomForOffer(
+  ctx: QueryCtx,
+  t: Tournament,
+  taken?: number,
+) {
   const { openOffers } = await waitlistState(ctx, t);
+  if (taken !== undefined) return taken + openOffers < t.playerCapacity;
   return await hasSeats(ctx, t, openOffers + 1);
 }
 export async function nextWaiting(ctx: QueryCtx, t: Tournament) {
@@ -104,10 +110,10 @@ export async function queueMoving(ctx: QueryCtx, t: Tournament) {
   );
 }
 // As queueMoving, or the seats left are already offered for payment.
-export async function queueBusy(ctx: QueryCtx, t: Tournament) {
+export async function queueBusy(ctx: QueryCtx, t: Tournament, taken?: number) {
   return (
     !!t.automaticWaitlist &&
-    (!(await roomForOffer(ctx, t)) || (await queueMoving(ctx, t)))
+    (!(await roomForOffer(ctx, t, taken)) || (await queueMoving(ctx, t)))
   );
 }
 // Whether a reviewed application can wait in line: the event is full, or others
@@ -119,9 +125,10 @@ export async function canQueue(ctx: QueryCtx, t: Tournament) {
   );
 }
 export async function takeTicket(ctx: MutationCtx, t: Tournament) {
-  const ticket = (await waitlistState(ctx, t)).lastTicket + 1;
-  await changeWaitlist(ctx, t._id, () => ({ lastTicket: ticket }));
-  return ticket;
+  const { lastTicket } = await changeWaitlist(ctx, t._id, (state) => ({
+    lastTicket: state.lastTicket + 1,
+  }));
+  return lastTicket;
 }
 export async function requestPromotion(ctx: MutationCtx, t: Tournament) {
   if (t.automaticWaitlist && t.lifecycle === "upcoming")

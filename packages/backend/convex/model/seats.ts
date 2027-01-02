@@ -41,8 +41,7 @@ const spreads = new WeakMap<object, number[]>();
 
 // Players register in bursts, so the mutations they call start with this. Each
 // then tries the rows in its own random order, and keeps to it, so its checks
-// read only what its write would touch anyway. Everything else goes from the
-// first row, which a query can do without rerunning on most sales.
+// read only what its write would touch anyway.
 export function spreadSeats(ctx: MutationCtx) {
   spreads.set(
     ctx,
@@ -50,27 +49,48 @@ export function spreadSeats(ctx: MutationCtx) {
   );
 }
 
-function shardOrder(ctx: QueryCtx, owner: SeatOwner) {
-  const count = shardCount(capacityOf(owner));
+// Each row with its free seats, read only as the caller asks for more. Without
+// spreadSeats they come in order: the first alone, which a query can read
+// without rerunning on most sales, then the rest in one read, so that an import
+// of many players stays within a transaction's queries.
+async function* shardsOf(ctx: QueryCtx, owner: SeatOwner) {
+  const capacity = capacityOf(owner);
+  const count = shardCount(capacity);
+  const seats = (shard: number, row: Doc<"seatCounts"> | null | undefined) => {
+    const taken = row?.taken ?? 0;
+    const free = Math.max(0, share(capacity, shard, count) - taken);
+    return { shard, row, taken, free };
+  };
+  const read = async (shard: number) =>
+    seats(
+      shard,
+      await ctx.db
+        .query("seatCounts")
+        .withIndex("by_ownerId_and_shard", (q) =>
+          q.eq("ownerId", owner._id).eq("shard", shard),
+        )
+        .unique(),
+    );
   const shards = Array.from({ length: count }, (_, shard) => shard);
   const spread = spreads.get(ctx);
-  return spread ? shards.sort((a, b) => spread[a] - spread[b]) : shards;
-}
-
-async function readShard(ctx: QueryCtx, owner: SeatOwner, shard: number) {
-  const capacity = capacityOf(owner);
-  const row = await ctx.db
+  if (spread) {
+    shards.sort((a, b) => spread[a] - spread[b]);
+    for (const shard of shards) yield await read(shard);
+    return;
+  }
+  yield await read(0);
+  if (count === 1) return;
+  const rows = await ctx.db
     .query("seatCounts")
     .withIndex("by_ownerId_and_shard", (q) =>
-      q.eq("ownerId", owner._id).eq("shard", shard),
+      q.eq("ownerId", owner._id).gt("shard", 0),
     )
-    .unique();
-  const taken = row?.taken ?? 0;
-  return {
-    row,
-    taken,
-    free: Math.max(0, share(capacity, shard, shardCount(capacity)) - taken),
-  };
+    .take(MAX_SHARDS);
+  for (const shard of shards.slice(1))
+    yield seats(
+      shard,
+      rows.find((row) => row.shard === shard),
+    );
 }
 
 async function shardRows(ctx: QueryCtx, ownerId: SeatOwner["_id"]) {
@@ -89,9 +109,11 @@ export async function seatsTaken(ctx: QueryCtx, ownerId: SeatOwner["_id"]) {
 
 // Whether at least this many seats are free. Reads only until it finds them.
 export async function hasSeats(ctx: QueryCtx, owner: SeatOwner, count = 1) {
+  // A pass without its own limit never sells out, so its sales are not read.
+  if (capacityOf(owner) === Infinity) return true;
   let free = 0;
-  for (const shard of shardOrder(ctx, owner)) {
-    free += (await readShard(ctx, owner, shard)).free;
+  for await (const shard of shardsOf(ctx, owner)) {
+    free += shard.free;
     if (free >= count) return true;
   }
   return false;
@@ -104,9 +126,7 @@ export async function takeSeats(
   count: number,
 ) {
   let left = count;
-  for (const shard of shardOrder(ctx, owner)) {
-    if (left === 0) return;
-    const { row, taken, free } = await readShard(ctx, owner, shard);
+  for await (const { shard, row, taken, free } of shardsOf(ctx, owner)) {
     const here = Math.min(left, free);
     if (here === 0) continue;
     if (row) await ctx.db.patch("seatCounts", row._id, { taken: taken + here });
@@ -117,14 +137,14 @@ export async function takeSeats(
         taken: here,
       });
     left -= here;
+    if (left === 0) return;
   }
-  if (left > 0) throw new Error("No seat left to take");
+  throw new Error("No seat left to take");
 }
 
 // Any row can give the seat back, since none records who took it.
 export async function releaseSeat(ctx: MutationCtx, owner: SeatOwner) {
-  for (const shard of shardOrder(ctx, owner)) {
-    const { row, taken } = await readShard(ctx, owner, shard);
+  for await (const { row, taken } of shardsOf(ctx, owner)) {
     if (!row || taken === 0) continue;
     await ctx.db.patch("seatCounts", row._id, { taken: taken - 1 });
     return;

@@ -397,7 +397,18 @@ test("repeated reset and stale work leave one consistent test roster", async () 
   const { organizationId } = await seedOrganizer(t);
   const organizer = t.withIdentity(organizerIdentity);
   const { tournamentId } = await createRevisionHistory(t, organizationId, [65]);
-  const [config] = (await countTournamentRows(t, tournamentId)).configs;
+  await rawSeed(t, "a test event's players never queue", (ctx) =>
+    patchTournament(ctx, tournamentId, {
+      automaticWaitlist: true,
+      lastTicket: 3,
+    }),
+  );
+  await organizer.mutation(api.tournaments.lifecycle.updateTournamentDetails, {
+    tournamentId,
+    detailsMarkdown: "Doors at ten.",
+  });
+  const played = await countTournamentRows(t, tournamentId);
+  const [config] = played.configs;
   const reset = () =>
     organizer.mutation(api.tournaments.testing.resetTestTournament, {
       tournamentId,
@@ -415,7 +426,16 @@ test("repeated reset and stale work leave one consistent test roster", async () 
 
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   const rebuilt = await countTournamentRows(t, tournamentId);
-  expect(rebuilt.tournament?.confirmedRegistrationCount).toBe(2);
+  // The roster's seats and queue go with it. The details stay, and the
+  // revision only rises, so nothing confirmed before the reset still applies.
+  expect(rebuilt.tournament).toMatchObject({
+    confirmedRegistrationCount: 2,
+    lastTicket: 0,
+    detailsMarkdown: "Doors at ten.",
+  });
+  expect(rebuilt.tournament!.progressionRevision).toBeGreaterThanOrEqual(
+    played.tournament!.progressionRevision,
+  );
   expect(rebuilt.registrations).toHaveLength(2);
   expect(rebuilt.testPlayers).toHaveLength(2);
   expect(rebuilt.revisions).toHaveLength(0);

@@ -41,7 +41,9 @@ export async function changeWaitlist(
   change: (state: WaitlistState) => Partial<WaitlistState>,
 ) {
   const row = await waitlistRow(ctx, tournamentId);
-  const changed = change(row ?? empty);
+  const state = row ?? empty;
+  const changed = change(state);
   if (row) await ctx.db.patch("waitlists", row._id, changed);
   else await ctx.db.insert("waitlists", { tournamentId, ...empty, ...changed });
+  return { ...state, ...changed };
 }

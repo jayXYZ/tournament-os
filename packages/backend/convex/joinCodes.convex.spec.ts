@@ -17,6 +17,7 @@ import { INVITE_CODE_LENGTH, normalizeInviteCode } from "./model/invites";
 import {
   PUBLIC_CODE_LENGTH,
   mintUniquePublicCode,
+  mintUserPublicCode,
   parsePublicCode,
 } from "./model/publicCodes";
 import type schema from "./schema";
@@ -159,6 +160,32 @@ test("a minted public code skips one its table already holds", async () => {
     tournamentCode: "BBBBBB",
     conventionCode: "CCCCCC",
   });
+});
+
+test("a new account's number has nine digits, skips one in use and stays", async () => {
+  const t = createConvexTest();
+  await seedOrganizer(t, 100_000_000);
+  const random = vi.spyOn(Math, "random");
+  const player = t.withIdentity(playerIdentity(1));
+  const code = async () => {
+    const userId = await player.mutation(api.users.upsertMe, {});
+    return (await t.run((ctx) => ctx.db.get("users", userId)))!.publicCode;
+  };
+  try {
+    // The lowest draw is taken, so the highest is next.
+    random.mockReturnValue(1 - Number.EPSILON).mockReturnValueOnce(0);
+    expect(await code()).toBe(999_999_999);
+    random.mockReturnValue(0.5);
+    expect(await code()).toBe(999_999_999);
+
+    random.mockClear().mockReturnValue(0);
+    await expect(t.run((ctx) => mintUserPublicCode(ctx))).rejects.toThrow(
+      "Could not generate a unique player code",
+    );
+    expect(random).toHaveBeenCalledTimes(5);
+  } finally {
+    random.mockRestore();
+  }
 });
 
 test("resolveJoinCode routes a public code to its event and tolerates lookalike typing", async () => {

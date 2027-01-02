@@ -23,8 +23,7 @@ import {
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
-// Manually seeded users get codes far above the allocation counter (which
-// starts at 1) so mutations that upsert a fresh user never collide with them.
+// Seeded users get short codes, which minting (nine digits) never draws.
 const ORGANIZER_PUBLIC_CODE = 1000;
 
 function playerPublicCode(playerNumber: number) {
