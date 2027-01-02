@@ -1,5 +1,5 @@
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
-import { useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -16,6 +16,11 @@ import { readArchive, useLifeTotals } from "@/lib/life-totals";
 import { palette } from "@/lib/palette";
 
 const players = { bottom: "Player 1", top: "Player 2" };
+// Each ledger lists its own player first.
+const columnsFor: Record<Side, Side[]> = {
+  bottom: ["bottom", "top"],
+  top: ["top", "bottom"],
+};
 
 function signed(value: number) {
   return value > 0 ? `+${value}` : String(value);
@@ -89,8 +94,6 @@ export function LifeHistory({
     follow.current =
       contentSize.height - contentOffset.y - layoutMeasurement.height <= 32;
   }
-  const columns: Side[] =
-    side === "top" ? ["top", "bottom"] : ["bottom", "top"];
 
   return (
     <View
@@ -145,7 +148,7 @@ export function LifeHistory({
           >
             Elapsed
           </Text>
-          {columns.map((player) => (
+          {columnsFor[side].map((player) => (
             <View key={player} style={styles.cell}>
               <View
                 style={[
@@ -191,8 +194,10 @@ export function LifeHistory({
           renderItem={({ item, index: rowIndex }) =>
             game && (
               <Entry
-                columns={columns}
-                row={item}
+                side={side}
+                change={item.change}
+                top={item.totals.top}
+                bottom={item.totals.bottom}
                 startedAt={game.startedAt}
                 latest={rowIndex === rows.length - 1}
               />
@@ -225,18 +230,25 @@ export function LifeHistory({
   );
 }
 
-function Entry({
-  columns,
-  row,
+// A tap rebuilds the whole ledger. Take a row's parts rather than the row, so
+// that only the rows it changed render again.
+const Entry = memo(function Entry({
+  side: owner,
+  change,
+  top,
+  bottom,
   startedAt,
   latest,
 }: {
-  columns: Side[];
-  row: LifeRow;
+  side: Side;
+  change: LifeRow["change"];
+  top: number;
+  bottom: number;
   startedAt: number;
   latest: boolean;
 }) {
-  const { change, totals } = row;
+  const columns = columnsFor[owner];
+  const totals = { top, bottom };
   const when = change ? elapsed(startedAt, change.taps[0]) : "Start";
   return (
     <View
@@ -276,7 +288,7 @@ function Entry({
       })}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   current: { color: palette.foreground, fontWeight: "700" },

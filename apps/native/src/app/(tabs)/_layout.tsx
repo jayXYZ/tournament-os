@@ -1,5 +1,5 @@
 import { usePathname } from "expo-router";
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PlayerTabs } from "@/components/player-tabs";
 import { TabTournamentProvider } from "@/lib/tab-tournament";
@@ -18,6 +18,13 @@ export default function PlayerTabsLayout() {
     setPlaying(false);
     select(null);
   }
+  // The route changes on every navigation. Keep the value, so the hidden
+  // tracker renders only when something it shows has changed.
+  const play = useCallback(() => setPlaying(true), []);
+  const menu = useMemo(
+    () => ({ side, select, playing, play, bottomInset: bottom }),
+    [side, playing, play, bottom],
+  );
   const fullScreen =
     (onTracker && playing && side === null) ||
     path === "/scan" ||
@@ -25,15 +32,7 @@ export default function PlayerTabsLayout() {
 
   return (
     <TabTournamentProvider>
-      <TrackerMenuContext
-        value={{
-          side,
-          select,
-          playing,
-          play: () => setPlaying(true),
-          bottomInset: bottom,
-        }}
-      >
+      <TrackerMenuContext value={menu}>
         <PlayerTabs
           hidden={fullScreen}
           trackerListeners={{ tabPress: () => select(null) }}
