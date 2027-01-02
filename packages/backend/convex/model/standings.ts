@@ -937,7 +937,8 @@ function floored({ numerator, denominator }: Fraction): Ratio {
   return compareRatio(value, PERCENTAGE_FLOOR) < 0 ? PERCENTAGE_FLOOR : value;
 }
 
-// The exact mean of percentages that already have their floor. Distinct means can round to the same double even within 16 rounds.
+// The exact mean of percentages that already have their floor. Distinct means
+// can round to the same double even within 16 rounds.
 // A player with only byes has no opponents to average; MTR's per-opponent
 // floor makes 0.33 the lowest achievable value, so it is also the default —
 // returning 0 would rank a bye below every real win.

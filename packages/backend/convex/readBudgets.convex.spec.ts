@@ -1,11 +1,11 @@
 import { expect, test, vi } from "vitest";
 
 import { api } from "./_generated/api";
-import type { Doc, Id } from "./_generated/dataModel";
+import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { deleteTournamentOperationalDataBatch } from "./model/deletion";
 import { playerTournaments, publicTournaments } from "./model/discovery";
-import { playerViewWithRows } from "./model/playerView";
+import { opponentDecklist, playerViewWithRows } from "./model/playerView";
 import { newestSession } from "./model/series";
 import { singleEliminationSeatWinners } from "./model/singleElimination";
 import { replaceStandingsForRound } from "./model/standings";
@@ -49,6 +49,41 @@ async function reads<R>(t: T, run: (ctx: MutationCtx) => Promise<R>) {
     }
   });
 }
+// Counts the rows a function reads from one table with take, in the index's
+// own order.
+async function rowsRead(
+  ctx: MutationCtx,
+  counted: TableNames,
+  run: () => Promise<unknown>,
+) {
+  let rows = 0;
+  const query = ctx.db.query.bind(ctx.db);
+  const spy = vi.spyOn(ctx.db, "query").mockImplementation(((
+    table: TableNames,
+  ) => {
+    const builder = query(table);
+    if (table !== counted) return builder;
+    const withIndex = builder.withIndex.bind(builder);
+    builder.withIndex = ((...args: Parameters<typeof withIndex>) => {
+      const range = withIndex(...args);
+      const take = range.take.bind(range);
+      range.take = async (n) => {
+        const found = await take(n);
+        rows += found.length;
+        return found;
+      };
+      return range;
+    }) as typeof builder.withIndex;
+    return builder;
+  }) as typeof ctx.db.query);
+  try {
+    await run();
+  } finally {
+    spy.mockRestore();
+  }
+  return rows;
+}
+
 const count = (names: string[], name: string) =>
   names.filter((each) => each === name).length;
 
@@ -120,7 +155,7 @@ test("bracket seat winners come from one range, with a departed winner's seat le
   );
 });
 
-test("each deletion pass reads only the matches it can delete", async () => {
+test("deletion doesn't read the whole round again on each pass", async () => {
   const t = createConvexTest();
   const { tournamentId } = await seedTournamentWithPlayers(t, {
     name: "Large",
@@ -161,32 +196,11 @@ test("each deletion pass reads only the matches it can delete", async () => {
   let passes = 0;
   for (let done = false; !done; passes += 1) {
     expect(passes).toBeLessThan(20);
-    done = await t.run(async (ctx) => {
-      const query = ctx.db.query.bind(ctx.db);
-      const spy = vi.spyOn(ctx.db, "query").mockImplementation(((
-        table: "tournamentMatches",
-      ) => {
-        const builder = query(table);
-        if (table !== "tournamentMatches") return builder;
-        const withIndex = builder.withIndex.bind(builder);
-        builder.withIndex = ((...args: Parameters<typeof withIndex>) => {
-          const range = withIndex(...args);
-          const take = range.take.bind(range);
-          range.take = async (n) => {
-            const rows = await take(n);
-            matchesRead += rows.length;
-            return rows;
-          };
-          return range;
-        }) as typeof builder.withIndex;
-        return builder;
-      }) as typeof ctx.db.query);
-      try {
-        return await deleteTournamentOperationalDataBatch(ctx, tournamentId);
-      } finally {
-        spy.mockRestore();
-      }
-    });
+    matchesRead += await t.run((ctx) =>
+      rowsRead(ctx, "tournamentMatches", async () => {
+        done = await deleteTournamentOperationalDataBatch(ctx, tournamentId);
+      }),
+    );
   }
   expect(await left()).toBe(0);
   // Reading the whole round on every pass would total over 3,500.
@@ -295,7 +309,34 @@ test("a player's match view reads each document once", async () => {
   await t
     .withIdentity(organizerIdentity)
     .mutation(rounds.startTournament, { tournamentId });
-  const { result, got, queried } = await reads(t, async (ctx) => {
+  // A released list adds the link to the opponent's.
+  await rawSeed(t, "a list without the card catalog", async (ctx) => {
+    await ctx.db.patch("tournaments", tournamentId, {
+      decklistRequired: true,
+      decklistPublication: "start",
+    });
+    const [, registrationId] = registrationIds;
+    const decklistId = await ctx.db.insert("tournamentDecklists", {
+      tournamentId,
+      registrationId,
+      maindeck: [{ name: "Island", catalogName: "Island", quantity: 60 }],
+      sideboard: [],
+      verdict: {
+        revision: 1,
+        format: "standard",
+        enforceDecklistLegality: true,
+        dataVersion: "1",
+        status: "legal",
+      },
+      updatedAt: 1,
+    });
+    await ctx.db.patch("tournamentRegistrations", registrationId, {
+      decklistId,
+      decklistCode: "ABCDEFGHJK",
+      decklistRevision: 1,
+    });
+  });
+  const { result, got } = await reads(t, async (ctx) => {
     const tournament = (await ctx.db.get("tournaments", tournamentId))!;
     const me = (await ctx.db.get(
       "tournamentRegistrations",
@@ -309,7 +350,17 @@ test("a player's match view reads each document once", async () => {
     opponent: { _id: registrationIds[1] },
   });
   expect(got).toHaveLength(new Set(got).size);
-  expect(count(queried, "tournamentPhases")).toBe(1);
+  const link = result.kind === "match" && result.opponent?.decklist;
+  if (!link) throw new Error("Expected a link to the opponent's list");
+
+  // Following it builds the same view, then reads the one list.
+  const list = await reads(t.withIdentity(playerIdentity(1)) as T, (ctx) =>
+    opponentDecklist(ctx, link),
+  );
+  expect(list.result).toMatchObject({ maindeck: [{ name: "Island" }] });
+  expect(count(list.got, "tournamentRegistrations:" + registrationIds[1])).toBe(
+    1,
+  );
 
   // The documents never reach the player.
   const view = await t

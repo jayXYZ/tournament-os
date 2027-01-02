@@ -450,23 +450,35 @@ export function currentAttempt(ctx: QueryCtx, d: Delivery) {
 
 // The indexed lease set is also the concurrency limit. Concurrent pumps
 // conflict transactionally on the same ranges and cannot overbook the pool.
-export async function pump(ctx: MutationCtx, channel?: Delivery["channel"]) {
-  if (channel) return pumpChannel(ctx, channel);
+export async function pump(
+  ctx: MutationCtx,
+  channel?: Delivery["channel"],
+  watch = false,
+) {
+  if (channel) return pumpChannel(ctx, channel, watch);
   await pumpChannel(ctx, "push");
   await pumpChannel(ctx, "email");
 }
 
-async function pumpChannel(ctx: MutationCtx, channel: Delivery["channel"]) {
+// An action runs at most once, so a worker can vanish without releasing its
+// lease. While any lease is out, one wake per lease length watches for that.
+// The pump that leases from an empty pool starts it, and it stops once the pool
+// is empty again. A wake for every pump would add hundreds to a large release,
+// each finding work waiting and competing with the workers.
+async function pumpChannel(
+  ctx: MutationCtx,
+  channel: Delivery["channel"],
+  watch = false,
+) {
   const now = Date.now();
   const slots = deliverySlots[channel];
-  const dueNow = (state: "ready" | "leased" | "sending") =>
-    ctx.db
-      .query("deliveries")
-      .withIndex("by_channel_and_state_and_dueAt", (q) =>
-        q.eq("channel", channel).eq("state", state).lte("dueAt", now),
-      );
+  let live = 0;
   for (const state of ["leased", "sending"] as const) {
-    for (const d of await dueNow(state).take(slots)) {
+    for (const d of await byState(ctx, channel, state).take(slots)) {
+      if (d.dueAt! > now) {
+        live += 1;
+        continue;
+      }
       const attempt = await currentAttempt(ctx, d);
       if (!attempt) continue;
       // A lost worker before handoff is safe to replace. After the boundary
@@ -483,26 +495,19 @@ async function pumpChannel(ctx: MutationCtx, channel: Delivery["channel"]) {
       });
     }
   }
-  // Most wakes find nothing to send. Every handoff and finish changes the live
-  // leases, so read those only once there is work that needs a slot. A wake
-  // that stops here never conflicts with the workers.
-  if (!(await dueNow("ready").first())) return;
-  let available: number = slots;
-  for (const state of ["leased", "sending"] as const) {
-    const live = await ctx.db
-      .query("deliveries")
-      .withIndex("by_channel_and_state_and_dueAt", (q) =>
-        q.eq("channel", channel).eq("state", state).gt("dueAt", now),
-      )
-      .take(slots);
-    available -= live.length;
-  }
-  if (available <= 0) return;
-  const due = await dueNow("ready").take(available);
+  const available = Math.max(0, slots - live);
+  const ready = available
+    ? await ctx.db
+        .query("deliveries")
+        .withIndex("by_channel_and_state_and_dueAt", (q) =>
+          q.eq("channel", channel).eq("state", "ready").lte("dueAt", now),
+        )
+        .take(available)
+    : [];
   const pushes: { id: Id<"deliveries">; attempt: number }[] = [];
   let leased = false;
   let skipped = false;
-  for (const d of due) {
+  for (const d of ready) {
     if (now >= d.expiresAt) {
       skipped = true;
       await ctx.db.patch("deliveries", d._id, {
@@ -549,14 +554,13 @@ async function pumpChannel(ctx: MutationCtx, channel: Delivery["channel"]) {
       leases: pushes.slice(i, i + pushBatchSize),
     });
   }
-  // An action runs at most once, so a worker can vanish without releasing its
-  // lease. A handoff renews the lease once, so all of these have ended by then.
-  if (leased)
-    await ctx.scheduler.runAfter(2 * leaseMs, internal.outbox.pump, {
+  if (live ? watch : leased)
+    await ctx.scheduler.runAt(now + leaseMs, internal.outbox.pump, {
       channel,
+      watch: true,
     });
   // A skipped delivery has no worker to release its slot and continue.
-  if (skipped && due.length === available)
+  if (skipped && ready.length === available)
     await ctx.scheduler.runAfter(0, internal.outbox.pump, { channel });
 }
 
@@ -713,13 +717,9 @@ export async function handoff(
   attempt: number,
   { wake = true } = {},
 ) {
+  const now = Date.now();
   const d = await ctx.db.get("deliveries", id);
-  if (
-    !d ||
-    d.state !== "leased" ||
-    d.attempt !== attempt ||
-    d.dueAt! <= Date.now()
-  )
+  if (!d || d.state !== "leased" || d.attempt !== attempt || d.dueAt! <= now)
     return null;
   const row = await currentAttempt(ctx, d);
   if (!row) return null;
@@ -733,7 +733,7 @@ export async function handoff(
     });
     await ctx.db.patch("deliveryAttempts", row._id, {
       outcome: "suppressed",
-      finishedAt: Date.now(),
+      finishedAt: now,
     });
     if (wake)
       await ctx.scheduler.runAfter(0, internal.outbox.pump, {
@@ -744,12 +744,11 @@ export async function handoff(
   const sending = {
     state: "sending" as const,
     handoffs: d.handoffs + 1,
-    dueAt: Date.now() + leaseMs,
+    dueAt: now + leaseMs,
   };
-  const handoffAt = Date.now();
   if ("to" in result) {
     await ctx.db.patch("deliveries", id, sending);
-    await ctx.db.patch("deliveryAttempts", row._id, { handoffAt });
+    await ctx.db.patch("deliveryAttempts", row._id, { handoffAt: now });
     return { ...result, key: id };
   }
   const { installationId, tokenVersion, renderedNotice } = result;
@@ -760,7 +759,7 @@ export async function handoff(
     renderedNotice,
   });
   await ctx.db.patch("deliveryAttempts", row._id, {
-    handoffAt,
+    handoffAt: now,
     installationId,
     tokenVersion,
     capture:

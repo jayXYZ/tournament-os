@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import { capture } from "./outbox";
-import { deliverySlots, leaseMs, pump, retryAt } from "./model/delivery";
+import { deliverySlots, leaseMs, retryAt } from "./model/delivery";
 import { recordFact } from "./model/outbox";
 import { participationCounts } from "./model/participation";
 import {
@@ -751,18 +751,21 @@ test("the recovery sweep never leases expired work again", async () => {
   expect(await attempts()).toMatchObject([{ outcome: "abandoned" }]);
 });
 
+const loseWorker = (t: ReturnType<typeof createConvexTest>) =>
+  t.run(async (ctx) => {
+    const queued = await ctx.db.system.query("_scheduled_functions").take(20);
+    for (const row of queued)
+      if (row.name.endsWith("dispatchPush"))
+        await ctx.scheduler.cancel(row._id);
+  });
+
 test("a lost worker's alert goes out again without waiting for the sweep", async () => {
   const { t, configure, start, claim, deliveries, attempts } = await fixture();
   await configure(0);
   await start();
   const leasedAt = Date.now();
   await claim();
-  await t.run(async (ctx) => {
-    const queued = await ctx.db.system.query("_scheduled_functions").take(20);
-    for (const row of queued)
-      if (row.name.endsWith("dispatchPush"))
-        await ctx.scheduler.cancel(row._id);
-  });
+  await loseWorker(t);
   await drainDeliveries(t);
   expect(await attempts()).toMatchObject([
     { outcome: "abandoned" },
@@ -770,31 +773,48 @@ test("a lost worker's alert goes out again without waiting for the sweep", async
   ]);
   const [delivery] = await deliveries();
   expect(delivery).toMatchObject({ state: "accepted", attempt: 2 });
-  // In time to beat the alert's one-minute life.
+  // As soon as the lease ends, to beat the alert's one-minute life.
   const resent = (await attempts())[1].startedAt - leasedAt;
-  expect(resent).toBeGreaterThanOrEqual(2 * leaseMs);
-  expect(resent).toBeLessThan(2 * leaseMs + 1000);
+  expect(resent).toBeGreaterThanOrEqual(leaseMs);
+  expect(resent).toBeLessThan(leaseMs + 1000);
 });
 
-test("a wake with nothing to send leaves the live leases unread", async () => {
-  const { t, configure, start, claim } = await fixture(4);
-  for (let i = 0; i < 3; i++) await configure(i);
+test("a worker lost after its handoff frees its slot without the sweep", async () => {
+  const { t, configure, start, claim, deliveries } = await fixture();
+  await configure(0);
   await start();
-  await claim();
-  const ranges = (channel: "push" | "email") =>
-    t.run(async (ctx) => {
-      const query = vi.spyOn(ctx.db, "query");
-      try {
-        await pump(ctx, channel);
-        return query.mock.calls.length;
-      } finally {
-        query.mockRestore();
-      }
-    });
-  // Expired leases, expired sends and ready work. The two live ranges, which
-  // every handoff and finish writes to, would make five.
-  expect(await ranges("push")).toBe(3);
-  expect(await ranges("email")).toBe(3);
+  const leasedAt = Date.now();
+  const lease = await claim();
+  await loseWorker(t);
+  vi.advanceTimersByTime(leaseMs - 1000);
+  await t.mutation(jobs.begin, lease);
+  await drainDeliveries(t);
+  expect(await deliveries()).toMatchObject([{ state: "parked", attempt: 1 }]);
+  expect(Date.now() - leasedAt).toBeLessThan(2 * leaseMs + 1000);
+});
+
+test("one watch covers every lease in a release, and ends with them", async () => {
+  const { t, configure, start, pages, deliveries } = await fixture(40);
+  for (let i = 0; i < 40; i++) await configure(i);
+  await start();
+  const [{ _id }] = await pages();
+  const watches = () =>
+    t.run(async (ctx) =>
+      (await ctx.db.system.query("_scheduled_functions").collect()).filter(
+        ({ args, state }) => args[0].watch && state.kind === "pending",
+      ),
+    );
+  for (const leased of [32, 40]) {
+    await t.mutation(jobs.fanOut, { id: _id });
+    await t.mutation(jobs.pump, { channel: "push" });
+    const rows = await deliveries();
+    expect(rows.filter((d) => d.state === "leased")).toHaveLength(leased);
+    // A large release runs hundreds of pumps, which must not add one each.
+    expect(await watches()).toHaveLength(1);
+  }
+  await drainDeliveries(t);
+  for (const d of await deliveries()) expect(d.state).toBe("accepted");
+  expect(await watches()).toEqual([]);
 });
 
 test("diagnostics sample both channels together, newest failure first", async () => {
@@ -803,28 +823,33 @@ test("diagnostics sample both channels together, newest failure first", async ()
   await configure(0);
   await start();
   await claim();
-  const [{ eventId }] = await deliveries();
+  const [{ _id, _creationTime, ...push }] = await deliveries();
   const ids = await t.run(async (ctx) => {
     const inserted = [];
     for (let i = 0; i < 12; i++)
       inserted.push(
-        await ctx.db.insert("deliveries", {
-          ownerId: tournamentId,
-          eventId,
-          channel: "email",
-          mode: "capture",
-          state: "failed",
-          handoffs: 1,
-          attempt: 1,
-          expiresAt: Date.now(),
-        }),
+        await ctx.db.insert(
+          "deliveries",
+          i % 2
+            ? { ...push, state: "failed", dueAt: undefined }
+            : {
+                ownerId: tournamentId,
+                eventId: push.eventId,
+                channel: "email",
+                mode: "capture",
+                state: "failed",
+                handoffs: 1,
+                attempt: 1,
+                expiresAt: Date.now(),
+              },
+        ),
       );
     return inserted;
   });
   const { samples } = await t.query(jobs.diagnostics, { now: Date.now() });
   expect(samples.map(({ channel, state }) => `${channel} ${state}`)).toEqual([
     "push leased",
-    ...Array<string>(10).fill("email failed"),
+    ...Array<string[]>(5).fill(["push failed", "email failed"]).flat(),
   ]);
   expect(samples.slice(1).map(({ id }) => id)).toEqual(ids.slice(2).reverse());
 });
