@@ -54,6 +54,19 @@ failure, use the Convex backend version set in the workflow, which can be newer
 than the one in a runbook. The zizmor version is set
 beside its action.
 
+The `browser` jobs run in
+[Playwright's image](https://playwright.dev/docs/docker), which already has the
+browsers. The image must have the Playwright version in `pnpm-lock.yaml`, and
+the jobs fail if it doesn't. Dependabot doesn't update it, so change the tag and
+digest when you upgrade Playwright. To find the digest for a tag:
+
+```sh
+curl -fsSI -H 'Accept: application/vnd.oci.image.index.v1+json' \
+  https://mcr.microsoft.com/v2/playwright/manifests/v1.66.1-resolute | grep -i '^docker-content-digest'
+```
+
+`resolute` is Ubuntu 26.04, the release `ubuntu-latest` uses.
+
 With [uv](https://docs.astral.sh/uv/) installed, run both linters from the root:
 
 ```sh

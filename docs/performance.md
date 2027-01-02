@@ -1148,6 +1148,22 @@ This leaves out the network, the server and hydration of server-rendered HTML,
 which the harness does not use. It is also not a phone. Measure INP on real
 devices before setting a target.
 
+## Smaller home page HTML on 2027-01-02
+
+Before figures are from `8c1bfb79`. After figures are from the change that
+added this section, merged with it. Both used macOS 27.2.1 arm64 and Node
+26.13.1, which CI does not. `pnpm perf:web` passed on both.
+
+| Path | HTML before → after |       New limit |
+| ---- | ------------------: | --------------: |
+| `/`  |     31,595 → 12,914 | 36,000 → 15,000 |
+
+The server sent the schedule's empty toolbar and table, which then waited for
+data in the browser anyway. [The table](../apps/web/src/components/tournaments/tournament-table.tsx)
+is now a skeleton until its first answer. `/conventions/demo` grew by 130 bytes
+and the other seven pages did not change size. Total client JS and CSS grew by
+1,647 raw bytes and 873 gzip bytes.
+
 ## Native startup on a physical device
 
 No startup time has been recorded yet, and no check here measures one. Exports
@@ -1229,8 +1245,9 @@ within either build. Agree on a target after the first baseline.
   growth in entry JS and total client code, 12–19% in HTML, 3.5% in Hermes
   per platform and 6–7% in native assets. File ceilings catch extra
   requests even when bytes stay flat.
-- Check the [latest measurements](#core-package-and-chunk-groups-on-2027-01-02)
-  before adding dependencies or global styles. Do venue-time arithmetic with
+- Check the latest [bundle](#core-package-and-chunk-groups-on-2027-01-02) and
+  [home page HTML](#smaller-home-page-html-on-2027-01-02) measurements before
+  adding dependencies or global styles. Do venue-time arithmetic with
   `venue-time.ts`, not a date library.
   Import styles used only by lazy views from their component, then
   confirm in the build output that they left the entry stylesheet.

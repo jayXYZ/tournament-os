@@ -4,7 +4,6 @@ import {
   mutationErrorMessage,
   useMyBadge,
   useMyBadgeRefundFlag,
-  useStableQuery,
   useViewerAuthGate,
 } from '@paper-pairings/core'
 import {
@@ -18,6 +17,7 @@ import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { FunctionReturnType } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { PublicTicketType } from '@/hooks/use-ticket-types'
 import { SuspendedEventNotice } from '@/components/suspended-event-notice'
 import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
 import {
@@ -43,6 +43,7 @@ import {
 } from '@/components/tournaments'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { useClientClock } from '@/hooks/use-client-clock'
+import { usePublicTicketTypes } from '@/hooks/use-ticket-types'
 import { useMyBadgeOrder } from '@/hooks/use-my-order'
 import { useAppAuth } from '@/lib/use-app-auth'
 import {
@@ -326,15 +327,14 @@ function BadgePanel({
 }) {
   const { user, loading, refreshAuth } = useAppAuth()
   const viewer = useViewerAuthGate({ user, loading })
-  const now = useClientClock()
   // The badge, order, and refund flag stay `undefined` until Convex has
   // validated the viewer's token, so a registered player never sees a flash
   // of the register buttons.
   const badge = useMyBadge(convention._id)
-  const ticketTypes = useStableQuery(
-    api.conventions.ticketTypes.listPublicTicketTypes,
-    { conventionId: convention._id, inviteCode, now },
-  )
+  const ticketTypes = usePublicTicketTypes({
+    conventionId: convention._id,
+    inviteCode,
+  })
   const cancelBadge = useMutation(api.conventions.registrations.cancelMyBadge)
   const myOrder = useMyBadgeOrder(convention._id)
   const refundFlag = useMyBadgeRefundFlag(convention._id)
@@ -621,10 +621,6 @@ function BadgePanel({
     </div>
   )
 }
-
-type PublicTicketType = FunctionReturnType<
-  typeof api.conventions.ticketTypes.listPublicTicketTypes
->[number]
 
 // One purchasable pass: name, dates it admits, price with the fee breakdown
 // (the same shared math the checkout snapshots), and its availability.

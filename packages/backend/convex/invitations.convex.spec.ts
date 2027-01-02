@@ -356,7 +356,7 @@ test("the private preview updates as badge rules and a badge change", async () =
   });
   const [pass] = await owner.query(
     conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   await player.mutation(api.users.upsertMe, {});
   await rawSeed(t, "Attach the private event to the convention", (ctx) =>

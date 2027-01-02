@@ -4,7 +4,10 @@ import { useQuery } from 'convex/react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { activeRoundTimer } from './round-timer-chip'
 import type { ReactNode } from 'react'
-import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type {
+  Doc,
+  Id,
+} from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { WorkspaceSubnavItem } from '@/components/shared/workspace-subnav'
 import { WorkspaceSubnav } from '@/components/shared/workspace-subnav'
 import {
@@ -15,12 +18,16 @@ import { useRoundTimer } from '@/hooks/use-client-clock'
 import { cn } from '@/lib/utils'
 
 // The Registrations tab's notification: applications awaiting a decision.
+// They can only be decided before the event starts. Don't also skip this when
+// approval is off: turning it off leaves the applications already filed
+// waiting.
 function usePendingReviewNotification(
   tournamentId: Id<'tournaments'>,
+  lifecycle: Doc<'tournaments'>['lifecycle'],
 ): WorkspaceSubnavItem['notification'] {
   const pending = useQuery(
     api.tournaments.registrations.getPendingReviewCount,
-    { tournamentId },
+    lifecycle === 'upcoming' ? { tournamentId } : 'skip',
   )
   if (pending === undefined || pending.count === 0) {
     return undefined
@@ -37,15 +44,17 @@ export function TournamentManagerSubnav({
   registrationOnly,
   publicCode,
   tournamentId,
+  lifecycle,
 }: {
   actions: ReactNode
   registrationOnly: boolean
   publicCode: string
   tournamentId: Id<'tournaments'>
+  lifecycle: Doc<'tournaments'>['lifecycle']
 }) {
   const pathname = useLocation().pathname
   const search = parseRoundSelectionSearch(useSearch({ strict: false }))
-  const pendingReview = usePendingReviewNotification(tournamentId)
+  const pendingReview = usePendingReviewNotification(tournamentId, lifecycle)
   const base = `/admin/tournaments/${publicCode}`
   const pairingsPath = `${base}/pairings`
   const standingsPath = `${base}/standings`

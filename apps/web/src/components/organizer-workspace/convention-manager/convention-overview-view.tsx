@@ -4,7 +4,6 @@ import { useQuery } from 'convex/react'
 import { ArrowRight, CalendarDays, Ticket, Trophy } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { useStableQuery } from '@paper-pairings/core'
 import { useManagedConvention } from './convention-manager-context'
 import type { ReactNode } from 'react'
 import { formatConventionDateRange } from '@/components/conventions/convention-display'
@@ -22,7 +21,6 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useClientClock } from '@/hooks/use-client-clock'
 import { formatCents } from '@/lib/money'
 
 // One line summarizing the pass lineup (ADR 0004: pricing lives on ticket
@@ -94,10 +92,9 @@ export function ConventionOverviewView() {
   })
   // The public listing carries the name/price pair the summary line needs
   // without the organizer listing's per-type payment-lock probes.
-  const now = useClientClock()
-  const ticketTypes = useStableQuery(
+  const ticketTypes = useQuery(
     api.conventions.ticketTypes.listPublicTicketTypes,
-    { conventionId, now },
+    { conventionId },
   )
 
   if (managed === undefined) {
