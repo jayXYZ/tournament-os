@@ -37,8 +37,8 @@ export function useSettledQuery<TQuery extends FunctionReference<"query">>(
 
 // The state behind useSettledQuery, for a result put together from several
 // subscriptions. Call `keep` while rendering with a final result, and skip the
-// subscriptions once `hit` holds one. It is dropped when `key` changes, and a
-// null key keeps nothing.
+// subscriptions once `hit` holds one. A result is only ever returned for the key
+// it was kept under. The next one kept replaces it, and a null key drops it.
 export function useKeptResult<T>(key: string | null) {
   const [kept, setKept] = useState<{ key: string; result: T } | null>(null);
   if (key === null && kept) setKept(null);

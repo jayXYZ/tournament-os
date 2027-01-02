@@ -87,8 +87,8 @@ screen and disables both checkout and the button that pays on the web. Reports
 and drops keep their own authenticated preflight, and a deck submission is
 checked by the server as it saves.
 
-Once Clerk and Convex agree on a signed-in session, Home subscribes to its
-tournament list during this check and draws it only after the answer.
+During any other check, once Clerk and Convex agree on a signed-in session,
+Home subscribes to its tournament list and draws it only after the answer.
 Each query still enforces its own permissions.
 Ship the query with the backend before using this native build. Recheck
 socket ordering, query retention and token refresh on Convex upgrades.
