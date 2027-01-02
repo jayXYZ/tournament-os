@@ -80,16 +80,10 @@ export function ConvexClerkAuthProvider({
   const tokenOptions = convexTokenOptions(auth.sessionClaims?.aud);
   const playerToken = useCallback(
     () => auth.getToken({ ...tokenOptions, skipCache: false }),
-    // `auth` and `tokenOptions` are new objects on every render. These are the
-    // parts that should change the token callback.
+    // The same parts as fetchAccessToken below, so a render that only brings a
+    // new getToken leaves every player write alone.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      auth.getToken,
-      auth.userId,
-      auth.orgId,
-      auth.orgRole,
-      tokenOptions.template,
-    ],
+    [auth.userId, auth.orgId, auth.orgRole, tokenOptions.template],
   );
   const [attempt, setAttempt] = useState(0);
   const restart = useCallback(() => setAttempt((n) => n + 1), []);
@@ -152,8 +146,8 @@ function convexAuthHook(useAuth: ClerkUseAuth, attempt: number) {
       },
       // Only the auth context Clerk wants to be reactive, plus the restart
       // handle. getToken is deliberately left out, as in convex/react-clerk:
-      // Clerk Expo's useAuth is not memoized, and getToken reads the live
-      // session at call time, so a stale closure is harmless.
+      // some Clerk Expo releases return a new one on every render, and it reads
+      // the live session at call time, so a stale closure is harmless.
       // eslint-disable-next-line react-hooks/exhaustive-deps
       [userId, orgId, orgRole, tokenOptions.template, attempt],
     );

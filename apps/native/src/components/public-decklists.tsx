@@ -6,7 +6,7 @@ import {
   type DecklistReaderProps,
 } from "@paper-pairings/core";
 import { useRouter } from "expo-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   AccessibilityInfo,
   FlatList,
@@ -19,7 +19,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { palette } from "@/lib/palette";
-import { Action, RetryBoundary, ui } from "./player/controls";
+import { Action, listWindow, RetryBoundary, ui } from "./player/controls";
 
 export function PublicDecklists({
   canView,
@@ -122,6 +122,18 @@ function OpponentReader({ link }: { link: OpponentDecklistLink }) {
   );
 }
 
+type Player = NonNullable<
+  ReturnType<typeof usePublicDecklists>["players"]
+>[number];
+const playerKey = (player: Player) => player.code;
+const PlayerRow = memo(function PlayerRow({
+  code,
+  name,
+  select,
+}: Pick<Player, "code" | "name"> & { select: (code: string) => void }) {
+  return <Action label={name} onPress={() => select(code)} />;
+});
+
 function Reader(
   props: DecklistReaderProps & { select: (code?: string) => void },
 ) {
@@ -129,6 +141,13 @@ function Reader(
   const { status, boards, search, setSearch, players, settled } =
     usePublicDecklists(props);
   useAnnounceStatus(status, settled);
+  // Typing renders this screen on every key. The rows stay as they are.
+  const renderPlayer = useCallback(
+    ({ item }: { item: Player }) => (
+      <PlayerRow code={item.code} name={item.name} select={select} />
+    ),
+    [select],
+  );
   return (
     <>
       {code ? (
@@ -156,10 +175,9 @@ function Reader(
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           contentContainerStyle={ui.stack}
-          keyExtractor={(player) => player.code}
-          renderItem={({ item }) => (
-            <Action label={item.name} onPress={() => select(item.code)} />
-          )}
+          keyExtractor={playerKey}
+          renderItem={renderPlayer}
+          windowSize={listWindow}
         />
       )}
     </>

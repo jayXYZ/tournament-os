@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Animated,
@@ -78,10 +78,13 @@ export function HoldButton({
   // (reactive queries swap the button to its next action) and the success
   // flash must describe the action that actually ran.
   const [confirmedLabel, setConfirmedLabel] = useState("");
-  // The overlay is clipped to the fill width, so its label needs the full
-  // button width to stay put instead of reflowing as the sweep grows.
+  // How far the sweep travels.
   const [width, setWidth] = useState(0);
   const mountedRef = useRef(false);
+  // The fill runs on the UI thread, so reading its position takes time. Each
+  // touch, release or unmount takes a new number, and callbacks from an older
+  // one do nothing. Otherwise a late answer could rewind over a new hold.
+  const gestureRef = useRef(0);
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Under reduce motion the hold is timed rather than animated; this is the
   // timer that fires the action, cleared by an early release.
@@ -109,7 +112,9 @@ export function HoldButton({
 
   const rewind = useCallback(
     (settle: () => void) => {
+      const gesture = ++gestureRef.current;
       progress.stopAnimation((value: number) => {
+        if (gesture !== gestureRef.current) return;
         if (reduceMotion || value <= 0) {
           progress.setValue(0);
           settle();
@@ -119,9 +124,9 @@ export function HoldButton({
           toValue: 0,
           duration: (value * holdDuration) / REWIND_FACTOR,
           easing: Easing.linear,
-          useNativeDriver: false,
+          useNativeDriver: true,
         }).start(({ finished }) => {
-          if (finished) settle();
+          if (finished && gesture === gestureRef.current) settle();
         });
       });
     },
@@ -154,6 +159,7 @@ export function HoldButton({
   }, [clearArmedTimer, retract]);
 
   const complete = useCallback(() => {
+    gestureRef.current++;
     clearHoldTimer();
     clearArmedTimer();
     progress.stopAnimation();
@@ -188,6 +194,7 @@ export function HoldButton({
     // fill, or the action could fire after a near-zero hold. A real touch
     // while armed (a double-tap-and-hold pass-through) likewise restarts as
     // an ordinary hold rather than confirming.
+    const gesture = ++gestureRef.current;
     clearHoldTimer();
     clearArmedTimer();
     progress.stopAnimation();
@@ -208,9 +215,9 @@ export function HoldButton({
       toValue: 1,
       duration: holdDuration,
       easing: Easing.linear,
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start(({ finished }) => {
-      if (finished && phaseRef.current === "holding") complete();
+      if (finished && gesture === gestureRef.current) complete();
     });
   }
 
@@ -229,6 +236,7 @@ export function HoldButton({
       complete();
       return;
     }
+    gestureRef.current++;
     clearHoldTimer();
     progress.stopAnimation();
     progress.setValue(1);
@@ -258,6 +266,9 @@ export function HoldButton({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      // The press can still be released after this.
+      phaseRef.current = "idle";
+      gestureRef.current += 1;
       progress.stopAnimation();
       if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
       if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
@@ -293,13 +304,13 @@ export function HoldButton({
           toValue: 0.55,
           duration: 550,
           easing: Easing.inOut(Easing.ease),
-          useNativeDriver: false,
+          useNativeDriver: true,
         }),
         Animated.timing(pulse, {
           toValue: 1,
           duration: 550,
           easing: Easing.inOut(Easing.ease),
-          useNativeDriver: false,
+          useNativeDriver: true,
         }),
       ]),
     );
@@ -309,10 +320,17 @@ export function HoldButton({
 
   const busy = phase === "pending" || phase === "success";
   const armed = phase === "armed";
-  const fillWidth = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, width],
-  });
+  // The sweep slides in from the left while its face slides back by the same
+  // amount, so the label stays put as the edge moves across it. The native
+  // driver can move a view but not resize one. Kept across renders, because a
+  // new one in the middle of a hold can flash the empty button.
+  const [sweep, hold] = useMemo(
+    () =>
+      [-width, width].map((from) =>
+        progress.interpolate({ inputRange: [0, 1], outputRange: [from, 0] }),
+      ),
+    [progress, width],
+  );
 
   const face =
     phase === "success"
@@ -346,9 +364,14 @@ export function HoldButton({
       <Text style={styles.label}>{face}</Text>
       <Animated.View
         pointerEvents="none"
-        style={[styles.overlay, { width: fillWidth }]}
+        style={[styles.overlay, { width, transform: [{ translateX: sweep }] }]}
       >
-        <Animated.View style={[styles.overlayFace, { width, opacity: pulse }]}>
+        <Animated.View
+          style={[
+            styles.overlayFace,
+            { width, opacity: pulse, transform: [{ translateX: hold }] },
+          ]}
+        >
           <Text style={styles.overlayLabel}>{face}</Text>
         </Animated.View>
       </Animated.View>
