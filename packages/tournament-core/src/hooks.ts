@@ -79,8 +79,9 @@ export function useMyMatchHistory(tournamentId: Id<"tournaments"> | null) {
 // The standings with the viewer's own row marked. When anyone may read them,
 // every player and the event page must use the same query and arguments, so
 // Convex runs it once for all of them. Never add an invite code or a clock.
-// A finished event's table is read once. The viewer's own place stays live, so
-// losing access still shows at once.
+// A finished event's table is read once, so a player renamed after that shows
+// under the new name the next time it opens. The viewer's own place stays live,
+// so losing access still shows at once.
 export function useLatestStandings({
   tournament,
   publication,
@@ -99,13 +100,13 @@ export function useLatestStandings({
     api.tournaments.publicResults.getPublicStandings,
     open ? { publicCode } : "skip",
     ended,
-    ({ standings }) => standingsAreFinal(standings),
+    ({ standings }) => standingsAreFinal(tournament.lifecycle, standings),
   );
   const restricted = useSettledQuery(
     api.tournaments.player.getLatestStandings,
     open ? "skip" : args,
     ended,
-    standingsAreFinal,
+    (standings) => standingsAreFinal(tournament.lifecycle, standings),
   );
   const own = useQuery(api.tournaments.player.getMyStanding, args);
   // A refusal here means the event has just closed to the public. Keep
@@ -136,8 +137,9 @@ export function useMyRegistration(tournamentId: Id<"tournaments"> | null) {
 const EVENT_PAGE_SIZE = 25;
 const EMPTY_PAGE_LOOKAHEAD = 5;
 
-// `prefetched` is a first page the server already read. It stands in until the
-// live one arrives.
+// `prefetched` is a first page the server already read for the first arguments.
+// It stands in until their live page arrives or the arguments change, and never
+// again after that.
 export function useEventPages<Query extends PaginatedQueryReference>(
   query: Query,
   args: PaginatedQueryArgs<Query> | "skip",
@@ -147,6 +149,9 @@ export function useEventPages<Query extends PaginatedQueryReference>(
     initialNumItems: EVENT_PAGE_SIZE,
   });
   const key = JSON.stringify(args);
+  const [standIn, setStandIn] = useState(prefetched && { key, ...prefetched });
+  const loading = args !== "skip" && status === "LoadingFirstPage";
+  if (standIn && (standIn.key !== key || !loading)) setStandIn(undefined);
   const [lookahead, setLookahead] = useState({
     key,
     before: 0,
@@ -170,10 +175,10 @@ export function useEventPages<Query extends PaginatedQueryReference>(
       loadMore(EVENT_PAGE_SIZE);
     }
   }, [key, seeking, loadMore]);
-  if (prefetched && args !== "skip" && status === "LoadingFirstPage") {
+  if (standIn?.key === key && loading) {
     return {
-      results: prefetched.page,
-      status: prefetched.isDone
+      results: standIn.page,
+      status: standIn.isDone
         ? ("Exhausted" as const)
         : ("LoadingMore" as const),
       loadMore: () => {},

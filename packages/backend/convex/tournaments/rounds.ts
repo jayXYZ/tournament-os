@@ -539,7 +539,9 @@ export const getPairingsBoard = query({
     const tournamentId =
       args.tournamentId ??
       (await tournamentByPublicCode(ctx, args.publicCode ?? ""))?._id;
-    if (!tournamentId) throw userError("Tournament not found");
+    // Not a userError: that text would reach the caller, and a refusal for an
+    // event they can't manage doesn't. An unknown code has to look the same.
+    if (!tournamentId) throw new Error("Tournament not found");
     const { tournament } = await requireOrganizerAccess(ctx, tournamentId);
     const phaseBoards = await loadPhaseBoards(ctx, tournamentId);
     const analysis = await analyzeProgression(ctx, tournament, { phaseBoards });

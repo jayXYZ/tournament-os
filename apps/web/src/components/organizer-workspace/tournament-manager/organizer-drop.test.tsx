@@ -97,6 +97,7 @@ async function render(
       <RegistrationsView
         tournament={
           {
+            publicCode: 'ABC123',
             _id: 'event',
             registrationFields,
             format: registrationOnly ? 'registration only' : 'standard',

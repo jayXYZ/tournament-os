@@ -3,11 +3,15 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 
 // The event's rounds and next step. Every manager surface reads them through
 // this, so they share the one subscription the route opens
-// (usePreloadPairingsBoard). Pass null to read nothing.
+// (usePreloadPairingsBoard). Pass null to read nothing. The code can come from
+// the URL as typed or from the event, and both have to be the same query.
+const boardArgs = (publicCode: string | null) =>
+  publicCode === null ? 'skip' : { publicCode: publicCode.trim().toUpperCase() }
+
 export function usePairingsBoard(publicCode: string | null) {
   return useQuery(
     api.tournaments.rounds.getPairingsBoard,
-    publicCode === null ? 'skip' : { publicCode },
+    boardArgs(publicCode),
   )
 }
 
@@ -17,6 +21,6 @@ export function usePairingsBoard(publicCode: string | null) {
 export function usePreloadPairingsBoard(publicCode: string | null) {
   useQuery_experimental({
     query: api.tournaments.rounds.getPairingsBoard,
-    args: publicCode === null ? 'skip' : { publicCode },
+    args: boardArgs(publicCode),
   })
 }

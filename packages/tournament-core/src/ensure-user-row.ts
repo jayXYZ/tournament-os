@@ -25,8 +25,8 @@ export const ACCOUNT_SETUP_FAILED_MESSAGE =
 //   api.users.me stays null until something creates the row — this does,
 //   and Convex reactivity re-renders any subscribed query once it lands;
 // - name, avatar and email follow the identity, and invitations to an
-//   organization are accepted (users.ts signInDue says when there is any of
-//   this to do);
+//   organization are accepted (users.ts signInDue names what there is of
+//   this to do, and each is signed in for once);
 // - the Claim (CONTEXT.md "Claim") hands the account every Guest entry an
 //   organizer enrolled under its email. Player pages only query, so without
 //   this the enrolled player opening their event page would read as not
@@ -81,9 +81,11 @@ export function useEnsureUserRow(
     message: string;
     failedConnection?: number;
   } | null>(null);
-  // Both signals as last acted on. A sign-in is due when either is true and
-  // was not before. One that stays true is a case the sign-in leaves alone.
-  const signedInWith = useRef({ guest: false, account: false });
+  // What this session has signed in for. A Guest signal that stays true is one
+  // the Claim leaves alone. An account key is signed in for only once: another
+  // session with a different token can bring it back, and answering each time
+  // would have the two undo each other until a token refreshed.
+  const signedInWith = useRef({ guest: false, accounts: new Set<string>() });
 
   const [settingUp, setSettingUp] = useState(false);
   const retry = useCallback(() => {
@@ -111,7 +113,7 @@ export function useEnsureUserRow(
       // Signed out, or not yet verified: nothing to run, and a failure from
       // an earlier session does not carry into the next.
       setFailure(null);
-      signedInWith.current = { guest: false, account: false };
+      signedInWith.current = { guest: false, accounts: new Set() };
       return;
     }
     if (
@@ -126,10 +128,7 @@ export function useEnsureUserRow(
     // Remember a falling edge, but consume a new Guest only once the active
     // setup has settled and the latest signal still calls for a sign-in.
     if (settingUp) {
-      signedInWith.current = {
-        guest: last.guest && unclaimedGuest,
-        account: last.account && accountDue,
-      };
+      last.guest &&= unclaimedGuest;
       return;
     }
     // A transport failure permits fresh automatic sign-in only after a
@@ -140,8 +139,10 @@ export function useEnsureUserRow(
       write && failure
         ? failure.failedConnection !== undefined &&
           failure.failedConnection !== connectionCount
-        : (unclaimedGuest && !last.guest) || (accountDue && !last.account);
-    signedInWith.current = { guest: unclaimedGuest, account: accountDue };
+        : (unclaimedGuest && !last.guest) ||
+          (accountDue !== null && !last.accounts.has(accountDue));
+    last.guest = unclaimedGuest;
+    if (accountDue !== null) last.accounts.add(accountDue);
     if (due) {
       retry();
     }

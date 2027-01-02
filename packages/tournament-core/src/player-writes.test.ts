@@ -70,7 +70,7 @@ beforeEach(() => {
   guest.mockReset().mockReturnValue(false);
   setupDue.mockReset().mockReturnValue(false);
   // Every account below has something to settle, unless a test says not.
-  accountDue.mockReset().mockReturnValue(true);
+  accountDue.mockReset().mockReturnValue("new account");
   connection.connectionCount = 1;
   connection.isWebSocketConnected = true;
   request.mockReset();

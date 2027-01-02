@@ -1214,8 +1214,8 @@ export default defineSchema({
     // When a Claim last started (or advanced) a scheduled walk over this
     // guest's history — set only on a guest too large to merge inside the
     // sign-in (model/participants.ts startGuestClaimWalk). It throttles
-    // re-scheduling: every authenticated mutation runs the sign-in claim,
-    // and one walk per guest at a time is enough.
+    // re-scheduling: the apps can sign in again while it runs, and one walk
+    // per guest at a time is enough.
     claimWalkAt: v.optional(v.number()),
     updatedAt: v.number(),
   })

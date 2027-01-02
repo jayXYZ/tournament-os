@@ -416,6 +416,7 @@ test('a convention event shows its automatic table and can return to it', async 
           tournament={
             {
               _id: 'event',
+              publicCode: 'ABC123',
               conventionId: conventionId || undefined,
               lifecycle: 'upcoming',
               registration: 'open',

@@ -77,8 +77,8 @@ three-second limit, because a socket can die in the background without the app
 noticing. Returning again doesn't extend the limit, and only a matching answer
 restores live access. During the check the app treats pairing changes as a
 silent baseline, suppresses foreground notification banners, hides the payment
-screen and disables checkout. Reports, drops and deck submissions keep their
-own authenticated preflight.
+screen and disables both checkout and the button that pays on the web. Reports,
+drops and deck submissions keep their own authenticated preflight.
 
 Each query still enforces its own permissions.
 Ship the query with the backend before using this native build. Recheck

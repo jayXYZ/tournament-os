@@ -406,7 +406,7 @@ const answers: Record<string, unknown> = {
       push: { tournament: true, pairing: true, round: false, reminder: false },
     },
   },
-  'users:signInDue': false,
+  'users:signInDue': null,
   'users:needsPlayerNames': location.search.includes('setup'),
   'users:viewerSubject': signedIn ? 'fixture-player' : null,
   'users:getPublicPlayer': player,

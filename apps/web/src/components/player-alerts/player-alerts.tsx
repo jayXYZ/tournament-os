@@ -1,10 +1,10 @@
 import { Fragment, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from '@tanstack/react-router'
 import { useLiveAlert, useMyAlerts } from '@paper-pairings/core'
-import { useConvexConnectionState } from 'convex/react'
 import { AlertToast } from './alert-toast'
 import { useMatchSurface } from './match-surface'
 import type { MyAlertEvent } from '@paper-pairings/core'
+import { useConnectionState } from '@/hooks/use-connection-state'
 import { useAppAuth } from '@/lib/use-app-auth'
 
 /**
@@ -30,7 +30,7 @@ export function PlayerAlerts() {
 // Start, pairings, round clock and missing result, for each event the player
 // is in.
 function PlayingAlerts() {
-  const { connectionCount, isWebSocketConnected } = useConvexConnectionState()
+  const { connectionCount, isWebSocketConnected } = useConnectionState()
   const visible = useTabVisible()
   // A hidden tab keeps listening but shows nothing, so coming back needs no
   // new read and replays nothing it missed. Only a new connection asks again:

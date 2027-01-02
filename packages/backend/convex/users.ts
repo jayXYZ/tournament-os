@@ -104,11 +104,12 @@ export const hasUnclaimedGuest = query({
 // Whether the sign-in has anything else to do: no account yet, a provider
 // change to store, an invitation to accept or an email to take over. Read with
 // hasUnclaimedGuest by the same root hook, so a page load whose account is
-// already in order writes nothing. False rather than an error while Convex has
-// not verified the viewer.
+// already in order writes nothing. Null when there is nothing, else a key for
+// what is due, which the hook signs in for once. Null rather than an error
+// while Convex has not verified the viewer.
 export const signInDue = query({
   args: {},
-  returns: v.boolean(),
+  returns: v.union(v.string(), v.null()),
   handler: async (ctx) => await signInDueModel(ctx),
 });
 

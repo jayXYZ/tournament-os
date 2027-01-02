@@ -26,7 +26,9 @@ player's own seat, round and any settings they changed for that event.
 It never reads the opponent, decklists or roster, and a held round says only
 that pairings are pending. A hidden tab keeps the same subscription and shows
 nothing. First load, reconnecting and returning to the tab set a baseline, so
-nothing missed is replayed. Only a reconnect asks the server again.
+what arrived in the meantime isn't replayed. A browser can freeze a hidden tab
+without closing its socket. An update that was still waiting then arrives after
+the return and alerts as new. Only a reconnect asks the server again.
 Suspended events alert nobody, as with push. The alert rules are in
 [useLiveAlert](../packages/tournament-core/src/pairing-alert.ts), shared with
 the phone.

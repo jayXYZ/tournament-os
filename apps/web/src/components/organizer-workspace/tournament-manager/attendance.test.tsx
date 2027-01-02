@@ -173,6 +173,7 @@ test('an empty live page advances, and the count clears an unrelated search', as
     <RegistrationsView
       tournament={
         {
+          publicCode: 'ABC123',
           _id: tournamentId,
           format: 'standard',
           lifecycle: 'upcoming',
@@ -204,6 +205,7 @@ test('an empty live page advances, and the count clears an unrelated search', as
 
 test('registrations list the unnamed entries holding the start', async () => {
   const event = {
+    publicCode: 'ABC123',
     _id: tournamentId,
     format: 'standard',
     lifecycle: 'upcoming',

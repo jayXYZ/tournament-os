@@ -32,7 +32,7 @@ const table = {
   ],
 };
 let latest: ReturnType<typeof useLatestStandings>;
-let lifecycle: "in_progress" | "completed" = "in_progress";
+let lifecycle: "in_progress" | "completed" | "cancelled" = "in_progress";
 function Probe({ standingsOpen }: { standingsOpen: boolean }) {
   latest = useLatestStandings({
     tournament: { _id, publicCode: "ABC123", lifecycle },
@@ -162,6 +162,16 @@ test("a finished event stays live until its standings are final", () => {
     expect(asked[OPEN]).toEqual({ publicCode: "ABC123" });
   }
   results.set(OPEN, { standings: { ...table, final: true } });
+  render(true);
+  render(true);
+  expect(asked[OPEN]).toBe("skip");
+  expect(latest?.rows).toHaveLength(2);
+});
+
+test("a cancelled event releases nothing more, so a provisional table settles", () => {
+  lifecycle = "cancelled";
+  results.set(OWN, null);
+  results.set(OPEN, { standings: { ...table, final: false } });
   render(true);
   render(true);
   expect(asked[OPEN]).toBe("skip");

@@ -30,6 +30,7 @@ async function read<T>(ask: (client: ConvexHttpClient) => Promise<T>) {
 }
 
 export async function readEvent(publicCode: string, inviteCode?: string) {
+  const now = roundedClock(Date.now(), CLIENT_CLOCK_RESOLUTION_MS, 'down')
   const event = await read((client) =>
     client.query(api.tournaments.lifecycle.getPublicTournament, {
       publicCode,
@@ -37,8 +38,9 @@ export async function readEvent(publicCode: string, inviteCode?: string) {
     }),
   )
   // Null can mean private, which the viewer's own query has to decide.
-  return event ?? undefined
+  return event ? { now, event } : undefined
 }
+export type PrefetchedEvent = NonNullable<Awaited<ReturnType<typeof readEvent>>>
 
 // The first page of each unfiltered list. The server doesn't know when the
 // viewer's day began, so this starts from now. Everything in it belongs in

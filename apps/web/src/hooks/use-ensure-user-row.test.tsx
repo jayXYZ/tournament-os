@@ -75,13 +75,18 @@ async function settle(step: () => void) {
 async function renderWith(
   state: keyof typeof authStates,
   signal: Signal,
-  account: boolean | 'waiting' = signal === undefined ? 'waiting' : false,
+  account: boolean | string = signal === undefined ? 'waiting' : false,
 ) {
   mocks.useConvexAuth.mockReturnValue(authStates[state])
   // Account setup is finished: @paper-pairings/core covers the wait for it.
-  const answers: Record<string, Signal> = {
+  const answers: Record<string, Signal | string | null> = {
     'users:needsPlayerNames': false,
-    'users:signInDue': account === 'waiting' ? undefined : account,
+    'users:signInDue':
+      account === 'waiting'
+        ? undefined
+        : account === true
+          ? 'new account'
+          : account || null,
     'users:hasUnclaimedGuest': signal,
   }
   mocks.useQuery.mockImplementation(
@@ -152,8 +157,23 @@ test('an account already in order writes nothing, until its identity changes', a
   expect(upsertMe).toHaveBeenCalledTimes(1)
   // Settled by that write, then changed again.
   await renderWith('ready', false)
-  await renderWith('ready', false, true)
+  await renderWith('ready', false, 'new picture')
   expect(upsertMe).toHaveBeenCalledTimes(2)
+})
+
+test('two sessions with different tokens do not keep undoing each other', async () => {
+  await renderWith('ready', false, 'old picture')
+  expect(upsertMe).toHaveBeenCalledTimes(1)
+  // The other session writes its own version, over and over.
+  for (let i = 0; i < 3; i++) {
+    await renderWith('ready', false)
+    await renderWith('ready', false, 'old picture')
+  }
+  expect(upsertMe).toHaveBeenCalledTimes(1)
+  // An invitation arriving on top is new, and so is a refreshed token.
+  await renderWith('ready', false, 'old picture, invitation')
+  await renderWith('ready', false, 'new picture')
+  expect(upsertMe).toHaveBeenCalledTimes(3)
 })
 
 test('an enrollment landing while the app is open runs the sign-in again; a Guest the Claim leaves whole does not', async () => {

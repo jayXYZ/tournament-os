@@ -78,6 +78,14 @@ test('the server lists events in their own time, and the browser adds the viewer
   mocks.pages.mockReturnValue({ ...loading, status: 'Exhausted' })
   act(() => root.render(<PlayerHome {...page.props} />))
   expect(container.textContent).not.toContain('Cup')
+  // While a later filter loads, the server's rows don't come back.
+  mocks.pages.mockReturnValue(loading)
+  act(() =>
+    root.render(<PlayerHome {...page.props} scheduleSearch={{ q: 'Cup' }} />),
+  )
+  expect(container.textContent).not.toContain('GMT+14')
+  act(() => root.render(<PlayerHome {...page.props} />))
+  expect(container.textContent).not.toContain('GMT+14')
   act(() => root.unmount())
   vi.useRealTimers()
   vi.unstubAllGlobals()

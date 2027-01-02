@@ -42,15 +42,19 @@ export function useSettledQuery<TQuery extends FunctionReference<"query">>(
 }
 
 // Nothing competitive changes once an event has ended: a Rewind, a result and
-// a drop all need it under way.
+// a drop all need it under way. A player's name still can.
 export function isEnded(lifecycle: string) {
   return lifecycle === "completed" || lifecycle === "cancelled";
 }
 
 // Staff can still release reviewed standings after the event completes. Until
-// then the table on show is a provisional one, or none.
+// then the table on show is a provisional one, or none. A cancelled event's can
+// no longer be released.
 export function standingsAreFinal(
+  lifecycle: string,
   standings: { final?: boolean } | null | undefined,
 ) {
-  return !!standings && standings.final !== false;
+  return (
+    lifecycle === "cancelled" || (!!standings && standings.final !== false)
+  );
 }

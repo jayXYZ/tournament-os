@@ -98,7 +98,7 @@ beforeEach(() => {
   mocks.state.mockReturnValue({ remove: vi.fn() });
   mocks.needsNames.mockReturnValue(false);
   // The account has something to settle, unless a test says not.
-  mocks.due.mockReturnValue(true);
+  mocks.due.mockReturnValue("new account");
   root = createRoot(document.body.appendChild(document.createElement("div")));
   mocks.socket.mockReturnValue({
     connectionCount: 1,

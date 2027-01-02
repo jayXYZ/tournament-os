@@ -300,30 +300,38 @@ export async function signInCurrentUser(
   return user;
 }
 
-// Whether a sign-in would change anything for the viewer besides claiming a
-// Guest, which hasUnclaimedGuest reports. It must turn false once upsertUser
-// has run, or the apps would sign in again on every page load and could miss
-// the next change.
-export async function signInDue(ctx: QueryCtx): Promise<boolean> {
+// What a sign-in would settle for the viewer besides claiming a Guest, which
+// hasUnclaimedGuest reports: null for nothing, else a key that names it. The
+// apps sign in once per key. Two open sessions can hold different tokens for
+// one account until both refresh, and each would otherwise keep undoing the
+// other's write. It must turn null once upsertUser has run, or the apps would
+// sign in again on every page load.
+export async function signInDue(ctx: QueryCtx): Promise<string | null> {
   const identity = await ctx.auth.getUserIdentity();
-  if (!identity) return false;
+  if (!identity) return null;
   const fields = identityFields(identity);
   const user = await userByTokenIdentifier(ctx, fields.tokenIdentifier);
-  if (!user || !matchesIdentity(user, fields)) return true;
-  if (user.email === undefined) return false;
-  const holders = await usersHoldingEmail(ctx, user.email);
-  if (holders.some((holder) => holder._id !== user._id)) return true;
-  const invitations = await pendingInvitations(
-    ctx,
-    user.email,
-    identity.emailVerified === true,
-  );
-  for (const { organizationId } of invitations) {
-    // A sign-in leaves a suspended organization's invitation pending.
-    const organization = await ctx.db.get("organizations", organizationId);
-    if (organization?.suspensionReason === undefined) return true;
+  const account = accountFields(fields, user);
+  const due: unknown[] = [];
+  if (!user || !matchesIdentity(user, fields)) {
+    due.push([account.email, account.name, account.avatarUrl]);
   }
-  return false;
+  if (account.email !== undefined) {
+    for (const holder of await usersHoldingEmail(ctx, account.email)) {
+      if (holder._id !== user?._id) due.push(holder._id);
+    }
+    const invitations = await pendingInvitations(
+      ctx,
+      account.email,
+      identity.emailVerified === true,
+    );
+    for (const { _id, organizationId } of invitations) {
+      // A sign-in leaves a suspended organization's invitation pending.
+      const organization = await ctx.db.get("organizations", organizationId);
+      if (organization?.suspensionReason === undefined) due.push(_id);
+    }
+  }
+  return due.length > 0 ? JSON.stringify(due) : null;
 }
 
 // Whether the viewer still has account setup to do: they are signed in and

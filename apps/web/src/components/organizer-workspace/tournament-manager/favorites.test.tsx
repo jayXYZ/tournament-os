@@ -375,6 +375,7 @@ function registrations() {
         <RegistrationsView
           tournament={
             {
+              publicCode: 'ABC123',
               _id: tournamentId,
               format: 'standard',
               lifecycle: 'in_progress',

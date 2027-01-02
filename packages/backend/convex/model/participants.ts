@@ -213,8 +213,8 @@ export async function linkableProfileForRegistration(
 // no event record is rewritten. Runs on every sign-in (upsertUser, like
 // invitation acceptance). The apps run one as soon as a guest appears under
 // the viewer's email (users.ts hasUnclaimedGuest), so a guest enrolled after
-// the account existed is claimed the next time its holder has the app open. A guest whose history is too long to merge here is
-// handed to a scheduled walk with the same all-or-nothing rule
+// the account existed is claimed the next time its holder has the app open. A
+// guest whose history is too long to merge here is handed to a scheduled walk with the same all-or-nothing rule
 // (startGuestClaimWalk). Each moved entry is stamped from the account
 // (claimedRegistrationStamp), which is how an entry enrolled by email gains
 // its name: the player authenticated after the enrollment with a usable

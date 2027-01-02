@@ -226,9 +226,13 @@ accounts holding its email, accept invitations and claim Guests. Every page
 load did the same through `upsertMe`. Almost all of those runs changed nothing.
 
 - The apps subscribe to `signInDue` beside `hasUnclaimedGuest` and run
-  `upsertMe` only when one of them is true. `signInDue` covers a missing or
-  outdated account, another account holding the email, and an invitation that
+  `upsertMe` only when one of them has something. `signInDue` covers a missing
+  or outdated account, another account holding the email, and an invitation that
   can be accepted. An ordinary page load writes nothing.
+- `signInDue` answers with a key naming what is due, and a session signs in
+  once per key. Two sessions of one account can hold different tokens for a
+  minute after a change at the provider. Without this, each would keep writing
+  its own version back.
 - A mutation on something the account already holds, such as a result, a drop,
   a decklist or a cancellation, reads the account and nothing more. Without an
   account it is refused.

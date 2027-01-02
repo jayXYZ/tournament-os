@@ -26,7 +26,8 @@ const sent = () =>
 test('an event is read anonymously with the invite, and a refusal is left to the viewer', async () => {
   fetched.mockImplementation(answer({ tournament: { name: 'Cup' } }))
   expect(await readEvent('ABC123', 'INVITE')).toEqual({
-    tournament: { name: 'Cup' },
+    now: expect.any(Number),
+    event: { tournament: { name: 'Cup' } },
   })
   const [{ path, args, headers }] = sent()
   expect(path).toContain('getPublicTournament')

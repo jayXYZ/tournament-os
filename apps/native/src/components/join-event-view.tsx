@@ -714,13 +714,15 @@ function ActionSection({
       onPress={onWithdraw}
     />
   );
+  // A return to the app shows this offer before it is checked again.
+  const { rechecking } = usePlayerConnection();
   // Keep the web handoff available alongside the sandbox flow.
   const payOnWeb = (label: string) =>
     eventUrl ? (
       <>
         <Button
           label={label}
-          disabled={busy}
+          disabled={busy || rechecking}
           variant={appCheckout ? "outline" : "primary"}
           onPress={() => onOpenWeb(eventUrl)}
         />

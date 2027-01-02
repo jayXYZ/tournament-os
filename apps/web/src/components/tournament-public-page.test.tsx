@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import { act } from 'react'
-import { createRoot } from 'react-dom/client'
+import { createRoot, hydrateRoot } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
 import { ConvexError } from 'convex/values'
 import { getFunctionName } from 'convex/server'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -414,7 +415,7 @@ test('the event the server read shows until the live query answers', () => {
       root.render(
         <TournamentPublicPageContent
           publicCode={publicCode}
-          prefetched={event}
+          prefetched={{ now: 0, event }}
         />,
       ),
     )
@@ -427,6 +428,56 @@ test('the event the server read shows until the live query answers', () => {
   show()
   expect(container.textContent).not.toContain('Store Championship')
 })
+
+test.each([
+  [
+    'a running round clock',
+    'in_progress',
+    {
+      roundTimer: { kind: 'running', endsAt: 3_600_000, durationMs: 3_600_000 },
+    },
+  ],
+  [
+    'registration closing in between',
+    'upcoming',
+    { onDemand: { opensAt: 0, closesAt: 60_000 } },
+  ],
+] as const)(
+  'the page hydrates as the server rendered it: %s',
+  (_name, lifecycle, details) => {
+    vi.useFakeTimers({ now: 60_000 })
+    setScenario({ viewer: 'signedOut', lifecycle })
+    const answer = state.answers.event as Core.PlayerTournamentEvent
+    const event = {
+      ...answer,
+      // Fake timers format a zero date as the current time.
+      tournament: { ...answer.tournament, startDate: 1, ...details },
+    } as Core.PlayerTournamentEvent
+    state.answers.event = undefined
+    const page = (
+      <TournamentPublicPageContent
+        publicCode={publicCode}
+        prefetched={{ now: 60_000, event }}
+      />
+    )
+    const host = document.createElement('div')
+    host.innerHTML = renderToString(page)
+    const served = host.textContent
+    expect(served).toContain('Store Championship')
+    // The browser gets there two minutes later.
+    vi.setSystemTime(180_000)
+    const mismatch = vi.fn()
+    let hydrated!: Root
+    act(() => {
+      hydrated = hydrateRoot(host, page, { onRecoverableError: mismatch })
+    })
+    expect(mismatch).not.toHaveBeenCalled()
+    // Then it shows its own time.
+    expect(host.textContent).not.toBe(served)
+    act(() => hydrated.unmount())
+    vi.useRealTimers()
+  },
+)
 
 test('an event without a description shows at once', () => {
   render({})
