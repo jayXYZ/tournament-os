@@ -1,0 +1,35 @@
+/* The roster stacks each row on narrow screens (registrations-view.tsx). */
+@container roster (width < 38rem) {
+  .roster-table,
+  .roster-table thead,
+  .roster-table tbody {
+    display: block;
+  }
+  .roster-table tr {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.75rem;
+  }
+  .roster-table thead tr {
+    padding-block: 0.25rem;
+  }
+  .roster-table :is(th, td) {
+    width: auto;
+    height: auto;
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .roster-table td[colspan] {
+    width: 100%;
+    padding-block: 1rem;
+  }
+  .roster-table td[data-column='player'] {
+    width: 100%;
+  }
+  .roster-table [data-column='actions'] {
+    margin-left: auto;
+  }
+}

@@ -29,6 +29,8 @@ const mocks = vi.hoisted(() => ({
   dismissTo: vi.fn(),
   appAuth: vi.fn(),
   connection: vi.fn(),
+  focused: vi.fn(),
+  pill: vi.fn(),
   announce: vi.fn(),
   setOptions: vi.fn(),
   auth: vi.fn(),
@@ -74,7 +76,7 @@ vi.mock("react-native", async (original) => ({
 }));
 vi.mock("@clerk/expo", () => ({ useAuth: mocks.auth }));
 vi.mock("expo-router", () => ({
-  useIsFocused: () => true,
+  useIsFocused: mocks.focused,
   useLocalSearchParams: mocks.params,
   useRouter: () => ({
     setParams: mocks.setParams,
@@ -113,7 +115,7 @@ vi.mock("@/components/unverified-viewer-shell", () => ({
   UnverifiedViewerShell: () => null,
 }));
 vi.mock("@/components/round-timer-pill", () => ({
-  RoundTimerPill: () => null,
+  RoundTimerPill: mocks.pill,
 }));
 vi.mock("@/components/toast", () => ({
   Toast: () => null,
@@ -141,6 +143,19 @@ vi.mock("@/components/hold-button", () => ({
 }));
 vi.mock("@paper-pairings/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@paper-pairings/core")>()),
+  useFeePreview: () => null,
+  useMyEntryOrder: () => null,
+  usePlayerTournamentAccess: mocks.access,
+  useMyCurrentMatch: mocks.current,
+  useMyDecklist: mocks.saved,
+  useLatestStandings: mocks.standings,
+  useMyMatchHistory: mocks.history,
+}));
+vi.mock("@paper-pairings/core/card-catalog", () => ({
+  createPreviewCache: vi.fn(),
+  useCardCatalog: mocks.catalog,
+}));
+vi.mock("@paper-pairings/core/player-writes", () => ({
   useLivePlayerWrite:
     () => (mutation: FunctionReference<"mutation">, args: unknown) => {
       const name = getFunctionName(mutation);
@@ -150,14 +165,6 @@ vi.mock("@paper-pairings/core", async (importOriginal) => ({
         return mocks.cancel(args);
       throw new Error("Unexpected write " + name);
     },
-  useFeePreview: () => null,
-  useMyEntryOrder: () => null,
-  usePlayerTournamentAccess: mocks.access,
-  useMyCurrentMatch: mocks.current,
-  useMyDecklist: mocks.saved,
-  useCardCatalog: mocks.catalog,
-  useLatestStandings: mocks.standings,
-  useMyMatchHistory: mocks.history,
   useDropSelf: () => mocks.drop,
   useReportResult: () => mocks.report,
   useSubmitMyDecklist: () => mocks.submit,
@@ -267,6 +274,8 @@ beforeEach(() => {
     status: "live",
   });
   mocks.dimensions.fontScale = 1;
+  mocks.focused.mockReturnValue(true);
+  mocks.pill.mockReturnValue(null);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(document.body.appendChild(document.createElement("div")));
   mocks.connection.mockReturnValue({
@@ -543,6 +552,95 @@ async function build() {
   await tap("Add sideboard card");
   type("Sideboard card 1 name", "Island");
 }
+
+// Whether the Deck panel is mounted, and so holding its subscriptions.
+function readsDeck() {
+  mocks.saved.mockClear();
+  render();
+  return mocks.saved.mock.calls.length > 0;
+}
+
+test("leaving Deck ends its reads unless a draft would be lost", async () => {
+  await tap("Deck");
+  expect(readsDeck()).toBe(true);
+  await tap("Match");
+  expect(readsDeck()).toBe(false);
+  await tap("Deck");
+  mocks.focused.mockReturnValue(false);
+  render();
+  expect(readsDeck()).toBe(false);
+  mocks.focused.mockReturnValue(true);
+  render();
+  expect(readsDeck()).toBe(true);
+
+  await build();
+  await tap("Match");
+  expect(readsDeck()).toBe(true);
+  // The draft opens offline too, where the saved version can't be read again.
+  disconnect();
+  mocks.saved.mockReturnValue(undefined);
+  render();
+  await tap("Deck");
+  expect(input("Maindeck card 1 name").value).toBe("Forest");
+  mocks.saved.mockReturnValue(saved);
+  reconnect();
+
+  // A save started here finishes on another tab, then lets the panel go.
+  let finish!: () => void;
+  mocks.submit.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await tap("Submit decklist");
+  await tap("Match");
+  await act(async () => finish());
+  expect(readsDeck()).toBe(true);
+  mocks.saved.mockReturnValue({
+    ...saved,
+    revision: 1,
+    decklist: { maindeck: [{ name: "Forest", quantity: 60 }], sideboard: [] },
+  });
+  render();
+  expect(readsDeck()).toBe(false);
+  await tap("Deck");
+  expect(document.body.textContent).toContain("Saved decklist");
+});
+
+test("another native tab pauses standings, history and the round clock, and keeps entries", async () => {
+  await enterWin();
+  await build();
+  await tap("Match");
+  expect(mocks.pill.mock.lastCall?.[0].visible).toBe(true);
+  await tap("Standings");
+  expect(mocks.pill.mock.lastCall?.[0].visible).toBe(false);
+  mocks.focused.mockReturnValue(false);
+  render();
+  mocks.standings.mockClear();
+  render();
+  expect(mocks.standings).not.toHaveBeenCalled();
+  mocks.focused.mockReturnValue(true);
+  render();
+  expect(mocks.standings).toHaveBeenCalled();
+  await tap("History");
+  mocks.focused.mockReturnValue(false);
+  render();
+  mocks.history.mockClear();
+  render();
+  expect(mocks.history).not.toHaveBeenCalled();
+  mocks.focused.mockReturnValue(true);
+  render();
+  expect(mocks.history).toHaveBeenCalled();
+  await tap("Match");
+  expect(document.body.textContent).toContain("1–0–0");
+  mocks.focused.mockReturnValue(false);
+  render();
+  expect(mocks.pill.mock.lastCall?.[0].visible).toBe(false);
+  mocks.focused.mockReturnValue(true);
+  render();
+  await tap("Deck");
+  expect(input("Maindeck card 1 name").value).toBe("Forest");
+});
 
 test("an iOS text size change keeps the unsaved deck and card entries", async () => {
   await build();
@@ -1486,6 +1584,14 @@ test("a notification opens only its resolved match, without inheriting a decklis
   expect(document.body.textContent).not.toMatch(
     /Drop from event|This pairing is no longer available/,
   );
+  mocks.focused.mockReturnValue(false);
+  openNotice();
+  expect(document.body.textContent).not.toMatch(
+    /Match history|This pairing is no longer available/,
+  );
+  mocks.focused.mockReturnValue(true);
+  openNotice();
+  expect(document.body.textContent).toContain("Match history");
   await tap("Match");
   await tap("Back to tournaments");
   expect(mocks.dismissTo).toHaveBeenCalledExactlyOnceWith("/");

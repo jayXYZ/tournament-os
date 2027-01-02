@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useCallback, useContext, useState } from 'react'
 import { useQuery } from 'convex/react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { ReactNode } from 'react'
@@ -43,10 +43,10 @@ export function PrintedRounds({
       : (round.pairingRevision ?? 0) !== copy.revision
   })
 
-  function track(copy: Copy) {
+  const track = useCallback((copy: Copy) => {
     const key = `${copy.roundId}:${copy.kind}:${copy.revision}`
     setCopies((prev) => ({ ...prev, [key]: copy }))
-  }
+  }, [])
   return (
     <TrackPrint.Provider value={track}>
       {changed.length > 0 && (

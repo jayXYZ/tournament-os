@@ -6,11 +6,9 @@ import { getFunctionName } from 'convex/server'
 import { expect, test, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import type { FunctionReference } from 'convex/server'
-import type * as Core from '@paper-pairings/core'
 
 const update = vi.hoisted(() => vi.fn())
-vi.mock('@paper-pairings/core', async (original) => ({
-  ...(await original<typeof Core>()),
+vi.mock('@paper-pairings/core/player-writes', () => ({
   useLivePlayerWrite: () => (fn: FunctionReference<'mutation'>, args: object) =>
     update(getFunctionName(fn), args),
 }))

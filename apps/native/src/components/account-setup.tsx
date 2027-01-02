@@ -1,5 +1,6 @@
 import { useClerk, useUser } from "@clerk/expo";
-import { useLivePlayerWrite, usePlayerNamesForm } from "@paper-pairings/core";
+import { usePlayerNamesForm } from "@paper-pairings/core";
+import { useLivePlayerWrite } from "@paper-pairings/core/player-writes";
 import { type ReactNode, useEffect } from "react";
 import { Alert, BackHandler, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

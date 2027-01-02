@@ -592,7 +592,7 @@ test("listed badge sales follow ticket creation, edits, sellout, release and del
     ).page.flatMap((row) => row.sales.map(({ opensAt }) => opensAt));
   const [pass] = await organizer.query(
     api.conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now },
+    { conventionId },
   );
   expect(await sales()).toEqual([undefined]);
   await organizer.mutation(api.conventions.ticketTypes.updateTicketType, {

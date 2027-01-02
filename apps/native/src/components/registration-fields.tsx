@@ -1,6 +1,6 @@
 import type { FunctionReturnType } from "convex/server";
 import { usePlayerConnection } from "@/lib/player-connection";
-import { useLivePlayerWrite } from "@paper-pairings/core";
+import { useLivePlayerWrite } from "@paper-pairings/core/player-writes";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { useQuery } from "convex/react";

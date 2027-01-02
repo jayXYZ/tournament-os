@@ -6,7 +6,7 @@ import type {
   FunctionReturnType,
 } from "convex/server";
 import { ConvexError } from "convex/values";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
@@ -25,8 +25,9 @@ const decks = api.tournaments.decklists;
 
 // Realtime mutations can queue while disconnected and replay on reconnect.
 // These decisions are only valid now. Use one authenticated HTTP client per
-// attempt and a fresh server read (including on retry after a lost response).
-// The mutation still checks the precondition in its own transaction.
+// attempt. The mutation checks its precondition in its own transaction.
+// Most writes also read the server first, including on retry after a lost
+// response.
 function usePlayerWrite() {
   const convex = useConvex();
   const token = usePlayerToken();
@@ -39,79 +40,85 @@ function usePlayerWrite() {
     };
   }, []);
 
-  return async <Result>(
-    prepare: (
-      client: ConvexHttpClient,
-      auth: string,
-    ) => Promise<() => Promise<Result>>,
-  ) => {
-    const observed = convex.connectionState().connectionCount;
-    if (busy.current) throw new Error("Already submitting.");
-    busy.current = true;
-    const controller = new AbortController();
-    // Clerk token retrieval has no abort signal. Race every stage against
-    // one deadline so a late token can never resume a timed-out attempt.
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    const expired = new Promise<never>((_, reject) => {
-      timeout = setTimeout(() => {
-        reject(
-          new Error(
-            "Request timed out. Check the latest event before retrying.",
-          ),
-        );
-        controller.abort();
-      }, 20_000);
-    });
-    try {
-      if (!mounted.current || !convex.connectionState().isWebSocketConnected) {
-        throw new Error(
-          "Reconnect and review the latest event before trying again.",
-        );
-      }
-      const auth = await Promise.race([token().catch(() => null), expired]);
-      if (!auth) throw new Error("Sign in again before submitting.");
-      if (!mounted.current)
-        throw new Error(
-          "Event disconnected. Review the latest state and try again.",
-        );
-      const client = new ConvexHttpClient(convex.url, {
-        auth,
-        logger: false,
-        fetch: (url, options) =>
-          playerFetch(url, { ...options, signal: controller.signal }),
+  return useCallback(
+    async <Result>(
+      prepare: (
+        client: ConvexHttpClient,
+        auth: string,
+      ) => Promise<() => Promise<Result>>,
+    ) => {
+      const observed = convex.connectionState().connectionCount;
+      if (busy.current) throw new Error("Already submitting.");
+      busy.current = true;
+      const controller = new AbortController();
+      // Clerk token retrieval has no abort signal. Race every stage against
+      // one deadline so a late token can never resume a timed-out attempt.
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      const expired = new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => {
+          reject(
+            new Error(
+              "Request timed out. Check the latest event before retrying.",
+            ),
+          );
+          controller.abort();
+        }, 20_000);
       });
-      const send = await Promise.race([
-        prepare(client, auth).catch((error: unknown) => {
+      try {
+        if (
+          !mounted.current ||
+          !convex.connectionState().isWebSocketConnected
+        ) {
+          throw new Error(
+            "Reconnect and review the latest event before trying again.",
+          );
+        }
+        const auth = await Promise.race([token().catch(() => null), expired]);
+        if (!auth) throw new Error("Sign in again before submitting.");
+        if (!mounted.current)
+          throw new Error(
+            "Event disconnected. Review the latest state and try again.",
+          );
+        const client = new ConvexHttpClient(convex.url, {
+          auth,
+          logger: false,
+          fetch: (url, options) =>
+            playerFetch(url, { ...options, signal: controller.signal }),
+        });
+        const send = await Promise.race([
+          prepare(client, auth).catch((error: unknown) => {
+            if (error instanceof ConvexError) throw error;
+            throw new Error(
+              "Could not refresh the event. Check your connection and try again.",
+            );
+          }),
+          expired,
+        ]);
+        if (
+          !mounted.current ||
+          controller.signal.aborted ||
+          convex.connectionState().connectionCount !== observed ||
+          !convex.connectionState().isWebSocketConnected
+        ) {
+          throw new Error(
+            "Event disconnected. Review the latest state and try again.",
+          );
+        }
+        try {
+          return await Promise.race([send(), expired]);
+        } catch (error) {
           if (error instanceof ConvexError) throw error;
           throw new Error(
-            "Could not refresh the event. Check your connection and try again.",
+            "Could not confirm the change. Check the latest event before retrying.",
           );
-        }),
-        expired,
-      ]);
-      if (
-        !mounted.current ||
-        controller.signal.aborted ||
-        convex.connectionState().connectionCount !== observed ||
-        !convex.connectionState().isWebSocketConnected
-      ) {
-        throw new Error(
-          "Event disconnected. Review the latest state and try again.",
-        );
+        }
+      } finally {
+        clearTimeout(timeout);
+        busy.current = false;
       }
-      try {
-        return await Promise.race([send(), expired]);
-      } catch (error) {
-        if (error instanceof ConvexError) throw error;
-        throw new Error(
-          "Could not confirm the change. Check the latest event before retrying.",
-        );
-      }
-    } finally {
-      clearTimeout(timeout);
-      busy.current = false;
-    }
-  };
+    },
+    [convex, token],
+  );
 }
 
 export function useReportResult({ tournamentId, registrationId }: Seat) {
@@ -148,27 +155,19 @@ export function useDropSelf() {
     });
 }
 
+// No read first. The mutation checks the seat, revision and deadline in one
+// transaction, so a retry after a lost response cannot overwrite a newer list.
 export function useSubmitMyDecklist(registrationId: Seat["registrationId"]) {
   const write = usePlayerWrite();
   return (args: FunctionArgs<typeof decks.submitMyDecklist>) =>
-    write(async (client) => {
-      const saved = await client.query(decks.getMyDecklist, {
-        tournamentId: args.tournamentId,
-        now: Date.now(),
-      });
-      if (
-        saved?.registrationId !== registrationId ||
-        saved.revision !== args.expectedRevision
-      ) {
-        throw new ConvexError(
-          "Decklist changed. Review the latest saved version.",
-        );
-      }
-      if (!saved.submissionOpen)
-        throw new ConvexError("Decklist submission is closed.");
-      return () =>
-        client.mutation(decks.submitMyDecklist, args, { skipQueue: true });
-    });
+    write(
+      async (client) => () =>
+        client.mutation(
+          decks.submitMyDecklist,
+          { ...args, expectedRegistrationId: registrationId },
+          { skipQueue: true },
+        ),
+    );
 }
 
 async function requireViewer(client: ConvexHttpClient, subject: string | null) {
@@ -228,29 +227,33 @@ let afterWrite = 0;
 export function useLivePlayerWrite(subject: string | null) {
   const write = usePlayerWrite();
   const convex = useConvex();
-  return <M extends FunctionReference<"mutation">>(
-    mutation: M,
-    args: FunctionArgs<M>,
-  ): Promise<FunctionReturnType<M>> =>
-    write(async (client, auth) => {
-      if (!subject || tokenSubject(auth) !== subject)
-        throw new ConvexError(
-          "Your session changed. Check your account and try again.",
-        );
-      return async () => {
-        const result = await client.mutation(mutation, args, {
-          skipQueue: true,
-        });
-        const viewer = await convex.query(api.users.viewerSubject, {
-          observation: --afterWrite,
-        });
-        if (viewer !== subject)
+  // Stable, because useEnsureUserRow runs an effect from it.
+  return useCallback(
+    <M extends FunctionReference<"mutation">>(
+      mutation: M,
+      args: FunctionArgs<M>,
+    ): Promise<FunctionReturnType<M>> =>
+      write(async (client, auth) => {
+        if (!subject || tokenSubject(auth) !== subject)
           throw new ConvexError(
-            "Your session changed. Check your account before retrying.",
+            "Your session changed. Check your account and try again.",
           );
-        return result;
-      };
-    });
+        return async () => {
+          const result = await client.mutation(mutation, args, {
+            skipQueue: true,
+          });
+          const viewer = await convex.query(api.users.viewerSubject, {
+            observation: --afterWrite,
+          });
+          if (viewer !== subject)
+            throw new ConvexError(
+              "Your session changed. Check your account before retrying.",
+            );
+          return result;
+        };
+      }),
+    [write, convex, subject],
+  );
 }
 
 export type LivePlayerWrite = ReturnType<typeof useLivePlayerWrite>;

@@ -1,9 +1,8 @@
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { useStableQuery } from '@paper-pairings/core'
+import { useQuery } from 'convex/react'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { PaidEventPayoutCopy } from '@/components/organizer-workspace/paid-event/payout-card'
 import { EventPayout } from '@/components/organizer-workspace/paid-event/payout-card'
-import { useClientClock } from '@/hooks/use-client-clock'
 
 const copy: PaidEventPayoutCopy = {
   title: 'Badge fee payout',
@@ -20,10 +19,9 @@ export function ConventionPayoutCard({
   convention: Doc<'conventions'>
 }) {
   // Paid-ness lives on the ticket types now (ADR 0004).
-  const now = useClientClock()
-  const ticketTypes = useStableQuery(
+  const ticketTypes = useQuery(
     api.conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId: convention._id, now },
+    { conventionId: convention._id },
   )
   const isPaid = ticketTypes?.some((t) => t.priceCents > 0) ?? false
   return (

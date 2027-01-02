@@ -91,6 +91,10 @@ export class RetryBoundary extends Component<
   }
 }
 
+// A standings or decklist screen can hold 2,048 rows. Keep three screens of
+// them mounted on each side of the visible one, instead of the default ten.
+export const listWindow = 7;
+
 export const ui = StyleSheet.create({
   fill: { flex: 1 },
   content: { padding: 16, gap: 14 },
