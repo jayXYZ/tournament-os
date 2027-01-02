@@ -414,7 +414,7 @@ export async function analyzeProgression(
     phase?.phaseType === SINGLE_ELIMINATION_FORMAT &&
     phase.phaseTotalRounds !== null &&
     (roundInPhase ?? 1) < phase.phaseTotalRounds
-      ? await singleEliminationSeatWinners(ctx, round._id)
+      ? await singleEliminationSeatWinners(ctx, round)
       : null;
 
   // Whether the next phase's entry requirement can be met from the completed
@@ -1614,7 +1614,7 @@ async function continuePhaseWithNextRound(
     // at least one is still live, so the plan below has a match to create.
     const seatWinners =
       step.bracketSeatWinners ??
-      (await singleEliminationSeatWinners(ctx, currentRound._id));
+      (await singleEliminationSeatWinners(ctx, currentRound));
     const pairings = planSingleEliminationPairings(seatWinners);
     // The name comes from the new round's structural position, so a bracket
     // thinned by chained walkovers keeps its stage names.

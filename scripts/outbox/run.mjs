@@ -14,7 +14,7 @@ function instrument(dir) {
   // Restore just the recovery sweep. Keep catalog refresh disabled.
   const cron = readFileSync("packages/backend/convex/crons.ts", "utf8");
   const sweep =
-    'crons.interval(\n  "Recover outbox work",\n  { seconds: 15 },\n  internal.outbox.sweep,\n  {},\n);';
+    'crons.interval(\n  "Recover outbox work",\n  { minutes: 5 },\n  internal.outbox.sweep,\n  {},\n);';
   assert(cron.includes(sweep));
   writeFileSync(
     dir + "/crons.ts",

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { useAction, usePaginatedQuery } from 'convex/react'
+import { useAction, useMutation, usePaginatedQuery } from 'convex/react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { describeRefundCheck } from './paid-event/payout-card'
 import type { FunctionArgs, FunctionReturnType } from 'convex/server'
@@ -116,7 +116,7 @@ export function PaymentExceptions({
     useExceptionPage(organizationId, 'failedPayout'),
   ]
   const check = useAction(api.payments.refunds.checkRefundStatus)
-  const retry = useAction(api.payments.payouts.retryPayout)
+  const retry = useMutation(api.payments.payouts.retryPayout)
   const { busy, run } = useBusyAction()
   const [notice, setNotice] = useState('')
   const loading = pages.some((page) => page.status === 'LoadingFirstPage')

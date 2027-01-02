@@ -40,6 +40,19 @@ export function createConvexTest(transactionLimits = false) {
   return t;
 }
 
+// Runs scheduled functions to completion, each at its own time on the fake
+// clock. finishAllScheduledFunctions keeps advancing the clock while a function
+// runs, so a delivery's lease would end before its worker could send it.
+export async function drainDeliveries(t: ReturnType<typeof createConvexTest>) {
+  for (let step = 0; vi.getTimerCount() > 0; step += 1) {
+    if (step === 1000) throw new Error("Scheduled functions never finished");
+    vi.advanceTimersToNextTimer();
+    // Whatever else is due at the same moment runs alongside.
+    vi.advanceTimersByTime(0);
+    await t.finishInProgressScheduledFunctions();
+  }
+}
+
 // Makes spreadSeats (model/seats.ts) try an event's last row of seats first, so
 // a mutation that forgets it shows by writing the first. Restore when done.
 export function lastSeatRowFirst() {

@@ -389,7 +389,7 @@ test.each(["owner", "admin"] as const)(
     await t.action(internal.payments.refunds.executeRefund, {
       refundId: refund!._id,
     });
-    await manager.action(api.payments.payouts.retryPayout, { tournamentId });
+    await manager.mutation(api.payments.payouts.retryPayout, { tournamentId });
     await drainScheduler(t);
 
     expect(await payoutDoc(t, tournamentId)).toMatchObject({
@@ -499,7 +499,7 @@ test("a refund that exhausted its retries blocks the payout with a specific reas
     expect(gatewayState.refunds).toHaveLength(0);
     await t
       .withIdentity(organizerIdentity)
-      .mutation(internal.payments.payouts.beginPayoutRetry, { tournamentId });
+      .mutation(api.payments.payouts.retryPayout, { tournamentId });
     await drainScheduler(t);
     expect(await payoutDoc(t, tournamentId)).toMatchObject({
       status: "completed",
@@ -683,7 +683,7 @@ test("payout sweeps and retries reject an owner pair naming both entities", asyn
     }),
   ).rejects.toThrow(/both a tournamentId and a conventionId/);
   await expect(
-    t.mutation(internal.payments.payouts.beginPayoutRetry, {
+    t.mutation(api.payments.payouts.retryPayout, {
       tournamentId,
       conventionId,
     }),
@@ -718,7 +718,7 @@ test("a suspended organization is paid only after reinstatement", async () => {
   const retry = () =>
     t
       .withIdentity(organizerIdentity)
-      .mutation(internal.payments.payouts.beginPayoutRetry, { tournamentId });
+      .mutation(api.payments.payouts.retryPayout, { tournamentId });
   await expect(retry()).rejects.toThrow("suspended");
   await t.mutation(internal.organizationReviews.reinstate, decision);
   await retry();
@@ -753,7 +753,7 @@ test("a capability lookup that throws leaves the payout retryable instead of stu
   gatewayState.capabilityError = null;
   await t
     .withIdentity(organizerIdentity)
-    .mutation(internal.payments.payouts.beginPayoutRetry, { tournamentId });
+    .mutation(api.payments.payouts.retryPayout, { tournamentId });
   await drainScheduler(t);
   expect(await payoutDoc(t, tournamentId)).toMatchObject({
     status: "completed",
@@ -881,7 +881,7 @@ test("a dispute after a lost response forces lookup even inside the replay windo
   const retry = async () => {
     await t
       .withIdentity(organizerIdentity)
-      .mutation(internal.payments.payouts.beginPayoutRetry, { tournamentId });
+      .mutation(api.payments.payouts.retryPayout, { tournamentId });
     await drainScheduler(t);
   };
   await retry();
@@ -939,7 +939,7 @@ test("an unknown outcome past the replay window is looked up, never sent again",
   vi.advanceTimersByTime(24 * 60 * 60 * 1000);
   await t
     .withIdentity(organizerIdentity)
-    .mutation(internal.payments.payouts.beginPayoutRetry, { tournamentId });
+    .mutation(api.payments.payouts.retryPayout, { tournamentId });
   await drainScheduler(t);
   expect(gatewayState.transfers).toHaveLength(1);
   expect(gatewayState.transferLookups).toBe(1);
@@ -960,7 +960,7 @@ test("an unknown outcome past the replay window is looked up, never sent again",
   };
   await t
     .withIdentity(organizerIdentity)
-    .mutation(internal.payments.payouts.beginPayoutRetry, { tournamentId });
+    .mutation(api.payments.payouts.retryPayout, { tournamentId });
   await drainScheduler(t);
   expect(gatewayState.transfers).toHaveLength(1);
   expect(await payoutDoc(t, tournamentId)).toMatchObject({
@@ -990,11 +990,11 @@ test("a superseded send batch sends nothing and a retry cannot start a second ch
 
   gatewayState.capabilityStatus = "active";
   const asOwner = t.withIdentity(organizerIdentity);
-  await asOwner.mutation(internal.payments.payouts.beginPayoutRetry, {
+  await asOwner.mutation(api.payments.payouts.retryPayout, {
     tournamentId,
   });
   await expect(
-    asOwner.mutation(internal.payments.payouts.beginPayoutRetry, {
+    asOwner.mutation(api.payments.payouts.retryPayout, {
       tournamentId,
     }),
   ).rejects.toThrow(/not awaiting a retry/);
@@ -1038,7 +1038,7 @@ test("archive waits through the payout scheduling gap, a blocked payout and the 
   expect((await payoutDoc(t, tournamentId)).status).toBe("blocked");
   await expect(archive()).rejects.toThrow("Check refunds and payouts");
   gatewayState.capabilityStatus = "active";
-  await owner.action(api.payments.payouts.retryPayout, { tournamentId });
+  await owner.mutation(api.payments.payouts.retryPayout, { tournamentId });
   await expect(archive()).rejects.toThrow("must settle");
   await drainScheduler(t);
   expect((await payoutDoc(t, tournamentId)).status).toBe("completed");
@@ -1347,7 +1347,7 @@ test("payment exception pages isolate workspaces, recheck membership and keep la
     }),
   ).rejects.toThrow("Unauthorized");
   await expect(
-    member.action(api.payments.payouts.retryPayout, { tournamentId }),
+    member.mutation(api.payments.payouts.retryPayout, { tournamentId }),
   ).rejects.toThrow("Unauthorized");
   await rawSeed(t, "An inactive membership keeps its previous role.", (ctx) =>
     ctx.db.patch("organizationMemberships", membership._id, {
@@ -1397,7 +1397,7 @@ test("a dispute survives repeated payout recovery while uncertain transfers foll
   gatewayState.lostResponses = 0;
   gatewayState.transfersByKey.clear();
   const retry = () =>
-    owner.action(api.payments.payouts.retryPayout, { tournamentId });
+    owner.mutation(api.payments.payouts.retryPayout, { tournamentId });
   await retry();
   await expect(retry()).rejects.toThrow("not awaiting a retry");
   await drainScheduler(t);

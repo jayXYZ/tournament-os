@@ -10,7 +10,7 @@ import {
 } from "convex/server";
 import { v, type Infer } from "convex/values";
 
-import type { Doc, Id } from "../_generated/dataModel";
+import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import schema from "../schema";
 import {
@@ -141,8 +141,23 @@ async function conventionSummary(ctx: QueryCtx, event: Doc<"conventions">) {
   };
 }
 
-async function organizationName(ctx: QueryCtx, id: Id<"organizations">) {
-  return playerFacingOrganizer(await ctx.db.get("organizations", id))
+// Rows on a page often share an organizer, a convention or a series. Reads each
+// of those once per page, however many rows name it.
+export type PageReads = ReturnType<typeof pageReads>;
+export function pageReads(ctx: QueryCtx) {
+  const reads = new Map<string, Promise<unknown>>();
+  return <Table extends TableNames>(table: Table, id: Id<Table>) => {
+    let read = reads.get(id);
+    if (!read) {
+      read = ctx.db.get(table, id);
+      reads.set(id, read);
+    }
+    return read as Promise<Doc<Table> | null>;
+  };
+}
+
+async function organizationName(read: PageReads, id: Id<"organizations">) {
+  return playerFacingOrganizer(await read("organizations", id))
     .organizationName;
 }
 
@@ -295,6 +310,7 @@ async function publicRows(
   events: Doc<"tournaments">[],
   args: Search,
 ) {
+  const read = pageReads(ctx);
   return await Promise.all(
     events
       .filter(
@@ -308,13 +324,14 @@ async function publicRows(
         // A public child stays discoverable on its own without disclosing
         // the identity of a private, unlisted or unpublished parent.
         const parent = event.conventionId
-          ? await ctx.db.get("conventions", event.conventionId)
+          ? await read("conventions", event.conventionId)
           : null;
         return {
           ...(await publicListing(
             ctx,
+            read,
             event,
-            await organizationName(ctx, event.organizationId),
+            await organizationName(read, event.organizationId),
           )),
           conventionId:
             parent?.visibility === "public" &&
@@ -328,11 +345,11 @@ async function publicRows(
 
 export async function publicListing(
   ctx: QueryCtx,
+  read: PageReads,
   event: Doc<"tournaments">,
   organizer: string | null,
 ) {
-  const series =
-    event.seriesId && (await ctx.db.get("eventSeries", event.seriesId));
+  const series = event.seriesId && (await read("eventSeries", event.seriesId));
   const summary = await tournamentRowSummary(ctx, event);
   return {
     ...summary,
@@ -421,6 +438,7 @@ export async function publicConventions(
             .gte("endDate", args.today),
         );
   const result = await range.paginate(pageOptions(args));
+  const read = pageReads(ctx);
   return {
     ...result,
     page: await Promise.all(
@@ -434,7 +452,7 @@ export async function publicConventions(
         )
         .map(async (event) => ({
           ...(await conventionSummary(ctx, event)),
-          organizationName: await organizationName(ctx, event.organizationId),
+          organizationName: await organizationName(read, event.organizationId),
           registrationRequiresApproval: event.registrationRequiresApproval,
           sales: event.availableTicketWindows.map((type) => ({
             opensAt: type.saleStartDate,
@@ -575,6 +593,7 @@ export async function playerTournaments(
     .paginate(pageOptions(args));
   // Keep every confirmed seat (even after a cut or drop) and open
   // applications. The tournament remains authoritative during archival.
+  const read = pageReads(ctx);
   const rows = await Promise.all(
     result.page.map(async (registration) => {
       const { _id, entryStatus, participationStatus, awaitingReview } =
@@ -598,7 +617,7 @@ export async function playerTournaments(
         registration: { _id, entryStatus, participationStatus, awaitingReview },
         tournament: await tournamentRowSummary(ctx, event),
         ...playerFacingOrganizer(
-          await ctx.db.get("organizations", event.organizationId),
+          await read("organizations", event.organizationId),
         ),
       };
     }),

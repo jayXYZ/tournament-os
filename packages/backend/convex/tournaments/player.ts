@@ -22,9 +22,9 @@ import {
   publishedDecklistValidator,
 } from "../model/publicResults";
 import {
-  currentMatchForPlayer,
   opponentDecklist,
   opponentDecklistLink,
+  playerViewWithRows,
   playerViewValidator,
 } from "../model/playerView";
 import {
@@ -52,28 +52,26 @@ export const getMyCurrentMatch = query({
       ctx,
       args.tournamentId,
     );
-    const view = await currentMatchForPlayer(ctx, tournament, registration);
+    const { rows, ...view } = await playerViewWithRows(
+      ctx,
+      tournament,
+      registration,
+    );
     const { effective, configured, limits } = await choices(
       ctx,
       user._id,
       tournament._id,
     );
-    const match =
-      view.kind === "match"
-        ? await ctx.db.get("tournamentMatches", view.match._id)
-        : null;
-    const round =
-      match && (await ctx.db.get("tournamentRounds", match.tournamentRoundId));
     // A first-time opt-in must observe an already-started clock silently.
-    if (!configured && !limits && !round?.clockStarted) return view;
+    if (!configured && !limits && !rows?.round.clockStarted) return view;
     return {
       ...view,
       alerts: {
         inApp: effective.inApp,
-        clockStarted: !!round?.clockStarted,
+        clockStarted: !!rows?.round.clockStarted,
         reminder:
-          !!match &&
-          (await reminderIsDue(ctx, tournament, match, registration._id)),
+          !!rows &&
+          (await reminderIsDue(ctx, tournament, rows.match, registration._id)),
       },
     };
   },

@@ -12,7 +12,7 @@ import { deleteRoundTallies } from "./matchTally";
 import { MAX_ROUNDS, MAX_TOURNAMENT_PHASES } from "./phases";
 import { historyChunks } from "./standings";
 import { MAX_TICKET_TYPES_PER_CONVENTION } from "./ticketTypes";
-import { matchPlayers, roundMatches } from "./tournaments";
+import { matchPlayers } from "./tournaments";
 import { setDetailsMarkdown } from "./eventDetails";
 import { deleteSeats } from "./seats";
 
@@ -217,8 +217,17 @@ export async function deleteTournamentOperationalDataBatch(
       .take(128);
     pass.sawFullPage ||= rounds.length === 128;
     for (const round of rounds) {
-      const matches = await roundMatches(ctx, round._id);
-      pass.sawFullPage ||= matches.length === 512;
+      if (pass.budget < 1) return false;
+      // A match goes with at least one seat, so the remaining budget never
+      // covers more than this. Re-reading the whole round on every pass would
+      // make a large event's deletion quadratic.
+      const pageSize = Math.ceil(pass.budget / 2);
+      const matches = await ctx.db
+        .query("tournamentMatches")
+        .withIndex("by_tournamentRoundId", (q) =>
+          q.eq("tournamentRoundId", round._id),
+        )
+        .take(pageSize);
       for (const match of matches) {
         const players = await matchPlayers(ctx, match._id);
         // Reserve the seats and match so the last revision goes away with
@@ -248,6 +257,9 @@ export async function deleteTournamentOperationalDataBatch(
         await ctx.db.delete("tournamentMatches", match._id);
         pass.budget -= 1;
       }
+      // More matches may follow a full page, and they are only reachable
+      // through their round.
+      if (matches.length === pageSize) return false;
       if (pass.budget < 64) return false;
       pass.budget -= await deleteRoundTallies(ctx, round._id);
       if (pass.budget < 1) {

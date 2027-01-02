@@ -77,7 +77,11 @@ export async function standingsEvent(
   return resultsAudience(tournament, confirmed).standings ? tournament : null;
 }
 
-export async function listsReleased(ctx: QueryCtx, tournament: Tournament) {
+export async function listsReleased(
+  ctx: QueryCtx,
+  tournament: Tournament,
+  phases?: Doc<"tournamentPhases">[],
+) {
   if (
     !tournament.decklistRequired ||
     tournament.decklistPublication === "private"
@@ -93,10 +97,10 @@ export async function listsReleased(ctx: QueryCtx, tournament: Tournament) {
   // Lists go out with round one, not with a first draft: players are still
   // building then. Cancellation keeps the first phase's round pointer. A
   // meeting or draft never sets it and rewinding round one clears it.
-  return (
-    (await phaseByOrder(ctx, tournament._id, 1))?.phaseCurrentRound !==
-    undefined
-  );
+  const first = phases
+    ? phases.find((phase) => phase.phaseOrder === 1)
+    : await phaseByOrder(ctx, tournament._id, 1);
+  return first?.phaseCurrentRound !== undefined;
 }
 
 // Shared by the page and direct reads. F14 must check decklists?.canView

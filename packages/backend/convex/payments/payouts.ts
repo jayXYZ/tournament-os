@@ -3,9 +3,9 @@ import { v, type Infer } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import {
-  action,
   internalAction,
   internalMutation,
+  mutation,
   query,
   type MutationCtx,
 } from "../_generated/server";
@@ -1125,20 +1125,9 @@ export const getConventionPayout = query({
 // outcome is unknown is still only replayed under its own key inside the
 // replay window, and only looked up after it (claimTransferForDispatch). Takes
 // exactly one of the owner pair.
-export const retryPayout = action({
+export const retryPayout = mutation({
   args: moneyRowOwnerArgs,
   returns: v.null(),
-  handler: async (ctx, args): Promise<null> => {
-    await (ctx.runMutation(internal.payments.payouts.beginPayoutRetry, {
-      tournamentId: args.tournamentId,
-      conventionId: args.conventionId,
-    }) satisfies Promise<null>);
-    return null;
-  },
-});
-
-export const beginPayoutRetry = internalMutation({
-  args: moneyRowOwnerArgs,
   handler: async (ctx, args) => {
     const owner = parseMoneyRowOwner(args);
     await requireEventPaymentsPermission(ctx, owner);

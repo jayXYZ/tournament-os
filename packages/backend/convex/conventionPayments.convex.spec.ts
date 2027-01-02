@@ -1356,7 +1356,7 @@ test.each([
     });
     await expect(archive()).rejects.toThrow("must settle");
     gatewayState.capabilityStatus = "inactive";
-    await owner.action(api.payments.payouts.retryPayout, { conventionId });
+    await owner.mutation(api.payments.payouts.retryPayout, { conventionId });
     await drainScheduler(t);
     expect((await exceptions()).page).toEqual([]);
     expect(await payout()).toMatchObject({

@@ -21,6 +21,7 @@ import {
 import {
   conventionOnDemand,
   pageOptions,
+  pageReads,
   publicListing,
   publicTournamentPage,
 } from "../model/discovery";
@@ -105,13 +106,14 @@ export const listPublicChildEvents = query({
     const { organizationName } = playerFacingOrganizer(
       await ctx.db.get("organizations", convention.organizationId),
     );
+    const read = pageReads(ctx);
     return {
       ...result,
       page: await Promise.all(
         result.page
           .filter((tournament) => isPubliclyViewable(tournament))
           .map((tournament) =>
-            publicListing(ctx, tournament, organizationName),
+            publicListing(ctx, read, tournament, organizationName),
           ),
       ),
     };
@@ -134,10 +136,13 @@ export const listPublicOnDemandEvents = query({
       await ctx.db.get("organizations", convention.organizationId),
     );
     const events = await conventionOnDemand(ctx, convention._id, args.now);
+    const read = pageReads(ctx);
     return await Promise.all(
       events
         .filter((tournament) => isPubliclyViewable(tournament))
-        .map((tournament) => publicListing(ctx, tournament, organizationName)),
+        .map((tournament) =>
+          publicListing(ctx, read, tournament, organizationName),
+        ),
     );
   },
 });

@@ -1,10 +1,15 @@
 import { expect, test } from "vitest";
 
 import type { Doc, Id } from "./_generated/dataModel";
-import { buildSwissPairings, type RankedRegistration } from "./model/pairing";
+import {
+  buildPodPairings,
+  buildSwissPairings,
+  type RankedRegistration,
+} from "./model/pairing";
 import {
   comparableFromStats,
   compareStandingRows,
+  type OpponentFeeds,
   type PlayerStats,
 } from "./model/standings";
 import { createSeededRandom } from "./model/random";
@@ -101,10 +106,12 @@ function playSwiss(size: number, rounds: number) {
       tiebreakRandom: random(),
     });
   }
-  const standings = () =>
-    [...stats.values()]
-      .map((player) => comparableFromStats(player, stats))
+  const standings = () => {
+    const feeds: OpponentFeeds = new Map();
+    return [...stats.values()]
+      .map((player) => comparableFromStats(player, stats, feeds))
       .sort(compareStandingRows);
+  };
   const field = (): RankedRegistration[] =>
     standings().map((row, i) => {
       const player = stats.get(row.tiebreakId as PlayerId)!;
@@ -171,3 +178,40 @@ for (const round of [11, 16]) {
     }).run();
   });
 }
+
+// A full field drafting in pods of eight, pairing its third round.
+test("2048 in 256 draft pods", async ({ bench }) => {
+  const ids = Array.from(
+    { length: 2048 },
+    (_, i) => String(i) as Id<"tournamentRegistrations">,
+  );
+  const field: RankedRegistration[] = ids.map((_id, i) => ({
+    registration: { _id } as Doc<"tournamentRegistrations">,
+    standingRank: i + 1,
+    matchPoints: 3 * (i % 3),
+    opponentMatchWinPct: 0,
+    gameWinPct: 0,
+    opponentGameWinPct: 0,
+    tiebreakRandom: 0,
+    tiebreakId: _id,
+    opponentIds: new Set(),
+    byeCount: 0,
+  }));
+  const seats = ids.map((registrationId, i) => ({
+    registrationId,
+    podNumber: Math.floor(i / 8) + 1,
+    seatNumber: (i % 8) + 1,
+  })) as Doc<"draftSeats">[];
+  const run = () =>
+    buildPodPairings(field, seats, {
+      seed: 1,
+      roundNumber: 3,
+      roundInDraft: 3,
+      finalRound: false,
+      powerPairFinalRound: false,
+    });
+  expect(run()).toHaveLength(1024);
+  await bench("2048 in 256 draft pods", () => {
+    run();
+  }).run();
+});

@@ -20,8 +20,8 @@ export const release = internalMutation({
   handler: async (ctx, { ids }) => {
     // Verify the precondition in the publication transaction itself.
     if (
-      (await byState(ctx, "sending").take(5)).length !== 4 ||
-      (await byState(ctx, "ready").take(2)).length !== 1
+      (await byState(ctx, "email", "sending").take(5)).length !== 4 ||
+      (await byState(ctx, "email", "ready").take(2)).length !== 1
     )
       throw Error("Expected four invitations sending and one queued");
     for (const id of ids)
@@ -34,8 +34,9 @@ export const idle = internalQuery({
   returns: v.boolean(),
   handler: async (ctx) => {
     if (await pendingPages(ctx).first()) return false;
-    for (const state of ["ready", "leased", "sending"] as const)
-      if (await byState(ctx, state).first()) return false;
+    for (const channel of ["push", "email"] as const)
+      for (const state of ["ready", "leased", "sending"] as const)
+        if (await byState(ctx, channel, state).first()) return false;
     return true;
   },
 });

@@ -544,24 +544,33 @@ export async function replaceStandingsForRound(
 
   const matchesWithPlayers =
     prefetchedMatches ?? (await roundMatchesWithPlayers(ctx, round._id));
+  // Both the totals and a bracket's placements build on the previous round.
+  // A full field's rows are large, so read them once for the two.
+  const previousRound = await roundBefore(ctx, round);
+  const previousStandings = previousRound
+    ? await standingsInRankOrder(ctx, previousRound)
+    : [];
   const stats = await cumulativeStatsThroughRound(
     ctx,
     tournament,
     round,
     matchesWithPlayers,
+    previousRound,
+    previousStandings,
   );
   // Compute each exact key once, outside the sorting comparator.
   const keys = new Map<PlayerStats, StandingComparable>();
+  const feeds: OpponentFeeds = new Map();
   for (const player of stats.values()) {
-    keys.set(player, comparableFromStats(player, stats));
+    keys.set(player, comparableFromStats(player, stats, feeds));
   }
-  const ordered = await rankedStatsForRound(
-    ctx,
+  const ordered = rankedStatsForRound(
     stats,
     keys,
     phase,
     round,
     matchesWithPlayers,
+    previousStandings,
   );
   // Keep the unplaced records for opponents' exact tiebreakers.
   const disqualified = ({ playerStats }: RankedPlayerStats) =>
@@ -662,14 +671,14 @@ export function bracketMatchWinner({
   return firstWins > secondWins ? first : second;
 }
 
-async function rankedStatsForRound(
-  ctx: QueryCtx,
+function rankedStatsForRound(
   stats: Map<Id<"tournamentRegistrations">, PlayerStats>,
   keys: Map<PlayerStats, StandingComparable>,
   phase: Doc<"tournamentPhases">,
   round: Doc<"tournamentRounds">,
   matchesWithPlayers: RoundMatchWithPlayers[],
-): Promise<RankedPlayerStats[]> {
+  previousStandings: Doc<"roundStandings">[],
+): RankedPlayerStats[] {
   const comparePlayers = (left: PlayerStats, right: PlayerStats) =>
     compareStandingRows(keys.get(left)!, keys.get(right)!);
   // Swiss ranks all confirmed entrants, including drops with frozen records.
@@ -681,10 +690,6 @@ async function rankedStatsForRound(
     }));
   }
 
-  const previousRound = await previousTournamentRound(ctx, round);
-  const previousStandings = previousRound
-    ? await standingsInRankOrder(ctx, previousRound)
-    : [];
   const previousByPlayer = new Map(
     previousStandings.map((standing) => [standing.playerId, standing]),
   );
@@ -774,6 +779,14 @@ function playoffAdvancement(
   return standing.eliminatedInRoundNumber ?? -1;
 }
 
+// Round numbers are global across phases, so round 1 is the tournament's
+// very first round and every later round builds on the one before it.
+async function roundBefore(ctx: QueryCtx, round: Doc<"tournamentRounds">) {
+  return round.roundNumber > 1
+    ? await previousTournamentRound(ctx, round)
+    : null;
+}
+
 // Folds the previous round's cumulative standings forward with only the
 // current round's results, so completing a round reads O(players + matches)
 // documents instead of every match in the tournament's history.
@@ -782,6 +795,8 @@ async function cumulativeStatsThroughRound(
   tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,
   matchesWithPlayers: RoundMatchWithPlayers[],
+  previousRound: Doc<"tournamentRounds"> | null,
+  previousStandings: Doc<"roundStandings">[],
 ) {
   // Dropped players stay in the map so their records keep feeding their
   // former opponents' OMW%/OGW% (MTR Appendix C: a drop does not erase
@@ -795,13 +810,7 @@ async function cumulativeStatsThroughRound(
     ]),
   );
 
-  // Round numbers are global across phases, so round 1 is the tournament's
-  // very first round and every later round folds from the one before it.
   if (round.roundNumber > 1) {
-    const previousRound = await previousTournamentRound(ctx, round);
-    const previousStandings = previousRound
-      ? await standingsInRankOrder(ctx, previousRound)
-      : [];
     const standingByPlayer = new Map(
       previousStandings.map((standing) => [standing.playerId, standing]),
     );
@@ -975,17 +984,34 @@ function applyMatchPlayerRow(
   }
 }
 
+// The floored percentages each player feeds into their opponents' averages.
+// They are the same for every opponent, so a field shares one map.
+export type OpponentFeeds = Map<
+  Id<"tournamentRegistrations">,
+  { matchWin: Ratio; gameWin: Ratio }
+>;
+
 export function comparableFromStats(
   playerStats: PlayerStats,
   allStats: Map<Id<"tournamentRegistrations">, PlayerStats>,
+  feeds: OpponentFeeds = new Map(),
 ): StandingComparable {
-  const opponents = playerStats.opponentIds.map((opponentId) =>
-    allStats.get(opponentId),
-  );
+  const opponents = playerStats.opponentIds.map((opponentId) => {
+    let feed = feeds.get(opponentId);
+    if (!feed) {
+      const opponent = allStats.get(opponentId);
+      feed = {
+        matchWin: floored(feedMatchWinPct(opponent)),
+        gameWin: floored(feedGameWinPct(opponent)),
+      };
+      feeds.set(opponentId, feed);
+    }
+    return feed;
+  });
 
-  const omw = flooredMean(opponents.map(feedMatchWinPct));
-  const gwp = flooredMean([ownGameWinPct(playerStats)]);
-  const ogw = flooredMean(opponents.map(feedGameWinPct));
+  const omw = mean(opponents.map(({ matchWin }) => matchWin));
+  const gwp = floored(ownGameWinPct(playerStats));
+  const ogw = mean(opponents.map(({ gameWin }) => gameWin));
   return {
     exact: { omw, gwp, ogw },
     matchPoints: playerStats.matchPoints,
@@ -1015,7 +1041,7 @@ type Fraction = { numerator: number; denominator: number };
 
 const ZERO: Fraction = { numerator: 0, denominator: 1 };
 // MTR Appendix C's 0.33 floor, exactly — not the nearest double.
-const PERCENTAGE_FLOOR: Fraction = { numerator: 33, denominator: 100 };
+const PERCENTAGE_FLOOR: Ratio = { numerator: 33n, denominator: 100n };
 
 function feedMatchWinPct(stats: PlayerStats | undefined): Fraction {
   if (!stats) {
@@ -1065,30 +1091,29 @@ function feedGameWinPct(stats: PlayerStats | undefined): Fraction {
   return { numerator: gamePoints, denominator: 3 * games };
 }
 
-// Apply the floor to each percentage before computing the exact mean.
-// Distinct means can round to the same double even within 16 rounds.
+// The floor applies to each percentage before it is averaged.
+function floored({ numerator, denominator }: Fraction): Ratio {
+  const value = {
+    numerator: BigInt(numerator),
+    denominator: BigInt(denominator),
+  };
+  return compareRatio(value, PERCENTAGE_FLOOR) < 0 ? PERCENTAGE_FLOOR : value;
+}
+
+// The exact mean of percentages that already have their floor. Distinct means
+// can round to the same double even within 16 rounds.
 // A player with only byes has no opponents to average; MTR's per-opponent
 // floor makes 0.33 the lowest achievable value, so it is also the default —
 // returning 0 would rank a bye below every real win.
-function flooredMean(values: Fraction[]): Ratio {
+function mean(values: Ratio[]): Ratio {
   if (values.length === 0) {
-    return {
-      numerator: BigInt(PERCENTAGE_FLOOR.numerator),
-      denominator: BigInt(PERCENTAGE_FLOOR.denominator),
-    };
+    return PERCENTAGE_FLOOR;
   }
   let numerator = 0n;
   let denominator = 1n;
   for (const value of values) {
-    const floored =
-      value.numerator * PERCENTAGE_FLOOR.denominator <
-      PERCENTAGE_FLOOR.numerator * value.denominator
-        ? PERCENTAGE_FLOOR
-        : value;
-    const valueNumerator = BigInt(floored.numerator);
-    const valueDenominator = BigInt(floored.denominator);
-    numerator = numerator * valueDenominator + valueNumerator * denominator;
-    denominator *= valueDenominator;
+    numerator = numerator * value.denominator + value.numerator * denominator;
+    denominator *= value.denominator;
     const divisor = greatestCommonDivisor(numerator, denominator);
     numerator /= divisor;
     denominator /= divisor;

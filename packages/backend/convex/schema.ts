@@ -234,8 +234,7 @@ export default defineSchema({
       "notice",
       "matchId",
     ])
-    .index("by_channel_and_state_and_dueAt", ["channel", "state", "dueAt"])
-    .index("by_state_and_dueAt", ["state", "dueAt"]),
+    .index("by_channel_and_state_and_dueAt", ["channel", "state", "dueAt"]),
   deliveryAttempts: defineTable({
     ownerId: v.union(v.id("tournaments"), v.id("organizations")),
     deliveryId: v.id("deliveries"),
@@ -257,6 +256,12 @@ export default defineSchema({
   })
     .index("by_ownerId", ["ownerId"])
     .index("by_deliveryId_and_attempt", ["deliveryId", "attempt"]),
+  // When each channel next looks for lost workers, while it has leases out. One
+  // row per channel, so a pool that empties and fills again keeps its watch.
+  deliveryWatches: defineTable({
+    channel: v.union(v.literal("push"), v.literal("email")),
+    at: v.number(),
+  }).index("by_channel", ["channel"]),
 
   // One active release and its compressed download, replaced together.
   cardPreviews: defineTable({ contentHash: v.string(), gzip: v.bytes() }),
@@ -352,7 +357,6 @@ export default defineSchema({
     approvedNameKey: v.optional(v.string()),
     updatedAt: v.number(),
   })
-    .index("by_slug", ["slug"])
     .index("by_reviewRequestedAt", ["reviewRequestedAt"])
     .index("by_approvedNameKey", ["approvedNameKey"]),
 

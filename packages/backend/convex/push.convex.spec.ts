@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import { defaults } from "./model/push";
 import { message, send, sendBatch, receipt } from "./model/pushProvider";
-import { createConvexTest } from "./specHelpers.runtime";
+import { createConvexTest, drainDeliveries } from "./specHelpers.runtime";
 import {
   matchForPlayer,
   organizerDrop,
@@ -67,7 +67,7 @@ async function fixture(autoPublishPairings = true, playerCount = 2) {
     staff.mutation(timer.startTimer, { ...event, durationMs: 60000 });
   const schedule = (minutes: number | null) =>
     staff.mutation(push.schedule, { ...event, minutes });
-  const drain = () => t.finishAllScheduledFunctions(vi.runAllTimers);
+  const drain = () => drainDeliveries(t);
   const deliveries = () =>
     t.run(async (ctx) =>
       (await ctx.db.query("deliveries").take(100)).map((d) => {

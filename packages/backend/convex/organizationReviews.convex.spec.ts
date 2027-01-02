@@ -13,7 +13,7 @@ import {
   rejection,
   playerIdentity,
 } from "./specHelpers";
-import { createConvexTest } from "./specHelpers.runtime";
+import { createConvexTest, drainDeliveries } from "./specHelpers.runtime";
 
 const { lifecycle } = api.tournaments;
 const conventions = api.conventions.lifecycle;
@@ -523,7 +523,7 @@ test("a new name emails the operator, quoted and without copying it into argumen
   const { t, organizationId } = await setup(
     "Shop\nOrganization created by: nobody",
   );
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
 
   expect(send).toHaveBeenCalledTimes(2);
   const [first, second] = send.mock.calls.map(([, init]) => init!);
@@ -554,6 +554,6 @@ test("a request decided before the email goes out sends nothing", async () => {
   vi.stubGlobal("fetch", send);
   const { t, organizationId } = await setup();
   await approveOrganization(t, organizationId);
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await drainDeliveries(t);
   expect(send).not.toHaveBeenCalled();
 });
