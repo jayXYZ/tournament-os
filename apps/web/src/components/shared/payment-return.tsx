@@ -44,18 +44,6 @@ import { Spinner } from '@/components/ui/spinner'
 // the outcome, whether that took milliseconds or the player wandered back
 // hours later.
 
-// Lenient by design: a mangled or missing session id degrades to the
-// order-status view rather than an error boundary (the order is looked up
-// by the signed-in player, not by the URL).
-export function paymentReturnSearch(search: Record<string, unknown>): {
-  session_id?: string
-} {
-  return {
-    session_id:
-      typeof search.session_id === 'string' ? search.session_id : undefined,
-  }
-}
-
 // The strings that differ between the two paid-entry kinds.
 export type PaymentReturnCopy = {
   noOrderDescription: string

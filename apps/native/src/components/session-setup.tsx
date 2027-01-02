@@ -1,9 +1,6 @@
 import { useConvexConnectionState } from "convex/react";
-import {
-  useEnsureUserRow,
-  useLivePlayerWrite,
-  useNeedsPlayerNames,
-} from "@paper-pairings/core";
+import { useEnsureUserRow, useNeedsPlayerNames } from "@paper-pairings/core";
+import { useLivePlayerWrite } from "@paper-pairings/core/player-writes";
 import { AccountSetup, type OnCover, SetupCover } from "./account-setup";
 import { useEffect, useState } from "react";
 import { AppState, ScrollView, Text, View } from "react-native";

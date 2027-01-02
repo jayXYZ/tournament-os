@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import './hold-button.css'
 
 // Releasing early rewinds the fill this many times faster than it filled, so
 // an aborted hold snaps back without feeling like a penalty.

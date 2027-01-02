@@ -24,8 +24,7 @@ vi.mock('convex/react', () => ({
   usePaginatedQuery: pages,
   useQuery: previous,
 }))
-vi.mock(import('@paper-pairings/core'), async (original) => ({
-  ...(await original()),
+vi.mock('@paper-pairings/core/card-catalog', () => ({
   useCardCatalog: catalog,
 }))
 vi.mock(import('@tanstack/react-router'), async (original) => ({

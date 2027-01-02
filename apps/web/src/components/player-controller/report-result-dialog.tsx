@@ -1,4 +1,4 @@
-import { useReportResult } from '@paper-pairings/core'
+import { useReportResult } from '@paper-pairings/core/player-writes'
 import type { ReactNode } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { BestOf } from '@paper-pairings/shared/match-structure'

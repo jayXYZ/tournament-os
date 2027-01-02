@@ -1,7 +1,4 @@
-import {
-  reviewAfter,
-  type Catalog,
-} from "@paper-pairings/shared/decklist-coverage";
+import { reviewAfter } from "@paper-pairings/shared/decklist-coverage";
 import { orderAt } from "@paper-pairings/shared/cancel-outcome";
 import { onDemandStartLabel } from "@paper-pairings/shared/event-start";
 import { markOwnRow } from "@paper-pairings/shared/standings";
@@ -13,10 +10,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
-  useConvex,
   useMutation,
   useQuery,
-  useQuery_experimental as useObservation,
   usePaginatedQuery,
   type PaginatedQueryReference,
   type PaginatedQueryArgs,
@@ -27,7 +22,6 @@ import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 
 import { useAuthedQueryArgs } from "./auth-readiness";
 import type { PlayerTournamentEvent } from "./player-access";
-import { webPreview } from "./card-preview";
 import { CLIENT_CLOCK_RESOLUTION_MS } from "./client-clock";
 import type { Clock } from "./clock";
 import { useStableQuery } from "./use-stable-query";
@@ -54,17 +48,6 @@ export function useMyCurrentMatch(
     api.tournaments.player.getMyCurrentMatch,
     useAuthedQueryArgs(tournamentId ? { tournamentId, observation } : null),
   );
-}
-
-// Every event the viewer is playing in, for the website's alerts. Pass null to
-// stop listening. This is read on every page, so a failed read must report
-// nothing instead of throwing and taking the page down.
-export function useMyAlerts(observation: number | null) {
-  const result = useObservation({
-    query: api.tournaments.player.getMyAlerts,
-    args: useAuthedQueryArgs(observation === null ? null : { observation }),
-  });
-  return result.status === "success" ? result.data : undefined;
 }
 
 export function useMyMatchHistory(tournamentId: Id<"tournaments"> | null) {
@@ -184,50 +167,6 @@ export function useMyTournaments(
     api.tournaments.registrations.listMyTournaments,
     useAuthedQueryArgs(filters),
   );
-}
-
-const previewRetryDelays = [2000, 10000, 30000];
-
-// Only public card data crosses the wire. Drafts stay local until submitted.
-export function useCardCatalog(
-  enabled = true,
-  load = webPreview,
-): Catalog | null {
-  const client = useConvex();
-  const release = useQuery(api.cardCatalog.latest, enabled ? {} : "skip");
-  const contentHash = release?.contentHash;
-  const [index, setIndex] = useState<{
-    contentHash: string;
-    cards: Catalog["cards"];
-  }>();
-  useEffect(() => {
-    if (!contentHash) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const request = async (attempt: number) => {
-      const cards = await load(contentHash, () =>
-        client.query(api.cardCatalog.preview, { contentHash }),
-      );
-      if (!active) return;
-      if (cards) setIndex({ contentHash, cards });
-      else if (attempt < previewRetryDelays.length)
-        timer = setTimeout(
-          () => void request(attempt + 1),
-          previewRetryDelays[attempt],
-        );
-    };
-    void request(0);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [client, contentHash, load]);
-  return useMemo(() => {
-    if (!release || !index || index.contentHash !== release.contentHash)
-      return null;
-    const { version, delayed, updatedAt } = release;
-    return { version, delayed, updatedAt, cards: index.cards };
-  }, [release, index]);
 }
 
 // Deadlines fall on minute boundaries. A release's export time and its

@@ -49,8 +49,8 @@ do not start reporting yet, even with it set, as explained below.
 sets `"sideEffects": false`, so Vite drops the bare imports of both
 `instrument` files even when `VITE_SENTRY_DSN` is set. Builds with
 `@sentry/tanstackstart-react` 10.69.0 and 11.29.0 both do this. Keeping them
-adds about 64 kB to entry JS, which puts both it and all client code slightly
-over [their limits](performance.md#sentry-11-merged-with-main-at-30579f87-on-2026-12-30). Once
+adds about 64 kB to entry JS, which now fits
+[the limits](performance.md#sentry-now-fits). Once
 `instrument.server.ts` is kept, Sentry 11's plugin also loads it at startup in
 Vercel builds that upload source maps. Fix this before running the checks under
 [deployment verification](#deployment-verification-still-to-record).

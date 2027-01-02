@@ -9,7 +9,7 @@ vi.mock("convex/react", () => ({
   useConvexAuth: () => auth,
   useQuery_experimental: read,
 }));
-const { useMyAlerts } = await import("./hooks");
+const { useMyAlerts } = await import("./my-alerts");
 
 test("a failed alert read reports nothing and never throws", () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

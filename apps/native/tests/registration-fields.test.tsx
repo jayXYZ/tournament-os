@@ -23,6 +23,10 @@ vi.mock("convex/react", async (original) => ({
 }));
 vi.mock("@paper-pairings/core", async (original) => ({
   ...(await original<typeof import("@paper-pairings/core")>()),
+  useFeePreview: () => null,
+  useMyEntryOrder: () => null,
+}));
+vi.mock("@paper-pairings/core/player-writes", () => ({
   useLivePlayerWrite:
     () => (mutation: FunctionReference<"mutation">, args: unknown) => {
       const name = getFunctionName(mutation);
@@ -32,8 +36,6 @@ vi.mock("@paper-pairings/core", async (original) => ({
         return state.decide(args);
       throw new Error("Unexpected write " + name);
     },
-  useFeePreview: () => null,
-  useMyEntryOrder: () => null,
 }));
 vi.mock("react-native-safe-area-context", async () => ({
   SafeAreaView: (await import("react-native")).View,

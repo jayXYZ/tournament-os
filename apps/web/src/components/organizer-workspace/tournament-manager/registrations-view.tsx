@@ -78,6 +78,7 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { cn } from '@/lib/utils'
+import './registrations-view.css'
 
 const REGISTRATION_PAGE_SIZE = 100
 

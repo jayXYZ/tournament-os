@@ -15,11 +15,11 @@ import {
   scheduleWarningText,
   deriveJoinAction,
   mutationErrorMessage,
-  useLivePlayerWrite,
   useFeePreview,
   useMyEntryOrder,
   useMyRefundFlag,
 } from "@paper-pairings/core";
+import { useLivePlayerWrite } from "@paper-pairings/core/player-writes";
 import type {
   JoinAction,
   PlayerRegistration,
