@@ -141,10 +141,24 @@ async function readField({ client }) {
     });
     assert.equal(held.round?.roundId, n === 1 ? undefined : first);
     await owner.mutation(rounds.publishPairings, { roundId });
+    const shown = await visitor.query(publicResults.getPublicMatches, page);
+    assert.equal(shown.matches.length, size / 2);
+    // What one reported result makes each client read again.
+    console.log("one slice of round", n);
+    const part = Math.min(64, size / 2);
     assert.equal(
-      (await visitor.query(publicResults.getPublicMatches, page)).matches
+      (await owner.query(rounds.listRoundPairings, { roundId, slice: 0 }))
         .length,
-      size / 2,
+      part,
+    );
+    assert.equal(
+      (
+        await visitor.query(publicResults.getPublicMatches, {
+          ...page,
+          slice: 0,
+        })
+      ).matches.length,
+      part,
     );
     await pause();
     for (const {
@@ -183,6 +197,11 @@ async function readField({ client }) {
     roundId: first,
   });
   assert(staff.some((r) => r.playerName === "Renamed"));
+  console.log("one chunk of staff standings");
+  assert.deepEqual(
+    await owner.query(rounds.listRoundStandings, { roundId: first, chunk: 0 }),
+    staff.slice(0, 256),
+  );
   const history = await visitor.query(publicResults.getPublicMatches, page);
   assert.equal(history.round.roundNumber, 2);
   assert(

@@ -122,8 +122,8 @@ export function matchPointsForResult(result: MatchResultInput) {
 // Standings are written as whole snapshots and read only through the round's
 // standingsId. Replacing one inserts the new rows and moves the pointer in one
 // transaction, so nobody ever reads half a table, and the old rows are deleted
-// afterwards in scheduled batches. Inserts are also the cheap half: Convex
-// counts each patch and delete against a transaction's 4,096 queries, and a
+// afterwards in scheduled batches. Inserts are also the cheap half: patching
+// or deleting a stored row costs one of a transaction's 4,096 queries, and a
 // full field's rows are half of that.
 type SnapshotOf = Pick<Doc<"tournamentRounds">, "standingsId">;
 

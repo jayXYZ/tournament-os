@@ -5854,9 +5854,9 @@ Queries and bytes do not depend on load. The limits are 4,096 queries and
 16 MiB read. The "after" column was measured at `082a4f8e3`, before review
 fixes. Approval was measured after them, with `--late --review-standings` on
 both revisions. The same run put the late rewind at 1,150 queries and pairing
-a round at 120, against 70 on the base. The cut to 1,025 came from a
-separate script, also after the fixes. The rest is the tally and seating
-rows each round now keeps.
+a round at 120, against 70 on the base. The extra queries are the tally and
+seating rows each round now keeps. The cut to 1,025 came from a separate
+script, also after the fixes.
 
 | Transaction at 2,048 players      | Queries before | Queries after | MB read before | MB read after |
 | --------------------------------- | -------------: | ------------: | -------------: | ------------: |
@@ -5878,6 +5878,11 @@ restore, in one transaction. A separate script measured two paths the runner
 does not reach. Undoing a 1,024-player draft took 1,089 queries before and 65
 after. Importing 100 late players into 256 took 436 before and 181 after, and
 still 181 into 1,024.
+
+`reads.mjs 2048 --metrics` measured what one change makes a client read again.
+One match slice is 60 KB and 197 documents, against 929 KB and 3,077 for the
+whole round. One chunk of staff standings is 238 KB, against 1.9 MB for the
+whole table.
 
 None of the result waves of 1,024 mutations, eight at a time, lost a write to
 a conflict, so the sharded tallies held up. `registerSelf` did exhaust its

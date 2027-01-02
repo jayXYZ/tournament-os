@@ -343,12 +343,25 @@ test("only an entrant gets the key to a private table, and it stops working once
   expect(next).not.toBe(key);
   expect((await open(next))?.rows).toHaveLength(5);
 
+  // A rewind hands back the earlier round's key and shuts the later table.
+  const current = () => entrant.query(player.getStandingsKey, args);
+  await owner.mutation(rounds.generateNextRound, args);
+  await playOutCurrentRound(t, tournamentId);
+  const later = (await current())!;
+  expect(later.roundNumber).toBe(2);
+  await owner.mutation(rounds.generateNextRound, args);
+  await owner.mutation(rounds.rewindLatestRound, args);
+  const back = (await current())!;
+  expect(back.roundNumber).toBe(1);
+  expect(await open(later.key)).toBeNull();
+  expect((await open(back.key))?.roundNumber).toBe(1);
+
   // Its rows go in batches once the event is being deleted.
   await rawSeed(t, "the moment between asking and the first batch", (ctx) =>
     ctx.db.patch("tournaments", tournamentId, { pendingCleanup: "delete" }),
   );
   await t.run(async (ctx) => {
-    expect(await standingsForKey(ctx, tournamentId, next)).toBeNull();
+    expect(await standingsForKey(ctx, tournamentId, back.key)).toBeNull();
   });
 });
 

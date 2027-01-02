@@ -648,7 +648,9 @@ registrations and played scores. It completes two Swiss rounds, holds the
 third, changes an account name and rewinds. At capacity it pauses four
 seconds between heavy operations. Check that both standings views promote
 round one with the new name and the reopened round's event-page matches
-retain the paired name.
+retain the paired name. It also reads one slice of each round and one chunk
+of staff standings. Their counts should stay flat
+once a field fills them.
 
 Add `--review-standings` to approve round one, then hold round two’s
 standings across the rename. Compare the public and player views with the
