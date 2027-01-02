@@ -126,7 +126,6 @@ test("a minted public code skips one its table already holds", async () => {
       decklistRequired: false,
       enforceDecklistLegality: true,
       registrationRequiresApproval: false,
-      confirmedRegistrationCount: 0,
       seed: 1,
       updatedAt: now,
     });
@@ -144,7 +143,6 @@ test("a minted public code skips one its table already holds", async () => {
       isTestEvent: false,
       badgeRequiredForChildEvents: false,
       availableTicketWindows: [],
-      confirmedRegistrationCount: 0,
       updatedAt: now,
     });
 

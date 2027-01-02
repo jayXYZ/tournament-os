@@ -16,6 +16,8 @@ import { onDemandHours } from "@paper-pairings/shared/event-start";
 import { recordRelease, releaseHold, scheduleSettlement } from "./holds";
 import { excludeOrderFromPayout } from "./payouts";
 import { queueRefund } from "./refunds";
+import { spreadSeats } from "../model/seats";
+import { waitlistState } from "../model/waitlistState";
 
 // Stripe webhook fulfillment (invoked from http.ts). Each handler performs
 // its entire state change in one internalMutation and never calls Stripe;
@@ -165,6 +167,7 @@ export const handleCheckoutCompleted = internalMutation({
     held: v.optional(v.object({ opensAt: v.number() })),
   },
   handler: async (ctx, args) => {
+    spreadSeats(ctx);
     if (
       !(await recordFirstDelivery(
         ctx,
@@ -279,7 +282,8 @@ export const handleCheckoutCompleted = internalMutation({
       (order.offerExpiresAt === undefined ||
         (order.offerExpiresAt > now &&
           owner.kind === "tournament" &&
-          order.offerGeneration === (owner.event.offerGeneration ?? 0))) &&
+          order.offerGeneration ===
+            (await waitlistState(ctx, owner.event)).offerGeneration)) &&
       (await isEntrySeatable(ctx, owner, entry))
     ) {
       const payer = await ctx.db.get("users", order.userId);

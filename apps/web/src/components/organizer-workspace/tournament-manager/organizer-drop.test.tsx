@@ -10,6 +10,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 
 const attendance = vi.hoisted(() => vi.fn())
 const drop = vi.hoisted(() => vi.fn())
@@ -101,7 +102,7 @@ async function render(
             registrationFields,
             format: registrationOnly ? 'registration only' : 'standard',
             lifecycle: registrationOnly ? 'upcoming' : 'in_progress',
-          } as Doc<'tournaments'>
+          } as ManagedTournament
         }
         filter={undefined}
         setFilter={vi.fn()}

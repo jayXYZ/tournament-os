@@ -76,7 +76,6 @@ import {
   registrationNameStamp,
   organizerPlayerName,
   registrationWaitlistEffect,
-  hasCapacityAvailable,
   requireCapacityAvailable,
   restampRegistrationRow,
   admissionOpen,
@@ -95,6 +94,7 @@ import { currentUserOrNull } from "./access";
 import { requireTournament } from "./tournaments";
 import { draftSeatFor, draftToReturnTo } from "./draft";
 import { normalizeEmail, presentText } from "../validators";
+import { hasSeats } from "./seats";
 
 // The roster workflow module: the named verbs that change who is in the
 // event. Entry Status and Participation Status are independent (see
@@ -426,7 +426,7 @@ export async function cancelEntry(
     updatedAt: now,
   });
   if (cancelEffect === "release") {
-    await adjustConfirmedRegistrationCount(ctx, tournament, -1, now);
+    await adjustConfirmedRegistrationCount(ctx, tournament, -1);
     await requestPromotion(ctx, tournament);
   }
   await logAuditEvent(ctx, {
@@ -488,7 +488,7 @@ export async function restoreEntry(
     throw userError("Registration cannot be reinstated in its current state");
   }
   requireOnDemandOpen(tournament);
-  requireCapacityAvailable(tournament);
+  await requireCapacityAvailable(ctx, tournament);
   if (
     tournament.registrationFields &&
     filingVersion !== (registration.factVersion ?? 0)
@@ -549,7 +549,7 @@ export async function restoreEntry(
     tournamentStartDate: tournament.startDate,
     updatedAt: now,
   });
-  await adjustConfirmedRegistrationCount(ctx, tournament, 1, now);
+  await adjustConfirmedRegistrationCount(ctx, tournament, 1);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor,
@@ -596,7 +596,7 @@ export async function approveEntry(
       "Automatic waitlist priority applies. Use the waitlist for reviewed applications.",
     );
   requireOnDemandOpen(tournament);
-  requireCapacityAvailable(tournament);
+  await requireCapacityAvailable(ctx, tournament);
   if (approveEffect === "rejected") {
     // A pending approval never sends an intake object. Reversing rejection
     // must be deliberate even when both fields can be left blank.
@@ -632,7 +632,10 @@ export async function approveEntry(
     registration.entryStatus === "pending" && !registration.awaitingReview;
   if (awaitingPayment) {
     const order = await openOrderForRegistration(ctx, registration._id);
-    if (tournament.automaticWaitlist && !currentOffer(tournament, order, now))
+    if (
+      tournament.automaticWaitlist &&
+      !(await currentOffer(ctx, tournament, order, now))
+    )
       throw userError("This payment offer expired.");
     if (payable && order) return;
   }
@@ -683,7 +686,7 @@ export async function approveEntry(
     tournamentStartDate: tournament.startDate,
     updatedAt: now,
   });
-  await adjustConfirmedRegistrationCount(ctx, tournament, 1, now);
+  await adjustConfirmedRegistrationCount(ctx, tournament, 1);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor,
@@ -726,7 +729,7 @@ export async function rejectEntry(
     updatedAt: now,
   });
   if (rejectEffect === "remove") {
-    await adjustConfirmedRegistrationCount(ctx, tournament, -1, now);
+    await adjustConfirmedRegistrationCount(ctx, tournament, -1);
     await requestPromotion(ctx, tournament);
   }
   await logAuditEvent(ctx, {
@@ -1059,7 +1062,7 @@ export async function registerEntry(
   if (
     currentOrder &&
     tournament.automaticWaitlist &&
-    !currentOffer(tournament, currentOrder, now)
+    !(await currentOffer(ctx, tournament, currentOrder, now))
   )
     throw userError("This payment offer expired.");
   // Without the automatic waitlist, direct paid entry uses the Checkout action
@@ -1086,7 +1089,8 @@ export async function registerEntry(
 
   // Approval never disappears at capacity. Only an organizer can place
   // an application on the automatic queue, authorizing later admission.
-  if (!tournament.automaticWaitlist) requireCapacityAvailable(tournament);
+  if (!tournament.automaticWaitlist)
+    await requireCapacityAvailable(ctx, tournament);
   const requiresApproval = tournament.registrationRequiresApproval;
   const waiting = !requiresApproval && (await queueBusy(ctx, tournament));
   await acceptPersonal(ctx, invitation, user._id);
@@ -1146,7 +1150,7 @@ export async function registerEntry(
     return registrationId;
   }
   if (!requiresApproval && !waiting) {
-    await adjustConfirmedRegistrationCount(ctx, tournament, 1, now);
+    await adjustConfirmedRegistrationCount(ctx, tournament, 1);
   }
   // The registrant is the player: labelled from the stamp the row was just
   // written with, without reading the row back.
@@ -1262,7 +1266,7 @@ async function requireEnrollmentOpen(
     throw userError("Tournament is not open for registration");
   }
   requireOnDemandOpen(tournament);
-  requireCapacityAvailable(tournament);
+  await requireCapacityAvailable(ctx, tournament);
   if (await queueMoving(ctx, tournament))
     throw userError("Players are waiting. Allow the queue to advance first.");
 }
@@ -1343,7 +1347,7 @@ export async function seatEnrolledEntry(
       registrationId,
     });
   }
-  await adjustConfirmedRegistrationCount(ctx, tournament, 1, now);
+  await adjustConfirmedRegistrationCount(ctx, tournament, 1);
   const player =
     existing && !args.late
       ? auditPlayerRef(existing)
@@ -1412,7 +1416,7 @@ export async function canReenrollByEmail(
     !admissionOpen(tournament) ||
     registration.entryStatus !== "cancelled" ||
     queueBlocked ||
-    !hasCapacityAvailable(tournament)
+    !(await hasSeats(ctx, tournament))
   )
     return false;
   const participant = await ctx.db.get(
@@ -1436,12 +1440,14 @@ export async function canReenrollByEmail(
 export function canRestoreEntry(
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
+  // hasSeats in model/seats.ts.
+  hasRoom: boolean,
   queueBlocked: boolean,
 ) {
   return (
     !requiresEmailReview(tournament) &&
     !queueBlocked &&
-    hasCapacityAvailable(tournament) &&
+    hasRoom &&
     registrationReinstateEffect(tournament.lifecycle, registration) ===
       "restore"
   );

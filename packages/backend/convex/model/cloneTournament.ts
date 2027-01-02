@@ -17,6 +17,7 @@ import {
 } from "./tournaments";
 import { limitsAdmission } from "./series";
 import { project, storedDoc } from "./views";
+import { detailsMarkdown, setDetailsMarkdown } from "./eventDetails";
 
 // Allowlist only configuration. In particular, a running clock, attendance
 // lock and resolved dynamic round counts belong to this run alone.
@@ -37,7 +38,6 @@ export const policies = storedDoc("tournaments").pick(
   "buildDurationMs",
   "reminderMinutes",
   "entryFeeCents",
-  "detailsMarkdown",
 );
 export const basics = storedDoc("tournaments").pick(
   "organizationId",
@@ -96,6 +96,7 @@ async function sourceSettings(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
   const phases = await copiedPhases(ctx, tournamentId);
   const settings = project(basics, tournament);
   const options = project(policies, tournament);
+  const details = await detailsMarkdown(ctx, tournamentId);
   const series =
     tournament.onDemand && tournament.seriesId && !limitsAdmission(tournament)
       ? await ctx.db.get("eventSeries", tournament.seriesId)
@@ -107,6 +108,7 @@ async function sourceSettings(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
     tournamentId,
     settings,
     options,
+    details,
     phases,
     tournament.venueId,
     tournament.venue,
@@ -123,7 +125,16 @@ async function sourceSettings(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
     new TextEncoder().encode(snapshot),
   );
   const revision = btoa(String.fromCharCode(...new Uint8Array(digest)));
-  return { tournament, user, settings, options, phases, repeats, revision };
+  return {
+    tournament,
+    user,
+    settings,
+    options,
+    details,
+    phases,
+    repeats,
+    revision,
+  };
 }
 
 const localFormat = "YYYY-MM-DDTHH:mm:ss.SSS";
@@ -221,8 +232,16 @@ export async function cloneTournament(
   ctx: MutationCtx,
   args: Infer<typeof cloneArgs>,
 ) {
-  const { tournament, user, settings, options, phases, repeats, revision } =
-    await sourceSettings(ctx, args.tournamentId);
+  const {
+    tournament,
+    user,
+    settings,
+    options,
+    details,
+    phases,
+    repeats,
+    revision,
+  } = await sourceSettings(ctx, args.tournamentId);
   if (revision !== args.revision)
     throw userError(
       "The source settings changed. Reopen the copy dialog to review them.",
@@ -301,6 +320,7 @@ export async function cloneTournament(
     refundDeadline,
     ...(await decklistSettingsPatch(ctx, draft, user, { decklistDeadline })),
   });
+  await setDetailsMarkdown(ctx, tournamentId, details);
   await restorePhaseOverrides(ctx, phases, phaseIds);
   if (tournament.conventionId) {
     const { convention } = await requireConventionOrganizerAccess(

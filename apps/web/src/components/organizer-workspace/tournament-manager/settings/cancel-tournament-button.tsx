@@ -6,7 +6,7 @@ import { hasOpenSeat } from '@paper-pairings/shared/event-start'
 import { useEventSeries } from '../use-event-series'
 
 import type { EventSeries } from '../use-event-series'
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTournament } from '@/components/organizer-workspace/managed-event'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { Button } from '@/components/ui/button'
 import { useClientClock } from '@/hooks/use-client-clock'
@@ -15,7 +15,7 @@ import { useClientClock } from '@/hooks/use-client-clock'
 // backend's sessionTakenAway): room now, or once the series opens. One with
 // registration closed still counts.
 function couldBeLastWithRoom(
-  tournament: Doc<'tournaments'>,
+  tournament: ManagedTournament,
   repeatHours: EventSeries['repeatHours'],
   now: number,
 ) {
@@ -35,7 +35,7 @@ function couldBeLastWithRoom(
 export function CancelTournamentButton({
   tournament,
 }: {
-  tournament: Doc<'tournaments'>
+  tournament: ManagedTournament
 }) {
   const cancelTournament = useMutation(
     api.tournaments.lifecycle.cancelTournament,

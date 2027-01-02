@@ -98,6 +98,7 @@ import {
   waitlistEntry,
   type RosterTransitionArgs,
 } from "../model/roster";
+import { hasSeats, spreadSeats } from "../model/seats";
 import { ensureCurrentUser } from "../model/users";
 import {
   requireCompetition,
@@ -209,6 +210,7 @@ async function registrationRows(
   const starred = favoritesOnly
     ? null
     : new Set(await favoriteIds(ctx, access, registrations));
+  const hasRoom = await hasSeats(ctx, tournament);
   const busy = await queueBusy(ctx, tournament);
   const queues = busy || (await canQueue(ctx, tournament));
   const dropTokens = await Promise.all(
@@ -265,7 +267,7 @@ async function registrationRows(
       ? { filingVersion: registration.factVersion ?? 0 }
       : {}),
     ...(reenrollment?.[index] ? { canReenrollByEmail: true } : {}),
-    ...(canRestoreEntry(tournament, registration, busy)
+    ...(canRestoreEntry(tournament, registration, hasRoom, busy)
       ? { canRestore: true }
       : {}),
     ...reinstatementReview(tournament.lifecycle, registration, refusals[index]),
@@ -273,7 +275,7 @@ async function registrationRows(
     // unavailable), from the same projections and capacity rule the verbs
     // enforce, so the approve/reject/waitlist menu items and their wording
     // always match what confirming them will do.
-    ...entryReviewActions(tournament, registration, busy, queues),
+    ...entryReviewActions(tournament, registration, hasRoom, busy, queues),
     // The row's payment state on paid events: the newest order's status,
     // read from the mirror every order write maintains (schema.ts
     // tournamentRegistrations.paymentStatus) rather than a per-row order
@@ -298,6 +300,7 @@ export const registerSelf = mutation({
   returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args): Promise<Id<"tournamentRegistrations">> => {
     await enforceRateLimit(ctx, "registerSelf");
+    spreadSeats(ctx);
     return await registerEntry(ctx, {
       ...(await admissionContext(ctx, args.tournamentId)),
       answers: args.answers,

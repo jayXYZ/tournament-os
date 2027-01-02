@@ -62,9 +62,12 @@ import {
 import {
   managedConvention,
   publicConvention,
-  project,
   eventSummaryFields,
+  managedConventionView,
+  publicConventionView,
 } from "../model/views";
+import { resizeSeats, seatsTaken } from "../model/seats";
+import { setDetailsMarkdown } from "../model/eventDetails";
 
 // The convention lifecycle surface, mirroring tournaments/lifecycle.ts:
 // thin adapters over model/conventions.ts. A convention has no rounds and
@@ -165,12 +168,12 @@ export const getPublicConvention = query({
     // Ticket availability is returned by listPublicTicketTypes. Keep the
     // discovery projection out of the public convention document.
     return {
-      convention: project(publicConvention, convention),
+      convention: await publicConventionView(ctx, convention),
       invited:
         convention.visibility === "private" &&
         (await conventionInviteGrantsAccess(ctx, convention, args.inviteCode)),
       ...playerFacingOrganizer(organization),
-      registeredCount: convention.confirmedRegistrationCount,
+      registeredCount: await seatsTaken(ctx, convention._id),
     };
   },
 });
@@ -188,7 +191,7 @@ export const getManagedConvention = query({
       return null;
     }
     return {
-      convention: project(managedConvention, found),
+      convention: await managedConventionView(ctx, found),
       retainHistory: await retainConventionHistory(ctx, found),
     };
   },
@@ -269,7 +272,7 @@ export const updateConventionSetup = mutation({
     }
     if (args.playerCapacity !== undefined) {
       const playerCapacity = validConventionCapacity(args.playerCapacity);
-      if (playerCapacity < convention.confirmedRegistrationCount) {
+      if (playerCapacity < (await seatsTaken(ctx, convention._id))) {
         throw userError(
           "Badge capacity cannot be lower than the confirmed badge count",
         );
@@ -309,6 +312,14 @@ export const updateConventionSetup = mutation({
     }
 
     await ctx.db.patch("conventions", args.conventionId, patch);
+    if (
+      patch.playerCapacity !== undefined &&
+      patch.playerCapacity !== convention.playerCapacity
+    )
+      await resizeSeats(ctx, {
+        _id: convention._id,
+        playerCapacity: patch.playerCapacity,
+      });
     return args.conventionId;
   },
 });
@@ -329,10 +340,11 @@ export const updateConventionDetails = mutation({
     if (convention.lifecycle === "cancelled") {
       throw userError("Convention has been cancelled");
     }
-    await ctx.db.patch("conventions", args.conventionId, {
-      detailsMarkdown: validDetailsMarkdown(args.detailsMarkdown),
-      updatedAt: Date.now(),
-    });
+    await setDetailsMarkdown(
+      ctx,
+      args.conventionId,
+      validDetailsMarkdown(args.detailsMarkdown),
+    );
     return args.conventionId;
   },
 });

@@ -15,6 +15,7 @@ import {
   reviewOrganizerDrop,
   registrationOf,
   seedOrganizer,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 import type { TestConvex } from "convex-test";
@@ -323,7 +324,7 @@ async function tournamentDoc(
   tournamentId: Id<"tournaments">,
 ) {
   return await t.run(
-    async (ctx) => (await ctx.db.get("tournaments", tournamentId))!,
+    async (ctx) => (await tournamentState(ctx, tournamentId))!,
   );
 }
 

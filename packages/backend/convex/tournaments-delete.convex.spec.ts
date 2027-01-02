@@ -11,6 +11,8 @@ import {
   rawSeed,
   seedOrganizer,
   seedTournamentWithPlayers,
+  patchTournament,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -36,8 +38,13 @@ async function countTournamentRows(
       .collect();
     const testPlayers = await ctx.db.query("testTournamentPlayers").collect();
     const configs = await ctx.db.query("tournamentTestConfigs").collect();
+    // Stored beside the event, and found only through it.
+    const details = await ctx.db.query("eventDetails").collect();
+    const clocks = await ctx.db.query("tournamentClocks").collect();
+    const seats = await ctx.db.query("seatCounts").collect();
+    const waitlists = await ctx.db.query("waitlists").collect();
     return {
-      tournament: await ctx.db.get("tournaments", tournamentId),
+      tournament: await tournamentState(ctx, tournamentId),
       phases,
       configs,
       registrations,
@@ -53,7 +60,11 @@ async function countTournamentRows(
         standings.length +
         registrations.length +
         testPlayers.length +
-        configs.length,
+        configs.length +
+        details.length +
+        clocks.length +
+        seats.length +
+        waitlists.length,
     };
   });
 }
@@ -443,7 +454,7 @@ test("cancellation waits for reset before archiving the rebuilt roster", async (
     tournamentId,
   });
   expect(
-    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))?.roundTimer,
+    (await t.run((ctx) => tournamentState(ctx, tournamentId)))?.roundTimer,
   ).toBeUndefined();
   await expect(cancel()).rejects.toThrow("reset to finish");
   await t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -513,6 +524,13 @@ test("deleteTournament removes a small event and all child rows in one transacti
       seed: 11,
       autoStart: true,
     },
+  );
+  await authed.mutation(api.tournaments.lifecycle.updateTournamentDetails, {
+    tournamentId,
+    detailsMarkdown: "Doors at ten.",
+  });
+  await rawSeed(t, "a test event has no automatic waitlist", (ctx) =>
+    patchTournament(ctx, tournamentId, { lastTicket: 1 }),
   );
 
   const before = await countTournamentRows(t, tournamentId);

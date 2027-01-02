@@ -15,6 +15,9 @@ import { userError } from "./errors";
 import { recordFact } from "./outbox";
 import { mailMode, queueInvitation, recipient } from "./invitationMail";
 import { requireOrganizerAccess } from "./tournaments";
+import { detailsMarkdown } from "./eventDetails";
+import { waitlistState } from "./waitlistState";
+import { seatsTaken } from "./seats";
 
 type Invitation = Doc<"personalInvitations">;
 type Tournament = Doc<"tournaments">;
@@ -110,7 +113,7 @@ export async function invitationState(ctx: QueryCtx, reference: string) {
     tournament._id,
     tournament.registrationRequiresApproval,
     tournament.registrationFields,
-    tournament.detailsMarkdown,
+    await detailsMarkdown(ctx, tournament._id),
     tournament.entryFeeCents,
     tournament.automaticWaitlist,
     tournament.inviteOnly,
@@ -118,6 +121,7 @@ export async function invitationState(ctx: QueryCtx, reference: string) {
     badgeGate,
     convention?.publicCode,
   ];
+  const { openOffers, lastTicket } = await waitlistState(ctx, tournament);
   const [formRevision, revision] = await Promise.all([
     digestRevision(scope),
     digestRevision([
@@ -125,9 +129,9 @@ export async function invitationState(ctx: QueryCtx, reference: string) {
       viewer?._id,
       tournament.updatedAt,
       tournament.playerCapacity,
-      tournament.confirmedRegistrationCount,
-      tournament.openOffers,
-      tournament.lastTicket,
+      await seatsTaken(ctx, tournament._id),
+      openOffers,
+      lastTicket,
       convention?.name,
       convention?.scheduleWarning,
     ]),

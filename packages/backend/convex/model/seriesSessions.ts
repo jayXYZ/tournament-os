@@ -13,6 +13,7 @@ import {
   restorePhaseOverrides,
 } from "./cloneTournament";
 import { userError } from "./errors";
+import { detailsMarkdown, setDetailsMarkdown } from "./eventDetails";
 import {
   inviteForSeries,
   moveInviteToSeries,
@@ -38,6 +39,7 @@ import {
   settleClosing,
 } from "./registrationState";
 import { guestJoinAccess } from "./roster";
+import { hasSeats, seatsTaken } from "./seats";
 import {
   createSeries,
   isOver,
@@ -182,10 +184,14 @@ async function copySession(
     publicCode: await mintUniquePublicCode(ctx, "tournaments"),
     createdBy: organizer?._id ?? source.createdBy,
     conventionId: source.conventionId,
-    confirmedRegistrationCount: 0,
     seed: Math.floor(Math.random() * 0x7fffffff),
     updatedAt: now,
   });
+  await setDetailsMarkdown(
+    ctx,
+    tournamentId,
+    await detailsMarkdown(ctx, source._id),
+  );
   if (run.onDemand)
     await scheduleOnDemandHours(ctx, tournamentId, run.onDemand);
   await scheduleOpening(ctx, tournamentId, run);
@@ -474,11 +480,12 @@ async function visibleSessions(
   );
   // Check-in can hold more full sessions than the page has room for. One with
   // a free seat is never among those left out.
-  listed[0] = listed[0].filter(
-    (event, index) =>
-      index < MAX_LIVE ||
-      event.confirmedRegistrationCount < event.playerCapacity,
+  const open = await Promise.all(
+    listed[0].map(
+      async (event, index) => index < MAX_LIVE || (await hasSeats(ctx, event)),
+    ),
   );
+  listed[0] = listed[0].filter((_, index) => open[index]);
   const sessions = [
     ...new Map(
       [...listed.flat(), ...(await ownSessions(ctx, series._id))].map(
@@ -607,7 +614,7 @@ export async function viewSeries(
             ),
             event,
           ),
-          registeredCount: event.confirmedRegistrationCount,
+          registeredCount: await seatsTaken(ctx, event._id),
           entryStatus: entry?.entryStatus,
           participationStatus: entry?.participationStatus,
           awaitingReview: !!entry?.awaitingReview,

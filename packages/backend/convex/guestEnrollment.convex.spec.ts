@@ -29,6 +29,8 @@ import {
   rawSeed,
   rejection,
   seedOrganizer,
+  patchTournament,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -1513,7 +1515,7 @@ async function exerciseTargetedClaim(automaticWaitlist: boolean) {
     t,
     "a Claim collision: the account's own entry in an event the guest is also entered in, which no public write files beside a guest carrying the account's email",
     async (ctx) => {
-      const tournament = (await ctx.db.get("tournaments", shared))!;
+      const tournament = (await tournamentState(ctx, shared))!;
       const participantId = await insertLinkedParticipant(ctx, userId);
       const now = Date.now();
       const registrationId = await ctx.db.insert("tournamentRegistrations", {
@@ -1528,7 +1530,7 @@ async function exerciseTargetedClaim(automaticWaitlist: boolean) {
         tiebreakRandom: 1,
         updatedAt: now,
       });
-      await ctx.db.patch("tournaments", shared, {
+      await patchTournament(ctx, shared, {
         confirmedRegistrationCount: tournament.confirmedRegistrationCount + 1,
       });
       return registrationId;
@@ -1918,7 +1920,7 @@ async function confirmedCount(
   tournamentId: Id<"tournaments">,
 ): Promise<number> {
   const tournament = await t.run(
-    async (ctx) => await ctx.db.get("tournaments", tournamentId),
+    async (ctx) => await tournamentState(ctx, tournamentId),
   );
   if (!tournament) {
     throw new Error("Tournament not found");

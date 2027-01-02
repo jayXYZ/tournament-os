@@ -284,12 +284,14 @@ test("public and participant views keep organizer fields and new columns private
     ...stored.registration,
     contactEmail: "private@example.test",
   };
-  expect(views.project(views.managedTournament, futureTournament)).toEqual(
-    managed?.tournament,
+  const [managedView, publicView] = await t.run((ctx) =>
+    Promise.all([
+      views.managedTournamentView(ctx, futureTournament),
+      views.publicTournamentView(ctx, futureTournament, true),
+    ]),
   );
-  expect(views.publicTournamentView(futureTournament, true)).toEqual(
-    page?.tournament,
-  );
+  expect(managedView).toEqual(managed?.tournament);
+  expect(publicView).toEqual(page?.tournament);
   expect(views.project(views.myRegistration, futureRegistration)).toEqual(mine);
 });
 
@@ -305,7 +307,7 @@ test("the runtime contract rejects an accidental document return", async () => {
   // Structurally valid in TypeScript, but contains private fields such as seed.
   const view = vi
     .spyOn(views, "publicTournamentView")
-    .mockImplementationOnce((doc) => doc);
+    .mockImplementationOnce(async (_, doc) => doc);
   try {
     await expect(
       t.query(api.tournaments.lifecycle.getPublicTournament, {

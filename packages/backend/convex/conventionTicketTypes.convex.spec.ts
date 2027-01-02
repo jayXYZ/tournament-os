@@ -12,6 +12,7 @@ import {
 import { createConvexTest } from "./specHelpers.runtime";
 import type { TestConvex } from "convex-test";
 import type schema from "./schema";
+import { seatsTaken } from "./model/seats";
 
 // The composable-ticketing rules (ADR 0004): sale windows with the
 // admission-end default, per-type capacity, the ticket-type switch during a
@@ -298,10 +299,7 @@ test("per-type capacity: a full pass refuses registration and releases its seat 
   await t
     .withIdentity(playerIdentity(1))
     .mutation(api.conventions.registrations.cancelMyBadge, { conventionId });
-  expect(
-    (await t.run(async (ctx) => ctx.db.get("conventionTicketTypes", vipId)))
-      ?.confirmedCount,
-  ).toBe(0);
+  expect(await t.run((ctx) => seatsTaken(ctx, vipId))).toBe(0);
   await t
     .withIdentity(playerIdentity(2))
     .mutation(api.conventions.registrations.registerSelfForConvention, {

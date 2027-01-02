@@ -1,3 +1,4 @@
+import { seatsTaken } from "./seats";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
@@ -303,7 +304,8 @@ export async function invalidateReopenedStandings(
 ) {
   // Invalidate large snapshots atomically. Deleting all 2,048 rows on
   // top of the registration or seat writes cannot fit in one rewind.
-  if (tournament.confirmedRegistrationCount > MAX_TOURNAMENT_PLAYERS / 2) {
+  const confirmed = await seatsTaken(ctx, tournament._id);
+  if (confirmed > MAX_TOURNAMENT_PLAYERS / 2) {
     // In a bracket, recompletion must also stamp every departing registration
     // (potentially both players at a table). Leave at most 1,536 deletes
     // for that mutation so even 2,048 departures leave 512 queries for
@@ -336,7 +338,7 @@ export async function invalidateReopenedStandings(
   // A late admission updated the then-latest snapshot only. If this one
   // predates it, rank the enlarged field before exposing it again. The
   // confirmed field only grows during play because drops keep their seats.
-  if (standings.length < tournament.confirmedRegistrationCount) {
+  if (standings.length < confirmed) {
     const phase = await requirePhase(ctx, promoted.tournamentPhaseId);
     if (phase.phaseOrder === 1 && phase.phaseType === "swiss") {
       await refreshSwissStandings(ctx, tournament, phase, promoted);

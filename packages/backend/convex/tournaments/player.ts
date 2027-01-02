@@ -70,7 +70,9 @@ export const getMyCurrentMatch = query({
       alerts: {
         inApp: effective.inApp,
         clockStarted: !!round?.clockStarted,
-        reminder: !!match && reminderIsDue(tournament, match, registration._id),
+        reminder:
+          !!match &&
+          (await reminderIsDue(ctx, tournament, match, registration._id)),
       },
     };
   },

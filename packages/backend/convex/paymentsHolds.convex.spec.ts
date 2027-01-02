@@ -13,6 +13,7 @@ import {
   seedOrganizer,
   orderNow,
   wholeDay,
+  tournamentState,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -214,7 +215,7 @@ async function setup(options: { onDemand?: boolean; draft?: boolean } = {}) {
     return { ...row, entryStatus: entry.entryStatus };
   };
   const read = async () =>
-    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))!;
+    (await t.run((ctx) => tournamentState(ctx, tournamentId)))!;
   const auditTypes = async () =>
     (await t.run((ctx) => ctx.db.query("tournamentAuditEvents").take(50))).map(
       (row) => row.event.type,

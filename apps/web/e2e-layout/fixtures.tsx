@@ -504,6 +504,7 @@ const answers: Record<string, unknown> = {
         },
   'tournaments/lifecycle:getManagedTournament': { tournament },
   'tournaments/lifecycle:getPublicTournament': event,
+  'tournaments/lifecycle:getDetailsMarkdown': null,
   'tournaments/lifecycle:getTournamentSetup': {
     tournament,
     phases: [phase],

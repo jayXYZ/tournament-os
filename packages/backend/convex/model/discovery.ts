@@ -22,6 +22,7 @@ import { playerFacingOrganizer } from "./organizationReview";
 import { requirePageSize } from "./pagination";
 import { participantForUser } from "./participants";
 import { admissionOpen } from "./registrations";
+import { seatsTaken } from "./seats";
 import { splitSessionName } from "./series";
 import { MAX_LISTING_NAME_LENGTH, tournamentSummary } from "./tournaments";
 import { effectiveSaleEnd } from "./ticketTypes";
@@ -116,22 +117,15 @@ export const playerPage = paginationResultValidator(
   }),
 );
 
-function tournamentRowSummary(event: Doc<"tournaments">) {
+async function tournamentRowSummary(ctx: QueryCtx, event: Doc<"tournaments">) {
   return {
     ...tournamentSummary(event),
-    registeredCount: event.confirmedRegistrationCount,
+    registeredCount: await seatsTaken(ctx, event._id),
   };
 }
 
-function conventionSummary(event: Doc<"conventions">) {
-  const {
-    name,
-    publicCode,
-    startDate,
-    playerCapacity,
-    isTestEvent,
-    confirmedRegistrationCount,
-  } = event;
+async function conventionSummary(ctx: QueryCtx, event: Doc<"conventions">) {
+  const { name, publicCode, startDate, playerCapacity, isTestEvent } = event;
   return {
     _id: event._id,
     lifecycle: event.lifecycle,
@@ -143,7 +137,7 @@ function conventionSummary(event: Doc<"conventions">) {
     startDate,
     playerCapacity,
     isTestEvent,
-    registeredCount: confirmedRegistrationCount,
+    registeredCount: await seatsTaken(ctx, event._id),
   };
 }
 
@@ -340,7 +334,7 @@ export async function publicListing(
   const series =
     event.seriesId && (await ctx.db.get("eventSeries", event.seriesId));
   return {
-    ...tournamentRowSummary(event),
+    ...(await tournamentRowSummary(ctx, event)),
     conventionId: event.conventionId,
     organizationName: organizer,
     inviteOnly: event.inviteOnly,
@@ -436,7 +430,7 @@ export async function publicConventions(
             matches(event, args),
         )
         .map(async (event) => ({
-          ...conventionSummary(event),
+          ...(await conventionSummary(ctx, event)),
           organizationName: await organizationName(ctx, event.organizationId),
           registrationRequiresApproval: event.registrationRequiresApproval,
           sales: event.availableTicketWindows.map((type) => ({
@@ -491,12 +485,14 @@ export async function organizationTournaments(
   const result = await range.order("desc").paginate(pageOptions(args));
   return {
     ...result,
-    page: result.page
-      .filter((event) => matchesTournament(event, args))
-      .map((event) => ({
-        ...tournamentRowSummary(event),
-        conventionId: event.conventionId,
-      })),
+    page: await Promise.all(
+      result.page
+        .filter((event) => matchesTournament(event, args))
+        .map(async (event) => ({
+          ...(await tournamentRowSummary(ctx, event)),
+          conventionId: event.conventionId,
+        })),
+    ),
   };
 }
 
@@ -548,9 +544,11 @@ export async function organizationConventions(
   const result = await range.order("desc").paginate(pageOptions(args));
   return {
     ...result,
-    page: result.page
-      .filter((event) => matches(event, args))
-      .map(conventionSummary),
+    page: await Promise.all(
+      result.page
+        .filter((event) => matches(event, args))
+        .map((event) => conventionSummary(ctx, event)),
+    ),
   };
 }
 
@@ -595,7 +593,7 @@ export async function playerTournaments(
       }
       return {
         registration: { _id, entryStatus, participationStatus, awaitingReview },
-        tournament: tournamentRowSummary(event),
+        tournament: await tournamentRowSummary(ctx, event),
         ...playerFacingOrganizer(
           await ctx.db.get("organizations", event.organizationId),
         ),

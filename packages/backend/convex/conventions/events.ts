@@ -4,8 +4,8 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 
-import type { Id } from "../_generated/dataModel";
-import { mutation, query } from "../_generated/server";
+import type { Id, Doc } from "../_generated/dataModel";
+import { mutation, query, type QueryCtx } from "../_generated/server";
 import {
   attachTournamentToConvention,
   canViewConvention,
@@ -28,9 +28,16 @@ import { userError } from "../model/errors";
 import { playerFacingOrganizer } from "../model/organizationReview";
 import { enforceRateLimit } from "../rateLimits";
 import { tournamentCreationArgs } from "../validators";
-import { managedTournament, project } from "../model/views";
+import { managedTournament, managedTournamentView } from "../model/views";
 
-const childEvent = managedTournament.extend({ registeredCount: v.number() });
+const childEvent = managedTournament
+  .omit("confirmedRegistrationCount")
+  .extend({ registeredCount: v.number() });
+async function childEventView(ctx: QueryCtx, tournament: Doc<"tournaments">) {
+  const { confirmedRegistrationCount: registeredCount, ...event } =
+    await managedTournamentView(ctx, tournament);
+  return { ...event, registeredCount };
+}
 
 // The parent-child surface: which tournaments a convention holds, and the
 // attach/detach/create verbs that change it. The rules live in
@@ -56,10 +63,9 @@ export const listChildEvents = query({
       .paginate(args.paginationOpts);
     return {
       ...result,
-      page: result.page.map((tournament) => ({
-        ...project(managedTournament, tournament),
-        registeredCount: tournament.confirmedRegistrationCount,
-      })),
+      page: await Promise.all(
+        result.page.map((tournament) => childEventView(ctx, tournament)),
+      ),
     };
   },
 });
@@ -178,17 +184,16 @@ export const listAttachableTournaments = query({
       )
     ).flat();
     rows.sort((left, right) => right.startDate - left.startDate);
-    return rows
-      .filter(
-        (tournament) =>
-          tournament.conventionId === undefined &&
-          tournament.timeZone === convention.timeZone &&
-          tournament.format !== "registration only",
-      )
-      .map((tournament) => ({
-        ...project(managedTournament, tournament),
-        registeredCount: tournament.confirmedRegistrationCount,
-      }));
+    return await Promise.all(
+      rows
+        .filter(
+          (tournament) =>
+            tournament.conventionId === undefined &&
+            tournament.timeZone === convention.timeZone &&
+            tournament.format !== "registration only",
+        )
+        .map((tournament) => childEventView(ctx, tournament)),
+    );
   },
 });
 

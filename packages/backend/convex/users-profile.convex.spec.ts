@@ -238,7 +238,6 @@ test("getPublicPlayerResults bounds hostile and non-finite page sizes", async ()
         decklistRequired: false,
         enforceDecklistLegality: true,
         registrationRequiresApproval: false,
-        confirmedRegistrationCount: 1,
         updatedAt: now,
       });
       const participant1Id = await insertLinkedParticipant(ctx, userId);
@@ -319,7 +318,6 @@ test("getPublicPlayerResults pages through tournaments sharing a start date", as
         decklistRequired: false,
         enforceDecklistLegality: true,
         registrationRequiresApproval: false,
-        confirmedRegistrationCount: 1,
         updatedAt: now,
       });
       const participant2Id = await insertLinkedParticipant(ctx, userId);
@@ -417,7 +415,6 @@ test("getPublicPlayerResults filters hidden registrations out of every page", as
         decklistRequired: false,
         enforceDecklistLegality: true,
         registrationRequiresApproval: false,
-        confirmedRegistrationCount: 1,
         updatedAt: now,
       });
       const participant3Id = await insertLinkedParticipant(ctx, userId);
@@ -477,7 +474,6 @@ test("getPublicPlayerResults exhausts an entirely hidden history in one page", a
       decklistRequired: false,
       enforceDecklistLegality: true,
       registrationRequiresApproval: false,
-      confirmedRegistrationCount: 1,
       updatedAt: now,
     });
     const participant4Id = await insertLinkedParticipant(ctx, userId);
@@ -533,7 +529,6 @@ test("getPublicPlayerResults surfaces sparse visible rows in a single request", 
       decklistRequired: false,
       enforceDecklistLegality: true,
       registrationRequiresApproval: false,
-      confirmedRegistrationCount: hiddenRows,
       updatedAt: now,
     });
     // Newest 25 index rows are all hidden from anonymous viewers.
@@ -573,7 +568,6 @@ test("getPublicPlayerResults surfaces sparse visible rows in a single request", 
         decklistRequired: false,
         enforceDecklistLegality: true,
         registrationRequiresApproval: false,
-        confirmedRegistrationCount: 1,
         updatedAt: now,
       });
       const participant6Id = await insertLinkedParticipant(ctx, userId);
@@ -639,7 +633,6 @@ test("getPublicPlayerResults caps an all-hidden scan at the read budget but keep
       decklistRequired: false,
       enforceDecklistLegality: true,
       registrationRequiresApproval: false,
-      confirmedRegistrationCount: hiddenRows,
       updatedAt: now,
     });
     for (let index = 0; index < hiddenRows; index += 1) {
@@ -674,7 +667,6 @@ test("getPublicPlayerResults caps an all-hidden scan at the read budget but keep
       decklistRequired: false,
       enforceDecklistLegality: true,
       registrationRequiresApproval: false,
-      confirmedRegistrationCount: 1,
       updatedAt: now,
     });
     const participant8Id = await insertLinkedParticipant(ctx, userId);
@@ -807,7 +799,6 @@ test("getPublicPlayerResults cursor keys come from the deployment environment", 
         decklistRequired: false,
         enforceDecklistLegality: true,
         registrationRequiresApproval: false,
-        confirmedRegistrationCount: 1,
         updatedAt: now,
       });
       const participant9Id = await insertLinkedParticipant(ctx, userId);

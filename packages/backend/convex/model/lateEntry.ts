@@ -20,6 +20,7 @@ import {
 } from "./roster";
 import { refreshSwissStandings } from "./standings";
 import type { TournamentAccess } from "./tournaments";
+import { seatsTaken } from "./seats";
 
 export const latePlayer = v.object({
   answers: v.optional(registrationAnswers),
@@ -79,7 +80,7 @@ export async function lateEntryWindow(
     phase,
     rounds,
     seatsRemaining:
-      tournament.playerCapacity - tournament.confirmedRegistrationCount,
+      tournament.playerCapacity - (await seatsTaken(ctx, tournament._id)),
   };
 }
 
@@ -106,7 +107,7 @@ export async function reviewLateEntry(
   batchWindow?: LateWindow,
 ) {
   const window = batchWindow ?? (await requireLateWindow(ctx, tournament));
-  if (!batchWindow) requireCapacityAvailable(tournament);
+  if (!batchWindow) await requireCapacityAvailable(ctx, tournament);
   const answers = validateAnswers(tournament, player.answers);
   const name = requireEnrollmentName(player.displayName);
   const email =
@@ -231,7 +232,7 @@ export async function seatLatePlayer(
   }: Awaited<ReturnType<typeof reviewLateEntry>>,
   reason: string,
 ) {
-  requireCapacityAvailable(tournament);
+  await requireCapacityAvailable(ctx, tournament);
   const entrant =
     participant ??
     (await requireParticipant(
@@ -255,7 +256,7 @@ export async function seatLatePlayer(
     late: {
       reason,
       missed: {
-        seatNumber: tournament.confirmedRegistrationCount + 1,
+        seatNumber: (await seatsTaken(ctx, tournament._id)) + 1,
         roundIds: preview.rounds.map((round) => round.roundId),
         gameLossesPerRound: preview.gameLossesPerRound,
       },

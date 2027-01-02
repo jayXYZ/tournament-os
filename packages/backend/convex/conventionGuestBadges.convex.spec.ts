@@ -12,6 +12,7 @@ import {
   seedOrganizer,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
+import { seatsTaken } from "./model/seats";
 
 // "Add guest" for a convention (CONTEXT.md "Enrollment"): an organizer gives
 // a named Guest a confirmed badge on one ticket type. It keeps the ticket's
@@ -120,17 +121,16 @@ async function state(t: T, conventionId: Id<"conventions">) {
       )
       .take(20);
     return {
-      confirmed: (await ctx.db.get("conventions", conventionId))!
-        .confirmedRegistrationCount,
-      typeConfirmed: (await ctx.db.get(
-        "conventionTicketTypes",
+      confirmed: await seatsTaken(ctx, conventionId),
+      typeConfirmed: await seatsTaken(
+        ctx,
         (await ctx.db
           .query("conventionTicketTypes")
           .withIndex("by_conventionId_and_sortOrder", (q) =>
             q.eq("conventionId", conventionId),
           )
           .first())!._id,
-      ))!.confirmedCount,
+      ),
       badges,
       guests: (await ctx.db.query("participants").take(20)).filter(
         (participant) => participant.userId === undefined,
@@ -609,6 +609,10 @@ test("deleting a test convention takes its guests' names with it and keeps accou
   await organizer.mutation(api.conventions.registrations.removeBadge, {
     registrationId: await add("Riley Park"),
   });
+  await organizer.mutation(api.conventions.lifecycle.updateConventionDetails, {
+    conventionId,
+    detailsMarkdown: "Doors at ten.",
+  });
   await t.run((ctx) =>
     ctx.db.patch("conventions", conventionId, { isTestEvent: true }),
   );
@@ -618,7 +622,13 @@ test("deleting a test convention takes its guests' names with it and keeps accou
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   await t.run(async (ctx) => {
     expect(await ctx.db.get("conventions", conventionId)).toBeNull();
-    expect(await ctx.db.query("conventionRegistrations").take(5)).toEqual([]);
+    for (const table of [
+      "conventionRegistrations",
+      "conventionTicketTypes",
+      "seatCounts",
+      "eventDetails",
+    ] as const)
+      expect(await ctx.db.query(table).take(5)).toEqual([]);
     const participants = await ctx.db.query("participants").take(5);
     expect(participants).toHaveLength(1);
     expect(participants[0]!.userId).toBeDefined();
