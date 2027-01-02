@@ -6,7 +6,7 @@ const config = getDefaultConfig(__dirname);
 // directory so the import order of controls and results cannot select live hooks.
 config.resolver.resolveRequest = (context, name, platform) => {
   if (
-    name === "@paper-pairings/core" &&
+    /^@paper-pairings\/core(\/player-writes)?$/.test(name) &&
     path.dirname(context.originModulePath) ===
       path.resolve(__dirname, "../../src/components/player")
   ) {

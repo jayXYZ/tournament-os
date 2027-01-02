@@ -39,6 +39,8 @@ vi.mock("@paper-pairings/core", async (original) => ({
   ...(await original<typeof import("@paper-pairings/core")>()),
   useMyEntryOrder: () => null,
   useFeePreview: () => null,
+}));
+vi.mock("@paper-pairings/core/player-writes", () => ({
   useLivePlayerWrite:
     (subject: string) =>
     (mutation: FunctionReference<"mutation">, args: unknown) => {

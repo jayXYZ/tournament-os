@@ -15,6 +15,7 @@ import { Route } from '@/routes/admin.tournaments.$tournamentId'
 
 const mocks = vi.hoisted(() => ({
   managed: vi.fn(),
+  pending: vi.fn(() => ({ count: 0 })),
   route: '',
   close: vi.fn(),
   download: vi.fn(),
@@ -36,7 +37,7 @@ vi.mock('convex/react', async (original) => ({
     if (name.endsWith(':getInviteLink')) return null
     if (name.endsWith(':getDetailsMarkdown')) return null
     if (name.endsWith(':getManagedTournament')) return mocks.managed()
-    if (name.endsWith(':getPendingReviewCount')) return { count: 0 }
+    if (name.endsWith(':getPendingReviewCount')) return mocks.pending()
     if (name === 'cardCatalog:latest') return null
     if (name === 'organizations:listSuspended') return []
     throw new Error(name)
@@ -118,6 +119,29 @@ test.each(['pairings', 'timer', 'standings'])(
     mocks.managed.mockReturnValue(null)
     act(() => root.render(<Page />))
     expect(document.body.textContent).toBe('Tournament not found.')
+  },
+)
+
+// Approval can be turned off while applications still wait for a decision.
+test.each([
+  ['setup', false],
+  ['upcoming', true],
+  ['in_progress', false],
+  ['completed', false],
+] as const)(
+  'applications are counted only while they can be decided (%s)',
+  (lifecycle, counted) => {
+    const Page = Route.options.component!
+    mocks.route = '/admin/tournaments/$tournamentId/registrations'
+    mocks.managed.mockReturnValue({
+      tournament: {
+        ...tournament,
+        lifecycle,
+        registrationRequiresApproval: false,
+      },
+    })
+    act(() => root.render(<Page />))
+    expect(mocks.pending.mock.calls.length > 0).toBe(counted)
   },
 )
 

@@ -17,11 +17,11 @@ import {
   MAX_TICKET_TYPES_PER_CONVENTION,
   effectiveSaleEnd,
   isPaidTicketType,
-  isTicketTypeOnSale,
   listTicketTypes,
   requireTicketType,
   requireTicketTypeDeletable,
   requireTicketTypePriceEditable,
+  ticketSalesOpen,
   ticketTypeHasOrders,
   syncTicketWindow,
   validTicketTypeInputs,
@@ -55,7 +55,7 @@ const publicTicketType = v.object({
   admissionEndDate: v.union(v.number(), v.null()),
   saleStartDate: v.union(v.number(), v.null()),
   saleEndDate: v.number(),
-  onSale: v.boolean(),
+  salesOpen: v.boolean(),
   soldOut: v.boolean(),
 });
 
@@ -63,15 +63,13 @@ const publicTicketType = v.object({
 // page can render sold-out and sale-window states honestly without
 // re-implementing the rules. Follows the convention page's own access rule
 // (canViewConvention) — a hidden convention exposes no types or prices.
-// `now` is the client's clock: the sale-window verdict must flip when the
-// window opens or closes, and a query is not rerun merely because time
-// advances, so the client refreshes it rather than the handler reading
-// Date.now().
+// Returns each sale window rather than a verdict, and the client compares it
+// with its own clock (shared/ticket-sales.ts). Don't take a clock argument
+// here: every tick would rerun this for everyone on the page.
 export const listPublicTicketTypes = query({
   args: {
     conventionId: v.id("conventions"),
     inviteCode: v.optional(v.string()),
-    now: v.number(),
   },
   returns: v.array(publicTicketType),
   handler: async (ctx, args) => {
@@ -79,7 +77,6 @@ export const listPublicTicketTypes = query({
     if (!(await canViewConvention(ctx, convention, args.inviteCode))) {
       return [];
     }
-    const now = args.now;
     const feeConfig = feeConfigFromEnv();
     const ticketTypes = await listTicketTypes(ctx, args.conventionId);
     const rows = ticketTypes.map(
@@ -99,7 +96,7 @@ export const listPublicTicketTypes = query({
         admissionEndDate: ticketType.admissionEndDate ?? null,
         saleStartDate: ticketType.saleStartDate ?? null,
         saleEndDate: effectiveSaleEnd(ticketType, convention),
-        onSale: isTicketTypeOnSale(convention, ticketType, now),
+        salesOpen: ticketSalesOpen(convention),
         soldOut: !(await hasSeats(ctx, ticketType)),
       }),
     );
@@ -124,15 +121,15 @@ const managedTicketType = storedDoc("conventionTicketTypes").pick(
 );
 
 // The organizer's full list, with the per-type lock the settings UI needs
-// (a priced type with any order keeps its price). `now` is the client's
-// clock, as in listPublicTicketTypes.
+// (a priced type with any order keeps its price). The client judges each sale
+// window, as in listPublicTicketTypes.
 export const listTicketTypesForOrganizer = query({
-  args: { conventionId: v.id("conventions"), now: v.number() },
+  args: { conventionId: v.id("conventions") },
   returns: v.array(
     managedTicketType.extend({
       confirmedCount: v.number(),
       effectiveSaleEndDate: v.number(),
-      onSale: v.boolean(),
+      salesOpen: v.boolean(),
       priceLocked: v.boolean(),
     }),
   ),
@@ -141,14 +138,13 @@ export const listTicketTypesForOrganizer = query({
       ctx,
       args.conventionId,
     );
-    const now = args.now;
     const ticketTypes = await listTicketTypes(ctx, args.conventionId);
     return await Promise.all(
       ticketTypes.map(async (ticketType) => ({
         ...project(managedTicketType, ticketType),
         confirmedCount: await seatsTaken(ctx, ticketType._id),
         effectiveSaleEndDate: effectiveSaleEnd(ticketType, convention),
-        onSale: isTicketTypeOnSale(convention, ticketType, now),
+        salesOpen: ticketSalesOpen(convention),
         priceLocked: await ticketTypeHasOrders(ctx, ticketType._id),
       })),
     );

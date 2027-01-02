@@ -75,6 +75,7 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { cn } from '@/lib/utils'
+import './registrations-view.css'
 
 const REGISTRATION_PAGE_SIZE = 100
 
@@ -335,10 +336,7 @@ export function RegistrationsView({
         <MissingDecklists tournament={tournament} inspect={setInspecting} />
       ) : null}
       {collectsDecklists ? (
-        <FlaggedDecklists
-          tournamentId={tournament._id}
-          inspect={setInspecting}
-        />
+        <FlaggedDecklists tournament={tournament} inspect={setInspecting} />
       ) : null}
       {!registrationOnly && inspecting ? (
         <DecklistReview

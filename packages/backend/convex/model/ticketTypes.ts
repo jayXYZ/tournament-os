@@ -1,3 +1,5 @@
+import { isOnSale } from "@paper-pairings/shared/ticket-sales";
+
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { userError } from "./errors";
@@ -86,8 +88,13 @@ export function effectiveSaleEnd(
   );
 }
 
-// Whether the type is purchasable right now: the convention's lifecycle is
-// its whole live run ("registration", ADR 0004 — no in_progress phase), and
+// Whether the convention sells any badge at all. Its lifecycle is its whole
+// live run ("registration", ADR 0004 — no in_progress phase).
+export function ticketSalesOpen(convention: Doc<"conventions">) {
+  return convention.lifecycle === "registration" && !convention.suspended;
+}
+
+// Whether the type is purchasable right now: the convention is selling, and
 // the moment is inside the type's sale window. Checked at purchase begin
 // (register / checkout); the webhook's seat decision re-checks lifecycle
 // and capacity but deliberately not the window — an async payment begun in
@@ -97,12 +104,13 @@ export function isTicketTypeOnSale(
   ticketType: SaleWindow,
   now = Date.now(),
 ) {
-  return (
-    convention.lifecycle === "registration" &&
-    !convention.suspended &&
-    (ticketType.saleStartDate === undefined ||
-      now >= ticketType.saleStartDate) &&
-    now <= effectiveSaleEnd(ticketType, convention)
+  return isOnSale(
+    {
+      salesOpen: ticketSalesOpen(convention),
+      saleStartDate: ticketType.saleStartDate,
+      saleEndDate: effectiveSaleEnd(ticketType, convention),
+    },
+    now,
   );
 }
 

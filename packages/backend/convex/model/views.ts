@@ -76,6 +76,7 @@ const managedTournamentFields = storedDoc("tournaments").pick(
   "decklistRequired",
   "enforceDecklistLegality",
   "decklistDeadline",
+  "decklistRecheck",
   "registrationRequiresApproval",
   "inviteOnly",
   "automaticWaitlist",

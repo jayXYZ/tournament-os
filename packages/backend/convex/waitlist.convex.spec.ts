@@ -464,7 +464,7 @@ test("promotion checks badge eligibility again and skips ineligible tickets", as
   });
   const [pass] = await owner.query(
     api.conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   await player(4).mutation(
     api.conventions.registrations.registerSelfForConvention,

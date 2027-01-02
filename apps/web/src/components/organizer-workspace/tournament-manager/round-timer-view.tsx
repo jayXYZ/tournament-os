@@ -18,7 +18,7 @@ import { mutationErrorMessage, useRoundTimer } from '@paper-pairings/core'
 import { describeCurrentRound } from './next-step'
 import { inProgressRound, liveDraft } from './pairings-board'
 import { activeRoundTimer } from './round-timer-chip'
-import type { FormEvent } from 'react'
+import type { FormEvent, RefObject } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { PairingsBoard } from './pairings-board'
 import { SectionHeader } from '@/components/shared/section-header'
@@ -84,8 +84,6 @@ function TimerCard({ board }: { board: PairingsBoard }) {
   const building = draft?.draftStatus === 'building'
   const timer = activeRoundTimer(board)
   const revision = board.tournament.progressionRevision
-  const { phase, remainingMs, formatted } = useRoundTimer(timer)
-  const overtime = remainingMs < 0
 
   const savedMinutes = String(
     durationMsToMinutes(
@@ -141,49 +139,23 @@ function TimerCard({ board }: { board: PairingsBoard }) {
         description="Everyone viewing the event page or player controller sees this timer live."
       />
       <div className="flex flex-col items-center gap-6 py-6">
-        <div className="flex flex-col items-center gap-1">
-          <p
-            aria-live="off"
-            className={cn(
-              'text-6xl font-semibold tabular-nums tracking-tight sm:text-7xl',
-              phase === 'idle' && 'text-muted-foreground',
-              overtime && 'text-destructive',
-            )}
-          >
-            {phase === 'idle'
-              ? formatTimer(
-                  minutesToDurationMs(minutesValid ? parsedMinutes : 0),
-                )
-              : formatted}
-          </p>
-          <p
-            ref={timerStatus}
-            tabIndex={-1}
-            className="text-sm text-muted-foreground"
-          >
-            {phase === 'idle'
-              ? available
-                ? 'Timer not started'
-                : draft
-                  ? 'The timer starts with deck building, when the draft is over.'
-                  : currentRound
-                    ? 'Publish pairings to make the timer available.'
-                    : 'The timer becomes available while a round is in progress.'
-              : phase === 'paused'
-                ? overtime
-                  ? 'Paused in overtime'
-                  : 'Paused'
-                : overtime
-                  ? building
-                    ? 'Over time'
-                    : 'Time in round'
-                  : timer
-                    ? `of ${building ? '' : 'a '}${formatTimer(timer.durationMs)}${building ? ' to build' : ' round'}`
-                    : ''}
-          </p>
-        </div>
+        <TimerReadout
+          statusRef={timerStatus}
+          timer={timer}
+          building={building}
+          idleMs={minutesToDurationMs(minutesValid ? parsedMinutes : 0)}
+          idleStatus={
+            available
+              ? 'Timer not started'
+              : draft
+                ? 'The timer starts with deck building, when the draft is over.'
+                : currentRound
+                  ? 'Publish pairings to make the timer available.'
+                  : 'The timer becomes available while a round is in progress.'
+          }
+        />
 
-        {phase === 'idle' ? (
+        {!timer ? (
           <div className="flex items-end gap-2">
             <Field className="w-24">
               <FieldLabel htmlFor="timer-minutes">Minutes</FieldLabel>
@@ -222,7 +194,7 @@ function TimerCard({ board }: { board: PairingsBoard }) {
           </div>
         ) : (
           <div className="flex flex-wrap items-center justify-center gap-2">
-            {phase === 'paused' ? (
+            {timer.kind === 'paused' ? (
               <Button
                 type="button"
                 disabled={disabled}
@@ -268,7 +240,7 @@ function TimerCard({ board }: { board: PairingsBoard }) {
               fallbackFocusRef={timerStatus}
               actionLabel="Reset timer"
               targetLabel={`${board.tournament.name} · ${building ? 'Deck building' : describeCurrentRound(board)}`}
-              holdTarget={JSON.stringify([timer?.roundId, revision])}
+              holdTarget={JSON.stringify([timer.roundId, revision])}
               variant="destructive"
               disabled={disabled}
               onConfirm={handleReset}
@@ -280,6 +252,57 @@ function TimerCard({ board }: { board: PairingsBoard }) {
         )}
       </div>
     </section>
+  )
+}
+
+// Ticks twice a second. Keep the clock in here so that the card's inputs and
+// buttons, a held Reset included, don't render with it.
+function TimerReadout({
+  statusRef,
+  timer,
+  building,
+  idleMs,
+  idleStatus,
+}: {
+  statusRef: RefObject<HTMLParagraphElement | null>
+  timer: ReturnType<typeof activeRoundTimer>
+  building: boolean
+  // What to show while no timer is set.
+  idleMs: number
+  idleStatus: string
+}) {
+  const { phase, remainingMs, formatted } = useRoundTimer(timer)
+  const overtime = remainingMs < 0
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <p
+        aria-live="off"
+        className={cn(
+          'text-6xl font-semibold tabular-nums tracking-tight sm:text-7xl',
+          !timer && 'text-muted-foreground',
+          overtime && 'text-destructive',
+        )}
+      >
+        {timer ? formatted : formatTimer(idleMs)}
+      </p>
+      <p
+        ref={statusRef}
+        tabIndex={-1}
+        className="text-sm text-muted-foreground"
+      >
+        {!timer
+          ? idleStatus
+          : phase === 'paused'
+            ? overtime
+              ? 'Paused in overtime'
+              : 'Paused'
+            : overtime
+              ? building
+                ? 'Over time'
+                : 'Time in round'
+              : `of ${building ? '' : 'a '}${formatTimer(timer.durationMs)}${building ? ' to build' : ' round'}`}
+      </p>
+    </div>
   )
 }
 

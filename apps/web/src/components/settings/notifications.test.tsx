@@ -8,13 +8,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { AccountNotifications, EventNotifications } from './notifications'
 import type { Root } from 'react-dom/client'
 import type { FunctionReference } from 'convex/server'
-import type * as Core from '@paper-pairings/core'
 import type { NotificationOwner } from '@paper-pairings/core'
 
 const mocks = vi.hoisted(() => ({ data: vi.fn(), write: vi.fn() }))
 vi.mock('convex/react', () => ({ useQuery: mocks.data }))
-vi.mock('@paper-pairings/core', async (original) => ({
-  ...(await original<typeof Core>()),
+vi.mock('@paper-pairings/core/player-writes', () => ({
   useLivePlayerWrite: () => (fn: FunctionReference<'mutation'>, args: object) =>
     mocks.write(getFunctionName(fn), args),
 }))

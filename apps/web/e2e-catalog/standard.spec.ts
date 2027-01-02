@@ -124,13 +124,21 @@ test('Standard refuses an illegal draft and preserves the player submission afte
   ).toBeVisible()
   await review.getByRole('tab', { name: /Sideboard · 0/ }).click()
   const add = review.getByLabel('Add cards to sideboard')
-  // The single-card autocomplete is independent of the legality catalog.
-  await owner.route('https://api.scryfall.com/cards/autocomplete**', (route) =>
-    route.abort(),
-  )
-  await add.fill('Forest')
+  // Suggestions come from the downloaded catalog, never from Scryfall.
+  const scryfall: Array<string> = []
+  owner.on('request', (request) => {
+    const { hostname } = new URL(request.url())
+    if (hostname === 'scryfall.com' || hostname.endsWith('.scryfall.com'))
+      scryfall.push(request.url())
+  })
+  // Typed text is offered as it is, so the capital proves it was found.
+  await add.fill('forest')
+  await expect(review.getByRole('option').first()).toHaveText('Forest')
   await add.press('Enter')
-  await expect(review.getByText('Forest', { exact: true })).toBeVisible()
+  await expect(
+    review.getByRole('button', { name: 'Add one Forest' }),
+  ).toBeVisible()
+  expect(scryfall).toEqual([])
   await expect(
     review.getByRole('button', { name: 'Save correction' }),
   ).toBeDisabled()
@@ -152,7 +160,9 @@ test('Standard refuses an illegal draft and preserves the player submission afte
     player.getByText(/Staff corrected the list on file/),
   ).toBeVisible()
   await player.getByRole('tab', { name: /Sideboard · 1/ }).click()
-  await expect(player.getByText('Forest', { exact: true })).toBeVisible()
+  await expect(
+    player.getByRole('button', { name: 'Add one Forest' }),
+  ).toBeVisible()
   await expect(player.getByText('On file · Legal')).toBeVisible()
   await player.close()
 

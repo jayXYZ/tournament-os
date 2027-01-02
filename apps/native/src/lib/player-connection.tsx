@@ -15,13 +15,16 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AppState } from "react-native";
+import { onForegroundReturn } from "./foreground-return";
 import { useAppAuth } from "./use-app-auth";
 
 type Connection = {
   live: boolean;
   // Only retain mounted editors across a transport gap for this verified session.
   scope: string | null;
+  // The session Clerk and Convex agree on, before the server has answered for
+  // it on this socket. Use it to start reads early, never to show them.
+  session: string | null;
   subject: string | null;
   status:
     "connecting" | "offline" | "checking" | "unverified" | "failed" | "live";
@@ -65,17 +68,7 @@ export function PlayerConnectionProvider({
   // or signed-in foreground return. Convex updates active queries in one transition.
   const [wake, setWake] = useState(0);
   useEffect(() => {
-    // iOS can go inactive for a permission prompt or Face ID. Only a
-    // background trip warrants a new read, including background → inactive → active.
-    let backgrounded = AppState.currentState === "background";
-    const sub = AppState.addEventListener("change", (state) => {
-      if (state === "background") backgrounded = true;
-      if (state === "active" && backgrounded) {
-        backgrounded = false;
-        if (subject) setWake((n) => n + 1);
-      }
-    });
-    return () => sub.remove();
+    if (subject) return onForegroundReturn(() => setWake((n) => n + 1));
   }, [subject]);
   const [verified, setVerified] = useState<{
     scope: string;
@@ -177,8 +170,8 @@ export function PlayerConnectionProvider({
   }, [setWake, restarts, restart]);
   // Every screen reads this, including the ones behind other tabs.
   const connection = useMemo(
-    () => ({ live, scope, subject, status, retry }),
-    [live, scope, subject, status, retry],
+    () => ({ live, scope, session: identity, subject, status, retry }),
+    [live, scope, identity, subject, status, retry],
   );
   return <PlayerConnection value={connection}>{children}</PlayerConnection>;
 }

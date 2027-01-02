@@ -437,6 +437,8 @@ const answers: Record<string, unknown> = {
           name: 'Weekend badge',
           priceCents: 1500,
           confirmedCount: 24,
+          salesOpen: true,
+          effectiveSaleEndDate: convention.endDate,
         },
       ]
     : [],
@@ -450,7 +452,7 @@ const answers: Record<string, unknown> = {
             description: 'Admission for all convention days.',
             priceCents: 2000,
             totalWithFeesCents: 2194,
-            onSale: true,
+            salesOpen: true,
             soldOut: false,
             saleStartDate: null,
             saleEndDate: convention.endDate,
@@ -730,6 +732,11 @@ if (replay) {
   answers['tournaments/rounds:listRoundStandings'] = replay.rows
   answers['tournaments/rounds:previewStandings'] = null
 }
+// The large-field timing supplies its own matches and standings.
+Object.assign(
+  answers,
+  (window as Window & { fieldAnswers?: Record<string, unknown> }).fieldAnswers,
+)
 
 export function useQuery(ref: FunctionReference<'query'>, args: unknown) {
   if (args === 'skip') return undefined

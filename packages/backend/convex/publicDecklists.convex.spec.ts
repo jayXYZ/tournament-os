@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { fixtureRelease } from "../../shared/src/decklist.fixture";
+import { fixtureRelease, fixtureRows } from "../../shared/src/decklist.fixture";
+import { cardEntries } from "./model/scryfall";
 import { adjudicate } from "./adjudicationFixtures.runtime";
 import { api, internal } from "./_generated/api";
 import {
@@ -47,12 +48,13 @@ async function field(
     async (ctx) => {
       await ctx.db.insert("cardReleases", {
         version: fixtureRelease.version,
+        generation: 1,
         source: "fixture",
         counts: [],
         updatedAt: Date.now(),
       });
-      for (const [number, contents] of fixtureRelease.parts.entries()) {
-        await ctx.db.insert("cardBuckets", { number, contents });
+      for (const entry of cardEntries(fixtureRows)) {
+        await ctx.db.insert("cardEntries", { ...entry, generation: 1 });
       }
     },
   );

@@ -4,12 +4,21 @@ import {
   boardsEqual,
   normalizeBoard,
   parseDecklist,
+  type Boards,
   MAX_RAW_TEXT_LENGTH,
 } from "@paper-pairings/shared/decklist";
 import { unstartedOnDemandHours } from "@paper-pairings/shared/event-start";
-import { isConstructed } from "@paper-pairings/shared/decklist-coverage";
-import { checkDecklist } from "@paper-pairings/shared/decklist-legality";
-import { catalogFor } from "../cardCatalog";
+import {
+  isCatalogDelayed,
+  isConstructed,
+} from "@paper-pairings/shared/decklist-coverage";
+import {
+  checkDecklist,
+  flaggedStatus,
+  reviewFlag,
+} from "@paper-pairings/shared/decklist-legality";
+import { internal } from "../_generated/api";
+import { catalogFor, currentRelease, submittedKeys } from "../cardCatalog";
 import type { PaginationOptions } from "convex/server";
 import { requirePageSize } from "./pagination";
 import { MAX_DECK_NAME_LENGTH } from "@paper-pairings/shared/decklist-limits";
@@ -254,6 +263,17 @@ export async function getDecklist(
   return decklistView(ctx, tournament, registration, now, list);
 }
 
+// The cards a check looks up. In Limited that is only a declaration.
+function checkedCards(tournament: Tournament, lists: Boards[]): Boards[] {
+  return isConstructed(tournament.format)
+    ? lists
+    : lists.flatMap(({ companion }) =>
+        companion
+          ? { maindeck: [], sideboard: [{ name: companion, quantity: 1 }] }
+          : [],
+      );
+}
+
 async function decklistView(
   ctx: QueryCtx,
   tournament: Tournament,
@@ -261,10 +281,9 @@ async function decklistView(
   now: number,
   list: Doc<"tournamentDecklists"> | null,
 ) {
-  // Limited checks only need card data for a declaration.
   const catalog = await catalogFor(
     ctx,
-    list && (isConstructed(tournament.format) || list.companion) ? [list] : [],
+    checkedCards(tournament, list ? [list] : []),
   );
   return {
     registrationId: registration._id,
@@ -367,43 +386,37 @@ export async function missingDecklists(ctx: QueryCtx, tournament: Tournament) {
     }));
 }
 
-// Recheck the actual revision at read time, including on redeploy. No
-// background writer can lag a policy change or supersede a newer list.
-// Bound reads even with maximum-size UTF-8 boards and original paste text.
+// Flags are stored, so this reads only flagged lists and no card data. Bound
+// the bytes because a list may hold maximum-size boards and a full paste.
+// Entries that have left the event are skipped, so a page can come up short.
+export const REVIEW_PAGE_SIZE = 25;
+const maxListBytes = 4 * 1024 * 1024;
+
 export async function reviewDecklists(
   ctx: QueryCtx,
   tournament: Tournament,
   paginationOpts: PaginationOptions,
   now: number,
 ) {
-  requirePageSize(paginationOpts.numItems, 8);
+  requirePageSize(paginationOpts.numItems, REVIEW_PAGE_SIZE);
   if (!tournament.decklistRequired)
     return { page: [], isDone: true, continueCursor: "" };
   const result = await ctx.db
     .query("tournamentDecklists")
-    .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournament._id))
-    .paginate(paginationOpts);
-  const catalog = await catalogFor(
-    ctx,
-    isConstructed(tournament.format)
-      ? result.page
-      : result.page.filter((list) => list.companion),
-  );
+    .withIndex("by_tournamentId_and_review", (q) =>
+      q.eq("tournamentId", tournament._id).gt("review", undefined),
+    )
+    .paginate({ ...paginationOpts, maximumBytesRead: maxListBytes });
+  const release = await currentRelease(ctx);
+  const delayed = !release || isCatalogDelayed(release, now);
   const page = [];
   for (const list of result.page) {
-    const { status } = checkDecklist(
-      list,
-      tournament,
-      list.verdict.revision,
-      now,
-      catalog,
-    );
-    if (status === "legal") continue;
     const registration = await ctx.db.get(
       "tournamentRegistrations",
       list.registrationId,
     );
     if (
+      list.review &&
       registration &&
       registration.tournamentId === tournament._id &&
       activeEntry(registration)
@@ -411,13 +424,121 @@ export async function reviewDecklists(
       page.push({
         registrationId: registration._id,
         playerName: registrationOrganizerLabel(registration),
-        status,
+        status: flaggedStatus(list.review, delayed),
         acceptedStatus: list.verdict.status,
         companion: list.companion,
       });
     }
   }
   return { ...result, page };
+}
+
+// Brings stored flags up to date after a format or catalog change. Each batch
+// judges its lists by the format and catalog current in its own transaction,
+// and so does every submission. Whatever order they commit in, the recheck
+// started by the last change leaves every flag right. The event holds that
+// recheck's ID until it finishes, so staff can see that flags may still change
+// and an overtaken recheck can stop.
+const recheckBatch = 25;
+// A list has up to 1,000 distinct names and a transaction 4,096 index reads.
+const smallRecheckBatch = 3;
+const maxRecheckNames = 3000;
+
+export async function startRecheck(
+  ctx: MutationCtx,
+  { _id, decklistRecheck = 0 }: Tournament,
+) {
+  const recheck = Math.max(Date.now(), decklistRecheck + 1);
+  await ctx.db.patch("tournaments", _id, { decklistRecheck: recheck });
+  await ctx.scheduler.runAfter(0, internal.tournaments.decklists.recheckLists, {
+    tournamentId: _id,
+    recheck,
+    cursor: null,
+  });
+}
+
+export async function recheckLists(
+  ctx: MutationCtx,
+  args: {
+    tournamentId: Tournament["_id"];
+    recheck: number;
+    cursor: string | null;
+    small?: boolean;
+  },
+) {
+  const { tournamentId, recheck, cursor, small } = args;
+  const tournament = await ctx.db.get("tournaments", tournamentId);
+  if (tournament?.decklistRecheck !== recheck) return;
+  const result = await ctx.db
+    .query("tournamentDecklists")
+    .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+    .paginate({
+      cursor,
+      numItems: small ? smallRecheckBatch : recheckBatch,
+      maximumBytesRead: maxListBytes,
+    });
+  const lists = checkedCards(tournament, result.page);
+  const next = internal.tournaments.decklists.recheckLists;
+  if (!small && submittedKeys(lists).size > maxRecheckNames) {
+    await ctx.scheduler.runAfter(0, next, { ...args, small: true });
+    return;
+  }
+  const catalog = await catalogFor(ctx, lists);
+  for (const list of result.page) {
+    const review = reviewFlag(list, tournament, catalog);
+    if (review !== list.review)
+      await ctx.db.patch("tournamentDecklists", list._id, { review });
+  }
+  if (result.isDone)
+    await ctx.db.patch("tournaments", tournamentId, {
+      decklistRecheck: undefined,
+    });
+  else
+    await ctx.scheduler.runAfter(0, next, {
+      tournamentId,
+      recheck,
+      cursor: result.continueCursor,
+    });
+}
+
+// New card data can change any list still in use. Finished events keep their
+// flags. An event that returns to upcoming behind this scan starts its own
+// recheck. The release says so until the scan ends, because an event it has
+// not reached yet does not know that its flags are old. To repair flags by
+// hand, run tournaments/decklists:recheckActive without a generation.
+export async function recheckActive(
+  ctx: MutationCtx,
+  args: {
+    lifecycle: "upcoming" | "in_progress";
+    cursor: string | null;
+    generation?: number;
+  },
+) {
+  const { lifecycle, cursor } = args;
+  const release = await currentRelease(ctx);
+  const generation = args.generation ?? release?.generation;
+  // A newer release has its own scan.
+  if (!release || release.generation !== generation) return;
+  const result = await ctx.db
+    .query("tournaments")
+    .withIndex("by_lifecycle", (q) => q.eq("lifecycle", lifecycle))
+    .paginate({ cursor, numItems: 100 });
+  for (const tournament of result.page)
+    if (tournament.format !== "registration only")
+      await startRecheck(ctx, tournament);
+  const next = result.isDone
+    ? lifecycle === "upcoming"
+      ? { lifecycle: "in_progress" as const, cursor: null, generation }
+      : null
+    : { lifecycle, cursor: result.continueCursor, generation };
+  if (next)
+    await ctx.scheduler.runAfter(
+      0,
+      internal.tournaments.decklists.recheckActive,
+      next,
+    );
+  else
+    await ctx.db.patch("cardReleases", release._id, { rechecking: undefined });
 }
 
 function requireRevision(registration: Registration, expectedRevision: number) {
@@ -605,6 +726,7 @@ export async function submitDecklist(
   }
   const decklist = {
     verdict,
+    review: reviewFlag(submitted, tournament, catalog),
     correctionReason,
     corrected: correction ? (true as const) : undefined,
     tournamentId: tournament._id,
@@ -729,6 +851,8 @@ export async function decklistSettingsPatch(
         },
       },
     });
+    // Enforcement decides what is refused, never whether a list is flagged.
+    if (format !== tournament.format) await startRecheck(ctx, tournament);
   }
   const policy = policyChanged ? { enforceDecklistLegality: enforced } : {};
   if (

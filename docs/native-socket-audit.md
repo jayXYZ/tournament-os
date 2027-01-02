@@ -48,6 +48,12 @@ OkHttp. On failure after sending, OkHttp can retry a repeatable body on
 another connection. Expo fetch exposes no per-request one-shot flag.
 [Android player writes](../packages/tournament-core/src/player-fetch.android.ts)
 use React Native 0.85's XHR-backed fetch for preflight queries and mutations.
+Queries don't need the guard. They stay on this client because Expo's fetch
+has a separate OkHttp client and connection pool, so moving them would make
+the mutation open its own connection. Deck submissions and settings,
+registration and consent changes have no preflight. If a pooled connection has
+died, their mutation is the first request to find out and fails without a
+retry.
 The [prebuild plugin](../apps/native/plugins/with-convex-mutations.ts)
 adds an interceptor to React Native's existing request builder. Only a
 POST with a Convex-Client header at the configured origin's exact

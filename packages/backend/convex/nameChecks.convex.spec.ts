@@ -147,7 +147,7 @@ test("every name an organizer publishes goes through the slur filter", async () 
   );
   const [{ _id: ticketTypeId }] = await owner.query(
     api.conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   await refused(
     owner.mutation(api.conventions.ticketTypes.updateTicketType, {

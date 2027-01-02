@@ -4,7 +4,6 @@ import { UserRoundPlus } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { useStableQuery } from '@paper-pairings/core'
 import type { FormEvent } from 'react'
 import type { ManagedConvention } from '@/components/organizer-workspace/managed-event'
 import { formatAdmissionWindow } from '@/components/conventions/convention-display'
@@ -24,7 +23,7 @@ import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useBusyAction } from '@/hooks/use-busy-action'
-import { useClientClock } from '@/hooks/use-client-clock'
+import { useManagedTicketTypes } from '@/hooks/use-ticket-types'
 import { formatCents } from '@/lib/money'
 
 // "Add guest" for a convention (CONTEXT.md "Enrollment"): a badge by name
@@ -49,10 +48,8 @@ export function AddGuestBadgeDialog({
   // Every submission adds another person, so a second submit that lands
   // before the busy state renders must not go out.
   const submitting = useRef(false)
-  const now = useClientClock()
-  const ticketTypes = useStableQuery(
-    api.conventions.ticketTypes.listTicketTypesForOrganizer,
-    open && convention ? { conventionId: convention._id, now } : 'skip',
+  const ticketTypes = useManagedTicketTypes(
+    open && convention ? convention._id : null,
   )?.map((ticketType) => ({
     ...ticketType,
     unavailable: !ticketType.onSale

@@ -215,7 +215,7 @@ test("a suspended organization's convention sells no badges, and holders can sti
   await stranger.mutation(api.users.upsertMe, {});
   const [{ ticketTypeId }] = await t.query(
     conventions.ticketTypes.listPublicTicketTypes,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   const register = (client: typeof holder) =>
     client.mutation(conventions.registrations.registerSelfForConvention, {
@@ -250,9 +250,8 @@ test("a suspended organization's convention sells no badges, and holders can sti
   expect(
     await holder.query(conventions.ticketTypes.listPublicTicketTypes, {
       conventionId,
-      now: Date.now(),
     }),
-  ).toMatchObject([{ onSale: false }]);
+  ).toMatchObject([{ salesOpen: false }]);
   await expect(register(stranger)).rejects.toThrow();
   await cancelBadgeAsPlayer(holder, conventionId);
   expect(

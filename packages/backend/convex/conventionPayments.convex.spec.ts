@@ -150,7 +150,7 @@ async function seedPaidConvention(
   // Price the seeded default pass (ADR 0004: fees live on ticket types).
   const ticketTypes = await organizer.query(
     api.conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   const ticketTypeId = ticketTypes[0]!._id;
   await organizer.mutation(api.conventions.ticketTypes.updateTicketType, {
