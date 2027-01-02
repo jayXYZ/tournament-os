@@ -33,10 +33,11 @@ The sign-in sheet belongs to the live signed-out screen. If a disconnect
 closes it during sign-in, reopen **Sign in** after reconnecting to continue
 any pending Clerk steps.
 
-Opening Life Tracker or Settings stops the standings subscription and the
-hidden round clock. Coming back reads standings again from the top. Leaving the
-**Deck** tab ends its subscriptions too, unless a draft is open. A draft keeps
-the panel and the last saved version it needs offline.
+Opening Life Tracker or Settings stops the hidden round clock and the
+**Standings**, **History** and **Deck** subscriptions. Coming back reads them
+again from the top and turns off **Find my row**. Leaving **Deck** for another
+event tab ends its subscriptions too. An open draft keeps the **Deck** panel
+and the last saved version it needs offline.
 
 The previous-deck picker closes on disconnect. A copy already made into
 the open editor follows the local draft rules above. A registration-only

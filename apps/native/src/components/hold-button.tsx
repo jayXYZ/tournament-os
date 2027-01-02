@@ -81,9 +81,9 @@ export function HoldButton({
   // How far the sweep travels.
   const [width, setWidth] = useState(0);
   const mountedRef = useRef(false);
-  // The fill runs on the UI thread, so its callbacks arrive late. Each touch
-  // or release takes a new number, and callbacks from an older one do nothing.
-  // Otherwise a hold let go just short could still confirm.
+  // The fill runs on the UI thread, so reading its position takes time. Each
+  // touch, release or unmount takes a new number, and callbacks from an older
+  // one do nothing. Otherwise a late answer could rewind over a new hold.
   const gestureRef = useRef(0);
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Under reduce motion the hold is timed rather than animated; this is the
@@ -266,6 +266,9 @@ export function HoldButton({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      // The press can still be released after this.
+      phaseRef.current = "idle";
+      gestureRef.current += 1;
       progress.stopAnimation();
       if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
       if (holdTimerRef.current) clearTimeout(holdTimerRef.current);

@@ -560,6 +560,13 @@ test("leaving Deck ends its reads unless a draft would be lost", async () => {
   expect(readsDeck()).toBe(true);
   await tap("Match");
   expect(readsDeck()).toBe(false);
+  await tap("Deck");
+  mocks.focused.mockReturnValue(false);
+  render();
+  expect(readsDeck()).toBe(false);
+  mocks.focused.mockReturnValue(true);
+  render();
+  expect(readsDeck()).toBe(true);
 
   await build();
   await tap("Match");
@@ -595,7 +602,7 @@ test("leaving Deck ends its reads unless a draft would be lost", async () => {
   expect(document.body.textContent).toContain("Saved decklist");
 });
 
-test("another native tab pauses standings and the round clock, and keeps entries", async () => {
+test("another native tab pauses standings, history and the round clock, and keeps entries", async () => {
   await enterWin();
   await build();
   await tap("Match");
@@ -610,6 +617,15 @@ test("another native tab pauses standings and the round clock, and keeps entries
   mocks.focused.mockReturnValue(true);
   render();
   expect(mocks.standings).toHaveBeenCalled();
+  await tap("History");
+  mocks.focused.mockReturnValue(false);
+  render();
+  mocks.history.mockClear();
+  render();
+  expect(mocks.history).not.toHaveBeenCalled();
+  mocks.focused.mockReturnValue(true);
+  render();
+  expect(mocks.history).toHaveBeenCalled();
   await tap("Match");
   expect(document.body.textContent).toContain("1–0–0");
   mocks.focused.mockReturnValue(false);

@@ -192,8 +192,12 @@ manual comparisons of the relay log and visible boards.
 
 1. Open **Deck** as Player1. Revision 1 had 60 Island and a sideboard of
    one Badgermole Cub and two Forest. Edit and remove the Forest row.
-   Enter `down`. The 60/1 draft stays local without a submit action through
-   **checking**. After reconnect the server still has revision 1.
+   With `preflight` armed tap **Resubmit decklist** once. The socket dropped
+   and the read reply waited two seconds. The 60/1 draft stayed local
+   without a submit action through **checking**. After reconnect the
+   disconnect warning appeared and the server still had revision 1.
+   The current runner has no `preflight`. Enter `down` instead of saving,
+   then reconnect through `hold`.
 2. Arm `loss` and resubmit once. While disconnected, `status` showed
    revision 2, unverified, with 60 Island and one Cub. After reconnect
    **Review saved version** showed those boards and staff review because

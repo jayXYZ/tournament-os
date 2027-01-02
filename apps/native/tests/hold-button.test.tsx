@@ -60,6 +60,7 @@ test("a full hold confirms once", async () => {
   expect(confirm).toHaveBeenCalledOnce();
 });
 
+// React Native drops the callback of a stopped fill. The button doesn't rely on it.
 test("a fill that reports its end after the release does not confirm", async () => {
   touch("mousedown");
   await vi.waitFor(() => expect(runs).toHaveLength(1));
@@ -68,13 +69,39 @@ test("a fill that reports its end after the release does not confirm", async () 
   expect(confirm).not.toHaveBeenCalled();
 });
 
-test("a late answer from an earlier release leaves the next hold alone", async () => {
+// Reading a native value takes time. Collect the answers so a test can send
+// them late.
+function holdAnswers() {
   const late: ((value: number) => void)[] = [];
   vi.spyOn(Animated.Value.prototype, "stopAnimation").mockImplementation(
     (answer) => {
       if (answer) late.push(answer);
     },
   );
+  return late;
+}
+
+test("a button that is gone ignores late callbacks", async () => {
+  const late = holdAnswers();
+  touch("mousedown");
+  await vi.waitFor(() => expect(runs).toHaveLength(1));
+  act(() => root.render(null));
+  await end(runs[0]);
+  expect(confirm).not.toHaveBeenCalled();
+
+  act(() => root.render(<HoldButton label="Hold" onConfirm={confirm} />));
+  touch("mousedown");
+  await vi.waitFor(() => expect(runs).toHaveLength(2));
+  touch("mouseup");
+  await vi.waitFor(() => expect(late).toHaveLength(1));
+  act(() => root.render(null));
+  act(() => late[0](0.5));
+  // No rewind started.
+  expect(runs).toHaveLength(2);
+});
+
+test("a late answer from an earlier release leaves the next hold alone", async () => {
+  const late = holdAnswers();
   touch("mousedown");
   await vi.waitFor(() => expect(runs).toHaveLength(1));
   touch("mouseup");

@@ -367,7 +367,7 @@ function TournamentContent({
       )}
       {/* A draft lives only in this panel, along with the last saved version
           that it needs offline. Without one, leaving the tab ends its reads. */}
-      {(tab === "Deck" || drafting) && (
+      {((focused && tab === "Deck") || drafting) && (
         <View style={tab === "Deck" ? ui.fill : styles.hidden}>
           <Deck
             tournamentId={tournamentId}
@@ -679,7 +679,7 @@ function Play({
             )}
           </ScrollView>
         </View>
-        {tab === "History" && (
+        {focused && tab === "History" && (
           <History
             round={round}
             reporting={!!score?.busy}
