@@ -48,7 +48,7 @@ export function AlertToast({
   onClose,
 }: {
   alert: PlayerAlert | null | undefined
-  // The toast's six seconds ran out, or the player closed it or used its
+  // The alert's six seconds ran out, or the player closed it or used its
   // action. Never called when the source or the deadline withdraws it.
   onClose?: () => void
 }) {
@@ -81,8 +81,10 @@ export function AlertToast({
   const shown = live && !alert.announceOnly ? alert : null
   const spoken = live && alert.announceOnly ? alert : null
 
-  // Sonner pauses for the pointer but not for the keyboard.
+  // The alert in use, which must not leave. Sonner pauses for the pointer
+  // only, and stops when a toast beside this one leaves.
   const [focusedId, setFocusedId] = useState<string | null>(null)
+  const [hoveredId, setHoveredId] = useState<string | null>(null)
   const toastKey = useRef<string | null>(null)
   const id = shown?.id
   useEffect(() => {
@@ -93,19 +95,27 @@ export function AlertToast({
       toastKey.current !== null &&
       target.closest('[data-sonner-toast]')?.getAttribute('data-testid') ===
         toastKey.current
-    const track = (target: EventTarget | null) =>
+    const listening = new AbortController()
+    const { signal } = listening
+    const focus = (target: EventTarget | null) =>
       setFocusedId(inToast(target) ? id : null)
-    const focusIn = (event: FocusEvent) => track(event.target)
-    const focusOut = (event: FocusEvent) => track(event.relatedTarget)
-    document.addEventListener('focusin', focusIn)
-    document.addEventListener('focusout', focusOut)
+    const hover = (target: EventTarget | null) =>
+      setHoveredId(inToast(target) ? id : null)
+    document.addEventListener('focusin', (e) => focus(e.target), { signal })
+    document.addEventListener('focusout', (e) => focus(e.relatedTarget), {
+      signal,
+    })
+    document.addEventListener('pointerover', (e) => hover(e.target), { signal })
+    document.addEventListener('pointerout', (e) => hover(e.relatedTarget), {
+      signal,
+    })
     return () => {
-      document.removeEventListener('focusin', focusIn)
-      document.removeEventListener('focusout', focusOut)
+      listening.abort()
       if (toastKey.current) toast.dismiss(toastKey.current)
       toastKey.current = null
-      // A removed button takes focus with it, often without a focusout.
+      // A removed toast takes focus and hover with it, often with no event.
       setFocusedId(null)
+      setHoveredId(null)
     }
   }, [id])
 
@@ -113,7 +123,8 @@ export function AlertToast({
   const detail = shown?.detail
   const persist = !!shown?.persist
   const label = shown?.action.label
-  const held = persist || (id !== undefined && focusedId === id)
+  const held =
+    persist || (id !== undefined && (focusedId === id || hoveredId === id))
   useEffect(() => {
     const key = toastKey.current
     // No alert, or the player has closed this one.
@@ -123,6 +134,7 @@ export function AlertToast({
       if (toastKey.current !== key) return
       toastKey.current = null
       setFocusedId(null)
+      setHoveredId(null)
       latest.current.onClose?.()
     }
     toast(text, {

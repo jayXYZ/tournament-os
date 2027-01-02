@@ -164,7 +164,7 @@ test('two events alert separately, and losing one withdraws only its toast', () 
   }
   show(held, { ...other, kind: 'pairings_pending' })
   show(match, other)
-  // Side by side. A stacked one would expire behind the other, unread.
+  // Both in full. A stacked one would expire behind the other, unread.
   expect(
     document.querySelectorAll(
       onScreen + '[data-visible=true][data-expanded=true]',
@@ -292,6 +292,36 @@ test('a toast lasts six seconds, and longer under the pointer or focus', () => {
   settle(5000)
   expect(toasts()).toHaveLength(1)
   settle(1000)
+  settle()
+  expect(toasts()).toEqual([])
+})
+
+test('the pointer holds a toast when its neighbor leaves or focus moves on', () => {
+  const other = {
+    ...match,
+    myRegistrationId: 'other',
+    tournament: { name: 'Sunday Draft', lifecycle: 'in_progress' },
+  }
+  const point = (type: string, to: Element | null) =>
+    act(() => {
+      const event = { bubbles: true, relatedTarget: to }
+      action().dispatchEvent(new MouseEvent(type, event))
+      const plain = type === 'pointerover' ? 'mouseover' : 'mouseout'
+      action().dispatchEvent(new MouseEvent(plain, event))
+    })
+  show({ ...other, kind: 'pairings_pending' }, held)
+  show(other, match)
+  show(match)
+  expect(toasts()).toHaveLength(1)
+  point('pointerover', null)
+  settle(20_000)
+  expect(toasts()).toHaveLength(1)
+  act(() => action().focus())
+  act(() => action().blur())
+  settle(20_000)
+  expect(toasts()).toHaveLength(1)
+  point('pointerout', document.body)
+  settle(6000)
   settle()
   expect(toasts()).toEqual([])
 })

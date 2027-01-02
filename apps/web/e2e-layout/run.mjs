@@ -575,6 +575,17 @@ async function exerciseAlerts(page) {
     .filter({ hasText: 'Round 2 · Table 9' })
     .waitFor({ state: 'attached' })
   assert.equal(await notice.count(), 0)
+  // An open dialog takes the pointer from the page, but not from the alert.
+  await page.goto(
+    'https://layout.test/admin/tournaments/LOCAL/standings?review',
+  )
+  await page.getByRole('button', { name: 'My favorites' }).click()
+  await page.getByRole('button', { name: 'Browse ranks', exact: true }).click()
+  await page.getByRole('dialog').waitFor()
+  await publish(10)
+  await notice.getByText('Round 2 · Table 10').waitFor()
+  await view.click({ timeout: 5000 })
+  await page.waitForURL('**/tournaments/LOCAL/play')
 }
 
 // The phase editor uses crypto.randomUUID, available on secure origins.
