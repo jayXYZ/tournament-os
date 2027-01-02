@@ -20,6 +20,11 @@ const observe = vi.fn();
 const guest = vi.fn();
 const setupDue = vi.fn();
 const accountDue = vi.fn();
+const convex = {
+  url: "https://demo.convex.cloud",
+  connectionState: () => connection,
+  query: observe,
+};
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({
     isAuthenticated: connection.isWebSocketConnected,
@@ -36,11 +41,7 @@ vi.mock("convex/react", () => ({
   useMutation: () => () => {
     throw new Error("Unexpected realtime mutation");
   },
-  useConvex: () => ({
-    url: "https://demo.convex.cloud",
-    connectionState: () => connection,
-    query: observe,
-  }),
+  useConvex: () => convex,
 }));
 const token = vi.fn();
 vi.mock("./convex-clerk-auth", () => ({
@@ -127,19 +128,57 @@ test("a lost deck response or account change cannot overwrite another revision",
     maindeck: [{ name: "Forest", quantity: 60 }],
     sideboard: [],
   };
-  const saved = { registrationId, submissionOpen: true, revision: 1 };
-  respond(saved);
   request.mockRejectedValueOnce(new Error("lost"));
   await expect(save(args)).rejects.toThrow("Could not confirm");
-  respond({ ...saved, revision: 2 });
-  await expect(save(args)).rejects.toThrow("Decklist changed");
-  respond({ ...saved, registrationId: "someone else" });
-  await expect(save(args)).rejects.toThrow("Decklist changed");
-  respond({ ...saved, submissionOpen: false });
-  await expect(save(args)).rejects.toThrow("closed");
-  expect(
-    request.mock.calls.filter(([url]) => url.endsWith("/mutation")),
-  ).toHaveLength(1);
+  expect(request).toHaveBeenCalledOnce();
+  // The server refuses each of these inside the save itself
+  // (decklists.convex.spec.ts), so nothing is read first.
+  for (const refusal of [
+    "Decklist changed. Reopen it to review the latest version.",
+    "Registration changed. Reopen your decklist.",
+    "Decklist submission is closed for this tournament",
+  ]) {
+    request.mockResolvedValueOnce(
+      Response.json({
+        status: "error",
+        errorMessage: refusal,
+        errorData: refusal,
+      }),
+    );
+    await expect(save(args)).rejects.toThrow(refusal);
+  }
+  expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(
+    Array(4).fill("/api/mutation"),
+  );
+  for (const [, options] of request.mock.calls)
+    expect(JSON.parse(options.body).args).toEqual([
+      { ...args, expectedRegistrationId: registrationId },
+    ]);
+});
+
+test("a deck save cut off before it is sent never reaches the server", async () => {
+  let release!: (token: string) => void;
+  token.mockReturnValueOnce(
+    new Promise<string>((resolve) => {
+      release = resolve;
+    }),
+  );
+  const pending = save({
+    tournamentId,
+    expectedRevision: 1,
+    maindeck: [{ name: "Forest", quantity: 60 }],
+    sideboard: [],
+  });
+  connection.connectionCount++;
+  release("stale");
+  await expect(pending).rejects.toThrow(/disconnected/);
+  expect(request).not.toHaveBeenCalled();
+});
+
+test("a player write keeps its identity across renders", () => {
+  const first = write;
+  act(() => root.render(createElement(Probe)));
+  expect(write).toBe(first);
 });
 
 test("a stalled session times out, frees the lock and never resumes the original drop", async () => {

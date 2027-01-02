@@ -323,6 +323,45 @@ test("decklist submission closes once the tournament starts", async () => {
   ).rejects.toThrow("Decklist submission is closed for this tournament");
 });
 
+// The player apps save without reading first, so these are the only checks
+// between a repeated or misdirected save and the list on file.
+test("a save repeated after a lost response or sent for another seat changes nothing", async () => {
+  const t = createConvexTest();
+  const { tournamentId, registrationIds } = await seedOpenTournament(t, 2);
+  const player = t.withIdentity(playerIdentity(1));
+  const save = {
+    tournamentId,
+    expectedRevision: 0,
+    expectedRegistrationId: registrationIds[0],
+    maindeck: [{ name: "Island", quantity: 60 }],
+    sideboard: [],
+  };
+  await player.mutation(api.tournaments.decklists.submitMyDecklist, save);
+  await expect(
+    player.mutation(api.tournaments.decklists.submitMyDecklist, {
+      ...save,
+      maindeck: [{ name: "Mountain", quantity: 60 }],
+    }),
+  ).rejects.toThrow("Decklist changed");
+  await expect(
+    t
+      .withIdentity(playerIdentity(2))
+      .mutation(api.tournaments.decklists.submitMyDecklist, save),
+  ).rejects.toThrow("Registration changed");
+  const read = (number: number) =>
+    t
+      .withIdentity(playerIdentity(number))
+      .query(api.tournaments.decklists.getMyDecklist, {
+        now: Date.now(),
+        tournamentId,
+      });
+  expect(await read(1)).toMatchObject({
+    revision: 1,
+    decklist: { maindeck: save.maindeck },
+  });
+  expect(await read(2)).toMatchObject({ revision: 0, decklist: null });
+});
+
 test("getMyDecklist is null for signed-out, unregistered, and cancelled callers", async () => {
   const t = createConvexTest();
   const { tournamentId } = await seedOpenTournament(t, 1);

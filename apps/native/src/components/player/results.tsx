@@ -14,15 +14,15 @@ import {
   type MyCurrentMatch,
   type StandingRow,
 } from "@paper-pairings/core";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { FlatList, Modal, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { palette } from "@/lib/palette";
-import { Action, RetryBoundary, ui } from "./controls";
+import { Action, listWindow, RetryBoundary, ui } from "./controls";
 
 type EventProps = { tournamentId: Id<"tournaments"> };
 
-function Ranking({ row }: { row: StandingRow }) {
+const Ranking = memo(function Ranking({ row }: { row: StandingRow }) {
   const status = standingStatusLabel(row);
   return (
     <View
@@ -52,7 +52,12 @@ function Ranking({ row }: { row: StandingRow }) {
       </View>
     </View>
   );
-}
+});
+
+const rankingKey = (row: StandingRow) => String(row.rank);
+const renderRanking = ({ item }: { item: StandingRow }) => (
+  <Ranking row={item} />
+);
 
 export function Standings({
   event,
@@ -93,8 +98,9 @@ export function Standings({
         </View>
       }
       data={filtered ? [me] : data.rows}
-      keyExtractor={(row) => String(row.rank)}
-      renderItem={({ item }) => <Ranking row={item} />}
+      keyExtractor={rankingKey}
+      renderItem={renderRanking}
+      windowSize={listWindow}
     />
   );
 }

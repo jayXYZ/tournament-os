@@ -33,6 +33,12 @@ The sign-in sheet belongs to the live signed-out screen. If a disconnect
 closes it during sign-in, reopen **Sign in** after reconnecting to continue
 any pending Clerk steps.
 
+Opening Life Tracker or Settings stops the hidden round clock and the
+**Standings**, **History** and **Deck** subscriptions. Coming back reads them
+again from the top and turns off **Find my row**. Leaving **Deck** for another
+event tab ends its subscriptions too. An open draft keeps the **Deck** panel
+and the last saved version it needs offline.
+
 The previous-deck picker closes on disconnect. A copy already made into
 the open editor follows the local draft rules above. A registration-only
 event stays on the roster screen. Hide seat status, ticket numbers, payment
@@ -77,8 +83,9 @@ three-second limit, because a socket can die in the background without the app
 noticing. Returning again doesn't extend the limit, and only a matching answer
 restores live access. During the check the app treats pairing changes as a
 silent baseline, suppresses foreground notification banners, hides the payment
-screen and disables both checkout and the button that pays on the web. Reports,
-drops and deck submissions keep their own authenticated preflight.
+screen and disables both checkout and the button that pays on the web. Reports
+and drops keep their own authenticated preflight, and a deck submission is
+checked by the server as it saves.
 
 Each query still enforces its own permissions.
 Ship the query with the backend before using this native build. Recheck
@@ -106,13 +113,14 @@ observation is pending. Only the raw observation enables reporting,
 opponent access, dropping or the clock. A new assignment during normal
 connected play can still announce once.
 
-Report, drop and deck submission use the existing authenticated HTTP
-preflight and server transaction. Registration, withdrawal, Claim,
-sharing or withdrawing consent, deleting answers and notification preference
-changes also use bounded HTTP on native. They verify the caller
-and wait for a new socket read after acceptance. A lost response, a timeout
-or a change of connection during preflight never schedules an app replay.
-Android's HTTP transport can independently retry a POST. Rebuild Android
+Report and drop use the existing authenticated HTTP preflight and server
+transaction. Deck submission goes straight to that transaction, which checks
+the seat, the saved revision and the deadline together. Registration,
+withdrawal, Claim, sharing or withdrawing consent, deleting answers and
+notification preference changes also use bounded HTTP on native. They verify
+the caller and wait for a new socket read after acceptance. A lost response, a
+timeout or a change of connection during preflight never schedules an app
+replay. Android's HTTP transport can independently retry a POST. Rebuild Android
 with the target Convex origin to apply the mutation guard. See the
 [loopback socket checks and build requirements](native-socket-audit.md)
 and the [Convex 1.52 results](convex-pilot-checks.md#player-reconnect).
