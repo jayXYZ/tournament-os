@@ -86,15 +86,6 @@ const assets = [
     size: 512,
     layers: [[mark, "#FFFFFF", ADAPTIVE_SCALE]],
   },
-  // Mirrors apps/web/public/favicon.svg: the mark on a rounded ink tile.
-  {
-    file: "favicon.png",
-    size: 48,
-    layers: [
-      [roundedSquare(VIEWBOX, 96), palette.background, 1],
-      [mark, markFill, 1],
-    ],
-  },
 ];
 
 for (const { file, size, layers } of assets) {

@@ -15,6 +15,10 @@ import { JoinEventView } from "@/components/join-event-view";
 const register = vi.hoisted(() => vi.fn());
 vi.mock("@paper-pairings/core", async (original) => ({
   ...(await original<typeof import("@paper-pairings/core")>()),
+  useMyEntryOrder: () => null,
+  useFeePreview: () => null,
+}));
+vi.mock("@paper-pairings/core/player-writes", () => ({
   useLivePlayerWrite:
     () => (mutation: FunctionReference<"mutation">, args: unknown) => {
       const name = getFunctionName(mutation);
@@ -23,8 +27,6 @@ vi.mock("@paper-pairings/core", async (original) => ({
 
       throw new Error("Unexpected write " + name);
     },
-  useMyEntryOrder: () => null,
-  useFeePreview: () => null,
 }));
 vi.mock("react-native-safe-area-context", async () => ({
   SafeAreaView: (await import("react-native")).View,

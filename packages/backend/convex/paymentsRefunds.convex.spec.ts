@@ -474,7 +474,7 @@ test("Staff can set fees and remove entrants with a policy refund, but only mana
   );
   const [ticket] = await staff.query(
     api.conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   await staff.mutation(api.conventions.ticketTypes.updateTicketType, {
     ticketTypeId: ticket._id,

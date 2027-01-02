@@ -1,0 +1,70 @@
+/* A ready tournament step is the organizer's one consequential action. Two
+   quiet, staggered rings make that moment legible without turning the whole
+   progress strip into an alert. */
+@keyframes advance-step-ring {
+  0% {
+    opacity: 0;
+    transform: scale(1, 1);
+  }
+  16% {
+    opacity: 0.42;
+  }
+  72%,
+  100% {
+    opacity: 0;
+    transform: scale(1.045, 1.38);
+  }
+}
+.advance-step-attention {
+  position: relative;
+  isolation: isolate;
+}
+.advance-step-attention::before,
+.advance-step-attention::after {
+  position: absolute;
+  inset: 0;
+  border: 1px solid color-mix(in oklch, var(--accent-brand) 70%, transparent);
+  border-radius: var(--radius-3);
+  content: '';
+  pointer-events: none;
+  animation: advance-step-ring 2.8s cubic-bezier(0.2, 0.7, 0.25, 1) infinite;
+}
+.advance-step-attention::after {
+  animation-delay: 1.4s;
+}
+.advance-step-attention > [data-slot='button'] {
+  box-shadow: 0 1px 2px color-mix(in oklch, var(--foreground) 16%, transparent);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .advance-step-attention
+    > [data-slot='button']:not([data-phase='holding']):hover {
+    box-shadow: 0 4px 10px
+      color-mix(in oklch, var(--foreground) 14%, transparent);
+    transform: translateY(-1px);
+  }
+}
+.advance-step-attention > [data-slot='button']:focus-visible {
+  box-shadow: 0 4px 10px color-mix(in oklch, var(--foreground) 14%, transparent);
+  transform: translateY(-1px);
+}
+.advance-step-attention:has([data-phase='holding'])::before,
+.advance-step-attention:has([data-phase='holding'])::after,
+.advance-step-attention:has([data-phase='pending'])::before,
+.advance-step-attention:has([data-phase='pending'])::after,
+.advance-step-attention:has([data-phase='success'])::before,
+.advance-step-attention:has([data-phase='success'])::after {
+  animation: none;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .advance-step-attention::before,
+  .advance-step-attention::after {
+    animation: none;
+    opacity: 0;
+  }
+  .advance-step-attention > [data-slot='button'],
+  .advance-step-attention > [data-slot='button']:focus-visible {
+    transition: none;
+    transform: none;
+  }
+}

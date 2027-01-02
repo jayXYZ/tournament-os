@@ -64,7 +64,7 @@ async function addPrivateConvention(
   }
   const [ticket] = await organizer.query(
     api.conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId, now: Date.now() },
+    { conventionId },
   );
   const publicCode = (await t.run((ctx) =>
     ctx.db.get("conventions", conventionId),
@@ -131,7 +131,7 @@ async function readPage(
   );
   const tickets = await viewer.query(
     api.conventions.ticketTypes.listPublicTicketTypes,
-    { conventionId, inviteCode, now: Date.now() },
+    { conventionId, inviteCode },
   );
   const events = await viewer.query(
     api.conventions.events.listPublicChildEvents,

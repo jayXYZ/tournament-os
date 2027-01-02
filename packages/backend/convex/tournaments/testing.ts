@@ -2,7 +2,7 @@ import { v } from "convex/values";
 
 import { podSizes } from "@paper-pairings/shared/draft";
 import { internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { internalMutation, mutation } from "../_generated/server";
 import { requireActiveMembership } from "../model/access";
@@ -35,6 +35,7 @@ import {
   validCapacity,
 } from "../model/tournaments";
 import {
+  SIMULATED_RESULTS_PER_BATCH,
   generateTestResults,
   requireTestConfig,
   seedTestPlayers as seedTestPlayersModel,
@@ -251,12 +252,51 @@ export const generateTestRoundResults = mutation({
       throw new Error("Current round not found");
     }
 
-    await generateTestResults(
+    await generateTestResultsBatch(
       ctx,
       tournament,
       await requireRoundForTournament(ctx, tournament, roundId),
     );
     return roundId;
+  },
+});
+
+// Returns with the rest of a large round still scheduled. The board shows
+// each batch as it lands, and the round cannot complete before the last one.
+async function generateTestResultsBatch(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+  round: Doc<"tournamentRounds">,
+) {
+  const { done } = await generateTestResults(
+    ctx,
+    tournament,
+    round,
+    SIMULATED_RESULTS_PER_BATCH,
+  );
+  if (!done)
+    await ctx.scheduler.runAfter(
+      0,
+      internal.tournaments.testing.continueTestRoundResults,
+      { roundId: round._id },
+    );
+}
+
+export const continueTestRoundResults = internalMutation({
+  args: { roundId: v.id("tournamentRounds") },
+  returns: v.null(),
+  handler: async (ctx, { roundId }) => {
+    // The event may have been cancelled, rewound or reset since.
+    const round = await ctx.db.get("tournamentRounds", roundId);
+    const tournament =
+      round && (await ctx.db.get("tournaments", round.tournamentId));
+    if (
+      round?.roundStatus === "in_progress" &&
+      tournament?.lifecycle === "in_progress" &&
+      !tournament.pendingCleanup
+    )
+      await generateTestResultsBatch(ctx, tournament, round);
+    return null;
   },
 });
 

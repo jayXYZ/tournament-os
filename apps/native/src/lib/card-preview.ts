@@ -1,4 +1,4 @@
-import { createPreviewCache } from "@paper-pairings/core";
+import { createPreviewCache } from "@paper-pairings/core/card-catalog";
 
 async function cacheFile() {
   const { File, Paths } = await import("expo-file-system");

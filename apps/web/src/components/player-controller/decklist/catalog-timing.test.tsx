@@ -107,8 +107,7 @@ vi.mock('convex/react', () => ({
     status: 'Exhausted',
   }),
 }))
-vi.mock(import('@paper-pairings/core'), async (original) => ({
-  ...(await original()),
+vi.mock('@paper-pairings/core/card-catalog', () => ({
   useCardCatalog: () => (db.published ? fixtureCatalog : null),
 }))
 vi.mock(import('@tanstack/react-router'), async (original) => ({

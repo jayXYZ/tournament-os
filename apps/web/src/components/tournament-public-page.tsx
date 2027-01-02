@@ -6,7 +6,7 @@ import {
   registrationClosing,
 } from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
-import { Suspense, lazy, useDeferredValue, useState } from 'react'
+import { Suspense, useDeferredValue, useState } from 'react'
 import {
   decklistSharingLabel,
   deriveRegistrationAction,
@@ -41,6 +41,7 @@ import type {
 } from '@paper-pairings/core'
 import { SuspendedEventNotice } from '@/components/suspended-event-notice'
 import { DetailLine } from '@/components/shared/detail-line'
+import { LazyMarkdownContent } from '@/components/shared/lazy-markdown-content'
 import { LoadingCard } from '@/components/shared/loading-card'
 import { OpenInApp } from '@/components/shared/open-in-app'
 import { PageNotFound } from '@/components/shared/page-not-found'
@@ -104,19 +105,6 @@ export function TournamentPublicPage({
       />
     </SiteShell>
   )
-}
-
-// Only an event with a description needs the Markdown renderer. If it can't
-// load, show the text as written: registration must not go down with it.
-const MarkdownContent = lazy(() =>
-  import('@/components/shared/markdown-content').then(
-    (module) => ({ default: module.MarkdownContent }),
-    () => ({ default: PlainDetails }),
-  ),
-)
-
-function PlainDetails({ markdown }: { markdown: string }) {
-  return <p className="text-sm wrap-anywhere whitespace-pre-wrap">{markdown}</p>
 }
 
 function LoadingEvent() {
@@ -466,7 +454,7 @@ function TournamentDetails({
         {details ? (
           <>
             <Separator />
-            <MarkdownContent markdown={details} />
+            <LazyMarkdownContent markdown={details} />
           </>
         ) : null}
       </div>

@@ -4,11 +4,10 @@ import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { useStableQuery } from '@paper-pairings/core'
 import { isConventionLocked } from './is-convention-locked'
 import type { FormEvent } from 'react'
-import type { FunctionReturnType } from 'convex/server'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { ManagedTicketType } from '@/hooks/use-ticket-types'
 import {
   formatAdmissionWindow,
   formatSaleWindow,
@@ -52,11 +51,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { useClientClock } from '@/hooks/use-client-clock'
+import { useManagedTicketTypes } from '@/hooks/use-ticket-types'
 import { formatCents } from '@/lib/money'
-
-type OrganizerTicketType = FunctionReturnType<
-  typeof api.conventions.ticketTypes.listTicketTypesForOrganizer
->[number]
 
 // The convention's passes (ADR 0004): each ticket type composes a price, a
 // per-type capacity, an admission window and a sale window. This card lists them and hosts the add/edit dialog.
@@ -73,14 +69,11 @@ export function TicketTypesCard({
   // offering a dialog whose submit it would refuse.
   const now = useClientClock()
   const started = now >= convention.startDate
-  const ticketTypes = useStableQuery(
-    api.conventions.ticketTypes.listTicketTypesForOrganizer,
-    { conventionId: convention._id, now },
-  )
+  const ticketTypes = useManagedTicketTypes(convention._id)
   const deleteTicketType = useMutation(
     api.conventions.ticketTypes.deleteTicketType,
   )
-  const [editing, setEditing] = useState<OrganizerTicketType | null>(null)
+  const [editing, setEditing] = useState<ManagedTicketType | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
 
   return (
@@ -220,7 +213,7 @@ function TicketTypeDialog({
   onClose,
 }: {
   convention: Doc<'conventions'>
-  ticketType: OrganizerTicketType | null
+  ticketType: ManagedTicketType | null
   onClose: () => void
 }) {
   const createTicketType = useMutation(

@@ -1,5 +1,5 @@
 /* Typography for organizer-written markdown. It is imported by
-   markdown-content.tsx so that pages without markdown don't download it.
+   markdown-prose.ts so that pages without markdown don't download it.
 
    The classes go in the components layer. This file can load after app.css,
    and utilities such as max-w-none must still override `prose`. */
