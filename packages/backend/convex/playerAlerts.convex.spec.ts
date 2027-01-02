@@ -236,8 +236,6 @@ test("the clock, a due reminder and settings reach the alerts", async () => {
   await player.mutation(api.push.save, {
     settings: {
       ...defaults,
-      zone: "America/New_York",
-      quiet: { from: "22:00", to: "08:00" },
       inApp: all,
     },
   });
@@ -251,8 +249,6 @@ test("the clock, a due reminder and settings reach the alerts", async () => {
   );
   expect((await observe()).alerts).toEqual({
     inApp: all,
-    zone: "America/New_York",
-    quiet: { from: "22:00", to: "08:00" },
     clockStarted: false,
     reminder: false,
   });
@@ -262,7 +258,7 @@ test("the clock, a due reminder and settings reach the alerts", async () => {
     clockStarted: true,
     reminder: false,
   });
-  // The clock plus two minutes: 11:02 in New York, outside quiet hours.
+  // The clock plus two minutes.
   vi.setSystemTime(now + 180000);
   await t.mutation(internal.outbox.checkDeadline, { matchId: match._id });
   expect((await observe()).alerts).toMatchObject({ reminder: true });
@@ -270,7 +266,6 @@ test("the clock, a due reminder and settings reach the alerts", async () => {
     ownerId: event.tournamentId,
     alert: "pairing",
     on: false,
-    zone: "UTC",
   });
   expect((await observe()).alerts?.inApp).toEqual({ ...all, pairing: false });
 });

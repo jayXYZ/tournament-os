@@ -378,8 +378,8 @@ for the expected outcomes and what it leaves unverified.
   Have A resubmit before play and verify only the replacement remains.
   With round one held, verify A cannot edit but Staff can make a correction.
 - Enable in-app notices for A–D. Enable push and reminders for A and B only.
-  A has two devices with one selected. Turn quiet hours off. Set the
-  reminder offset to two minutes.
+  A has two devices with one selected. Set the reminder offset
+  to two minutes.
 
 ### Exercise the live event
 
@@ -403,9 +403,9 @@ for the expected outcomes and what it leaves unverified.
   cancellation, pending alerts stop and no lists or matches are released.
   Check the mail capture for the whole run. Only D's invitation should appear.
 - Repeat a release with physical iOS and Android devices and a controlled
-  inbox. Confirm foreground and cold-start behavior, sign-out, quiet hours
-  and the actual destination. Record simulated checks separately. Provider
-  acceptance alone cannot establish device receipt.
+  inbox. Confirm foreground and cold-start behavior, sign-out and the
+  actual destination. Record simulated checks separately. Provider acceptance
+  alone cannot establish device receipt.
 
 ### Pass criteria
 

@@ -9,7 +9,6 @@ import {
   ScrollView,
   Switch,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -254,7 +253,6 @@ function Editor({ ownerId }: { ownerId?: NotificationOwner }) {
     );
   const { groups, settings, change, busy, dirty, overridden, message, submit } =
     form;
-  const { quiet } = settings;
   return (
     <>
       <Text accessibilityRole="header" style={ui.title}>
@@ -262,8 +260,7 @@ function Editor({ ownerId }: { ownerId?: NotificationOwner }) {
       </Text>
       {ownerId ? (
         <Text style={ui.muted}>
-          Turn off account alerts just for this event. {settings.zone}
-          {quiet && ` · Quiet from ${quiet.from} to ${quiet.to}`}
+          Turn off account alerts just for this event.
         </Text>
       ) : (
         <View style={ui.card}>
@@ -279,41 +276,6 @@ function Editor({ ownerId }: { ownerId?: NotificationOwner }) {
             change={(detailed) => change({ detailed })}
             disabled={busy}
           />
-          <Text style={ui.text}>Time zone (IANA)</Text>
-          <TextInput
-            style={ui.input}
-            accessibilityLabel="Time zone"
-            value={settings.zone}
-            editable={!busy}
-            onChangeText={(zone) => change({ zone })}
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-          <Toggle
-            label="Quiet hours"
-            on={!!quiet}
-            change={(on) =>
-              change({ quiet: on ? { from: "22:00", to: "08:00" } : null })
-            }
-            disabled={busy}
-          />
-          {quiet &&
-            (["from", "to"] as const).map((key) => (
-              <View key={key}>
-                <Text style={ui.text}>
-                  {key === "from" ? "From" : "Until"} (24-hour HH:mm)
-                </Text>
-                <TextInput
-                  style={ui.input}
-                  editable={!busy}
-                  accessibilityLabel={key}
-                  value={quiet[key]}
-                  onChangeText={(value) =>
-                    change({ quiet: { ...quiet, [key]: value } })
-                  }
-                />
-              </View>
-            ))}
         </View>
       )}
       {groups.map((group) => (

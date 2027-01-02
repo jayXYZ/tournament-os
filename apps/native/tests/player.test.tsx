@@ -1178,8 +1178,6 @@ test("in-app opt-out leaves reporting available and starts and reminders never r
     inApp: { pairing: false, round: true, reminder: true, tournament: true },
     clockStarted: false,
     reminder: false,
-    quiet: null,
-    zone: "UTC",
   };
   const current = {
     ...match,

@@ -398,12 +398,9 @@ const answers: Record<string, unknown> = {
   'users:hasUnclaimedGuest': false,
   'users:me': player,
   'push:settings': {
-    configured: true,
     settings: {
       enabled: false,
       detailed: false,
-      zone: 'America/New_York',
-      quiet: null,
       inApp: { tournament: true, pairing: true, round: false, reminder: false },
       push: { tournament: true, pairing: true, round: false, reminder: false },
     },

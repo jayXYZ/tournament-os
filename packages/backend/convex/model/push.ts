@@ -1,4 +1,3 @@
-import moment from "moment-timezone";
 import type { Infer } from "convex/values";
 import { env, type QueryCtx, type MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -21,8 +20,6 @@ const initial = {
 export const defaults: Settings = {
   enabled: false,
   detailed: false,
-  zone: "UTC",
-  quiet: null,
   inApp: initial,
   push: initial,
 };
@@ -75,14 +72,6 @@ export function narrow(settings: Settings, limits?: Choices): Choices {
   }
   return { inApp: channel("inApp"), push: channel("push") };
 }
-export function quietAt(settings: Settings, at: number) {
-  const { quiet, zone } = settings;
-  if (!quiet) return false;
-  const local = moment.tz(at, zone).format("HH:mm");
-  return quiet.from < quiet.to
-    ? local >= quiet.from && local < quiet.to
-    : local >= quiet.from || local < quiet.to;
-}
 
 export async function choices(ctx: QueryCtx, userId: User, ownerId?: Owner) {
   const row = await account(ctx, userId);
@@ -101,20 +90,12 @@ export async function read(ctx: QueryCtx, ownerId?: Owner) {
   const user = await currentUserOrNull(ctx);
   if (!user || (ownerId && !(await canCustomize(ctx, user._id, ownerId))))
     return null;
-  return choices(ctx, user._id, ownerId);
+  const { settings, limits, effective } = await choices(ctx, user._id, ownerId);
+  return { settings, limits, effective };
 }
 
 export async function save(ctx: MutationCtx, settings: Settings) {
   const userId = (await requireCurrentUser(ctx))._id;
-  const { zone, quiet } = settings;
-  if (zone.length > 80 || !moment.tz.names().includes(zone))
-    throw userError("Choose an IANA time zone, such as America/New_York.");
-  if (
-    quiet &&
-    (quiet.from === quiet.to ||
-      ![quiet.from, quiet.to].every((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)))
-  )
-    throw userError("Use two different times in 24-hour HH:mm format.");
   const prior = await account(ctx, userId);
   if (prior)
     await ctx.db.patch("notificationSettings", prior._id, {
@@ -154,12 +135,10 @@ export async function setAlert(
     ownerId,
     alert,
     on,
-    zone,
   }: {
     ownerId?: Owner;
     alert: keyof Choices["inApp"];
     on: boolean;
-    zone: string;
   },
 ) {
   const userId = (await requireCurrentUser(ctx))._id;
@@ -173,12 +152,7 @@ export async function setAlert(
     );
     return await limit(ctx, ownerId, muted ? channels : null);
   }
-  // The first save fixes the zone for quiet hours set later on the phone. A
-  // browser can report one the server doesn't know, which must not block it.
-  const settings = (await account(ctx, userId))?.preferences ?? {
-    ...defaults,
-    zone: moment.tz.names().includes(zone) ? zone : defaults.zone,
-  };
+  const settings = (await account(ctx, userId))?.preferences ?? defaults;
   await save(ctx, {
     ...settings,
     inApp: { ...settings.inApp, [alert]: on },
