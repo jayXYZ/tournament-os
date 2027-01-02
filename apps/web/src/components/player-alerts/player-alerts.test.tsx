@@ -316,6 +316,13 @@ test('the pointer holds a toast when its neighbor leaves or focus moves on', () 
   // Both stay. One leaving would slide the other out from under the pointer.
   settle(20_000)
   expect(toasts()).toHaveLength(2)
+  // So does one that takes its neighbor's place, with the pointer still.
+  show({ ...other, alerts: { ...alerts, clockStarted: true } }, match)
+  settle(20_000)
+  expect(toasts().sort()).toEqual([
+    'Round 1 · Table 7 | Friday Modern',
+    'The round clock has started. | Sunday Draft',
+  ])
   show(match)
   settle()
   settle(20_000)

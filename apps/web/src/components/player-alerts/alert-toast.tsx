@@ -81,17 +81,32 @@ export function AlertToast({
   const shown = live && !alert.announceOnly ? alert : null
   const spoken = live && alert.announceOnly ? alert : null
 
-  // The alert in use, which must not leave. The pointer holds it from any
-  // toast, because one leaving would move the others out from under it.
+  // The pointer on any toast holds every alert, because one leaving would move
+  // the others out from under it. Kept from one alert to the next: a toast that
+  // arrives under or beside a still pointer causes no event.
+  const [hovered, setHovered] = useState(false)
+  useEffect(() => {
+    const hover = (target: EventTarget | null) =>
+      setHovered(
+        target instanceof Element && !!target.closest('[data-sonner-toast]'),
+      )
+    const over = (event: PointerEvent) => hover(event.target)
+    const out = (event: PointerEvent) => hover(event.relatedTarget)
+    document.addEventListener('pointerover', over)
+    document.addEventListener('pointerout', out)
+    return () => {
+      document.removeEventListener('pointerover', over)
+      document.removeEventListener('pointerout', out)
+    }
+  }, [])
+
   const [focusedId, setFocusedId] = useState<string | null>(null)
-  const [hoveredId, setHoveredId] = useState<string | null>(null)
   const toastKey = useRef<string | null>(null)
   // Sonner also reports toasts that were withdrawn. Those have lost the key.
   const close = useCallback((key: string) => {
     if (toastKey.current !== key) return
     toastKey.current = null
     setFocusedId(null)
-    setHoveredId(null)
     latest.current.onClose?.()
   }, [])
   const id = shown?.id
@@ -103,31 +118,19 @@ export function AlertToast({
       toastKey.current !== null &&
       target.closest('[data-sonner-toast]')?.getAttribute('data-testid') ===
         toastKey.current
-    const listening = new AbortController()
-    const { signal } = listening
-    const focus = (target: EventTarget | null) =>
+    const track = (target: EventTarget | null) =>
       setFocusedId(inToast(target) ? id : null)
-    const hover = (target: EventTarget | null) =>
-      setHoveredId(
-        target instanceof Element && target.closest('[data-sonner-toast]')
-          ? id
-          : null,
-      )
-    document.addEventListener('focusin', (e) => focus(e.target), { signal })
-    document.addEventListener('focusout', (e) => focus(e.relatedTarget), {
-      signal,
-    })
-    document.addEventListener('pointerover', (e) => hover(e.target), { signal })
-    document.addEventListener('pointerout', (e) => hover(e.relatedTarget), {
-      signal,
-    })
+    const focusIn = (event: FocusEvent) => track(event.target)
+    const focusOut = (event: FocusEvent) => track(event.relatedTarget)
+    document.addEventListener('focusin', focusIn)
+    document.addEventListener('focusout', focusOut)
     return () => {
-      listening.abort()
+      document.removeEventListener('focusin', focusIn)
+      document.removeEventListener('focusout', focusOut)
       if (toastKey.current) toast.dismiss(toastKey.current)
       toastKey.current = null
-      // A removed toast takes focus and hover with it, often with no event.
+      // A removed button takes focus with it, often without a focusout.
       setFocusedId(null)
-      setHoveredId(null)
     }
   }, [id])
 
@@ -135,8 +138,7 @@ export function AlertToast({
   const detail = shown?.detail
   const persist = !!shown?.persist
   const label = shown?.action.label
-  const held =
-    persist || (id !== undefined && (focusedId === id || hoveredId === id))
+  const held = persist || hovered || (id !== undefined && focusedId === id)
   useEffect(() => {
     const key = toastKey.current
     // No alert, or the player has closed this one.
