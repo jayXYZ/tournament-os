@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { CatchBoundary, Link } from '@tanstack/react-router'
 import { useOpponentDecklist, usePublicDecklists } from '@paper-pairings/core'
 import { ChevronLeft, ChevronRight, ScrollText } from 'lucide-react'
@@ -35,6 +35,13 @@ export function PublicDecklists({
     select: setLocalCode,
   }
   const [open, setOpen] = useState(!!code)
+  const read = useCallback(
+    (next?: string) => {
+      setOpen(true)
+      select(next)
+    },
+    [select],
+  )
   return (
     <Dialog
       open={open || !!code}
@@ -61,14 +68,7 @@ export function PublicDecklists({
             </DialogHeader>
           )}
         >
-          <Reader
-            {...event}
-            code={code}
-            select={(next) => {
-              setOpen(true)
-              select(next)
-            }}
-          />
+          <Reader {...event} code={code} select={read} />
         </CatchBoundary>
       </DialogContent>
     </Dialog>
@@ -143,7 +143,8 @@ function Reader(props: DecklistReaderProps & DecklistSelection) {
   )
 }
 
-// Typing in the search box must not redraw every name.
+// Typing in the search box, or an update to the page around it, must not
+// redraw every name.
 const PlayerList = memo(function PlayerList({
   players,
   select,

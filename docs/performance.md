@@ -818,8 +818,8 @@ and lost browser Find and, when a list grew past 100 rows, keyboard focus.
 
 `pnpm check:performance` passes with no limit changed. Against `71a069b8`, the
 later `main` this change was merged with, total client JS and CSS went from
-2,585,133 to 2,589,721 bytes, and `/tournaments/demo` from 118,802 to
-120,766.
+2,585,133 to 2,589,744 bytes, and `/tournaments/demo` from 118,802 to
+120,789.
 
 ## Maintaining the checks
 

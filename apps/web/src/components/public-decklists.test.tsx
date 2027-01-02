@@ -110,7 +110,7 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-test('typing does not draw the names again before the search settles', () => {
+test('typing or a page update does not draw the names again', () => {
   let drawn = 0
   const players = [
     {
@@ -128,6 +128,7 @@ test('typing does not draw the names again before the search settles', () => {
   drawn = 0
   type('A')
   type('Al')
+  show()
   expect(drawn).toBe(0)
 })
 
