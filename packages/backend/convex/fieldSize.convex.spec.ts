@@ -3,6 +3,12 @@ import { api } from "./_generated/api";
 import { rankedRegistrationsForPairing } from "./model/pairing";
 import { profileStanding } from "./model/playerResults";
 import { recomputeStatsThroughRound } from "./model/standings";
+import { createSeededRandom } from "./model/random";
+import {
+  generateTestResults,
+  simulatedMatchResult,
+  SIMULATED_RESULTS_PER_BATCH,
+} from "./model/testing";
 import {
   rawSeed,
   reviewAndDrop,
@@ -10,12 +16,13 @@ import {
   organizerIdentity,
   playerIdentity,
   playOutCurrentRound,
+  seedOrganizer,
   seedTournamentWithPlayers,
   playerStandings,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
-const { rounds, player } = api.tournaments;
+const { rounds, player, testing } = api.tournaments;
 
 test.each([17, 2048])(
   "%i natural registrations preserve fact versions and visible standings across cut, rewind and redraw",
@@ -875,6 +882,130 @@ test.each([false, true])(
       expect(
         await owner.query(rounds.listRoundPairings, { roundId: fresh }),
       ).toEqual(replacement);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+  120000,
+);
+
+// Starts a synthetic field on its first round.
+async function startTestField(
+  t: ReturnType<typeof createConvexTest>,
+  dummyPlayerCount: number,
+) {
+  const { organizationId } = await seedOrganizer(t);
+  const owner = t.withIdentity(organizerIdentity);
+  const tournamentId = await owner.mutation(testing.createTestTournament, {
+    organizationId,
+    name: "Simulated field",
+    dummyPlayerCount,
+    roundsToGenerate: 1,
+    seed: 971,
+    autoStart: true,
+  });
+  const event = { tournamentId };
+  const round = (await owner.query(rounds.getCurrentRound, event))!;
+  const results = async () =>
+    (await owner.query(rounds.listRoundPairings, { roundId: round._id }))
+      .map(({ match, players }) => ({
+        table: match.tableNumber,
+        status: match.matchStatus,
+        wins: Object.fromEntries(
+          players.map((seat) => [seat.playerName, seat.gameWins]),
+        ),
+      }))
+      .sort((a, b) => a.table! - b.table!);
+  return { owner, event, round, results };
+}
+
+test("simulated results for 2,048 players take several transactions and match a single pass", async () => {
+  vi.useFakeTimers();
+  try {
+    // Without transaction limits, one pass can score the whole round.
+    const whole = createConvexTest();
+    const expected = await startTestField(whole, 2048);
+    await whole.run(async (ctx) => {
+      const { done } = await generateTestResults(
+        ctx,
+        (await ctx.db.get("tournaments", expected.event.tournamentId))!,
+        expected.round,
+      );
+      expect(done).toBe(true);
+    });
+
+    const t = createConvexTest(true);
+    const { owner, event, results } = await startTestField(t, 2048);
+    await owner.mutation(testing.generateTestRoundResults, event);
+    const first = (await results()).filter((r) => r.status === "completed");
+    expect(first).toHaveLength(SIMULATED_RESULTS_PER_BATCH);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const scored = await results();
+    expect(scored).toHaveLength(1024);
+    expect(scored.every((r) => r.status === "completed")).toBe(true);
+    expect(scored).toEqual(await expected.results());
+  } finally {
+    vi.useRealTimers();
+  }
+}, 120000);
+
+test("the first player paired takes the first simulated score, whatever the IDs", async () => {
+  const t = createConvexTest();
+  const { owner, event, round, results } = await startTestField(t, 64);
+  const seats = await t.run((ctx) =>
+    ctx.db
+      .query("tournamentMatchPlayers")
+      .withIndex(
+        "by_tournamentRoundId_and_tournamentMatchId_and_playerId",
+        (q) => q.eq("tournamentRoundId", round._id),
+      )
+      .collect(),
+  );
+  seats.sort((a, b) => a._creationTime - b._creationTime);
+  const pairs = seats.flatMap((one, i) => (i % 2 ? [] : [[one, seats[i + 1]]]));
+  // ID order would seat some of these pairs the other way round.
+  expect(pairs.some(([one, two]) => one.playerId > two.playerId)).toBe(true);
+  await owner.mutation(testing.generateTestRoundResults, event);
+  const random = createSeededRandom(971 + 1000);
+  const expected = pairs.map(([one, two]) => {
+    const score = simulatedMatchResult(random, { bestOf: 3 });
+    return {
+      [one.playerName!]: score.playerOneGameWins,
+      [two.playerName!]: score.playerTwoGameWins,
+    };
+  });
+  expect((await results()).map((row) => row.wins)).toEqual(expected);
+});
+
+test.each([
+  ["cancelling", api.tournaments.lifecycle.cancelTournament],
+  ["resetting", testing.resetTestTournament],
+])(
+  "%s an event stops the rest of its simulated results",
+  async (action, stop) => {
+    vi.useFakeTimers();
+    try {
+      const t = createConvexTest(true);
+      const { owner, event, results } = await startTestField(
+        t,
+        SIMULATED_RESULTS_PER_BATCH * 2 + 2,
+      );
+      await owner.mutation(testing.generateTestRoundResults, event);
+      const open = async () =>
+        (await results()).filter((r) => r.status !== "completed").length;
+      expect(await open()).toBe(1);
+      await owner.mutation(stop, event);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      // A reset deletes the round.
+      if (action === "cancelling") expect(await open()).toBe(1);
+      // The scorer also refuses such an event, but by failing its job.
+      const jobs = await t.run((ctx) =>
+        ctx.db.system.query("_scheduled_functions").collect(),
+      );
+      const batches = jobs.filter((job) =>
+        job.name.includes("continueTestRoundResults"),
+      );
+      expect(batches.map((job) => job.state.kind)).toEqual(["success"]);
     } finally {
       vi.useRealTimers();
     }
