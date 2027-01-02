@@ -14,7 +14,7 @@ import {
   type StandingRow,
 } from "@paper-pairings/core";
 import { useDropSelf } from "@paper-pairings/core/player-writes";
-import { memo, useState } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { FlatList, Modal, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { palette } from "@/lib/palette";
@@ -111,10 +111,13 @@ export function History({
   tournamentId,
   current,
   dropReview,
+  findAnother,
 }: EventProps & {
   round?: number;
   reporting: boolean;
   current: MyCurrentMatch | undefined;
+  // Shown here too, because this is where a player drops.
+  findAnother?: ReactNode;
   dropReview: ReturnType<typeof useDropReview>;
 }) {
   return (
@@ -136,6 +139,7 @@ export function History({
           record.
         </Text>
       )}
+      {findAnother}
       {/* A drop can concede this match. Wait for the live result or a
           refusal before the player can review that decision. */}
       {reporting ? (

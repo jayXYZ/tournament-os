@@ -597,6 +597,17 @@ function Play({
       </ScrollView>
     );
   }
+  // A player who drops or is eliminated can enter another session while this
+  // one is still being played.
+  const findAnother = event.series &&
+    (view?.myRegistrationStatus === "dropped" ||
+      view?.myRegistrationStatus === "eliminated" ||
+      event.tournament.lifecycle === "completed") && (
+      <SeriesLink
+        code={event.series.inviteCode ?? event.series.publicCode}
+        label="Find another session"
+      />
+    );
   return (
     <>
       <PairingAlert
@@ -684,17 +695,7 @@ function Play({
                 registrationId={registrationId}
               />
             )}
-            {/* A player who drops or is eliminated can enter another session
-                while this one is still being played. */}
-            {event.series &&
-              (view?.myRegistrationStatus === "dropped" ||
-                view?.myRegistrationStatus === "eliminated" ||
-                event.tournament.lifecycle === "completed") && (
-                <SeriesLink
-                  code={event.series.inviteCode ?? event.series.publicCode}
-                  label="Find another session"
-                />
-              )}
+            {findAnother}
           </ScrollView>
         </View>
         {focused && tab === "History" && (
@@ -704,6 +705,7 @@ function Play({
             dropReview={dropReview}
             tournamentId={tournamentId}
             current={view}
+            findAnother={findAnother}
           />
         )}
       </View>

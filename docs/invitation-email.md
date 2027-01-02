@@ -74,8 +74,7 @@ payment offer ends that filing. A new attempt collects fresh answers.
   are seats and either no waiting tickets or registration is closed. An unpaid offer does not reserve a seat
   against an organizer enrollment.
 - Tell players to check the event page. **No automatic email follows.**
-  Pay on the web within 24 hours of an offer and before play starts, or by
-  the last start of an on-demand event.
+  Pay on the web within 24 hours of an offer and before play starts.
   Unpaid checkout expiry or failure ends the offer early. The next ticket
   advances. Only a successful payment that still qualifies can take a seat.
   Late or excess payments follow the existing [refund rules](payments.md).

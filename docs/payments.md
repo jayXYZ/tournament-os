@@ -320,35 +320,54 @@ owning event and related records before returning references.
 
 ## Card holds for on-demand events
 
-A paid [On-demand Event](../CONTEXT.md#containers) authorizes the card at
-signup and captures it when play starts. `payments/holds.ts` owns the whole
-life of a hold. Conventions and events with a start time charge at Checkout.
+A paid [On-demand Event](../CONTEXT.md#containers) authorizes the card when a
+player joins its Line and captures it when their session starts.
+`payments/holds.ts` owns the whole life of a hold. Conventions and events with a
+start time charge at Checkout.
 
-- **Taking one.** Each checkout attempt reads whether the event is waiting. If
+Checkout always buys a place in the Line, never a seat in one session, so several
+players can pay at once without racing for the last seat. Their place is set when
+the webhook confirms the entry. The order moves with the registration into the
+session, and back to the Line if the player loses the seat before the start. Both
+keep their IDs, so a webhook that arrives after a move still finds its order.
+
+- **Taking one.** Each checkout attempt reads whether the event is a Line. If
   so, the order stores `hold: "requested"` and its Checkout Session uses manual
-  capture. Changing the event's opening time expires the sessions already
-  open, and each session's `holdDay` metadata ties it to that opening time. The
+  capture. Changing the event's opening time expires the sessions already open,
+  and each session's `holdDay` metadata ties it to that opening time. The
   completion webhook reads the PaymentIntent. If the card is authorized, the
-  order becomes `authorized` and `hold: "held"`, and the player takes the
-  seat. A hold that can't take a seat, or that completes once the event no
-  longer waits on that opening time, is released, never refunded. The order closes as
-  `failed`, or goes back to `requires_payment` for an approved player. A cancelled
-  PaymentIntent is remembered, so a completion delivered after it takes no seat.
-- **Settling one.** Each hold is settled from current state: captured when
-  the event has started, released when the order no longer stands, and left
-  alone while the event waits. A failed Stripe call retries after a minute,
+  order becomes `authorized` and `hold: "held"`, and the player joins the Line.
+  A hold that can't take a place, or that completes once the Line has closed or
+  changed its opening time, is released, never refunded. The order closes as
+  `failed`, or goes back to `requires_payment` for an approved player. A
+  cancelled PaymentIntent is remembered, so a completion delivered after it
+  takes no place. A session starting doesn't close unfinished checkouts,
+  because those players are joining the Line.
+- **Settling one.** Each hold is settled from current state:
+
+  | The order belongs to                         | The hold is |
+  | -------------------------------------------- | ----------- |
+  | An open Line                                 | Kept        |
+  | A closed Line                                | Released    |
+  | A session that hasn't started                | Kept        |
+  | A session that started, even if since undone | Captured    |
+  | A cancelled session                          | Released    |
+
+  It is also released when the order no longer stands, because the player left,
+  missed check-in or was removed. A failed Stripe call retries after a minute,
   doubling to six hours, until Stripe reports the card captured or released.
   Then the order reads `hold: "settled"`. A refused capture is retried too,
   because Stripe cancels the PaymentIntent once the hold runs out.
-- **Charging.** Capture makes the order `paid`. If the event was cancelled or
+
+- **Charging.** Capture makes the order `paid`. If the session was cancelled or
   the seat lost while the capture was on its way, the charge is refunded in
   full with no fee deducted from the organizer.
-- **A hold that lapses.** Banks usually keep a hold for seven days, and
-  an on-demand event's hours never exceed a day, so this should be rare. Before
-  play the order reads `expired` and the seat is freed. After the start the
-  order reads `failed` and the player keeps the seat, even if the start has
-  since been undone. The roster shows
-  **Failed**, and the organizer collects the entry or removes the player.
+- **A hold that lapses.** Banks usually keep a hold for seven days, and an
+  on-demand event's hours never exceed a day, so this should be rare. Before
+  the start the order reads `expired` and the player loses their place or seat.
+  After the start the order reads `failed` and the player keeps the seat, even
+  if the start has since been undone. The roster shows **Failed**, and the
+  organizer collects the entry or removes the player.
 - **A dispute that beats the capture's answer** is matched by PaymentIntent. It
   settles the hold, and the order reads `disputed`.
 - **Other rules.** The event's opening time can't change while a card is on hold.
@@ -410,8 +429,7 @@ ones the suite lists for its runner.
   re-checks capacity at payment time and auto-refunds in full when the seat
   is gone. Approval-mode paid events charge **after** approval.
   With an [automatic waitlist](invitation-email.md#automatic-waitlist),
-  each open order counts against further offers for up to 24 hours, or
-  until an on-demand event's last start.
+  each open order counts against further offers for up to 24 hours.
   It remains outside the confirmed-seat count. Unpaid session expiry
   or failure closes even a post-approval offer on these events. Retries
   do not extend the deadline. The webhook checks both the deadline and

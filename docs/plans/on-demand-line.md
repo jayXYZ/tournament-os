@@ -1,8 +1,9 @@
 # Players join an on-demand event's line, and sessions start from it
 
-Agreed design, checked against `bc6f665c8`. The backend, web app and native app are
-written but not merged. The `CONTEXT.md` changes are still to come, and all of it has to
-merge together.
+Agreed design, checked against `bc6f665c8` and now built. The rules are in
+[`CONTEXT.md`](../../CONTEXT.md#containers) and the card holds in the
+[payments guide](../payments.md#card-holds-for-on-demand-events). This page keeps the
+reasons and the known gaps.
 
 ## Why
 

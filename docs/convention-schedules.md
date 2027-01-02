@@ -25,11 +25,13 @@ have started can't be detached, so the zone is then permanent.
   keeps yours even if the convention's changes. An API `timeZone` for a child
   must match the convention's. Send it with a start so the request is refused
   if the convention has moved. Saved children keep their schedules.
-- Choose **On demand** when you create an event that starts when it fills. A
-  saved event can't switch. Pick its day, when it opens and its last start. The
-  day and opening time default to a start you've typed, or else the
-  convention's. Players register within those hours only, and an event
-  that hasn't filled by the last start is cancelled. Set the last start early
+- Choose **On demand** when you create an event that runs sessions as players
+  arrive. A saved event can't switch. Pick its day, when it opens and its last
+  start. The day and opening time default to a start you've typed, or else the
+  convention's. Its player capacity is the size of one session. Players join the
+  line within those hours only, and get a seat once enough are waiting. After the
+  last start the line closes, and anyone still waiting is let go without being
+  charged. Set the last start early
   enough for a session to finish before the hall closes. A last start at or before
   the opening time falls on the next day, which allows play through the night.
   A badge admits when its admission window overlaps the hours, and the event
@@ -40,10 +42,10 @@ have started can't be detached, so the zone is then permanent.
 - To run the same on-demand event on each convention day, copy it once per day.
   The copy proposes the next day with the same hours. Each day is a series of its
   own, with its own join QR.
-- **Keep running** opens another session each time an on-demand event fills
-  or starts. Each one is attached to the convention. Print the join QR once:
-  it lists every session that day. Turn it off under **Sessions** in any session's
-  settings. Through the API, send `repeats: true`. See
+- **Keep running** creates another session each time enough players are waiting
+  for one. Each is attached to the convention. Print the join QR once: it opens
+  the line, which lists every session that day. Turn it off under **Sessions** in
+  the event's settings, or in any session's. Through the API, send `repeats: true`. See
   [Series](../CONTEXT.md#containers).
 - To repeat an event at set times, open its **Settings** and choose **Add start
   times** under **Sessions**. Each time is a session of its own, attached to

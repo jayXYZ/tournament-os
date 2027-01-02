@@ -28,8 +28,9 @@ impersonation and offensive names off public pages without blocking setup.
   the email show the last rejection.
 - Renaming an approved organization keeps the approved name in place until the
   new one is approved. Saving the approved name again withdraws the request.
-- A series that keeps running opens nothing after a rejection. Once a new name
-  is approved, turning **Keep running** off and on opens the next session.
+- An on-demand event creates no sessions after a rejection, and players keep
+  their place in line until its last start. Once a new name is approved, the line
+  moves again when the next player joins. **Create session now** moves it sooner.
 - Publishing an event that repeats at set times publishes every start time, so
   one that can't be published holds back the rest. The organizer sees which.
 - A test event created with automatic start needs what publishing needs. It is
@@ -101,11 +102,12 @@ Run `organizationReviews:suspend`. Every member sees the `reason`.
   way is refunded when it arrives, or its card hold is released. Automatic
   waitlists stop moving. An unpaid waitlist offer still lapses, and that player
   must join the waitlist again.
-- On-demand events don't start and a series opens no more sessions, so no held
-  card is charged. An event that hasn't filled is still cancelled after its last
-  start, which releases its card holds. A full one keeps them until its players
-  withdraw or their banks drop the hold. An event that started before the
-  suspension still charges its cards, but the money can't be paid out.
+- On-demand events create and start no sessions, so no held card is charged.
+  Check-in deadlines stop. The line still closes after its last start, which
+  releases the cards of everyone waiting in it. A session already created keeps
+  its holds until its players withdraw or their banks drop them. A session that
+  started before the suspension still charges its cards, but the money can't be
+  paid out.
 - Players who entered still see the event, marked **Suspended** without the
   organizer's name. They can withdraw. The event's normal refund deadline
   applies.
@@ -117,8 +119,8 @@ decklists, and pairing alerts and reminders stop. To refund everyone, reinstate 
 organization and have an Owner cancel its events.
 
 `organizationReviews:reinstate` takes `organizationId` and `reviewer` and
-lifts all of this. Within its hours, a full on-demand event starts and a series
-that keeps running opens its next session. An Owner or Admin must retry any blocked payout and resend
+lifts all of this. Players who had yet to check in get their full time again, and an
+on-demand event within its hours goes back to creating sessions. An Owner or Admin must retry any blocked payout and resend
 any invitation email that was still waiting to go out. Alerts and reminders
 missed during the suspension are not sent later. Both decisions are kept in the
 `organizationReviews` table. Suspending again replaces the reason.

@@ -2550,6 +2550,9 @@ test("a player who is out can find another session while this one plays", async 
     expect(document.body.textContent).toContain(label);
   }
   show("in_progress", "dropped");
+  expect(document.body.textContent).toContain(label);
+  // Players drop from History, so the link is there too.
+  await tap("History");
   await tap(label);
   expect(mocks.push).toHaveBeenCalledWith({
     pathname: "/join/[code]",
