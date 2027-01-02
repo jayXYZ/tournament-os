@@ -313,3 +313,26 @@ test("every event the viewer is playing in is listed", async () => {
     (await player.query(query, {})).map((event) => event.tournament.name);
   expect(await names()).toEqual(["Friday Modern", "Sunday Draft"]);
 });
+
+test("cancelled and dropped entries never crowd out the events being played", async () => {
+  const { t, player, registrationIds } = await fixture();
+  await rawSeed(t, "more finished entries than one read takes", async (ctx) => {
+    const { _id, _creationTime, ...entry } = (await ctx.db.get(
+      "tournamentRegistrations",
+      registrationIds[0],
+    ))!;
+    for (let i = 0; i < 70; i++)
+      await ctx.db.insert("tournamentRegistrations", {
+        ...entry,
+        // Sooner than the one being played, so they would be read first.
+        tournamentStartDate: 1 + i,
+        ...(i % 2
+          ? { entryStatus: "cancelled" }
+          : { participationStatus: "dropped" }),
+      });
+  });
+  const found = await player.query(query, {});
+  expect(found.map((event) => event.myRegistrationId)).toEqual([
+    registrationIds[0],
+  ]);
+});

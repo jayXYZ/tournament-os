@@ -406,6 +406,28 @@ async function click(label: string) {
 }
 
 // Runs before any test loads the renderer: mounting it here would suspend.
+test('the event the server read shows until the live query answers', () => {
+  setScenario({ viewer: 'pending' })
+  const event = state.answers.event as Core.PlayerTournamentEvent
+  const show = () =>
+    act(() =>
+      root.render(
+        <TournamentPublicPageContent
+          publicCode={publicCode}
+          prefetched={event}
+        />,
+      ),
+    )
+  state.answers.event = undefined
+  show()
+  expect(container.textContent).toContain('Store Championship')
+  // The live answer wins, even when it takes the event away.
+  state.answers.event = null
+  state.answers.viewer = 'signedOut'
+  show()
+  expect(container.textContent).not.toContain('Store Championship')
+})
+
 test('an event without a description shows at once', () => {
   render({})
   expect(container.querySelector('article')).not.toBeNull()

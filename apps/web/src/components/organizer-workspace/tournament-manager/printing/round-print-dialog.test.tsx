@@ -61,7 +61,7 @@ const roundId = 'selected' as Id<'tournamentRounds'>
 function render(id = roundId) {
   return act(() =>
     root.render(
-      <PrintedRounds tournamentId={tournamentId}>
+      <PrintedRounds publicCode="T">
         <RoundPrintDialog
           key={live?.kind ?? 'pairings'}
           tournamentId={tournamentId}

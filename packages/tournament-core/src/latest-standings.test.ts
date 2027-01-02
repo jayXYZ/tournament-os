@@ -32,9 +32,10 @@ const table = {
   ],
 };
 let latest: ReturnType<typeof useLatestStandings>;
+let lifecycle: "in_progress" | "completed" = "in_progress";
 function Probe({ standingsOpen }: { standingsOpen: boolean }) {
   latest = useLatestStandings({
-    tournament: { _id, publicCode: "ABC123" },
+    tournament: { _id, publicCode: "ABC123", lifecycle },
     publication: { standingsOpen },
   });
   return null;
@@ -49,6 +50,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   Object.assign(auth, { isAuthenticated: true, isLoading: false });
   results.clear();
+  lifecycle = "in_progress";
   root = createRoot(document.createElement("div"));
 });
 afterEach(() => {
@@ -122,4 +124,46 @@ test.each([
   expect(asked[OWN]).toBe("skip");
   expect(render(false)).toBeUndefined();
   expect(asked[RESTRICTED]).toBe("skip");
+});
+
+test.each([
+  [true, OPEN, { standings: table }, { publicCode: "ABC123" }],
+  [false, RESTRICTED, table, { tournamentId: _id }],
+])(
+  "a finished event reads its table once (open %s) and keeps the place live",
+  (open, query, answer, args) => {
+    results.set(query, answer);
+    results.set(OWN, { version: "1.5", rank: 2 });
+    render(open);
+    render(open);
+    expect(asked[query]).toEqual(args);
+    lifecycle = "completed";
+    render(open);
+    expect(render(open)).toEqual([false, true]);
+    expect(asked).toMatchObject({
+      [query]: "skip",
+      [OWN]: { tournamentId: _id },
+    });
+    // Losing access still takes the table away, and returning reads it again.
+    Object.assign(auth, { isAuthenticated: false });
+    expect(render(open)).toBeUndefined();
+    Object.assign(auth, { isAuthenticated: true });
+    expect(render(open)).toEqual([false, true]);
+  },
+);
+
+test("a finished event stays live until its standings are final", () => {
+  lifecycle = "completed";
+  results.set(OWN, null);
+  for (const standings of [null, { ...table, final: false }]) {
+    results.set(OPEN, { standings });
+    render(true);
+    render(true);
+    expect(asked[OPEN]).toEqual({ publicCode: "ABC123" });
+  }
+  results.set(OPEN, { standings: { ...table, final: true } });
+  render(true);
+  render(true);
+  expect(asked[OPEN]).toBe("skip");
+  expect(latest?.rows).toHaveLength(2);
 });

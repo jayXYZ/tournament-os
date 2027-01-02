@@ -480,7 +480,7 @@ function Play({
   entry: ReturnType<typeof useScoreEntry>;
   dropReview: ReturnType<typeof useDropReview>;
 }) {
-  const { live } = usePlayerConnection();
+  const { live, rechecking } = usePlayerConnection();
   const tournamentId = event.tournament._id;
   const { connectionCount, isWebSocketConnected } = useConvexConnectionState();
   const view = useMyCurrentMatch(tournamentId, Math.max(1, connectionCount));
@@ -589,7 +589,8 @@ function Play({
     <>
       <PairingAlert
         current={view}
-        connected={isWebSocketConnected}
+        // What changed while the app was in the background is a baseline.
+        connected={isWebSocketConnected && !rechecking}
         tab={tab}
         open={open}
       />

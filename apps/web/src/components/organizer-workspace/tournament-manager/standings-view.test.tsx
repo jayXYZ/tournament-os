@@ -47,6 +47,7 @@ test.each([
     container.innerHTML = renderToStaticMarkup(
       <StandingsView
         onRoundSelectionChange={vi.fn()}
+        publicCode="T"
         tournamentId={'event' as Id<'tournaments'>}
         roundSelection={{}}
       />,
@@ -118,6 +119,7 @@ test('an open quarterfinal selected in Pairings still offers the completed Swiss
   const markup = renderToStaticMarkup(
     <StandingsView
       onRoundSelectionChange={vi.fn()}
+      publicCode="T"
       tournamentId={'event' as Id<'tournaments'>}
       roundSelection={{ phase: 2, round: 2 }}
     />,

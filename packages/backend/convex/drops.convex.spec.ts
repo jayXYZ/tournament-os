@@ -636,10 +636,10 @@ test("a held pairing replacement invalidates a review even with the same warning
       .withIdentity(playerIdentity(2))
       .mutation(api.tournaments.player.dropSelf, before),
   ).rejects.toThrow("event changed");
+  const unregistered = t.withIdentity(playerIdentity(9));
+  await unregistered.mutation(api.users.upsertMe, {});
   await expect(
-    t
-      .withIdentity(playerIdentity(9))
-      .mutation(api.tournaments.player.dropSelf, before),
+    unregistered.mutation(api.tournaments.player.dropSelf, before),
   ).rejects.toThrow("Active registration not found");
   const other = await opponentNumber(
     t,

@@ -71,7 +71,7 @@ test('a remote timer reset while reviewing focuses the new timer status', async 
         },
       ],
     }
-    act(() => root.render(<RoundTimerView tournamentId={tournamentId} />))
+    act(() => root.render(<RoundTimerView publicCode="T" />))
   }
   try {
     render(true)
@@ -127,11 +127,7 @@ test.each([
         },
         advanceTarget: kind + index,
       }
-      act(() =>
-        root.render(
-          <TournamentProgressBar tournamentId={_id} publicCode="T" />,
-        ),
-      )
+      act(() => root.render(<TournamentProgressBar publicCode="T" />))
     }
     const press = () =>
       act(() => {
@@ -193,11 +189,7 @@ test('one-shot activation reviews the current target, restores focus and rejects
       },
       advanceTarget,
     }
-    act(() =>
-      root.render(
-        <TournamentProgressBar tournamentId={tournamentId} publicCode="T" />,
-      ),
-    )
+    act(() => root.render(<TournamentProgressBar publicCode="T" />))
   }
   const dialog = () => document.querySelector('[role="alertdialog"]')
   const settle = async () =>
@@ -276,7 +268,7 @@ test('a refused draw stays visible when staff switch to Registrations', async ()
     await act(() =>
       root.render(
         <FixedTableNotices>
-          <TournamentProgressBar tournamentId={tournamentId} publicCode="T" />
+          <TournamentProgressBar publicCode="T" />
         </FixedTableNotices>,
       ),
     )
@@ -330,11 +322,7 @@ test('the player meeting review names the table seating starts from', async () =
     advanceTarget: 'meeting',
   }
   try {
-    await act(() =>
-      root.render(
-        <TournamentProgressBar tournamentId={tournamentId} publicCode="T" />,
-      ),
-    )
+    await act(() => root.render(<TournamentProgressBar publicCode="T" />))
     await act(() => host.querySelector('button')!.click())
     expect(document.querySelector('[role=alertdialog]')?.textContent).toContain(
       'Starting table 101',

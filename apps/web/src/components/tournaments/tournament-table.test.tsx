@@ -12,6 +12,7 @@ import type { TournamentTableItem } from './tournament-table'
 // The table's row links and manage-row navigation want a router; nothing
 // here follows one.
 vi.mock('@tanstack/react-router', () => ({
+  useHydrated: () => true,
   Link: ({ children }: { children?: ReactNode }) => <a>{children}</a>,
   useNavigate: () => () => undefined,
 }))

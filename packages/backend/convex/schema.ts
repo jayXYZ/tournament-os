@@ -1451,6 +1451,15 @@ export default defineSchema({
       "tournamentEnded",
       "tournamentStartDate",
     ])
+    // A player's seats in events still to come or under way, for the website's
+    // alerts (model/playerAlerts.ts). The full column list is too long a name.
+    .index("by_participantId_and_ended_and_statuses_and_start", [
+      "participantId",
+      "tournamentEnded",
+      "entryStatus",
+      "participationStatus",
+      "tournamentStartDate",
+    ])
     .index("by_participantId_and_entryStatus_and_tournamentStartDate", [
       "participantId",
       "entryStatus",

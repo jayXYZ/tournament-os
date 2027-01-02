@@ -13,6 +13,7 @@ import {
   parseRoundSelectionSearch,
 } from '@/components/tournaments'
 import { cn } from '@/lib/utils'
+import { usePairingsBoard } from '@/components/organizer-workspace/tournament-manager/use-pairings-board'
 
 // The Registrations tab's notification: applications awaiting a decision.
 function usePendingReviewNotification(
@@ -91,7 +92,7 @@ export function TournamentManagerSubnav({
       items={items}
       actions={actions}
       rail={
-        registrationOnly ? null : <RoundTimerRail tournamentId={tournamentId} />
+        registrationOnly ? null : <RoundTimerRail publicCode={publicCode} />
       }
     />
   )
@@ -99,10 +100,8 @@ export function TournamentManagerSubnav({
 
 // Keep clock ticks local to the line. Use the same live round as the timer
 // chip even when the organizer is looking at an earlier round's pairings.
-function RoundTimerRail({ tournamentId }: { tournamentId: Id<'tournaments'> }) {
-  const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
-    tournamentId,
-  })
+function RoundTimerRail({ publicCode }: { publicCode: string }) {
+  const board = usePairingsBoard(publicCode)
   const timer =
     board && !isTournamentEnded(board.tournament.lifecycle)
       ? activeRoundTimer(board)

@@ -11,7 +11,7 @@ import { currentUserOrNull } from "./access";
 import { participantForUser } from "./participants";
 import { currentPhaseOrNull } from "./phases";
 import { alertSettings } from "./playerView";
-import { choices } from "./push";
+import { account, choices } from "./push";
 import { reminderIsDue } from "./reminders";
 import { isPairingsVisibleToPlayers, playerMatchInRound } from "./tournaments";
 
@@ -49,28 +49,34 @@ export const playerAlertsValidator = v.array(
 );
 type AlertEvent = Infer<typeof playerAlertsValidator>[number];
 
-// Entries read per player, cancelled ones included. Entries leave this index
-// when their event ends, so only a player with more than this many events
-// still to come or under way loses alerts, for the latest starts.
+// Seats read per player. The index holds only confirmed, active entries in
+// events that haven't ended, so only a player with more than this many of them
+// loses alerts, for the latest starts.
 const MAX_ENTRIES = 64;
 
 // What the website's alerts need for every event the viewer is playing in.
-// Every page a signed-in player opens subscribes to this, so it reads only
-// their own seat: no opponent, decklist or roster.
+// Every page a signed-in player opens outside the organizer workspace
+// subscribes to this, so it reads only their own seat: no opponent, decklist
+// or roster.
 export async function playerAlerts(ctx: QueryCtx): Promise<AlertEvent[]> {
   const user = await currentUserOrNull(ctx);
   const participant = user && (await participantForUser(ctx, user._id));
   if (!participant) return [];
   const entries = await ctx.db
     .query("tournamentRegistrations")
-    .withIndex(
-      "by_participantId_and_tournamentEnded_and_tournamentStartDate",
-      (q) =>
-        q.eq("participantId", participant._id).eq("tournamentEnded", undefined),
+    .withIndex("by_participantId_and_ended_and_statuses_and_start", (q) =>
+      q
+        .eq("participantId", participant._id)
+        .eq("tournamentEnded", undefined)
+        .eq("entryStatus", "confirmed")
+        .eq("participationStatus", "active"),
     )
     .take(MAX_ENTRIES);
+  if (entries.length === 0) return [];
+  // The same for every event. Each adds only its own override.
+  const settings = await account(ctx, user._id);
   const events = await Promise.all(
-    entries.map((entry) => alertEvent(ctx, user, entry)),
+    entries.map((entry) => alertEvent(ctx, user, settings, entry)),
   );
   return events.filter((found) => found !== null);
 }
@@ -78,13 +84,9 @@ export async function playerAlerts(ctx: QueryCtx): Promise<AlertEvent[]> {
 async function alertEvent(
   ctx: QueryCtx,
   user: Doc<"users">,
+  settings: Doc<"notificationSettings"> | null,
   registration: Doc<"tournamentRegistrations">,
 ): Promise<AlertEvent | null> {
-  if (
-    registration.entryStatus !== "confirmed" ||
-    registration.participationStatus !== "active"
-  )
-    return null;
   const tournament = await ctx.db.get("tournaments", registration.tournamentId);
   if (
     !tournament ||
@@ -100,11 +102,11 @@ async function alertEvent(
     publicCode: tournament.publicCode,
     tournament: { name: tournament.name, lifecycle: tournament.lifecycle },
     myRegistrationId: registration._id,
-    myRegistrationStatus: registration.participationStatus,
+    myRegistrationStatus: "active" as const,
   };
   if (tournament.lifecycle === "upcoming") return { ...base, kind: "waiting" };
 
-  const { effective } = await choices(ctx, user._id, tournament._id);
+  const { effective } = await choices(ctx, user._id, tournament._id, settings);
   const alerts = {
     inApp: effective.inApp,
     clockStarted: false,

@@ -1,0 +1,56 @@
+import { useQuery } from "convex/react";
+import type { OptionalRestArgsOrSkip } from "convex/react";
+import { getFunctionName, type FunctionReference } from "convex/server";
+import { useState } from "react";
+
+// useQuery for a result that stops changing, such as a finished event's
+// standings. While `settled` is false this is a live subscription. Once it is
+// true, the next answer `isFinal` accepts is kept and the subscription ends,
+// so an idle page holds nothing open and a reconnect doesn't send the whole
+// table again. `settled` turning false, or any change of arguments, goes back
+// to the live query.
+//
+// The caller must watch who may read the result through another live query and
+// unmount this when access ends: a kept answer cannot notice. An empty (null)
+// answer is never kept, because it can be a refusal.
+export function useSettledQuery<TQuery extends FunctionReference<"query">>(
+  query: TQuery,
+  args: TQuery["_args"] | "skip",
+  settled: boolean,
+  isFinal: (result: NonNullable<TQuery["_returnType"]>) => boolean = () => true,
+): TQuery["_returnType"] | undefined {
+  const key =
+    settled && args !== "skip"
+      ? JSON.stringify([getFunctionName(query), args])
+      : null;
+  const [kept, setKept] = useState<{
+    key: string;
+    result: TQuery["_returnType"];
+  } | null>(null);
+  const hit = key !== null && kept?.key === key ? kept : null;
+  const live = useQuery(
+    query,
+    ...([hit ? "skip" : args] as OptionalRestArgsOrSkip<TQuery>),
+  );
+  if (hit) return hit.result;
+  if (key === null) {
+    if (kept) setKept(null);
+  } else if (live !== undefined && live !== null && isFinal(live)) {
+    setKept({ key, result: live });
+  }
+  return live;
+}
+
+// Nothing competitive changes once an event has ended: a Rewind, a result and
+// a drop all need it under way.
+export function isEnded(lifecycle: string) {
+  return lifecycle === "completed" || lifecycle === "cancelled";
+}
+
+// Staff can still release reviewed standings after the event completes. Until
+// then the table on show is a provisional one, or none.
+export function standingsAreFinal(
+  standings: { final?: boolean } | null | undefined,
+) {
+  return !!standings && standings.final !== false;
+}

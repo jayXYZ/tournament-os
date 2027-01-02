@@ -1,4 +1,4 @@
-import { useQuery } from 'convex/react'
+import { useSettledQuery } from '@paper-pairings/core'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import {
   isConstructed,
@@ -26,8 +26,17 @@ export function DecklistPolicyField({
   onChange: (value: boolean) => void
 }) {
   const automatic = checked && isConstructed(format)
-  const release = useQuery(api.cardCatalog.latest, automatic ? {} : 'skip')
-  const now = useDeckClock({ enabled: automatic })
+  // Read once. This only explains the setting, and the clock still notices a
+  // release growing old while the form is open.
+  const release = useSettledQuery(
+    api.cardCatalog.latest,
+    automatic ? {} : 'skip',
+    true,
+  )
+  const now = useDeckClock({
+    enabled: automatic && release !== undefined,
+    updatedAt: release?.updatedAt,
+  })
   const delayed =
     release === null ||
     (release && (release.delayed || now - release.updatedAt >= reviewAfter))

@@ -45,6 +45,7 @@ import {
   DataTableToolbar,
   columnSearch,
 } from '@/components/ui/data-table-toolbar'
+import { usePairingsBoard } from '@/components/organizer-workspace/tournament-manager/use-pairings-board'
 
 type StandingRow = FunctionReturnType<
   typeof api.tournaments.rounds.listRoundStandings
@@ -52,16 +53,16 @@ type StandingRow = FunctionReturnType<
 
 export function StandingsView({
   tournamentId,
+  publicCode,
   roundSelection,
   onRoundSelectionChange,
 }: {
   tournamentId: Id<'tournaments'>
+  publicCode: string
   roundSelection: RoundSelection
   onRoundSelectionChange: (selection: RoundSelection) => void
 }) {
-  const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
-    tournamentId,
-  })
+  const board = usePairingsBoard(publicCode)
 
   const tournament = board?.tournament
   const phases = board?.phases ?? []

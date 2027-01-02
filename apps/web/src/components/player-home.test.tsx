@@ -21,6 +21,7 @@ vi.mock('@/components/shared/site-shell', () => ({
   SiteShell: ({ children }: { children: ReactNode }) => children,
 }))
 vi.mock('@tanstack/react-router', () => ({
+  useHydrated: () => true,
   Link: ({ children }: { children?: ReactNode }) => <a>{children}</a>,
   useNavigate: () => vi.fn(),
 }))

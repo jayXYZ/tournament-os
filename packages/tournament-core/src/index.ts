@@ -10,6 +10,11 @@ export {
 } from "./pairing-alert";
 export { createPreviewCache } from "./card-preview";
 export {
+  isEnded,
+  standingsAreFinal,
+  useSettledQuery,
+} from "./use-settled-query";
+export {
   useLiveEntryCheckout,
   useLivePlayerWrite,
   useDropSelf,

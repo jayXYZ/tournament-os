@@ -6,7 +6,7 @@ import { v } from "convex/values";
 
 import type { Doc } from "../_generated/dataModel";
 import { mutation, query, type QueryCtx } from "../_generated/server";
-import { currentUserOrNull } from "../model/access";
+import { currentUserOrNull, requireCurrentUser } from "../model/access";
 import {
   applyForBadge,
   badgeReviewActions,
@@ -202,7 +202,7 @@ export const cancelMyBadge = mutation({
   returns: v.id("conventionRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "cancelRegistration");
-    const user = await ensureCurrentUser(ctx);
+    const user = await requireCurrentUser(ctx);
     const convention = await requireConvention(ctx, args.conventionId);
     const badge = await badgeForUser(ctx, args.conventionId, user._id);
     if (!badge) {

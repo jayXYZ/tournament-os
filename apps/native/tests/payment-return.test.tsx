@@ -56,8 +56,10 @@ vi.mock("@/lib/player-connection", () => ({
     subject: mock.gate === "signedOut" ? null : mock.user,
     scope: mock.user,
     status: mock.connected ? mock.gate : "offline",
+    rechecking: mock.connected && mock.gate === "rechecking",
     live:
-      mock.connected && (mock.gate === "ready" || mock.gate === "signedOut"),
+      mock.connected &&
+      ["ready", "signedOut", "rechecking"].includes(mock.gate),
   }),
 }));
 vi.mock("@/components/unverified-viewer-actions", () => ({
@@ -764,29 +766,32 @@ test("cold offer return shows the server warnings and submits only the current o
   });
 });
 
-test("warm return waits for foreground verification and never reuses the earlier seat or payment", async () => {
-  render();
-  const previous = mock.query.mock.calls.at(-1)![1].observation;
-  await act(async () => click("Retry payment"));
-  mock.gate = "checking";
-  render();
-  await act(async () => {
-    intent();
-  });
-  expect(mock.dismiss).toHaveBeenCalledOnce();
-  expect(text()).not.toMatch(/Cup|Retry payment/);
-  const observations = mock.query.mock.calls.length;
-  mock.gate = "unverified";
-  render();
-  expect(mock.query).toHaveBeenCalledTimes(observations);
-  expect(text()).toBe("Unverified");
-  mock.gate = "ready";
-  mock.query.mockReturnValue(null);
-  render();
-  expect(mock.query.mock.calls.at(-1)![1].observation).not.toEqual(previous);
-  expect(text()).toContain("Event unavailable");
-  expect(mock.start).toHaveBeenCalledOnce();
-});
+test.each(["checking", "rechecking"])(
+  "warm return (%s) waits for foreground verification and never reuses the earlier seat or payment",
+  async (gate) => {
+    render();
+    const previous = mock.query.mock.calls.at(-1)![1].observation;
+    await act(async () => click("Retry payment"));
+    mock.gate = gate;
+    render();
+    await act(async () => {
+      intent();
+    });
+    expect(mock.dismiss).toHaveBeenCalledOnce();
+    expect(text()).not.toMatch(/Cup|Retry payment/);
+    const observations = mock.query.mock.calls.length;
+    mock.gate = "unverified";
+    render();
+    expect(mock.query).toHaveBeenCalledTimes(observations);
+    expect(text()).toBe("Unverified");
+    mock.gate = "ready";
+    mock.query.mockReturnValue(null);
+    render();
+    expect(mock.query.mock.calls.at(-1)![1].observation).not.toEqual(previous);
+    expect(text()).toContain("Event unavailable");
+    expect(mock.start).toHaveBeenCalledOnce();
+  },
+);
 
 test("a paid queue waits for an offer, then pays the observed admission without claiming a pending refund arrived", async () => {
   mock.start.mockResolvedValueOnce({ ...result, appOrderId: "offer" });

@@ -84,11 +84,14 @@ export function TournamentPublicPage({
   joinCode,
   inviteCode,
   decklist,
+  prefetched,
 }: {
   decklist?: DecklistSelection
   publicCode: string
   joinCode?: string
   inviteCode?: string
+  // What the server read for the first render (server-prefetch.ts).
+  prefetched?: PlayerTournamentEvent
 }) {
   return (
     <SiteShell
@@ -101,6 +104,7 @@ export function TournamentPublicPage({
         joinCode={joinCode}
         inviteCode={inviteCode}
         decklist={decklist}
+        prefetched={prefetched}
       />
     </SiteShell>
   )
@@ -144,8 +148,10 @@ export function TournamentPublicPageContent({
   inviteCode,
   invitation,
   decklist,
+  prefetched,
 }: {
   decklist?: DecklistSelection
+  prefetched?: PlayerTournamentEvent
   publicCode: string
   joinCode?: string
   inviteCode?: string
@@ -160,7 +166,10 @@ export function TournamentPublicPageContent({
           inviteCode,
         },
   )
-  const event = invitation?.event ?? standardEvent
+  // Only until the live query answers, whatever it answers.
+  const event =
+    invitation?.event ??
+    (standardEvent === undefined ? prefetched : standardEvent)
   // A private event answers null to a viewer it doesn't admit, and to its
   // own players until Convex has verified them, so a null waits on the auth
   // gate (as the player access ladder does): a signed-out viewer is offered

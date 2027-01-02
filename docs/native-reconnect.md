@@ -66,6 +66,20 @@ observation on that same socket at startup, on reconnect, on return to the
 foreground while signed in and when rechecking the session. It waits for
 the authenticated subject to match Clerk, or for an anonymous answer when
 signed out. The counter changes the subscription key and grants no access.
+
+A return from the background is the one check that doesn't close the screen
+first. If this session was live on the same socket before the app left, and
+that socket is still connected, the app stays live for up to three seconds
+while the observation is pending. Mounted screens and their subscriptions
+carry on. A different viewer, an error, a disconnect, a new socket, a lost
+token or a session change ends live access at once, as before. So does the
+three-second limit, because a socket can die in the background without the app
+noticing. Returning again doesn't extend the limit, and only a matching answer
+restores live access. During the check the app treats pairing changes as a
+silent baseline, suppresses foreground notification banners, hides the payment
+screen and disables checkout. Reports, drops and deck submissions keep their
+own authenticated preflight.
+
 Each query still enforces its own permissions.
 Ship the query with the backend before using this native build. Recheck
 socket ordering, query retention and token refresh on Convex upgrades.

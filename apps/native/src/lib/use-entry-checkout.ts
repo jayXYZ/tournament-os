@@ -56,7 +56,7 @@ export function useEntryCheckout(
   target: Target | null,
   retry = false,
 ) {
-  const { live, scope: viewer, subject } = usePlayerConnection();
+  const { live, rechecking, scope: viewer, subject } = usePlayerConnection();
   const focused = useIsFocused();
   const router = useRouter();
   const start = useLiveEntryCheckout(subject);
@@ -89,7 +89,8 @@ export function useEntryCheckout(
       );
     }
   }, [target]);
-  const enabled = nativeCheckoutEnabled() && live && !!subject && focused;
+  const enabled =
+    nativeCheckoutEnabled() && live && !rechecking && !!subject && focused;
   const scope = JSON.stringify([code, viewer, enabled]);
   const [lastScope, setLastScope] = useState(scope);
   if (scope !== lastScope) {

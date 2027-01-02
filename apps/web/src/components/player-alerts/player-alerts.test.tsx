@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   connection: vi.fn(),
   navigate: vi.fn(),
   user: vi.fn(),
+  pathname: '/',
 }))
 vi.mock('@/lib/use-app-auth', () => ({
   useAppAuth: () => ({ userId: mocks.user() }),
@@ -26,6 +27,11 @@ vi.mock('@/components/theme-provider', () => ({
 }))
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => mocks.navigate,
+  useLocation: ({
+    select,
+  }: {
+    select: (location: { pathname: string }) => unknown
+  }) => select({ pathname: mocks.pathname }),
 }))
 vi.mock('convex/react', async (original) => ({
   ...(await original<typeof Convex>()),
@@ -121,6 +127,7 @@ beforeEach(() => {
   vi.setSystemTime(Date.parse('2026-05-08T19:00:00Z'))
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   hidden = false
+  mocks.pathname = '/'
   vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden)
   mocks.user.mockReturnValue('player')
   mocks.navigate.mockReset()
@@ -220,20 +227,74 @@ test('a first load, a reconnect and a return to the tab replay nothing', () => {
   const before = observation()
   hidden = true
   act(() => document.dispatchEvent(new Event('visibilitychange')))
-  expect(mocks.events).toHaveBeenLastCalledWith(null)
-  mocks.events.mockReturnValue([match])
+  // Paired while the tab is hidden.
+  show(match)
+  expect(toasts()).toEqual([])
   hidden = false
   act(() => document.dispatchEvent(new Event('visibilitychange')))
   settle()
   expect(toasts()).toEqual([])
-  // Never a number used before, or Convex could answer from its cache with
-  // the held round, and the pairing would then look new.
-  const returned = observation()
-  expect(returned).toBeGreaterThan(before)
+  // The same subscription all along, so switching tabs reads nothing again.
+  expect(observation()).toBe(before)
+  show(clock)
+  expect(toasts()).toEqual(['The round clock has started. | Friday Modern'])
   mocks.user.mockReturnValue('another')
-  show(match)
-  expect(observation()).toBeGreaterThan(returned)
+  show({ ...due, myRegistrationId: 'theirs' })
   expect(toasts()).toEqual([])
+})
+
+test('the organizer workspace reads and shows no player alerts', () => {
+  show(held)
+  show(match)
+  expect(toasts()).toHaveLength(1)
+  mocks.events.mockClear()
+  for (const pathname of ['/admin', '/admin/tournaments/FRIDAY/pairings']) {
+    mocks.pathname = pathname
+    show(clock)
+    expect(toasts()).toEqual([])
+  }
+  expect(mocks.events).not.toHaveBeenCalled()
+  // Leaving it starts from what is true now.
+  mocks.pathname = '/administrators'
+  show(clock)
+  expect(toasts()).toEqual([])
+  show(due)
+  expect(toasts()).toHaveLength(1)
+})
+
+test('the page is watched for the pointer only while a toast is up', () => {
+  const watching = new Set<string>()
+  const { addEventListener, removeEventListener } = document
+  vi.spyOn(document, 'addEventListener').mockImplementation(
+    (
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+      options?: boolean | AddEventListenerOptions,
+    ) => {
+      watching.add(type)
+      addEventListener.call(document, type, listener, options)
+    },
+  )
+  vi.spyOn(document, 'removeEventListener').mockImplementation(
+    (
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+      options?: boolean | AddEventListenerOptions,
+    ) => {
+      watching.delete(type)
+      removeEventListener.call(document, type, listener, options)
+    },
+  )
+  const pointer = () =>
+    [...watching].filter((type) => type.startsWith('pointero')).sort()
+  show(held)
+  expect(pointer()).toEqual([])
+  show(match)
+  expect(pointer()).toEqual(['pointerout', 'pointerover'])
+  settle(6000)
+  settle()
+  expect(toasts()).toEqual([])
+  expect(pointer()).toEqual([])
 })
 
 test('a result, a rewind and a muted category withdraw the toast', () => {

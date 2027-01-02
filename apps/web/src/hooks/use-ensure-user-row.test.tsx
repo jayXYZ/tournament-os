@@ -9,7 +9,8 @@ import type { FunctionReference } from 'convex/server'
 import type { Root } from 'react-dom/client'
 
 // useConvexAuth drives the readiness the sign-in waits on; useQuery answers
-// the Claim signal (users:hasUnclaimedGuest) the sign-in subscribes to;
+// the signals it subscribes to: the Claim (users:hasUnclaimedGuest) and
+// whether the account has anything to settle (users:signInDue);
 // useMutation hands back the recorded upsertMe.
 const mocks = vi.hoisted(() => ({
   useConvexAuth: vi.fn(),
@@ -71,11 +72,20 @@ async function settle(step: () => void) {
   })
 }
 
-async function renderWith(state: keyof typeof authStates, signal: Signal) {
+async function renderWith(
+  state: keyof typeof authStates,
+  signal: Signal,
+  account: boolean | 'waiting' = signal === undefined ? 'waiting' : false,
+) {
   mocks.useConvexAuth.mockReturnValue(authStates[state])
   // Account setup is finished: @paper-pairings/core covers the wait for it.
-  mocks.useQuery.mockImplementation((query: FunctionReference<'query'>) =>
-    getFunctionName(query) === 'users:needsPlayerNames' ? false : signal,
+  const answers: Record<string, Signal> = {
+    'users:needsPlayerNames': false,
+    'users:signInDue': account === 'waiting' ? undefined : account,
+    'users:hasUnclaimedGuest': signal,
+  }
+  mocks.useQuery.mockImplementation(
+    (query: FunctionReference<'query'>) => answers[getFunctionName(query)],
   )
   await settle(() => {
     root.render(
@@ -113,41 +123,55 @@ test.each([['pending'], ['signedOut']] as const)(
   },
 )
 
-test('runs the sign-in once Convex has verified the viewer and the Claim signal has answered, once per sign-in', async () => {
+test('runs the sign-in once Convex has verified the viewer and both signals have answered, once per sign-in', async () => {
   await renderWith('pending', undefined)
-  // Verified, but the signal has not answered: the sign-in waits for it, so
-  // it sees every enrollment the answer saw.
-  await renderWith('ready', undefined)
+  // Verified, but a signal has not answered: whether to write is not known.
+  await renderWith('ready', undefined, true)
   expect(lastSignalArgs()).toEqual({})
+  await renderWith('ready', true, 'waiting')
   expect(upsertMe).not.toHaveBeenCalled()
-  await renderWith('ready', false)
+  await renderWith('ready', false, true)
   expect(upsertMe).toHaveBeenCalledTimes(1)
   // A re-render with the same readiness and answer is not another sign-in.
-  await renderWith('ready', false)
+  await renderWith('ready', false, true)
   expect(upsertMe).toHaveBeenCalledTimes(1)
   // Signing out and back in is.
   await renderWith('signedOut', undefined)
-  await renderWith('ready', false)
+  await renderWith('ready', false, true)
   expect(upsertMe).toHaveBeenCalledTimes(2)
   expect(latest?.failure).toBeNull()
 })
 
+test('an account already in order writes nothing, until its identity changes', async () => {
+  await renderWith('pending', undefined)
+  await renderWith('ready', false)
+  await renderWith('signedOut', undefined)
+  await renderWith('ready', false)
+  expect(upsertMe).not.toHaveBeenCalled()
+  await renderWith('ready', false, true)
+  expect(upsertMe).toHaveBeenCalledTimes(1)
+  // Settled by that write, then changed again.
+  await renderWith('ready', false)
+  await renderWith('ready', false, true)
+  expect(upsertMe).toHaveBeenCalledTimes(2)
+})
+
 test('an enrollment landing while the app is open runs the sign-in again; a Guest the Claim leaves whole does not', async () => {
   await renderWith('ready', false)
-  expect(upsertMe).toHaveBeenCalledTimes(1)
+  expect(upsertMe).not.toHaveBeenCalled()
   // The organizer enrolls the viewer's email: the signal turns true, and the
   // sign-in runs the Claim without a page load.
   await renderWith('ready', true)
-  expect(upsertMe).toHaveBeenCalledTimes(2)
+  expect(upsertMe).toHaveBeenCalledTimes(1)
   // Still true afterwards — a collision elsewhere kept the Guest from the
   // Claim, or the scheduled walk is merging it — runs nothing more.
   await renderWith('ready', true)
-  expect(upsertMe).toHaveBeenCalledTimes(2)
+  expect(upsertMe).toHaveBeenCalledTimes(1)
   // Merged (or walked) and gone, then a later enrollment: once more.
   await renderWith('ready', false)
-  expect(upsertMe).toHaveBeenCalledTimes(2)
+  expect(upsertMe).toHaveBeenCalledTimes(1)
   await renderWith('ready', true)
-  expect(upsertMe).toHaveBeenCalledTimes(3)
+  expect(upsertMe).toHaveBeenCalledTimes(2)
   expect(latest?.failure).toBeNull()
 })
 
@@ -165,7 +189,7 @@ test('a Guest already waiting when the app opens is one sign-in, not two', async
 
 test("surfaces the backend's own refusal, falls back for anything else, and retries on demand", async () => {
   upsertMe.mockRejectedValueOnce(new ConvexError('Your account has no name.'))
-  await renderWith('ready', false)
+  await renderWith('ready', false, true)
   expect(latest?.failure).toBe('Your account has no name.')
 
   upsertMe.mockRejectedValueOnce(
@@ -181,7 +205,7 @@ test("surfaces the backend's own refusal, falls back for anything else, and retr
 
 test('a failure does not outlive the session it came from', async () => {
   upsertMe.mockRejectedValueOnce(new ConvexError('Your account has no name.'))
-  await renderWith('ready', false)
+  await renderWith('ready', false, true)
   expect(latest?.failure).not.toBeNull()
   await renderWith('signedOut', undefined)
   expect(latest?.failure).toBeNull()

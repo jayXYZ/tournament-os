@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   PlayerConnectionProvider,
+  RECHECK_MS,
   usePlayerConnection,
 } from "@/lib/player-connection";
 import { SessionSetup } from "@/components/session-setup";
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   state: vi.fn(),
   authView: vi.fn(),
   guest: vi.fn(),
+  due: vi.fn(),
   needsNames: vi.fn(),
   cover: vi.fn(),
   write: vi.fn(),
@@ -38,7 +40,9 @@ vi.mock("convex/react", async (original) => ({
       ? args === "skip"
         ? undefined
         : mocks.needsNames()
-      : mocks.guest(query, args),
+      : getFunctionName(query) === "users:signInDue"
+        ? mocks.due()
+        : mocks.guest(query, args),
   useMutation: () => {
     return () => {
       throw new Error("Unexpected realtime write");
@@ -93,6 +97,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.state.mockReturnValue({ remove: vi.fn() });
   mocks.needsNames.mockReturnValue(false);
+  // The account has something to settle, unless a test says not.
+  mocks.due.mockReturnValue(true);
   root = createRoot(document.body.appendChild(document.createElement("div")));
   mocks.socket.mockReturnValue({
     connectionCount: 1,
@@ -170,8 +176,104 @@ test("a reopened socket and a foreground return both require new observations", 
   expect(mocks.observation.mock.lastCall?.[0].args.observation).toBeGreaterThan(
     next,
   );
-  expect(state).toMatchObject({ scope, live: false });
+  // The screen stays up on the earlier answer until the new one arrives.
+  expect(state).toMatchObject({ scope, live: true, rechecking: true });
+  mocks.observation.mockReturnValue({ status: "success", data: "a" });
+  render();
+  act(() => vi.advanceTimersByTime(RECHECK_MS));
+  expect(state).toMatchObject({ scope, live: true, rechecking: false });
 });
+
+// Sends the app to the background and back, with the new check unanswered.
+function comeBack() {
+  mocks.observation.mockReturnValue({ status: "pending" });
+  act(() => {
+    for (const [, listener] of mocks.state.mock.calls) {
+      listener("background");
+      listener("active");
+    }
+  });
+}
+
+test("an unanswered check after a foreground return ends live access, and returning again cannot extend it", () => {
+  render();
+  const scope = state.scope;
+  comeBack();
+  act(() => vi.advanceTimersByTime(RECHECK_MS - 1000));
+  comeBack();
+  expect(state).toMatchObject({ scope, live: true, rechecking: true });
+  act(() => vi.advanceTimersByTime(1000));
+  const checking = {
+    scope,
+    live: false,
+    rechecking: false,
+    status: "checking",
+  };
+  expect(state).toMatchObject(checking);
+  comeBack();
+  act(() => state.retry());
+  expect(state).toMatchObject(checking);
+  mocks.observation.mockReturnValue({ status: "success", data: "a" });
+  render();
+  expect(state).toMatchObject({ scope, live: true, rechecking: false });
+  // A match earns the next return its own wait.
+  comeBack();
+  expect(state).toMatchObject({ scope, live: true, rechecking: true });
+});
+
+test.each([
+  ["another viewer", null, "unverified"],
+  ["an error", null, "failed"],
+  ["a swapped session", null, "checking"],
+  ["a sign-out", null, "checking"],
+  ["a lost token", "kept", "checking"],
+  ["a dropped socket", "kept", "offline"],
+  ["a replaced socket", "kept", "checking"],
+])(
+  "%s during a foreground check ends live access at once",
+  (reason, kept, status) => {
+    render();
+    const scope = kept && state.scope;
+    comeBack();
+    expect(state).toMatchObject({ live: true, rechecking: true });
+    if (reason === "another viewer")
+      mocks.observation.mockReturnValue({ status: "success", data: "b" });
+    else if (reason === "an error")
+      mocks.observation.mockReturnValue({
+        status: "error",
+        error: new Error("private"),
+      });
+    else if (reason === "a swapped session") viewer("a", "new-session");
+    else if (reason === "a sign-out")
+      mocks.auth.mockReturnValue({ isLoaded: true, isSignedIn: false });
+    else if (reason === "a lost token")
+      mocks.readiness.mockReturnValue({
+        isAuthenticated: false,
+        isLoading: false,
+      });
+    else
+      mocks.socket.mockReturnValue({
+        connectionCount: reason === "a replaced socket" ? 2 : 1,
+        isWebSocketConnected: reason === "a replaced socket",
+      });
+    render();
+    const ended = { scope, live: false, rechecking: false, status };
+    expect(state).toMatchObject(ended);
+    // The token or socket coming back unchanged does not restore it.
+    if (!kept) return;
+    mocks.readiness.mockReturnValue({
+      isAuthenticated: true,
+      isLoading: false,
+    });
+    mocks.observation.mockReturnValue({ status: "pending" });
+    mocks.socket.mockReturnValue({
+      connectionCount: reason === "a lost token" ? 1 : 2,
+      isWebSocketConnected: true,
+    });
+    render();
+    expect(state).toMatchObject({ ...ended, status: "checking" });
+  },
+);
 test("mismatched Clerk user, swapped session, server refusal and sign-out all lose private scope", () => {
   render();
   const original = state.scope;

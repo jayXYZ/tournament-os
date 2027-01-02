@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery } from 'convex/react'
+import { useMutation } from 'convex/react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { isTournamentEnded } from '@/components/tournaments'
 import { useBusyAction } from '@/hooks/use-busy-action'
+import { usePairingsBoard } from '@/components/organizer-workspace/tournament-manager/use-pairings-board'
 
 export function StartingTable({
   tournament,
@@ -25,9 +26,8 @@ export function StartingTable({
   const valid =
     table === null || (Number.isInteger(table) && table >= 1 && table <= 9999)
   const disabled = busy || isTournamentEnded(tournament.lifecycle)
-  const board = useQuery(
-    api.tournaments.rounds.getPairingsBoard,
-    automatic && saved === null ? { tournamentId: tournament._id } : 'skip',
+  const board = usePairingsBoard(
+    automatic && saved === null ? tournament.publicCode : null,
   )
 
   return (

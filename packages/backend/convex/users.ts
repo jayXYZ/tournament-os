@@ -8,6 +8,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { requireIdentity } from "./auth";
+import { requireCurrentUser } from "./model/access";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./model/batching";
 import { clampPageSize } from "./model/pagination";
 import {
@@ -32,8 +33,9 @@ import { publicPlayerName } from "./model/publicResults";
 import { registrationForUser } from "./model/registrations";
 import {
   claimEmail,
-  ensureCurrentUser,
   needsPlayerNames as needsPlayerNamesModel,
+  signInCurrentUser,
+  signInDue as signInDueModel,
   savePlayerNames as savePlayerNamesModel,
   userByTokenIdentifier,
 } from "./model/users";
@@ -72,7 +74,7 @@ export const upsertMe = mutation({
   returns: v.id("users"),
   handler: async (ctx): Promise<Id<"users">> => {
     await enforceRateLimit(ctx, "upsertMe");
-    const user = await ensureCurrentUser(ctx);
+    const user = await signInCurrentUser(ctx);
     return user._id;
   },
 });
@@ -97,6 +99,17 @@ export const hasUnclaimedGuest = query({
     }
     return await anyGuestForEmail(ctx, email);
   },
+});
+
+// Whether the sign-in has anything else to do: no account yet, a provider
+// change to store, an invitation to accept or an email to take over. Read with
+// hasUnclaimedGuest by the same root hook, so a page load whose account is
+// already in order writes nothing. False rather than an error while Convex has
+// not verified the viewer.
+export const signInDue = query({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) => await signInDueModel(ctx),
 });
 
 // Whether the apps should open account setup for the viewer. Each app's root
@@ -125,7 +138,7 @@ export const updateMyProfileSettings = mutation({
   returns: v.id("users"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "updateProfileSettings");
-    const user = await ensureCurrentUser(ctx);
+    const user = await requireCurrentUser(ctx);
     await ctx.db.patch("users", user._id, {
       ...(args.profileVisibility !== undefined
         ? { profileVisibility: args.profileVisibility }

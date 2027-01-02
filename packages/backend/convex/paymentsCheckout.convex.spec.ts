@@ -1921,7 +1921,8 @@ test("paying back into an entry an organizer once named files it under the accou
     displayName: "Event Alias",
   });
   const asPlayer = t.withIdentity(playerIdentity(1));
-  // Cancelling claims the entry first, which replaces the organizer's name.
+  // The sign-in claims the entry, which replaces the organizer's name.
+  await asPlayer.mutation(api.users.upsertMe, {});
   await cancelRegistrationAsPlayer(asPlayer, tournamentId);
 
   const begin = await beginCheckout(asPlayer, { tournamentId });

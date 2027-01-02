@@ -1,7 +1,7 @@
 # Pairing alerts and delivery capture
 
 A signed-in player hears about a new assignment while the app is open. On
-the website that means [any page](#alerts-on-the-website). On the phone it
+the website that means [any page outside the organizer workspace](#alerts-on-the-website). On the phone it
 means any tab of the event's Player View. Each gets one announcement, plus a
 six-second toast outside Match. Focus or hover pauses the dismissal timer. No
 toast is saved. Pairings never produce email. The native push handler leaves
@@ -10,19 +10,23 @@ foreground announcements to Player View.
 ## Alerts on the website
 
 [PlayerAlerts](../apps/web/src/components/player-alerts/player-alerts.tsx) is
-mounted once at the root for signed-in users. It covers every event the player
+mounted once at the root for signed-in users. It reads and shows nothing under
+`/admin`, so an organizer who is also playing hears about their own matches on
+the player pages or their phone. It covers every event the player
 is active in, with the four in-app categories: tournament start, pairings,
 round clock and missing result. **View match** opens Match in that event's
 player controller. An open controller reports whether Match is in view, so
 pairings, start and clock alerts are then read to screen readers without a
 toast. The missing result reminder still shows.
 
-All events come from one query, `getMyAlerts`. It reads up to 64 entries whose
-events haven't ended, earliest start first and cancelled ones included. For
-each event under way it also reads the player's own seat, round and settings.
+All events come from one query, `getMyAlerts`. It reads up to 64 confirmed,
+active entries whose events haven't ended, earliest start first, and the
+player's account settings once. For each event under way it also reads the
+player's own seat, round and any settings they changed for that event.
 It never reads the opponent, decklists or roster, and a held round says only
-that pairings are pending. A hidden tab unsubscribes. First load, reconnecting
-and returning to the tab set a baseline, so nothing missed is replayed.
+that pairings are pending. A hidden tab keeps the same subscription and shows
+nothing. First load, reconnecting and returning to the tab set a baseline, so
+nothing missed is replayed. Only a reconnect asks the server again.
 Suspended events alert nobody, as with push. The alert rules are in
 [useLiveAlert](../packages/tournament-core/src/pairing-alert.ts), shared with
 the phone.

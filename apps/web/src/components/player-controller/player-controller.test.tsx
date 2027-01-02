@@ -286,6 +286,8 @@ test('held release announces once without stealing focus and the live tab remain
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<typeof Router>()),
   useNavigate: () => mocks.navigate,
+  // The root's alerts ask which page this is.
+  useLocation: () => false,
   Navigate: ({ to }: { to: string }) => <span>Redirect {to}</span>,
 }))
 

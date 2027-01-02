@@ -185,6 +185,7 @@ test('a late-page favorite keeps its rank, status and search when the filter cle
     root.render(
       <StandingsView
         onRoundSelectionChange={vi.fn()}
+        publicCode="T"
         tournamentId={tournamentId}
         roundSelection={{}}
       />,
@@ -210,6 +211,7 @@ test('browse ranks follows live favorites across pages, renames and approval', a
       root.render(
         <StandingsView
           onRoundSelectionChange={vi.fn()}
+          publicCode="T"
           tournamentId={tournamentId}
           roundSelection={{}}
         />,

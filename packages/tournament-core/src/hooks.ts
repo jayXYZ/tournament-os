@@ -14,6 +14,7 @@ import {
   usePaginatedQuery,
   type PaginatedQueryReference,
   type PaginatedQueryArgs,
+  type PaginatedQueryItem,
 } from "convex/react";
 
 import { api } from "@paper-pairings/backend/convex/_generated/api";
@@ -26,6 +27,11 @@ import {
   CLIENT_CLOCK_RESOLUTION_MS,
   type SubscribeToWake,
 } from "./client-clock";
+import {
+  isEnded,
+  standingsAreFinal,
+  useSettledQuery,
+} from "./use-settled-query";
 import { useStableQuery } from "./use-stable-query";
 
 // Each app provides its own ConvexProviderWithAuth; these hooks only assume a
@@ -52,13 +58,13 @@ export function useMyCurrentMatch(
   );
 }
 
-// Every event the viewer is playing in, for the website's alerts. Pass null to
-// stop listening. This is read on every page, so a failed read must report
-// nothing instead of throwing and taking the page down.
-export function useMyAlerts(observation: number | null) {
+// Every event the viewer is playing in, for the website's alerts. This is read
+// on every page, so a failed read must report nothing instead of throwing and
+// taking the page down.
+export function useMyAlerts(observation: number) {
   const result = useObservation({
     query: api.tournaments.player.getMyAlerts,
-    args: useAuthedQueryArgs(observation === null ? null : { observation }),
+    args: useAuthedQueryArgs({ observation }),
   });
   return result.status === "success" ? result.data : undefined;
 }
@@ -73,23 +79,33 @@ export function useMyMatchHistory(tournamentId: Id<"tournaments"> | null) {
 // The standings with the viewer's own row marked. When anyone may read them,
 // every player and the event page must use the same query and arguments, so
 // Convex runs it once for all of them. Never add an invite code or a clock.
+// A finished event's table is read once. The viewer's own place stays live, so
+// losing access still shows at once.
 export function useLatestStandings({
   tournament,
   publication,
 }: {
-  tournament: Pick<PlayerTournamentEvent["tournament"], "_id" | "publicCode">;
+  tournament: Pick<
+    PlayerTournamentEvent["tournament"],
+    "_id" | "publicCode" | "lifecycle"
+  >;
   publication: Pick<PlayerTournamentEvent["publication"], "standingsOpen">;
 }) {
   const { publicCode } = tournament;
   const args = useTournamentQueryArgs(tournament._id);
   const open = publication.standingsOpen;
-  const shared = useQuery(
+  const ended = isEnded(tournament.lifecycle);
+  const shared = useSettledQuery(
     api.tournaments.publicResults.getPublicStandings,
     open ? { publicCode } : "skip",
+    ended,
+    ({ standings }) => standingsAreFinal(standings),
   );
-  const restricted = useQuery(
+  const restricted = useSettledQuery(
     api.tournaments.player.getLatestStandings,
     open ? "skip" : args,
+    ended,
+    standingsAreFinal,
   );
   const own = useQuery(api.tournaments.player.getMyStanding, args);
   // A refusal here means the event has just closed to the public. Keep
@@ -120,9 +136,12 @@ export function useMyRegistration(tournamentId: Id<"tournaments"> | null) {
 const EVENT_PAGE_SIZE = 25;
 const EMPTY_PAGE_LOOKAHEAD = 5;
 
+// `prefetched` is a first page the server already read. It stands in until the
+// live one arrives.
 export function useEventPages<Query extends PaginatedQueryReference>(
   query: Query,
   args: PaginatedQueryArgs<Query> | "skip",
+  prefetched?: { page: PaginatedQueryItem<Query>[]; isDone: boolean },
 ) {
   const { results, status, loadMore } = usePaginatedQuery(query, args, {
     initialNumItems: EVENT_PAGE_SIZE,
@@ -151,6 +170,15 @@ export function useEventPages<Query extends PaginatedQueryReference>(
       loadMore(EVENT_PAGE_SIZE);
     }
   }, [key, seeking, loadMore]);
+  if (prefetched && args !== "skip" && status === "LoadingFirstPage") {
+    return {
+      results: prefetched.page,
+      status: prefetched.isDone
+        ? ("Exhausted" as const)
+        : ("LoadingMore" as const),
+      loadMore: () => {},
+    };
+  }
   return {
     results,
     status:
